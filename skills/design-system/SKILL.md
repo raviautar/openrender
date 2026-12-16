@@ -1,21 +1,20 @@
 ---
 name: design-system
-description: Build, change and use design systems in OpenRender: a brand book (README), colour tokens across themes, type styles and fonts, spacing, corner radius, shadows, components with live previews, a cover and assets, all as files. Use when the user asks for a design system, a brand kit, a style guide, design tokens, a type scale or a component library in OpenRender, wants one built from their codebase, website or brand files, sends comments on a token, a style, a component or an asset of a design system, or wants a design, a deck or a dashboard to use one.
+description: Build, change and use design systems in OpenRender. Use for a design system, brand kit, style guide, design tokens, type scale or component library, one built from a codebase, site or brand files, or a design, deck or dashboard that should use one.
 ---
 
 # Design systems in OpenRender
 
-A design system is a folder of files the page shows as one long column: the Overview (the cover and the README, the brand book), any further `*.md` sections, Colors, Typography, Spacing, Corner radius, Shadows, other token families, Components and Assets. The person edits it on the page (tokens, styles, notes, uploads, the README in place) and you edit the same files. Every save regenerates `tokens.css`, `manifest.json`, the cards under `api/` and the README's generated sections.
+A design system is a folder of files the page shows as one long column: the Overview (the cover and the README, the brand book), any further `*.md` sections, Colors, Typography, Spacing, Corner radius, Shadows, other token families, Components and Assets. The person edits the same files on the page. Every save regenerates `tokens.css`, `manifest.json`, the cards under `api/` and the README's generated sections.
 
 ## The loop
 
-1. `create_artifact {type: "design-system", title}` and give the user the link. The page redraws as you write.
-2. Gather the brand's real sources first (see below). Never invent a palette when one exists.
-3. `write_design_system {id, files, note}`: the whole first cut in one call (all or none). Fonts and logos go in the same call as `{"base64": "..."}`, or one at a time with `upload_design_system_asset`.
-4. Read the answer: it lists every value tokens.json holds that was skipped, with why. Fix them and write again until nothing is skipped.
-5. `get_design_system {id}` to see it as the next agent will. Say in a line what is in it and give the link.
+Follow the openrender skill's loop; read with `get_design_system` and `read_design_system_file`, write with `write_design_system`. On top of it:
 
-Before every change, `get_design_system` or `read_design_system_file`: the person edits too.
+1. Gather the brand's real sources first (see below). Never invent a palette when one exists.
+2. `write_design_system {id, files, note}`: the whole first cut in one call, all or none. Fonts and logos go in the same call as `{"base64": "..."}`, or one at a time with `upload_design_system_asset`.
+3. The answer lists every value in tokens.json that was skipped, with why. Fix them and write again until nothing is skipped.
+4. `get_design_system {id}` to see it as the next agent will.
 
 ## The files
 
@@ -30,7 +29,7 @@ Paths are under `project/`, given without that prefix.
 | `components/<Comp>/preview.html` | A live preview. Line 1 is the marker: `<!-- @dsCard group="Actions" height=88 -->` (height 40 to 4000, 120 if left out). |
 | `components/<Comp>/README.md` | Usage notes; the first sentence is the summary agents read. |
 | `components/bundle.css`, `components/bundle.js` | Loaded into every preview. bundle.js is one classic script that assigns `window.<namespace>`. |
-| `components/lib/*.js` | Libraries the previews need (React and the like), carried in the system and listed in `libraries`. A library listed but not carried makes the previews static, and the page says why. Nothing is loaded from a CDN. |
+| `components/lib/*.js` | Libraries the previews need (React and the like), carried in the system and listed in `libraries`. A library listed but not carried makes the previews static, and the page says why. Nothing loads from a CDN. |
 | `components/Cover/preview.html` | The cover: 960 wide, its height from the marker. It heads the Overview and is the gallery card. A Cover with a README is a component instead. |
 | `fonts/<file>` | woff2, woff, ttf or otf, listed in `type.fonts`. |
 | `assets/<Group>/<file>`, `assets/<Group>/README.md` | Logos, icons, pictures in sets; the README is the set's usage note. |
@@ -68,7 +67,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 ## Building from real sources
 
-- In a codebase: read the theme files, CSS custom properties, Tailwind config, the component library. Take the values as they are, keep their names where they make sense, and say in `usage` where each is used.
+- In a codebase: read the theme files, CSS custom properties, Tailwind config and the component library. Take the values as they are, keep their names where they make sense, and say in `usage` where each is used.
 - On a website: read its CSS for the colours, fonts, sizes and radii it really uses.
 - Fonts: upload the files the brand ships when their licence lets you; otherwise name the family in a stack with a fallback and say in the README where it comes from.
 - Components: one preview per component in its states, built from the bundle, not screenshots. Keep the markup small and use the tokens by name.
@@ -80,13 +79,10 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 ## Using one elsewhere
 
-- A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there; a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system. The person can pick one in the side panel's Properties.
-- A dashboard: `edit_dashboard` with `dash/look` = `{"system": {"name": "<title>", "designSystem": "<id>"}}`. The page takes the system's colours, fonts and corners and follows later edits. Properties lists design systems beside the looks.
+- A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there; a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system.
+- A dashboard: `edit_dashboard` with `dash/look` = `{"system": {"name": "<title>", "designSystem": "<id>"}}`. The page takes the system's colours, fonts and corners and follows later edits.
 
-## Comments
+## Good to know
 
-A comment on a design system comes with `anchor: {system, section, name?, what?}`: the section (`readme`, `colors`, `type`, `spacing`, `radius`, `shadow`, `components`, `assets`, `o-<family>` or a section's id) and the row's name. Change that row, answer in a line, resolve.
-
-## CLI
-
-`openrender new design-system [title]`, `openrender ds <id> [path]` (the summary, or one file; `--json`), `openrender ds-write <id> [file|-]` (`{files, note}`), `openrender ds-upload <id> <file> <path>`.
+- A comment's `anchor` is `{system, section, name?, what?}`: the section (`readme`, `colors`, `type`, `spacing`, `radius`, `shadow`, `components`, `assets`, `o-<family>` or a section's id) and the row's name. Change that row; the rest is the comments skill.
+- On disk a design system is `artifacts/<id>/project/`, the files above.

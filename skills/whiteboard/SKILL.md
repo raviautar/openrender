@@ -1,17 +1,18 @@
 ---
 name: whiteboard
-description: Make or change an OpenRender whiteboard with the MCP tools: stickies, text, shapes, sections, connectors, stickers, pictures, videos and tables, laid out for you, while the user watches and edits in the browser. Use when the user asks for a whiteboard, a brainstorm, a flow chart, a process map, a retro board, an affinity map, a mind map or a diagram in OpenRender, or to change one that's there.
+description: Make or change an OpenRender whiteboard (stickies, shapes, sections, connectors, tables, pages). Use for a whiteboard, brainstorm, flow chart, process map, retro, affinity map, mind map or diagram in OpenRender.
 ---
 
 # Whiteboards in OpenRender
 
-A whiteboard is pages of items on an open board: stickies, text, shapes with words in them, sections that hold other items, connectors between them, freehand strokes, stickers, pictures, videos and tables. The user works on it by hand at the same time: they add stickies, drag things around, draw, group and lock, and vote with stickers. So read before you write, every time, and change only what was asked.
+A whiteboard is pages of items: stickies, text, shapes, sections that hold other items, connectors, strokes, stickers, pictures, videos and tables.
+
+Follow the loop in the openrender skill. Here you read with `get_whiteboard` (every item on a page with its id, kind, box, words, section and ends) before each change, and write with `add_items`, `update_items`, `remove_items`, `connect` and `whiteboard_ops`.
 
 ## Start
 
-1. `create_artifact {type: "whiteboard", title}` and give the user the link. Or, to change one, `get_whiteboard {id}` first: it lists every item on a page with its id, kind, box, words, section and ends.
-2. One page per topic. A whiteboard starts with "Page 1"; `add_page`, `rename_page`, `move_page` and `remove_page` work on whiteboards too, and the item tools take a `page` id. Pages nest: see Pages and links below.
-3. Add things with `add_items`, all of a step in one call. Leave `x` and `y` out: the tool places the items right of what is on the page (or under it, when the page is already wide), so you never cover the user's work.
+1. One page per topic. A whiteboard starts with "Page 1"; `add_page`, `rename_page`, `move_page` and `remove_page` work here too, and the item tools take a `page` id.
+2. Add things with `add_items`, all of a step in one call. Leave `x` and `y` out: the tool places the items right of what is on the page (or under it, when the page is already wide), so you never cover the user's work.
 
 ## add_items
 
@@ -36,7 +37,7 @@ A whiteboard is pages of items on an open board: stickies, text, shapes with wor
 - `layout` places the items you leave unplaced: `row` (default), `column`, `grid`, or `flow`. Flow lays out what the call's connectors join, left to right, one column per step, and branches one above the other; anything else in the call goes in a row under it.
 - Colours for text, lines and ink: ink, terracotta, blue, green, purple.
 - Stickies, shapes and texts take `list` (`bullet` or `number`: each line of `text` is an item) and `link` (an http(s) address).
-- Your items carry your name as their author, shown at the bottom of a sticky.
+- Your items carry your name as their author.
 
 A flow chart in one call:
 
@@ -58,16 +59,11 @@ A table: `{"type": "table", "rows": [["Option", "Cost", "Votes"], ["A", "12", "4
 
 ## Pages and links
 
-- A page can sit under another: `add_page {id, name, parent}` makes a subpage (it goes after the parent's other subpages). `get_whiteboard` lists the pages in order, each with its `parent` and item count.
-- `move_page {id, page, at?, parent?}`: `at` is its place among its siblings (from 0), `parent` puts it under another page (`null`: back to the top level). Subpages move with their page, and a page can't go under its own subpage.
-- `remove_page` on a page with subpages or items needs `force: true`, and its subpages go too. Only when the user asks.
-- Words can point at a page. In `add_items` and `update_items`, write `@Page name (page <id>)` for a mention (a chip with the page's name) or `[Page name] (page <id>)` for a link; `add_page` returns the `mention` to use. `get_whiteboard` shows them the same way. They work in a sticky, a text, a shape's words and a table cell.
-- A mention, a link and a card all follow a rename, and show "Deleted page" when the page goes. A click on one opens the page, on a share link too.
+- `add_page {id, name, parent}` makes a subpage, after the parent's other subpages. `get_whiteboard` lists the pages in order, each with its `parent` and item count.
+- `move_page {id, page, at?, parent?}`: `at` is its place among its siblings (from 0), `parent` puts it under another page (`null`: back to the top level). Subpages move with their page; a page can't go under its own subpage.
+- `remove_page` on a page with subpages or items needs `force: true`, and its subpages go too.
+- Words can point at a page. In `add_items` and `update_items`, write `@Page name (page <id>)` for a mention (a chip) or `[Page name] (page <id>)` for a link; `add_page` returns the `mention` to use, and `get_whiteboard` shows them the same way. They work in a sticky, a text, a shape's words and a table cell, follow a rename, and show "Deleted page" when the page goes.
 - In the file, a mention is `@[Page name](page:<id>)` and a link `[Page name](page:<id>)`.
-
-## The shared timer
-
-The clock button in the page bar starts a countdown everyone on the board sees: start, pause, a minute more or less, reset. The server keeps it in `timer.json`. `GET /api/artifacts/<id>/timer` reads it; there is no MCP tool for it.
 
 ## Changing things
 
@@ -76,17 +72,10 @@ The clock button in the page bar starts a countdown everyone on the board sees: 
 - `remove_items {id, ids}`. A removed item's connectors go with it; what was in a removed section stays.
 - `whiteboard_ops {id, ops}` for anything else: `item.add`, `item.update`, `item.remove`, `page.add`, `page.update`, `page.remove`, `page.move`, `order.set`, `group`, `ungroup`. The list with each op's fields is at the top of `viewer/board-ops.js`.
 
-Every call is one batch: it lands whole or not at all, and an error says which item and why.
+Every call is one batch: it lands whole or not at all, and an error says which item and why. Changes to `locked` items are refused.
 
-## Rules
+A comment on a whiteboard can sit on an item: `anchor.item` with its `kind`, `text` and `section` (see the comments skill).
 
-- Read before you write: `get_whiteboard` again before each change. The user moves, edits and deletes things while you work.
-- Versions: `get_whiteboard` says how many versions the board has (a version is its whole whiteboard.json). `list_versions {id}` lists them with who made each; `restore_version {id, version}` brings one back as a new version, only when the user asks.
-- Don't move, restyle or remove what the user made unless they ask. Leave `locked` items alone; changes to them are refused.
-- Keep words short: a sticky holds a few lines, a shape a few words.
-- When you're done, say in a line or two what you added and give the link again.
-- Comments on a whiteboard can sit on an item: `wait_for_comments` gives `anchor.item` with its `kind`, `text` and `section` (see the comments skill).
+## The file
 
-## Without MCP
-
-`openrender board <id> [page]` lists the items, `openrender board-ops <id> [file|-]` applies ops. The file is `whiteboard.json`: `{v: 2, pages: [{id, name, parent?}], items: {id: item}, order: [ids, back to front]}`; write it through ops when the user may be editing.
+`whiteboard.json`: `{v: 2, pages: [{id, name, parent?}], items: {id: item}, order: [ids, back to front]}`. Write it through ops when the user may be editing.

@@ -1,18 +1,15 @@
 ---
 name: sheets
-description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use when the user asks for a sheet, a spreadsheet, a table of numbers, a budget, a tracker, a model with formulas, a chart or a pivot table in OpenRender, sends comments on a cell, or wants a sheet exported to Excel or CSV.
+description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, spreadsheet, budget, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV export.
 ---
 
 # Sheets in OpenRender
 
-A sheet is a workbook of tabs, each a grid of cells with formulas that the server works out. The user types in the same sheet in their browser while you work, often in another part of it. Every write is a small change the server applies to the latest files, in order, so neither of you loses work. Your changes show on their page at once.
+A sheet is a workbook of tabs, each a grid of cells with formulas the server works out. Every write is a small change applied to the latest files, so the user can type elsewhere in the sheet while you work.
 
 ## The loop
 
-1. `create_artifact {type: "sheet", title}` and give the user the link straight away.
-2. `get_sheet {id}` before every change. It shows the used range as the user sees it, values worked out, with column letters and row numbers. Add `formulas: true` for the formulas and `formats: true` for formats and cell types. The user edits too, so what you read a minute ago is old.
-3. Write with `set_cells`, format with `format_cells`, and change the rest with `edit_sheet`.
-4. Say in a line what you added or changed, and give the link.
+Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types.
 
 ## Writing cells
 
@@ -21,9 +18,9 @@ A sheet is a workbook of tabs, each a grid of cells with formulas that the serve
 - A string that starts with `=` is a formula: `"=SUM(B2:B9)"`, `"=B2*C2"`, `"=VLOOKUP(A2,Prices!A:B,2,FALSE)"`.
 - Other text is read as the user would type it: `"12%"` is 0.12 shown as a percent, `"$1,200"` a currency, `"1,200"` a number with a thousands separator, `"2026-12-10"` a date, `"TRUE"` a boolean. `raw: true` keeps text as text.
 - Numbers and `true` or `false` stay what they are; `null` clears a cell.
-- The answer shows what the cells now show. Read it: an error like `#NAME?` or `#REF!` means the formula needs fixing.
+- The answer shows what the cells now show. An error like `#NAME?` or `#REF!` means the formula needs fixing.
 
-Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, not 1,240. Then it stays right when the user changes a value.
+Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, not 1,240, so it stays right when the user changes a value.
 
 ## Formulas
 
@@ -46,7 +43,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 
 ## Everything else: edit_sheet
 
-`edit_sheet {id, ops: [...]}` applies ops in order, all or none: if one is wrong, nothing changes and the error says why. Name a tab by its id or its name (`sheet`); leave it out for the first tab.
+`edit_sheet {id, ops: [...]}` applies ops in order, all or none; the error says why. Name a tab by id or name (`sheet`); leave it out for the first tab.
 
 | Op | Fields |
 | --- | --- |
@@ -72,9 +69,11 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 
 The full list with every field is at the top of `viewer/sheet-ops.js`.
 
+A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data.
+
 ## Pivot tables
 
-A pivot table sums up a block of data by the values in one or two of its columns. It is one formula in its top-left cell, and it spills, so it follows its data as the user types:
+A pivot table sums up data by the values in one or two of its columns. It is one formula in its top-left cell that spills, so it follows its data:
 
 ```
 =PIVOT(colField, "rows", Sheet1!$A$1:$A$9, "sum", Sheet1!$C$1:$C$9, ...)
@@ -82,25 +81,11 @@ A pivot table sums up a block of data by the values in one or two of its columns
 
 The first argument is the column field's range, or empty. Then pairs of a kind and a range, header row included: `"rows"` (a row field; several nest in order), `"sum"`, `"count"`, `"counta"`, `"countunique"`, `"average"`, `"min"`, `"max"`, `"percent"` (of the total) for values, and `"filter"`. After a field come its settings as pairs: `"order","desc"` and `"heading","text"` on a row field, `"sort","asc"|"desc"` and `"heading"` on a value, `"keep",{"Run","Swim"}` or `"match",">=2"` on a filter. The result has a header row ("Sum of km"), a bold Total row, then one row per value with blanks where nothing falls. With a column field, only the first value shows.
 
-Build one with `pivot.add` rather than typing the formula: it finds fields by their header text (or column letter), checks them, and puts the pivot on its own sheet. Change it with `pivot.update`; the user's panel writes the same formula. `get_sheet` on that sheet lists each pivot under "Pivot tables": where it sits, what it spills over, its data, its fields and its formula. In an Excel file a pivot goes out as its values with a note naming its data; a file with a PIVOT formula opens as a working pivot.
+Build one with `pivot.add` rather than typing the formula: it finds fields by header text (or column letter), checks them, and puts the pivot on its own sheet. Change it with `pivot.update`. `get_sheet` on that sheet lists each pivot under "Pivot tables" with where it sits, what it spills over, its data, fields and formula. In Excel a pivot goes out as its values; a file with a PIVOT formula opens as a working pivot.
 
-## A sheet people can use
+## Good to know
 
-- One table per block: a header row, then one row per thing. Leave a blank row or column between blocks. A header typed over rows becomes a table, with filters on each column.
-- Put inputs (prices, rates, dates) in their own cells and refer to them, rather than typing numbers into formulas.
-- Totals go in the row under a table, with `=SUM(...)` over the rows above. Sorting keeps them at the bottom.
-- Format numbers for what they are: currency, percent, dates. Bold the header and freeze it (`freeze {rows: 1}`) when the table is long.
-- A chart says one thing: a line for change over time, a bar or column to compare, a pie only for parts of a whole with few parts. Give it a title that says what to see. Left without `at`, it sits one empty column right of its data.
-- Keep what the user made. Don't move, clear or reformat their cells unless they ask.
-
-## Comments on cells
-
-A thread from `wait_for_comments` on a sheet has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`, make the change, then `reply_to_comment` in a line, with `resolve: true` when it's done.
-
-## Versions, import and export
-
-`list_versions {id}` gives the sheet's versions, newest first; edits less than a minute apart make one version, which names everyone who edited it; `restore_version {id, version}` brings one back as a new version, only when the user asks. The user exports from the title menu: Excel (.xlsx, every tab, with formulas, formats, merges, frozen panes, column widths, named ranges and the charts as Excel charts, which come back as ours) or CSV (one tab, as shown). Over HTTP it is `GET /api/artifacts/<id>/sheet/export?format=xlsx|csv&sheet=` and `POST /api/artifacts/<id>/sheet/import?format=csv|xlsx&sheet=&name=` with the file as the body.
-
-## Without MCP
-
-`openrender sheet <id> [sheet] [--range A1:F20] [--formulas]` prints a tab as it shows; `openrender sheet-ops <id> [file|-]` sends ops as JSON (`POST /api/artifacts/<id>/sheet/ops` with `{ops: [...]}`). `GET /api/artifacts/<id>/sheet/values?sheet=&range=&formulas=1&formats=1` gives the values as JSON. On disk a sheet is `project/sheet.json` (tabs, locale, time zone, named ranges) and one `project/sheets/<id>.json` per tab, one cell per line.
+- A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill.
+- The user exports to Excel (every tab, formulas and charts kept) and CSV (one tab, as shown), and imports both.
+- HTTP with no MCP tool: `GET /api/artifacts/<id>/sheet/values?sheet=&range=&formulas=1&formats=1`, `GET /api/artifacts/<id>/sheet/export?format=xlsx|csv&sheet=`, and `POST /api/artifacts/<id>/sheet/import?format=csv|xlsx&sheet=&name=` with the file as the body.
+- On disk a sheet is `project/sheet.json` (tabs, locale, time zone, named ranges) and one `project/sheets/<id>.json` per tab, one cell per line.
