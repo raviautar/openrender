@@ -1,0 +1,1779 @@
+// OpenRender whiteboard editor: the tools in the bottom bar (with the draw tray, the shape grid and the
+// sticker picker), making things, selecting, moving, resizing, connectors and their side dots, text typed in
+// place, the bar above a selection, the right-click menu, copy and paste, grouping, locking and undo. Every edit
+// becomes board ops (board-ops.js) handed to whiteboard.js, which shows them at once and sends them.
+//
+// Keys: V select, H hand, T text, F (or #) section, S sticky, P draw, R shape, L connector. Space-drag, a middle or
+// a right-button drag pans (pan.js). Delete removes, Escape clears, arrows nudge (Shift: 10 px), Enter edits the
+// text of the selection, typing with an empty sticky or shape selected writes into it. ⌘Z undo, ⇧⌘Z redo, ⌘C copy,
+// ⌘V paste, ⌘D duplicate, ⌘A select all, ⌘G group, ⇧⌘G ungroup, ⇧⌘L lock, ⌥⌘L copy a link to the item.
+//
+// Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
+
+import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
+import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
+import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
+import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl } from "./wb-draw.js";
+import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
+import { initBoardMore } from "./wb-more.js";
+import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
+import { panGesture } from "./pan.js";
+
+const $ = (s) => document.querySelector(s);
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const mod = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
+const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌥", "Alt+").replace("⌘", "Ctrl+").replace("⌫", "Del"));
+const CLIP = "openrender/whiteboard";
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const round = (v) => Math.round(v);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const DRAFT = "draft-connector";
+
+const TOOLS = {
+  select: { label: "Select", key: "V", icon: "cursor" },
+  hand: { label: "Hand", key: "H", icon: "hand" },
+  text: { label: "Text", key: "T", icon: "text" },
+  section: { label: "Section", key: "F", icon: "hash" },
+  sticky: { label: "Sticky note", key: "S", icon: "sticky" },
+  draw: { label: "Draw", key: "P", icon: "draw" },
+  connector: { label: "Connector", key: "L", icon: "connector" },
+  sticker: { label: "Stickers", key: "", icon: "sticker" },
+  media: { label: "Media", key: "", icon: "image" },
+};
+const FILL_NAMES = Object.keys(FILLS);
+const PERSON_FILLS = ["yellow", "orange", "pink", "green", "blue", "purple"];
+const INK_LIST = [["Default", ""], ...Object.keys(INKS).map((k) => [cap(k), k])];
+const BORDERS = [["None", 0], ["Thin", 1], ["Medium", 2], ["Thick", 4]];
+const WIDTHS = [["Fine", 2], ["Medium", 4], ["Bold", 8], ["Wide", 20]];
+const TEXTY = new Set(["sticky", "shape", "text"]);
+const DOTTED = new Set(["sticky", "shape", "text", "section", "image", "video", "table", "pagecard"]);
+
+export function initBoardEdit(D) {
+  const S = D.S, stage = D.stage, world = D.world;
+  const overlay = $("#overlay"), marks = overlay.querySelector(".marks"), bar = $("#toolbar");
+  const E = {
+    tool: "select", held: false, space: false,
+    shape: SHAPES.includes(store("oa-wb-shape")) ? store("oa-wb-shape") : "rect",
+    pen: { tool: PEN[store("oa-wb-pen")] || store("oa-wb-pen") === "eraser" ? store("oa-wb-pen") : "pen", color: store("oa-wb-ink") || "ink" },
+    sticker: null,
+    sel: new Set(), act: null, editing: null, pop: null, floatBar: null, barKey: null, ghost: null, connectFrom: null,
+    clip: null, pasteN: 0, pasteAt: 0, tray: null,
+  };
+  const cur = () => S.shown;
+  let more = null;              // tables, videos, lists and links (wb-more.js)
+  const item = (id, b = cur()) => b.items[id];
+  const isLocked = (id) => !!item(id)?.locked;
+  const onPage = (id) => { const it = item(id); return !!it && D.pageOf(it) === S.pageId; };
+  const boxOf = (id) => D.itemBox(id);
+  const personFill = () => {
+    const saved = store("oa-wb-fill");
+    if (FILL_NAMES.includes(saved)) return saved;
+    let h = 0;
+    for (const ch of D.user) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return PERSON_FILLS[h % PERSON_FILLS.length];
+  };
+
+  // ---------- selection: an item in a group brings the whole group
+
+  function groupOf(id) {
+    const g = item(id)?.group;
+    if (!g) return [id];
+    return D.idsOnPage().filter((k) => item(k).group === g);
+  }
+  function setSel(ids) {
+    E.sel = new Set(ids.filter(onPage));
+    renderOverlay();
+  }
+  // Sections bring the items inside them (and theirs) along when they move.
+  function withChildren(ids) {
+    const out = new Set(ids);
+    const all = D.idsOnPage();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const k of all) {
+        const p = item(k).parent;
+        if (p && out.has(p) && !out.has(k)) { out.add(k); grew = true; }
+      }
+    }
+    return [...out];
+  }
+
+  // ---------- hit tests, in canvas pixels
+
+  function distSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+  const strokeCache = new Map();
+  function strokePts(it) {
+    let c = strokeCache.get(it.d);
+    if (!c) {
+      const nums = String(it.d).match(/-?\d*\.?\d+(?:e-?\d+)?/gi)?.map(Number) || [];
+      c = [];
+      for (let i = 0; i + 1 < nums.length; i += 2) c.push([nums[i], nums[i + 1]]);
+      if (strokeCache.size > 3000) strokeCache.clear();
+      strokeCache.set(it.d, c);
+    }
+    return c;
+  }
+  function nearPath(w, pts, tol) {
+    for (let i = 1; i < pts.length; i++) if (distSeg(w.x, w.y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y) <= tol) return true;
+    return false;
+  }
+  function hitStroke(id, w, tol) {
+    const it = item(id);
+    const b = boxOf(id);
+    const sw = (it.width || PEN[it.tool]?.width || 2.5) / 2 + tol;
+    if (w.x < b.x - sw || w.x > b.x + b.w + sw || w.y < b.y - sw || w.y > b.y + b.h + sw) return false;
+    const pts = strokePts(it).map(([x, y]) => ({ x: it.x + x, y: it.y + y }));
+    if (pts.length === 1) return Math.hypot(w.x - pts[0].x, w.y - pts[0].y) <= sw;
+    return nearPath(w, pts, sw);
+  }
+  const titleBox = (it) => ({ x: it.x, y: it.y - 28, w: Math.min(it.w, 320), h: 28 });
+  const inBox = (w, b, pad = 0) => b && w.x >= b.x - pad && w.x <= b.x + b.w + pad && w.y >= b.y - pad && w.y <= b.y + b.h + pad;
+
+  function hitItem(id, w, tol) {
+    const it = item(id);
+    if (!it || id === DRAFT) return false;
+    if (it.kind === "connector") {
+      const pts = D.routeOf(id);
+      return !!pts && nearPath(w, pts, tol + (it.width || 2) / 2 + 3);
+    }
+    if (it.kind === "stroke") return hitStroke(id, w, tol);
+    if (it.kind === "section") return inBox(w, boxOf(id)) || inBox(w, titleBox(it));
+    return inBox(w, boxOf(id));
+  }
+
+  // The topmost item under a point; skip: ids to look past.
+  function hitTest(w, skip = null, filter = null) {
+    const tol = 5 / S.z;
+    const ids = D.idsOnPage();
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i];
+      if (skip?.has(id) || (filter && !filter(item(id)))) continue;
+      if (hitItem(id, w, tol)) return id;
+    }
+    return null;
+  }
+
+  // ---------- the marks over the board: outlines, handles, side dots, the bar above
+
+  function renderOverlay(rebuildBar = true) {
+    for (const k of [...E.sel]) if (!onPage(k)) E.sel.delete(k);
+    marks.replaceChildren();
+    for (const d of S.els.values()) d.el.classList.remove("sel");
+    const ids = [...E.sel];
+    if (!ids.length || E.act?.hideMarks) { hideBar(); return; }
+    if (E.editing) hideBar();
+    const single = ids.length === 1;
+    const editable = !D.readOnly;
+    for (const id of ids) {
+      const it = item(id);
+      if (it.kind === "connector") {
+        D.el(id)?.classList.add("sel");
+        const pts = D.routeOf(id);
+        if (!pts || E.editing) continue;
+        if (single && editable && !it.locked) {
+          endHandle(id, "from", pts[0]);
+          endHandle(id, "to", pts[pts.length - 1]);
+        }
+        continue;
+      }
+      const b = boxOf(id);
+      if (!b) continue;
+      const p = D.toScreen(b.x, b.y), w = b.w * S.z, h = b.h * S.z;
+      const sel = mark("sel-box wb-selbox" + (D.readOnly ? " look" : ""));
+      Object.assign(sel.style, { left: p.x + "px", top: p.y + "px", width: w + "px", height: h + "px" });
+      if (it.locked) lockBadge(p.x + w - 8, p.y - 18);
+      if (!single || !editable || it.locked || E.editing) continue;
+      if (it.kind === "text") { handle(id, "l", p.x, p.y + h / 2); handle(id, "r", p.x + w, p.y + h / 2); }
+      else if (it.kind !== "stroke") for (const c of ["nw", "ne", "sw", "se"]) handle(id, c, p.x + (c[1] === "e" ? w : 0), p.y + (c[0] === "s" ? h : 0));
+      if (it.kind === "table") more?.overlay(id, p, w, h);
+      if (DOTTED.has(it.kind)) {
+        const off = 14;
+        sideDot(id, "top", p.x + w / 2, p.y - off);
+        sideDot(id, "right", p.x + w + off, p.y + h / 2);
+        sideDot(id, "bottom", p.x + w / 2, p.y + h + off);
+        sideDot(id, "left", p.x - off, p.y + h / 2);
+      }
+    }
+    if (!single) {
+      const u = union(ids.map((k) => (item(k).kind === "connector" ? null : boxOf(k))));
+      if (u) {
+        const a = D.toScreen(u.x, u.y);
+        const g = mark("wb-group-box" + (ids.every((k) => item(k).group && item(k).group === item(ids[0]).group) ? " grouped" : ""));
+        Object.assign(g.style, { left: a.x - 4 + "px", top: a.y - 4 + "px", width: u.w * S.z + 8 + "px", height: u.h * S.z + 8 + "px" });
+      }
+    }
+    if (E.editing) return;
+    if (rebuildBar || !E.floatBar) buildBar(ids); else placeBar();
+  }
+
+  function mark(cls) {
+    const el = document.createElement("div");
+    el.className = cls;
+    marks.append(el);
+    return el;
+  }
+  function lockBadge(x, y) {
+    const el = mark("lock-badge");
+    el.innerHTML = icon("lock", 11);
+    el.title = "Locked";
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+  }
+  function handle(id, which, x, y) {
+    const el = mark("handle h-" + which);
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.addEventListener("pointerdown", (e) => startResize(e, id, which));
+  }
+  function sideDot(id, side, x, y) {
+    const el = mark("wb-dot");
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.title = "Drag to connect";
+    el.addEventListener("pointerdown", (e) => startConnect(e, id, side));
+  }
+  function endHandle(id, which, p) {
+    const s = D.toScreen(p.x, p.y);
+    const el = mark("handle round wb-end");
+    el.style.left = s.x + "px";
+    el.style.top = s.y + "px";
+    el.addEventListener("pointerdown", (e) => startEndDrag(e, id, which));
+  }
+
+  // ---------- pointer
+
+  stage.addEventListener("pointerdown", (e) => {
+    // A right press pans from anywhere on the board, a selection's handles and dots included.
+    if (e.target.closest(e.button === 2 ? "#float-bar, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']"
+      : "#float-bar, .handle, .wb-dot, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']")) return;
+    if (E.editing) { finishEdit(); return; }
+    if (E.act) return;
+    closePop();
+    closeTrays();
+    if (E.ghost) { cancelGhost(); if (e.button === 0) return; }
+    const pan = e.button === 1 || e.button === 2 || E.space || E.tool === "hand";
+    if (pan) { startPan(e); return; }
+    if (e.button !== 0) return;
+    const w = D.toWorld(e.clientX, e.clientY);
+    if (E.connectFrom) { finishConnectTo(w); return; }
+    if (E.tool === "select") { selectDown(e, w); return; }
+    if (D.readOnly) return;
+    switch (E.tool) {
+      case "text": startText(e, w); break;
+      case "sticky": startSticky(e, w); break;
+      case "draw": if (E.pen.tool === "eraser") startErase(e, w); else startStroke(e, w); break;
+      case "section": case "shape": startFrame(e, w); break;
+      case "connector": startFreeConnector(e, w); break;
+      case "sticker": placeSticker(e, w); break;
+      default: selectDown(e, w);
+    }
+  });
+  stage.addEventListener("pointermove", (e) => { if (E.act && e.pointerId === E.act.id) E.act.move(e); });
+  const endAct = (e, cancel) => {
+    const a = E.act;
+    if (!a || e.pointerId !== a.id) return;
+    E.act = null;
+    try { stage.releasePointerCapture(a.id); } catch {}
+    if (cancel) a.cancel?.(); else a.up?.(e);
+    renderOverlay();
+  };
+  stage.addEventListener("pointerup", (e) => endAct(e, false));
+  stage.addEventListener("pointercancel", (e) => endAct(e, true));
+
+  function begin(e, act) {
+    act.id = e.pointerId;
+    E.act = act;
+    try { stage.setPointerCapture(e.pointerId); } catch {}
+    hideBar();
+  }
+  function cancelAct() {
+    const a = E.act;
+    if (!a) return;
+    E.act = null;
+    try { stage.releasePointerCapture(a.id); } catch {}
+    a.cancel?.();
+    renderOverlay();
+  }
+
+  // Middle, Space, Hand and right-button drags (pan.js): a right press that doesn't move opens the menu instead.
+  const panner = panGesture({
+    stage, view: () => ({ tx: S.tx, ty: S.ty }), setView: (tx, ty) => D.setView(S.z, tx, ty),
+    openMenu: (e) => contextMenu(e),
+  });
+  function startPan(e) { begin(e, panner.act(e)); }
+
+  function selectDown(e, w) {
+    const hit = hitTest(w);
+    // A mention, a link to a page or a page card: a click (no drag) opens the page.
+    // (Under a selection's marks too: look through what is at the point.)
+    const refAt = () => {
+      for (const el of document.elementsFromPoint?.(e.clientX, e.clientY) || [e.target]) {
+        const r = el.closest?.("[data-pref]");
+        if (r && world.contains(r)) return r.dataset.pref;
+      }
+      return null;
+    };
+    const ref = hit ? refAt() : null;
+    if (hit) {
+      const ids = groupOf(hit);
+      if (e.shiftKey) {
+        const on = E.sel.has(hit);
+        for (const k of ids) { if (on) E.sel.delete(k); else E.sel.add(k); }
+        renderOverlay();
+        return;
+      }
+      const was = E.sel.has(hit);
+      if (!was) setSel(ids);
+      if (!D.readOnly) startMove(e, w, ids, was, ref);
+      else if (ref) D.openPage(ref);
+      return;
+    }
+    startMarquee(e, w);
+  }
+
+  // Ops that move items by dx, dy: free connector ends move too; attached ones follow their items.
+  function moveOps(ids, dx, dy, b = S.data) {
+    const ops = [];
+    for (const id of ids) {
+      const it = b.items[id];
+      if (!it || it.locked) continue;
+      if (it.kind === "connector") {
+        const set = {};
+        if (it.from && it.from.item == null) set.from = { x: round(it.from.x + dx), y: round(it.from.y + dy) };
+        if (it.to && it.to.item == null) set.to = { x: round(it.to.x + dx), y: round(it.to.y + dy) };
+        if (Object.keys(set).length) ops.push({ op: "item.update", id, set });
+        continue;
+      }
+      ops.push({ op: "item.update", id, set: { x: round(it.x + dx), y: round(it.y + dy) } });
+    }
+    return ops;
+  }
+
+  // After a move or a resize: items now inside a section join it; items that left one leave it.
+  function membershipOps(moved, shownBoard) {
+    const ops = [];
+    const movedSet = new Set(moved);
+    for (const id of moved) {
+      const it = shownBoard.items[id];
+      if (!it || it.kind === "connector" || it.locked) continue;
+      if (it.parent && movedSet.has(it.parent)) continue;          // it moved along with its section
+      const skip = new Set(withChildren([id]));
+      const box = D.boxFor(shownBoard)(id);
+      if (!box) continue;
+      const sec = sectionAt(shownBoard, S.pageId, box, skip);
+      if ((sec || null) !== (it.parent || null)) ops.push({ op: "item.update", id, set: { parent: sec || null } });
+    }
+    return ops;
+  }
+
+  function startMove(e, w, clicked, wasSelected, ref = null) {
+    const ids = withChildren([...E.sel]).filter((k) => !isLocked(k));
+    let moved = false, warned = false, ops = [];
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        let dx = p.x - w.x, dy = p.y - w.y;
+        if (!moved && Math.hypot(dx, dy) * S.z < 3) return;
+        if (!ids.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
+        moved = true;
+        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        ops = moveOps(ids, dx, dy);
+        D.preview(ops);
+      },
+      up(ev) {
+        if (moved && ops.length) {
+          const extra = membershipOps(ids, S.shown);
+          D.commit(ops.concat(extra), { label: "Move" });
+        } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
+        else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
+      },
+      cancel() { D.preview(null); },
+    });
+  }
+
+  function startMarquee(e, w) {
+    const base = e.shiftKey ? new Set(E.sel) : new Set();
+    const sx = e.clientX, sy = e.clientY;
+    const r0 = stage.getBoundingClientRect();
+    let box = null, moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
+        moved = true;
+        if (!box) { box = document.createElement("div"); box.className = "marquee"; overlay.append(box); }
+        Object.assign(box.style, { left: Math.min(sx, ev.clientX) - r0.left + "px", top: Math.min(sy, ev.clientY) - r0.top + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
+        E.sel = new Set(base);
+        for (const k of D.idsOnPage()) {
+          const it = item(k);
+          if (k === DRAFT) continue;
+          const b = boxOf(k);
+          if (!b) continue;
+          const hit = it.kind === "section" || it.kind === "connector" ? contains(r, b) : (b.x <= r.x + r.w && b.x + b.w >= r.x && b.y <= r.y + r.h && b.y + b.h >= r.y);
+          if (hit) for (const g of groupOf(k)) E.sel.add(g);
+        }
+        renderOverlay(false);
+      },
+      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
+      cancel() { box?.remove(); },
+    });
+  }
+
+  // ---------- resize: corners for boxes, sides for text
+
+  function startResize(e, id, which) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const it = clone(item(id, S.data));
+    const b0 = boxOf(id);
+    let ops = [], moved = false;
+    begin(e, {
+      move(ev) {
+        moved = true;
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        let set;
+        if (which === "l" || which === "r") {
+          const right = b0.x + b0.w;
+          let x = b0.x, wd;
+          if (which === "r") wd = Math.max(24, p.x - b0.x);
+          else { x = Math.min(right - 24, p.x); wd = right - x; }
+          set = { x: round(x), w: round(wd) };
+        } else {
+          const fx = which.includes("w") ? b0.x + b0.w : b0.x, fy = which.includes("n") ? b0.y + b0.h : b0.y;
+          const min = it.kind === "section" ? 80 : 24;
+          let wd = Math.max(min, Math.abs(p.x - fx)), ht = Math.max(min, Math.abs(p.y - fy));
+          const square = it.kind === "sticky" || it.kind === "sticker";
+          const keepRatio = square || (it.kind === "image" ? !ev.shiftKey : ev.shiftKey);
+          if (keepRatio) { const ratio = square ? 1 : b0.w / b0.h || 1; if (wd / ht > ratio) ht = wd / ratio; else wd = ht * ratio; }
+          const x = which.includes("w") ? fx - wd : fx, y = which.includes("n") ? fy - ht : fy;
+          set = it.kind === "sticker" ? { x: round(x), y: round(y), size: round(wd) } : { x: round(x), y: round(y), w: round(wd), h: round(ht) };
+        }
+        ops = [{ op: "item.update", id, set }];
+        D.preview(ops);
+      },
+      up() {
+        if (!moved) return;
+        let extra = [];
+        if (it.kind === "section") extra = sectionMembers(id, S.shown);
+        D.commit(ops.concat(extra), { label: "Resize" });
+      },
+      cancel() { D.preview(null); },
+    });
+  }
+
+  // A section's members after it was drawn or resized: what lies wholly inside joins, what lies outside leaves.
+  function sectionMembers(secId, b) {
+    const sec = b.items[secId];
+    const ops = [];
+    const boxFor = D.boxFor(b);
+    for (const k of ordered(b)) {
+      const it = b.items[k];
+      if (k === secId || it.kind === "connector" || D.pageOf(it) !== S.pageId || it.locked) continue;
+      const bx = boxFor(k);
+      if (!bx) continue;
+      const inside = contains(sec, bx);
+      if (inside && !it.parent && !(it.kind === "section" && contains(bx, sec))) ops.push({ op: "item.update", id: k, set: { parent: secId } });
+      else if (!inside && it.parent === secId) ops.push({ op: "item.update", id: k, set: { parent: null } });
+    }
+    return ops;
+  }
+
+  // ---------- making things
+
+  const newId = () => "i" + randomId(10);
+  function placed() { if (!E.held) setTool("select"); }
+  // A page card under an item (from "@" › Card): it opens page `pid`.
+  function addPageCard(underId, pid) {
+    const bx = boxOf(underId);
+    if (!bx || D.readOnly) return;
+    const id = newId();
+    const at = { x: Math.round(bx.x), y: Math.round(bx.y + bx.h + 16), w: PAGECARD.w, h: PAGECARD.h };
+    const card = { kind: "pagecard", page: S.pageId, ...at, target: pid };
+    const sec = parentAt(at);
+    if (sec) card.parent = sec;
+    if (D.commit([{ op: "item.add", id, item: card }], { label: "Page card" })) setSel([id]);
+  }
+  const parentAt = (box, b = S.data) => sectionAt(b, S.pageId, box) || undefined;
+
+  function startSticky(e, w) {
+    begin(e, {
+      move() {},
+      up() {
+        const s = STICKY_SIZE;
+        const x = round(w.x - s / 2), y = round(w.y - s / 2);
+        const it = { kind: "sticky", page: S.pageId, x, y, w: s, h: s, text: "", fill: personFill(), author: D.user, rot: Math.round((Math.random() * 2.4 - 1.2) * 10) / 10 };
+        const parent = parentAt({ x, y, w: s, h: s });
+        if (parent) it.parent = parent;
+        const id = newId();
+        placed();
+        if (D.commit([{ op: "item.add", id, item: it }], { label: "New sticky" })) { setSel([id]); startEdit(id); }
+      },
+    });
+  }
+
+  function startText(e, w) {
+    begin(e, {
+      move() {},
+      up() {
+        const it = { kind: "text", page: S.pageId, x: round(w.x), y: round(w.y - 12), w: 320, text: "", size: 16 };
+        const parent = parentAt({ x: it.x, y: it.y, w: 40, h: 24 });
+        if (parent) it.parent = parent;
+        const id = newId();
+        placed();
+        const ops = [{ op: "item.add", id, item: it }];
+        if (D.commit(ops, { label: "New text" })) { setSel([id]); startEdit(id, { isNew: ops }); }
+      },
+    });
+  }
+
+  // A shape or a section: drag a frame, or click for the standard size.
+  function startFrame(e, w) {
+    const kind = E.tool === "section" ? "section" : "shape";
+    let g = null, draft = null;
+    const base = kind === "section" ? { kind } : { kind, shape: E.shape };
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        if (!g && Math.hypot(p.x - w.x, p.y - w.y) * S.z < 4) return;
+        let wd = Math.abs(p.x - w.x), ht = Math.abs(p.y - w.y);
+        if (ev.shiftKey) wd = ht = Math.max(wd, ht);
+        g = { x: round(p.x < w.x ? w.x - wd : w.x), y: round(p.y < w.y ? w.y - ht : w.y), w: Math.max(1, round(wd)), h: Math.max(1, round(ht)) };
+        draft?.remove();
+        draft = drawItem(null, { ...base, ...g, title: "" }, { assetUrl: D.assetUrl });
+        draft.classList.add("draft");
+        world.append(draft);
+      },
+      up() {
+        draft?.remove();
+        if (!g || g.w * S.z < 6 || g.h * S.z < 6) {
+          const s = defaultSize(base);
+          g = { x: round(w.x - s.w / 2), y: round(w.y - s.h / 2), w: s.w, h: s.h };
+        }
+        const id = newId();
+        const it = { ...base, page: S.pageId, ...g };
+        if (kind === "section") it.title = "";
+        else it.fill = "grey";
+        const parent = parentAt(g);
+        if (parent) it.parent = parent;
+        placed();
+        const ops = [{ op: "item.add", id, item: it }];
+        if (kind === "section") {
+          const after = applyPreview(ops);
+          if (after) ops.push(...sectionMembers(id, after));
+        }
+        if (D.commit(ops, { label: kind === "section" ? "New section" : `New ${SHAPE_LABELS[E.shape].toLowerCase()}` })) {
+          setSel([id]);
+          if (kind === "section") startEdit(id);
+        }
+      },
+      cancel() { draft?.remove(); },
+    });
+  }
+
+  // The board with these ops applied, without showing or sending them.
+  function applyPreview(ops) {
+    try { D.preview(ops); const b = S.shown; D.preview(null); return b; } catch { D.preview(null); return null; }
+  }
+
+  function placeSticker(e, w) {
+    const name = E.sticker || "thumbs-up";
+    begin(e, {
+      move() {},
+      up() {
+        const s = 64;
+        const it = { kind: "sticker", page: S.pageId, x: round(w.x - s / 2), y: round(w.y - s / 2), size: s, name, author: D.user };
+        if (name === "me") it.initial = (D.user.trim()[0] || "?").toUpperCase();
+        const id = newId();
+        if (D.commit([{ op: "item.add", id, item: it }], { label: "Sticker" })) setSel([id]);
+        if (!E.held) setTool("select");
+      },
+    });
+  }
+
+  // ---------- drawing: freehand strokes, smoothed; the eraser takes whole strokes
+
+  function startStroke(e, w) {
+    const pts = [[w.x, w.y]];
+    const pen = PEN[E.pen.tool] || PEN.pen;
+    const svg = svgEl("svg", { class: "wb-item wb-stroke draft", width: 1, height: 1 });
+    svg.style.left = "0px";
+    svg.style.top = "0px";
+    const path = svgEl("path", { d: `M${w.x} ${w.y}`, fill: "none", "stroke-width": pen.width, "stroke-linecap": "round", "stroke-linejoin": "round" });
+    path.style.stroke = inkOf(E.pen.color);
+    path.style.opacity = pen.opacity;
+    svg.append(path);
+    world.append(svg);
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        const last = pts[pts.length - 1];
+        if (Math.hypot(p.x - last[0], p.y - last[1]) * S.z < 1.5) return;
+        pts.push([p.x, p.y]);
+        path.setAttribute("d", "M" + pts.map((q) => `${q[0]} ${q[1]}`).join(" L"));
+      },
+      up() {
+        svg.remove();
+        if (pts.length < 2) pts.push([pts[0][0] + 0.5, pts[0][1] + 0.5]);
+        const smooth = chaikin(chaikin(simplify(pts, 0.6 / S.z)));
+        const xs = smooth.map((q) => q[0]), ys = smooth.map((q) => q[1]);
+        const x = Math.floor(Math.min(...xs)), y = Math.floor(Math.min(...ys));
+        const r1 = (v) => Math.round(v * 10) / 10;
+        const d = "M" + smooth.map((q) => `${r1(q[0] - x)} ${r1(q[1] - y)}`).join(" L");
+        const it = { kind: "stroke", page: S.pageId, x, y, w: Math.max(1, Math.ceil(Math.max(...xs) - x)), h: Math.max(1, Math.ceil(Math.max(...ys) - y)), d, tool: E.pen.tool, color: E.pen.color };
+        D.commit([{ op: "item.add", id: newId(), item: it }], { label: "Drawing" });
+      },
+      cancel() { svg.remove(); },
+    });
+  }
+
+  function startErase(e, w) {
+    const gone = new Set();
+    const tol = 6 / S.z;
+    const look = (p) => {
+      for (const id of D.idsOnPage()) {
+        if (gone.has(id) || item(id).kind !== "stroke" || item(id).locked) continue;
+        if (hitStroke(id, p, tol)) { gone.add(id); D.hide([...gone]); }
+      }
+    };
+    look(w);
+    begin(e, {
+      hideMarks: true,
+      move(ev) { look(D.toWorld(ev.clientX, ev.clientY)); },
+      up() {
+        D.hide([]);
+        if (gone.size) D.commit([...gone].map((id) => ({ op: "item.remove", id })), { label: "Erase" });
+      },
+      cancel() { D.hide([]); },
+    });
+  }
+
+  function simplify(pts, eps) {
+    if (pts.length < 3) return pts;
+    let max = 0, idx = 0;
+    const [a, b] = [pts[0], pts[pts.length - 1]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = distSeg(pts[i][0], pts[i][1], a[0], a[1], b[0], b[1]);
+      if (d > max) { max = d; idx = i; }
+    }
+    if (max <= eps) return [a, b];
+    return simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps));
+  }
+  function chaikin(pts) {
+    if (pts.length < 3) return pts;
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p, q] = [pts[i], pts[i + 1]];
+      out.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  // ---------- connectors
+
+  const joinable = (it) => it && it.kind !== "connector" && it.kind !== "stroke";
+
+  // Where a dragged end lands: an item (snapped to its nearest side) or a spot.
+  function endAt(p, skip) {
+    const hit = hitTest(p, skip, joinable);
+    if (hit) return { item: hit, side: nearestSide(boxOf(hit), p) };
+    return { x: round(p.x), y: round(p.y) };
+  }
+
+  function connectorItem(from, to, extra = {}) {
+    const it = { kind: "connector", page: S.pageId, from, to, ...extra };
+    const last = store("oa-wb-route");
+    if (last === "straight" && !extra.route) it.route = "straight";
+    return it;
+  }
+
+  // From a side dot: an arrow follows the pointer; drop it on an item to join them, or on the board for a ghost.
+  function startConnect(e, src, side) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const from = { item: src, side };
+    const skip = new Set([src, DRAFT]);
+    let to = null, moved = false;
+    begin(e, {
+      hideMarks: true,
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        moved = true;
+        to = endAt(p, skip);
+        D.preview([{ op: "item.add", id: DRAFT, item: connectorItem(from, to) }]);
+        marks.querySelector(".wb-target")?.remove();
+        if (to.item) targetMark(to.item);
+      },
+      up() {
+        marks.querySelector(".wb-target")?.remove();
+        if (!moved || !to) { D.preview(null); return; }
+        if (to.item) {
+          D.preview(null);
+          const id = newId();
+          if (D.commit([{ op: "item.add", id, item: connectorItem(from, to) }], { label: "Connector" })) setSel([id]);
+          return;
+        }
+        showGhost(src, from, to);
+      },
+      cancel() { D.preview(null); marks.querySelector(".wb-target")?.remove(); },
+    });
+  }
+
+  function targetMark(id) {
+    const b = boxOf(id);
+    if (!b) return;
+    const p = D.toScreen(b.x, b.y);
+    const el = mark("wb-target");
+    Object.assign(el.style, { left: p.x + "px", top: p.y + "px", width: b.w * S.z + "px", height: b.h * S.z + "px" });
+  }
+
+  // The ghost: a box of the source's kind where the arrow was dropped. A click on it, or Return, makes it.
+  function showGhost(src, from, to) {
+    const s = item(src);
+    const like = s.kind === "sticky" ? { kind: "sticky", w: s.w, h: s.h, fill: s.fill || personFill() }
+      : s.kind === "shape" ? { kind: "shape", shape: s.shape, w: s.w, h: s.h, fill: s.fill ?? "grey" }
+        : { kind: "shape", shape: "rect", w: 200, h: 100, fill: "grey" };
+    const sp = sidePoint(boxOf(src), from.side);
+    const dx = to.x - sp.x, dy = to.y - sp.y;
+    let x, y, side;
+    if (Math.abs(dx) >= Math.abs(dy)) { side = dx >= 0 ? "left" : "right"; x = dx >= 0 ? to.x : to.x - like.w; y = to.y - like.h / 2; }
+    else { side = dy >= 0 ? "top" : "bottom"; y = dy >= 0 ? to.y : to.y - like.h; x = to.x - like.w / 2; }
+    const g = { ...like, x: round(x), y: round(y) };
+    const el = document.createElement("div");
+    el.className = "wb-ghost";
+    Object.assign(el.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
+    el.innerHTML = "<span>Click or Return</span>";
+    world.append(el);
+    E.ghost = { el, src, from, g, side };
+    el.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); makeGhost(); });
+  }
+  function cancelGhost() {
+    if (!E.ghost) return;
+    E.ghost.el.remove();
+    E.ghost = null;
+    D.preview(null);
+  }
+  function makeGhost() {
+    const gh = E.ghost;
+    if (!gh) return;
+    gh.el.remove();
+    E.ghost = null;
+    D.preview(null);
+    const id = newId(), cid = newId();
+    const it = { ...gh.g, page: S.pageId };
+    if (it.kind === "sticky") Object.assign(it, { text: "", author: D.user, rot: Math.round((Math.random() * 2.4 - 1.2) * 10) / 10 });
+    else it.text = "";
+    const parent = parentAt(gh.g);
+    if (parent) it.parent = parent;
+    const ops = [{ op: "item.add", id, item: it }, { op: "item.add", id: cid, item: connectorItem(gh.from, { item: id, side: gh.side }) }];
+    if (D.commit(ops, { label: "New connected item" })) { setSel([id]); startEdit(id); }
+  }
+
+  // Dragging a selected connector's end: join it to another item, or leave it on the board.
+  function startEndDrag(e, id, which) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const c = item(id);
+    const other = which === "from" ? c.to?.item : c.from?.item;
+    const skip = new Set([id, DRAFT, ...(other ? [other] : [])]);
+    let end = null;
+    begin(e, {
+      move(ev) {
+        end = endAt(D.toWorld(ev.clientX, ev.clientY), skip);
+        D.preview([{ op: "item.update", id, set: { [which]: end } }]);
+        marks.querySelector(".wb-target")?.remove();
+        if (end.item) targetMark(end.item);
+      },
+      up() {
+        marks.querySelector(".wb-target")?.remove();
+        if (end) D.commit([{ op: "item.update", id, set: { [which]: end } }], { label: "Connector end" }); else D.preview(null);
+      },
+      cancel() { D.preview(null); },
+    });
+  }
+
+  // The connector tool: drag from anything to anything.
+  function startFreeConnector(e, w) {
+    const start = endAt(w, new Set([DRAFT]));
+    const from = start.item ? { item: start.item } : start;
+    let to = null;
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        to = endAt(p, new Set([DRAFT, ...(from.item ? [from.item] : [])]));
+        D.preview([{ op: "item.add", id: DRAFT, item: connectorItem(from, to) }]);
+      },
+      up() {
+        D.preview(null);
+        placed();
+        if (!to) return;
+        const a = from.item ? sidePoint(boxOf(from.item), nearestSide(boxOf(from.item), w)) : from;
+        const b = to.item ? sidePoint(boxOf(to.item), to.side) : to;
+        if (Math.hypot(a.x - b.x, a.y - b.y) * S.z < 8) return;
+        const id = newId();
+        if (D.commit([{ op: "item.add", id, item: connectorItem(from, to) }], { label: "Connector" })) setSel([id]);
+      },
+      cancel() { D.preview(null); },
+    });
+  }
+
+  // Connect to…: the next click on an item joins the selection to it.
+  function connectTo() {
+    const src = [...E.sel].find((k) => joinable(item(k)));
+    if (!src) return;
+    E.connectFrom = src;
+    stage.classList.add("connecting");
+    toast("Click the item to connect to. Esc to stop.");
+  }
+  function finishConnectTo(w) {
+    const src = E.connectFrom;
+    E.connectFrom = null;
+    stage.classList.remove("connecting");
+    const hit = hitTest(w, new Set([src]), joinable);
+    if (!hit) return;
+    const id = newId();
+    if (D.commit([{ op: "item.add", id, item: connectorItem({ item: src }, { item: hit }) }], { label: "Connector" })) setSel([id]);
+  }
+
+  // ---------- text typed in place: a sticky's, a shape's, a text's, a section's title, a connector's label
+
+  stage.addEventListener("dblclick", (e) => {
+    if (e.target.closest("#float-bar, .handle, .wb-dot, [contenteditable='plaintext-only']")) return;
+    if (E.tool !== "select" || D.readOnly) return;
+    const w = D.toWorld(e.clientX, e.clientY);
+    const hit = hitTest(w);
+    if (!hit) return;
+    const it = item(hit);
+    if (it.locked) return;
+    if (it.kind === "table") { const c = more.cellAt(hit, w); if (c) { setSel([hit]); more.editCell(hit, c.r, c.c); } return; }
+    if (TEXTY.has(it.kind) || it.kind === "connector") { setSel([hit]); startEdit(hit); }
+    else if (it.kind === "section" && inBox(w, titleBox(it))) { setSel([hit]); startEdit(hit); }
+  });
+
+  function startEdit(id, { replace = null, isNew = null } = {}) {
+    finishEdit();
+    const it = item(id);
+    if (!it || D.readOnly) return;
+    let el = D.el(id);
+    if (!el) return;
+    let target, field;
+    if (it.kind === "section") { target = el.querySelector(".wb-sec-title"); field = "title"; }
+    else if (it.kind === "connector") {
+      field = "label";
+      target = el.querySelector(".wb-label");
+      if (!target) {
+        const pts = D.routeOf(id);
+        if (!pts) return;
+        const m = midOf(pts);
+        target = document.createElement("div");
+        target.className = "wb-label wb-label-new";
+        target.style.left = (m.x - parseFloat(el.style.left)) + "px";
+        target.style.top = (m.y - parseFloat(el.style.top)) + "px";
+        el.append(target);
+      }
+    } else { target = el.querySelector(".wb-txt"); field = "text"; }
+    if (!target) return;
+    D.setEditing(id);
+    const before = it[field] || "";
+    target.contentEditable = "plaintext-only";
+    target.spellcheck = true;
+    if (replace != null) target.textContent = replace;
+    else if (field === "text" && hasRefs(it.text)) { target.replaceChildren(); fillRich(target, it.text, D.pageInfo); }
+    else if (it.list || it.link) target.textContent = it[field] || "";
+    el.classList.add("editing");
+    E.editing = { id, field, target, el, before, isNew };
+    renderOverlay();
+    target.focus({ preventScroll: true });
+    const r = document.createRange();
+    r.selectNodeContents(target);
+    r.collapse(false);
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    const single = field !== "text" || it.kind === "text";
+    // "@" mentions, links or cards a page (wb-refs.js); its keys come first.
+    const at = field === "text" ? atMenu(target, { pages: () => pagesForAt(S.shown.pages, S.pageId), onCard: (pid) => { finishEdit(); addPageCard(id, pid); } }) : null;
+    if (at) E.at = at;
+    target.addEventListener("keydown", (ev) => { if (at?.keydown(ev)) ev.stopPropagation(); });
+    target.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") { ev.preventDefault(); finishEdit(); return; }
+      if (ev.key === "Enter" && (mod(ev) || (single && !ev.shiftKey && it.kind !== "text"))) { ev.preventDefault(); finishEdit(); return; }
+      if (ev.key === "Enter" && it.kind === "text" && !ev.shiftKey) { ev.preventDefault(); finishEdit(); }
+    });
+    target.addEventListener("input", () => {
+      if (it.kind === "text") { D.measure(id); renderOverlay(false); }
+    });
+    target.addEventListener("blur", () => { if (E.editing?.target === target) finishEdit(); });
+    target.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  }
+
+  function midOf(pts) {
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    let left = total / 2;
+    for (let i = 1; i < pts.length; i++) {
+      const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      if (left <= l) { const t = l ? left / l : 0; return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t }; }
+      left -= l;
+    }
+    return pts[0];
+  }
+
+  function finishEdit() {
+    const ed = E.editing;
+    if (!ed) return;
+    E.editing = null;
+    E.at?.close(); E.at = null;
+    const text = readRich(ed.target).replace(/\n+$/, "").replace(/ /g, " ");
+    ed.target.contentEditable = "false";
+    ed.target.removeAttribute("contenteditable");
+    ed.el.classList.remove("editing");
+    D.setEditing(null);
+    const d = S.els.get(ed.id);
+    if (d) d.key = null;
+    const it = S.data.items[ed.id];
+    if (it) {
+      if (ed.isNew && !text.trim()) {
+        D.commit([{ op: "item.remove", id: ed.id }], { record: false });
+        D.dropLastUndo(ed.isNew);
+        E.sel.delete(ed.id);
+      } else if (text !== (it[ed.field] || "")) {
+        const value = ed.field === "label" && !text.trim() ? null : text;
+        D.commit([{ op: "item.update", id: ed.id, set: { [ed.field]: value } }], { label: "Edit text" });
+      } else D.render();
+    } else D.render();
+    renderOverlay();
+    stage.focus({ preventScroll: true });
+  }
+
+  // ---------- the bar above a selection
+
+  function hideBar() {
+    E.floatBar?.remove();
+    E.floatBar = null;
+    E.barKey = null;
+    closePop();
+  }
+
+  const B = (b, inner, label, extra = "") => `<button type="button" class="icon-btn" data-b="${b}" aria-label="${esc(label)}" data-tip="${esc(label)}"${extra}>${inner}</button>`;
+  const SEP = '<span class="sep"></span>';
+
+  function buildBar(ids) {
+    if (E.act || !ids.length) { hideBar(); return; }
+    const items = ids.map((k) => item(k));
+    if (D.readOnly) { hideBar(); return; }
+    const sig = JSON.stringify([ids, items]);
+    if (sig === E.barKey && E.floatBar) { placeBar(); return; }
+    const popOpen = E.pop && E.floatBar?.contains(E.pop.anchor) ? E.pop.anchor.dataset.b : null;
+    hideBar();
+    const lock = ids.every(isLocked);
+    const lockBtn = B("lock", icon(lock ? "lock" : "unlock", 16), `${lock ? "Unlock" : "Lock"}  ${K("⇧⌘L")}`, ` aria-pressed="${lock}"`);
+    const commentBtn = B("comment", icon("comment", 16), "Comment");
+    const moreBtn = B("more", icon("more", 16), "More", ' aria-haspopup="menu"');
+    const parts = [];
+    const one = items[0];
+    if (ids.length > 1) {
+      const fillable = items.filter((it) => ["sticky", "shape", "section"].includes(it.kind));
+      if (fillable.length) parts.push(B("fill", `<span class="swatch" style="background:${esc(fillOf(fillable[0].fill, fillable[0].kind === "shape" ? FILLS.grey : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
+      const grouped = ids.every((k) => item(k).group && item(k).group === one.group);
+      parts.push(B(grouped ? "ungroup" : "group", icon(grouped ? "ungroup" : "group", 16), grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`));
+      parts.push(B("tidy", icon("tidy", 16), "Tidy up"), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
+    } else {
+      const k = one.kind;
+      if (k === "shape") parts.push(`<button type="button" class="text-btn wb-kind-btn" data-b="shapekind" aria-haspopup="menu" aria-label="Shape" data-tip="Shape">${shapeIcon(one.shape, 16)}${icon("down", 12)}</button>`);
+      if (TEXTY.has(k)) {
+        const size = one.kind === "shape" ? (one.textSize || 16) : (one.size || 16);
+        const named = TEXT_SIZES.find((s) => s[1] === size);
+        parts.push(`<button type="button" class="text-btn size-btn" data-b="size" aria-haspopup="menu" aria-label="Text size">${named ? `<span>${named[0]}</span>` : ""}<span class="num">${size}</span>${icon("down", 12)}</button>`,
+          B("bold", icon("bold", 16), "Bold", ` aria-pressed="${!!one.bold}"`),
+          B("italic", icon("italic", 16), "Italic", ` aria-pressed="${!!one.italic}"`),
+          B("underline", icon("underline", 16), "Underline", ` aria-pressed="${!!one.underline}"`),
+          B("ink", `<span class="ink-a" style="--ink:${esc(inkOf(one.color, "currentColor"))}">A</span>`, "Text colour", ' aria-haspopup="menu"'));
+      }
+      if (k === "sticky" || k === "shape" || k === "section") {
+        parts.push(B("fill", `<span class="swatch${one.fill === "transparent" ? " none" : ""}" style="background:${esc(fillOf(one.fill, k === "shape" ? FILLS.grey : k === "section" ? "#f6f7f9" : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
+      }
+      if (k === "shape") parts.push(B("border", icon("border", 16), "Border", ' aria-haspopup="menu"'));
+      if (more) parts.push(...more.barParts(one));
+      if (TEXTY.has(k)) parts.push(B("align", icon(one.align === "right" ? "alignRight" : one.align === "left" || (!one.align && k !== "shape") ? "alignLeft" : "alignCenter", 16), "Align", ' aria-haspopup="menu"'));
+      if (k === "connector") {
+        parts.push(B("route", icon(one.route === "straight" ? "straight" : "elbow", 16), "Route", ' aria-haspopup="menu"'),
+          B("head", icon(one.head === "both" ? "headBoth" : one.head === "none" ? "headNone" : "headEnd", 16), "Arrow heads", ' aria-haspopup="menu"'),
+          B("dash", icon("dash", 16), "Dashed", ` aria-pressed="${!!one.dash}"`),
+          B("linecolor", `<span class="swatch" style="background:${esc(inkOf(one.color, "var(--wb-line)"))}"></span>`, "Colour", ' aria-haspopup="menu"'),
+          B("label", icon("label", 16), "Label"));
+      }
+      if (k === "stroke") {
+        parts.push(B("linecolor", `<span class="swatch" style="background:${esc(inkOf(one.color))}"></span>`, "Colour", ' aria-haspopup="menu"'),
+          B("width", icon("weight", 16), "Width", ' aria-haspopup="menu"'));
+      }
+      if (k === "sticker") parts.push(`<button type="button" class="text-btn size-btn" data-b="stickersize" aria-haspopup="menu" aria-label="Size"><span class="num">${one.size || 64}</span>${icon("down", 12)}</button>`);
+      if (parts.length) parts.push(SEP);
+      parts.push(lockBtn);
+      if (k !== "stroke" && k !== "connector") parts.push(commentBtn);
+      parts.push(moreBtn);
+    }
+    showBar(parts, sig, popOpen);
+  }
+
+  function showBar(parts, sig, popOpen = null) {
+    const el = document.createElement("div");
+    el.id = "float-bar";
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", "Selection");
+    el.innerHTML = parts.join("");
+    overlay.append(el);
+    E.floatBar = el;
+    E.barKey = sig;
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || b.getAttribute("aria-disabled") === "true") return;
+      barAction(b.dataset.b, b);
+    });
+    placeBar();
+    if (popOpen) el.querySelector(`[data-b="${popOpen}"]`)?.click();
+  }
+
+  function placeBar() {
+    const el = E.floatBar;
+    if (!el) return;
+    const u = union([...E.sel].map((k) => boxOf(k)));
+    if (!u) return;
+    const a = D.toScreen(u.x, u.y), b = D.toScreen(u.x + u.w, u.y + u.h);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = (a.x + b.x) / 2 - w / 2, y = a.y - h - 22;
+    if (y < 8) y = b.y + 22;
+    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (E.pop) placePop();
+  }
+
+  // The same fields on every selected item (of the kinds given).
+  function setAll(set, label = "Style", kinds = null) {
+    const ops = [...E.sel].filter((k) => !kinds || kinds.includes(item(k).kind)).map((k) => ({ op: "item.update", id: k, set }));
+    if (ops.length) D.commit(ops, { label });
+  }
+
+  function barAction(what, anchor) {
+    const id = [...E.sel][0];
+    const it = item(id);
+    if (more?.barAction(what, anchor, id, it)) return;
+    switch (what) {
+      case "lock": toggleLock(); break;
+      case "comment": D.hooks.comment?.("i:" + id); break;
+      case "delete": del(); break;
+      case "more": openMenu(anchor, menuItems(id), { align: "right" }); break;
+      case "group": group(); break;
+      case "ungroup": ungroup(); break;
+      case "tidy": tidy(); break;
+      case "bold": case "italic": case "underline": setAll({ [what]: it[what] ? null : true }, cap(what)); break;
+      case "dash": setAll({ dash: it.dash ? null : true }, "Dash"); break;
+      case "label": startEdit(id); break;
+      case "size": {
+        const key = it.kind === "shape" ? "textSize" : "size";
+        const size = it[key] || 16;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of TEXT_SIZES) el.append(popItem(`${name}<span class="num">${v}</span>`, v === size, () => setAll({ [key]: v === 16 ? null : v }, "Text size")));
+          numRow(el, "Custom", size, 8, 400, (v) => setAll({ [key]: v }, "Text size"));
+        });
+        break;
+      }
+      case "stickersize": {
+        const size = it.size || 64;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of [["Small", 40], ["Medium", 64], ["Large", 120], ["Huge", 240]]) el.append(popItem(`${name}<span class="num">${v}</span>`, v === size, () => setAll({ size: v }, "Size")));
+        });
+        break;
+      }
+      case "ink": swatchPop(anchor, INK_LIST, it.color || "", (v) => setAll({ color: v || null }, "Text colour"), (v) => inkOf(v)); break;
+      case "linecolor": swatchPop(anchor, INK_LIST, it.color || "", (v) => { setAll({ color: v || null }, "Colour"); if (it.kind === "stroke" && v) { E.pen.color = v; store("oa-wb-ink", v); } }, (v) => inkOf(v, "var(--wb-line)")); break;
+      case "fill": {
+        const kinds = ["sticky", "shape", "section"];
+        const list = FILL_NAMES.map((f) => [cap(f), f]);
+        if (it.kind === "shape" || it.kind === "section") list.push(["None", "transparent"]);
+        swatchPop(anchor, list, it.fill || (it.kind === "shape" ? "grey" : it.kind === "section" ? "" : "yellow"), (v) => {
+          setAll({ fill: v }, "Colour", kinds);
+          if (it.kind === "sticky" && FILL_NAMES.includes(v)) store("oa-wb-fill", v);
+        }, (v) => fillOf(v));
+        break;
+      }
+      case "border": {
+        const bw = it.border || 0;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of BORDERS) el.append(popItem(name, bw === v, () => setAll({ border: v || null }, "Border", ["shape"])));
+        });
+        break;
+      }
+      case "width": {
+        const w = it.width || PEN[it.tool]?.width || 2.5;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of WIDTHS) el.append(popItem(`<span class="weight" style="height:${Math.max(1, Math.min(8, v / 2))}px"></span>${name}`, Math.abs(w - v) < 1, () => setAll({ width: v }, "Width", ["stroke"])));
+        });
+        break;
+      }
+      case "align": {
+        const cur0 = it.align || (it.kind === "shape" ? "center" : "left");
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v, ic] of [["Left", "left", "alignLeft"], ["Centre", "center", "alignCenter"], ["Right", "right", "alignRight"]]) {
+            el.append(popItem(`${icon(ic, 15)}${name}`, cur0 === v, () => setAll({ align: v }, "Align")));
+          }
+        });
+        break;
+      }
+      case "shapekind": {
+        pop(anchor, (el) => {
+          el.classList.add("wb-shape-grid");
+          for (const s of SHAPES) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "icon-btn";
+            b.setAttribute("aria-label", SHAPE_LABELS[s]);
+            b.title = SHAPE_LABELS[s];
+            b.setAttribute("aria-pressed", String(s === it.shape));
+            b.innerHTML = shapeIcon(s, 20);
+            b.addEventListener("click", () => { closePop(); setAll({ shape: s }, "Shape", ["shape"]); });
+            el.append(b);
+          }
+        });
+        break;
+      }
+      case "route": pop(anchor, (el) => {
+        el.classList.add("list");
+        for (const [name, v, ic] of [["Elbow", "elbow", "elbow"], ["Straight", "straight", "straight"]]) {
+          el.append(popItem(`${icon(ic, 15)}${name}`, (it.route || "elbow") === v, () => { setAll({ route: v === "elbow" ? null : v }, "Route", ["connector"]); store("oa-wb-route", v); }));
+        }
+      }); break;
+      case "head": pop(anchor, (el) => {
+        el.classList.add("list");
+        for (const [name, v, ic] of [["Arrow at the end", "end", "headEnd"], ["Arrows at both ends", "both", "headBoth"], ["No arrow", "none", "headNone"]]) {
+          el.append(popItem(`${icon(ic, 15)}${name}`, (it.head || "end") === v, () => setAll({ head: v === "end" ? null : v }, "Arrow heads", ["connector"])));
+        }
+      }); break;
+    }
+  }
+
+  // ---------- small pop-overs
+
+  function pop(anchor, build) {
+    const again = E.pop?.anchor === anchor;
+    closePop();
+    if (again) return;
+    const el = document.createElement("div");
+    el.className = "pop";
+    el.setAttribute("role", "menu");
+    build(el);
+    document.body.append(el);
+    anchor.setAttribute("aria-expanded", "true");
+    E.pop = { el, anchor };
+    placePop();
+  }
+  function placePop() {
+    const { el, anchor } = E.pop;
+    if (!anchor.isConnected) { closePop(); return; }
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let top = r.bottom + 6;
+    if (top + h > innerHeight - 8) top = r.top - h - 6;
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+    el.style.top = Math.max(8, top) + "px";
+  }
+  function closePop() {
+    if (!E.pop) return;
+    E.pop.anchor.setAttribute("aria-expanded", "false");
+    E.pop.el.remove();
+    E.pop = null;
+  }
+  function popItem(html, checked, onSelect) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(!!checked));
+    b.innerHTML = `<span class="check">${checked ? icon("check", 14) : ""}</span><span class="label">${html}</span>`;
+    b.addEventListener("click", () => { closePop(); onSelect(); });
+    return b;
+  }
+  function numRow(el, label, value, min, max, onSet) {
+    const row = document.createElement("label");
+    row.className = "num-row";
+    row.innerHTML = `<span>${esc(label)}</span><input type="number" min="${min}" max="${max}" step="1" value="${value}" aria-label="${esc(label)} size in pixels">`;
+    const input = row.querySelector("input");
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { const v = Math.round(Number(input.value)); if (v >= min && v <= max) { closePop(); onSet(v); } }
+      if (e.key === "Escape") closePop();
+    });
+    el.append(row);
+  }
+  function swatchPop(anchor, list, current, onSelect, colorOf = (v) => v) {
+    pop(anchor, (el) => {
+      el.classList.add("swatches");
+      for (const [name, v] of list) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "sw" + (v === "transparent" ? " none" : "") + (v === "" ? " default" : "");
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(v === current));
+        b.setAttribute("aria-label", name);
+        b.title = name;
+        b.style.background = v === "" ? "" : (colorOf(v) || "");
+        b.addEventListener("click", () => { closePop(); onSelect(v); });
+        el.append(b);
+      }
+    });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (E.pop && !E.pop.el.contains(e.target) && !E.pop.anchor.contains(e.target)) closePop();
+  }, true);
+
+  // ---------- commands
+
+  function toggleLock() {
+    if (D.readOnly) return;
+    const ids = [...E.sel];
+    if (!ids.length) return;
+    const lock = ids.some((k) => !isLocked(k));
+    D.commit(ids.map((k) => ({ op: "item.update", id: k, set: { locked: lock ? true : null } })), { label: lock ? "Lock" : "Unlock" });
+  }
+
+  // Delete: connectors first, so the items they hang on can go after them.
+  function del() {
+    if (D.readOnly) return;
+    const ids = [...E.sel];
+    const gone = ids.filter((k) => !isLocked(k));
+    if (!gone.length) { if (ids.length) toast("Locked: unlock it to delete it"); return; }
+    const conns = gone.filter((k) => item(k).kind === "connector");
+    const rest = gone.filter((k) => item(k).kind !== "connector");
+    const ops = conns.map((k) => ({ op: "item.remove", id: k }));
+    // Connectors that hang on deleted items go with them: leave them out of the list.
+    for (const k of rest) ops.push({ op: "item.remove", id: k });
+    if (D.commit(dedupeRemoves(ops), { label: "Delete" })) setSel(ids.filter(isLocked));
+  }
+  function dedupeRemoves(ops) {
+    const b = clone(S.data);
+    const out = [];
+    for (const op of ops) {
+      if (!b.items[op.id]) continue;
+      out.push(op);
+      for (const [k, c] of Object.entries(b.items)) if (c.kind === "connector" && (c.from?.item === op.id || c.to?.item === op.id)) delete b.items[k];
+      delete b.items[op.id];
+    }
+    return out;
+  }
+
+  function nudge(dx, dy) {
+    const ids = withChildren([...E.sel]).filter((k) => !isLocked(k));
+    if (ids.length) D.commit(moveOps(ids, dx, dy), { label: "Nudge" });
+  }
+
+  function reorder(front) {
+    const ids = [...E.sel];
+    if (!ids.length) return;
+    const all = ordered(S.data);
+    const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
+    D.commit([{ op: "order.set", order: front ? rest.concat(picked) : picked.concat(rest) }], { label: front ? "Bring to front" : "Send to back" });
+  }
+
+  function group() {
+    const ids = [...E.sel];
+    if (ids.length < 2) return;
+    const g = "g" + randomId(8);
+    D.commit([{ op: "group", ids, group: g }], { label: "Group" });
+  }
+  function ungroup() {
+    const ids = [...E.sel].filter((k) => item(k).group);
+    if (!ids.length) return;
+    D.commit([{ op: "ungroup", ids }], { label: "Ungroup" });
+  }
+
+  // Tidy up: the selection on an even grid, in reading order, from where its top left is.
+  function tidy() {
+    const ids = [...E.sel].filter((k) => item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)));
+    if (ids.length < 2) return;
+    const boxes = new Map(ids.map((k) => [k, boxOf(k)]));
+    const u = union([...boxes.values()]);
+    const cw = Math.max(...[...boxes.values()].map((b) => b.w)), ch = Math.max(...[...boxes.values()].map((b) => b.h));
+    const rowH = ch / 2;
+    const sorted = ids.sort((a, b) => Math.round(boxes.get(a).y / rowH) - Math.round(boxes.get(b).y / rowH) || boxes.get(a).x - boxes.get(b).x);
+    const cols = Math.max(1, Math.min(sorted.length, Math.round(u.w / (cw + 24)) || Math.ceil(Math.sqrt(sorted.length))));
+    const gap = 24;
+    const ops = [];
+    sorted.forEach((k, i) => {
+      const b = boxes.get(k);
+      const x = u.x + (i % cols) * (cw + gap) + (cw - b.w) / 2, y = u.y + Math.floor(i / cols) * (ch + gap) + (ch - b.h) / 2;
+      ops.push(...moveOps(withChildren([k]), round(x - b.x), round(y - b.y)));
+    });
+    D.commit(ops, { label: "Tidy up" });
+  }
+
+  // ---------- copy, paste, duplicate (between whiteboards too)
+
+  function clipOf(ids) {
+    const all = new Set(withChildren(ids));
+    // Connectors between copied items come along.
+    for (const k of D.idsOnPage()) {
+      const c = item(k);
+      if (c.kind === "connector" && (!c.from?.item || all.has(c.from.item)) && (!c.to?.item || all.has(c.to.item)) && (c.from?.item || c.to?.item) && [c.from?.item, c.to?.item].some((x) => x && ids.includes(x))) all.add(k);
+    }
+    const order = ordered(S.data).filter((k) => all.has(k));
+    const items = order.map((k) => {
+      const it = clone(S.data.items[k]);
+      if (it.kind === "connector") {
+        // An end on an item that is not copied becomes a spot.
+        for (const end of ["from", "to"]) {
+          if (it[end]?.item && !all.has(it[end].item)) {
+            const pts = D.routeOf(k);
+            const p = pts ? (end === "from" ? pts[0] : pts[pts.length - 1]) : { x: 0, y: 0 };
+            it[end] = { x: round(p.x), y: round(p.y) };
+          }
+        }
+      }
+      return { id: k, item: it, box: it.kind === "connector" ? null : boxOf(k) };
+    });
+    return { kind: CLIP, v: 1, at: Date.now(), from: S.a.id, page: S.pageId, items };
+  }
+
+  function copy() {
+    const ids = [...E.sel];
+    if (!ids.length) return;
+    const clip = clipOf(ids);
+    E.clip = clip;
+    try { localStorage.setItem("oa-board-clip", JSON.stringify(clip)); } catch {}
+    toast(`Copied ${clip.items.length} item${clip.items.length === 1 ? "" : "s"}`);
+  }
+
+  function readClip() {
+    let ls = null;
+    try { ls = JSON.parse(localStorage.getItem("oa-board-clip") || "null"); } catch {}
+    if (ls?.kind !== CLIP) ls = null;
+    if (E.clip && (!ls || ls.at <= E.clip.at)) return E.clip;
+    return ls;
+  }
+
+  function clipBounds(clip) {
+    return union(clip.items.map((c) => c.box).filter(Boolean)) || { x: 0, y: 0, w: 0, h: 0 };
+  }
+
+  function paste(clip = readClip(), offset = null) {
+    if (D.readOnly || !clip?.items?.length) return;
+    const u = clipBounds(clip);
+    let dx, dy;
+    if (offset) ({ dx, dy } = offset);
+    else {
+      const vw = stage.clientWidth, vh = stage.clientHeight;
+      const view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
+      const visible = u.x <= view.x + view.w && u.x + u.w >= view.x && u.y <= view.y + view.h && u.y + u.h >= view.y;
+      if (clip.from === S.a.id && clip.page === S.pageId && visible) {
+        E.pasteN = E.pasteAt === clip.at ? E.pasteN + 1 : 1;
+        dx = dy = 24 * E.pasteN;
+      } else {
+        E.pasteN = 0;
+        dx = round(view.x + view.w / 2 - (u.x + u.w / 2));
+        dy = round(view.y + view.h / 2 - (u.y + u.h / 2));
+      }
+      E.pasteAt = clip.at;
+    }
+    const map = new Map(clip.items.map((c) => [c.id, newId()]));
+    const groups = new Map();
+    const ops = [], ids = [];
+    for (const { id, item: src } of clip.items) {
+      const it = clone(src);
+      delete it.locked;
+      it.page = S.pageId;
+      if (it.parent) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
+      if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); }
+      if (it.kind === "connector") {
+        for (const end of ["from", "to"]) {
+          const e0 = it[end];
+          if (e0?.item) it[end] = { ...e0, item: map.get(e0.item) };
+          else if (e0) it[end] = { x: round(e0.x + dx), y: round(e0.y + dy) };
+        }
+      } else { it.x = round(it.x + dx); it.y = round(it.y + dy); }
+      ops.push({ op: "item.add", id: map.get(id), item: it });
+      ids.push(map.get(id));
+    }
+    if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) setSel(ids.filter((k) => item(k)?.kind !== "connector" || ids.length === 1));
+  }
+
+  function duplicate() {
+    if (D.readOnly || !E.sel.size) return;
+    paste(clipOf([...E.sel]), { dx: 24, dy: 24 });
+  }
+
+  function copyLink(id) {
+    const url = `${location.origin}${location.pathname}#item-${encodeURIComponent(id)}`;
+    const done = () => toast("Link to the item copied");
+    try { navigator.clipboard.writeText(url).then(done, () => toast(url, { ms: 6000 })); } catch { toast(url, { ms: 6000 }); }
+  }
+
+  // Pictures: from the Media button, dropped on the board, or pasted.
+  async function addImages(files, at = null) {
+    const imgs = [...files].filter((f) => /^image\//.test(f.type));
+    if (!imgs.length || D.readOnly) return false;
+    const view = { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
+    const c = at || view;
+    const ops = [], ids = [];
+    let x = c.x;
+    for (const f of imgs) {
+      let src;
+      try { src = await D.upload(f); } catch (e) { toast(e.message, { error: true }); continue; }
+      const size = await imageSize(f).catch(() => ({ w: 320, h: 240 }));
+      const scale = Math.min(1, 480 / Math.max(size.w, size.h));
+      const w = round(size.w * scale), h = round(size.h * scale);
+      const id = newId();
+      ops.push({ op: "item.add", id, item: { kind: "image", page: S.pageId, x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h, src } });
+      ids.push(id);
+      x += w + 24;
+    }
+    if (ops.length && D.commit(ops, { label: "Picture" })) setSel(ids);
+    return true;
+  }
+  function imageSize(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { resolve({ w: img.naturalWidth || 320, h: img.naturalHeight || 240 }); URL.revokeObjectURL(url); };
+      img.onerror = () => { reject(new Error("not an image")); URL.revokeObjectURL(url); };
+      img.src = url;
+    });
+  }
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = "image/*";
+  fileInput.multiple = true;
+  fileInput.hidden = true;
+  document.body.append(fileInput);
+  fileInput.addEventListener("change", () => { addImages(fileInput.files); fileInput.value = ""; });
+  stage.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); stage.classList.add("dropping"); } });
+  stage.addEventListener("dragleave", () => stage.classList.remove("dropping"));
+  stage.addEventListener("drop", (e) => {
+    stage.classList.remove("dropping");
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    const at = D.toWorld(e.clientX, e.clientY);
+    more.addVideos(e.dataTransfer.files, at);
+    addImages(e.dataTransfer.files, at);
+  });
+  document.addEventListener("paste", (e) => {
+    if (e.target.closest?.("input, textarea, [contenteditable]") || document.body.classList.contains("play-open")) return;
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addImages(files); return; }
+    if (files.some((f) => /^video\//.test(f.type))) { e.preventDefault(); more.addVideos(files); return; }
+    e.preventDefault();
+    paste();
+  });
+
+  // ---------- menus
+
+  function menuItems(id) {
+    if (!id) {
+      return [
+        { label: "Paste", icon: "page", hint: K("⌘V"), disabled: D.readOnly || !readClip(), onSelect: () => paste() },
+        { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(D.idsOnPage()) },
+      ];
+    }
+    const ids = [...E.sel];
+    const locked = ids.every(isLocked);
+    const grouped = ids.some((k) => item(k).group);
+    const items = [
+      { label: "Copy link to item", icon: "link", hint: K("⌥⌘L"), disabled: ids.length !== 1, onSelect: () => copyLink(id) },
+      { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
+    ];
+    if (D.readOnly) return items;
+    items.push(
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !readClip(), onSelect: () => paste() },
+      { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
+      "-",
+      grouped ? { label: "Ungroup", icon: "ungroup", hint: K("⇧⌘G"), onSelect: ungroup } : { label: "Group", icon: "group", hint: K("⌘G"), disabled: ids.length < 2, onSelect: group },
+      { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⇧⌘L"), onSelect: toggleLock },
+      { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
+      { label: "Send to back", icon: "sendBack", onSelect: () => reorder(false) },
+      { label: "Tidy up", icon: "tidy", disabled: ids.length < 2, onSelect: tidy },
+      { label: "Connect to…", icon: "connector", disabled: !ids.some((k) => joinable(item(k))), onSelect: connectTo },
+      "-",
+      { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del },
+    );
+    return items;
+  }
+
+  stage.addEventListener("contextmenu", (e) => {
+    if (e.target.closest("#float-bar, [contenteditable='plaintext-only']")) return;
+    e.preventDefault();
+    panner.menu(e);
+  });
+  function contextMenu(e) {
+    if (E.editing) finishEdit();
+    const hit = hitTest(D.toWorld(e.clientX, e.clientY));
+    if (hit && !E.sel.has(hit)) setSel(groupOf(hit));
+    if (!hit && E.sel.size) setSel([]);
+    openMenu(null, menuItems(hit), { x: e.clientX, y: e.clientY });
+  }
+
+  // ---------- keys
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen()) return;
+    const key = e.key;
+    if (key === " " && !mod(e)) {
+      e.preventDefault();
+      if (!E.space) { E.space = true; stage.classList.add("space"); }
+      return;
+    }
+    if (mod(e)) {
+      const k = key.toLowerCase();
+      if (k === "z" || (k === "y" && !IS_MAC)) {
+        e.preventDefault();
+        if (E.act || E.editing) return;
+        if (k === "y" || e.shiftKey) D.redo(); else D.undo();
+        return;
+      }
+      if (k === "c") { e.preventDefault(); copy(); return; }
+      if (k === "v") return;            // the paste event follows: pictures from the system, or our own clip
+      if (k === "d") { e.preventDefault(); duplicate(); return; }
+      if (k === "a") { e.preventDefault(); setSel(D.idsOnPage()); return; }
+      if (k === "g") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
+      if (e.code === "KeyL" && e.altKey) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
+      if (k === "l" && e.shiftKey) { e.preventDefault(); toggleLock(); return; }
+      return;
+    }
+    if (e.altKey) return;
+    if (key === "Escape") {
+      if (E.act) { cancelAct(); return; }
+      if (E.ghost) { cancelGhost(); return; }
+      if (E.connectFrom) { E.connectFrom = null; stage.classList.remove("connecting"); return; }
+      if (E.pop) { closePop(); return; }
+      if (E.tray) { closeTrays(); return; }
+      if (E.tool !== "select") { setTool("select"); return; }
+      setSel([]);
+      return;
+    }
+    if (key === "Enter" && E.ghost) { e.preventDefault(); makeGhost(); return; }
+    if (key === "Delete" || key === "Backspace") { e.preventDefault(); del(); return; }
+    if (key.startsWith("Arrow") && E.sel.size) {
+      e.preventDefault();
+      if (D.readOnly) return;
+      const step = e.shiftKey ? 10 : 1;
+      nudge(key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0, key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0);
+      return;
+    }
+    const one = E.sel.size === 1 ? [...E.sel][0] : null;
+    const it = one && item(one);
+    if (key === "Enter" && it && !D.readOnly && !it.locked && (TEXTY.has(it.kind) || it.kind === "section" || it.kind === "connector")) { e.preventDefault(); startEdit(one); return; }
+    // Typing with one empty shape or sticky selected (one just made, say) writes into it; otherwise keys pick tools.
+    if (it && key.length === 1 && !D.readOnly && !it.locked && (it.kind === "sticky" || it.kind === "shape") && !it.text) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      startEdit(one, { replace: key });
+      return;
+    }
+    const tools = { v: "select", h: "hand", t: "text", f: "section", "#": "section", s: "sticky", p: "draw", r: "shape", l: "connector" };
+    const t = tools[key.toLowerCase()] || tools[key];
+    if (t && (!e.shiftKey || key === "#")) setTool(t);
+  });
+  document.addEventListener("keyup", (e) => { if (e.key === " ") { E.space = false; stage.classList.remove("space"); } });
+  window.addEventListener("blur", () => { E.space = false; stage.classList.remove("space"); });
+
+  // ---------- the tool bar, the draw tray, the shape grid, the sticker picker
+
+  function buildToolbar() {
+    const ro = D.readOnly;
+    const btn = (t, spec, extra = "", inner = null) => {
+      const draws = t !== "select" && t !== "hand";
+      const tip = ro && draws ? "Read-only" : `${spec.label}${spec.key ? "  " + spec.key : ""}`;
+      return `<button type="button" class="icon-btn" data-tool="${t}" aria-pressed="false" aria-label="${spec.label}" data-tip="${tip}" data-tip-pos="top"${ro && draws ? ' aria-disabled="true"' : ""}${extra}>${inner || icon(spec.icon, 17)}</button>`;
+    };
+    bar.classList.add("wb-toolbar");
+    bar.innerHTML = btn("select", TOOLS.select) + btn("hand", TOOLS.hand) + '<span class="sep" aria-hidden="true"></span>'
+      + btn("text", TOOLS.text) + btn("section", TOOLS.section) + btn("sticky", TOOLS.sticky) + btn("draw", TOOLS.draw)
+      + `<span class="shape-group">${btn("shape", { label: SHAPE_LABELS[E.shape], key: "R" }, "", shapeIcon(E.shape, 17))}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false" data-tip="Shapes" data-tip-pos="top"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
+      + btn("connector", TOOLS.connector) + btn("sticker", TOOLS.sticker) + btn("media", TOOLS.media)
+      + '<span class="sep" aria-hidden="true"></span>'
+      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+    bar.hidden = false;
+    for (const b of bar.querySelectorAll("[data-tool]")) {
+      b.addEventListener("click", () => {
+        if (b.getAttribute("aria-disabled") === "true") return;
+        const t = b.dataset.tool;
+        if (t === "media") { if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; } more.media(b, () => fileInput.click()); return; }
+        if (t === "sticker") { toggleStickers(b); return; }
+        setTool(t, false);
+      });
+      b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true" && !["media", "sticker"].includes(b.dataset.tool)) setTool(b.dataset.tool, true); });
+    }
+    bar.querySelector(".ask").addEventListener("click", () => D.hooks.ask?.([...E.sel].map((k) => "i:" + k)));
+    bar.querySelector(".shape-more").addEventListener("click", (e) => { if (!ro) toggleShapes(e.currentTarget); });
+    setTool("select");
+  }
+
+  function closeTrays(keepDraw = true) {
+    if (!E.tray) return;
+    if (keepDraw && E.tray.kind === "draw" && E.tool === "draw") return;
+    E.tray.el.remove();
+    E.tray.anchor?.setAttribute("aria-expanded", "false");
+    E.tray = null;
+    syncPressed();
+  }
+  function openTray(kind, anchor, build) {
+    const again = E.tray?.kind === kind;
+    if (E.tray) { E.tray.el.remove(); E.tray.anchor?.setAttribute("aria-expanded", "false"); E.tray = null; }
+    if (again && kind !== "draw") { syncPressed(); return null; }
+    const el = document.createElement("div");
+    el.className = `wb-pop wb-tray-${kind}`;
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    build(el);
+    document.body.append(el);
+    const r = (kind === "draw" ? bar : anchor).getBoundingClientRect();
+    const w = el.offsetWidth;
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, kind === "draw" ? r.left + r.width / 2 - w / 2 : r.left + r.width / 2 - w / 2)) + "px";
+    el.style.bottom = innerHeight - r.top + 8 + "px";
+    anchor?.setAttribute("aria-expanded", "true");
+    E.tray = { kind, el, anchor };
+    syncPressed();
+    return el;
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (!E.tray || E.tray.el.contains(e.target) || E.tray.anchor?.contains(e.target) || bar.contains(e.target)) return;
+    if (E.tray.kind !== "draw") closeTrays(false);
+  }, true);
+
+  // The draw tray: the pen, the marker, the highlighter and the eraser, drawn as the things themselves.
+  const penArt = (tool, color) => {
+    const c = inkOf(color);
+    if (tool === "eraser") return `<svg viewBox="0 0 40 64" aria-hidden="true"><rect x="9" y="18" width="22" height="44" rx="4" fill="#e9edf5" stroke="#9aa4b8"/><path d="M9 26h22" stroke="#9aa4b8"/><rect x="9" y="6" width="22" height="16" rx="5" fill="#f3a6b4" stroke="#c97c8b"/></svg>`;
+    if (tool === "highlighter") return `<svg viewBox="0 0 40 64" aria-hidden="true"><path d="M13 14l3-8h8l3 8z" fill="${c}" opacity=".75"/><rect x="10" y="14" width="20" height="10" rx="2" fill="${c}"/><rect x="8" y="24" width="24" height="40" rx="5" fill="#f4f6fa" stroke="#9aa4b8"/><path d="M8 34h24" stroke="${c}" stroke-width="3"/></svg>`;
+    if (tool === "marker") return `<svg viewBox="0 0 40 64" aria-hidden="true"><path d="M15 16l3-10h4l3 10z" fill="${c}"/><rect x="11" y="16" width="18" height="48" rx="5" fill="${c}"/><path d="M11 28h18M11 32h18" stroke="#fff" stroke-opacity=".7" stroke-width="1.5"/></svg>`;
+    return `<svg viewBox="0 0 40 64" aria-hidden="true"><path d="M20 2l5 16H15z" fill="#2a2f45"/><path d="M18.4 6.5h3.2L20 2z" fill="${c}"/><rect x="14" y="18" width="12" height="46" rx="3" fill="#f4f6fa" stroke="#9aa4b8"/><rect x="14" y="40" width="12" height="5" fill="${c}"/></svg>`;
+  };
+  function openDrawTray() {
+    openTray("draw", null, (el) => {
+      const tools = ["pen", "marker", "highlighter", "eraser"];
+      el.innerHTML = `<div class="wb-pens">${tools.map((t) => `<button type="button" class="wb-pen${E.pen.tool === t ? " on" : ""}" data-pen="${t}" aria-label="${cap(t)}" aria-pressed="${E.pen.tool === t}" title="${cap(t)}">${penArt(t, E.pen.color)}</button>`).join("")}</div>
+        <div class="wb-inks">${Object.keys(INKS).map((k) => `<button type="button" class="wb-ink${E.pen.color === k ? " on" : ""}" data-ink="${k}" aria-label="${cap(k)}" title="${cap(k)}" style="--c:${INKS[k]}"></button>`).join("")}</div>`;
+      el.addEventListener("click", (e) => {
+        const p = e.target.closest("[data-pen]")?.dataset.pen, c = e.target.closest("[data-ink]")?.dataset.ink;
+        if (p) { E.pen.tool = p; store("oa-wb-pen", p); }
+        if (c) { E.pen.color = c; store("oa-wb-ink", c); if (E.pen.tool === "eraser") E.pen.tool = "pen"; }
+        if (p || c) { openDrawTray(); stage.dataset.pen = E.pen.tool; }
+      });
+    });
+  }
+
+  function toggleShapes(anchor) {
+    openTray("shapes", anchor, (el) => {
+      el.classList.add("wb-shape-grid", "big");
+      const items = [...SHAPES.map((s) => [s, SHAPE_LABELS[s], shapeIcon(s, 22)]), ["connector", "Connector", icon("connector", 22)]];
+      for (const [s, label, art] of items) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "icon-btn";
+        b.setAttribute("aria-label", label);
+        b.title = label;
+        b.setAttribute("aria-pressed", String(s === E.shape && E.tool === "shape"));
+        b.innerHTML = art;
+        b.addEventListener("click", () => {
+          closeTrays(false);
+          if (s === "connector") { setTool("connector"); return; }
+          E.shape = s;
+          store("oa-wb-shape", s);
+          setTool("shape");
+        });
+        el.append(b);
+      }
+    });
+  }
+
+  function toggleStickers(anchor) {
+    // The picker takes over from the pen: drawing stops while it is open.
+    if (E.tool === "draw") setTool("select");
+    const el = openTray("stickers", anchor, (el) => {
+      el.innerHTML = `<label class="wb-st-search">${icon("search", 15)}<input type="search" placeholder="Search stickers" aria-label="Search stickers"></label><div class="wb-st-grid" role="listbox" aria-label="Stickers"></div>`;
+      const input = el.querySelector("input"), grid = el.querySelector(".wb-st-grid");
+      const fill = () => {
+        const list = searchStickers(input.value);
+        grid.innerHTML = list.length ? list.map((s) => `<button type="button" class="wb-st" data-st="${s.name}" aria-label="${esc(s.label)}" title="${esc(s.label)}">${stickerSvg(s.name, (D.user.trim()[0] || "?").toUpperCase(), D.user)}</button>`).join("")
+          : '<p class="wb-st-none">No sticker by that name</p>';
+      };
+      fill();
+      input.addEventListener("input", fill);
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") closeTrays(false);
+        if (e.key === "Enter") grid.querySelector(".wb-st")?.click();
+      });
+      grid.addEventListener("click", (e) => {
+        const name = e.target.closest("[data-st]")?.dataset.st;
+        if (!name) return;
+        closeTrays(false);
+        E.sticker = name;
+        setTool("sticker");
+        toast(`${stickerLabel(name)}: click the board to place it`);
+      });
+    });
+    el?.querySelector("input")?.focus();
+  }
+
+  // One tool lit at a time: the sticker picker's button while it is open, else the tool in use. While any tray
+  // is open the bar's tooltips stay hidden, so none shows half under it.
+  function syncPressed() {
+    const lit = E.tray?.kind === "stickers" ? "sticker" : E.tool;
+    for (const b of bar.querySelectorAll("[data-tool]")) {
+      const on = b.dataset.tool === lit;
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("held", on && E.held && lit === E.tool);
+    }
+    document.body.classList.toggle("wb-tray-open", !!E.tray);
+  }
+
+  function setTool(t, held = false) {
+    const draws = !["select", "hand"].includes(t);
+    if (D.readOnly && draws) { toast("Read-only. Duplicate to edit."); return; }
+    if (E.editing) finishEdit();
+    if (E.ghost) cancelGhost();
+    E.tool = t;
+    E.held = held && draws;
+    syncPressed();
+    const sb = bar.querySelector('[data-tool="shape"]');
+    if (sb) { sb.innerHTML = shapeIcon(E.shape, 17); sb.setAttribute("aria-label", SHAPE_LABELS[E.shape]); sb.dataset.tip = `${SHAPE_LABELS[E.shape]}  R`; }
+    stage.dataset.tool = t;
+    stage.dataset.pen = E.pen.tool;
+    stage.classList.toggle("hand", t === "hand");
+    if (t === "draw") openDrawTray();
+    else if (E.tray?.kind === "draw") closeTrays(false);
+  }
+
+  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard });
+
+  buildToolbar();
+
+  return {
+    more,
+    hit(w) { const id = hitTest(w); return id ? { item: id } : null; },
+    rendered() { renderOverlay(!E.act); },
+    viewChanged() { if (E.sel.size || E.ghost) renderOverlay(false); },
+    pageChanged() {
+      if (E.editing) finishEdit();
+      if (E.act) { const a = E.act; E.act = null; a.cancel?.(); }
+      cancelGhost();
+      E.sel = new Set();
+      hideBar();
+      marks.replaceChildren();
+    },
+    cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
+    selection: () => [...E.sel],
+    select: (ids) => setSel(ids),
+  };
+}

@@ -1,0 +1,228 @@
+# Changelog
+
+## 0.16.0, 16 December 2026
+
+- Open Artifacts is now OpenRender. The repo is github.com/raviautar/openrender; the old address forwards there.
+- The plugin is `openrender@openrender`. To move over: `/plugin uninstall open-artifacts@open-artifacts`, then `/plugin marketplace add raviautar/openrender` and `/plugin install openrender@openrender`. Your artifacts stay where they were: an installed plugin keeps using `~/.open-artifacts/data` until `~/.openrender` exists.
+- The command line is `openrender` (was `oa`), the server `openrender-server` and the MCP server `openrender-mcp`. The skill is `openrender`.
+- Environment variables start with `OPENRENDER_` instead of `OA_`: `OPENRENDER_DATA`, `OPENRENDER_URL`, `OPENRENDER_PUBLIC_URL`, `OPENRENDER_AGENT` and the rest.
+
+## 0.15.0, 15 December 2026
+
+- Designs, whiteboards and decks keep versions, like docs, sheets and dashboards. Versions on these three types are our own addition. Version history in the title menu lists them; edits less than a minute apart make one version, which names everyone who made them, you and your agent alike.
+- Pick a version to see it read-only under a bar with Back to current and Restore this version. A design or a whiteboard shows its canvas, which you can pan and zoom; a deck shows its slides and notes. Restore makes a new version, so the one you had is kept too.
+- A design's version is the whole project: the canvas, every board file, the tweaks and the pictures its boards use. Files that don't change between versions are stored once. Every version of the last day is kept, then one an hour for a week, then one a day; the panel says so.
+- A design, whiteboard or deck made before this version starts its history at its first change.
+- Turn into in a deck's title menu makes a doc or a design from the deck and opens it, leaving the deck as it was. The doc has a section per slide (skipped slides left out) with its lists, tables and pictures, and the speaker notes under each. The design has a board per slide at the deck's size, four to a row, named "Slide 1: <title>" and so on.
+- Playing a design: Play ▾ lists the prototypes (the first with ⌘↩) and the static artboards. Play mode opens one board at `#play-<board>`, with ← back to the canvas, a Screens menu, full screen, Fill or Fit, reload, tweaks, comments and Share. Links between boards open the next board in play mode, and the browser's back and forward walk the screens. It replaces the full-size view.
+- A board's name on the canvas now shows its buttons: download, reload, play and full window on an interactive board; expand and download on a static one.
+- Title menus follow the same order on every type: when it was updated, Version history, Export, Edit and View, then Pin, Rename, Duplicate and the rest, then Delete.
+- In a narrow window (a phone), the bottom toolbar stays on screen with Ask agent as its icon, the zoom control moves above it, and the page picker keeps its name. A sheet's bottom toolbar puts borders, table, chart and the cell type buttons under ···. A Visual short's controls are no longer covered by the toolbar, and the draft bar's Save looks disabled until there is a page to save.
+- For agents: `list_versions` and `restore_version` take every type; `get_canvas`, `get_whiteboard` and `get_deck` say how many versions there are; the tools sign the agent's writes so versions name it. `turn_into {id, to}` turns a deck into a doc or a design, and `open_url` takes `play: true` for a board's play link. The CLI has `oa versions <id>`, `oa restore <id> <version>` and `oa turn-into <id> doc|design`.
+
+## 0.14.0, 15 December 2026
+
+- Pivot tables in sheets. Pick "Pivot table" from a cell's menu on a block of data: a new "Pivot table" sheet opens with the pivot and its panel. Set the data range, Rows, Columns, Values (Sum, Count, Distinct count, Average, Smallest, Largest, % of total, with a sort) and Filters (keep chosen values, or values that match a condition). Each change is one undo step. Click a pivot cell to open the panel again.
+- A pivot is one `=PIVOT(...)` formula: a bold header and Total row, then a row per value, with blanks where nothing falls. It follows its data as you type. Pivot formulas written by Claude's sheets open as working pivots.
+- Excel export now writes charts as Excel charts (bar, column, stacked, line, area, pie and scatter, with titles, series names, legends and our colours), and importing the file brings them back as ours. A pivot goes out as its values, with a note naming its data.
+- Dashboards have formats. Properties lists Dashboard, Scrollyteller, Visual short and Visual analysis: picking one starts a draft and asks the agent in chat to rewrite the page in that format. The draft shows in place of the page with Save and Discard, and nobody else sees it until you save. Save makes one version naming everyone who wrote it.
+- Remix in version history makes a draft from an earlier version.
+- A Visual short plays: the title at rest, Play and Pause, chapter buttons, captions that build, space and the arrow keys, your own speed, and no motion when your system asks for less. A Scrollyteller reveals its sections as you scroll, with the figure in view beside them on a wide screen.
+- Listen reads a page's marked text aloud, a paragraph at a time, when your browser has a voice for its language. It skips tables and controls, reads charts by their labels, and stops when you leave.
+- For agents: `pivot.add` and `pivot.update` in `edit_sheet`, pivots in `get_sheet`; drafts in `get_dashboard`, `drafts/<id>/...` paths in `edit_dashboard`, and `showing` in `get_dashboard_report`. The sheets and data skills describe them.
+- Not here yet: a Visual short's voice doesn't follow its captions, and a pivot can't have more than one value with a column field.
+
+## 0.13.0, 15 December 2026
+
+- Whiteboard pages can have subpages. Hover a page in the picker and press + to add one; it opens with its name selected, so you can type a new one. Subpages are indented under their page, and the chevron folds them (the fold is remembered for you).
+- Every page on a design or a whiteboard has a ··· menu (or right-click the row): Rename page, Duplicate page, Copy link to page, Move up or down, Add subpage on whiteboards, and Delete page. A page moves with its subpages. Deleting a page that holds things asks first, and its subpages go with it. ⌘Z brings it back.
+- Duplicating a page copies everything on it. On a design the copied boards get their own files, and links between them point at the copies.
+- The page picker shows how many pages there are when there are two or more.
+- Point at a page from a whiteboard: type "@" in a sticky, a text, a shape or a table cell, pick a page (type to filter, arrows and Return), and choose Mention for a chip, Link for a link, or Card for a card with a picture of the page under the item. Your last choice is remembered. A click opens the page, on a share link too. Renaming a page renames every chip, link and card; a deleted page shows "Deleted page".
+- Hand off to an agent, under Export in the title menu of designs, decks, dashboards and design systems: it copies a prompt for your coding agent that says where the artifact is and how to read it. Add your own instructions first if you like.
+- Details now has Activity (viewers, views and a dotted line of the last 30 days; an agent's reads don't count) and Storage (what the artifact takes on disk, by part). It also hides the header for the session, hides comment pins, and hides the bottom toolbar (⌥⌘.), which stays hidden for you until you bring it back.
+- For agents: `add_page` takes `parent` on whiteboards, `move_page` moves a page or puts it under another, and `get_whiteboard` lists each page's parent and shows mentions as `@Page name (page <id>)`. Write that form, or `[Page name] (page <id>)` for a link, in `add_items` and `update_items`. A page card is the `pagecard` item, with `target` naming its page. The ops have `page.move`, and `page.add` and `page.update` take `parent`.
+- Older whiteboards and designs open as they were.
+
+## 0.12.0, 15 December 2026
+
+- Design systems work now. Make one from + New and ask your agent to build it from your brand: a brand book, colours in each theme, type styles and fonts, spacing, corners, shadows, components with live previews, a cover and your logos and icons. It is all files, so it travels with you.
+- One long page, with the sections on the left following as you scroll. The Overview shows the cover and the brand book; edit the brand book in place, with Markdown shortcuts (⌘/ lists them).
+- Colors are grouped by name, one column per theme. Click a swatch for the picker: drag, type a hex, set the alpha, or link it to another colour. A text colour shows its contrast on the grounds its usage names, with a warning below 4.5:1 (3:1 for large text). Add, rename and delete colours and add a theme; an alias follows a rename.
+- Typography shows each style on a sample line, with its font and size. Add a style and set its family, size, line height, weight and letter spacing; upload font files. Spacing, corner radius, shadows and any other family have their own tables.
+- Components show live previews, in any of the system's themes, with their usage notes a click away. Every edit to a token reaches the previews and the cover at once.
+- Assets come in sets of tiles. Drop files anywhere on the page: fonts go to Typography, a folder becomes a set, the rest goes to Assets. Preview, download, rename and delete them.
+- Search finds tokens, styles, components and assets by name and usage. Files lists every file with what it is and where it shows. Comment on any row, component or section and send it to the agent. Version history keeps one version a minute, naming who edited, with Restore. Export the system as a .zip, or tokens.css alone.
+- Use a system elsewhere: a design or a deck picks one in Properties, and its tokens and fonts load in every board and slide. A dashboard picks one in Properties, beside the looks, takes its colours, fonts and corners, and follows later edits to it.
+- A design system made for Claude opens as it is: the same files, tokens and preview markers.
+- For agents: `create_artifact {type: "design-system"}`, `get_design_system` (README first, then a summary), `read_design_system_file`, `write_design_system` (every file in one call, all or none, with every value it skipped and why), `upload_design_system_asset` and `use_design_system`. `get_canvas`, `get_deck` and `get_dashboard` name the system in use. The CLI has `oa ds`, `oa ds-write` and `oa ds-upload`. A new design-system skill describes the files, the tokens grammar, previews and how to build a system from a brand's real sources.
+- Not here yet: a preview that needs a library the system doesn't carry shows without its scripts, and the page says why.
+
+## 0.11.1, 15 December 2026
+
+- Drag with the right mouse button to pan a design or a whiteboard. A right-click that doesn't move still opens the menu.
+
+## 0.11.0, 15 December 2026
+
+- Data dashboards work now. Make one from the Data tile and ask your agent for a dashboard: it adds the data and draws the page while you watch. A dashboard is a page of figures, charts and tables, with a sentence at the top that says what the data shows.
+- Data comes from a file you attach (CSV, TSV or JSON), one of your sheets, a web address, a SQLite file, or rows people save from the page. A sheet's edits show up on the dashboard as you type them.
+- Every number shows where it came from. Open Sources (the database button, with a count) and click a figure, a table cell or a chart: it gets a blue outline, and the panel shows its source, the value large with its field, and a preview of the rows. A worked-out number shows its formula and its result. Files can be expanded, copied, downloaded as CSV and edited in place: change a value, Test, Save, and the page follows. A web address source shows its request and its filters' rules, and keeps the earlier version when you change it, so you can go back.
+- Filters run again only the sources that use them. A value a filter's rule doesn't allow never runs, and the page says why.
+- The pencil marks the words you can change, and you type over them on the page, with bold, italic and undo. Numbers drawn from data stay as they are. Your edits and the agent's changes elsewhere on the page both stay.
+- Properties sets the look: Harbor, Iris, Sky or a look the agent made for you, then the chart colours, the page colour, the font, the corners and the text size. Light, dark or the app's own appearance, for you alone.
+- Comment on a figure, a cell or a chart: the agent gets its source, field, row and value, answers in the thread and resolves it.
+- Version history shows any version on today's data, with Restore. "Updated" in the bar says when the data last loaded; click it to load again.
+- Print or save as PDF, download the page as HTML with its data in it, download a source as CSV, and show a single card in another artifact with a link ending in `#card-id`. The gallery card shows the dashboard itself.
+- For agents: `create_artifact {type: "data"}`, `get_dashboard`, `edit_dashboard` (every document in one batch, all or none), `upload_dashboard_file`, `query_source` (a source's rows, with filters filled in) and `get_dashboard_report` (what the open page found after the last write: passed or failed, what threw or disagrees with its data, and where). `list_versions` and `restore_version` work on dashboards too. The CLI has `oa dash`, `oa dash-write` and `oa dash-upload`, and `oa new dashboard`. A new data skill describes the format, the sources and filters, the page's scripts and marks, and how to build a dashboard people can use.
+- Web address sources reach only public addresses unless you list a host in `OA_DATA_HOSTS`; SQLite sources read only from the folder in `OA_DATA_SQL_DIR`, and only read.
+- Not here yet: live queries through other apps' connectors, and the scroll story, visual short and visual analysis formats.
+
+## 0.10.0, 10 December 2026
+
+- Sheets work now. Make one from the Sheets tile. A grid with column letters and row numbers, a formula bar with the cell's name, and tabs at the bottom. Type and press Tab or Return to move on. What you type is read as you'd mean it: "12%" is a percent, "$1,200" a currency, "1,200" keeps its thousands separator, "2026-12-10" is a date.
+- Formulas start with "=". The functions that match show as you type, with their arguments; each reference gets its own colour, in the bar and as an outline on the grid. Click or drag cells to put their reference in. 88 functions, from SUM, AVERAGE and IF to COUNTIFS, SUMIFS, VLOOKUP, XLOOKUP, INDEX and MATCH, text and date functions, and FILTER, SORT, UNIQUE and SEQUENCE, which spill into the cells below. Errors show as #DIV/0!, #REF!, #N/A and the like, and a formula that leads back to itself as #CYCLE!.
+- Drag the corner of a selection to fill a series (numbers, dates, weekdays, months) or copy formulas, which move with it. Insert and delete rows and columns, and every formula follows, on other tabs too. Copy, cut and paste within a sheet, between tabs, and from a web page or another spreadsheet; after a cut, formulas that pointed at the cut cells follow them. ⇧⌘V pastes values only.
+- The bar at the bottom sets bold, italic, underline, colours, borders, alignment, wrap and the number format, with decimals, currency and percent a click away and your own pattern. Cell types: a checkbox, a dropdown with coloured options, a date with a picker, a person. "@" in a cell offers today's date, a dropdown or a person. Merge, freeze, resize and hide rows and columns, colour scales and rules, named ranges, protected ranges, and View ▸ Show formulas. A selection shows its sum at the bottom right, or its average, count, min or max.
+- A header typed with rows under it, or a block pasted, becomes a table: a tinted header and a filter mark on each column, to show rows by value or by a condition, a search, and sorts that keep the total row at the bottom.
+- Charts: bar, column, stacked, line, area, pie and scatter, drawn on the grid from the selected cells. They follow the cells as they change, leave out filtered rows, and drag to move and resize; their panel sets the type, the range and the title.
+- Comment on a cell: the agent gets the tab, the cell, its value and its formula, answers in the thread and resolves it. Version history keeps one version of edits less than a minute apart, naming everyone who made them, with Restore; a cell's own history is in its menu.
+- Export to Excel (every tab, with formulas, formats, merges, frozen rows and column widths) and CSV; import both, into an empty sheet or as a new tab.
+- 10,000 rows of formulas scroll smoothly and an edit recalculates only what depends on it.
+- In docs too, edits less than a minute apart now make one version, even when you and the agent both wrote, and the history names you both.
+- For agents: `create_artifact {type: "sheet"}`, `get_sheet` (what the user sees, values worked out, with formulas and formats when asked), `set_cells`, `format_cells` and `edit_sheet` (every sheet op, all or none). The agent and the user can type in the same sheet at once and neither loses work. `list_versions` and `restore_version` work on sheets too. The CLI has `oa sheet` and `oa sheet-ops`. A new sheets skill describes the format, the functions, the ops and how to build a sheet people can use.
+
+## 0.9.1, 10 December 2026
+
+- On a slide, click a text and just type, or double-click to put the caret where you clicked. Fast typing keeps every letter.
+- ⌘A selects everything on the slide; while you type it selects that text, and in the notes the notes.
+- View ▸ Grid shows slides side by side with their notes under them, under a "Describe this section" line you can type in.
+- A 4:3 deck shows 4:3 everywhere: the strip, the grid, the presenter view and the gallery card.
+- Magic move leaves alone what is the same on both slides and moves only what changed.
+- The style menu shows each text style in its own look.
+- A comment on a shape tells the agent which shape it is, like "Ellipse".
+
+## 0.9.0, 10 December 2026
+
+- Slides work now. Make a deck from the Slides tile. It opens with "Nothing here yet" and four first slides to pick from: Title, Bullets, Image + caption and Blank. The slides sit in a strip on the left, the slide in the middle, speaker notes below.
+- Ten layouts in our theme, with Public Sans and our colours: Title, Section, Title + body, Bullets, Two columns, Table, Quote, Image + caption, Closing and Blank. + Add slide shows them all; a slide you haven't typed on yet shows a row of layouts under it to switch to. Grey placeholders say what goes where and disappear when you present or export.
+- Type straight on the slide. The toolbar adds text, a picture or a video (a file, or a link to one), a table and ten shapes; click to place, or drag to size. Select anything for the bar above it: the text style (Styles: Display, Heading 1 to 3, Lead, Eyebrow, Body, Caption; or Custom), bold, italic, colour, lists, alignment, link, lock and comment. Drag, resize and nudge, with the same editing as inside a design board.
+- The strip: drag slides to reorder, and its menu (or a right-click) duplicates, copies, pastes, skips, moves, deletes a slide, copies a link to it, adds one after it and sets it as the gallery card. View ▾ has One slide and Grid; the grid groups slides into named sections and shows their notes.
+- The side panel (the sliders button) sets the deck's size, 16:9 or 4:3, where whatever is placed by position moves and scales with it; the slide's transition; and the background.
+- Play full screen with ⌘↵, in this window, or in a new window with a presenter view: this slide, the next, your notes, a timer and Previous, Next and End. From the beginning is ⇧⌘↵. Arrows, Space, Page Up and Down, Home, End and the number keys move; S shows the notes; Escape ends. Transitions: fade, push, and Magic move, where an element both slides have (the same id or the same words) moves and resizes into place while the rest fades.
+- Comments pin to a spot on a slide. The agent gets the slide's number, its file and the element under the pin, answers in the thread and resolves it.
+- Export from Share: PDF, PNG (this slide, or every slide in a zip) and PowerPoint in three kinds: with the deck's fonts, with fonts every computer has, or each slide as one picture. The first two stay editable: text boxes, shapes, pictures and tables where they sit, with speaker notes and transitions. Skipped slides are left out. It uses the server's Chrome, like the other exports.
+- Keyboard shortcuts for slides are in ⌘/, among them ⌘D to duplicate, ⌃M for a new slide, ⌥⌘L to copy a link to a slide, ⌘' to ask the agent and ⌘\ to hide the slide strip.
+- For agents: `create_artifact {type: "slides"}`, `get_deck`, `add_slide` (a layout with its placeholders filled, or your own HTML), `write_slide` (refused when the user changed the slide since you read it), `update_slide` (notes, skip, transition, section), `move_slide`, `remove_slide` and `set_deck` (size, background, theme.css). The CLI has `oa deck` and `oa deck-ops`. A new slides skill describes the format and how to build a good deck.
+
+## 0.8.1, 10 December 2026
+
+- An agent's suggestions now come one per change. A word swap shows right in the line, old words struck and new words outlined in green, and Accept or Reject takes both together.
+- Markdown export now starts with the doc's title, like Word, PDF and HTML.
+- A checklist typed right under a bulleted list now stays its own list, in the saved file and in every export.
+
+## 0.8.0, 10 December 2026
+
+- Docs work now. Make one from the Docs tile or a + menu. A centred column with a serif title and headings and sans body text; a new doc says "Title" and "Start typing".
+- Type Markdown as you go: `# ` to `### ` for headings, `- `, `1. `, `[] ` and `> `, ` ``` ` for code and `---` for a divider. Return on an empty list item ends the list; Tab and ⇧Tab indent.
+- "/" opens a menu at the caret that filters as you type ("/callout" then Return): headings, table, dropdown, lists, callout, checklist, code block, date, divider, footnote, image or video, quote, table of contents, toggle list, alignment and indent.
+- Select words for a bar above them: the text style with its menu (Styles: Body and Heading 1 to 3 with ⌥⌘0 to ⌥⌘3, and Font styles for the doc's heading and body fonts; Custom: a font and a size), bold, italic, underline, strikethrough, inline code, text colour, highlight, lists, line spacing, alignment, link (⌘K) and comment.
+- The bottom bar inserts a table, an image or a video, a list, a code block, a divider, a table of contents, a dropdown, a date or a footnote. "…" counts the words and characters in the tab. Ask agent starts a chat message about the doc or the selected words.
+- A handle beside each block drags it to a new place, or opens its menu: Comment, Turn into, Duplicate, Delete, and for a table its width, borders, header row, rows and columns. Headings fold their section and copy a link to themselves. Undo and redo with ⌘Z and ⇧⌘Z. Copy gives rich text and Markdown; paste takes either, and HTML from web pages.
+- Your agent edits the same tab while you type. The page saves a moment after you stop; when the agent wrote in between, your changed blocks go onto its text, and a block you both changed is kept twice and flagged. 300 blocks type without lag.
+- Tabs: the outline button lists every tab with its headings, makes a new tab, renames and deletes one, and "Show on page" pins the outline on the left. The mark at the left edge shows it on hover.
+- Comments on words: the comment button marks the words and opens a card in the margin with "Send to agent" ticked. The agent gets the tab, the words, a little text around them and the heading above; its reply and resolve show at once. The comments button shows all comments or hides them in the margin.
+- Version history: one version per author per minute, newest first, with "Current", who and when. Open one to see it read-only with what changed marked, and Restore it, which makes a new version. Files lists the doc's pictures and videos.
+- Suggesting: Editing ▾ switches to Suggesting, and what you type is outlined in green and what you delete struck through, each with a card (who, when, Add: or Delete:, ✓, ×, Reply). The agent's suggestions show the same way. They are kept beside the Markdown, never in it.
+- Export to Word (a .docx we write ourselves), PDF (through the server's Chrome; without one the dialog says so), Markdown and HTML. ⌘F finds words in every tab. The title menu has Version history, Export, Copy link, Open chat, Edit, View, Rename, Duplicate, Details (Pin, Refresh) and Delete.
+- Gallery cards of docs show the top of the first tab.
+- For agents: `create_artifact {type: "doc"}`, `get_doc`, `write_doc`, `edit_doc` (`{find, replace}`, `{after_heading, insert}`, `{replace_section, markdown}`, `{append}`), `suggest_doc`, `list_versions` and `restore_version`; comments on a doc carry `anchor.quote` and `anchor.section`. The CLI has `oa doc`, `oa doc-write` and `oa doc-edit`. A new docs skill describes the format.
+
+## 0.7.1, 10 December 2026
+
+- Escape now leaves a table cell or any text you're typing in a board and keeps your words; ⌘Z takes them back.
+- Double-click any table cell, empty or not, to type in it. The cell menu's Header row shows ✓ when the table has one, and switches it off and on.
+- Pasting into a board keeps links and image addresses exactly as written. A duplicated board lands in free space instead of on top of the next one.
+
+## 0.7.0, 10 December 2026
+
+- Tables in a design. Pick Table (⇧T) and click inside a board: a 3 by 3 table goes into the board's file where you clicked, with a grey header row, and its first cell opens for typing. Tab and ⇧Tab go from cell to cell, and Tab past the last cell adds a row. The round + buttons add a column and a row, the handles select one, and the right-click menu inserts, moves and deletes rows and columns, switches the header row and deletes the table. Clicking outside a board says "Click inside an artboard to add a table."
+- Right-click an element inside a board for cut, copy, copy link, paste, paste here, duplicate, lock, copy as PNG, SVG or HTML, copy and paste properties, group, ungroup, wrap in a flex or grid, scale, flip, swap fill and border, remove fill, bring to front, forward, backward, send to back and delete. Each has its shortcut. Copy and paste work between boards, as HTML. Copy as PNG uses the server's Chrome and says so when there is none.
+- Move things inside a board. Drag an element to reorder it in a flex or grid parent (a blue line shows where it lands) or to move it where elements are placed absolutely. Corner and side handles resize to fixed pixels. Arrow keys move by 1 px or one place, ⇧ by 10. Edges and centres snap to the siblings, with thin guides. A drag is one undo step.
+- A board's menu has Copy as PNG or HTML and Set as thumbnail: the gallery card then shows that board. A board that runs a script gets a ↻ button that runs it again.
+- The title menu has View: the zoom with − and +, Fit artboards, 100%, Layout guides and Keyboard shortcuts. Details ▸ Hide comment pins hides the pins.
+- Keyboard shortcuts (⌘/) lists the keys that work, with a switch to turn single-key shortcuts off in this browser. New keys: N and ⇧N or Page Down and Page Up for the next and previous board, ⇧2 to zoom to the selection, ⌘\ to hide the bars, ⌘↵ to play, Z held to zoom, Space held to pan, ⌥A, ⌥H, ⌥D, ⌥W, ⌥V and ⌥S to align, and for text ⇧⌘X, ⇧⌘U, ⇧⌘8, ⇧⌘7, ⇧⌘. and ⇧⌘,.
+- Whiteboards get tables (Media ▸ Table, or `{type: "table", rows}` from the agent): short words in rows and columns, the first row bold, cells you type in, cell colours, a heat map per column, and + for rows and columns.
+- Whiteboards get video: Media ▸ Video, or drop a file. It is kept with the artifact's assets, shows a poster and plays in place.
+- Whiteboards get queue and person shapes, and bulleted lists, numbered lists and links for stickies, shapes and text.
+- A shared timer on whiteboards: the clock in the page bar opens a card with start, pause, reset, a minute more or less and a bar for the time left. The server keeps it, so everyone on the board sees the same countdown, and it survives a reload. The clock turns blue while it runs.
+- Find (⌘F) looks on every page, says which page a match is on and goes there.
+- The element bar on a read-only canvas shows the style buttons switched off, instead of a message on each click.
+- When a tweak changes, boards drop their old pictures and show the new background straight away.
+- Undo keeps its last 100 steps over a reload in the same tab, and drops them if the file changed meanwhile.
+
+## 0.6.0, 9 December 2026
+
+- You can edit inside a board now. Double-click an element for a blue outline with handles and a bar above it: text style, bold, italic, underline, colour, list, alignment, link, lock, comment and the side panel. Double-click again or press Return to type in it. A click picks another element of the same board; Escape goes to the parent, then out of the board.
+- The sliders button in the bar under the title opens the side panel. Properties lists the layers of the page (titles, notes, boards and, inside a board, its elements by role: Heading, Text, Button, Image, Row, Column, Frame, List, Link, Input, with their words), opened to what you selected. Below come alignment and the Text, Size, Layout, Appearance and Link sections. On a whiteboard it lists the page's items.
+- Code shows the element's words and its CSS. Edit them and they apply when you leave the field or press ⌘Enter. "From <div>" shows what it gets from the elements around it.
+- Every change is written into the board's `.dc.html`, with the rest of the file left as it was. If your agent rewrites the board while you have an element selected, the selection follows the element, and a change you make lands on the new file. ⌘Z and ⇧⌘Z undo and redo these changes too.
+- A read-only canvas shows what an element is made of and offers "Duplicate to edit". An element a script made says so and offers "Ask agent".
+- A comment on an element tells your agent which element it is, as in `Heading "Welcome"`.
+- Tweaks: your agent can add controls to a design (a colour, a number, a choice, a switch, a text) that change every board at once. They're in the Tweaks tab; your values are kept in `project/tweaks.json`, and Reset goes back to the agent's.
+- Find with ⌘F: words in a design's titles, notes and boards, or in a whiteboard's items. Return and Shift-Return step through them.
+- Export from the title menu or Share: the selected board or the whole page as PNG, and the board's HTML file. The download button on a board's name exports that board. The PNG is taken by Google Chrome or Chromium on the computer that runs Open Artifacts, at 2x when it stays within 8000 px; without one, the menu says so. Whiteboard pages export the same way.
+- Share shows the link with Copy link, says that anyone who can reach this server can open it, and whether that is only this computer or the address in `OA_PUBLIC_URL`.
+- The title menu says when the artifact was last updated and has Edit (Undo, Redo, Find) and Export.
+- Whiteboards: connectors that would cross an item go round it, back edges in a flow run below or above the row, and two connectors between the same items take different sides.
+- For agents: `get_tweaks` and `set_tweaks` in the MCP server, and `anchor.element` on comments. The design skill says how to write boards people can edit and how tweaks work.
+- Steadier: the MCP server waits longer for a server that is starting, a second server on the same data folder stops with a clear message, and the page no longer stalls when you open many artifacts in a row.
+
+## 0.5.0, 9 December 2026
+
+- Whiteboards work now. A white board with a faint grid, pages, and a bar at the bottom: Select (V), Hand (H), Text (T), Section (F), Sticky (S), Draw (P), Shapes (R, the last one used stays on the button), Connector (L), Stickers, Picture and Ask agent.
+- A sticky is 180 square, in a soft colour, a little tilted, with your name at the bottom; start typing right after you place it. Shapes come in nine outlines and hold centred text. A section is a frame with a title above it: what you drop in it moves with it.
+- Select a sticky, shape, text or section and drag the dot on one of its sides to draw a connector. Let go on another item to join them, or on empty board for a box of the same kind: click it or press Return. Connectors take elbow routes with rounded corners, follow their items, and can be straight, dashed, coloured, labelled and re-attached by their ends.
+- Draw with a pen, a marker or a highlighter in five inks; the eraser takes whole strokes. Stickers are our own drawings, 24 of them with search, including a vote dot with your initial. Pick, drop or paste pictures.
+- Select, Shift-click and drag an area; move, resize, nudge, duplicate, copy and paste (between whiteboards too), group with ⌘G, lock with ⇧⌘L, undo and redo your own edits. Stickies stay square when you resize them; Shift keeps a shape's proportions. The bar above a selection and the right-click menu hold the rest, including Copy link to item, Tidy up and Connect to.
+- Comments on a whiteboard can sit on an item and move with it. The agent gets what the item is, its words and its section.
+- For agents: `get_whiteboard`, `add_items`, `update_items`, `remove_items`, `connect` and `whiteboard_ops` in the MCP server, and the page tools work on whiteboards too. `add_items` places items you leave without x, y next to what is there, in a row, a column, a grid or as a flow chart along their connectors. Agent-made stickies carry the agent's name. In the CLI: `oa board` and `oa board-ops`. A new whiteboard skill describes it all.
+- With 500 items on a page, panning and zooming hold 60 frames a second. Add `?perf` to the link to see the count.
+- Fixed: a queued thread's reply box said "Send 2 to agent" when only that thread was queued. Fixed: with Chat open, the Chat button's tooltip showed as a dark bar under the top bar.
+- Not built yet on whiteboards: tables, a shared timer, find, PNG export, video, and pages inside pages.
+
+## 0.4.0, 9 December 2026
+
+- You can pin comments now. Press C or the bubble in the bar under the title, then click a board, a sticky, a shape or empty canvas. A pin on a board or a note moves with it. The comment button above a selected sticky or shape starts one on it.
+- Comments reach your agent. Tick "Queue for agent" on the ones you want sent; with some queued, the box reads "Send N to agent" and sends them all with the one you're writing. "Send to agent" on a thread sends just that one.
+- Your agent answers in the thread, and you see the answer and the change arrive. A thread says "Sent to agent · waiting" until then. The agent can resolve the threads you sent it, and only those.
+- A thread has replies, edit and delete for your own messages, resolve and reopen, and a link to the comment. Resolved threads leave the canvas.
+- "All comments" (the ▾ next to the bubble) lists every comment by page, with Resolve all and a filter for open, resolved and sent to agent. Click one to go to it.
+- Chat opens a panel beside the artifact for messages to and from your agent. "Ask agent" in the bottom bar starts a message about what you selected. When no agent has listened for two minutes, the panel says so.
+- Comments and chat work on read-only canvases and on whiteboards too.
+- For agents: `wait_for_comments`, `list_comments`, `reply_to_comment` and `resolve_comment` in the MCP server, and `oa wait`, `oa comments`, `oa reply` and `oa resolve` in the CLI. The comments skill describes the loop.
+- A design zoomed out to fit shows its screens in miniature again. With Google Chrome or Chromium installed, the server takes a thumbnail of each board in the background and keeps it until the board changes. Without one, the boards in view load live a few at a time once you stop moving.
+- The pen draws a thin 2 px line in the ink colour. The colour and weight pickers still change it.
+- Known issue: a page opened against a server older than 0.4.0 shows no comments; restart the server after updating.
+
+## 0.3.0, 9 December 2026
+
+- You can edit a design by hand now. The bar at the bottom has Select, Hand, Text, Artboard, Sticky, Pen and a Shape button for rectangles, ellipses, lines and arrows. Keys: V, H, T, A, S, P, R, O, L and Shift+L. After you place one thing the tool goes back to Select; double-click a tool to keep it.
+- Click to select, Shift-click to add, drag on empty canvas to select an area. Drag to move, pull the handles to resize, arrow keys to nudge, Delete to remove. Hold Space to pan with any tool.
+- A small bar above what you select sets text size, bold, italic, text colour, sticky colour, fill, border, line colour and weight, and locks it in place.
+- Double-click a sticky or a text to type in it. Lines that start with "- " become bullets in a sticky.
+- Right-click a board or its name for Copy, Copy link, Paste, Duplicate, Lock, Move to page, Rename, Play on canvas, Open full window and Delete. Notes have their own menu with Bring to front and Send to back. Copy and paste work between designs, boards included.
+- ⌘Z and ⇧⌘Z undo and redo your own edits. Your agent's edits stay put.
+- The page picker can add, rename and delete pages. Deleting a page that holds things asks first.
+- You and your agent can edit at the same time: each edit goes to the server as a small change, so neither overwrites the other.
+- Big designs are quicker. Only the boards in and near the view are live, and boards too small to see show as plain boxes in their own colour. Add `?perf` to a link to see the frame rate.
+- Pulled canvases stay read-only: the drawing tools say so, and you can still select, copy and open boards.
+- Known issue: "Ask agent" and comments come in the next cycle, and a board's contents can't be edited by hand yet.
+
+## 0.2.0, 9 December 2026
+
+- There's a home page now: every artifact in one gallery, with search, a type filter, grid or list, and pinned and recent ones in the sidebar.
+- You can make a design or a whiteboard from the tiles or the + menu, and rename, duplicate, pin or delete any artifact. Deleted ones go to a trash folder, not away.
+- A design opens in its own page with a top bar and a page bar, in a blue and purple theme that follows your light or dark setting.
+- Hook it up to your agent: Open Artifacts is a Claude Code plugin and an MCP connector for any MCP client. The agent makes artifacts, boards, stickies and pages, and you see each change the moment it lands.
+- Canvases pulled from Claude Design open read-only. Duplicate one to get a copy you can change.
+- Known issue: whiteboards are empty boards for now, and nothing on a design can be edited by hand yet. Both come in the next cycles.

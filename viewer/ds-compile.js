@@ -1,0 +1,942 @@
+// OpenRender design systems: the tokens.json grammar, tokens.css as compiled from it, the cards an agent reads
+// (api/*.md), manifest.json, the README's generated sections, the preview marker, which paths a system may hold,
+// colours (parsing, contrast, the picker's maths) and a dashboard's look made from a system. Shared by the page
+// (viewer/ds.js) and the server (lib/ds.mjs), so both read a system the same way. No dependencies.
+//
+// tokens.json: {name?, version?, color: {themes: [{id, name}], tokens: [{name, value, usage}]},
+//   type: {fonts: [{family, file, weight, style, features?, unicodeRange?}], families: {key: stack},
+//          groups: [{name, family, styles: [{name, fontSize, lineHeight, fontWeight, letterSpacing?, fontStyle?,
+//          opticalSize?, family?, sample?, usage?}]}]},
+//   spacing: {tokens: [...]}, radius: {tokens: [...]}, shadow: {note?, tokens: [...]}, <other>: {note?, tokens: [...]}}
+// A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
+
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+export const CAPS = { themes: 8, colors: 600, fonts: 4096, families: 12, groups: 12, styles: 80, other: 60, otherFamilies: 12, note: 400, usage: 1000, sample: 200 };
+export const FIXED = ["color", "type", "spacing", "radius", "shadow"];
+const QUIET = new Set(["name", "version", "$schema", "description"]);
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+const clamp = (s, n) => (typeof s === "string" ? (s.length > n ? s.slice(0, n) : s) : undefined);
+
+// ---------- names
+
+export function cleanName(n) {
+  if (typeof n !== "string") return null;
+  const s = n.trim().replace(/^--/, "").replace(/^\./, "");
+  return NAME.test(s) ? s : null;
+}
+// A name as a CSS identifier: dots escaped, a leading digit escaped.
+export function cssIdent(n) {
+  let s = String(n).replace(/\./g, "\\.");
+  if (/^[0-9]/.test(s)) s = `\\3${s[0]} ${s.slice(1)}`;
+  return s;
+}
+export const cssVar = (n) => `--${String(n).replace(/\./g, "\\.")}`;
+// "zIndex" -> "Z index", "font-weights" -> "Font weights"
+export function titleOfKey(k) {
+  const s = String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim().toLowerCase();
+  return s ? s[0].toUpperCase() + s.slice(1) : String(k);
+}
+
+// ---------- colours
+
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const FUNC = /^(rgba?|hsla?|oklch|oklab|lab|lch|color)\(\s*([^()]*)\)$/i;
+const ARG = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|deg|grad|rad|turn)?|none)$/i;
+const SPACES = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz", "xyz-d50", "xyz-d65"];
+
+// A colour value as the grammar takes it: {css} or {reason}.
+export function checkColor(v) {
+  if (typeof v !== "string") return { reason: "a colour is text, like #1f5fa8" };
+  const s = v.trim();
+  if (!s) return { reason: "empty" };
+  if (HEX.test(s)) return { css: s.toLowerCase() };
+  if (/var\(/i.test(s)) return { reason: "var() is not a value: alias another token as {name}" };
+  if (/url\(/i.test(s)) return { reason: "url() is not a colour" };
+  if (/color-mix\(/i.test(s)) return { reason: "color-mix() is not allowed: give the mixed colour" };
+  const m = FUNC.exec(s);
+  if (!m) return { reason: /^[a-z]+$/i.test(s) ? `a named colour (${s}) is not allowed: use hex or rgb()` : `not a colour: ${s.slice(0, 40)}` };
+  const fn = m[1].toLowerCase();
+  let parts = m[2].trim().split(/[\s,/]+/).filter(Boolean);
+  if (fn === "color") {
+    if (!SPACES.includes((parts[0] || "").toLowerCase())) return { reason: `color() takes a colour space (${SPACES.join(", ")})` };
+    parts = parts.slice(1);
+  }
+  if (parts.length < 3 || parts.length > 4 || !parts.every((p) => ARG.test(p))) return { reason: `${fn}() takes three numbers and an alpha, plain numbers only` };
+  return { css: s.replace(/\s+/g, " ") };
+}
+
+const num = (p, scale = 1) => { if (/^none$/i.test(p)) return 0; const n = parseFloat(p); return /%$/.test(p) ? (n / 100) * scale : n; };
+const hue = (p) => { if (/^none$/i.test(p)) return 0; const n = parseFloat(p); if (/turn$/i.test(p)) return n * 360; if (/grad$/i.test(p)) return n * 0.9; if (/rad$/i.test(p)) return (n * 180) / Math.PI; return n; };
+const toSrgb = (x) => (Math.abs(x) <= 0.0031308 ? 12.92 * x : Math.sign(x) * (1.055 * Math.pow(Math.abs(x), 1 / 2.4) - 0.055));
+const fromSrgb = (x) => (Math.abs(x) <= 0.04045 ? x / 12.92 : Math.sign(x) * Math.pow((Math.abs(x) + 0.055) / 1.055, 2.4));
+const mul = (M, v) => M.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+const XYZ65_SRGB = [[3.2409699419045226, -1.537383177570094, -0.4986107602930034], [-0.9692436362808796, 1.8759675015077202, 0.04155505740717559], [0.05563007969699366, -0.20397695888897652, 1.0569715142428786]];
+const D50_D65 = [[0.9554734527042182, -0.023098536874261423, 0.0632593086610217], [-0.028369706963208136, 1.0099954580058226, 0.021041398966943008], [0.012314001688319899, -0.020507696433477912, 1.3303659366080753]];
+const P3_XYZ = [[0.4865709486482162, 0.26566769316909306, 0.1982172852343625], [0.2289745640697488, 0.6917385218365064, 0.079286914093745], [0, 0.04511338185890264, 1.043944368900976]];
+function labToLin(L, a, b) {
+  const k = 24389 / 27, e = 216 / 24389;
+  const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+  const inv = (t) => (t ** 3 > e ? t ** 3 : (116 * t - 16) / k);
+  const xyz50 = [inv(fx) * 0.96422, (L > k * e ? fy ** 3 : L / k), inv(fz) * 0.82521];
+  return mul(XYZ65_SRGB, mul(D50_D65, xyz50));
+}
+function oklabToLin(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+
+// Any colour the grammar takes, as {r, g, b} 0..255 and a 0..1 (sRGB, clipped). null when it can't be read.
+export function toRgb(v) {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  let m = HEX.exec(s);
+  if (m) {
+    let h = m[1];
+    if (h.length <= 4) h = [...h].map((c) => c + c).join("");
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+  }
+  m = FUNC.exec(s);
+  if (!m) return null;
+  const fn = m[1].toLowerCase();
+  let p = m[2].trim().split(/[\s,/]+/).filter(Boolean);
+  let lin = null, rgb = null;
+  const alpha = (x) => (x == null ? 1 : Math.max(0, Math.min(1, num(x, 1))));
+  let a = 1;
+  if (fn === "rgb" || fn === "rgba") { rgb = [num(p[0], 255), num(p[1], 255), num(p[2], 255)]; a = alpha(p[3]); }
+  else if (fn === "hsl" || fn === "hsla") {
+    const h = ((hue(p[0]) % 360) + 360) % 360;
+    const sat = /%$/.test(p[1]) ? num(p[1], 1) : num(p[1], 1) / 100, lig = /%$/.test(p[2]) ? num(p[2], 1) : num(p[2], 1) / 100;
+    const f = (n) => { const k = (n + h / 30) % 12; const q = sat * Math.min(lig, 1 - lig); return lig - q * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+    rgb = [f(0) * 255, f(8) * 255, f(4) * 255]; a = alpha(p[3]);
+  } else if (fn === "oklab") { lin = oklabToLin(num(p[0], 1), num(p[1], 0.4), num(p[2], 0.4)); a = alpha(p[3]); }
+  else if (fn === "oklch") { const L = num(p[0], 1), C = num(p[1], 0.4), H = (hue(p[2]) * Math.PI) / 180; lin = oklabToLin(L, C * Math.cos(H), C * Math.sin(H)); a = alpha(p[3]); }
+  else if (fn === "lab") { lin = labToLin(num(p[0], 100), num(p[1], 125), num(p[2], 125)); a = alpha(p[3]); }
+  else if (fn === "lch") { const L = num(p[0], 100), C = num(p[1], 150), H = (hue(p[2]) * Math.PI) / 180; lin = labToLin(L, C * Math.cos(H), C * Math.sin(H)); a = alpha(p[3]); }
+  else if (fn === "color") {
+    const space = p[0].toLowerCase(); p = p.slice(1);
+    const c = [num(p[0], 1), num(p[1], 1), num(p[2], 1)]; a = alpha(p[3]);
+    if (space === "srgb" || space === "a98-rgb" || space === "prophoto-rgb" || space === "rec2020") rgb = c.map((x) => x * 255);
+    else if (space === "srgb-linear") lin = c;
+    else if (space === "display-p3") lin = mul(XYZ65_SRGB, mul(P3_XYZ, c.map(fromSrgb)));
+    else if (space === "xyz-d50") lin = mul(XYZ65_SRGB, mul(D50_D65, c));
+    else lin = mul(XYZ65_SRGB, c);
+  }
+  if (lin) rgb = lin.map((x) => toSrgb(x) * 255);
+  if (!rgb || rgb.some((x) => !Number.isFinite(x))) return null;
+  const c = (x) => Math.round(Math.max(0, Math.min(255, x)));
+  return { r: c(rgb[0]), g: c(rgb[1]), b: c(rgb[2]), a };
+}
+
+export function hexOf({ r, g, b, a = 1 }) {
+  const h = (x) => Math.round(x).toString(16).padStart(2, "0");
+  return `#${h(r)}${h(g)}${h(b)}${a < 1 ? h(a * 255) : ""}`;
+}
+export function luminance({ r, g, b }) {
+  const f = (x) => fromSrgb(x / 255);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+// WCAG 2 contrast of fg on bg (fg blended over bg when it is see-through).
+export function contrast(fg, bg) {
+  if (!fg || !bg) return null;
+  const a = fg.a ?? 1;
+  const top = a < 1 ? { r: fg.r * a + bg.r * (1 - a), g: fg.g * a + bg.g * (1 - a), b: fg.b * a + bg.b * (1 - a) } : fg;
+  const l1 = luminance(top), l2 = luminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+export function rgbToHsv({ r, g, b }) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: ((h * 60) + 360) % 360, s: max ? d / max : 0, v: max };
+}
+export function hsvToRgb({ h, s, v }) {
+  const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return { r: Math.round(f(5) * 255), g: Math.round(f(3) * 255), b: Math.round(f(1) * 255) };
+}
+
+// ---------- lengths and other values
+
+const LEN = /^-?(?:\d+\.?\d*|\.\d+)(?:px|rem|em|%)$/;
+export function checkLength(v) {
+  if (typeof v === "number" && Number.isFinite(v)) return { css: `${v}px`, n: v };
+  if (typeof v !== "string") return { reason: "a length is a number (px) or text like 12px, 0.75rem, 1em, 50%" };
+  const s = v.trim();
+  if (s === "0") return { css: "0", n: 0 };
+  if (LEN.test(s)) return { css: s, n: /px$/.test(s) ? parseFloat(s) : /r?em$/.test(s) ? parseFloat(s) * 16 : null };
+  if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) return { css: `${parseFloat(s)}px`, n: parseFloat(s) };
+  return { reason: `not a length: ${s.slice(0, 30)} (12px, 0.75rem, 1em, 50% or 0)` };
+}
+function checkLineHeight(v) {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^(?:\d+\.?\d*|\.\d+)$/.test(v.trim()) ? parseFloat(v) : null;
+  if (n != null) return n < 10 && n >= 0 ? { css: String(n) } : n >= 10 ? { css: `${n}px` } : { reason: "a line height is a length or a unitless number under 10 (1.4)" };
+  return checkLength(v);
+}
+function checkWeight(v) {
+  if (v === "normal") return { css: "400" };
+  if (v === "bold") return { css: "700" };
+  const ok = (n) => Number.isFinite(n) && n >= 1 && n <= 1000;
+  if (typeof v === "number") return ok(v) ? { css: String(v) } : { reason: "a weight is 1 to 1000" };
+  if (typeof v === "string") {
+    const p = v.trim().split(/\s+/).map(Number);
+    if ((p.length === 1 || p.length === 2) && p.every(ok)) return { css: p.join(" ") };
+  }
+  return { reason: "a weight is 1 to 1000, \"300 800\", normal or bold" };
+}
+function balanced(s) {
+  let d = 0, q = null;
+  for (const c of s) {
+    if (q) { if (c === q) q = null; continue; }
+    if (c === '"' || c === "'") q = c;
+    else if (c === "(") d++;
+    else if (c === ")") { d--; if (d < 0) return false; }
+  }
+  return d === 0 && !q;
+}
+export function checkStack(v) {
+  if (typeof v !== "string" || !v.trim()) return { reason: "a font stack is text, like \"Source Sans 3\", system-ui, sans-serif" };
+  const s = v.trim();
+  if (s.length > 200) return { reason: "a font stack is at most 200 characters" };
+  if (/[;{}<>\\()]/.test(s)) return { reason: "a font stack has no ; { } < > \\ ( )" };
+  if (!balanced(s)) return { reason: "a font stack's quotes don't balance" };
+  return { css: s };
+}
+// The first family of a stack, without quotes: "Source Serif 4".
+export const firstFamily = (stack) => String(stack || "").split(",")[0].trim().replace(/^["']|["']$/g, "");
+function checkShadow(v) {
+  if (typeof v !== "string" || !v.trim()) return { reason: "a shadow is text, like 0 1px 2px rgba(0,0,0,.12)" };
+  const s = v.trim();
+  if (s.length > 400) return { reason: "a shadow is at most 400 characters" };
+  if (/var\(|url\(/i.test(s)) return { reason: "no var() or url() in a shadow" };
+  if (!balanced(s) || /[;{}<>\\]/.test(s)) return { reason: "not a shadow" };
+  // every word: a length, a colour, inset or none
+  const words = s.replace(/\([^()]*\)/g, (x) => x.replace(/[\s,]+/g, "_")).split(/[\s,]+/).filter(Boolean);
+  for (const w of words) {
+    if (/^(inset|none)$/i.test(w) || checkLength(w).css) continue;
+    if (checkColor(w.replace(/_/g, " ")).css || checkColor(w.replace(/_/g, ",")).css) continue;
+    return { reason: `not part of a shadow: ${w.replace(/_/g, " ").slice(0, 30)}` };
+  }
+  return { css: s };
+}
+function checkPlain(v) {
+  const s = typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : null;
+  if (s == null || !s) return { reason: "a value is a number or plain CSS text" };
+  if (s.length > 200 || !/^[A-Za-z0-9 #%(),./+_-]+$/.test(s)) return { reason: "plain CSS values only: letters, digits, space and # % ( ) , . / + _ -" };
+  if (/url\(|var\(/i.test(s)) return { reason: "no url() or var()" };
+  if (!balanced(s)) return { reason: "its brackets don't balance" };
+  return { css: s };
+}
+
+// ---------- the grammar
+
+// tokens.json (text or object) as the page and the compiler read it.
+export function parseTokens(input) {
+  const drops = [], notes = [];
+  const out = {
+    name: null, themes: [], colors: [], type: { fonts: [], families: {}, groups: [] }, spacing: [], radius: [],
+    shadow: null, others: [], drops, notes, error: null,
+  };
+  let t = input;
+  if (typeof input === "string") {
+    if (!input.trim()) { t = {}; }
+    else { try { t = JSON.parse(input); } catch (e) { out.error = `tokens.json is not JSON: ${e.message}`; drops.push({ family: "tokens.json", reason: out.error }); t = {}; } }
+  }
+  if (!isObj(t)) { if (t != null) drops.push({ family: "tokens.json", reason: "tokens.json is an object" }); t = {}; }
+  if (typeof t.name === "string") out.name = t.name.slice(0, 120);
+  const drop = (family, name, reason, extra = {}) => drops.push({ family, ...(name != null ? { name: String(name) } : {}), reason, ...extra });
+  const used = new Set();   // the one --name namespace of every family but type
+
+  // a family that must be {tokens: [...]}
+  const listOf = (key) => {
+    const f = t[key];
+    if (f == null) return null;
+    if (isObj(f) && Array.isArray(f.tokens)) return f;
+    if (Array.isArray(f)) return { tokens: f };
+    drop(key, null, isObj(f) ? "a name-to-value map: the page reads lists, {\"tokens\": [{\"name\", \"value\", \"usage\"}]}; this family shows empty" : `${key} is {"tokens": [...]}`);
+    return null;
+  };
+
+  // colours: themes, then each token, then aliases
+  const cf = listOf("color");
+  let themes = [];
+  if (cf && cf.themes != null) {
+    if (!Array.isArray(cf.themes)) drop("color", null, "themes is a list: [{\"id\": \"light\", \"name\": \"Light\"}]");
+    else for (const th of cf.themes) {
+      const id = cleanName(isObj(th) ? th.id : th);
+      if (!id) { drop("color", isObj(th) ? th.id : th, "a theme id is letters, digits, _ . - (up to 64)", { field: "themes" }); continue; }
+      const lid = id.toLowerCase();
+      if (themes.some((x) => x.id === lid)) { drop("color", lid, "a theme with this id is already there", { field: "themes" }); continue; }
+      if (themes.length >= CAPS.themes) { drop("color", lid, `past ${CAPS.themes} themes; kept in the file, not shown`, { field: "themes", kept: true }); continue; }
+      themes.push({ id: lid, name: clamp(isObj(th) && typeof th.name === "string" ? th.name : id, 60) || id });
+    }
+  }
+  if (!themes.length) themes = [{ id: "light", name: "Light" }];
+  out.themes = themes;
+  const first = themes[0].id;
+  const raw = [];
+  for (const tk of cf?.tokens || []) {
+    const name = cleanName(tk?.name);
+    if (!name) { drop("color", tk?.name, "a name is letters, digits, _ . - and starts with a letter or digit (up to 64)"); continue; }
+    if (used.has(name)) { drop("color", name, "this name is already used by another token"); continue; }
+    if (raw.length >= CAPS.colors) { drop("color", name, `past ${CAPS.colors} colours; kept in the file, not shown`, { kept: true }); used.add(name); continue; }
+    used.add(name);
+    const per = {};
+    const v = tk.value;
+    const take = (th, x) => {
+      if (typeof x === "string" && /^\{[^{}]+\}$/.test(x.trim())) {
+        const to = cleanName(x.trim().slice(1, -1));
+        if (!to) { drop("color", name, `bad alias ${x}`, { theme: th }); return; }
+        per[th] = { alias: to, raw: x.trim() };
+        return;
+      }
+      const c = checkColor(x);
+      if (c.css) per[th] = { css: c.css, raw: typeof x === "string" ? x.trim() : x };
+      else drop("color", name, c.reason, { theme: th, value: typeof x === "string" ? x.slice(0, 80) : x });
+    };
+    if (typeof v === "string") take(first, v);
+    else if (isObj(v)) {
+      for (const [k, x] of Object.entries(v)) {
+        const th = String(k).toLowerCase();
+        if (!themes.some((z) => z.id === th)) { drop("color", name, `no theme "${k}" in color.themes`, { theme: k }); continue; }
+        take(th, x);
+      }
+    } else { drop("color", name, "a value is a colour, an alias {name}, or {themeId: colour}"); continue; }
+    raw.push({ name, per, usage: clamp(tk.usage, CAPS.usage) || "" });
+  }
+  // aliases: to a colour that is there, not itself, no cycle, at most 16 deep
+  const byName = new Map(raw.map((c) => [c.name, c]));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const dead = [];
+    const deadAlias = (c, th, why) => dead.push([c, th, why]);
+    for (const c of raw) {
+      if (!Object.keys(c.per).length) continue;
+      for (const th of Object.keys(c.per)) {
+        const e = c.per[th];
+        if (!e?.alias) continue;
+        if (e.alias === c.name) { deadAlias(c, th, "an alias of itself"); continue; }
+        const to = byName.get(e.alias);
+        if (!to || !Object.keys(to.per).length) { deadAlias(c, th, `an alias of a colour that isn't there: ${e.alias}`); continue; }
+        // follow the chain in this theme
+        let cur = to, depth = 1, seen = new Set([c.name]), bad = null;
+        for (;;) {
+          if (seen.has(cur.name)) { bad = "an alias in a cycle"; break; }
+          seen.add(cur.name);
+          const x = cur.per[th] || cur.per[first] || Object.values(cur.per)[0];
+          if (!x) { bad = `an alias of a colour with no value: ${cur.name}`; break; }
+          if (!x.alias) break;
+          if (++depth > 16) { bad = "an alias chain over 16 deep"; break; }
+          const nx = byName.get(x.alias);
+          if (!nx || !Object.keys(nx.per).length) { bad = `an alias of a colour that isn't there: ${x.alias}`; break; }
+          cur = nx;
+        }
+        if (bad) deadAlias(c, th, bad);
+      }
+    }
+    for (const [c, th, why] of dead) { drop("color", c.name, why, { theme: th, value: c.per[th].raw }); delete c.per[th]; changed = true; }
+    for (const c of raw) {
+      if (Object.keys(c.per).length || c.dead) continue;
+      c.dead = true;
+      if (!drops.some((d) => d.family === "color" && d.name === c.name)) drop("color", c.name, "no value it can use in any theme");
+      changed = true;
+    }
+  }
+  for (const c of raw) {
+    if (c.dead) continue;
+    // one only in a later theme is borrowed for the first
+    if (!c.per[first]) { const th = themes.find((x) => c.per[x.id]); c.per[first] = { ...c.per[th.id] }; c.borrowed = th.id; }
+    out.colors.push({ name: c.name, usage: c.usage, values: c.per, ...(c.borrowed ? { borrowed: c.borrowed } : {}) });
+  }
+
+  // type
+  const ty = t.type;
+  if (ty != null && !isObj(ty)) drop("type", null, "type is {fonts, families, groups}");
+  if (isObj(ty)) {
+    if (ty.families != null) {
+      if (!isObj(ty.families)) drop("type", null, "families is {key: \"css stack\"}", { field: "families" });
+      else for (const [k, v] of Object.entries(ty.families)) {
+        const key = cleanName(k)?.toLowerCase();
+        if (!key) { drop("type", k, "a family key is letters, digits, _ . -", { field: "families" }); continue; }
+        if (Object.keys(out.type.families).length >= CAPS.families) { drop("type", key, `past ${CAPS.families} families; kept in the file`, { field: "families", kept: true }); continue; }
+        const s = checkStack(v);
+        if (s.css) out.type.families[key] = s.css; else drop("type", key, s.reason, { field: "families" });
+      }
+    }
+    if (ty.fonts != null) {
+      if (!Array.isArray(ty.fonts)) drop("type", null, "fonts is a list: [{family, file, weight, style}]", { field: "fonts" });
+      else for (const f of ty.fonts) {
+        if (out.type.fonts.length >= CAPS.fonts) { drop("type", f?.family, "past the cap of fonts", { field: "fonts", kept: true }); continue; }
+        const fam = typeof f?.family === "string" ? f.family.trim() : "";
+        if (!fam || fam.length > 100 || /["'`;{}<>\\()]/.test(fam)) { drop("type", f?.family, "a font's family is a bare name, no quotes", { field: "fonts" }); continue; }
+        let file = typeof f.file === "string" ? f.file.trim().replace(/^\.\//, "") : "";
+        if (file && !file.includes("/")) file = `fonts/${file}`;
+        if (!file || checkPath(file).reason) { drop("type", fam, `a font's file is a path in the system, like fonts/${fam.replace(/\s+/g, "")}.woff2`, { field: "fonts" }); continue; }
+        const face = { family: fam, file };
+        if (f.weight != null) { const w = checkWeight(typeof f.weight === "number" ? f.weight : String(f.weight)); if (w.css) face.weight = w.css; else drop("type", fam, `weight: ${w.reason}`, { field: "fonts" }); }
+        if (f.style != null) { if (["normal", "italic", "oblique"].includes(f.style)) face.style = f.style; else drop("type", fam, "style is normal, italic or oblique", { field: "fonts" }); }
+        if (f.features != null) { if (typeof f.features === "string" && /^"[A-Za-z0-9]{4}"(?: \d+)?(?:\s*,\s*"[A-Za-z0-9]{4}"(?: \d+)?)*$/.test(f.features.trim())) face.features = f.features.trim(); else drop("type", fam, "features is like \"dlig\" 0, \"pnum\" 1", { field: "fonts" }); }
+        if (f.unicodeRange != null) { if (typeof f.unicodeRange === "string" && /^U\+[0-9A-F?]{1,6}(?:-[0-9A-F]{1,6})?(?:\s*,\s*U\+[0-9A-F?]{1,6}(?:-[0-9A-F]{1,6})?)*$/i.test(f.unicodeRange.trim())) face.unicodeRange = f.unicodeRange.trim(); else drop("type", fam, "unicodeRange is like U+0-A3, U+E140-10FFFF", { field: "fonts" }); }
+        out.type.fonts.push(face);
+      }
+    }
+    if (ty.groups != null) {
+      if (!Array.isArray(ty.groups)) drop("type", null, "groups is a list: [{name, family, styles}]", { field: "groups" });
+      else {
+        const styleNames = new Set();
+        let styles = 0;
+        for (const g of ty.groups) {
+          if (!isObj(g)) { drop("type", null, "a group is {name, family, styles}", { field: "groups" }); continue; }
+          const gname = clamp(typeof g.name === "string" && g.name.trim() ? g.name.trim() : "Styles", 60);
+          if (out.type.groups.length >= CAPS.groups) { drop("type", gname, `past ${CAPS.groups} type groups; kept in the file`, { field: "groups", kept: true }); continue; }
+          const grp = { name: gname, family: typeof g.family === "string" ? g.family.trim() : null, styles: [] };
+          for (const st of Array.isArray(g.styles) ? g.styles : []) {
+            const nm = cleanName(st?.name);
+            if (!nm) { drop("type", st?.name, "a style's name is letters, digits, _ . -", { group: gname }); continue; }
+            if (styleNames.has(nm)) { drop("type", nm, "a style with this name is already there", { group: gname }); continue; }
+            if (styles >= CAPS.styles) { drop("type", nm, `past ${CAPS.styles} styles; kept in the file`, { group: gname, kept: true }); continue; }
+            const fs = checkLength(st.fontSize);
+            if (!fs.css) { drop("type", nm, `fontSize: ${fs.reason}; the style drops`, { group: gname }); continue; }
+            styleNames.add(nm); styles++;
+            const s = { name: nm, fontSize: fs.css, px: fs.n };
+            const field = (k, fn, put = k) => { if (st[k] == null) return; const r = fn(st[k]); if (r.css != null) s[put] = r.css; else drop("type", nm, `${k}: ${r.reason}`, { group: gname, field: k }); };
+            field("lineHeight", checkLineHeight);
+            field("fontWeight", checkWeight);
+            field("letterSpacing", checkLength);
+            if (st.fontStyle != null) { if (["normal", "italic"].includes(st.fontStyle)) s.fontStyle = st.fontStyle; else drop("type", nm, "fontStyle is normal or italic", { group: gname, field: "fontStyle" }); }
+            if (st.opticalSize != null) { const n = typeof st.opticalSize === "number" ? st.opticalSize : parseFloat(st.opticalSize); if (Number.isFinite(n) && String(st.opticalSize).trim() === String(n)) s.opticalSize = n; else drop("type", nm, "opticalSize is a number", { group: gname, field: "opticalSize" }); }
+            if (st.family != null) { if (typeof st.family === "string" && st.family.trim()) s.family = st.family.trim(); else drop("type", nm, "family is a family key or a font stack", { group: gname, field: "family" }); }
+            if (typeof st.sample === "string") s.sample = clamp(st.sample, CAPS.sample);
+            if (typeof st.usage === "string") s.usage = clamp(st.usage, CAPS.usage);
+            grp.styles.push(s);
+          }
+          out.type.groups.push(grp);
+        }
+      }
+    }
+    // a style's family: a key of families, else a stack
+    for (const g of out.type.groups) for (const s of g.styles) {
+      const fam = s.family || g.family;
+      const r = familyOf(out.type.families, fam);
+      if (r.reason && fam) drop("type", s.name, `family ${JSON.stringify(fam)}: ${r.reason}`, { group: g.name, field: "family" });
+      s.stack = r.stack || null; s.familyCss = r.css || null; s.familyKey = r.key || null;
+    }
+    for (const k of Object.keys(ty)) if (!["fonts", "families", "groups"].includes(k)) notes.push(`type.${k} is kept, not shown`);
+  }
+
+  // spacing, radius
+  for (const key of ["spacing", "radius"]) {
+    const f = listOf(key);
+    for (const tk of f?.tokens || []) {
+      const name = cleanName(tk?.name);
+      if (!name) { drop(key, tk?.name, "a name is letters, digits, _ . -"); continue; }
+      if (used.has(name)) { drop(key, name, "this name is already used by another token"); continue; }
+      if (out[key].length >= CAPS.other) { drop(key, name, `past ${CAPS.other} tokens; kept in the file`, { kept: true }); used.add(name); continue; }
+      const l = checkLength(tk.value);
+      if (!l.css) { drop(key, name, l.reason, { value: tk.value }); continue; }
+      used.add(name);
+      out[key].push({ name, value: tk.value, css: l.css, px: l.n, usage: clamp(tk.usage, CAPS.usage) || "" });
+    }
+  }
+
+  // shadows: a string or per theme like colours
+  {
+    const f = listOf("shadow");
+    if (f) {
+      out.shadow = { note: clamp(f.note, CAPS.note) || "", tokens: [] };
+      for (const tk of f.tokens) {
+        const name = cleanName(tk?.name);
+        if (!name) { drop("shadow", tk?.name, "a name is letters, digits, _ . -"); continue; }
+        if (used.has(name)) { drop("shadow", name, "this name is already used by another token"); continue; }
+        if (out.shadow.tokens.length >= CAPS.other) { drop("shadow", name, `past ${CAPS.other} tokens; kept in the file`, { kept: true }); used.add(name); continue; }
+        const per = {};
+        const take = (th, x) => { const c = checkShadow(x); if (c.css) per[th] = c.css; else drop("shadow", name, c.reason, { theme: th, value: typeof x === "string" ? x.slice(0, 80) : x }); };
+        if (typeof tk.value === "string") take(first, tk.value);
+        else if (isObj(tk.value)) for (const [k, x] of Object.entries(tk.value)) { const th = k.toLowerCase(); if (themes.some((z) => z.id === th)) take(th, x); else drop("shadow", name, `no theme "${k}" in color.themes`, { theme: k }); }
+        else { drop("shadow", name, "a shadow is text or {themeId: text}"); continue; }
+        if (!Object.keys(per).length) { if (!drops.some((d) => d.family === "shadow" && d.name === name)) drop("shadow", name, "no value it can use"); continue; }
+        if (!per[first]) per[first] = per[themes.find((x) => per[x.id]).id];
+        used.add(name);
+        out.shadow.tokens.push({ name, values: per, usage: clamp(tk.usage, CAPS.usage) || "" });
+      }
+    }
+  }
+
+  // any other {tokens: [...]} family, and what is kept with a note
+  for (const [key, f] of Object.entries(t)) {
+    if (FIXED.includes(key) || QUIET.has(key)) continue;
+    if (!(isObj(f) && Array.isArray(f.tokens))) { notes.push(`${key} is kept in tokens.json, not shown`); continue; }
+    if (out.others.length >= CAPS.otherFamilies) { drop(key, null, `past ${CAPS.otherFamilies} further families; kept in the file`, { kept: true }); continue; }
+    if (!cleanName(key)) { drop(key, null, "a family's key is letters, digits, _ . -"); continue; }
+    const fam = { key, title: titleOfKey(key), note: clamp(f.note, CAPS.note) || "", tokens: [] };
+    for (const tk of f.tokens) {
+      const name = cleanName(tk?.name);
+      if (!name) { drop(key, tk?.name, "a name is letters, digits, _ . -"); continue; }
+      if (used.has(name)) { drop(key, name, "this name is already used by another token"); continue; }
+      if (fam.tokens.length >= CAPS.other) { drop(key, name, `past ${CAPS.other} tokens; kept in the file`, { kept: true }); used.add(name); continue; }
+      const c = checkPlain(tk.value);
+      if (!c.css) { drop(key, name, c.reason, { value: tk.value }); continue; }
+      used.add(name);
+      fam.tokens.push({ name, value: tk.value, css: c.css, usage: clamp(tk.usage, CAPS.usage) || "" });
+    }
+    out.others.push(fam);
+  }
+  return out;
+}
+
+// A style's family: {stack, css, key} from a key of families or a stack of its own.
+export function familyOf(families, fam) {
+  if (!fam) return {};
+  const key = String(fam).toLowerCase();
+  if (families[key]) return { stack: families[key], css: `var(--font-${key.replace(/\./g, "\\.")})`, key };
+  const s = checkStack(fam);
+  if (s.css) return { stack: s.css, css: s.css };
+  return { reason: `no family "${fam}" in type.families, and not a font stack` };
+}
+
+// A colour's value in a theme, aliases followed: {css, hex?, alias?, rgb}
+export function colorIn(model, name, theme, depth = 0) {
+  const c = model.colors.find((x) => x.name === name);
+  if (!c || depth > 17) return null;
+  const first = model.themes[0].id;
+  const e = c.values[theme] || c.values[first];
+  if (!e) return null;
+  if (e.alias) { const r = colorIn(model, e.alias, theme, depth + 1); return r ? { ...r, alias: e.alias } : null; }
+  return { css: e.css, rgb: toRgb(e.css) };
+}
+
+// ---------- tokens.css
+
+const FONT_FORMAT = { woff2: "woff2", woff: "woff", ttf: "truetype", otf: "opentype", ttc: "collection" };
+export function compileCss(model, { title = "", fontBase = "" } = {}) {
+  const th = model.themes, first = th[0].id;
+  const L = [];
+  L.push(`/* ${String(title || model.name || "Design system").replace(/\*\//g, "* /")}, generated from tokens.json */`);
+  const val = (e) => (e.alias ? `var(${cssVar(e.alias)})` : e.css);
+  const head = [];
+  for (const c of model.colors) head.push(`  ${cssVar(c.name)}: ${val(c.values[first])};`);
+  for (const s of model.shadow?.tokens || []) head.push(`  ${cssVar(s.name)}: ${s.values[first]};`);
+  L.push(`:root, [data-theme="${first}"] {`, ...head, "}");
+  for (const t of th.slice(1)) {
+    const body = [];
+    for (const c of model.colors) {
+      const own = c.values[t.id];
+      const isAlias = Object.values(c.values).some((e) => e.alias);
+      if (own) body.push(`  ${cssVar(c.name)}: ${val(own)};`);
+      else if (isAlias) body.push(`  ${cssVar(c.name)}: ${val(c.values[first])};`);
+    }
+    for (const s of model.shadow?.tokens || []) if (s.values[t.id]) body.push(`  ${cssVar(s.name)}: ${s.values[t.id]};`);
+    L.push(`[data-theme="${t.id}"] {`, ...body, "}");
+  }
+  const root = [];
+  for (const s of model.spacing) root.push(`  ${cssVar(s.name)}: ${s.css};`);
+  for (const s of model.radius) root.push(`  ${cssVar(s.name)}: ${s.css};`);
+  for (const f of model.others) for (const s of f.tokens) root.push(`  ${cssVar(s.name)}: ${s.css};`);
+  for (const [k, v] of Object.entries(model.type.families)) root.push(`  --font-${k.replace(/\./g, "\\.")}: ${v};`);
+  if (root.length) L.push(":root {", ...root, "}");
+  for (const g of model.type.groups) for (const s of g.styles) {
+    const d = [];
+    if (s.familyCss) d.push(`font-family: ${s.familyCss}`);
+    d.push(`font-size: ${s.fontSize}`);
+    if (s.lineHeight) d.push(`line-height: ${s.lineHeight}`);
+    if (s.fontWeight) d.push(`font-weight: ${s.fontWeight}`);
+    if (s.letterSpacing) d.push(`letter-spacing: ${s.letterSpacing}`);
+    if (s.fontStyle) d.push(`font-style: ${s.fontStyle}`);
+    if (s.opticalSize != null) d.push(`font-variation-settings: 'opsz' ${s.opticalSize}`);
+    L.push(`.${cssIdent(s.name)} { ${d.join("; ")}; }`);
+  }
+  for (const f of model.type.fonts) {
+    const ext = (f.file.split(".").pop() || "").toLowerCase();
+    const fmt = FONT_FORMAT[ext];
+    const url = `${fontBase}${f.file}`.replace(/"/g, "%22");
+    const d = [`font-family: "${f.family}"`, `src: url("${url}")${fmt ? ` format("${fmt}")` : ""}`];
+    if (f.weight) d.push(`font-weight: ${f.weight}`);
+    if (f.style) d.push(`font-style: ${f.style}`);
+    if (f.features) d.push(`font-feature-settings: ${f.features}`);
+    if (f.unicodeRange) d.push(`unicode-range: ${f.unicodeRange}`);
+    d.push("font-display: swap");
+    L.push(`@font-face { ${d.join("; ")}; }`);
+  }
+  return L.join("\n") + "\n";
+}
+
+// The CSS a style shows with, for a sample on the page (no class names that could meet the page's own).
+export function styleCss(s) {
+  const out = { fontSize: s.fontSize };
+  if (s.stack) out.fontFamily = s.stack;
+  if (s.lineHeight) out.lineHeight = s.lineHeight;
+  if (s.fontWeight) out.fontWeight = s.fontWeight.split(" ")[0];
+  if (s.letterSpacing) out.letterSpacing = s.letterSpacing;
+  if (s.fontStyle) out.fontStyle = s.fontStyle;
+  if (s.opticalSize != null) out.fontVariationSettings = `'opsz' ${s.opticalSize}`;
+  return out;
+}
+
+// ---------- contrast on the page: a text colour on the grounds its usage names ("Body copy on `surface`")
+
+export function groundsOf(model, c) {
+  const u = String(c.usage || "");
+  const names = new Set(model.colors.map((x) => x.name));
+  const out = [];
+  const re = /\bon\b([^.;\n]*)/gi;
+  let m;
+  while ((m = re.exec(u))) {
+    for (const w of m[1].match(/[A-Za-z0-9][A-Za-z0-9_.-]*/g) || []) {
+      const n = w.replace(/[.]+$/, "");
+      if (names.has(n) && n !== c.name && !out.includes(n)) out.push(n);
+    }
+  }
+  return out;
+}
+export function contrastBadge(model, c, theme) {
+  const grounds = groundsOf(model, c);
+  if (!grounds.length) return null;
+  const fg = colorIn(model, c.name, theme)?.rgb;
+  if (!fg) return null;
+  const large = /\b(large|display|headings?|titles?|24px|border|focus|icons?|marks?)\b/i.test(c.usage || "");
+  const need = large ? 3 : 4.5;
+  const pairs = grounds.map((g) => ({ ground: g, ratio: contrast(fg, colorIn(model, g, theme)?.rgb) })).filter((p) => p.ratio != null);
+  if (!pairs.length) return null;
+  const worst = pairs.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+  return { ratio: worst.ratio, ground: worst.ground, pairs, need, ok: worst.ratio >= need };
+}
+export const fmtRatio = (r) => `${(Math.floor(r * 10) / 10).toFixed(1)}:1`;
+
+// ---------- paths a system may hold
+
+const REFUSED_NAMES = new Set(["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "deno.lock", "claude.md", "agents.md"]);
+export const GENERATED = (p) => p === "tokens.css" || p === "manifest.json" || p.startsWith("api/");
+const JS_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+export const SIZE_CAPS = [
+  [/^README\.md$/, 200 << 10, "README.md is at most 200 KB"],
+  [/^tokens\.json$/, 512 << 10, "tokens.json is at most 512 KB"],
+  [/^components\/bundle\.js$/, 6 << 20, "bundle.js is at most 6 MB"],
+  [/^components\/bundle\.css$/, 2 << 20, "bundle.css is at most 2 MB"],
+  [/^components\/lib\/[^/]+\.js$/, 2 << 20, "a library is at most 2 MB"],
+  [/^components\/[^/]+\/preview\.html$/, 256 << 10, "a preview is at most 256 KB"],
+  [/^components\/[^/]+\/README\.md$/, 64 << 10, "a component's README is at most 64 KB"],
+  [/^components\/src\//, 512 << 10, "a source file is at most 512 KB"],
+  [/^fonts\//, 15 << 20, "a font file is at most 15 MB"],
+  [/^assets\//, 12 << 20, "an asset is at most 12 MB"],
+  [/^blobs\//, 20 << 20, "an upload is at most 20 MB"],
+  [/^\.image-slots\.state\.json$/, 12 << 20, ".image-slots.state.json is at most 12 MB"],
+  [/^design-system\.json$/, 1 << 20, "design-system.json is at most 1 MB"],
+  [/./, 512 << 10, "a file is at most 512 KB"],
+];
+// A path under project/ as a system may hold it: {path} or {reason}.
+export function checkPath(p) {
+  if (typeof p !== "string" || !p) return { reason: "a path is text" };
+  if (p.length > 400) return { reason: "a path is at most 400 characters" };
+  if (p.includes("\0") || p.includes("\\")) return { reason: "a path uses / and no \\" };
+  if (p.startsWith("/")) return { reason: "a path is relative to the system, with no leading /" };
+  const parts = p.split("/");
+  if (parts.some((x) => x === "" || x === "." || x === "..")) return { reason: "a path has no empty, . or .. parts" };
+  if (p === ".image-slots.state.json") return { path: p };
+  if (parts.some((x) => x.startsWith("."))) return { reason: "no dot files or folders (.git, .env and the like)" };
+  if (parts.some((x) => x.toLowerCase() === "node_modules")) return { reason: "no node_modules" };
+  const base = parts.at(-1).toLowerCase();
+  if (REFUSED_NAMES.has(base)) return { reason: `${parts.at(-1)} is a toolchain or agent file, not part of a design system` };
+  if (parts.some((x) => /~\d/.test(x))) return { reason: "no 8.3 short names (NAME~1)" };
+  const low = p.toLowerCase();
+  if (low === "index.html" || base === "skill.md" || low.startsWith("artifact-type/")) return { reason: `${p} is the type's own file` };
+  if (parts[0] === "components" && parts.length >= 3 && !["lib", "src"].includes(parts[1]) && !JS_IDENT.test(parts[1])) return { reason: `a component's folder is a JS identifier (letters, digits, _ and $): ${parts[1]}` };
+  return { path: p };
+}
+export function sizeCap(p) { for (const [re, n, msg] of SIZE_CAPS) if (re.test(p)) return { max: n, msg }; return { max: 512 << 10, msg: "a file is at most 512 KB" }; }
+
+// What a file is, for the Files panel: {kind: Document | Data file | Folder..., what}
+export const TEXT_EXT = /\.(mdx?|markdown|txt|json|m?js|cjs|jsx|tsx?|css|html?|svg|xml|csv|ya?ml|toml)$/i;
+export function describeFile(p) {
+  if (p === "README.md") return { kind: "Document", what: "Shown in Overview" };
+  if (p === "tokens.json") return { kind: "Data file", what: "Shown in Colors" };
+  if (p === "design-system.json") return { kind: "Data file", what: "The index: name, namespace, libraries, asset groups" };
+  if (GENERATED(p)) return { kind: p.endsWith(".css") ? "Stylesheet" : p.endsWith(".json") ? "Data file" : "Card", what: "Generated by this page on every save" };
+  if (/^components\/Cover\/preview\.html$/.test(p)) return { kind: "Preview", what: "The cover, shown in Overview" };
+  if (/^components\/[^/]+\/preview\.html$/.test(p)) return { kind: "Preview", what: "Shown in Components" };
+  if (/^components\/[^/]+\/README\.md$/.test(p)) return { kind: "Document", what: "Usage notes, shown in Components" };
+  if (/^components\/bundle\.js$/.test(p)) return { kind: "Script", what: "The components, loaded in every preview" };
+  if (/^components\/bundle\.css$/.test(p)) return { kind: "Stylesheet", what: "Loaded in every preview after tokens.css" };
+  if (/^components\/lib\//.test(p)) return { kind: "Script", what: "A library the previews load" };
+  if (/\.d\.ts$/.test(p)) return { kind: "Types", what: "Documentation for the components' props" };
+  if (/^fonts\//.test(p)) return { kind: "Font", what: "Shown in Typography" };
+  if (/^assets\/[^/]+\/README\.md$/.test(p)) return { kind: "Document", what: "A set's usage notes, shown in Assets" };
+  if (/^assets\//.test(p)) return { kind: /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(p) ? "Image" : /\.(mp4|webm|mov)$/i.test(p) ? "Video" : "File", what: "Shown in Assets" };
+  if (/^archived\//.test(p)) return { kind: "File", what: "Moved aside in a clean-up" };
+  if (/\.mdx?$/i.test(p) && !p.includes("/")) return { kind: "Document", what: "A section, shown after Overview" };
+  if (/\.mdx?$/i.test(p) && !p.startsWith("components/")) return { kind: "Document", what: "A section, shown after Overview" };
+  if (/\.json$/i.test(p)) return { kind: "Data file", what: "Kept, not shown" };
+  return { kind: "File", what: "Kept, not shown" };
+}
+
+// ---------- the preview marker: <!-- @dsCard group="Actions" height=88 subtitle="…" -->
+
+export function parseMarker(html) {
+  const line = String(html || "").split("\n", 1)[0];
+  const m = /<!--\s*@dsCard\b([\s\S]*?)-->/.exec(line);
+  if (!m) return null;
+  const out = {};
+  const re = /([A-Za-z][\w-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g;
+  let a;
+  while ((a = re.exec(m[1]))) out[a[1]] = a[2] ?? a[3] ?? a[4] ?? true;
+  const h = Number(out.height);
+  out.height = Number.isFinite(h) && h >= 40 && h <= 4000 ? Math.round(h) : 120;
+  if (out.width != null) { const w = Number(out.width); out.width = Number.isFinite(w) && w > 0 ? Math.round(w) : null; }
+  return out;
+}
+
+// ---------- the system's parts, from its files: {path: text} (binaries as {size})
+
+export const firstSentence = (md) => {
+  const t = String(md || "").replace(/^#\s+.*\n+/, "").replace(/^\s*[-*]\s+/gm, "").replace(/[`*_]/g, "").trim();
+  const m = /^([\s\S]*?[.!?])(\s|$)/.exec(t);
+  return (m ? m[1] : t.split("\n")[0]).replace(/\s+/g, " ").trim().slice(0, 280);
+};
+
+// The bundle's header: /* @ds-bundle: {"format":4,"namespace":"…","components":[{"name":"…"}]} */
+export function bundleHeader(js) {
+  const m = /^\s*\/\*\s*@ds-bundle:\s*([\s\S]*?)\*\//.exec(String(js || "").slice(0, 20000));
+  if (!m) return null;
+  try { const j = JSON.parse(m[1]); return isObj(j) ? j : null; } catch { return null; }
+}
+
+// Components: the bundle header's names, then each components/<Comp>/ with a preview.html or README.md. The cover
+// is apart (a bare Cover folder).
+export function componentsOf(files, index = {}) {
+  const has = (p) => Object.prototype.hasOwnProperty.call(files, p);
+  const header = typeof files["components/bundle.js"] === "string" ? bundleHeader(files["components/bundle.js"]) : null;
+  const names = [];
+  for (const c of header?.components || []) if (c && typeof c.name === "string" && JS_IDENT.test(c.name) && !names.includes(c.name)) names.push(c.name);
+  const folders = new Set();
+  for (const p of Object.keys(files)) { const m = /^components\/([^/]+)\/(preview\.html|README\.md)$/.exec(p); if (m && !["lib", "src"].includes(m[1])) folders.add(m[1]); }
+  for (const f of [...folders].sort()) if (!names.includes(f)) names.push(f);
+  const coverIsComponent = has("components/Cover/README.md") || has("components/Cover/Cover.d.ts") || names.includes("Cover") && (header?.components || []).some((c) => c?.name === "Cover");
+  const out = [];
+  for (const name of names) {
+    if (name === "Cover" && !coverIsComponent) continue;
+    const prev = `components/${name}/preview.html`, rd = `components/${name}/README.md`;
+    const html = typeof files[prev] === "string" ? files[prev] : null;
+    const marker = html ? parseMarker(html) || { height: 120 } : null;
+    const readme = typeof files[rd] === "string" ? files[rd] : "";
+    out.push({ name, group: marker?.group && marker.group !== true ? String(marker.group) : null, preview: html != null ? prev : null, marker, readme, summary: firstSentence(readme), page: !!marker?.page });
+  }
+  const coverHtml = !coverIsComponent && typeof files["components/Cover/preview.html"] === "string" ? files["components/Cover/preview.html"] : null;
+  const cover = coverHtml != null ? { path: "components/Cover/preview.html", marker: parseMarker(coverHtml) || { height: 288 } } : null;
+  if (cover) cover.marker.height = Math.max(240, Math.min(360, Number(String(coverHtml).split("\n", 1)[0].match(/height\s*=\s*"?(\d+)/)?.[1]) || 288));
+  return { components: out, cover, namespace: index.namespace || header?.namespace || null };
+}
+
+// Asset groups: paths under assets/, the first folder their group (directly under assets/: Other), in the index's order.
+export function assetsOf(paths, index = {}) {
+  const groups = new Map();
+  const ig = isObj(index.assetGroups) ? index.assetGroups : {};
+  const order = Array.isArray(index.groups) ? index.groups.filter((g) => typeof g === "string") : [];
+  // index.groups orders component groups and asset sets alike: a name there is a set only when assetGroups names it
+  // or a file lives under assets/<name>/.
+  const has = (g) => g in ig || paths.some((p) => p.startsWith(`assets/${g}/`));
+  for (const g of order) if (has(g)) groups.set(g, []);
+  for (const g of Object.keys(ig)) if (!groups.has(g)) groups.set(g, []);
+  for (const p of paths) {
+    if (!p.startsWith("assets/")) continue;
+    const rest = p.slice(7).split("/");
+    const g = rest.length > 1 ? rest[0] : "Other";
+    if (rest.length === 2 && rest[1] === "README.md") { if (!groups.has(g)) groups.set(g, []); continue; }
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(p);
+  }
+  // uploads the index names (blob tier)
+  for (const [g, d] of Object.entries(ig)) for (const [nm, f] of Object.entries(isObj(d?.files) ? d.files : {})) {
+    if (isObj(f) && typeof f.blob === "string") { const p = `assets/${g}/${nm}`; if (!groups.get(g).includes(p)) groups.get(g).push(p); }
+  }
+  return [...groups.entries()].map(([name, list]) => {
+    const meta = isObj(ig[name]) ? ig[name] : {};
+    const ord = Array.isArray(meta.order) ? meta.order : [];
+    const files = list.sort((a, b) => { const ia = ord.indexOf(a.split("/").pop()), ib = ord.indexOf(b.split("/").pop()); return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || a.localeCompare(b); });
+    return { name, tile: ["l", "m", "s", "xs"].includes(meta.tile) ? meta.tile : "m", files, readme: `assets/${name}/README.md` };
+  });
+}
+
+// Further sections: other *.md outside components/ and archived/, in path order, titled by their first # heading. <= 24.
+export function sectionsOf(files) {
+  const list = Object.keys(files).filter((p) => /\.mdx?$/i.test(p) && p !== "README.md" && !/^(components|archived|api|assets)\//.test(p)).sort();
+  return list.slice(0, 24).map((p) => {
+    const t = typeof files[p] === "string" ? files[p] : "";
+    const h = /^#\s+(.+)$/m.exec(t);
+    return { path: p, title: h ? h[1].trim() : p.replace(/\.mdx?$/i, "").split("/").pop(), id: "s-" + p.replace(/\.mdx?$/i, "").replace(/[^A-Za-z0-9]+/g, "-").toLowerCase() };
+  });
+}
+
+// ---------- the README: the author's part, and the two generated sections
+
+const GEN_HEAD = /^##\s+(Consuming this system|Index)\b|^##\s+.*do not edit\)\s*$/;
+export function authorPart(md) {
+  const lines = String(md || "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() !== "---") continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j < lines.length && GEN_HEAD.test(lines[j])) return lines.slice(0, i).join("\n").replace(/\s+$/, "");
+  }
+  return String(md || "").replace(/\s+$/, "");
+}
+
+export function generatedReadme(sys) {
+  const { title, namespace, components, fonts, sections, assets, hasBundleCss, hasBundle, libraries } = sys;
+  const L = ["## Consuming this system (generated, do not edit)", ""];
+  L.push(`- Design canvas: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""} in every board; use the tokens as \`var(--name)\` and the type styles as classes. Fonts are declared in tokens.css with \`@font-face\`.`);
+  L.push(`- Slides deck: the same stylesheets; set \`data-theme\` on \`<html>\` to pick a theme.`);
+  if (hasBundle) {
+    const libs = (libraries || []).map((l) => `\`project/${l.file}\` (${l.name}${l.version ? ` ${l.version}` : ""})`).join(", ");
+    L.push(`- Components: ${libs ? `load ${libs}, then ` : "load "}\`project/components/bundle.js\`; it assigns \`window.${namespace || "DS"}\`${components.length ? ` with ${components.slice(0, 12).map((c) => `\`${c.name}\``).join(", ")}${components.length > 12 ? " and more" : ""}` : ""}.`);
+  }
+  for (const f of fonts) L.push(`- Font: ${f.family} (${[f.weight, f.style].filter(Boolean).join(", ") || "400"}) from \`project/${f.file}\`.`);
+  L.push("- Use the tokens by name, never paste their values.", "- Read a thing's card under `api/` before using it.");
+  L.push("", "## Index (generated, do not edit)", "");
+  for (const s of sections) L.push(`- \`${s.path}\`: ${s.title}`);
+  for (const c of components) L.push(`- \`api/components/${c.name}.md\`: ${c.summary || c.name}`);
+  L.push("- `api/tokens.md`: every token per theme");
+  for (const a of assets) if (a.files.length) L.push(`- \`api/assets/${a.name}.md\`: ${a.files.length} file${a.files.length === 1 ? "" : "s"}`);
+  void title;
+  return L.join("\n") + "\n";
+}
+
+export function withGenerated(md, sys) {
+  const own = authorPart(md);
+  return `${own ? own + "\n\n" : ""}---\n\n${generatedReadme(sys)}`;
+}
+
+// ---------- the cards under api/ and manifest.json
+
+const mdEsc = (s) => String(s ?? "").replace(/\|/g, "\\|").replace(/\n+/g, " ");
+export function tokensCard(model, title = "") {
+  const th = model.themes;
+  const L = [`# Tokens${title ? `: ${title}` : ""}`, "", `Themes: ${th.map((t) => `\`${t.id}\` (${t.name})`).join(", ")}. The first is the default; set \`data-theme\` to switch.`, ""];
+  if (model.colors.length) {
+    L.push("## Colors", "", `| Name | ${th.map((t) => t.name).join(" | ")} | Usage |`, `|---|${th.map(() => "---").join("|")}|---|`);
+    for (const c of model.colors) L.push(`| \`${c.name}\` | ${th.map((t) => { const e = c.values[t.id] || c.values[th[0].id]; return e.alias ? `{${e.alias}} = ${colorIn(model, c.name, t.id)?.css || "?"}` : e.css; }).join(" | ")} | ${mdEsc(c.usage)} |`);
+    L.push("");
+  }
+  if (model.type.groups.length) {
+    L.push("## Type", "", "| Style | Family | Size | Line height | Weight | Usage |", "|---|---|---|---|---|---|");
+    for (const g of model.type.groups) for (const s of g.styles) L.push(`| \`.${s.name}\` (${mdEsc(g.name)}) | ${mdEsc(firstFamily(s.stack) || "inherit")} | ${s.fontSize} | ${s.lineHeight || ""} | ${s.fontWeight || ""} | ${mdEsc(s.usage || "")} |`);
+    L.push("");
+  }
+  if (Object.keys(model.type.families).length) { L.push("Families: " + Object.entries(model.type.families).map(([k, v]) => `\`--font-${k}\`: ${v}`).join("; "), ""); }
+  for (const [key, title2] of [["spacing", "Spacing"], ["radius", "Corner radius"]]) {
+    if (!model[key].length) continue;
+    L.push(`## ${title2}`, "", "| Name | Value | Usage |", "|---|---|---|");
+    for (const s of model[key]) L.push(`| \`${s.name}\` | ${s.css} | ${mdEsc(s.usage)} |`);
+    L.push("");
+  }
+  if (model.shadow?.tokens.length) {
+    L.push("## Shadows", "", `| Name | ${th.map((t) => t.name).join(" | ")} | Usage |`, `|---|${th.map(() => "---").join("|")}|---|`);
+    for (const s of model.shadow.tokens) L.push(`| \`${s.name}\` | ${th.map((t) => `\`${s.values[t.id] || s.values[th[0].id]}\``).join(" | ")} | ${mdEsc(s.usage)} |`);
+    L.push("");
+  }
+  for (const f of model.others) {
+    if (!f.tokens.length) continue;
+    L.push(`## ${f.title}`, "", "| Name | Value | Usage |", "|---|---|---|");
+    for (const s of f.tokens) L.push(`| \`${s.name}\` | ${s.css} | ${mdEsc(s.usage)} |`);
+    L.push("");
+  }
+  return L.join("\n");
+}
+
+// Props from index.d.ts: interface <Comp>Props { name?: type; // note }
+export function propsOf(dts, comp) {
+  const t = String(dts || "");
+  const re = new RegExp(`(?:interface\\s+${comp}Props\\b[^{]*|type\\s+${comp}Props\\s*=\\s*)\\{([\\s\\S]*?)\\n\\}`);
+  const m = re.exec(t);
+  if (!m) return [];
+  const out = [];
+  for (const line of m[1].split("\n")) {
+    const p = /^\s*(?:readonly\s+)?([A-Za-z_$][\w$]*)(\?)?\s*:\s*([^;]+?);?\s*(?:\/\/\s*(.*))?$/.exec(line);
+    if (p) out.push({ name: p[1], optional: !!p[2], type: p[3].trim(), note: (p[4] || "").trim() });
+  }
+  return out;
+}
+
+export function componentCard(c, { namespace, dts = "" } = {}) {
+  const ns = namespace || "DS";
+  const props = propsOf(dts, c.name);
+  const L = [`# ${c.name}`, "", c.summary || "(no usage notes yet)", ""];
+  if (c.group) L.push(`Group: ${c.group}`, "");
+  L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
+  L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
+  if (props.length) {
+    L.push("## Props", "", "| Prop | Type | Note |", "|---|---|---|");
+    for (const p of props) L.push(`| \`${p.name}\`${p.optional ? "" : " (required)"} | \`${mdEsc(p.type)}\` | ${mdEsc(p.note)} |`);
+    L.push("");
+  }
+  if (c.readme) L.push("## Guidelines", "", String(c.readme).replace(new RegExp(`^#\\s+${c.name}\\s*\\n+`), "").trim(), "");
+  if (c.preview) L.push(`Preview: \`project/${c.preview}\``, "");
+  return L.join("\n");
+}
+
+export function assetCard(a, { sizes = {}, readme = "", blobs = {} } = {}) {
+  const L = [`# Assets: ${a.name}`, ""];
+  if (readme) L.push(readme.trim(), "");
+  L.push("| File | Size | Read it by |", "|---|---|---|");
+  for (const p of a.files) L.push(`| ${p.split("/").pop()} | ${sizes[p] != null ? sizes[p] + " B" : ""} | ${blobs[p] ? `/_blob/${blobs[p]}` : `\`project/${p}\``} |`);
+  return L.join("\n") + "\n";
+}
+
+export function manifestOf({ index = {}, components = [], namespace = null, libraries = [], assets = [], prev = null }) {
+  const m = { manifestVersion: 3, name: index.title || "", namespace: namespace || null, libraries, components: components.map((c) => ({ name: c.name, ...(c.group ? { group: c.group } : {}), ...(c.summary ? { summary: c.summary } : {}), ...(c.page ? { page: true } : {}) })) };
+  if (isObj(index.lastChange)) m.lastChange = index.lastChange;
+  m.assetGroups = assets.map((a) => ({ name: a.name, tile: a.tile, order: a.files.map((p) => p.split("/").pop()) }));
+  if (isObj(prev?.storage)) m.storage = prev.storage;
+  if (isObj(prev?.sections)) m.sections = prev.sections;
+  return m;
+}
+
+// ---------- a dashboard's look from a system: ground, card, text, muted, border, good, warning, bad, eight chart colours
+
+const ROLE = [
+  ["muted", /(muted|secondary|subtle|tertiary|placeholder|faint|weak)/i],
+  ["border", /(border|line|stroke|divider|outline|rule|hairline|separator)/i],
+  ["bad", /(bad|error|danger|negative|critical|destructive|alert)/i],
+  ["warning", /(warn|warning|caution|attention)/i],
+  ["good", /(good|success|positive|ok\b|valid|confirm)/i],
+  ["card", /(card|panel|raised|elevated|surface-?(2|200|raised)|popover|sheet)/i],
+  ["ground", /(ground|background|^bg|bg-|canvas|page|surface|base|paper)/i],
+  ["text", /(ink|text|^fg|foreground|content|body|on-surface)/i],
+];
+export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "" } = {}) {
+  const th = model.themes;
+  const dark = th.find((t) => /dark|night|dim/i.test(t.id + " " + t.name)) || null;
+  const light = th.find((t) => t !== dark && /light|day/i.test(t.id + " " + t.name)) || th.find((t) => t !== dark) || th[0];
+  const pal = (theme) => {
+    const out = {};
+    const used = new Set();
+    for (const [role, re] of ROLE) {
+      if (out[role]) continue;
+      const cands = model.colors.filter((c) => re.test(c.name) && !used.has(c.name) && !/^on-/.test(c.name));
+      if (!cands.length) continue;
+      // grounds: the lightest in a light theme, the darkest in a dark one; cards next; text: the most contrast
+      let pick = cands[0];
+      const lum = (c) => { const r = colorIn(model, c.name, theme.id)?.rgb; return r ? luminance(r) : 0.5; };
+      const isDark = theme === dark;
+      if (role === "ground") pick = cands.reduce((a, b) => ((isDark ? lum(b) < lum(a) : lum(b) > lum(a)) ? b : a));
+      if (role === "text") pick = cands.reduce((a, b) => ((isDark ? lum(b) > lum(a) : lum(b) < lum(a)) ? b : a));
+      out[role] = colorIn(model, pick.name, theme.id)?.css;
+      used.add(pick.name);
+    }
+    const neutral = (c) => { const r = colorIn(model, c.name, theme.id)?.rgb; if (!r) return true; const { s, v } = rgbToHsv(r); return s < 0.18 || v < 0.12; };
+    const accents = model.colors.filter((c) => !used.has(c.name) && !ROLE.some(([, re]) => re.test(c.name)) && !/^on-/.test(c.name) && !neutral(c));
+    accents.sort((a, b) => (/(brand|primary|accent)/i.test(b.name) ? 1 : 0) - (/(brand|primary|accent)/i.test(a.name) ? 1 : 0));
+    out.charts = [...new Set(accents.map((c) => colorIn(model, c.name, theme.id)?.css).filter(Boolean))].slice(0, 8);
+    for (const k of Object.keys(out)) if (out[k] == null) delete out[k];
+    return out;
+  };
+  const L = pal(light), D = dark ? pal(dark) : { ...L };
+  const fams = Object.values(model.type.families);
+  const serif = fams.find((s) => /serif/i.test(s) && !/sans-serif/i.test(s)) || null;
+  const sans = fams.find((s) => !serif || s !== serif) || serif;
+  const body = model.type.groups.flatMap((g) => g.styles).find((s) => /body|text|base|paragraph/i.test(s.name));
+  const radius = model.radius.find((r) => /md|medium|card|default|base/i.test(r.name)) || model.radius[Math.floor(model.radius.length / 2)];
+  const look = { system: { name, ...(id ? { designSystem: id } : {}) }, light: L, dark: D };
+  if (sans || serif || body?.stack) look.fonts = { sans: body?.stack || sans || serif, serif: serif || body?.stack || sans };
+  if (radius?.px != null && radius.px <= 32) look.corners = Math.round(radius.px);
+  if (model.type.fonts.length) look.fontFaces = compileCss({ ...model, colors: [], shadow: null, spacing: [], radius: [], others: [], type: { ...model.type, families: {}, groups: [] } }, { fontBase }).split("\n").filter((l) => l.startsWith("@font-face")).join("\n");
+  return look;
+}

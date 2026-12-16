@@ -1,0 +1,1337 @@
+// OpenRender slides: the deck page. A strip of slides on the left, the slide large in the middle with its
+// speaker notes under it, a toolbar to add text, pictures, tables and shapes, and the grid of every slide.
+//
+// The deck is project/deck.json and one HTML file per slide (viewer/slide-layouts.js). Changes to the deck go as
+// small operations (viewer/deck-ops.js) to POST /api/artifacts/<id>/deck/ops: this page applies them at once and
+// keeps their inverses for undo, and an agent's operations arrive on the event stream. Editing on a slide is the
+// design editor's (inspect.js and inspect-more.js): the slide is a board to it, and its writes go as slide.html.
+// Presenting is present.js.
+
+import { icon, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { initInspect } from "./inspect.js";
+import * as B from "./board-source.js";
+import { applyDeckOps, invertDeckOps, normalizeDeck, sectionRuns } from "./deck-ops.js";
+import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, sizeOf, untouched } from "./slide-layouts.js";
+import { randomId } from "./canvas-ops.js";
+import { singleKeys, K } from "./keys.js";
+import { openPlayer } from "./present.js";
+
+const $ = (s) => document.querySelector(s);
+const enc = encodeURIComponent;
+const CLIENT = "page-" + randomId(8);
+const PAD = 36;
+const CLIP = "oa-slide-clip";
+const STRIP_LIVE = 10;           // live mini frames in the strip at most, when there is no picture yet
+const GRID_LIVE = 12;            // live frames in the grid at most
+
+export const hooks = {};
+
+export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
+  const stage = $("#stage"), world = $("#world"), overlay = $("#overlay");
+  document.body.classList.add("slides-mode");
+  const S = {
+    a: A, deck: normalizeDeck({}), hashes: {}, w: 1920, h: 1080, cur: 0, z: 1, tx: 0, ty: 0, fit: true,
+    view: pref("oa-slides-view", "one"), strip: pref("oa-slides-strip", "on") === "on", notes: pref("oa-slides-notes", "on") === "on",
+    frames: new Map(), texts: new Map(), thumbs: {}, dirty: new Set(), undo: [], redo: [], tool: null, presenting: false,
+    loaded: false,
+  };
+  const listeners = new Map();
+  const on = (evt, fn) => { if (!listeners.has(evt)) listeners.set(evt, new Set()); listeners.get(evt).add(fn); return () => listeners.get(evt).delete(fn); };
+  const fire = (evt, ...a) => { for (const fn of listeners.get(evt) || []) { try { fn(...a); } catch (e) { console.error(e); } } };
+
+  const slides = () => S.deck.slides;
+  const current = () => slides()[S.cur] || null;
+  const curFile = () => current()?.file || null;
+  const fileUrl = (file) => artifactFileUrl(A.id, `project/${file}`);
+  const indexOf = (ref) => slides().findIndex((s) => s.id === ref || s.file === ref);
+
+  // ---------- the bars
+
+  const left = $(".subbar .left");
+  const viewBtn = el("button", { type: "button", class: "text-btn", id: "view-btn", "aria-haspopup": "menu" }, `View${icon("down", 13)}`);
+  const addBtn = el("button", { type: "button", class: "text-btn", id: "add-slide-btn", "aria-haspopup": "dialog" }, `${icon("plus", 15)}Add slide`);
+  left.append(viewBtn, addBtn);
+  viewBtn.addEventListener("click", () => openMenu(viewBtn, viewItems()));
+  addBtn.addEventListener("click", () => layoutPicker(addBtn, (l) => addSlide(l, { after: current()?.id })));
+  if (readOnly) addBtn.hidden = true;
+  // Play ▶ and its ▾.
+  const play = $("#play-btn");
+  play.hidden = false;
+  play.dataset.tip = `Present  ${K("⌘↵")}`;
+  play.setAttribute("aria-label", "Present");
+  const playMore = el("button", { type: "button", class: "icon-btn caret", id: "play-more", "aria-label": "Present options", "aria-haspopup": "menu" }, icon("down", 12));
+  const split = el("span", { class: "split", id: "play-split" });
+  play.replaceWith(split);
+  split.append(play, playMore);
+  play.addEventListener("click", () => present({ mode: "full" }));
+  playMore.addEventListener("click", () => openMenu(playMore, [
+    { head: "Present" },
+    { label: "Full screen", icon: "fullscreen", hint: K("⌘↵"), onSelect: () => present({ mode: "full" }) },
+    { label: "This window", icon: "play", onSelect: () => present({ mode: "window" }) },
+    { label: "New window", icon: "open", onSelect: () => present({ mode: "presenter" }) },
+    { label: "From the beginning", icon: "back", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
+    "-",
+    { label: "Speaker notes", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
+  ], { align: "right" }));
+
+  // ---------- the strip, the notes, the grid
+
+  const strip = el("aside", { id: "slide-strip", "aria-label": "Slides" });
+  const stripList = el("ol", { class: "strip-list" });
+  strip.append(stripList);
+  const notesBox = el("div", { id: "slide-notes" });
+  const notesTa = el("textarea", { "aria-label": "Speaker notes", placeholder: "Speaker notes. Never shown on the slide.", spellcheck: "true" });
+  notesBox.append(notesTa);
+  const grid = el("div", { id: "slide-grid", hidden: "" });
+  const layoutBar = el("div", { id: "layout-bar", hidden: "" });
+  document.body.append(strip, notesBox, grid);
+  stage.append(layoutBar);
+  const box = el("div", { class: "slide-box board" });
+  world.append(box);
+  if (readOnly) notesTa.readOnly = true;
+
+  // ---------- the toolbar under the slide
+
+  const toolbar = $("#toolbar");
+  toolbar.hidden = readOnly;
+  toolbar.innerHTML = `
+    <button type="button" class="icon-btn" data-tool="text" aria-label="Text" data-tip="Text  T">${icon("text", 17)}</button>
+    <span class="shape-group"><button type="button" class="icon-btn" data-act="media" aria-label="Image or video" data-tip="Image, video or a video link">${icon("image", 17)}</button><button type="button" class="icon-btn shape-more" data-act="media" aria-label="Media options" aria-haspopup="menu">${icon("down", 11)}</button></span>
+    <button type="button" class="icon-btn" data-tool="table" aria-label="Table" data-tip="Table">${icon("table", 17)}</button>
+    <span class="shape-group"><button type="button" class="icon-btn shape-btn" data-tool="rect" aria-label="Rectangle" data-tip="Shapes  R">${icon("rect", 17)}</button><button type="button" class="icon-btn shape-more" data-act="shapes" aria-label="Shapes" aria-haspopup="menu">${icon("down", 11)}</button></span>
+    <span class="sep"></span>
+    <button type="button" class="text-btn ask" data-act="ask">${icon("sparkle", 15)}Ask agent</button>`;
+  const SHAPES = [["rect", "Rectangle", "rect", "R"], ["rounded", "Rounded rectangle", "roundRect", "⇧R"], ["ellipse", "Ellipse", "ellipse", "O"], ["diamond", "Diamond", "diamond", "D"],
+    ["arrow-right", "Arrow right", "blockArrow"], ["arrow-left", "Arrow left", "blockArrow"], ["arrow-up", "Arrow up", "blockArrow"], ["arrow-down", "Arrow down", "blockArrow"],
+    ["line", "Line", "line", "L"], ["arrow", "Arrow", "arrow", "⇧L"]];
+  toolbar.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tool]"), a = e.target.closest("[data-act]");
+    if (t) setTool(S.tool === t.dataset.tool ? null : t.dataset.tool);
+    else if (a?.dataset.act === "media") openMenu(a, [
+      { label: "Image from a file", icon: "image", onSelect: () => pickFile("image") },
+      { label: "Video from a file", icon: "video", onSelect: () => pickFile("video") },
+      { label: "Embed a video link", icon: "link", onSelect: embedLink },
+    ]);
+    else if (a?.dataset.act === "shapes") openMenu(a, SHAPES.map(([k, label, ic, key]) => ({ label, icon: ic, hint: key, checked: S.tool === k, onSelect: () => setTool(k) })));
+    else if (a?.dataset.act === "ask") hooks.ask?.(current() ? `About slide ${S.cur + 1}: ` : "");
+  });
+  function setTool(t) {
+    S.tool = t;
+    stage.dataset.tool = t || "";
+    for (const b of toolbar.querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+    const rb = toolbar.querySelector(".shape-btn");
+    const sh = SHAPES.find(([k]) => k === t);
+    if (sh) { rb.dataset.tool = sh[0]; rb.innerHTML = icon(sh[2], 17); rb.setAttribute("aria-pressed", "true"); }
+    else if (!t) { rb.dataset.tool = "rect"; rb.innerHTML = icon("rect", 17); }
+    if (t) inside.exit();
+  }
+
+  // ---------- what the editor (inspect.js) works with: the slide as a board
+
+  const D = {
+    S, stage, CLIENT, hooks, on, fire,
+    get readOnly() { return readOnly; },
+    get id() { return A.id; },
+    get z() { return S.z; },
+    get pageId() { return current()?.id ?? null; },
+    canvas: { boards: {} },
+    pageOf: (b) => b.page,
+    toWorld(cx, cy) { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - S.tx) / S.z, y: (cy - r.top - S.ty) / S.z }; },
+    toScreen(x, y) { return { x: x * S.z + S.tx, y: y * S.z + S.ty }; },
+    boardUrl: fileUrl,
+    item(file) { const f = S.frames.get(file); return f ? { el: box, frame: f.frame } : null; },
+    frameWindow: (file) => S.frames.get(file)?.frame?.contentWindow || null,
+    frameReady: (file) => !!S.frames.get(file)?.ready,
+    pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
+    reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
+    showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
+    boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
+    record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
+    // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from.
+    async writeBoard(file, html, base) {
+      const res = await fetch(`/api/artifacts/${enc(A.id)}/deck/ops`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ops: [{ op: "slide.html", slide: file, html, base }], client: CLIENT }),
+      });
+      if (res.ok) {
+        S.texts.set(file, html);
+        markDirty(file);
+        const j = await res.clone().json().catch(() => null);
+        if (j?.hashes) S.hashes = j.hashes;
+        queueMicrotask(() => { renderLayoutBar(); renderStripItem(file); });
+      }
+      return res;
+    },
+    // The deck's text styles: classes in theme.css (slide-layouts.js).
+    textStyleNow(info) {
+      const st = styleOfClass(info?.attrs?.class);
+      const size = Math.round(parseFloat(info?.cs?.["font-size"]) || 32);
+      const own = Object.fromEntries(B.parseStyle(info?.style || ""));
+      const custom = own["font-size"] || own["font-weight"] || own["font-family"];
+      return { name: st && !custom ? st.name : "Custom", size };
+    },
+    textStylePop(pop, { info, commit, closePop }) { stylePop(pop, info, commit, closePop); },
+    // What a comment on an element tells the agent (inspect.js, and describeAt below).
+    describeEl: (info) => describeSlideEl(info),
+  };
+  const inside = initInspect(D, { readOnly });
+  D.inside = inside;
+
+  // The Styles and Custom tabs of the text bar's style menu.
+  function stylePop(pop, info, commit, closePop) {
+    pop.classList.add("slide-styles");
+    const now = styleOfClass(info?.attrs?.class);
+    const cs = info?.cs || {};
+    const tab = (name) => {
+      pop.querySelector(".st-tabs").innerHTML = ["Styles", "Custom"].map((t) => `<button type="button" role="tab" aria-selected="${t === name}" data-t="${t}">${t}</button>`).join("");
+      const body = pop.querySelector(".st-body");
+      body.replaceChildren();
+      if (name === "Styles") {
+        // Each style in its own look, scaled down to fit the menu: 24 slide pixels are 12 here, 128 are 22.
+        const fam = String(cs["font-family"] || "").replace(/"/g, "'");
+        for (const s of TEXT_STYLES) {
+          const look = `font-size:${Math.round((12 + (s.size - 24) * (10 / 104)) * 10) / 10}px;font-weight:${s.weight};line-height:1.2;${fam ? `font-family:${fam};` : ""}${s.upper ? "font-variant-caps:all-small-caps;letter-spacing:0.06em;color:var(--accent);" : ""}${s.id === "caption" || s.id === "lead" ? "color:var(--ink-2);" : ""}${parseFloat(s.ls) < 0 ? `letter-spacing:${s.ls};` : ""}`;
+          const b = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(now?.id === s.id), class: "st-item" },
+            `<span class="check">${now?.id === s.id ? icon("check", 14) : ""}</span><span class="st-name" style="${look}">${esc(s.name)}</span><span class="num">${s.size}</span>`);
+          b.addEventListener("click", () => {
+            closePop();
+            commit({ attrs: { class: withStyleClass(info?.attrs?.class, s.id) }, style: { "font-size": null, "font-weight": null, "line-height": null, "letter-spacing": null, "font-family": null } }, "Text style");
+          });
+          body.append(b);
+        }
+      } else {
+        const fam = String(cs["font-family"] || "").split(",")[0].replace(/["']/g, "").trim();
+        const FONTS = ["Public Sans", "Inter", "Helvetica Neue", "Arial", "Georgia", "Times New Roman", "Menlo"];
+        const fonts = [...new Set([fam, ...FONTS].filter(Boolean))];
+        const lh = (() => { const v = cs["line-height"]; const px = parseFloat(v), fs = parseFloat(cs["font-size"]); return /px$/.test(v || "") && fs ? String(Math.round((px / fs) * 100) / 100) : v || "normal"; })();
+        body.innerHTML = `<label class="st-row"><span>Font</span><select class="sp-select" data-k="font-family">${fonts.map((f) => `<option${f === fam ? " selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
+          <label class="st-row"><span>Weight</span><select class="sp-select" data-k="font-weight">${[[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extra bold"]].map(([w, n]) => `<option value="${w}"${Math.round((Number(cs["font-weight"]) || 400) / 100) * 100 === w ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+          <label class="st-row"><span>Size</span><span class="sp-num"><input data-k="font-size" value="${Math.round(parseFloat(cs["font-size"]) || 32)}" inputmode="decimal"><span class="unit">px</span></span></label>
+          <label class="st-row"><span>Line height</span><span class="sp-num"><input data-k="line-height" value="${esc(lh)}"></span></label>
+          <label class="st-row"><span>Letter spacing</span><span class="sp-num"><input data-k="letter-spacing" value="${Math.round((parseFloat(cs["letter-spacing"]) || 0) * 10) / 10}" inputmode="decimal"><span class="unit">px</span></span></label>`;
+        const set = (k, v) => {
+          if (k === "font-family") v = /\s/.test(v) ? `"${v}", sans-serif` : `${v}, sans-serif`;
+          if ((k === "font-size" || k === "letter-spacing") && /^-?[\d.]+$/.test(v)) v += "px";
+          commit({ style: { [k]: v || null } }, k === "font-family" ? "Font" : k === "font-weight" ? "Weight" : k === "font-size" ? "Text size" : k === "line-height" ? "Line height" : "Letter spacing");
+        };
+        for (const s of body.querySelectorAll("select")) s.addEventListener("change", () => set(s.dataset.k, s.value));
+        for (const i of body.querySelectorAll("input")) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") set(i.dataset.k, i.value.trim()); });
+      }
+    };
+    pop.innerHTML = `<div class="st-tabs" role="tablist"></div><div class="st-body"></div>`;
+    pop.querySelector(".st-tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-t]"); if (t) tab(t.dataset.t); });
+    tab("Styles");
+  }
+
+  // ---------- frames: the slide shown, and its neighbours ready
+
+  window.addEventListener("message", (ev) => {
+    const m = ev.data;
+    if (!m || m.source !== "oa-board") return;
+    for (const f of S.frames.values()) {
+      if (f.frame.contentWindow !== ev.source) continue;
+      if (m.type === "ready") { f.ready = true; f.frame.classList.add("ready"); fire("frame", f.file); if (f.file === curFile()) { fire("render"); } }
+      if (m.type === "key" && !inside.state.editing) onFrameKey(m);
+    }
+  });
+  function frameFor(file) {
+    let f = S.frames.get(file);
+    if (f) return f;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("scrolling", "no");
+    frame.setAttribute("tabindex", "-1");
+    frame.title = "Slide";
+    f = { file, frame, ready: false, v: 0, used: Date.now() };
+    S.frames.set(file, f);
+    box.append(frame);
+    loadFrame(f);
+    return f;
+  }
+  function loadFrame(f) {
+    f.ready = false;
+    f.frame.classList.remove("ready");
+    f.frame.width = S.w;
+    f.frame.height = S.h;
+    f.frame.src = `${fileUrl(f.file)}?v=${++f.v}`;
+  }
+  function dropFrame(file) {
+    const f = S.frames.get(file);
+    if (!f) return;
+    f.frame.remove();
+    S.frames.delete(file);
+  }
+  // Keep the shown slide, the one before and after it; others go.
+  function syncFrames() {
+    const keep = new Set([S.cur - 1, S.cur, S.cur + 1].map((i) => slides()[i]?.file).filter(Boolean));
+    for (const file of [...S.frames.keys()]) if (!keep.has(file) && file !== inside.state.file) dropFrame(file);
+    for (const file of keep) frameFor(file);
+    for (const f of S.frames.values()) f.frame.classList.toggle("on", f.file === curFile());
+  }
+
+  // ---------- the view: the slide fitted in the stage
+
+  function fit() {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const z = Math.max(0.05, Math.min((W - 2 * PAD) / S.w, (H - 2 * PAD - (S.toolbarPad || 56)) / S.h));
+    S.fit = true;
+    setView(z, (W - S.w * z) / 2, Math.max(PAD, (H - (S.toolbarPad || 56) - S.h * z) / 2));
+  }
+  function zoomTo(z) {
+    z = Math.max(0.05, Math.min(4, z));
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const cx = (W / 2 - S.tx) / S.z, cy = (H / 2 - S.ty) / S.z;
+    S.fit = false;
+    setView(z, W / 2 - cx * z, H / 2 - cy * z);
+  }
+  function zoomToSelection() {
+    if (!inside.active) { fit(); return; }
+    const r = inside.state.info.rect, W = stage.clientWidth, H = stage.clientHeight;
+    const z = Math.max(0.05, Math.min(4, (W - 160) / Math.max(40, r.w), (H - 200) / Math.max(40, r.h)));
+    S.fit = false;
+    setView(z, W / 2 - (r.x + r.w / 2) * z, H / 2 - (r.y + r.h / 2) * z);
+  }
+  function setView(z, tx, ty) {
+    S.z = z; S.tx = tx; S.ty = ty;
+    world.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    placeLayoutBar();
+    fire("view");
+  }
+  new ResizeObserver(() => { if (S.fit) fit(); else fire("view"); }).observe(stage);
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const r = stage.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+      const z = Math.max(0.05, Math.min(4, S.z * Math.exp(-e.deltaY * 0.01)));
+      const wx = (px - S.tx) / S.z, wy = (py - S.ty) / S.z;
+      S.fit = false;
+      setView(z, px - wx * z, py - wy * z);
+    } else if (!S.fit) {
+      setView(S.z, S.tx - e.deltaX, S.ty - e.deltaY);
+    }
+  }, { passive: false });
+
+  // ---------- rendering
+
+  function layoutChanged() {
+    const { w, h } = sizeOf(S.deck.size);
+    const resized = w !== S.w || h !== S.h;
+    S.w = w; S.h = h;
+    box.style.width = w + "px";
+    box.style.height = h + "px";
+    D.canvas.boards = Object.fromEntries(slides().map((s, i) => [s.file, { x: 0, y: 0, w, h, title: `Slide ${i + 1}`, page: s.id }]));
+    if (resized) { for (const f of S.frames.values()) loadFrame(f); fit(); }
+    document.documentElement.style.setProperty("--slide-ratio", `${w} / ${h}`);
+    box.style.background = S.deck.background;
+  }
+
+  function render() {
+    if (S.cur >= slides().length) S.cur = Math.max(0, slides().length - 1);
+    layoutChanged();
+    document.body.classList.toggle("strip-off", !S.strip || S.view === "grid");
+    document.body.classList.toggle("notes-off", !S.notes || S.view === "grid" || !slides().length);
+    document.body.classList.toggle("slides-grid", S.view === "grid");
+    grid.hidden = S.view !== "grid";
+    renderStrip();
+    renderEmpty();
+    syncFrames();
+    renderNotes();
+    renderLayoutBar();
+    if (S.view === "grid") renderGrid();
+    else if (grid.firstChild) { grid.replaceChildren(); delete grid.dataset.files; }
+    if (location.hash !== (current() ? `#slide-${current().id}` : "") && current() && !/^#comment-/.test(location.hash)) {
+      history.replaceState(null, "", `#slide-${current().id}`);
+    }
+    fire("render");
+  }
+
+  function renderEmpty() {
+    const empty = $("#empty");
+    if (slides().length || !S.loaded) { toolbar.hidden = readOnly; if (empty.dataset.slides) { empty.hidden = true; delete empty.dataset.slides; empty.replaceChildren(); } box.hidden = !slides().length; return; }
+    box.hidden = true;
+    toolbar.hidden = true;
+    empty.hidden = false;
+    empty.dataset.slides = "1";
+    empty.classList.add("slides-empty");
+    empty.innerHTML = `<div class="card"><h2>Nothing here yet</h2><p>Choose a first slide.</p><div class="first-layouts">${FIRST_LAYOUTS.map((id) => layoutCard(layoutOf(id))).join("")}</div></div>`;
+    for (const b of empty.querySelectorAll("[data-layout]")) b.addEventListener("click", () => addSlide(b.dataset.layout));
+    if (readOnly) for (const b of empty.querySelectorAll("[data-layout]")) b.disabled = true;
+  }
+
+  // A layout as a small drawing of its parts.
+  function layoutCard(l, { small = false } = {}) {
+    const bars = {
+      blank: "",
+      title: '<i class="b xl c"></i><i class="b s c"></i>',
+      section: '<i class="b xs"></i><i class="b l"></i>',
+      "title-body": '<i class="b m top"></i><i class="b s"></i><i class="b s w8"></i>',
+      bullets: '<i class="b m top"></i><i class="b s dot"></i><i class="b s dot"></i><i class="b s dot"></i>',
+      "two-columns": '<i class="b m top"></i><span class="cols"><span><i class="b s"></i><i class="b s w8"></i></span><span><i class="b s"></i><i class="b s w8"></i></span></span>',
+      table: '<i class="b m top"></i><span class="tbl"></span>',
+      quote: '<i class="b l c q"></i><i class="b xs"></i>',
+      "image-caption": '<span class="img"></span><i class="b xs"></i>',
+      closing: '<i class="b xl c"></i><i class="b s c"></i>',
+    }[l.id];
+    return `<button type="button" class="layout-card${small ? " small" : ""}" data-layout="${l.id}"><span class="mini mini-${l.id}">${bars}</span><span class="name">${esc(l.name)}</span></button>`;
+  }
+
+  // The Add slide grid: every layout.
+  function layoutPicker(anchor, onPick) {
+    document.querySelector(".layout-pop")?.remove();
+    const pop = el("div", { class: "layout-pop", role: "dialog", "aria-label": "Add slide" });
+    pop.innerHTML = `<div class="lp-head">Add slide</div><div class="lp-grid">${LAYOUTS.map((l) => layoutCard(l)).join("")}</div>`;
+    document.body.append(pop);
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + "px";
+    pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6) + "px";
+    const close = () => { pop.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc_, true); };
+    const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
+    const esc_ = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", esc_, true);
+    pop.addEventListener("click", (e) => { const b = e.target.closest("[data-layout]"); if (b) { close(); onPick(b.dataset.layout); } });
+    pop.querySelector("[data-layout]")?.focus();
+  }
+
+  // ---------- the strip
+
+  let stripObs = null;
+  function renderStrip() {
+    const list = slides();
+    const want = list.map((s) => s.file);
+    const have = [...stripList.querySelectorAll(".strip-item")].map((li) => li.dataset.file);
+    if (want.join("|") !== have.join("|") || !stripList.childElementCount) {
+      stripList.replaceChildren(...list.map((s) => stripItem(s)));
+      if (!readOnly) {
+        const plus = el("li", { class: "strip-add" }, `<button type="button" class="icon-btn" aria-label="Add slide" data-tip="Add slide  ${K("⌃M")}">${icon("plus", 16)}</button>`);
+        plus.querySelector("button").addEventListener("click", (e) => layoutPicker(e.currentTarget, (l) => addSlide(l, { after: list[list.length - 1]?.id })));
+        stripList.append(plus);
+      }
+      observeStrip();
+    }
+    for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li);
+    stripList.querySelector(".strip-item.on")?.scrollIntoView({ block: "nearest" });
+  }
+  function stripItem(s) {
+    const li = el("li", { class: "strip-item", "data-file": s.file, draggable: readOnly ? "false" : "true" });
+    li.innerHTML = `<span class="num"></span><div class="thumb" role="button" tabindex="0"><div class="thumb-in"></div></div><button type="button" class="icon-btn strip-more" aria-label="Slide actions" aria-haspopup="menu">${icon("more", 15)}</button>`;
+    li.querySelector(".thumb").addEventListener("click", () => { const i = indexOf(s.file); if (i >= 0) go(i); });
+    li.querySelector(".strip-more").addEventListener("click", (e) => { e.stopPropagation(); const i = indexOf(s.file); if (i >= 0) { go(i); openMenu(e.currentTarget, slideMenu(i)); } });
+    li.addEventListener("contextmenu", (e) => { e.preventDefault(); const i = indexOf(s.file); if (i >= 0) { go(i); openMenu(null, slideMenu(i), { x: e.clientX, y: e.clientY }); } });
+    // Drag to reorder.
+    li.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-oa-slide", s.file); e.dataTransfer.effectAllowed = "move"; li.classList.add("dragging"); });
+    li.addEventListener("dragend", () => { li.classList.remove("dragging"); clearDrop(); });
+    return li;
+  }
+  function updateStripItem(li) {
+    const i = indexOf(li.dataset.file);
+    const s = slides()[i];
+    if (!s) return;
+    li.classList.toggle("on", i === S.cur);
+    li.classList.toggle("skip", !!s.skip);
+    li.querySelector(".num").textContent = String(i + 1);
+    li.querySelector(".thumb").setAttribute("aria-label", `Slide ${i + 1}${s.skip ? " (skipped)" : ""}`);
+    fillThumb(li.querySelector(".thumb-in"), s.file, li._visible);
+  }
+  function renderStripItem(file) {
+    const li = stripList.querySelector(`.strip-item[data-file="${CSS.escape(file)}"]`);
+    if (li) updateStripItem(li);
+    const g = grid.querySelector(`.grid-slide[data-file="${CSS.escape(file)}"] .thumb-in`);
+    if (g) fillThumb(g, file, true, { big: true });
+  }
+  // A slide's picture: the server's when it is up to date, else the slide itself, scaled, while it is in view. The
+  // grid's slides are larger than the server's pictures: its first ones are the slides themselves, so they are sharp.
+  function fillThumb(inner, file, visible, { big = false } = {}) {
+    const url = !S.dirty.has(file) && S.thumbs[file];
+    const key = `live:${file}:${S.liveV?.[file] || 0}:${S.w}x${S.h}`;
+    const gridRoom = () => document.querySelectorAll("#slide-grid .thumb-in iframe").length - (inner.querySelector("iframe") ? 1 : 0) < GRID_LIVE;
+    if (url && !(big && visible && gridRoom())) {
+      if (inner.dataset.src !== url) { inner.dataset.src = url; inner.innerHTML = `<img src="${esc(url)}" alt="" draggable="false">`; }
+      return;
+    }
+    if (!visible) { if (inner.dataset.src) { delete inner.dataset.src; inner.replaceChildren(); } return; }
+    const live = document.querySelectorAll(big ? "#slide-grid .thumb-in iframe" : "#slide-strip .thumb-in iframe").length;
+    if (inner.dataset.src === key) return;
+    if (live >= (big ? GRID_LIVE : STRIP_LIVE) && !inner.querySelector("iframe")) return;
+    inner.dataset.src = key;
+    const scale = (inner.clientWidth || 160) / S.w;
+    inner.innerHTML = `<iframe src="${esc(fileUrl(file))}?t=${S.liveV?.[file] || 0}" sandbox="allow-scripts" scrolling="no" tabindex="-1" aria-hidden="true" width="${S.w}" height="${S.h}" style="transform:scale(${scale})"></iframe>`;
+  }
+  function observeStrip() {
+    stripObs?.disconnect();
+    stripObs = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        const li = en.target;
+        li._visible = en.isIntersecting;
+        updateStripItem(li);
+      }
+    }, { root: strip, rootMargin: "200px 0px" });
+    for (const li of stripList.querySelectorAll(".strip-item")) stripObs.observe(li);
+  }
+  // Drop on the strip: before or after the slide under the pointer.
+  let dropAt = null;
+  stripList.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer.types.includes("text/x-oa-slide")) return;
+    e.preventDefault();
+    const items = [...stripList.querySelectorAll(".strip-item")];
+    let at = items.length;
+    for (let i = 0; i < items.length; i++) { const r = items[i].getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { at = i; break; } }
+    if (dropAt !== at) {
+      clearDrop();
+      dropAt = at;
+      (items[at] || stripList.querySelector(".strip-add") || items[items.length - 1])?.classList.add(items[at] ? "drop-before" : "drop-after");
+    }
+  });
+  stripList.addEventListener("drop", (e) => {
+    const file = e.dataTransfer.getData("text/x-oa-slide");
+    e.preventDefault();
+    const at = dropAt;
+    clearDrop();
+    if (!file || at == null) return;
+    const from = indexOf(file);
+    if (from < 0) return;
+    let index = at > from ? at - 1 : at;
+    if (index === from) return;
+    run([{ op: "slide.move", slide: slides()[from].id, index }], "Move slide").then(() => go(indexOf(file)));
+  });
+  function clearDrop() { dropAt = null; for (const x of stripList.querySelectorAll(".drop-before, .drop-after")) x.classList.remove("drop-before", "drop-after"); }
+
+  function slideMenu(i) {
+    const s = slides()[i];
+    const ro = readOnly;
+    return [
+      { label: "Duplicate slide", icon: "copy", hint: K("⌘D"), disabled: ro, onSelect: () => duplicateSlide(i) },
+      { label: "Copy slide", icon: "copy", hint: K("⌘C"), onSelect: () => copySlide(i) },
+      { label: "Paste slide", icon: "copy", hint: K("⌘V"), disabled: ro || !readClip(), onSelect: () => pasteSlide(i) },
+      { label: "Copy link to slide", icon: "link", hint: K("⌥⌘L"), onSelect: () => copyLink(i) },
+      "-",
+      { label: s.skip ? "Show slide" : "Skip slide", icon: "eyeOff", disabled: ro, onSelect: () => run([{ op: "slide.update", slide: s.id, skip: !s.skip }], s.skip ? "Show slide" : "Skip slide") },
+      { label: "Set as thumbnail", icon: "image", disabled: ro, onSelect: () => hooks.setThumbnail?.(s.file) },
+      { label: "Add slide after", icon: "plus", disabled: ro, onSelect: () => addSlide("blank", { after: s.id }) },
+      "-",
+      { label: "Move", icon: "up", disabled: ro, items: [
+        { label: "Move up", icon: "up", disabled: i === 0, onSelect: () => run([{ op: "slide.move", slide: s.id, index: i - 1 }], "Move slide").then(() => go(i - 1)) },
+        { label: "Move down", icon: "down", disabled: i === slides().length - 1, onSelect: () => run([{ op: "slide.move", slide: s.id, index: i + 1 }], "Move slide").then(() => go(i + 1)) },
+      ] },
+      "-",
+      { label: "Delete slide", icon: "trash", hint: "⌫", danger: true, disabled: ro, onSelect: () => deleteSlide(i) },
+    ];
+  }
+
+  // ---------- speaker notes
+
+  let notesTimer = null, notesFor = null;
+  function renderNotes() {
+    const s = current();
+    if (document.activeElement === notesTa && notesFor === s?.id) return;
+    notesFor = s?.id ?? null;
+    notesTa.value = s?.notes || "";
+  }
+  notesTa.addEventListener("input", () => {
+    const s = current();
+    if (!s || readOnly) return;
+    notesFor = s.id;
+    clearTimeout(notesTimer);
+    const value = notesTa.value;
+    s.notes = value;
+    notesTimer = setTimeout(() => run([{ op: "slide.update", slide: s.id, notes: value }], "Notes", { record: false }), 500);
+  });
+  notesTa.addEventListener("blur", () => { if (notesTimer) { clearTimeout(notesTimer); notesTimer = null; const s = slides().find((x) => x.id === notesFor); if (s) run([{ op: "slide.update", slide: s.id, notes: notesTa.value }], "Notes", { record: false }); } });
+  notesTa.addEventListener("keydown", (e) => e.stopPropagation());
+
+  // ---------- the layout strip under a slide nobody has typed on yet
+
+  async function textOf(file) {
+    if (S.texts.has(file)) return S.texts.get(file);
+    try {
+      const r = await fetch(fileUrl(file), { cache: "no-store" });
+      const t = r.ok ? await r.text() : "";
+      S.texts.set(file, t);
+      return t;
+    } catch { return ""; }
+  }
+  async function renderLayoutBar() {
+    const s = current();
+    if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (S.toolbarPad !== 56) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
+    const t = await textOf(s.file);
+    if (current() !== s) return;
+    const show = untouched(t, s.layout);
+    layoutBar.hidden = !show;
+    // Room under the slide for the layouts and the toolbar.
+    const pad = show ? 150 : 56;
+    if (S.toolbarPad !== pad) { S.toolbarPad = pad; if (S.fit) fit(); }
+    if (!show) return;
+    if (layoutBar.dataset.for !== s.id + s.layout) {
+      layoutBar.dataset.for = s.id + s.layout;
+      layoutBar.innerHTML = SWITCH_LAYOUTS.map((id) => layoutCard(layoutOf(id), { small: true }).replace('class="layout-card small"', `class="layout-card small${id === s.layout ? " on" : ""}"`)).join("");
+    }
+    placeLayoutBar();
+  }
+  layoutBar.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-layout]");
+    const s = current();
+    if (!b || !s || b.dataset.layout === s.layout) return;
+    // A new layout for a slide nobody typed on: the same slide, its file made again from the layout.
+    const l = layoutOf(b.dataset.layout);
+    const i = S.cur;
+    run([{ op: "slide.remove", slide: s.id }, { op: "slide.add", id: s.id, file: s.file, layout: l.id, index: i, notes: s.notes, ...(s.skip ? { skip: true } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }], "Layout")
+      .then(() => { go(i); selectFirstText(s.file); });
+  });
+  layoutBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+  function placeLayoutBar() {
+    if (layoutBar.hidden) return;
+    const p = D.toScreen(0, S.h);
+    const W = layoutBar.offsetWidth;
+    layoutBar.style.transform = `translate(${Math.round(Math.max(8, S.tx + (S.w * S.z - W) / 2))}px, ${Math.round(p.y + 14)}px)`;
+  }
+
+  // ---------- the grid: the slides in rows that fill the width, each with its number above it and its notes under
+  // it, every run of slides under its section's line ("Describe this section" until it is named)
+
+  function renderGrid() {
+    // Typing in a note or a section's name: the grid stays as it is (it is drawn again when that is left).
+    const ae = document.activeElement;
+    if (grid.contains(ae) && ae.matches("input, textarea") && grid.dataset.files === slides().map((s) => s.file).join("|")) {
+      for (const g of grid.querySelectorAll(".grid-slide")) g.classList.toggle("on", indexOf(g.dataset.file) === S.cur);
+      return;
+    }
+    const ro = readOnly ? " readonly" : "";
+    const parts = [];
+    for (const r of sectionRuns(S.deck)) {
+      const sec = r.section;
+      parts.push(`<section class="grid-run"${sec ? ` data-sec="${esc(sec.id)}"` : ""} data-slides="${esc(r.slides.map((s) => s.id).join(" "))}">
+        <div class="grid-sec"><input class="sec-name" value="${esc(sec?.name || "")}" placeholder="Describe this section" aria-label="Section name" spellcheck="false"${ro}><span class="sec-line"></span>${sec && !readOnly ? `<button type="button" class="icon-btn sec-x" aria-label="Remove section" data-tip="Remove section">${icon("x", 14)}</button>` : ""}</div>
+        <div class="grid-rows">`);
+      r.slides.forEach((s, k) => {
+        const i = slides().indexOf(s);
+        parts.push(`<div class="grid-slide${i === S.cur ? " on" : ""}${s.skip ? " skip" : ""}" data-file="${esc(s.file)}" data-id="${esc(s.id)}">
+          <div class="grid-head"><span class="num">${i + 1}</span>${readOnly || k === 0 ? "" : `<button type="button" class="text-btn sec-add" data-tip="Start a new section at this slide">${icon("plus", 12)}New section</button>`}</div>
+          <div class="thumb" role="button" tabindex="0" aria-label="Slide ${i + 1}"><div class="thumb-in"></div></div>
+          <textarea class="grid-notes" rows="1" aria-label="Speaker notes for slide ${i + 1}" placeholder="Speaker notes. Never shown on the slide."${ro}>${esc(s.notes || "")}</textarea></div>`);
+      });
+      parts.push(`</div></section>`);
+    }
+    grid.dataset.files = slides().map((s) => s.file).join("|");
+    grid.innerHTML = `<div class="grid-in">${parts.join("") || '<p class="faint">No slides yet.</p>'}</div>`;
+    for (const g of grid.querySelectorAll(".grid-slide")) fillThumb(g.querySelector(".thumb-in"), g.dataset.file, true, { big: true });
+    for (const t of grid.querySelectorAll(".grid-notes")) growNote(t);
+  }
+  // A note as tall as its words (where field-sizing is not there to do it).
+  function growNote(t) { if (CSS.supports?.("field-sizing", "content")) return; t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
+  // The live slides in the grid follow its width.
+  new ResizeObserver(() => {
+    if (grid.hidden) return;
+    for (const f of grid.querySelectorAll(".thumb-in iframe")) f.style.transform = `scale(${(f.parentElement.clientWidth || 160) / S.w})`;
+  }).observe(grid);
+  grid.addEventListener("click", (e) => {
+    const add = e.target.closest(".sec-add");
+    if (add) {
+      // A section from this slide to the end of the run it is in; its line takes the name.
+      const i = indexOf(add.closest(".grid-slide").dataset.id);
+      const s = slides()[i];
+      const ids = [];
+      for (let j = i; j < slides().length && (slides()[j].section ?? null) === (s.section ?? null); j++) ids.push(slides()[j].id);
+      const id = "sec-" + randomId(6);
+      run([{ op: "section.add", id, name: "", slides: ids }], "New section").then(() => grid.querySelector(`.grid-run[data-sec="${id}"] .sec-name`)?.focus());
+      return;
+    }
+    const x = e.target.closest(".sec-x");
+    if (x) { run([{ op: "section.remove", id: x.closest(".grid-run").dataset.sec }], "Remove section"); return; }
+    const t = e.target.closest(".grid-slide .thumb");
+    if (t) { const i = indexOf(t.closest(".grid-slide").dataset.file); setView_("one"); go(i); }
+  });
+  grid.addEventListener("keydown", (e) => {
+    const inp = e.target.closest(".sec-name, .grid-notes");
+    if (!inp) return;
+    e.stopPropagation();
+    if (e.key === "Enter" && inp.matches(".sec-name")) inp.blur();
+    if (e.key === "Escape") inp.blur();
+  });
+  // A section's name: a run without a section becomes one when it is named.
+  grid.addEventListener("change", (e) => {
+    const inp = e.target.closest(".sec-name");
+    if (!inp || readOnly) return;
+    const runEl = inp.closest(".grid-run"), name = inp.value.replace(/\s+/g, " ").trim();
+    if (runEl.dataset.sec) run([{ op: "section.update", id: runEl.dataset.sec, name }], "Name section");
+    else if (name) run([{ op: "section.add", name, slides: runEl.dataset.slides.split(" ").filter(Boolean) }], "Name section");
+  });
+  // Notes typed under a slide, saved a moment after the typing stops (and when it is left).
+  const gridNoteTimers = new Map();
+  const saveGridNote = (sid, value) => { clearTimeout(gridNoteTimers.get(sid)); gridNoteTimers.delete(sid); if (slides().some((s) => s.id === sid)) run([{ op: "slide.update", slide: sid, notes: value }], "Notes", { record: false }); };
+  grid.addEventListener("input", (e) => {
+    const t = e.target.closest(".grid-notes");
+    if (!t || readOnly) return;
+    growNote(t);
+    const sid = t.closest(".grid-slide").dataset.id, s = slides().find((x) => x.id === sid), value = t.value;
+    if (s) s.notes = value;
+    clearTimeout(gridNoteTimers.get(sid));
+    gridNoteTimers.set(sid, setTimeout(() => saveGridNote(sid, value), 500));
+  });
+  grid.addEventListener("focusout", (e) => {
+    const t = e.target.closest?.(".grid-notes");
+    if (t && !readOnly) { const sid = t.closest(".grid-slide").dataset.id; if (gridNoteTimers.has(sid)) saveGridNote(sid, t.value); }
+    // Left the grid's fields: drawn again with what changed meanwhile.
+    setTimeout(() => { if (S.view === "grid" && !grid.contains(document.activeElement)) renderGrid(); }, 0);
+  });
+
+  // ---------- going between slides
+
+  function go(i, { focus = false } = {}) {
+    if (!slides().length) return;
+    i = Math.max(0, Math.min(slides().length - 1, i));
+    const changed = i !== S.cur;
+    if (changed) { inside.exit(); fire("page"); }
+    S.cur = i;
+    render();
+    if (changed) fire("page");
+    if (focus) stage.focus({ preventScroll: true });
+  }
+  function fromHash() {
+    const m = /^#slide-(.+)$/.exec(decodeURIComponent(location.hash || ""));
+    if (!m) return;
+    const i = indexOf(m[1]);
+    if (i >= 0 && i !== S.cur) go(i);
+  }
+  window.addEventListener("hashchange", fromHash);
+
+  // ---------- deck operations: shown at once, sent, undoable
+
+  let chain = Promise.resolve();
+  function run(ops, label, { record = true } = {}) {
+    if (readOnly) { toast("Read-only. Duplicate to edit."); return Promise.resolve(null); }
+    const p = chain.then(() => runNow(ops, label, record));
+    chain = p.catch(() => {});
+    return p;
+  }
+  async function runNow(ops, label, record) {
+    // Ids made here, so the same op can be done again by redo.
+    ops = ops.map((o) => (o.op === "slide.add" && !o.id ? { ...o, id: randomId(8) } : o.op === "section.add" && !o.id ? { ...o, id: "sec-" + randomId(6) } : o));
+    const need = ops.filter((o) => o.op === "slide.remove").map((o) => slides().find((s) => s.id === o.slide || s.file === o.slide)?.file).filter(Boolean);
+    await Promise.all(need.map(textOf));
+    let inverse = null;
+    try { inverse = invertDeckOps(S.deck, ops, (f) => S.texts.get(f) ?? null); } catch (e) { toast(e.message, { error: true }); return null; }
+    let res, j;
+    try {
+      res = await fetch(`/api/artifacts/${enc(A.id)}/deck/ops`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops, client: CLIENT }),
+      });
+      j = await res.json().catch(() => null);
+    } catch (e) { j = { error: e.message }; }
+    if (!res?.ok) { toast(`Not saved: ${j?.error || "the server said no"}`, { error: true }); await reload(); return null; }
+    took(j);
+    for (const p of j.files || []) {
+      const file = p.replace(/^project\//, "");
+      S.texts.delete(file);
+      markDirty(file);
+      const f = S.frames.get(file);
+      if (f) loadFrame(f);
+    }
+    if (record && inverse.length) push({ label, undo: () => runNow(inverse, label, false), redo: () => runNow(ops, label, false) });
+    render();
+    return j;
+  }
+  function took(j) {
+    const id = current()?.id;
+    S.deck = normalizeDeck(j.deck);
+    if (j.hashes) S.hashes = j.hashes;
+    const i = id ? indexOf(id) : -1;
+    if (i >= 0) S.cur = i;
+  }
+
+  function push(entry) {
+    S.undo.push(entry);
+    if (S.undo.length > 200) S.undo.shift();
+    S.redo = [];
+  }
+  let undoing = false;
+  async function undo() {
+    if (undoing) return;
+    const e = S.undo.pop();
+    if (!e) { toast("Nothing to undo"); return; }
+    undoing = true;
+    try { await e.undo(); S.redo.push(e); } finally { undoing = false; }
+  }
+  async function redo() {
+    if (undoing) return;
+    const e = S.redo.pop();
+    if (!e) { toast("Nothing to redo"); return; }
+    undoing = true;
+    try { await e.redo(); S.undo.push(e); } finally { undoing = false; }
+  }
+
+  // ---------- slides
+
+  async function addSlide(layout, { after = null, html = null, notes, select = true } = {}) {
+    const at = after != null ? { after } : {};
+    const op = { op: "slide.add", ...(html ? { html, ...(layout ? { layout } : {}) } : { layout }), ...at };
+    if (notes) op.notes = notes;
+    const j = await run([op], "Add slide");
+    if (!j) return;
+    const made = j.results[0];
+    go(indexOf(made.id));
+    if (select && !html) selectFirstText(made.file);
+  }
+  // A new slide from a layout: its first words selected, ready to type.
+  async function selectFirstText(file) {
+    const f = frameFor(file);
+    for (let n = 0; n < 60 && !f.ready; n++) await new Promise((r) => setTimeout(r, 50));
+    if (!f.ready || curFile() !== file) return;
+    const layers = await inside.layers(file);
+    // The heading first (a section's title, not its eyebrow), else the first words.
+    const find = (list, roles) => { for (const n of list) { if (roles.includes(n.role)) return n; const k = find(n.kids || [], roles); if (k) return k; } return null; };
+    const first = find(layers, ["Heading"]) || find(layers, ["Text"]);
+    if (!first) return;
+    await inside.select(file, first.run);
+    inside.editText();
+  }
+  function duplicateSlide(i) {
+    const s = slides()[i];
+    textOf(s.file).then((html) => run([{ op: "slide.add", html, after: s.id, notes: s.notes, ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }], "Duplicate slide"))
+      .then((j) => { if (j) go(indexOf(j.results[0].id)); });
+  }
+  async function deleteSlide(i) {
+    const s = slides()[i];
+    if (!s) return;
+    await run([{ op: "slide.remove", slide: s.id }], "Delete slide");
+    toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: undo } });
+  }
+  function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }
+  async function copySlide(i) {
+    const s = slides()[i];
+    const html = await textOf(s.file);
+    try { localStorage.setItem(CLIP, JSON.stringify({ html, notes: s.notes, layout: s.layout || null })); } catch {}
+    try { await navigator.clipboard.writeText(html); } catch {}
+    toast(`Slide ${i + 1} copied`);
+  }
+  function pasteSlide(i = S.cur) {
+    const c = readClip();
+    if (!c?.html) { toast("Copy a slide first"); return; }
+    const after = slides()[i]?.id;
+    run([{ op: "slide.add", html: c.html, ...(c.layout ? { layout: c.layout } : {}), notes: c.notes || "", ...(after ? { after } : {}) }], "Paste slide").then((j) => { if (j) go(indexOf(j.results[0].id)); });
+  }
+  function copyLink(i) {
+    const s = slides()[i];
+    const url = `${location.origin}/a/${enc(A.id)}#slide-${s.id}`;
+    navigator.clipboard?.writeText(url).then(() => toast("Link to the slide copied"), () => toast(url, { ms: 6000 }));
+  }
+
+  // ---------- adding things from the toolbar, where they are dropped
+
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || S.presenting || !current()) return;
+    if (stage.classList.contains("commenting")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .in-handle, .tbl-btn")) return;
+    const w = D.toWorld(e.clientX, e.clientY);
+    const onSlide = w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h;
+    if (S.tool) { if (onSlide) placeTool(e, w); else setTool(null); return; }
+    if (S.space) { pan(e); return; }
+    if (!onSlide) { inside.exit(); return; }
+    const file = curFile();
+    if (inside.active && inside.state.file === file) { if (inside.down(e, file, w)) return; }
+    S.entering = inside.enter(file, w);
+  });
+  // Double-click: the words of the text (or the table cell) there, typed in with the caret where it was clicked.
+  // The first click's selection may still be on its way: it is waited for.
+  stage.addEventListener("dblclick", async (e) => {
+    const w = D.toWorld(e.clientX, e.clientY);
+    if (!current() || S.tool || S.presenting || w.x < 0 || w.y < 0 || w.x > S.w || w.y > S.h) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar")) return;
+    await S.entering;
+    if (inside.state.editing) return;
+    inside.editAt(curFile(), w);
+  });
+  stage.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const w = D.toWorld(e.clientX, e.clientY);
+    if (current() && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h) inside.menu(e, curFile(), w);
+  });
+  function pan(e) {
+    const x0 = e.clientX, y0 = e.clientY, tx = S.tx, ty = S.ty;
+    S.fit = false;
+    const mv = (ev) => setView(S.z, tx + ev.clientX - x0, ty + ev.clientY - y0);
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", up);
+  }
+
+  // Press, drag to size (or just click), and the thing goes there.
+  function placeTool(e, w0) {
+    const tool = S.tool;
+    const ghost = el("div", { class: "place-ghost" });
+    overlay.append(ghost);
+    let w1 = w0;
+    const draw = () => {
+      const a = D.toScreen(Math.min(w0.x, w1.x), Math.min(w0.y, w1.y));
+      Object.assign(ghost.style, { left: a.x + "px", top: a.y + "px", width: Math.abs(w1.x - w0.x) * S.z + "px", height: Math.abs(w1.y - w0.y) * S.z + "px" });
+    };
+    const mv = (ev) => { w1 = D.toWorld(ev.clientX, ev.clientY); draw(); };
+    const up = () => {
+      removeEventListener("pointermove", mv);
+      removeEventListener("pointerup", up);
+      ghost.remove();
+      let x = Math.min(w0.x, w1.x), y = Math.min(w0.y, w1.y), w = Math.abs(w1.x - w0.x), h = Math.abs(w1.y - w0.y);
+      const small = w < 12 && h < 12;
+      setTool(null);
+      insertThing(tool, small ? null : { x, y, w, h }, w0);
+    };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", up);
+  }
+
+  const px = (n) => `${Math.round(n)}px`;
+  function insertThing(tool, r, at) {
+    const file = curFile();
+    if (!file) return;
+    // A click: text and tables start at the point, shapes sit around it.
+    const pos = (w, h, corner = false) => {
+      const R = r || (corner ? { x: at.x, y: at.y - 20, w, h } : { x: at.x - w / 2, y: at.y - h / 2, w, h });
+      const x = Math.max(0, Math.min(S.w - 20, R.x)), y = Math.max(0, Math.min(S.h - 10, R.y));
+      return { x, y, w: R.w, h: R.h, css: `position: absolute; left: ${px(x)}; top: ${px(y)}; width: ${px(R.w)}` };
+    };
+    let html, edit = false, label = "Add";
+    if (tool === "text") {
+      const p = pos(Math.min(720, S.w - at.x - 40), 60, true);
+      html = `<p class="t-body" data-oa-placeholder="Text" style="${p.css}; margin: 0"></p>`;
+      edit = true; label = "Add text";
+    } else if (tool === "table") {
+      const p = pos(Math.min(960, Math.max(320, S.w - at.x - 40)), 240, true);
+      html = `<table class="oa-table" style="${p.css}"><tbody><tr><th>Column</th><th>Column</th><th>Column</th></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table>`;
+      label = "Add table";
+    } else {
+      const line = tool === "line" || tool === "arrow";
+      const p = pos(line ? 480 : 360, line ? (tool === "arrow" ? 32 : 6) : 240);
+      const h = line ? (tool === "arrow" ? 32 : 6) : Math.max(8, Math.round(p.h));
+      const fill = line ? "" : "; background: #c9d6f7";
+      html = `<div data-oa-shape="${tool}" style="${p.css}; height: ${px(h)}${fill}"></div>`;
+      label = "Add shape";
+    }
+    addToSlide(file, html, label, { edit: edit || tool === "table", cell: tool === "table" });
+  }
+  // As the slide's last element: on top of the others.
+  function addToSlide(file, html, label, { edit = false, replace = null, cell = false } = {}) {
+    return inside.commitEdits(file, (text) => {
+      if (replace) return { edits: [{ op: "replace", path: replace, html }], select: replace };
+      const body = B.bodyOf(B.parse(text));
+      const index = B.kids(body).length;
+      // A new table: its first cell, ready to type.
+      return { edits: [{ op: "insert", parent: [], index, html }], select: cell ? [index, 0, 0, 0] : [index] };
+    }, label, { edit });
+  }
+
+  // Image or video from a file, into the artifact's assets.
+  function pickFile(kind) {
+    const input = el("input", { type: "file", accept: kind === "image" ? "image/*" : "video/*", hidden: "" });
+    document.body.append(input);
+    input.addEventListener("change", async () => {
+      const f = input.files?.[0];
+      input.remove();
+      if (f) await addMedia(f, kind);
+    });
+    input.click();
+  }
+  async function addMedia(f, kind) {
+    const file = curFile();
+    if (!file) return;
+    const ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase();
+    const name = `${kind}-${randomId(8)}.${ext}`;
+    const busy = toast("Adding…", { ms: 30000 });
+    try {
+      const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: f, headers: { "content-type": f.type || "application/octet-stream" } });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    } catch (e) { busy.remove(); toast(`Not added: ${e.message}`, { error: true }); return; }
+    busy.remove();
+    const src = `../assets/${name}`;
+    // An empty picture of a layout selected (or the only one on the slide): the picture goes there.
+    const st = inside.state;
+    const ph = inside.active && st.file === file && st.info?.attrs?.["data-oa-image"] != null ? st.src : null;
+    if (kind === "image") {
+      const dims = await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => resolve({ w: 800, h: 600 }); im.src = URL.createObjectURL(f); });
+      if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add image", { replace: ph }); return; }
+      const sc = Math.min(1, (S.w * 0.5) / dims.w, (S.h * 0.6) / dims.h);
+      const w = Math.round(dims.w * sc), h = Math.round(dims.h * sc);
+      addToSlide(file, `<img src="${esc(src)}" alt="" style="position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; object-fit: cover">`, "Add image");
+    } else {
+      const w = Math.round(S.w * 0.5), h = Math.round(w * 9 / 16);
+      if (ph) { addToSlide(file, `<video class="oa-image" src="${esc(src)}" controls playsinline></video>`, "Add video", { replace: ph }); return; }
+      addToSlide(file, `<video src="${esc(src)}" controls playsinline style="position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; background: #000"></video>`, "Add video");
+    }
+  }
+  async function embedLink() {
+    const url = await promptDialog({ title: "Embed a video", label: "A link to the video", placeholder: "https://www.youtube.com/watch?v=…", confirm: "Embed" });
+    if (!url) return;
+    const file = curFile();
+    if (!file) return;
+    let src = url.trim();
+    const yt = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/.exec(src);
+    const vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(src);
+    if (yt) src = `https://www.youtube.com/embed/${yt[1]}`;
+    else if (vm) src = `https://player.vimeo.com/video/${vm[1]}`;
+    if (!/^https?:\/\//i.test(src)) { toast("That is not a web link", { error: true }); return; }
+    const w = Math.round(S.w * 0.5), h = Math.round(w * 9 / 16);
+    const pos = `position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; border: 0`;
+    const html = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(src) ? `<video src="${esc(src)}" controls playsinline style="${pos}; background: #000"></video>`
+      : `<iframe src="${esc(src)}" style="${pos}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    addToSlide(file, html, "Embed video");
+  }
+
+  // Pictures dropped on the stage.
+  stage.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files") && current() && !readOnly) e.preventDefault(); });
+  stage.addEventListener("drop", (e) => {
+    const f = e.dataTransfer?.files?.[0];
+    if (!f || !current() || readOnly) return;
+    e.preventDefault();
+    if (/^image\//.test(f.type)) addMedia(f, "image"); else if (/^video\//.test(f.type)) addMedia(f, "video");
+  });
+
+  // ---------- keys
+
+  function menuOpen() { return !!document.querySelector(".menu, .layout-pop"); }
+  function onFrameKey(m) {
+    // A key pressed with the slide's frame focused (it has the keyboard after typing).
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code, metaKey: m.meta, ctrlKey: m.ctrl, shiftKey: m.shift, altKey: m.alt, bubbles: true }));
+  }
+  document.addEventListener("keydown", (e) => {
+    if (S.presenting) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen()) return;
+    if (document.querySelector("#find-bar:not([hidden]) input") === document.activeElement) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key;
+    // Typing in a text that is not ready yet (or has not got the keyboard yet): the key is kept for it.
+    if (inside.takeKey(e)) return;
+    // ⌘A: every element of the slide, never the page's own words.
+    if (mod && !e.altKey && !e.shiftKey && k.toLowerCase() === "a") { e.preventDefault(); if (S.view === "one" && current()) selectAll(); return; }
+    if (S.all && !mod) {
+      if (k === "Escape") { e.preventDefault(); clearAll(); return; }
+      if ((k === "Delete" || k === "Backspace") && !readOnly) { e.preventDefault(); deleteAll(); return; }
+    }
+    if (k === " " && !mod) { e.preventDefault(); S.space = true; stage.classList.add("space"); return; }
+    if (mod && k === "Enter") { e.preventDefault(); present({ mode: "full", from: e.shiftKey ? 0 : S.cur }); return; }
+    if (mod && !e.shiftKey && (k === "0")) { e.preventDefault(); fit(); return; }
+    if (!mod && e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); return; }
+    if (!mod && e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); return; }
+    if (mod && (k === "=" || k === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
+    if (mod && k === "-") { e.preventDefault(); zoomTo(S.z / 1.25); return; }
+    if (mod && k.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && k.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey && !e.metaKey && e.code === "KeyM") { e.preventDefault(); if (!readOnly) addSlide("title-body", { after: current()?.id }); return; }
+    if (mod && e.altKey && e.code === "KeyL" && !inside.active) { e.preventDefault(); if (current()) copyLink(S.cur); return; }
+    if (mod && k === "'") { e.preventDefault(); hooks.ask?.(current() ? `About slide ${S.cur + 1}: ` : ""); return; }
+    if (mod && k === "\\") { e.preventDefault(); S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); return; }
+    // A text element selected: a key typed goes into its words (the first one replaces them), before any shortcut.
+    if (inside.typable && !mod && !e.altKey && k.length === 1 && !readOnly) { e.preventDefault(); inside.editText(k, performance.timeOrigin + e.timeStamp); return; }
+    // An element selected: its own keys (inspect-more.js).
+    if (inside.active) {
+      if (inside.onKey(e)) return;
+      if (k === "Escape") { e.preventDefault(); inside.escape(); return; }
+      if (k === "Enter") { e.preventDefault(); inside.editText(); return; }
+      if (mod) return;
+    }
+    if (k === "Escape") { if (S.tool) setTool(null); return; }
+    if (mod) {
+      const lower = k.toLowerCase();
+      if (lower === "d" && current()) { e.preventDefault(); if (!readOnly) duplicateSlide(S.cur); return; }
+      if (lower === "c" && current()) { e.preventDefault(); copySlide(S.cur); return; }
+      if (lower === "v") { if (readClip()) { e.preventDefault(); pasteSlide(S.cur); } return; }
+      return;
+    }
+    if (["ArrowDown", "ArrowRight", "PageDown"].includes(k)) { e.preventDefault(); go(S.cur + 1); return; }
+    if (["ArrowUp", "ArrowLeft", "PageUp"].includes(k)) { e.preventDefault(); go(S.cur - 1); return; }
+    if (k === "Home") { e.preventDefault(); go(0); return; }
+    if (k === "End") { e.preventDefault(); go(slides().length - 1); return; }
+    if ((k === "Delete" || k === "Backspace") && current() && !readOnly && document.activeElement?.closest?.("#slide-strip")) { e.preventDefault(); deleteSlide(S.cur); return; }
+    if (e.altKey || readOnly || !singleKeys() || !current()) return;
+    const tools = { t: "text", r: e.shiftKey ? "rounded" : "rect", o: "ellipse", d: "diamond", l: e.shiftKey ? "arrow" : "line" };
+    const t = tools[k.toLowerCase()];
+    if (t) { e.preventDefault(); setTool(S.tool === t ? null : t); }
+  });
+  document.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; stage.classList.remove("space"); } });
+  // Focus stays on the page after a click on the strip (so ⌫ deletes the slide there).
+  strip.addEventListener("pointerdown", () => { if (inside.active) inside.exit(); });
+
+  // ---------- ⌘A: every element of the slide selected, outlined; Delete removes them (one undo step), Escape or a
+  // click lets go
+
+  const allMarks = el("div", { class: "slide-all-marks" });
+  overlay.append(allMarks);
+  async function selectAll() {
+    const file = curFile();
+    if (inside.state.editing) return;
+    inside.exit();
+    const nodes = (await inside.layers(file)).filter((n) => n.run);
+    if (!nodes.length || curFile() !== file) return;
+    const rects = await inside.ask(file, "rects", { paths: nodes.map((n) => n.run) });
+    if (!rects || curFile() !== file) return;
+    S.all = { file, nodes: nodes.map((n, i) => ({ ...n, rect: rects[i] })).filter((n) => n.rect && (n.rect.w || n.rect.h)) };
+    drawAll();
+  }
+  function drawAll() {
+    allMarks.replaceChildren();
+    if (!S.all) return;
+    if (S.all.file !== curFile() || S.view !== "one" || inside.active) { S.all = null; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of S.all.nodes) {
+      const a = D.toScreen(n.rect.x, n.rect.y);
+      const b = el("div", { class: "in-box all-box" });
+      Object.assign(b.style, { left: a.x + "px", top: a.y + "px", width: n.rect.w * S.z + "px", height: n.rect.h * S.z + "px" });
+      allMarks.append(b);
+      x0 = Math.min(x0, a.x); y0 = Math.min(y0, a.y); x1 = Math.max(x1, a.x + n.rect.w * S.z); y1 = Math.max(y1, a.y + n.rect.h * S.z);
+    }
+    const tag = el("div", { class: "all-count" }, `${S.all.nodes.length} selected`);
+    tag.style.transform = `translate(${Math.round(x0)}px, ${Math.round(Math.max(4, y0 - 28))}px)`;
+    allMarks.append(tag);
+  }
+  function clearAll() { if (!S.all) return; S.all = null; allMarks.replaceChildren(); }
+  function deleteAll() {
+    const { file, nodes } = S.all;
+    clearAll();
+    const gone = nodes.filter((n) => n.src && !n.locked).map((n) => n.src);
+    if (!gone.length) { toast("Locked: unlock them to delete them"); return; }
+    // From the last to the first, so each path still names its element when it is removed.
+    gone.sort((a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (b[i] ?? -1) - (a[i] ?? -1); if (d) return d; } return 0; });
+    inside.commitEdits(file, { edits: gone.map((path) => ({ op: "remove", path })), select: null }, gone.length === 1 ? "Delete" : `Delete ${gone.length} elements`);
+  }
+  on("view", drawAll);
+  on("render", drawAll);
+  on("page", clearAll);
+  stage.addEventListener("pointerdown", clearAll, true);
+  inside.onChange(() => { if (inside.active) clearAll(); });
+
+  // ---------- the View menu
+
+  function setView_(v) {
+    S.view = v;
+    setPref("oa-slides-view", v);
+    inside.exit();
+    render();
+    if (v === "one") requestAnimationFrame(fit);
+  }
+  function viewItems() {
+    const pct = () => `${Math.round(S.z * 100)}%`;
+    const row = () => {
+      const r = document.createElement("div");
+      r.className = "menu-zoom";
+      r.innerHTML = `<span class="label">Zoom</span><button type="button" class="icon-btn" data-z="out" aria-label="Zoom out">${icon("minus", 14)}</button><span class="val">${pct()}</span><button type="button" class="icon-btn" data-z="in" aria-label="Zoom in">${icon("plus", 14)}</button>`;
+      r.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const b = e.target.closest("[data-z]");
+        if (!b) return;
+        zoomTo(b.dataset.z === "in" ? S.z * 1.25 : S.z / 1.25);
+        r.querySelector(".val").textContent = pct();
+      });
+      return r;
+    };
+    return [
+      { label: "One slide", checked: S.view === "one", onSelect: () => setView_("one") },
+      { label: "Grid", checked: S.view === "grid", onSelect: () => setView_("grid") },
+      "-",
+      { label: "Slide thumbnails", checked: S.strip, onSelect: () => { S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); } },
+      { label: "Speaker notes", checked: S.notes, onSelect: () => { S.notes = !S.notes; setPref("oa-slides-notes", S.notes ? "on" : "off"); render(); } },
+      "-",
+      { el: row },
+      { label: "Fit the slide", hint: K("⌘0"), onSelect: fit },
+      { label: "Zoom to selection", hint: "⇧2", disabled: !inside.active, onSelect: zoomToSelection },
+      { label: "100%", hint: "⇧0", onSelect: () => zoomTo(1) },
+      "-",
+      { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => import("./keys.js").then((m) => m.openShortcuts("slides")) },
+    ];
+  }
+
+  // ---------- presenting
+
+  function present({ mode = "full", from = S.cur } = {}) {
+    if (!slides().length) { toast("Add a slide first"); return; }
+    inside.exit();
+    S.presenting = true;
+    openPlayer({
+      id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
+      notes: pref("oa-present-notes", "off") === "on",
+      onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); },
+    });
+  }
+
+  // ---------- thumbnails from the server
+
+  let thumbTimer = null;
+  function markDirty(file) {
+    S.dirty.add(file);
+    S.liveV = S.liveV || {};
+    S.liveV[file] = (S.liveV[file] || 0) + 1;
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(loadThumbs, 1500);
+    renderStripItem(file);
+  }
+  async function loadThumbs() {
+    if (SHOWN_VERSION) return;   // pictures are of the slides as they are now
+    try {
+      const r = await (await fetch(`/api/artifacts/${enc(A.id)}/thumbs`)).json();
+      S.thumbs = { ...S.thumbs, ...(r.thumbs || {}) };
+      for (const f of Object.keys(r.thumbs || {})) if (!r.pending || !S.dirty.has(f)) { /* a picture of the latest text */ }
+      // A picture the server has now is of the file as it is now (pictures are named by the text's hash).
+      for (const f of Object.keys(r.thumbs || {})) S.dirty.delete(f);
+      for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li);
+      if (S.view === "grid") for (const g of grid.querySelectorAll(".grid-slide")) fillThumb(g.querySelector(".thumb-in"), g.dataset.file, true, { big: true });
+    } catch {}
+  }
+
+  // ---------- live: what others change
+
+  async function reload() {
+    try {
+      const d = await (await fetch(artifactReadUrl(A.id, "deck"), { cache: "no-store" })).json();
+      took(d);
+    } catch {}
+    render();
+  }
+  let reloadTimer = null;
+  function onChange(p, evt) {
+    if (evt?.client === CLIENT) return;
+    const files = [...new Set([p, ...(evt?.files || [])])].map((x) => String(x || "").replace(/^project\//, ""));
+    let deckChanged = files.includes("deck.json");
+    for (const file of files) {
+      if (file === "theme.css") { for (const f of S.frames.values()) loadFrame(f); S.texts.clear(); for (const s of slides()) markDirty(s.file); continue; }
+      if (!/\.html$/.test(file)) continue;
+      S.texts.delete(file);
+      markDirty(file);
+      const f = S.frames.get(file);
+      if (f) loadFrame(f);
+      fire("boardfile", file);
+    }
+    if (deckChanged || !files.length) { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 60); }
+    else render();
+  }
+
+  // ---------- start
+
+  try {
+    const d = await (await fetch(artifactReadUrl(A.id, "deck"), { cache: "no-store" })).json();
+    took(d);
+  } catch (e) { toast(`Could not read the deck: ${e.message}`, { error: true }); }
+  S.loaded = true;
+  const hashSlide = /^#slide-(.+)$/.exec(decodeURIComponent(location.hash || ""));
+  if (hashSlide) { const i = indexOf(hashSlide[1]); if (i >= 0) S.cur = i; }
+  render();
+  fit();
+  loadThumbs();
+  stage.focus({ preventScroll: true });
+
+  // ---------- what the page around it uses
+
+  const host = {
+    kind: "slides", stage,
+    get readOnly() { return readOnly; },
+    toWorld: (cx, cy) => D.toWorld(cx, cy),
+    toScreen: (x, y) => D.toScreen(x, y),
+    z: () => S.z,
+    pageId: () => current()?.id ?? null,
+    pages: () => slides().map((s, i) => ({ id: s.id, name: `Slide ${i + 1}` })),
+    go: (pid) => { const i = indexOf(pid); if (i >= 0) go(i); },
+    centerOn() { if (S.view !== "one") setView_("one"); fit(); },
+    board(file) {
+      const i = indexOf(file);
+      return i >= 0 ? { x: 0, y: 0, w: S.w, h: S.h, title: `Slide ${i + 1}`, page: slides()[i].id } : null;
+    },
+    note: () => null,
+    item: () => null,
+    hit: (w) => (current() && S.view === "one" && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h ? { board: curFile() } : null),
+    // The element at a point of a slide, in words: Heading "Q3 in one line".
+    async describeAt(file, x, y) {
+      const win = D.frameWindow(file);
+      if (!win) return null;
+      const ask = (type, data) => new Promise((resolve) => {
+        const req = "d" + randomId(6);
+        const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
+        const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
+        addEventListener("message", h);
+        win.postMessage({ source: "oa-host", type, req, ...data }, "*");
+      });
+      const path = await ask("hit", { x, y });
+      if (!path) return null;
+      const info = await ask("info", { path });
+      return info ? describeSlideEl(info) : null;
+    },
+    onView: (fn) => on("view", fn),
+    onRender: (fn) => on("render", fn),
+    focusOpen: () => S.presenting,
+  };
+
+  return {
+    hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
+    refresh: async () => { S.texts.clear(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
+    // the design system changed: live slides swap its tokens themselves; pictures of slides are taken again
+    systemChanged: () => { S.thumbs = {}; for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li); clearTimeout(thumbTimer); thumbTimer = setTimeout(loadThumbs, 800); },
+    commentHost: () => host,
+    history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo.length > 0; }, undo, redo },
+    viewItems,
+    present,
+    current: () => current(),
+    get deck() { return S.deck; },
+    // The side panel: the slide's elements, and with nothing selected the deck's size, the slide's transition and
+    // the background.
+    panelHost: () => ({
+      kind: "slides", D, file: () => curFile(),
+      textStyle(info) {
+        const now = styleOfClass(info?.attrs?.class);
+        return [[...TEXT_STYLES.map((s) => [`${s.name}  ${s.size}`, s.id]), ...(now ? [] : [["Custom", ""]])], now?.id || "",
+          (v) => inside.commit({ attrs: { class: withStyleClass(info?.attrs?.class, v) }, style: { "font-size": null, "font-weight": null, "line-height": null, "letter-spacing": null, "font-family": null } }, "Text style")];
+      },
+      nothing(body, ui) {
+        const s = current();
+        const p = ui.section("Presentation");
+        p.append(ui.field("Size", ui.select([["Widescreen 16:9", "16:9"], ["Standard 4:3", "4:3"]], S.deck.size, (v) => run([{ op: "deck.update", size: v }], "Slide size"), readOnly)));
+        if (s) {
+          const t = ui.section("Slide");
+          t.append(ui.field("Transition", ui.select([["None", "none"], ["Fade", "fade"], ["Push", "push"], ["Magic move", "magic"]], s.transition || "none", (v) => run([{ op: "slide.update", slide: s.id, transition: v }], "Transition"), readOnly)));
+        }
+        const a = ui.section("Appearance");
+        a.append(ui.field("Background", ui.colorIn(S.deck.background, (v) => run([{ op: "deck.update", background: v || "#ffffff" }], "Background"), readOnly)));
+      },
+    }),
+    // Find: every slide's words and notes.
+    async findIn(q) {
+      const needle = q.toLowerCase();
+      const out = [];
+      await Promise.all(slides().map((s) => textOf(s.file)));
+      const { slideParts } = await import("./slide-layouts.js");
+      slides().forEach((s, i) => {
+        for (const p of slideParts(S.texts.get(s.file) || "")) {
+          if (p.words && p.words.toLowerCase().includes(needle)) out.push({ label: p.words, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); } });
+        }
+        if (s.notes && s.notes.toLowerCase().includes(needle)) out.push({ label: `Notes: ${s.notes}`, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); notesTa.focus(); } });
+      });
+      return out;
+    },
+    closePanels() {},
+  };
+}
+
+// ---------- small things
+
+// An element of a slide in words, for a comment on it: a shape by its kind (Ellipse, Arrow right), Picture, Video,
+// Table, a table's cell, or a text by its role and words as on designs (Heading "Three things went well"); an empty
+// placeholder by its hint.
+const SHAPE_NAMES = { rect: "Rectangle", rounded: "Rounded rectangle", ellipse: "Ellipse", diamond: "Diamond", "arrow-right": "Arrow right",
+  "arrow-left": "Arrow left", "arrow-up": "Arrow up", "arrow-down": "Arrow down", line: "Line", arrow: "Arrow" };
+export function describeSlideEl(info) {
+  const a = info?.attrs || {}, tag = info?.tag || "";
+  const words = String(info?.text || "").replace(/\s+/g, " ").trim();
+  const said = (w, n = 60) => `"${w.length > n ? w.slice(0, n - 1) + "…" : w}"`;
+  const shape = a["data-oa-shape"];
+  if (shape != null) { const n = SHAPE_NAMES[shape] || "Shape"; return words ? `${n} ${said(words)}` : n; }
+  if (tag === "img" || a["data-oa-image"] != null) return "Picture";
+  if (tag === "video" || tag === "iframe") return "Video";
+  if (tag === "table") return "Table";
+  if (tag === "td" || tag === "th") return words ? `Table cell ${said(words)}` : "Table cell";
+  const role = B.roleOf({ tag, kids: info?.leaf ? 0 : 1, text: !!words, attrs: a });
+  if (words) return `${role} ${said(words)}`;
+  if (a["data-oa-placeholder"] != null) return `${role} [placeholder: ${a["data-oa-placeholder"]}]`;
+  return `${role} <${tag}>`;
+}
+
+function el(tag, attrs = {}, html = "") {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (html) e.innerHTML = html;
+  return e;
+}
+function pref(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
+function setPref(k, v) { try { localStorage.setItem(k, v); } catch {} }

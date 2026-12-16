@@ -1,0 +1,1436 @@
+// OpenRender doc editor: a block editor of our own on one contenteditable element.
+//
+// The model is a list of blocks (viewer/doc-md.js); each block is one element (.blk) with its words in a .tx
+// element. Typing inside a block is left to the browser and read back into that block alone; everything that
+// changes the shape (Return, Backspace at a block's start, Tab, Markdown shortcuts, pasting, the menus) is done on
+// the model and only the blocks it touched are drawn again. So a long doc types without lag, and blocks an agent
+// changes are swapped in without touching the one the caret is in.
+//
+// Offsets are plain offsets inside a block's words (an inline atom counts as one). Comments and suggestions are
+// decorations: marks over words and inserted words that are not part of the model (doc-side.js makes them).
+
+import {
+  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
+  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount,
+} from "./doc-md.js";
+import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
+import { icon } from "./ui.js";
+
+let seq = 1;
+export const newId = () => "b" + (seq++).toString(36);
+export function withIds(blocks) { for (const b of blocks) if (!b.id) b.id = newId(); return blocks; }
+export function cloneBlock(b) {
+  const c = { ...b, attrs: { ...(b.attrs || {}) } };
+  if (b.inl) c.inl = b.inl.map((r) => ({ ...r, ...(r.options ? { options: [...r.options] } : {}) }));
+  if (b.rows) c.rows = b.rows.map((row) => row.map((cell) => cell.map((r) => ({ ...r }))));
+  if (b.aligns) c.aligns = [...b.aligns];
+  return c;
+}
+const isText = (b) => b && TEXT_TYPES.includes(b.type);
+const CHEV = '<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+const INFO = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>';
+const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
+const LANGS = ["auto", "plain", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
+
+export function createEditor(root, opts = {}) {
+  const E = {
+    root, blocks: [], els: new Map(), decos: new Map(), ghosts: [], folded: new Set(),
+    readOnly: !!opts.readOnly, undoStack: [], redoStack: [], lastSel: null, composing: false,
+  };
+  root.classList.add("doc-blocks");
+  root.contentEditable = E.readOnly ? "false" : "true";
+  root.spellcheck = true;
+  root.setAttribute("role", "textbox");
+  root.setAttribute("aria-multiline", "true");
+  const assetUrl = opts.assetUrl || ((s) => s);
+  const byId = (id) => E.blocks.find((b) => b.id === id) || null;
+  const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
+  const dirty = (b) => { b.raw = null; b.dirty = true; };
+  const changed = (what = "edit") => opts.onChange?.(what);
+
+  // ---------- drawing
+
+  function runHtml(r, text) {
+    if (r.atom) {
+      const data = escHtml(JSON.stringify(r));
+      if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}">${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
+      if (r.atom === "date") return `<span class="atom date" contenteditable="false" data-atom="${data}">${escHtml(prettyDate(r.value))}</span>`;
+      if (r.atom === "select") return `<span class="atom sel" contenteditable="false" data-atom="${data}">${escHtml(r.options[r.selected] ?? "") || "&nbsp;"}<span class="caret">▾</span></span>`;
+      return "";
+    }
+    let h = escHtml(text).replace(/\n/g, "<br>");
+    if (r.code) h = `<code>${h}</code>`;
+    if (r.u) h = `<u>${h}</u>`;
+    if (r.s) h = `<s>${h}</s>`;
+    if (r.i) h = `<i>${h}</i>`;
+    if (r.b) h = `<b>${h}</b>`;
+    const st = [], data = [];
+    if (r.color) { st.push(`color:${COLORS[r.color] ? `var(--doc-c-${r.color})` : cssColor(r.color)}`); data.push(`data-c="${escHtml(r.color)}"`); }
+    if (r.bg) { st.push(`background:${HIGHLIGHTS[r.bg] ? `var(--doc-h-${r.bg})` : cssColor(r.bg, true)}`); data.push(`data-bg="${escHtml(r.bg)}"`); }
+    if (r.font) { st.push(`font-family:${cssFont(r.font)}`); data.push(`data-font="${escHtml(r.font)}"`); }
+    if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
+    if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
+    if (r.link) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>`;
+    return h;
+  }
+
+  // Runs with decorations: marks [{start, end, cls, data}] wrap words; inserts [{at, text, cls, data}] show words
+  // that are not in the model.
+  function inlineHtml(runs, deco) {
+    const marks = deco?.marks || [], inserts = (deco?.inserts || []).slice().sort((a, b) => a.at - b.at);
+    const len = plainRuns(runs).length;
+    const cuts = new Set([0, len]);
+    for (const m of marks) { cuts.add(Math.max(0, Math.min(len, m.start))); cuts.add(Math.max(0, Math.min(len, m.end))); }
+    for (const it of inserts) cuts.add(Math.max(0, Math.min(len, it.at)));
+    let out = "", pos = 0, ii = 0;
+    const emitInserts = (at) => {
+      while (ii < inserts.length && Math.min(len, inserts[ii].at) <= at) {
+        const it = inserts[ii++];
+        out += `<ins class="sg ${it.cls || ""}" ${attrs(it.data)}>${escHtml(it.text)}</ins>`;
+      }
+    };
+    for (const r of runs) {
+      const n = r.atom ? 1 : r.text.length;
+      let a = pos;
+      while (a < pos + n) {
+        emitInserts(a);
+        let b = pos + n;
+        for (const c of cuts) if (c > a && c < b) b = c;
+        let h = runHtml(r, r.atom ? "" : r.text.slice(a - pos, b - pos));
+        for (const m of marks) if (m.start <= a && m.end >= b && m.end > m.start) h = `<span class="dm ${m.cls || ""}" ${attrs(m.data)}>${h}</span>`;
+        out += h;
+        a = b;
+      }
+      pos += n;
+    }
+    emitInserts(len);
+    if (!out || /(<br>|\n)$/.test(out) || /<\/ins>$/.test(out) && !len) out += "<br>";
+    return out;
+  }
+  const attrs = (d) => Object.entries(d || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ");
+
+  function renderBlock(b) {
+    const el = document.createElement("div");
+    el.className = "blk";
+    el.dataset.bid = b.id;
+    el.dataset.type = b.type;
+    const ind = b.indent || 0;
+    if (ind) el.style.setProperty("--ind", ind);
+    const a = b.attrs || {};
+    const deco = E.decos.get(b.id);
+    if (deco?.blockCls) el.classList.add(...deco.blockCls.split(" "));
+    const txStyle = [a.align ? `text-align:${a.align}` : "", a.spacing ? `line-height:${(1.55 * a.spacing).toFixed(2)}` : ""].filter(Boolean).join(";");
+    const tx = (cls = "") => `<div class="tx ${cls}"${txStyle ? ` style="${txStyle}"` : ""} data-ph="${escHtml(PLACEHOLDER[b.type] || "")}">${inlineHtml(b.inl || [], deco)}</div>`;
+    const ce = 'contenteditable="false"';
+    switch (b.type) {
+      case "p": case "quote": el.innerHTML = tx(); break;
+      case "h1": case "h2": case "h3":
+        el.innerHTML = `<span class="hfold" ${ce} role="button" aria-label="Fold the section" title="Fold">${CHEV}</span>${tx()}<span class="hlink" ${ce} role="button" aria-label="Copy a link to this heading" title="Copy link">${icon("link", 14)}</span>`;
+        if (E.folded.has(b.id)) el.classList.add("folded");
+        break;
+      case "bullet": el.innerHTML = `<span class="mk bul" ${ce}></span>${tx()}`; el.dataset.lvl = ind % 3; break;
+      case "number": el.innerHTML = `<span class="mk num" ${ce}></span>${tx()}`; break;
+      case "check":
+        el.innerHTML = `<span class="mk ck" ${ce} role="checkbox" aria-checked="${!!b.checked}" aria-label="Done">${b.checked ? TICK : ""}</span>${tx()}`;
+        if (b.checked) el.classList.add("done");
+        break;
+      case "toggle":
+        el.innerHTML = `<span class="mk tg" ${ce} role="button" aria-expanded="${!!b.open}" aria-label="${b.open ? "Close" : "Open"}">${CHEV}</span>${tx()}`;
+        if (b.open) el.classList.add("open");
+        break;
+      case "callout": el.innerHTML = `<span class="mk co" ${ce}>${INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
+      case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
+      case "code": {
+        const lang = b.lang || "auto";
+        el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="-1" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
+        break;
+      }
+      case "divider": el.contentEditable = "false"; el.innerHTML = "<hr>"; break;
+      case "toc": {
+        el.contentEditable = "false";
+        const hs = headings(E.blocks);
+        el.innerHTML = `<nav class="toc">${hs.length ? hs.map((h) => `<a href="#${escHtml(h.slug)}" class="l${h.level}" data-slug="${escHtml(h.slug)}">${escHtml(h.text || "Untitled")}</a>`).join("") : '<span class="toc-empty">Headings you add show up here.</span>'}</nav>`;
+        break;
+      }
+      case "image": {
+        el.contentEditable = "false";
+        const src = escHtml(assetUrl(b.src));
+        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false">`}</figure>`;
+        break;
+      }
+      case "table": {
+        el.contentEditable = "false";
+        if (b.width === "full") el.classList.add("full");
+        const n = Math.max(1, ...b.rows.map((r) => r.length));
+        const rows = b.rows.map((row, ri) => `<tr>${Array.from({ length: n }, (_, ci) => {
+          const head = ri === 0 && b.header !== false;
+          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
+          return `<${head ? "th" : "td"}${al}><div class="tx cell" contenteditable="${E.readOnly ? "false" : "true"}" data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], null)}</div></${head ? "th" : "td"}>`;
+        }).join("")}</tr>`).join("");
+        el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
+          + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
+        break;
+      }
+      default: el.innerHTML = tx();
+    }
+    const t = el.querySelector(":scope > .tx");
+    if (t) t.classList.toggle("empty", !plainOf(b).length && !deco?.inserts?.length);
+    el._sig = sigOf(b);
+    return el;
+  }
+
+  const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : (b.inl || []).filter((r) => r.atom === "fn").map((r) => E.fnNum?.get(r.id)).join(","));
+  const sigOf = (b) => `${blockKey(b)}|${b.open ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
+
+  // Draw a block again; a caret inside it stays at the same offset.
+  function draw(b) {
+    const old = E.els.get(b.id);
+    const gs = getSelection();
+    const had = old && gs.rangeCount && old.contains(gs.anchorNode) ? getSel() : null;
+    const el = renderBlock(b);
+    if (old && old.parentNode === root) old.replaceWith(el);
+    E.els.set(b.id, el);
+    if (had && byId(had.a.bid) && byId(had.f.bid)) setSel(had.a, had.f);
+    return el;
+  }
+
+  // Footnote numbers in reading order, and the numbers of numbered lists.
+  function numberAll() {
+    const fn = new Map();
+    let k = 0;
+    for (const b of E.blocks) for (const r of b.inl || []) if (r.atom === "fn" && !fn.has(r.id)) fn.set(r.id, String(++k));
+    E.fnNum = fn;
+    const count = [], prevType = [];
+    for (const b of E.blocks) {
+      const lvl = b.indent || 0;
+      if (!LIST_TYPES.includes(b.type) && b.type !== "toggle") { count.length = 0; prevType.length = 0; continue; }
+      count.length = lvl + 1; prevType.length = lvl + 1;
+      if (b.type === "number") {
+        if (prevType[lvl] !== "number") count[lvl] = (b.start || 1) - 1;
+        count[lvl] = (count[lvl] || 0) + 1;
+        const mk = E.els.get(b.id)?.querySelector(":scope > .mk.num");
+        const label = numLabel(count[lvl], lvl);
+        if (mk && mk.textContent !== label) mk.textContent = label;
+      }
+      prevType[lvl] = b.type;
+    }
+  }
+  const numLabel = (n, lvl) => (lvl % 3 === 1 ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : lvl % 3 === 2 ? roman(n) : String(n)) + ".";
+  function roman(n) {
+    const r = [["m", 1000], ["cm", 900], ["d", 500], ["cd", 400], ["c", 100], ["xc", 90], ["l", 50], ["xl", 40], ["x", 10], ["ix", 9], ["v", 5], ["iv", 4], ["i", 1]];
+    let s = "";
+    for (const [k, v] of r) while (n >= v) { s += k; n -= v; }
+    return s;
+  }
+
+  // Folded sections and closed toggles hide the blocks under them.
+  function applyVisibility() {
+    let foldLevel = 0, toggleAt = -1;
+    for (const b of E.blocks) {
+      const el = E.els.get(b.id);
+      if (!el) continue;
+      let hide = false;
+      const h = /^h[123]$/.test(b.type) ? Number(b.type[1]) : 0;
+      if (h && foldLevel && h <= foldLevel) foldLevel = 0;
+      if (foldLevel) hide = true;
+      if (toggleAt >= 0 && (b.indent || 0) > toggleAt) hide = true;
+      else if (toggleAt >= 0) toggleAt = -1;
+      el.classList.toggle("hidden", hide);
+      if (!hide && h && E.folded.has(b.id)) foldLevel = h;
+      if (!hide && b.type === "toggle" && !b.open && toggleAt < 0) toggleAt = b.indent || 0;
+    }
+  }
+
+  function renderAll() {
+    root.textContent = "";
+    E.els.clear();
+    numberAll();
+    for (const b of E.blocks) { const el = renderBlock(b); E.els.set(b.id, el); root.append(el); }
+    numberAll();
+    placeGhosts();
+    applyVisibility();
+    emptyState();
+  }
+
+  // Keep elements of blocks that did not change (and the caret in them); draw the others; put them in order.
+  function reconcile() {
+    withIds(E.blocks);
+    numberAll();
+    const keep = new Set();
+    let prev = null;
+    for (const b of E.blocks) {
+      let el = E.els.get(b.id);
+      if (!el || el._sig !== sigOf(b)) {
+        const n = renderBlock(b);
+        if (el && el.parentNode === root) el.replaceWith(n);
+        el = n;
+        E.els.set(b.id, el);
+      }
+      keep.add(el);
+      const want = prev ? prev.nextSibling : root.firstChild;
+      if (want !== el) root.insertBefore(el, want);
+      prev = el;
+    }
+    for (const el of [...root.children]) if (!keep.has(el) && !el.classList.contains("ghost")) el.remove();
+    for (const [id, el] of E.els) if (!keep.has(el)) E.els.delete(id);
+    numberAll();
+    placeGhosts();
+    applyVisibility();
+    emptyState();
+  }
+
+  function emptyState() {
+    const empty = E.blocks.length === 1 && E.blocks[0].type === "p" && !plainOf(E.blocks[0]).length;
+    root.classList.toggle("is-empty", empty);
+  }
+
+  function placeGhosts() {
+    for (const g of root.querySelectorAll(":scope > .ghost")) g.remove();
+    for (const g of E.ghosts) {
+      const el = document.createElement("div");
+      el.className = "ghost " + (g.cls || "");
+      el.contentEditable = "false";
+      for (const [k, v] of Object.entries(g.data || {})) el.dataset[k] = v;
+      el.innerHTML = g.html;
+      // In list order: after the ghosts already placed under the same block.
+      let after = g.afterId ? E.els.get(g.afterId) : null;
+      if (!after && root.firstElementChild?.classList.contains("ghost")) after = root.firstElementChild;
+      while (after?.nextElementSibling?.classList.contains("ghost")) after = after.nextElementSibling;
+      if (after) after.after(el);
+      else root.prepend(el);
+    }
+  }
+
+  // ---------- reading what the browser typed
+
+  function lastBrOf(tx) {
+    let n = tx.lastChild;
+    while (n && n.nodeType === 1 && !n.matches("br, [data-atom], ins.sg") && n.lastChild) n = n.lastChild;
+    return n && n.nodeName === "BR" ? n : null;
+  }
+
+  function readRuns(tx) {
+    const out = [];
+    const last = lastBrOf(tx);
+    const walk = (node, m) => {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) { const t = c.data.replace(/​/g, ""); if (t) pushRun(out, { ...m, text: t }); continue; }
+        if (c.nodeType !== 1) continue;
+        if (c.matches("ins.sg")) continue;
+        if (c.dataset.atom) { try { out.push(JSON.parse(c.dataset.atom)); } catch {} continue; }
+        if (c.nodeName === "BR") { if (c !== last) pushRun(out, { ...m, text: "\n" }); continue; }
+        const k = { ...m };
+        switch (c.nodeName) {
+          case "B": case "STRONG": k.b = true; break;
+          case "I": case "EM": k.i = true; break;
+          case "U": k.u = true; break;
+          case "S": case "STRIKE": k.s = true; break;
+          case "DEL": if (!c.classList.contains("sg")) k.s = true; break;
+          case "CODE": k.code = true; break;
+          case "A": if (c.dataset.href || c.getAttribute("href")) k.link = c.dataset.href || c.getAttribute("href"); break;
+          case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
+        }
+        if (c.dataset.c) k.color = c.dataset.c;
+        if (c.dataset.bg) k.bg = c.dataset.bg;
+        if (c.dataset.font) k.font = c.dataset.font;
+        if (c.dataset.size) k.size = Number(c.dataset.size);
+        walk(c, k);
+      }
+    };
+    walk(tx, {});
+    return normRuns(out);
+  }
+  function pushRun(out, r) {
+    const last = out[out.length - 1];
+    if (last && !last.atom && !r.atom && ["b", "i", "u", "s", "code", "link", "color", "bg", "font", "size"].every((k) => (last[k] ?? null) === (r[k] ?? null))) last.text += r.text;
+    else out.push(r);
+  }
+
+  // How many plain characters a node holds (ins.sg holds none, an atom one).
+  function plainLen(n) {
+    if (n.nodeType === 3) return n.data.replace(/​/g, "").length;
+    if (n.nodeType !== 1 && n.nodeType !== 11) return 0;
+    if (n.nodeType === 1) {
+      if (n.matches("ins.sg")) return 0;
+      if (n.dataset.atom) return 1;
+      if (n.nodeName === "BR") return 1;
+    }
+    let s = 0;
+    for (const c of n.childNodes) s += plainLen(c);
+    return s;
+  }
+
+  function txOf(el, cell) {
+    if (cell) return el.querySelector(`.cell[data-r="${cell[0]}"][data-c="${cell[1]}"]`);
+    return el.querySelector(":scope > .tx");
+  }
+
+  function offsetIn(tx, node, offset) {
+    const r = document.createRange();
+    r.setStart(tx, 0);
+    try { r.setEnd(node, offset); } catch { return 0; }
+    const n = plainLen(r.cloneContents());
+    const total = plainLen(tx) - (lastBrOf(tx) ? 1 : 0);
+    return Math.max(0, Math.min(n, total));
+  }
+
+  function pointIn(tx, off, ins = null, insOff = 0) {
+    if (ins) {
+      const el = tx.querySelector(`ins.sg[data-sg="${CSS.escape(ins)}"]`);
+      if (el) {
+        if (!el.firstChild) el.append(document.createTextNode(""));
+        const t = el.firstChild;
+        return { node: t, offset: Math.min(insOff, t.data.length) };
+      }
+    }
+    const last = lastBrOf(tx);
+    let left = off;
+    let found = null;
+    const walk = (node) => {
+      for (const c of node.childNodes) {
+        if (found) return;
+        if (c.nodeType === 3) {
+          const len = c.data.length;
+          if (left <= len) { found = { node: c, offset: left }; return; }
+          left -= len;
+          continue;
+        }
+        if (c.nodeType !== 1) continue;
+        if (c.matches("ins.sg")) continue;
+        const idx = [...node.childNodes].indexOf(c);
+        if (c.dataset.atom || c.nodeName === "BR") {
+          if (c === last) { found = { node, offset: idx }; return; }
+          if (left === 0) { found = { node, offset: idx }; return; }
+          left -= 1;
+          continue;
+        }
+        walk(c);
+      }
+    };
+    walk(tx);
+    if (found) return found;
+    if (last) return { node: last.parentNode, offset: [...last.parentNode.childNodes].indexOf(last) };
+    return { node: tx, offset: tx.childNodes.length };
+  }
+
+  function pointOf(node, offset) {
+    if (!node || !root.contains(node)) return null;
+    if (node === root) {
+      const kids = [...root.children].filter((c) => c.dataset.bid);
+      const child = root.childNodes[offset];
+      let blk = child && child.nodeType === 1 && child.dataset.bid ? child : null;
+      if (!blk) {
+        const before = root.childNodes[offset - 1];
+        if (before && before.dataset?.bid) { const b = byId(before.dataset.bid); return b ? { bid: b.id, off: plainOf(b).length } : null; }
+        blk = kids[kids.length - 1];
+      }
+      return blk ? { bid: blk.dataset.bid, off: 0 } : null;
+    }
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    const blk = el.closest(".blk");
+    if (!blk || blk.parentNode !== root) return null;
+    const b = byId(blk.dataset.bid);
+    if (!b) return null;
+    const cellEl = el.closest(".cell");
+    const cell = cellEl ? [Number(cellEl.dataset.r), Number(cellEl.dataset.c)] : null;
+    const tx = cellEl || blk.querySelector(":scope > .tx");
+    if (!tx) return { bid: b.id, off: 0, cell: null };
+    if (!tx.contains(node) && node !== tx) {
+      // In the block's chrome: before the words, or after them when the point is after the words.
+      const after = tx.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
+      return { bid: b.id, off: after ? plainLen(tx) - (lastBrOf(tx) ? 1 : 0) : 0, cell };
+    }
+    const insEl = el.closest("ins.sg");
+    const p = { bid: b.id, off: offsetIn(tx, node, offset), cell };
+    if (insEl && tx.contains(insEl)) {
+      p.ins = insEl.dataset.sg;
+      const r = document.createRange();
+      r.setStart(insEl, 0);
+      try { r.setEnd(node, offset); p.insOff = r.toString().length; } catch { p.insOff = 0; }
+    }
+    return p;
+  }
+
+  function getSel() {
+    const s = getSelection();
+    if (!s || !s.rangeCount) return null;
+    const r = s.getRangeAt(0);
+    if (!root.contains(r.commonAncestorContainer) && r.commonAncestorContainer !== root) return null;
+    let a = pointOf(r.startContainer, r.startOffset), f = pointOf(r.endContainer, r.endOffset);
+    if (!a || !f) return null;
+    const ia = indexOf(a.bid), ifi = indexOf(f.bid);
+    if (ia > ifi || (ia === ifi && a.off > f.off && !a.cell)) [a, f] = [f, a];
+    return { a, f, collapsed: r.collapsed, ia, if: ifi };
+  }
+
+  function setSel(a, f = a) {
+    const ea = E.els.get(a.bid), ef = E.els.get(f.bid);
+    if (!ea || !ef) return;
+    const ta = txOf(ea, a.cell), tf = txOf(ef, f.cell);
+    if (!ta || !tf) {
+      // A block without words (a divider, a picture): select it whole.
+      const s = getSelection();
+      const r = document.createRange();
+      r.selectNode(ea);
+      s.removeAllRanges(); s.addRange(r);
+      return;
+    }
+    const pa = pointIn(ta, a.off, a.ins, a.insOff), pf = f === a ? pa : pointIn(tf, f.off, f.ins, f.insOff);
+    const s = getSelection();
+    try { s.setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
+    E.lastSel = { a, f };
+  }
+  const caret = (bid, off, cell = null) => setSel({ bid, off, cell });
+
+  function caretRect() {
+    const s = getSelection();
+    if (!s.rangeCount) return null;
+    const r = s.getRangeAt(0).cloneRange();
+    let rect = r.getClientRects()[0] || r.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height && !rect.top)) {
+      const el = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement);
+      rect = el.getBoundingClientRect();
+    }
+    return rect;
+  }
+
+  // ---------- history
+
+  const snapshot = () => ({ blocks: E.blocks.map(cloneBlock), sel: E.lastSel });
+  let histTimer = null, histPending = false;
+  // Group typing into one undo step per pause.
+  function remember(now = false) {
+    if (E.readOnly) return;
+    if (!histPending) { E.undoStack.push(E.before || snapshot()); if (E.undoStack.length > 200) E.undoStack.shift(); E.redoStack.length = 0; histPending = true; }
+    clearTimeout(histTimer);
+    const close = () => { histPending = false; E.before = snapshot(); };
+    if (now) close(); else histTimer = setTimeout(close, 800);
+  }
+  function step(from, to) {
+    if (!from.length) return false;
+    clearTimeout(histTimer);
+    histPending = false;
+    to.push(snapshot());
+    const s = from.pop();
+    E.blocks = s.blocks.map(cloneBlock);
+    for (const b of E.blocks) dirty(b);
+    reconcile();
+    if (s.sel && byId(s.sel.a.bid)) setSel(s.sel.a, s.sel.f && byId(s.sel.f.bid) ? s.sel.f : s.sel.a);
+    E.before = snapshot();
+    changed("history");
+    return true;
+  }
+  const undo = () => step(E.undoStack, E.redoStack);
+  const redo = () => step(E.redoStack, E.undoStack);
+
+  // ---------- changing the model
+
+  function textOf(b) { return plainOf(b); }
+
+  function replaceBlocks(i, n, list) {
+    withIds(list);
+    E.blocks.splice(i, n, ...list);
+  }
+
+  function setBlockType(b, type, extra = {}) {
+    if (!isText(b) && type !== "code") return;
+    if (type === "code") {
+      Object.assign(b, { type: "code", text: readText(b.inl), lang: "" });
+      delete b.inl;
+    } else {
+      b.type = type;
+      if (type === "check") b.checked = !!extra.checked; else delete b.checked;
+      if (type === "toggle") b.open = true; else delete b.open;
+      if (type === "callout") b.kind = extra.kind || b.kind || "note"; else delete b.kind;
+      if (/^h[123]$/.test(type)) b.indent = 0;
+    }
+    dirty(b);
+  }
+
+  function enter(sel) {
+    const b = byId(sel.a.bid);
+    const i = indexOf(b.id);
+    const off = sel.a.off;
+    if (sel.a.cell) {
+      // Return in a cell goes to the cell below (a new row at the end).
+      const [r, c] = sel.a.cell;
+      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); }
+      caret(b.id, 0, [r + 1, c]);
+      return;
+    }
+    if (b.type === "code") {
+      const t = b.text || "";
+      if (off >= t.length && t.endsWith("\n")) {
+        // Return on an empty last line leaves the code block.
+        b.text = t.slice(0, -1); dirty(b); draw(b);
+        const p = { type: "p", inl: [], indent: b.indent || 0, attrs: {} };
+        replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
+        return;
+      }
+      const line = t.slice(0, off).split("\n").pop();
+      const lead = (/^\s*/.exec(line) || [""])[0];
+      b.text = t.slice(0, off) + "\n" + lead + t.slice(off);
+      dirty(b); draw(b); caret(b.id, off + 1 + lead.length);
+      return;
+    }
+    if (!isText(b)) {
+      const p = { type: "p", inl: [], indent: 0, attrs: {} };
+      replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
+      return;
+    }
+    const len = textOf(b).length;
+    // Return on an empty list item ends the list (or moves it out a level).
+    if ((LIST_TYPES.includes(b.type) || b.type === "toggle" || b.type === "quote" || b.type === "callout") && !len) {
+      if ((b.indent || 0) > 0 && b.type !== "quote" && b.type !== "callout") b.indent--;
+      else setBlockType(b, "p");
+      dirty(b); draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
+      return;
+    }
+    if (b.type === "toggle" && b.open && off >= len) {
+      const kid = { type: "p", inl: [], indent: (b.indent || 0) + 1, attrs: {} };
+      replaceBlocks(i + 1, 0, [kid]); reconcile(); caret(kid.id, 0);
+      return;
+    }
+    const right = sliceRuns(b.inl, off), left = sliceRuns(b.inl, 0, off);
+    let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" ? b.type : "p";
+    if (/^h[123]$/.test(b.type) && off === 0 && len) {
+      // Return at the start of a heading opens a line above it.
+      const p = { type: "p", inl: [], indent: 0, attrs: {} };
+      replaceBlocks(i, 0, [p]); reconcile(); caret(b.id, 0);
+      return;
+    }
+    b.inl = left; dirty(b);
+    const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
+    if (nt === "check") nb.checked = false;
+    if (nt === "toggle") nb.open = true;
+    draw(b);
+    replaceBlocks(i + 1, 0, [nb]);
+    reconcile();
+    caret(nb.id, 0);
+  }
+
+  function backspaceAtStart(b) {
+    const i = indexOf(b.id);
+    if (b.type !== "p") {
+      if (b.type === "code") { if (!(b.text || "").length) { setBlockType({ ...b }, "p"); Object.assign(b, { type: "p", inl: [], attrs: {} }); delete b.text; delete b.lang; dirty(b); draw(b); caret(b.id, 0); } return; }
+      setBlockType(b, "p");
+      draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
+      return;
+    }
+    if ((b.indent || 0) > 0) { b.indent--; dirty(b); draw(b); caret(b.id, 0); return; }
+    // Merge into the block above.
+    let j = i - 1;
+    while (j >= 0 && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+    if (j < 0) return;
+    const prev = E.blocks[j];
+    if (isText(prev)) {
+      const at = textOf(prev).length;
+      prev.inl = concatRuns(prev.inl, b.inl);
+      dirty(prev);
+      E.blocks.splice(i, 1);
+      reconcile();
+      caret(prev.id, at);
+    } else if (prev.type === "code") {
+      const at = (prev.text || "").length;
+      prev.text = (prev.text || "") + readText(b.inl);
+      dirty(prev);
+      E.blocks.splice(i, 1);
+      reconcile();
+      caret(prev.id, at);
+    } else if (prev.type === "table") {
+      if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
+    } else {
+      // A divider, a picture, a table of contents: removed.
+      E.blocks.splice(j, 1);
+      reconcile();
+      caret(b.id, 0);
+    }
+  }
+
+  function deleteAtEnd(b) {
+    const i = indexOf(b.id);
+    const next = E.blocks[i + 1];
+    if (!next) return;
+    if (isText(next) && isText(b)) {
+      const at = textOf(b).length;
+      b.inl = concatRuns(b.inl, next.inl);
+      dirty(b);
+      E.blocks.splice(i + 1, 1);
+      reconcile();
+      caret(b.id, at);
+    } else if (!isText(next) && next.type !== "code" && next.type !== "table") {
+      E.blocks.splice(i + 1, 1);
+      reconcile();
+      caret(b.id, textOf(b).length);
+    }
+  }
+
+  // Delete what is selected across blocks; the caret ends where the selection started.
+  function deleteSelection(sel) {
+    const { a, f } = sel;
+    if (a.cell || f.cell) {
+      if (a.bid === f.bid && a.cell && f.cell && a.cell[0] === f.cell[0] && a.cell[1] === f.cell[1]) {
+        const b = byId(a.bid);
+        const [r, c] = a.cell;
+        b.rows[r][c] = spliceRuns(b.rows[r][c], Math.min(a.off, f.off), Math.max(a.off, f.off), "");
+        dirty(b); draw(b); caret(b.id, Math.min(a.off, f.off), a.cell);
+      }
+      return false;
+    }
+    const ia = indexOf(a.bid), ifi = indexOf(f.bid);
+    const A = E.blocks[ia], F = E.blocks[ifi];
+    if (ia === ifi) {
+      if (A.type === "code") A.text = (A.text || "").slice(0, a.off) + (A.text || "").slice(f.off);
+      else if (isText(A)) A.inl = spliceRuns(A.inl, a.off, f.off, "");
+      dirty(A); draw(A); caret(A.id, a.off);
+      return true;
+    }
+    if (isText(A)) {
+      const tail = isText(F) ? sliceRuns(F.inl, f.off) : [];
+      A.inl = concatRuns(sliceRuns(A.inl, 0, a.off), tail);
+      dirty(A);
+      E.blocks.splice(ia + 1, ifi - ia);
+    } else if (A.type === "code") {
+      A.text = (A.text || "").slice(0, a.off) + (F.type === "code" ? (F.text || "").slice(f.off) : isText(F) ? readText(sliceRuns(F.inl, f.off)) : "");
+      dirty(A);
+      E.blocks.splice(ia + 1, ifi - ia);
+    } else {
+      E.blocks.splice(ia, ifi - ia + (isText(F) && f.off >= textOf(F).length ? 1 : 0));
+      if (!E.blocks.length) E.blocks.push({ type: "p", inl: [], indent: 0, attrs: {} });
+      withIds(E.blocks);
+      reconcile();
+      const at = E.blocks[Math.min(ia, E.blocks.length - 1)];
+      caret(at.id, 0);
+      return true;
+    }
+    reconcile();
+    caret(A.id, a.off);
+    return true;
+  }
+
+  function insertTextAt(sel, text) {
+    const b = byId(sel.a.bid);
+    if (sel.a.cell) {
+      const [r, c] = sel.a.cell;
+      b.rows[r][c] = spliceRuns(b.rows[r][c], sel.a.off, sel.f.cell ? sel.f.off : sel.a.off, text);
+      dirty(b); draw(b); caret(b.id, sel.a.off + text.length, sel.a.cell);
+      return;
+    }
+    if (b.type === "code") { b.text = (b.text || "").slice(0, sel.a.off) + text + (b.text || "").slice(sel.a.off); dirty(b); draw(b); caret(b.id, sel.a.off + text.length); return; }
+    if (!isText(b)) return;
+    b.inl = spliceRuns(b.inl, sel.a.off, sel.a.bid === sel.f.bid ? sel.f.off : sel.a.off, text);
+    dirty(b); draw(b); caret(b.id, sel.a.off + text.length);
+  }
+
+  // ---------- Markdown as you type
+
+  const SHORTCUTS = [
+    [/^#\s$/, "h1"], [/^##\s$/, "h2"], [/^###\s$/, "h3"], [/^[-*+]\s$/, "bullet"], [/^1[.)]\s$/, "number"],
+    [/^\[\s?\]\s$/, "check"], [/^\[x\]\s$/i, "check", { checked: true }], [/^>\s$/, "quote"], [/^```$/, "code"], [/^---$/, "divider"],
+    [/^>>\s$/, "toggle"], [/^!\s$/, "callout"],
+  ];
+  function shortcut(b, off) {
+    if (!isText(b) || b.type === "footnote") return false;
+    const before = textOf(b).slice(0, off);
+    for (const [re, type, extra] of SHORTCUTS) {
+      if (!re.test(before)) continue;
+      if (b.type !== "p" && !(type === "check" && b.type === "bullet")) return false;
+      const rest = sliceRuns(b.inl, off);
+      const i = indexOf(b.id);
+      remember(true);
+      if (type === "divider") {
+        b.type = "divider"; delete b.inl; dirty(b);
+        const p = { type: "p", inl: rest, indent: 0, attrs: {} };
+        replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
+      } else if (type === "code") {
+        Object.assign(b, { type: "code", text: readText(rest), lang: "" }); delete b.inl; dirty(b);
+        draw(b); reconcile(); caret(b.id, 0);
+      } else {
+        b.inl = rest;
+        setBlockType(b, type, extra || {});
+        draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
+      }
+      changed("shape");
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- events
+
+  root.addEventListener("beforeinput", (e) => {
+    if (E.readOnly) { e.preventDefault(); return; }
+    const t = e.inputType;
+    if (t === "historyUndo") { e.preventDefault(); undo(); return; }
+    if (t === "historyRedo") { e.preventDefault(); redo(); return; }
+    if (t.startsWith("format")) { e.preventDefault(); return; }
+    const sel = getSel();
+    if (!sel) { e.preventDefault(); return; }
+    if (opts.suggesting?.()) { opts.onSuggestInput?.(e, sel, api); return; }
+    const multi = sel.a.bid !== sel.f.bid;
+    if (t === "insertFromDrop") { e.preventDefault(); return; }
+    if (multi || (sel.a.cell && sel.f.cell && (sel.a.cell[0] !== sel.f.cell[0] || sel.a.cell[1] !== sel.f.cell[1]))) {
+      if (/^(insert|delete)/.test(t) && t !== "insertFromPaste") {
+        e.preventDefault();
+        remember(true);
+        deleteSelection(sel);
+        const s2 = getSel();
+        if (t === "insertText" || t === "insertReplacementText") { if (e.data && s2) insertTextAt(s2, e.data); }
+        else if (t === "insertParagraph" && s2) enter(s2);
+        changed();
+      }
+      return;
+    }
+    const b = byId(sel.a.bid);
+    if (!b) return;
+    switch (t) {
+      case "insertParagraph":
+        e.preventDefault();
+        remember(true);
+        if (!sel.collapsed) deleteSelection(sel);
+        enter(getSel() || sel);
+        changed("shape");
+        return;
+      case "insertLineBreak":
+        e.preventDefault();
+        remember(true);
+        if (b.type === "code") enter(sel);
+        else insertTextAt(sel, "\n");
+        changed();
+        return;
+      case "deleteContentBackward":
+      case "deleteWordBackward":
+      case "deleteSoftLineBackward":
+        if (sel.collapsed && sel.a.off === 0 && !sel.a.cell && b.type !== "code") {
+          e.preventDefault(); remember(true); backspaceAtStart(b); changed("shape");
+        } else if (sel.collapsed && t === "deleteContentBackward" && isText(b) && b.inl && textOf(b)[sel.a.off - 1] === ATOM) {
+          e.preventDefault(); remember(true); b.inl = spliceRuns(b.inl, sel.a.off - 1, sel.a.off, ""); dirty(b); draw(b); caret(b.id, sel.a.off - 1); changed();
+        } else remember();
+        return;
+      case "deleteContentForward":
+      case "deleteWordForward":
+        if (sel.collapsed && !sel.a.cell && b.type !== "code" && isText(b) && sel.a.off >= textOf(b).length) {
+          e.preventDefault(); remember(true); deleteAtEnd(b); changed("shape");
+        } else remember();
+        return;
+      case "insertFromPaste": return;
+      default:
+        remember();
+    }
+  });
+
+  root.addEventListener("compositionstart", () => { E.composing = true; });
+  root.addEventListener("compositionend", () => { E.composing = false; onInput({ inputType: "insertCompositionText" }); });
+  root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
+
+  function onInput(e) {
+    if (E.readOnly) return;
+    const sel = getSel();
+    if (!sel) return;
+    if (opts.suggesting?.()) { opts.onSuggestTyped?.(sel, api); return; }
+    const b = byId(sel.a.bid);
+    if (!b) return;
+    const el = E.els.get(b.id);
+    if (sel.a.cell) {
+      const [r, c] = sel.a.cell;
+      const tx = txOf(el, sel.a.cell);
+      b.rows[r][c] = readRuns(tx);
+    } else if (b.type === "code") {
+      b.text = readRuns(el.querySelector(":scope > .tx")).map((r) => r.text || "").join("");
+    } else if (isText(b)) {
+      const tx = el.querySelector(":scope > .tx");
+      b.inl = readRuns(tx);
+      tx.classList.toggle("empty", !textOf(b).length);
+      if (!tx.lastChild || tx.lastChild.nodeName !== "BR" && /\n$/.test(textOf(b))) tx.append(document.createElement("br"));
+    } else return;
+    dirty(b);
+    el._sig = sigOf(b);
+    if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
+    emptyState();
+    if (e.inputType === "insertText" && e.data === "/" && isText(b)) {
+      const before = textOf(b).slice(0, sel.a.off - 1);
+      if (!before || /\s$/.test(before)) opts.onSlash?.({ bid: b.id, off: sel.a.off });
+    }
+    changed("type");
+    opts.onTyped?.(sel);
+  }
+
+  root.addEventListener("keydown", (e) => {
+    if (E.readOnly) return;
+    if (opts.onKey?.(e)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    if (mod && !e.altKey && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (mod && !e.altKey && k === "y") { e.preventDefault(); redo(); return; }
+    if (mod && !e.shiftKey && !e.altKey && k === "b") { e.preventDefault(); toggleMark("b"); return; }
+    if (mod && !e.shiftKey && !e.altKey && k === "i") { e.preventDefault(); toggleMark("i"); return; }
+    if (mod && !e.shiftKey && !e.altKey && k === "u") { e.preventDefault(); toggleMark("u"); return; }
+    if (mod && e.shiftKey && k === "x") { e.preventDefault(); toggleMark("s"); return; }
+    if (mod && !e.shiftKey && k === "e") { e.preventDefault(); toggleMark("code"); return; }
+    if (mod && e.shiftKey && (e.code === "Digit8" || k === "8" || k === "*")) { e.preventDefault(); toggleList("bullet"); return; }
+    if (mod && e.shiftKey && (e.code === "Digit7" || k === "7" || k === "&")) { e.preventDefault(); toggleList("number"); return; }
+    if (mod && e.shiftKey && (e.code === "Digit9" || k === "9" || k === "(")) { e.preventDefault(); toggleList("check"); return; }
+    if (mod && e.altKey && /^Digit[0-3]$/.test(e.code)) { e.preventDefault(); setType(e.code === "Digit0" ? "p" : "h" + e.code[5]); return; }
+    if (mod && k === "enter") {
+      const s = getSel();
+      const b = s && byId(s.a.bid);
+      if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
+      if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !b.open); return; }
+    }
+    if (e.key === "Tab") {
+      const s = getSel();
+      if (!s) return;
+      e.preventDefault();
+      const b = byId(s.a.bid);
+      if (s.a.cell) return tabCell(b, s.a.cell, e.shiftKey);
+      if (b.type === "code") { if (!e.shiftKey) { remember(true); insertTextAt(s, "  "); changed(); } return; }
+      indent(e.shiftKey ? -1 : 1);
+    }
+  });
+
+  function tabCell(b, [r, c], back) {
+    const n = b.rows[0].length;
+    let nr = r, nc = c + (back ? -1 : 1);
+    if (nc >= n) { nc = 0; nr++; }
+    if (nc < 0) { nc = n - 1; nr--; }
+    if (nr < 0) return;
+    if (nr >= b.rows.length) { remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
+    const el = E.els.get(b.id);
+    const cell = txOf(el, [nr, nc]);
+    const s = getSelection(), rg = document.createRange();
+    rg.selectNodeContents(cell);
+    if (cell.lastChild?.nodeName === "BR") rg.setEndBefore(cell.lastChild);
+    s.removeAllRanges(); s.addRange(rg);
+  }
+
+  // Clicks on the chrome: a check box, a toggle, a fold, a heading's link, the code block's buttons, a table's +.
+  root.addEventListener("mousedown", (e) => {
+    const t = e.target;
+    if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a")) e.preventDefault();
+  });
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const blk = t.closest(".blk");
+    const b = blk && byId(blk.dataset.bid);
+    if (!b) return;
+    if (t.closest(".mk.ck") && !E.readOnly) { toggleCheck(b); return; }
+    if (t.closest(".mk.tg")) { setOpen(b, !b.open); return; }
+    if (t.closest(".hfold")) { fold(b); return; }
+    if (t.closest(".hlink")) { opts.onHeadingLink?.(b); return; }
+    if (t.closest(".code-copy")) { opts.onCopyCode?.(b.text || ""); return; }
+    if (t.closest(".code-lang") && !E.readOnly) { opts.onCodeLang?.(t.closest(".code-lang"), b, LANGS, (lang) => { remember(true); b.lang = lang === "auto" ? "" : lang; dirty(b); draw(b); changed(); }); return; }
+    if (t.closest(".tbl-add") && !E.readOnly) {
+      remember(true);
+      if (t.closest(".tbl-add").classList.contains("col")) for (const row of b.rows) row.push([]);
+      else b.rows.push(b.rows[0].map(() => []));
+      if (b.aligns) b.aligns.length = b.rows[0].length;
+      dirty(b); draw(b); changed();
+      return;
+    }
+    const a = t.closest(".toc a");
+    if (a) { e.preventDefault(); opts.onJump?.(a.dataset.slug); return; }
+    const atom = t.closest(".atom");
+    if (atom && !E.readOnly) { opts.onAtom?.(atom, b, JSON.parse(atom.dataset.atom), (next) => replaceAtom(b, atom, next)); return; }
+    const link = t.closest("a[data-href]");
+    if (link && (e.metaKey || e.ctrlKey)) { window.open(link.dataset.href, "_blank", "noopener"); }
+  });
+
+  function replaceAtom(b, atomEl, next) {
+    const tx = atomEl.closest(".tx");
+    const r = document.createRange();
+    r.setStart(tx, 0); r.setEndBefore(atomEl);
+    const off = plainLen(r.cloneContents());
+    const cell = atomEl.closest(".cell");
+    remember(true);
+    if (cell) {
+      const [ri, ci] = [Number(cell.dataset.r), Number(cell.dataset.c)];
+      b.rows[ri][ci] = spliceRuns(b.rows[ri][ci], off, off + 1, next ? [next] : []);
+    } else b.inl = spliceRuns(b.inl, off, off + 1, next ? [next] : []);
+    dirty(b); draw(b); changed();
+  }
+
+  function toggleCheck(b) { remember(true); b.checked = !b.checked; dirty(b); draw(b); changed(); }
+  function setOpen(b, open) { b.open = open; dirty(b); draw(b); applyVisibility(); changed("toggle"); }
+  function fold(b) {
+    if (E.folded.has(b.id)) E.folded.delete(b.id); else E.folded.add(b.id);
+    draw(b); applyVisibility();
+  }
+
+  // ---------- commands on the selection
+
+  // The blocks the selection touches, with the stretch of each.
+  function ranges(sel = getSel() || restoreSel()) {
+    if (!sel) return [];
+    const out = [];
+    const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
+    for (let i = ia; i <= ifi; i++) {
+      const b = E.blocks[i];
+      const len = b.type === "code" ? (b.text || "").length : textOf(b).length;
+      out.push({ b, start: i === ia ? sel.a.off : 0, end: i === ifi ? sel.f.off : len, cell: i === ia ? sel.a.cell : null });
+    }
+    return out;
+  }
+  function restoreSel() {
+    if (!E.lastSel || !byId(E.lastSel.a.bid)) return null;
+    setSel(E.lastSel.a, E.lastSel.f);
+    return getSel();
+  }
+
+  function toggleMark(k, value = true) {
+    const sel = getSel() || restoreSel();
+    if (!sel) return;
+    if (sel.collapsed) { opts.onToast?.("Select some words first"); return; }
+    const rs = ranges(sel).filter((x) => isText(x.b) || x.cell);
+    const all = rs.every(({ b, start, end, cell }) => end <= start || hasMark(cell ? b.rows[cell[0]][cell[1]] : b.inl, start, end, k));
+    setMark(k, all ? null : value, sel);
+  }
+  function setMark(k, v, sel = getSel() || restoreSel()) {
+    if (!sel || sel.collapsed) return;
+    remember(true);
+    for (const { b, start, end, cell } of ranges(sel)) {
+      if (end <= start) continue;
+      if (cell) b.rows[cell[0]][cell[1]] = markRuns(b.rows[cell[0]][cell[1]], start, end, k, v);
+      else if (isText(b)) b.inl = markRuns(b.inl, start, end, k, v);
+      else continue;
+      dirty(b); draw(b);
+    }
+    refocus(sel);
+    changed();
+  }
+  // After a command from a bar or a card, typing goes on in the doc.
+  function refocus(sel) {
+    if (E.readOnly) return;
+    if (document.activeElement !== root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+    if (sel) setSel(sel.a, sel.f);
+  }
+
+  // What the selection has: for the text bar.
+  function state() {
+    const sel = getSel() || (E.lastSel && { a: E.lastSel.a, f: E.lastSel.f, collapsed: false });
+    if (!sel) return null;
+    const rs = ranges(sel);
+    const first = rs[0]?.b;
+    const runs = (x) => (x.cell ? x.b.rows[x.cell[0]][x.cell[1]] : x.b.inl);
+    const has = (k) => rs.length > 0 && rs.every((x) => (isText(x.b) || x.cell) && (x.end > x.start ? hasMark(runs(x), x.start, x.end, k) : !!marksAt(runs(x) || [], x.start)[k]));
+    const m = first && (isText(first) || rs[0].cell) ? marksAt(runs(rs[0]) || [], rs[0].start + (rs[0].end > rs[0].start ? 1 : 0), false) : {};
+    return {
+      type: first?.type, align: first?.attrs?.align || "left", spacing: first?.attrs?.spacing || 1,
+      b: has("b"), i: has("i"), u: has("u"), s: has("s"), code: has("code"), link: m.link || null,
+      color: m.color || null, bg: m.bg || null, font: m.font || null, size: m.size || null,
+      inTable: !!rs[0]?.cell, inCode: first?.type === "code",
+    };
+  }
+
+  function selectedBlocks() {
+    const sel = getSel() || restoreSel();
+    if (!sel) return [];
+    const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
+    return E.blocks.slice(ia, ifi + 1);
+  }
+
+  function setType(type, extra = {}) {
+    const sel = getSel() || restoreSel();
+    remember(true);
+    for (const b of selectedBlocks()) {
+      if (!isText(b)) continue;
+      if (b.type === type && !extra.force) { if (type !== "p") setBlockType(b, "p"); }
+      else setBlockType(b, type, extra);
+      draw(b);
+    }
+    numberAll(); applyVisibility();
+    refocus(sel);
+    changed("shape");
+  }
+  const toggleList = (type) => setType(type);
+
+  function setAttr(k, v) {
+    const sel = getSel() || restoreSel();
+    remember(true);
+    for (const b of selectedBlocks()) {
+      if (!isText(b)) continue;
+      b.attrs = { ...(b.attrs || {}) };
+      if (v == null || (k === "align" && v === "left") || (k === "spacing" && Number(v) === 1)) delete b.attrs[k]; else b.attrs[k] = v;
+      dirty(b); draw(b);
+    }
+    refocus(sel);
+    changed();
+  }
+
+  function indent(d) {
+    const sel = getSel() || restoreSel();
+    remember(true);
+    for (const b of selectedBlocks()) {
+      if (!isText(b) || /^h[123]$/.test(b.type)) continue;
+      const i = indexOf(b.id);
+      const prev = E.blocks[i - 1];
+      const max = prev ? (prev.indent || 0) + 1 : 0;
+      const next = Math.max(0, Math.min(8, Math.min(max, (b.indent || 0) + d)));
+      if (next === (b.indent || 0)) continue;
+      b.indent = next;
+      dirty(b); draw(b);
+    }
+    numberAll(); applyVisibility();
+    if (sel) setSel(sel.a, sel.f);
+    changed("shape");
+  }
+
+  // Put new blocks at the caret: in place of an empty paragraph, or after the caret's block (split at the caret).
+  function insertBlocks(list, { caretIn = 0 } = {}) {
+    const sel = getSel() || restoreSel();
+    if (!E.readOnly && document.activeElement !== root) root.focus({ preventScroll: true });
+    withIds(list);
+    remember(true);
+    let at;
+    if (!sel) { at = E.blocks.length; E.blocks.push(...list); }
+    else {
+      const b = byId(sel.a.bid);
+      const i = indexOf(b.id);
+      if (sel.a.cell) at = i + 1;
+      else if (b.type === "p" && !textOf(b).length) { E.blocks.splice(i, 1); at = i; }
+      else if (isText(b) && sel.a.off > 0 && sel.a.off < textOf(b).length) {
+        const right = { type: b.type === "p" || LIST_TYPES.includes(b.type) ? b.type : "p", inl: sliceRuns(b.inl, sel.a.off), indent: b.indent || 0, attrs: {} };
+        b.inl = sliceRuns(b.inl, 0, sel.a.off); dirty(b);
+        withIds([right]);
+        E.blocks.splice(i + 1, 0, right);
+        at = i + 1;
+      } else if (isText(b) && sel.a.off === 0 && textOf(b).length) at = i;
+      else at = i + 1;
+      E.blocks.splice(at, 0, ...list);
+    }
+    // Something to type in after a block without words.
+    const last = list[list.length - 1];
+    if (!isText(last) && last.type !== "code" && last.type !== "table" && !E.blocks[at + list.length]) {
+      const p = { type: "p", inl: [], indent: 0, attrs: {} };
+      withIds([p]);
+      E.blocks.splice(at + list.length, 0, p);
+    }
+    reconcile();
+    const target = list[Math.min(caretIn, list.length - 1)];
+    if (target.type === "table") caret(target.id, 0, [0, 0]);
+    else if (isText(target) || target.type === "code") caret(target.id, target.type === "code" ? 0 : textOf(target).length);
+    else { const nx = E.blocks[at + list.length]; if (nx) caret(nx.id, 0); }
+    changed("shape");
+    return list;
+  }
+
+  function insertInline(runs) {
+    const sel = getSel() || restoreSel();
+    if (!sel) return;
+    if (!E.readOnly && document.activeElement !== root) root.focus({ preventScroll: true });
+    const b = byId(sel.a.bid);
+    remember(true);
+    if (sel.a.cell) {
+      const [r, c] = sel.a.cell;
+      b.rows[r][c] = spliceRuns(b.rows[r][c], sel.a.off, sel.a.off, runs);
+      dirty(b); draw(b); caret(b.id, sel.a.off + plainRuns(runs).length, sel.a.cell);
+    } else if (isText(b)) {
+      b.inl = spliceRuns(b.inl, sel.a.off, sel.a.bid === sel.f.bid ? sel.f.off : sel.a.off, runs);
+      dirty(b); draw(b); caret(b.id, sel.a.off + plainRuns(runs).length);
+    } else return;
+    numberAll();
+    reconcile();
+    changed();
+  }
+
+  // ---------- clipboard
+
+  function fragment(sel) {
+    const out = [];
+    for (const { b, start, end, cell } of ranges(sel)) {
+      if (cell) { out.push({ type: "p", inl: sliceRuns(b.rows[cell[0]][cell[1]], start, end), indent: 0, attrs: {} }); continue; }
+      if (isText(b)) out.push({ ...cloneBlock(b), inl: sliceRuns(b.inl, start, end), raw: null });
+      else if (b.type === "code") out.push({ ...cloneBlock(b), text: (b.text || "").slice(start, end), raw: null });
+      else out.push({ ...cloneBlock(b), raw: null });
+    }
+    const base = Math.min(...out.map((b) => b.indent || 0));
+    for (const b of out) b.indent = (b.indent || 0) - base;
+    return out;
+  }
+
+  root.addEventListener("copy", (e) => onCopy(e, false));
+  root.addEventListener("cut", (e) => onCopy(e, true));
+  function onCopy(e, cut) {
+    const sel = getSel();
+    if (!sel || sel.collapsed) return;
+    const frag = fragment(sel);
+    const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && sel.a.bid === sel.f.bid && isText(frag[0]));
+    const md = single ? serializeInline(frag[0].inl || []) : serializeDoc(frag).trimEnd();
+    e.clipboardData.setData("text/plain", md);
+    e.clipboardData.setData("text/html", docHtml(frag, { assetUrl }));
+    e.clipboardData.setData("application/x-oa-doc", serializeDoc(frag));
+    e.preventDefault();
+    if (cut && !E.readOnly) { remember(true); deleteSelection(sel); changed(); }
+  }
+
+  root.addEventListener("paste", (e) => {
+    if (E.readOnly) return;
+    e.preventDefault();
+    const cd = e.clipboardData;
+    const sel = getSel();
+    if (!sel) return;
+    if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
+    const files = [...(cd.files || [])].filter((f) => /^(image|video)\//.test(f.type));
+    if (files.length && opts.uploadFile) { for (const f of files) insertMedia(f); return; }
+    const b = byId(sel.a.bid);
+    const plain = cd.getData("text/plain");
+    if (sel.a.cell || b.type === "code") {
+      remember(true);
+      if (!sel.collapsed) deleteSelection(sel);
+      insertTextAt(getSel() || sel, sel.a.cell ? plain.replace(/\n+/g, " ") : plain);
+      changed();
+      return;
+    }
+    let md = cd.getData("application/x-oa-doc");
+    if (!md) { const html = cd.getData("text/html"); if (html && !/^\s*$/.test(html)) md = htmlToMarkdown(html); }
+    if (!md) md = plain;
+    if (!md) return;
+    pasteMarkdown(md, sel);
+  });
+
+  function pasteMarkdown(md, sel = getSel()) {
+    remember(true);
+    if (!sel.collapsed) { deleteSelection(sel); sel = getSel(); }
+    const list = parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true }));
+    if (!list.length) return;
+    const b = byId(sel.a.bid);
+    if (list.length === 1 && list[0].type === "p" && isText(b)) {
+      insertInline(list[0].inl);
+      return;
+    }
+    // Several blocks: the first joins the words before the caret when it is a paragraph, the rest follow.
+    const i = indexOf(b.id);
+    if (isText(b)) {
+      const tail = sliceRuns(b.inl, sel.a.off);
+      b.inl = sliceRuns(b.inl, 0, sel.a.off); dirty(b);
+      let k = 0;
+      if (list[0].type === "p" && textOf(b).length) { b.inl = concatRuns(b.inl, list[0].inl); k = 1; }
+      const rest = list.slice(k);
+      const lastB = rest[rest.length - 1] || b;
+      const caretAt = isText(lastB) ? textOf(lastB).length : 0;
+      if (tail.length) {
+        if (isText(lastB)) lastB.inl = concatRuns(lastB.inl, tail);
+        else rest.push({ type: "p", inl: tail, indent: 0, attrs: {} });
+      }
+      const empty = !textOf(b).length && b.type === "p";
+      withIds(rest);
+      E.blocks.splice(empty ? i : i + 1, empty ? 1 : 0, ...rest);
+      if (empty && !rest.length) E.blocks.splice(i, 0, b);
+      reconcile();
+      if (isText(lastB) && byId(lastB.id)) caret(lastB.id, caretAt);
+      else if (rest.length) { const j = indexOf(rest[rest.length - 1].id); const nx = E.blocks[j + 1] || E.blocks[j]; caret(nx.id, 0); }
+    } else {
+      withIds(list);
+      E.blocks.splice(i + 1, 0, ...list);
+      reconcile();
+    }
+    changed("shape");
+  }
+
+  async function insertMedia(file) {
+    if (!opts.uploadFile) return;
+    try {
+      const src = await opts.uploadFile(file);
+      insertBlocks([{ type: "image", src, alt: file.type.startsWith("video/") ? "video" : file.name.replace(/\.[^.]+$/, ""), video: file.type.startsWith("video/") }]);
+    } catch (err) { opts.onToast?.(`Not added: ${err.message}`, true); }
+  }
+
+  root.addEventListener("drop", (e) => {
+    const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
+    if (!files.length || E.readOnly) return;
+    e.preventDefault();
+    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    for (const f of files) insertMedia(f);
+  });
+
+  // ---------- moving blocks (the drag handle)
+
+  function span(i) {
+    const b = E.blocks[i];
+    let j = i + 1;
+    if (b.type === "toggle" || LIST_TYPES.includes(b.type)) while (j < E.blocks.length && (E.blocks[j].indent || 0) > (b.indent || 0)) j++;
+    if (/^h[123]$/.test(b.type) && E.folded.has(b.id)) {
+      const lvl = Number(b.type[1]);
+      while (j < E.blocks.length && !(/^h[123]$/.test(E.blocks[j].type) && Number(E.blocks[j].type[1]) <= lvl)) j++;
+    }
+    return j;
+  }
+  function moveBlock(id, toIndex) {
+    const i = indexOf(id);
+    if (i < 0) return;
+    const j = span(i);
+    if (toIndex > i && toIndex <= j) return;
+    remember(true);
+    const moved = E.blocks.splice(i, j - i);
+    const to = toIndex > i ? toIndex - moved.length : toIndex;
+    const base = moved[0].indent || 0;
+    const prev = E.blocks[to - 1];
+    const ind = prev && (LIST_TYPES.includes(moved[0].type) || moved[0].type === "toggle") && (LIST_TYPES.includes(prev.type) || prev.type === "toggle") ? Math.min(base, (prev.indent || 0) + 1) : 0;
+    for (const m of moved) { m.indent = Math.max(0, (m.indent || 0) - base + ind); dirty(m); }
+    E.blocks.splice(to, 0, ...moved);
+    reconcile();
+    changed("shape");
+  }
+  function removeBlock(id) {
+    const i = indexOf(id);
+    if (i < 0) return;
+    remember(true);
+    E.blocks.splice(i, 1);
+    if (!E.blocks.length) E.blocks.push(withIds([{ type: "p", inl: [], indent: 0, attrs: {} }])[0]);
+    reconcile();
+    const nx = E.blocks[Math.min(i, E.blocks.length - 1)];
+    if (nx) caret(nx.id, 0);
+    changed("shape");
+  }
+  function updateBlock(id, fn) {
+    const b = byId(id);
+    if (!b) return;
+    remember(true);
+    fn(b);
+    dirty(b);
+    draw(b);
+    numberAll();
+    changed("shape");
+  }
+
+  // ---------- loading and replacing
+
+  function setBlocks(blocks, { keepHistory = false } = {}) {
+    E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
+    if (!keepHistory) { E.undoStack.length = 0; E.redoStack.length = 0; }
+    E.before = snapshot();
+    reconcile();
+  }
+
+  // Blocks merged in from elsewhere (an agent's edit): the caret stays where it was, in words.
+  function replaceKeepingCaret(blocks) {
+    const sel = getSel();
+    const hadFocus = root.contains(document.activeElement) || document.activeElement === root;
+    E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
+    reconcile();
+    if (sel && hadFocus && byId(sel.a.bid) && byId(sel.f.bid)) setSel(sel.a, sel.f);
+    E.before = snapshot();
+  }
+
+  function setDecorations(map) {
+    E.decos = map;
+    const sel = getSel();
+    const focused = sel && (root.contains(document.activeElement) || document.activeElement === root);
+    let touched = false;
+    for (const b of E.blocks) {
+      const el = E.els.get(b.id);
+      if (el && el._sig !== sigOf(b)) { draw(b); touched = true; }
+    }
+    if (touched) { numberAll(); applyVisibility(); if (focused) setSel(sel.a, sel.f); }
+  }
+  function setGhosts(list) { E.ghosts = list; placeGhosts(); }
+
+  // Select words of a block (find, a comment's words).
+  function selectText(bi, start, end) {
+    const b = E.blocks[bi];
+    if (!b) return;
+    const el = E.els.get(b.id);
+    if (el?.classList.contains("hidden")) { E.folded.clear(); for (const x of E.blocks) if (x.type === "toggle" && !x.open) x.open = true; reconcile(); applyVisibility(); }
+    setSel({ bid: b.id, off: start }, { bid: b.id, off: end });
+    E.els.get(b.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  document.addEventListener("selectionchange", () => {
+    const s = getSel();
+    if (s) E.lastSel = { a: s.a, f: s.f };
+    opts.onSelection?.(s);
+  });
+
+  const api = {
+    get blocks() { return E.blocks; }, set readOnly(v) { E.readOnly = !!v; root.contentEditable = v ? "false" : "true"; for (const c of root.querySelectorAll(".cell")) c.contentEditable = v ? "false" : "true"; },
+    get readOnly() { return E.readOnly; },
+    get lastSel() { return E.lastSel; },
+    get canUndo() { return E.undoStack.length > 0; }, get canRedo() { return E.redoStack.length > 0; },
+    root, byId, indexOf, els: E.els, setBlocks, replaceKeepingCaret, renderAll, reconcile, draw, numberAll,
+    markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
+    undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
+    insertMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
+    selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed,
+    renderStatic: (blocks, cls) => staticHtml(blocks, cls),
+    focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
+  };
+
+  // Blocks drawn for reading only (a version in the history), with a class per block.
+  function staticHtml(blocks, cls = () => "") {
+    const saved = E.blocks, savedDecos = E.decos;
+    E.blocks = withIds(blocks);
+    E.decos = new Map();
+    numberAll();
+    const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; return el.outerHTML; }).join("");
+    E.blocks = saved; E.decos = savedDecos;
+    numberAll();
+    return out;
+  }
+
+  return api;
+}
+
+// ---------- HTML from elsewhere (pasted from a web page or another app) to Markdown
+
+export function htmlToMarkdown(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const blocks = [];
+  const inline = (node, m = {}) => {
+    const out = [];
+    const walk = (n, mk) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === 3) { const t = c.data.replace(/\s+/g, " "); if (t) out.push({ ...mk, text: t }); continue; }
+        if (c.nodeType !== 1) continue;
+        const k = { ...mk };
+        const tag = c.nodeName;
+        const st = c.getAttribute("style") || "";
+        if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
+        if (tag === "I" || tag === "EM" || /font-style:\s*italic/.test(st)) k.i = true;
+        if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
+        if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
+        if (tag === "CODE") k.code = true;
+        if (tag === "A" && c.getAttribute("href") && !/^javascript:/i.test(c.getAttribute("href"))) k.link = c.getAttribute("href");
+        if (tag === "BR") { out.push({ ...mk, text: "\n" }); continue; }
+        if (tag === "IMG" || tag === "SCRIPT" || tag === "STYLE") continue;
+        if (c.matches?.("input[type=checkbox]")) continue;
+        walk(c, k);
+      }
+    };
+    walk(node, m);
+    const runs = normRuns(out);
+    if (runs[0] && !runs[0].atom) runs[0].text = runs[0].text.replace(/^\s+/, "");
+    const l = runs[runs.length - 1];
+    if (l && !l.atom) l.text = l.text.replace(/\s+$/, "");
+    return normRuns(runs);
+  };
+  const block = (el, indent = 0) => {
+    for (const c of el.childNodes) {
+      if (c.nodeType === 3) { if (c.data.trim()) blocks.push({ type: "p", inl: [{ text: c.data.trim() }], indent, attrs: {} }); continue; }
+      if (c.nodeType !== 1) continue;
+      const tag = c.nodeName;
+      if (/^H[1-6]$/.test(tag)) blocks.push({ type: "h" + Math.min(3, Number(tag[1])), inl: inline(c), indent: 0, attrs: {} });
+      else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
+      else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
+      else if (tag === "PRE") blocks.push({ type: "code", text: c.textContent.replace(/\n$/, ""), lang: "", indent });
+      else if (tag === "HR") blocks.push({ type: "divider", indent: 0 });
+      else if (tag === "UL" || tag === "OL") {
+        for (const li of c.children) {
+          if (li.nodeName !== "LI") continue;
+          const box = li.querySelector(":scope > input[type=checkbox]");
+          const own = li.cloneNode(true);
+          for (const sub of own.querySelectorAll(":scope > ul, :scope > ol")) sub.remove();
+          blocks.push({ type: box ? "check" : tag === "OL" ? "number" : "bullet", ...(box ? { checked: box.checked } : {}), inl: inline(own), indent, attrs: {} });
+          for (const sub of li.querySelectorAll(":scope > ul, :scope > ol")) { const w = document.createElement("div"); w.append(sub.cloneNode(true)); block(w, indent + 1); }
+        }
+      } else if (tag === "TABLE") {
+        const rows = [...c.querySelectorAll("tr")].map((tr) => [...tr.children].map((td) => inline(td)));
+        if (rows.length) { const n = Math.max(...rows.map((r) => r.length)); blocks.push({ type: "table", rows: rows.map((r) => Array.from({ length: n }, (_, k) => r[k] || [])), aligns: Array(n).fill(""), header: true, borders: "all", width: "" }); }
+      } else if (tag === "IMG") { /* pictures from elsewhere are not fetched */ }
+      else if (["DIV", "SECTION", "ARTICLE", "MAIN", "BODY", "SPAN", "FIGURE", "LI"].includes(tag) && [...c.children].some((k) => /^(P|DIV|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE|HR|SECTION)$/.test(k.nodeName))) block(c, indent);
+      else { const inl = inline(c); if (inl.length) blocks.push({ type: "p", inl, indent, attrs: {} }); }
+    }
+  };
+  block(doc.body);
+  return serializeDoc(blocks.filter((b) => b.type !== "p" || b.inl.length));
+}

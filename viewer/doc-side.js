@@ -1,0 +1,706 @@
+// OpenRender doc sides: comments on words and suggestions in the right margin, Suggesting mode, the comments
+// panel, the version history and the export dialog.
+//
+// ctx: {E (doc-editor.js), threads (threads.js), id, tab(), user(), stage, margin, toast, onPanel(which), showVersion}
+
+import { icon, esc, toast, openMenu, relTime } from "./ui.js";
+import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
+import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
+import { locate, anchorIn, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
+
+const enc = encodeURIComponent;
+async function req(method, url, body) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
+  return data;
+}
+
+export function initDocSide(ctx) {
+  const { E, threads, id } = ctx;
+  const base = `/api/artifacts/${enc(id)}/doc`;
+  const S = {
+    items: [],            // suggestions, as the server has them, with local changes on top
+    active: null,         // {kind: "thread" | "sg" | "draft", id}
+    draft: null,          // a comment being written: {anchor, bid, start, end}
+    hideMargin: false, panel: null, sync: new Map(), tmp: 0,
+  };
+  const margin = ctx.margin;
+  const me = () => ({ name: threads.state.user?.name || "You", kind: "person" });
+  const mine = (s) => s.author?.kind === "person" && s.author?.name === me().name;
+
+  // ---------- loading suggestions
+
+  async function loadSuggestions() {
+    try {
+      const r = await req("GET", `${base}/suggestions`);
+      // Local ones still being sent stay as they are.
+      const pending = S.items.filter((s) => s.id.startsWith("tmp-") || S.sync.has(s.id));
+      S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id)).concat(pending);
+      refresh();
+    } catch {}
+  }
+
+  // ---------- decorations: where comments and suggestions sit in the current tab
+
+  let places = [];
+  function decorate() {
+    const tab = ctx.tab();
+    const blocks = E.blocks;
+    const decos = new Map(), ghosts = [];
+    places = [];
+    const deco = (bid) => { if (!decos.has(bid)) decos.set(bid, { marks: [], inserts: [] }); return decos.get(bid); };
+    for (const t of threads.comments()) {
+      const an = t.anchor || {};
+      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") continue;
+      const at = locate(blocks, an);
+      if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      const b = blocks[at.bi];
+      deco(b.id).marks.push({ start: at.start, end: at.end, cls: "cm" + (S.active?.id === t.id ? " on" : ""), data: { thread: t.id } });
+      places.push({ kind: "thread", id: t.id, bid: b.id });
+    }
+    if (S.draft) {
+      const at = locate(blocks, S.draft.anchor);
+      if (at) { deco(blocks[at.bi].id).marks.push({ start: at.start, end: at.end, cls: "cm on draft", data: { thread: "draft" } }); places.push({ kind: "draft", id: "draft", bid: blocks[at.bi].id }); }
+    }
+    // One suggestion, or one part of a group: drawn in the text under the suggestion's id. Returns where it sits.
+    const draw = (s, p, at, on, who) => {
+      if (p.kind === "text") {
+        const b = blocks[at.bi];
+        if (p.quote) deco(b.id).marks.push({ start: at.start, end: at.end, cls: "sg-del" + on + who, data: { sg: s.id } });
+        if (p.text) deco(b.id).inserts.push({ at: at.end, text: p.text, cls: "sg-ins" + on + who, data: { sg: s.id } });
+        return { bid: b.id };
+      }
+      if (p.kind === "del") {
+        const b = blocks[at.bi];
+        const d = deco(b.id);
+        d.blockCls = ((d.blockCls || "") + " sg-delblock" + on).trim();
+        d.marks.push({ start: 0, end: plainOf(b).length, cls: "sg-del" + on + who, data: { sg: s.id } });
+        return { bid: b.id };
+      }
+      if (p.kind === "add") {
+        const afterId = at.afterBi >= 0 ? blocks[at.afterBi].id : null;
+        ghosts.push({ afterId, html: E.renderStatic(parseDoc(p.markdown || "")), cls: "sg-add" + on + who, data: { sg: s.id }, end: !!p.end });
+        return { bid: afterId, ghost: true };
+      }
+      return null;
+    };
+    for (const s of S.items) {
+      if (s.tab !== tab) continue;
+      const on = S.active?.id === s.id ? " on" : "";
+      const who = mine(s) ? " mine" : s.author?.kind === "agent" ? " agent" : "";
+      let first = null;
+      for (const p of s.kind === "group" ? s.parts || [] : [s]) {
+        const at = placeOf(blocks, p);
+        const w = at && draw(s, p, at, on, who);
+        if (w && !first) first = w;
+      }
+      places.push({ kind: "sg", id: s.id, bid: first ? first.bid : null, ...(first?.ghost ? { ghost: true } : {}) });
+    }
+    for (const d of decos.values()) { d.marks.sort((a, b) => a.start - b.start); if (!d.marks.length) delete d.marks; if (!d.inserts.length) delete d.inserts; }
+    E.setDecorations(decos);
+    E.setGhosts([...ghosts.filter((g) => !g.end), ...ghosts.filter((g) => g.end)]);      // appended blocks last
+  }
+
+  // ---------- the margin
+
+  function refresh() {
+    decorate();
+    renderMargin();
+  }
+
+  let marginTimer = null;
+  function renderMargin() {
+    margin.hidden = S.hideMargin && !S.draft && !S.active;
+    const tab = ctx.tab();
+    const want = [];
+    for (const p of places) {
+      if (S.hideMargin && !(S.active?.id === p.id) && p.kind !== "draft") continue;
+      if (p.kind === "thread") { const t = threads.thread(p.id); if (t) want.push({ ...p, t }); }
+      else if (p.kind === "sg") { const s = S.items.find((x) => x.id === p.id); if (s) want.push({ ...p, s }); }
+      else want.push(p);
+    }
+    const keep = new Set();
+    for (const w of want) {
+      const key = `${w.kind}:${w.id}`;
+      keep.add(key);
+      let el = margin.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : "draft";
+      if (el && el.dataset.sig === sig) continue;
+      const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
+      fresh.dataset.key = key;
+      fresh.dataset.sig = sig;
+      if (el) {
+        // A card being typed in keeps its field.
+        const ta = el.querySelector("textarea");
+        if (ta && document.activeElement === ta) { const v = ta.value, s1 = ta.selectionStart; el.replaceWith(fresh); const nt = fresh.querySelector("textarea"); if (nt) { nt.value = v; nt.focus(); nt.setSelectionRange(s1, s1); grow(nt); } }
+        else el.replaceWith(fresh);
+      } else margin.append(fresh);
+    }
+    for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) el.remove();
+    margin.dataset.tab = tab;
+    placeCards();
+    clearTimeout(marginTimer);
+    marginTimer = setTimeout(placeCards, 120);
+  }
+
+  // Each card level with its words; cards that would overlap move down, the open one stays put.
+  function placeCards() {
+    const page = margin.parentNode.getBoundingClientRect();
+    const items = [];
+    for (const el of margin.children) {
+      const [kind, cid] = el.dataset.key.split(/:(.*)/s);
+      let target = null;
+      if (kind === "thread") target = E.root.querySelector(`.dm.cm[data-thread="${CSS.escape(cid)}"]`);
+      else if (kind === "draft") target = E.root.querySelector('.dm.cm[data-thread="draft"]');
+      else target = E.root.querySelector(`[data-sg="${CSS.escape(cid)}"]`);
+      const blkHidden = target?.closest(".blk")?.classList.contains("hidden");
+      let y = target && !blkHidden ? target.getBoundingClientRect().top - page.top - 8 : null;
+      el.classList.toggle("orphan", y == null);
+      if (y == null) y = 1e9;
+      items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" });
+    }
+    items.sort((a, b) => a.y - b.y);
+    const act = items.findIndex((x) => x.on);
+    const tops = items.map((x) => x.y);
+    let last = -Infinity;
+    for (let k = 0; k < items.length; k++) {
+      const y = items[k].y === 1e9 ? Math.max(last, 0) : Math.max(items[k].y, last);
+      tops[k] = y;
+      last = y + items[k].el.offsetHeight + 8;
+    }
+    // The open card goes where its words are; the ones above it move up to make room.
+    if (act >= 0 && items[act].y !== 1e9 && tops[act] > items[act].y) {
+      tops[act] = items[act].y;
+      for (let k = act - 1; k >= 0; k--) tops[k] = Math.min(tops[k], tops[k + 1] - items[k].el.offsetHeight - 8);
+      for (let k = act + 1; k < items.length; k++) tops[k] = Math.max(tops[k], tops[k - 1] + items[k - 1].el.offsetHeight + 8);
+      // Never above the top of the page: then they all flow down from there.
+      if (tops[0] < 0) { let y = 0; for (let k = 0; k < items.length; k++) { tops[k] = Math.max(tops[k], y); y = tops[k] + items[k].el.offsetHeight + 8; } }
+    }
+    items.forEach((x, k) => { x.el.style.transform = `translateY(${Math.round(tops[k])}px)`; });
+  }
+
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const grow = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
+
+  function threadCard(t) {
+    const el = document.createElement("div");
+    el.className = "mcard thread" + (S.active?.id === t.id ? " on" : "");
+    const st = statusOf(t);
+    const quote = t.anchor?.quote || "";
+    el.innerHTML = `<div class="mc-head">${who(t.messages[0]?.author, t.messages[0]?.at)}<span class="grow"></span>
+        <button type="button" class="icon-btn mc-resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>
+        <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
+      ${S.active?.id === t.id ? `<div class="mc-quote">“${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}”</div>` : ""}
+      ${t.messages.map((m, k) => `<div class="mc-msg${k ? " reply" : ""}">${k ? `<div class="mc-who">${who(m.author, m.at)}</div>` : ""}<div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${st === "sent" ? `<div class="mc-status">${icon("sparkle", 12)}Sent to agent · waiting</div>` : ""}
+      ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 14)}</button></div>` : ""}`;
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".mc-resolve")) { threads.resolve(t.id, true).then(() => toast("Resolved")).catch((er) => toast(er.message, { error: true })); return; }
+      if (e.target.closest(".mc-more")) {
+        openMenu(e.target.closest(".mc-more"), [
+          { label: "Send to agent", icon: "sparkle", onSelect: () => threads.sendOne(t.id).then(() => toast("Sent to your agent")) },
+          { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
+          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => threads.removeThread(t.id) }] : []),
+        ], { align: "right" });
+        return;
+      }
+      if (e.target.closest(".mc-reply")) return;
+      activate("thread", t.id, true);
+    });
+    const ta = el.querySelector(".mc-reply textarea");
+    if (ta) {
+      const send = el.querySelector(".mc-reply .c-send");
+      ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+      const post = async () => {
+        const v = ta.value.trim();
+        if (!v) return;
+        ta.value = "";
+        try { await threads.reply(t.id, v); if (t.sentAt) await threads.sendOne(t.id); } catch (er) { toast(er.message, { error: true }); }
+      };
+      ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } if (e.key === "Escape") activate(null); });
+      send.addEventListener("click", post);
+    }
+    return el;
+  }
+
+  function draftCard() {
+    const el = document.createElement("div");
+    el.className = "mcard draft on";
+    el.innerHTML = `<div class="mc-compose"><span class="mention">@agent</span><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
+      <div class="mc-foot"><label class="mc-send"><input type="checkbox" checked> Send to agent</label><span class="grow"></span>
+      <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 14)}</button></div>`;
+    const ta = el.querySelector("textarea"), send = el.querySelector(".c-send"), box = el.querySelector("input"), chip = el.querySelector(".mention");
+    box.addEventListener("change", () => { chip.hidden = !box.checked; });
+    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+    const post = async () => {
+      const text = ta.value.trim();
+      if (!text || !S.draft) return;
+      const d = S.draft;
+      S.draft = null;
+      try {
+        const t = await threads.create({ text, anchor: { tab: ctx.tab(), ...d.anchor }, page: ctx.tab() });
+        if (box.checked) await threads.sendOne(t.id);
+        S.active = { kind: "thread", id: t.id };
+        toast(box.checked ? "Sent to your agent" : "Comment added");
+      } catch (er) { S.draft = d; toast(er.message, { error: true }); }
+      refresh();
+    };
+    ta.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); }
+      if (e.key === "Escape") { e.preventDefault(); S.draft = null; refresh(); E.restoreSel(); }
+    });
+    send.addEventListener("click", post);
+    setTimeout(() => ta.focus(), 0);
+    return el;
+  }
+
+  function sgCard(s) {
+    const el = document.createElement("div");
+    el.className = "mcard sg" + (S.active?.id === s.id ? " on" : "");
+    const q = (v) => `<em>“${esc(v.length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>`;
+    const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
+    el.innerHTML = `<div class="mc-head">${who(s.author, s.at)}<span class="grow"></span>
+        <button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>
+        <button type="button" class="icon-btn mc-reject" aria-label="Reject" data-tip="Reject">${icon("x", 15)}</button>
+        <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
+      <div class="mc-what">${what}</div>
+      ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 14)}</button></div>`;
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".mc-accept")) { decide(s, "accept"); return; }
+      if (e.target.closest(".mc-reject")) { decide(s, "reject"); return; }
+      if (e.target.closest(".mc-more")) {
+        openMenu(e.target.closest(".mc-more"), [
+          { label: "Ask agent about it", icon: "chat", onSelect: () => ctx.ask?.(`About the suggestion “${(s.text || s.quote || s.blockText || sgParts(s)[0]?.[1] || "").slice(0, 60)}”: `) },
+        ], { align: "right" });
+        return;
+      }
+      if (e.target.closest(".mc-reply")) return;
+      activate("sg", s.id, true);
+    });
+    const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
+    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+    const post = async () => {
+      const v = ta.value.trim();
+      if (!v || s.id.startsWith("tmp-")) return;
+      ta.value = "";
+      try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { toast(er.message, { error: true }); }
+    };
+    ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } });
+    send.addEventListener("click", post);
+    return el;
+  }
+
+  async function decide(s, what) {
+    await flushSuggestions();
+    const real = S.items.find((x) => x === s || x.id === s.id);
+    if (!real || real.id.startsWith("tmp-")) return;
+    await ctx.flush?.();
+    try {
+      await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {});
+      S.items = S.items.filter((x) => x.id !== real.id);
+      if (S.active?.id === real.id) S.active = null;
+      refresh();
+      toast(what === "accept" ? "Accepted" : "Rejected");
+    } catch (er) { toast(er.message, { error: true }); }
+  }
+
+  function activate(kind, cid, scroll = false) {
+    S.active = kind ? { kind, id: cid } : null;
+    if (kind === "thread" && location.hash !== `#comment-${cid}`) history.replaceState(null, "", `#comment-${cid}`);
+    refresh();
+    if (scroll) {
+      const target = kind === "thread" ? E.root.querySelector(`.dm.cm[data-thread="${CSS.escape(cid)}"]`) : E.root.querySelector(`[data-sg="${CSS.escape(cid)}"]`);
+      target?.scrollIntoView({ block: "center", behavior: "smooth" });
+      setTimeout(placeCards, 350);
+    }
+  }
+
+  // Clicking highlighted words opens their card.
+  E.root.addEventListener("click", (e) => {
+    const m = e.target.closest(".dm.cm[data-thread]");
+    if (m && m.dataset.thread !== "draft") { activate("thread", m.dataset.thread); return; }
+    const sg = e.target.closest("[data-sg]");
+    if (sg) { activate("sg", sg.dataset.sg); return; }
+    if (S.active && !S.draft) { S.active = null; refresh(); }
+  });
+
+  // ---------- a new comment on the selected words
+
+  function startComment() {
+    const sel = E.getSel() || E.restoreSel();
+    if (!sel || sel.collapsed) { toast("Select the words to comment on"); return; }
+    if (sel.a.bid !== sel.f.bid || sel.a.cell) { toast("Select words in one paragraph to comment on them"); return; }
+    const bi = E.indexOf(sel.a.bid);
+    const b = E.blocks[bi];
+    if (!TEXT_TYPES.includes(b.type)) { toast("Comments go on words in paragraphs, headings and lists"); return; }
+    const an = anchorIn(E.blocks, bi, sel.a.off, sel.f.off);
+    if (!an.quote.trim()) { toast("Select some words"); return; }
+    S.draft = { anchor: an };
+    S.active = null;
+    if (S.hideMargin) margin.hidden = false;
+    refresh();
+  }
+
+  // ---------- Suggesting mode: typing and deleting become suggestions
+
+  const now = () => new Date().toISOString();
+  function located(s) { return s.kind === "text" ? locate(E.blocks, s) : null; }
+
+  function setAnchor(s, bi, start, end) {
+    const an = anchorIn(E.blocks, bi, start, end);
+    Object.assign(s, { before: an.before, quote: an.quote, after: an.after, hint: bi, blockText: an.blockText });
+  }
+
+  function newSuggestion(bi, start, end, text) {
+    const s = { id: `tmp-${++S.tmp}`, tab: ctx.tab(), kind: "text", text, author: me(), at: now(), replies: [] };
+    setAnchor(s, bi, start, end);
+    S.items.push(s);
+    queue(s);
+    return s;
+  }
+
+  // The person's own suggestion that this caret position continues: inside its words, or right after them.
+  function mineAt(bid, sel) {
+    if (sel.a.ins) { const s = S.items.find((x) => x.id === sel.a.ins); if (s && mine(s)) return { s, off: sel.a.insOff }; }
+    const bi = E.indexOf(bid);
+    for (const s of S.items) {
+      if (!mine(s) || s.kind !== "text" || s.tab !== ctx.tab()) continue;
+      const at = located(s);
+      if (at && at.bi === bi && at.end === sel.a.off && s.text) return { s, off: s.text.length };
+    }
+    return null;
+  }
+
+  function afterChange(s, bid, insOff) {
+    decorate();
+    renderMargin();
+    const at = located(s);
+    if (s.text && at) E.setSel({ bid, off: at.end, ins: s.id, insOff });
+    else if (at) E.setSel({ bid, off: at.start });
+  }
+
+  function onSuggestInput(e, sel) {
+    const t = e.inputType;
+    const b = E.byId(sel.a.bid);
+    const textLike = b && b.inl && !sel.a.cell;
+    if (!textLike || sel.a.bid !== sel.f.bid) {
+      e.preventDefault();
+      toast(sel.a.bid !== sel.f.bid ? "In Suggesting mode, select words in one paragraph" : "Suggestions work on words in paragraphs, headings and lists");
+      return;
+    }
+    const bi = E.indexOf(b.id);
+    if (t === "insertText" || t === "insertReplacementText" || t === "insertFromPaste") {
+      e.preventDefault();
+      const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
+      if (!text) return;
+      if (!sel.collapsed && !sel.a.ins) {
+        const s = newSuggestion(bi, sel.a.off, sel.f.off, text);
+        afterChange(s, b.id, text.length);
+        return;
+      }
+      const hit = mineAt(b.id, sel);
+      if (hit) {
+        hit.s.text = hit.s.text.slice(0, hit.off) + text + hit.s.text.slice(hit.off);
+        queue(hit.s);
+        afterChange(hit.s, b.id, hit.off + text.length);
+      } else {
+        const s = newSuggestion(bi, sel.a.off, sel.a.off, text);
+        afterChange(s, b.id, text.length);
+      }
+      return;
+    }
+    if (/^delete/.test(t)) {
+      e.preventDefault();
+      const back = /Backward/.test(t);
+      if (!sel.collapsed && !sel.a.ins) {
+        const s = newSuggestion(bi, sel.a.off, sel.f.off, "");
+        afterChange(s, b.id, 0);
+        return;
+      }
+      const hit = mineAt(b.id, sel);
+      if (hit && back && hit.off > 0) {
+        hit.s.text = hit.s.text.slice(0, hit.off - 1) + hit.s.text.slice(hit.off);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+        queue(hit.s);
+        afterChange(hit.s, b.id, hit.off - 1);
+        return;
+      }
+      // Strike a character: join the person's deletion next to it, or start one.
+      const len = plainOf(b).length;
+      const off = sel.a.off;
+      const ch = back ? off - 1 : off;
+      if (ch < 0 || ch >= len) return;
+      for (const s of S.items) {
+        if (!mine(s) || s.kind !== "text" || s.tab !== ctx.tab() || s.text) continue;
+        const at = located(s);
+        if (!at || at.bi !== bi) continue;
+        if (back ? at.start === off || (ch >= at.start && ch < at.end) : at.end === off || (ch >= at.start && ch < at.end)) {
+          if (ch >= at.start && ch < at.end) { E.setSel({ bid: b.id, off: back ? at.start : at.end }); return; }
+          setAnchor(s, bi, back ? ch : at.start, back ? at.end : ch + 1);
+          queue(s);
+          decorate(); renderMargin();
+          E.setSel({ bid: b.id, off: back ? ch : ch + 1 });
+          return;
+        }
+      }
+      const s = newSuggestion(bi, ch, ch + 1, "");
+      decorate(); renderMargin();
+      E.setSel({ bid: b.id, off: back ? ch : ch + 1 });
+      return;
+    }
+    e.preventDefault();
+    if (t === "insertParagraph" || t === "insertLineBreak") toast("In Suggesting mode, new lines are for Editing; switch with Editing ▾");
+  }
+
+  function removeLocal(s) {
+    S.items = S.items.filter((x) => x !== s);
+    if (!s.id.startsWith("tmp-")) req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {});
+    S.sync.delete(s.id);
+  }
+
+  // Suggestions go to the server a moment after the last keystroke.
+  let syncTimer = null, syncing = null;
+  function queue(s) {
+    S.sync.set(s.id, s);
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(flushSuggestions, 500);
+  }
+  async function flushSuggestions() {
+    clearTimeout(syncTimer);
+    if (syncing) await syncing;
+    if (!S.sync.size) return;
+    const list = [...S.sync.values()];
+    S.sync.clear();
+    syncing = (async () => {
+      for (const s of list) {
+        const body = { tab: s.tab, kind: "text", before: s.before, quote: s.quote, after: s.after, text: s.text, hint: s.hint, blockText: s.blockText };
+        try {
+          if (s.id.startsWith("tmp-")) {
+            if (!s.quote && !s.text) { S.items = S.items.filter((x) => x !== s); continue; }
+            const r = await req("POST", `${base}/suggestions`, body);
+            const old = s.id;
+            s.id = r.id;
+            if (S.active?.id === old) S.active.id = r.id;
+            // Typed on while it was being sent: send the rest.
+            if (S.sync.has(old)) { S.sync.delete(old); S.sync.set(s.id, s); }
+          } else {
+            const r = await req("PATCH", `${base}/suggestions/${enc(s.id)}`, body);
+            if (r.removed) S.items = S.items.filter((x) => x.id !== s.id);
+          }
+        } catch (er) { toast(`Suggestion not saved: ${er.message}`, { error: true }); }
+      }
+      syncing = null;
+      if (S.sync.size) queue([...S.sync.values()][0]);
+      refresh();
+    })();
+    return syncing;
+  }
+
+  // ---------- the comments panel
+
+  function openPanel(filter = "open") {
+    ctx.onPanel("comments");
+    closePanel();
+    const p = document.createElement("aside");
+    p.className = "doc-panel";
+    p.setAttribute("aria-label", "Comments");
+    S.panel = { el: p, kind: "comments", filter };
+    document.body.append(p);
+    document.body.classList.add("doc-panel-open");
+    renderPanel();
+  }
+  function closePanel() {
+    if (!S.panel) return;
+    S.panel.el.remove();
+    S.panel = null;
+    document.body.classList.remove("doc-panel-open");
+    ctx.onPanelClosed?.();
+  }
+  function renderPanel() {
+    if (!S.panel || S.panel.kind !== "comments") return;
+    const p = S.panel.el;
+    const list = threads.comments().filter((t) => typeof t.anchor?.quote === "string").filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
+    const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-"));
+    const tabs = ctx.tabs();
+    const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || tid;
+    p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
+        <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
+    const box = p.querySelector(".dp-list");
+    for (const t of list) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.className = "dp-item" + (t.resolved ? " resolved" : "");
+      const m = t.messages[0];
+      it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · “${esc(t.anchor.quote.slice(0, 60))}”</div>
+        <div class="mc-head">${who(m?.author, m?.at)}${statusOf(t) === "sent" ? `<span class="dp-st">waiting</span>` : ""}</div>
+        <div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      it.addEventListener("click", async () => {
+        if (t.anchor.tab !== ctx.tab()) await ctx.goTab(t.anchor.tab);
+        if (t.resolved) { toast("This comment is resolved"); return; }
+        activate("thread", t.id, true);
+      });
+      box.append(it);
+    }
+    for (const s of sgs) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.className = "dp-item sgi";
+      it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
+        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => `${k} “${v.replace(/\s*\n\s*/g, " ")}”`).join(" · "))}</div>`;
+      it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); activate("sg", s.id, true); });
+      box.append(it);
+    }
+    p.querySelector(".dp-close").addEventListener("click", closePanel);
+    for (const b of p.querySelectorAll("[data-f]")) b.addEventListener("click", () => { S.panel.filter = b.dataset.f; renderPanel(); });
+  }
+
+  // ---------- version history
+
+  async function openHistory(tabName = "history") {
+    ctx.onPanel("history");
+    closePanel();
+    const p = document.createElement("aside");
+    p.className = "doc-panel history";
+    p.setAttribute("aria-label", "Version history");
+    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null };
+    document.body.append(p);
+    document.body.classList.add("doc-panel-open");
+    await loadHistory();
+  }
+  async function loadHistory() {
+    if (!S.panel || S.panel.kind !== "history") return;
+    try {
+      const [v, f] = await Promise.all([req("GET", `${base}/versions`), req("GET", `${base}/assets`)]);
+      S.panel.versions = v;
+      S.panel.files = f;
+    } catch (er) { toast(er.message, { error: true }); }
+    renderHistory();
+  }
+  function renderHistory() {
+    const P = S.panel;
+    if (!P || P.kind !== "history") return;
+    const p = P.el;
+    const day = (iso) => {
+      const d = new Date(iso), n = new Date();
+      const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      if (d.toDateString() === n.toDateString()) return `Today at ${t}`;
+      const y = new Date(n); y.setDate(n.getDate() - 1);
+      if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
+      return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
+    };
+    p.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-h="history" aria-selected="${P.tab === "history"}">History</button><button type="button" role="tab" data-h="files" aria-selected="${P.tab === "files"}">Files</button></div>
+      <div class="dp-list"></div>`;
+    const box = p.querySelector(".dp-list");
+    if (P.tab === "history") {
+      if (!P.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the doc is edited.</p>`;
+      for (const v of P.versions) {
+        const it = document.createElement("button");
+        it.type = "button";
+        it.className = "dp-item ver" + (P.open === v.id ? " on" : "");
+        it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+          <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+        it.addEventListener("click", () => showVersion(v));
+        box.append(it);
+      }
+    } else {
+      if (!P.files.length) box.innerHTML = `<p class="dp-empty">Images, videos, and other files added to this document will appear here.</p>`;
+      for (const f of P.files) {
+        const it = document.createElement("a");
+        it.className = "dp-item file";
+        it.href = `/a/${enc(id)}/files/${f.path.split("/").map(enc).join("/")}`;
+        it.target = "_blank";
+        it.innerHTML = `${f.video ? `<span class="fthumb">${icon("video", 18)}</span>` : `<img class="fthumb" src="${esc(it.href)}" alt="" loading="lazy">`}<span class="fname">${esc(f.path.slice(7))}</span><span class="dp-n">${(f.size / 1024).toFixed(f.size < 10240 ? 1 : 0)} KB</span>`;
+        box.append(it);
+      }
+    }
+    p.querySelector(".dp-close").addEventListener("click", () => { ctx.closeVersion(); closePanel(); });
+    for (const b of p.querySelectorAll("[data-h]")) b.addEventListener("click", () => { P.tab = b.dataset.h; renderHistory(); });
+  }
+
+  async function showVersion(v) {
+    const P = S.panel;
+    if (v.current) { P.open = null; ctx.closeVersion(); renderHistory(); return; }
+    try {
+      const data = await req("GET", `${base}/versions/${enc(v.id)}`);
+      P.open = v.id;
+      renderHistory();
+      const tab = data.tabs.find((t) => t.id === ctx.tab()) || data.tabs[0];
+      const now = parseDoc(data.md[tab.id] || "");
+      const before = parseDoc(data.previous?.md?.[tab.id] ?? "");
+      const ops = data.previous ? diffBlocks(before, now) : now.map((b) => ({ op: "same", block: b }));
+      const blocks = ops.map((o) => o.block);
+      const cls = new Map(ops.map((o) => [o.block, o.op === "add" ? "v-add" : o.op === "del" ? "v-del" : ""]));
+      const added = ops.filter((o) => o.op === "add").length, removed = ops.filter((o) => o.op === "del").length;
+      ctx.openVersion({
+        v, tab, html: E.renderStatic(blocks, (b) => cls.get(b) || ""),
+        summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
+        restore: async () => {
+          try { await ctx.flush?.(); await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
+          catch (er) { toast(er.message, { error: true }); }
+        },
+      });
+    } catch (er) { toast(er.message, { error: true }); }
+  }
+
+  // ---------- export
+
+  async function openExport(info) {
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog doc-export";
+    d.setAttribute("aria-labelledby", "dx-title");
+    const row = (f, label, badge, ok = true, note = "") => `<button type="button" class="dx-row" data-f="${f}" ${ok ? "" : "disabled"}><span class="dx-ic dx-${f}">${badge}</span><span class="dx-label">${label}${note ? `<span class="dx-note">${esc(note)}</span>` : ""}</span>${icon("download", 16)}</button>`;
+    d.innerHTML = `<div class="dx-head"><h2 id="dx-title">Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dx-sec">Download as</div>
+      ${row("docx", "Word", "W")}
+      ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Google Chrome or Chromium on this computer")}
+      ${row("md", "Markdown", "M↓")}
+      ${row("html", "HTML", "&lt;/&gt;")}
+      <p class="dx-foot">${ctx.tabs().length > 1 ? `Exports “${esc(ctx.tabTitle())}”. <button type="button" class="link-btn dx-all">Export every tab</button>` : ""}</p>`;
+    document.body.append(d);
+    let all = false;
+    d.querySelector(".dx-close").addEventListener("click", () => d.close());
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    d.addEventListener("close", () => d.remove());
+    d.querySelector(".dx-all")?.addEventListener("click", (e) => { all = !all; e.target.textContent = all ? "Export only this tab" : "Export every tab"; d.querySelector(".dx-foot").firstChild.textContent = all ? "Exports every tab. " : `Exports “${ctx.tabTitle()}”. `; });
+    for (const b of d.querySelectorAll(".dx-row")) {
+      b.addEventListener("click", async () => {
+        const f = b.dataset.f;
+        await ctx.flush?.();
+        const busy = toast(f === "pdf" ? "Printing the PDF…" : "Exporting…", { ms: 60000 });
+        try {
+          const res = await fetch(`${base}/export?format=${f}${all ? "" : `&tab=${enc(ctx.tab())}`}`);
+          if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+          const cd = res.headers.get("content-disposition") || "";
+          const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+          const name = m ? decodeURIComponent(m[1]) : `document.${f}`;
+          const url = URL.createObjectURL(await res.blob());
+          const a = document.createElement("a");
+          a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          busy.remove();
+          toast(`Downloaded ${name}`);
+          d.close();
+        } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
+      });
+    }
+    d.showModal();
+    d.querySelector(".dx-row:not([disabled])")?.focus();
+  }
+
+  threads.subscribe(() => { refresh(); renderPanel(); });
+
+  return {
+    state: S, refresh, decorate, renderMargin, placeCards, loadSuggestions, startComment, activate, onSuggestInput,
+    onSuggestTyped() { decorate(); }, flushSuggestions, openPanel, closePanel, openHistory, loadHistory, openExport,
+    setHideMargin(v) { S.hideMargin = v; renderMargin(); },
+    get panelKind() { return S.panel?.kind || null; },
+  };
+}

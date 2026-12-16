@@ -1,0 +1,346 @@
+// OpenRender slides: the slide file, the deck's theme and the ten layouts. Plain JavaScript, no DOM: the page,
+// the server, the MCP tools and the tests share it.
+//
+// A deck is project/deck.json (viewer/deck-ops.js) and one HTML file per slide in project/, 1920 × 1080 (16:9) or
+// 1440 × 1080 (4:3). Each slide loads ./theme.css (the deck's fonts, colours and eight text styles, as classes) and
+// ./support.js (the board shim, so every tool inside a board works on a slide too):
+//
+//   <!doctype html>
+//   <html lang="en"><head><meta charset="utf-8">
+//   <link rel="stylesheet" href="./theme.css">
+//   <script src="./support.js"></script>
+//   </head>
+//   <body class="slide layout-title">
+//     <h1 class="t-display" data-oa-placeholder="Presentation title"></h1>
+//     <p class="t-lead" data-oa-placeholder="A one-line subtitle for the presentation."></p>
+//   </body></html>
+//
+// The body is a column (flex): layouts flow inside it. Things added from the toolbar are placed absolutely, where
+// they are dropped. An element with data-oa-placeholder shows that text in grey while it is empty, and is hidden
+// when presenting and exporting. data-oa-image marks the empty picture of a layout; data-oa-shape names a shape.
+
+import { parse, bodyOf, kids, attrOf, textOf, textHash, styleOf, patchStyle, styleText, applyEdits } from "./board-source.js";
+
+export const SIZES = {
+  "16:9": { w: 1920, h: 1080, name: "Widescreen" },
+  "4:3": { w: 1440, h: 1080, name: "Standard" },
+};
+export const sizeOf = (s) => SIZES[s] || SIZES["16:9"];
+
+// The eight text styles, as classes in theme.css. size in slide pixels.
+export const TEXT_STYLES = [
+  { id: "display", name: "Display", cls: "t-display", size: 128, weight: 700, lh: "1.05", ls: "-0.02em" },
+  { id: "h1", name: "Heading 1", cls: "t-h1", size: 96, weight: 700, lh: "1.1", ls: "-0.015em" },
+  { id: "h2", name: "Heading 2", cls: "t-h2", size: 64, weight: 700, lh: "1.15", ls: "-0.01em" },
+  { id: "h3", name: "Heading 3", cls: "t-h3", size: 44, weight: 600, lh: "1.2", ls: "0" },
+  { id: "lead", name: "Lead", cls: "t-lead", size: 40, weight: 400, lh: "1.35", ls: "0" },
+  { id: "eyebrow", name: "Eyebrow", cls: "t-eyebrow", size: 24, weight: 700, lh: "1.3", ls: "0.12em", upper: true },
+  { id: "body", name: "Body", cls: "t-body", size: 32, weight: 400, lh: "1.45", ls: "0" },
+  { id: "caption", name: "Caption", cls: "t-caption", size: 24, weight: 400, lh: "1.4", ls: "0" },
+];
+export const STYLE_CLASSES = TEXT_STYLES.map((s) => s.cls);
+// The text style a class attribute names, or null.
+export function styleOfClass(cls) {
+  const list = String(cls || "").split(/\s+/);
+  return TEXT_STYLES.find((s) => list.includes(s.cls)) || null;
+}
+// The class attribute with its text style swapped for another (null: none).
+export function withStyleClass(cls, id) {
+  const list = String(cls || "").split(/\s+/).filter((c) => c && !STYLE_CLASSES.includes(c));
+  const s = TEXT_STYLES.find((t) => t.id === id || t.cls === id || t.name === id);
+  if (s) list.unshift(s.cls);
+  return list.join(" ") || null;
+}
+
+// The deck's theme.css as a new deck gets it. --slide-bg is set by the deck's background (deck.json), through the
+// board shim, so the theme only gives its fallback.
+export function themeCss() {
+  const styles = TEXT_STYLES.map((s) => `.${s.cls} { font-size: ${s.size}px; font-weight: ${s.weight}; line-height: ${s.lh}; letter-spacing: ${s.ls};${s.upper ? " text-transform: uppercase; color: var(--accent);" : ""}${s.id === "caption" ? " color: var(--ink-2);" : ""}${s.id === "lead" ? " color: var(--ink-2);" : ""} }`).join("\n");
+  return `/* The deck's theme: its fonts, its colours and its eight text styles. Every slide loads this file, so a change
+   here restyles the whole deck. Text styles are classes: .t-display, .t-h1, .t-h2, .t-h3, .t-lead, .t-eyebrow,
+   .t-body, .t-caption. */
+@import url("https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,700&display=swap");
+
+:root {
+  --font: "Public Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-serif: Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, Menlo, "Courier New", monospace;
+  --ink: #141a2e;
+  --ink-2: #4a5470;
+  --accent: #3d6df2;
+  --line: #dfe4ee;
+  --soft: #f2f4f9;
+  --placeholder: #a3aab9;
+  --pad-x: 128px;
+  --pad-y: 104px;
+}
+
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body.slide {
+  box-sizing: border-box; position: relative; display: flex; flex-direction: column; justify-content: flex-start; gap: 28px;
+  padding: var(--pad-y) var(--pad-x); background: var(--slide-bg, #ffffff); color: var(--ink);
+  font: 400 32px/1.45 var(--font); -webkit-font-smoothing: antialiased;
+}
+body.slide h1, body.slide h2, body.slide h3, body.slide h4, body.slide p, body.slide blockquote, body.slide figure { margin: 0; }
+body.slide img { max-width: 100%; }
+
+${styles}
+
+/* layouts */
+body.layout-title, body.layout-section, body.layout-closing { justify-content: center; }
+body.layout-section { gap: 20px; }
+body.layout-bullets { gap: 22px; }
+body.layout-bullets > .t-h2 { margin-bottom: 26px; }
+body.layout-quote { justify-content: center; gap: 36px; }
+.oa-quote { font-weight: 600; }
+.oa-bullet { display: list-item; list-style: disc outside; margin-left: 1.2em; padding-left: 0.2em; }
+.oa-cols { display: flex; gap: 96px; }
+.oa-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.oa-image { flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 12px; background: var(--soft); object-fit: cover; display: block; }
+div.oa-image { display: grid; place-items: center; }
+.oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; }
+.oa-table th, .oa-table td { padding: 18px 24px; border-bottom: 2px solid var(--line); text-align: left; vertical-align: top; }
+.oa-table th { background: var(--soft); font-weight: 600; }
+
+/* shapes from the toolbar */
+[data-oa-shape] { box-sizing: border-box; background: #c9d6f7; }
+[data-oa-shape="rounded"] { border-radius: 28px; }
+[data-oa-shape="ellipse"] { border-radius: 50%; }
+[data-oa-shape="diamond"] { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+[data-oa-shape="arrow-right"] { clip-path: polygon(0 30%, 62% 30%, 62% 0, 100% 50%, 62% 100%, 62% 70%, 0 70%); }
+[data-oa-shape="arrow-left"] { clip-path: polygon(100% 30%, 38% 30%, 38% 0, 0 50%, 38% 100%, 38% 70%, 100% 70%); }
+[data-oa-shape="arrow-up"] { clip-path: polygon(30% 100%, 30% 38%, 0 38%, 50% 0, 100% 38%, 70% 38%, 70% 100%); }
+[data-oa-shape="arrow-down"] { clip-path: polygon(30% 0, 30% 62%, 0 62%, 50% 100%, 100% 62%, 70% 62%, 70% 0); }
+[data-oa-shape="line"] { background: var(--ink); }
+[data-oa-shape="arrow"] { background: var(--ink); clip-path: polygon(0 40%, 88% 40%, 88% 0, 100% 50%, 88% 100%, 88% 60%, 0 60%); }
+
+/* placeholders: grey words while empty; hidden when presenting and in exports */
+[data-oa-placeholder]:empty::before { content: attr(data-oa-placeholder); color: var(--placeholder); }
+div[data-oa-image]:empty::before { font-size: 32px; }
+html.oa-present [data-oa-placeholder]:empty:not(th):not(td) { display: none; }
+html.oa-present [data-oa-placeholder]:empty::before { content: none; }
+`;
+}
+
+// ---------- the ten layouts
+//
+// A part: {tag, cls, ph (placeholder words), key (the name add_slide's text uses), text (real words)}; a list of
+// parts (bullets) has list: true and ph as a list; a table has table: true; a picture has image: true; a part with
+// kids holds other parts.
+
+export const LAYOUTS = [
+  { id: "blank", name: "Blank", parts: [] },
+  { id: "title", name: "Title", parts: [
+    { tag: "h1", cls: "t-display", ph: "Presentation title", key: "title" },
+    { tag: "p", cls: "t-lead", ph: "A one-line subtitle for the presentation.", key: "subtitle" },
+  ] },
+  { id: "section", name: "Section", parts: [
+    { tag: "p", cls: "t-eyebrow", ph: "Part one", key: "eyebrow" },
+    { tag: "h2", cls: "t-h1", ph: "Section title", key: "title" },
+  ] },
+  { id: "title-body", name: "Title + body", parts: [
+    { tag: "h2", cls: "t-h2", ph: "Heading", key: "title" },
+    { tag: "p", cls: "t-body", ph: "Say one thing on this slide, in a sentence or two.", key: "body" },
+  ] },
+  { id: "bullets", name: "Bullets", parts: [
+    { tag: "h2", cls: "t-h2", ph: "Key points", key: "title" },
+    { list: true, tag: "p", cls: "t-body oa-bullet", ph: ["First point", "Second point", "Third point"], key: "points" },
+  ] },
+  { id: "two-columns", name: "Two columns", parts: [
+    { tag: "h2", cls: "t-h2", ph: "Compare", key: "title" },
+    { tag: "div", cls: "oa-cols", kids: [
+      { tag: "div", cls: "oa-col", kids: [
+        { tag: "h3", cls: "t-h3", ph: "Left", key: "left_title" },
+        { tag: "p", cls: "t-body", ph: "What this side says.", key: "left" },
+      ] },
+      { tag: "div", cls: "oa-col", kids: [
+        { tag: "h3", cls: "t-h3", ph: "Right", key: "right_title" },
+        { tag: "p", cls: "t-body", ph: "What the other side says.", key: "right" },
+      ] },
+    ] },
+  ] },
+  { id: "table", name: "Table", parts: [
+    { tag: "h2", cls: "t-h2", ph: "Numbers", key: "title" },
+    { table: true, key: "table" },
+  ] },
+  { id: "quote", name: "Quote", parts: [
+    { tag: "blockquote", cls: "t-h2 oa-quote", ph: "“A line worth remembering.”", key: "quote" },
+    { tag: "p", cls: "t-caption", ph: "Who said it", key: "by" },
+  ] },
+  { id: "image-caption", name: "Image + caption", parts: [
+    { image: true, ph: "Image", key: "image" },
+    { tag: "p", cls: "t-caption", ph: "Caption for the image", key: "caption" },
+  ] },
+  { id: "closing", name: "Closing", parts: [
+    { tag: "h1", cls: "t-display", text: "Thank you", key: "title" },
+    { tag: "p", cls: "t-lead", ph: "Questions, links, where to find us", key: "subtitle" },
+  ] },
+];
+export const LAYOUT_IDS = LAYOUTS.map((l) => l.id);
+export const layoutOf = (id) => LAYOUTS.find((l) => l.id === id || l.name.toLowerCase() === String(id || "").toLowerCase()) || null;
+// The four the empty deck offers, and the six the strip under an untouched slide offers.
+export const FIRST_LAYOUTS = ["title", "bullets", "image-caption", "blank"];
+export const SWITCH_LAYOUTS = ["title", "title-body", "bullets", "two-columns", "image-caption", "blank"];
+
+export const escText = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const escAttr = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const words = (s) => escText(s).replace(/\r?\n/g, "<br>");
+
+// Every key a layout's text can name, with its placeholder words (for the tools' help).
+export function layoutKeys(layout) {
+  const out = [];
+  const walk = (parts) => {
+    for (const p of parts) {
+      if (p.kids) walk(p.kids);
+      else if (p.key) out.push({ key: p.key, ph: Array.isArray(p.ph) ? p.ph.join(" / ") : p.ph || p.text || (p.table ? "rows" : "") });
+    }
+  };
+  walk(layout.parts);
+  return out;
+}
+
+// The words given for a part: text[key], or text[its placeholder words], any case.
+function given(text, p) {
+  if (!text || typeof text !== "object") return undefined;
+  const names = [p.key, ...(Array.isArray(p.ph) ? [] : [p.ph]), p.text].filter(Boolean).map((s) => s.toLowerCase());
+  for (const [k, v] of Object.entries(text)) if (names.includes(String(k).toLowerCase())) return v;
+  return undefined;
+}
+
+function partHtml(p, text, ind) {
+  const pad = "  ".repeat(ind);
+  if (p.kids) return `${pad}<${p.tag} class="${p.cls}">\n${p.kids.map((k) => partHtml(k, text, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
+  const v = given(text, p);
+  if (p.list) {
+    const items = v == null ? null : Array.isArray(v) ? v : String(v).split(/\r?\n/).filter((x) => x.trim());
+    if (items && items.length) return items.map((it) => `${pad}<${p.tag} class="${p.cls}" data-oa-placeholder="Point">${words(it)}</${p.tag}>`).join("\n");
+    return p.ph.map((ph) => `${pad}<${p.tag} class="${p.cls}" data-oa-placeholder="${escAttr(ph)}"></${p.tag}>`).join("\n");
+  }
+  if (p.table) {
+    const rows = Array.isArray(v) && v.length ? v.map((r) => (Array.isArray(r) ? r : [r])) : null;
+    const cols = rows ? Math.max(1, ...rows.map((r) => r.length)) : 3;
+    const head = rows ? rows[0] : [];
+    const body = rows ? rows.slice(1) : [[], []];
+    const cell = (tag, s, ph) => `<${tag}${ph && (s == null || s === "") ? ` data-oa-placeholder="${ph}"` : ""}>${s == null ? "" : words(s)}</${tag}>`;
+    const out = [`${pad}<table class="oa-table">`, `${pad}  <tbody>`];
+    out.push(`${pad}    <tr>${Array.from({ length: cols }, (_, i) => cell("th", head[i], "Column")).join("")}</tr>`);
+    for (const r of body.length ? body : [[]]) out.push(`${pad}    <tr>${Array.from({ length: cols }, (_, i) => cell("td", r[i])).join("")}</tr>`);
+    out.push(`${pad}  </tbody>`, `${pad}</table>`);
+    return out.join("\n");
+  }
+  if (p.image) {
+    if (v) return `${pad}<img class="oa-image" src="${escAttr(v)}" alt="">`;
+    return `${pad}<div class="oa-image" data-oa-image data-oa-placeholder="${escAttr(p.ph)}"></div>`;
+  }
+  const real = v != null ? String(v) : p.text || "";
+  const ph = p.ph || (p.text ? p.text : null);
+  return `${pad}<${p.tag} class="${p.cls}"${ph ? ` data-oa-placeholder="${escAttr(ph)}"` : ""}>${words(real)}</${p.tag}>`;
+}
+
+// A whole slide file around the body's markup.
+export function slideDoc(body, { layout = null, cls = null } = {}) {
+  const classes = ["slide", layout ? `layout-${layout}` : null, cls].filter(Boolean).join(" ");
+  const inner = String(body || "").replace(/^\n+|\s+$/g, "");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="./theme.css">
+<script src="./support.js"></script>
+</head>
+<body class="${classes}">
+${inner ? inner + "\n" : ""}</body>
+</html>
+`;
+}
+
+// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}).
+export function layoutHtml(id, text = null) {
+  const l = layoutOf(id);
+  if (!l) throw new Error(`no layout ${JSON.stringify(id)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
+  return slideDoc(l.parts.map((p) => partHtml(p, text, 1)).join("\n"), { layout: l.id });
+}
+
+// html given for a slide: a whole file is kept (support.js added when it has none); a fragment of markup is put in
+// a slide's body.
+export function slideFromHtml(html) {
+  const s = String(html ?? "");
+  if (/<!doctype\s|<html[\s>]/i.test(s)) {
+    if (/support\.js/.test(s)) return s;
+    if (/<\/head>/i.test(s)) return s.replace(/<\/head>/i, `<script src="./support.js"></script>\n</head>`);
+    return s.replace(/<html[^>]*>/i, (m) => `${m}\n<head><script src="./support.js"></script></head>`);
+  }
+  const body = /<body([^>]*)>([\s\S]*?)(?:<\/body>|$)/i.exec(s);
+  if (body) {
+    const cls = /class\s*=\s*"([^"]*)"/i.exec(body[1])?.[1] || "";
+    return slideDoc(body[2], { cls: cls.split(/\s+/).filter((c) => c && c !== "slide").join(" ") || null });
+  }
+  return slideDoc(s.trim());
+}
+
+// Whether a slide's text is its layout as it was made (nobody has typed in it yet).
+export function untouched(text, layout) {
+  if (!layout || !layoutOf(layout)) return false;
+  return textHash(text) === textHash(layoutHtml(layout));
+}
+
+// ---------- reading a slide: its words in reading order, its placeholders
+
+const LEAFY = (n) => !kids(n).some((k) => k.tag !== "br");
+// [{words, tag, cls, placeholder?, empty?, image?, src?}] in reading order (the order of the file).
+export function slideParts(text) {
+  const root = parse(String(text || ""));
+  const out = [];
+  const walk = (n) => {
+    for (const k of kids(n)) {
+      const ph = attrOf(k, "data-oa-placeholder");
+      if (k.tag === "img") { out.push({ tag: "img", image: true, src: attrOf(k, "src") || "", words: attrOf(k, "alt") || "" }); continue; }
+      if (k.tag === "video" || k.tag === "iframe") { out.push({ tag: k.tag, image: true, src: attrOf(k, "src") || "", words: "" }); continue; }
+      if (attrOf(k, "data-oa-image") != null) { out.push({ tag: k.tag, image: true, empty: true, placeholder: ph || "Image", words: "" }); continue; }
+      if (k.tag === "svg") continue;
+      if (LEAFY(k)) {
+        const w = textOf(k);
+        if (w || ph) out.push({ tag: k.tag, cls: attrOf(k, "class") || "", words: w, ...(ph != null ? { placeholder: ph } : {}), ...(!w ? { empty: true } : {}), ...(attrOf(k, "data-oa-shape") ? { shape: attrOf(k, "data-oa-shape") } : {}) });
+        else if (attrOf(k, "data-oa-shape")) out.push({ tag: k.tag, shape: attrOf(k, "data-oa-shape"), words: "" });
+      } else walk(k);
+    }
+  };
+  walk(bodyOf(root));
+  return out;
+}
+
+// The body's class attribute (its layout class shows which layout a slide was made from).
+export function bodyClass(text) {
+  return attrOf(bodyOf(parse(String(text || ""))), "class") || "";
+}
+
+// ---------- a new size: things placed by position move and scale with the width, so nothing falls off the slide
+
+export function rescaleSlide(text, fromSize, toSize) {
+  const a = sizeOf(fromSize), b = sizeOf(toSize);
+  if (a.w === b.w && a.h === b.h) return text;
+  const fx = b.w / a.w, fy = b.h / a.h;
+  const root = parse(text);
+  const edits = [];
+  const walk = (n, path) => {
+    kids(n).forEach((k, i) => {
+      const p = path.concat(i);
+      const decls = styleOf(k);
+      const m = Object.fromEntries(decls);
+      if (/^(absolute|fixed)$/.test(m.position || "")) {
+        const patch = {};
+        const px = (v) => { const r = /^(-?[\d.]+)px$/.exec(String(v || "").trim()); return r ? Number(r[1]) : null; };
+        for (const [prop, f] of [["left", fx], ["width", fx], ["right", fx], ["top", fy], ["height", fy], ["bottom", fy]]) {
+          const v = px(m[prop]);
+          if (v != null) patch[prop] = `${Math.round(v * f)}px`;
+        }
+        if (Object.keys(patch).length) edits.push({ path: p, tag: k.tag, style: patch });
+      } else if (k.tag !== "svg" && k.tag !== "table") walk(k, p);
+    });
+  };
+  walk(bodyOf(root), []);
+  if (!edits.length) return text;
+  try { return applyEdits(text, edits).text; } catch { return text; }
+}
+
+export { textHash, patchStyle, styleText };

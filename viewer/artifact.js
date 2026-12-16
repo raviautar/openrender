@@ -1,0 +1,552 @@
+// OpenRender artifact page: the two bars around an artifact, and the artifact itself (a design canvas or a
+// whiteboard), with comments pinned on it and a chat with the agent beside it.
+// Live from /api/events.
+
+import { api, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { createThreads } from "./threads.js";
+import { initComments } from "./comments.js";
+import { initChat } from "./chat.js";
+import { initPanel } from "./panel.js";
+import { initFind, boardWords } from "./find.js";
+import { openShare, exportItems, exportPng, downloadBoardHtml, serverInfo } from "./share.js";
+import { openShortcuts, guidesOn, setGuides, K } from "./keys.js";
+import { initTimer } from "./timer.js";
+import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
+import { initVersions } from "./versions.js";
+
+const $ = (s) => document.querySelector(s);
+const id = decodeURIComponent(location.pathname.split("/")[2] || "");
+// ?export: the page alone, for the server's picture of it (lib/export.mjs).
+const EXPORTING = new URLSearchParams(location.search).has("export");
+// ?embed=1: a dashboard's page alone, for its gallery picture (lib/thumbs.mjs).
+const BARE = new URLSearchParams(location.search).get("embed") === "1";
+let A = null;            // the artifact
+let design = null;       // the design or whiteboard module, once loaded
+let threads = null;      // comments and chat (threads.js)
+let comments = null, chat = null, panel = null, find = null, timer = null;
+let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
+
+for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
+// An export is light, whatever the computer that takes it prefers.
+if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
+
+start().catch((e) => showGone("Could not open this artifact", e.message));
+
+async function start() {
+  try {
+    A = await api.get(id);
+  } catch (e) {
+    showGone("No artifact here", `There is no artifact with the id “${id}”. It may have been deleted.`);
+    return;
+  }
+  renderBar();
+  if (SHOWN_VERSION) return startVersionView();
+  if (A.type === "data" && (EXPORTING || BARE)) {
+    document.body.classList.add("exporting");
+    document.documentElement.dataset.theme = "light";
+    design = await (await import("./dash.js")).startDash(A, { bare: true });
+    return;
+  }
+  if (EXPORTING) {
+    if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
+    else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
+    return;
+  }
+  bindBar();
+  systemId = A.designSystem || null;
+  countView(id);
+  loadStorage(id);
+  if (A.type !== "design-system") initToolbarToggle(A.type);
+  threads = createThreads(id);
+  onEvents(onEvent, () => { reloadMeta().then(() => design?.refresh()); threads.load(); threads.agents(); timer?.load(); });
+  threads.agents();
+
+  if (A.type === "design") {
+    design = await import("./design.js");
+    await design.startDesign(A);
+    const host = design.commentHost(), D = design.editorApi;
+    startTalk(host);
+    design.hooks.comment = (key) => comments.commentOn(key);
+    design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
+    design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
+    design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
+    design.hooks.setThumbnail = (file) => setThumbnail(file);
+    panel = initPanel({ kind: "design", D }, {
+      onPanel, duplicate, exportBoard: design.hooks.exportBoard,
+      ask: (text) => chat.open(text), systemChanged: () => systemSoon(0),
+    });
+    design.hooks.openPanel = (tab) => panel.open(tab);
+    find = initFind({ search: (q) => findInDesign(q, D) });
+  } else if (A.type === "whiteboard") {
+    await threads.load();
+    design = await import("./whiteboard.js");
+    await design.startWhiteboard(A, { user: threads.state.user?.name || "You" });
+    const host = design.commentHost();
+    startTalk(host);
+    design.hooks.comment = (key) => comments.commentOn(key);
+    design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
+    panel = initPanel(design.panelHost(), { onPanel });
+    timer = initTimer(A, { readOnly: A.readOnly });
+    find = initFind({
+      search: async (q) => design.findIn(q).map((h) => ({ label: h.words, pageName: h.pageName, go: () => design.showFound(h.id) })),
+    });
+  } else if (A.type === "slides") {
+    const mod = await import("./slides.js");
+    design = await mod.startSlides(A, {});
+    const host = design.commentHost();
+    startTalk(host);
+    design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
+    design.hooks.ask = (text) => chat.open(text);
+    design.hooks.setThumbnail = (file) => setThumbnail(file, "The gallery card shows this slide now");
+    panel = initPanel(design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
+    design.hooks.openPanel = (tab) => panel.open(tab);
+    find = initFind({ search: (q) => design.findIn(q) });
+  } else if (A.type === "doc") {
+    await threads.load();
+    const mod = await import("./doc.js");
+    $("#chat-btn").hidden = false;
+    chat = initChat(threads, { onPanel });
+    design = await mod.startDoc(A, {
+      threads, onPanel, chat: () => chat, info: await serverInfo(),
+      renamed: (a) => { Object.assign(A, a); renderBar(); },
+    });
+    find = initFind({ search: (q) => design.findIn(q) });
+  } else if (A.type === "sheet") {
+    await threads.load();
+    const mod = await import("./sheet.js");
+    $("#chat-btn").hidden = false;
+    chat = initChat(threads, { onPanel });
+    design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    find = initFind({ search: async (q) => design.findIn(q) });
+  } else if (A.type === "data") {
+    await threads.load();
+    const mod = await import("./dash.js");
+    $("#chat-btn").hidden = false;
+    chat = initChat(threads, { onPanel });
+    design = await mod.startDash(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    find = initFind({ search: (q) => design.findIn(q) });
+  } else if (A.type === "design-system") {
+    await threads.load();
+    const mod = await import("./ds.js");
+    $("#chat-btn").hidden = false;
+    chat = initChat(threads, { onPanel });
+    design = await mod.startDs(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    find = initFind({ search: (q) => design.findIn(q) });
+  } else {
+    showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
+  }
+  if (design) {
+    $("#share-btn").hidden = false;
+    $("#share-btn").addEventListener("click", share);
+  }
+  if (design && !A.readOnly && ["design", "whiteboard", "slides"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+}
+
+// ?version=<v>: this page in versions.js's frame, showing that version read-only.
+async function startVersionView() {
+  document.body.classList.add("version-view");
+  A.readOnly = true;
+  if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
+  else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
+  else if (A.type === "slides") design = await (await import("./slides.js")).startSlides(A, { readOnly: true });
+  else showStageMessage("No versions here", "This kind of artifact shows its versions in its own history.");
+}
+
+// Where an earlier version opens: the page or the slide shown now.
+function versionHash() {
+  if (A.type === "design") return design?.editorApi?.pageId ? `#page-${encodeURIComponent(design.editorApi.pageId)}` : "";
+  if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
+  if (A.type === "slides") { const s = design?.current?.(); return s ? `#slide-${encodeURIComponent(s.id || s)}` : ""; }
+  return "";
+}
+
+// ---------- comments, chat and the side panel: one panel on the right at a time
+
+function onPanel(which) {
+  if (which !== "history") versions?.close();
+  if (which !== "chat") chat?.close();
+  if (which !== "comments") comments?.closePanel();
+  if (which !== "side") panel?.close();
+  if (which !== "comments" && which !== "history") design?.closePanels?.();
+}
+
+function startTalk(host) {
+  $("#comments-split").hidden = false;
+  $("#chat-btn").hidden = false;
+  comments = initComments(host, threads, { onPanel });
+  chat = initChat(threads, { onPanel });
+}
+
+// ---------- find: a design's titles, notes and boards' words; a whiteboard's items
+
+// Every page: this one first, then the others in order; on each, top to bottom, then left to right.
+async function findInDesign(q, D) {
+  const needle = q.toLowerCase();
+  const c = D.canvas, pages = c.pages, many = pages.length > 1;
+  const here = D.pageId;
+  // Switch to the page a match is on before showing it.
+  const onPage = (pid) => { if (D.pageId !== pid) { D.inside?.exit(); D.go(pid); } };
+  const perPage = new Map(pages.map((p) => [p.id, []]));
+  for (const [nid, n] of Object.entries(c.notes)) {
+    if (!n || !n.text || !String(n.text).toLowerCase().includes(needle)) continue;
+    const pid = D.pageOf(n);
+    perPage.get(pid)?.push({ label: n.text, y: n.y, x: n.x, page: pid, go: () => {
+      onPage(pid);
+      D.inside?.exit();
+      D.E.select(["n:" + nid]);
+      const b = D.E.boundsOf("n:" + nid);
+      if (b) window.openRender.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.max(D.z, 0.6));
+    } });
+  }
+  const boards = pages.flatMap((p) => D.boardsFor(p.id).map((x) => ({ ...x, page: p.id })));
+  const texts = await Promise.all(boards.map(async ({ file }) => {
+    try { const r = await fetch(D.boardUrl(file)); return r.ok ? await r.text() : ""; } catch { return ""; }
+  }));
+  boards.forEach(({ file, b, page }, i) => {
+    if (!texts[i]) return;
+    for (const w of boardWords(texts[i])) {
+      if (!w.words.toLowerCase().includes(needle)) continue;
+      perPage.get(page)?.push({ label: `${b.title || file}: ${w.words}`, y: b.y, x: b.x, page, go: async () => {
+        onPage(page);
+        D.E.select([]);
+        D.showBoard(file);
+        await D.inside.selectSrc(file, w.src);
+      } });
+    }
+  });
+  const nameOf = (pid) => pages.find((p) => p.id === pid)?.name || "";
+  const order = [here, ...pages.map((p) => p.id).filter((id) => id !== here)];
+  return order.flatMap((pid) => (perPage.get(pid) || [])
+    .sort((a, b) => (Math.abs(a.y - b.y) > 200 ? a.y - b.y : a.x - b.x))
+    .map((h) => ({ ...h, pageName: many ? nameOf(pid) : null })));
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f" || !find || e.altKey) return;
+  e.preventDefault();
+  find.open();
+}, true);
+
+// ---------- share and export
+
+function exportCtx() {
+  if (A.type === "doc") return { type: "doc", docItems: (info) => design.exportItems(info) };
+  if (A.type === "sheet" || A.type === "data" || A.type === "design-system") return { type: "doc", docItems: () => design.exportItems() };
+  if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null };
+  const D = A.type === "design" ? design.editorApi : null;
+  return {
+    type: A.type,
+    page: () => (D ? D.pageId : window.openRender?.view?.page),
+    board: () => {
+      if (!D) return null;
+      if (D.inside?.active) return D.inside.state.file;
+      const sel = D.E.selection().filter((k) => k.startsWith("b:"));
+      return sel.length === 1 ? sel[0].slice(2) : null;
+    },
+    png: (what, name) => exportPng(A.id, what, name),
+    html: (file) => downloadBoardHtml(D.boardUrl(file), file),
+  };
+}
+
+async function share() {
+  const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
+  const base = pub.publicUrl || location.origin;
+  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}`, exportCtx: exportCtx() });
+}
+
+// "About Artboard 1, Home: " for the selection, to start a chat message with.
+function aboutText(keys, host) {
+  const names = [];
+  for (const k of keys) {
+    const name = k.slice(2);
+    if (k.startsWith("b:")) names.push(host.board(name)?.title || name);
+    else if (k.startsWith("i:")) {
+      const it = host.item?.(name);
+      if (!it) continue;
+      const first = (it.text || "").split("\n")[0].trim();
+      const kind = { sticky: "the sticky", text: "the text", shape: `the ${it.shape === "rect" || !it.shape ? "box" : it.shape}`, section: "the section", connector: "the arrow", stroke: "the drawing", sticker: "the sticker", image: "the picture" }[it.kind] || "the item";
+      names.push(first ? `${kind} “${first.length > 40 ? first.slice(0, 40) + "…" : first}”` : kind);
+    } else {
+      const n = host.note(name);
+      if (!n) continue;
+      const first = (n.text || "").split("\n")[0].trim();
+      const kind = { sticky: "the sticky", title1: "the text", rect: "the rectangle", oval: "the ellipse", arrow: "the arrow", line: "the line", pen: "the drawing" }[n.kind] || "the note";
+      names.push(first ? `${kind} “${first.length > 40 ? first.slice(0, 40) + "…" : first}”` : kind);
+    }
+  }
+  if (!names.length) return "";
+  const list = names.length > 4 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ");
+  return `About ${list}: `;
+}
+
+// ---------- the top bar
+
+function renderBar() {
+  document.title = `${A.title} · OpenRender`;
+  const mark = $("#type-mark");
+  mark.hidden = false;
+  mark.dataset.type = A.type;
+  mark.innerHTML = icon(A.type, 16);
+  mark.title = TYPES[A.type]?.one || A.type;
+  const btn = $("#title-btn"), text = $("#title-text");
+  btn.hidden = A.readOnly;
+  text.hidden = !A.readOnly;
+  btn.textContent = text.textContent = A.title;
+  btn.setAttribute("aria-label", `Rename “${A.title}”`);
+  btn.dataset.tip = "Rename";
+  const chip = $("#ro-chip");
+  chip.hidden = !A.readOnly;
+  if (A.readOnly) {
+    const s = A.source || {};
+    const when = s.pulledAt ? `pulled ${s.pulledAt.replace("T", " ").slice(0, 16)}` : "pulled";
+    chip.dataset.tip = `A pulled canvas, ${when}${s.version ? ` · version ${s.version}` : ""}. Duplicate it to edit.`;
+  }
+  $("#more-btn").hidden = false;
+  if (A.type === "doc") design?.renamed?.(A.title);
+}
+
+function bindBar() {
+  $("#title-btn").addEventListener("click", startRename);
+  $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
+}
+
+async function moreMenu(anchor) {
+  if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system") && design?.moreMenu) {
+    return design.moreMenu(anchor, {
+      info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
+      refresh: () => design.refresh().then(() => toast("Refreshed")),
+    });
+  }
+  // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Edit details or Rename,
+  // Duplicate, Turn into (a deck), Refresh (not a deck), Details, and Delete.
+  const items = [];
+  const when = relTime(A.updatedAt);
+  if (A.updatedAt) items.push({ head: `${A.type === "slides" ? "Edited" : "Updated"} ${when === "now" ? "just now" : when}` });
+  if (versions) items.push({ label: "Version history", icon: "history", onSelect: () => versions.open() }, "-");
+  if (design) {
+    const h = design.history;
+    items.push({ label: "Export", icon: "download", items: await exportItems(exportCtx()) });
+    const hand = handoffItem(A);
+    if (hand) items.push(hand);
+    if (A.type === "slides") items.push({ label: "Copy link", icon: "link", onSelect: copyArtifactLink }, { label: "Open chat", icon: "chat", onSelect: () => chat?.open("") });
+    items.push("-", {
+      label: "Edit", icon: "undo", items: [
+        { label: "Undo", hint: K("⌘Z"), disabled: !h?.canUndo, onSelect: () => h.undo() },
+        { label: "Redo", hint: K("⇧⌘Z"), disabled: !h?.canRedo, onSelect: () => h.redo() },
+        { label: "Find", hint: K("⌘F"), disabled: !find, onSelect: () => find?.open() },
+      ],
+    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() }, "-");
+  }
+  items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
+  if (!A.readOnly) items.push({ label: A.type === "whiteboard" ? "Rename" : "Edit details", icon: "edit", onSelect: startRename });
+  items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
+  if (A.type === "slides" && design) items.push({ label: "Turn into", icon: "turnInto", items: [
+    { label: "Doc", icon: "doc", onSelect: () => turnInto("doc") },
+    { label: "Design", icon: "design", onSelect: () => turnInto("design") },
+  ] });
+  if (design && A.type !== "slides") items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
+  if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true }) });
+  if (!A.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: remove });
+  openMenu(anchor, items);
+}
+
+// View ▸: the zoom with − and +, fit, 100%, layout guides (designs) and the keyboard shortcuts.
+function viewItems() {
+  const v = window.openRender;
+  const pct = () => `${Math.round((v?.view?.z || 1) * 100)}%`;
+  const row = () => {
+    const el = document.createElement("div");
+    el.className = "menu-zoom";
+    el.innerHTML = `<span class="label">Zoom</span><button type="button" class="icon-btn" data-z="out" aria-label="Zoom out">${icon("minus", 14)}</button><span class="val">${pct()}</span><button type="button" class="icon-btn" data-z="in" aria-label="Zoom in">${icon("plus", 14)}</button>`;
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const b = e.target.closest("[data-z]");
+      if (!b) return;
+      const z = v.view.z;
+      v.zoomTo(b.dataset.z === "in" ? z * 1.25 : z / 1.25);
+      el.querySelector(".val").textContent = pct();
+    });
+    return el;
+  };
+  const wb = A.type === "whiteboard";
+  const out = [
+    { el: row },
+    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : "⇧1", onSelect: () => v.fit() },
+    { label: "100%", hint: wb ? "⇧0" : K("⌘0"), onSelect: () => v.zoomTo(1) },
+  ];
+  if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: "⇧G", onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
+  out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type) });
+  return out;
+}
+
+const pinsHidden = () => document.body.classList.contains("hide-pins");
+function hidePins(on) {
+  document.body.classList.toggle("hide-pins", on);
+  try { localStorage.setItem("oa-hide-pins", on ? "1" : ""); } catch {}
+  toast(on ? "Comment pins hidden" : "Comment pins shown");
+}
+try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.add("hide-pins"); } catch {}
+
+// ⌘/: the keyboard shortcuts.
+document.addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.key !== "/" || !A || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  e.preventDefault();
+  openShortcuts(A.type);
+});
+
+// Turn into ▸ Doc or Design: a new artifact beside the deck (lib/turn-into.mjs), opened; the deck stays as it is.
+async function turnInto(to) {
+  const busy = toast(to === "doc" ? "Making a doc from the slides…" : "Making a design from the slides…", { ms: 30000 });
+  try {
+    const r = await api.turnInto(A.id, to);
+    busy.remove();
+    location.href = r.url;
+  } catch (e) { busy.remove(); toast(e.message, { error: true }); }
+}
+
+async function copyArtifactLink() {
+  const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
+  const url = `${pub.publicUrl || location.origin}/a/${encodeURIComponent(A.id)}`;
+  try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url, { ms: 6000 }); }
+}
+
+// Set as thumbnail: the gallery card shows this board.
+async function setThumbnail(file, said = "The gallery card shows this board now") {
+  try {
+    Object.assign(A, (await api.patch(A.id, { thumbnail: file })));
+    toast(said);
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+function startRename() {
+  if (A.readOnly) return;
+  const btn = $("#title-btn"), input = $("#title-input");
+  input.value = A.title;
+  btn.hidden = true;
+  input.hidden = false;
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    input.removeEventListener("keydown", onKey);
+    input.removeEventListener("blur", onBlur);
+    const v = input.value.trim();
+    input.hidden = true;
+    btn.hidden = false;
+    if (save && v && v !== A.title) {
+      try { Object.assign(A, (await api.patch(A.id, { title: v }))); } catch (e) { toast(e.message, { error: true }); }
+      renderBar();
+    }
+    btn.focus();
+  };
+  const onKey = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+  };
+  const onBlur = () => finish(true);
+  input.addEventListener("keydown", onKey);
+  input.addEventListener("blur", onBlur);
+}
+
+async function duplicate() {
+  try {
+    const c = await api.duplicate(A.id);
+    location.href = c.url;
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function togglePin() {
+  try {
+    Object.assign(A, (await api.patch(A.id, { pinned: !A.pinned })));
+    toast(A.pinned ? "Pinned to the sidebar" : "Unpinned");
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function remove() {
+  const ok = await confirmDialog({
+    title: `Delete “${A.title}”?`,
+    body: "It moves to the trash folder in OpenRender' data on this computer.",
+    confirm: "Delete", danger: true,
+  });
+  if (!ok) return;
+  try {
+    deleting = true;
+    await api.remove(A.id);
+    location.href = "/";
+  } catch (e) { deleting = false; toast(e.message, { error: true }); }
+}
+
+async function reloadMeta() {
+  try { Object.assign(A, await api.get(id)); renderBar(); } catch {}
+}
+
+// ---------- live
+
+let deleting = false;
+let metaTimer = null;
+// ---------- the design system a design or a deck uses: a change to it, or another one picked, reaches every open
+// board and slide as a "ds" message (the shim swaps its tokens.css and, on a deck, the variables it maps), and the
+// pictures of boards are taken again.
+
+let systemId = null, systemTimer = null;
+function systemSoon(ms = 120) {
+  if (A.type !== "design" && A.type !== "slides") return;
+  clearTimeout(systemTimer);
+  systemTimer = setTimeout(pushSystem, ms);
+}
+async function pushSystem() {
+  let sy;
+  try { sy = await (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json(); } catch { return; }
+  systemId = sy.designSystem || null;
+  A.designSystem = systemId;
+  const msg = { source: "oa-host", type: "ds", href: sy.href ? `${sy.href}?v=${Date.now()}` : null, ...(sy.vars ? { vars: sy.vars } : {}) };
+  for (const f of document.querySelectorAll("iframe")) { try { f.contentWindow?.postMessage(msg, "*"); } catch {} }
+  design?.systemChanged?.();
+}
+
+function onEvent(evt) {
+  if (evt.type === "agents") { threads?.onEvent(evt); return; }
+  if (evt.id !== id) {
+    if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/)/.test(x)))) systemSoon();
+    design?.onOther?.(evt);
+    return;
+  }
+  if (evt.type === "comments") { threads?.onEvent(evt); return; }
+  if (evt.type === "timer") { timer?.onEvent(evt); return; }
+  if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
+  if (evt.type === "deleted") {
+    if (!deleting) showGone("This artifact was deleted", "It is in the trash folder now.");
+    return;
+  }
+  if (evt.type === "renamed" && evt.title) {
+    A.title = evt.title;
+    if ($("#title-input").hidden) renderBar();
+    return;
+  }
+  if (evt.type === "changed") {
+    if (evt.path === "artifact.json") {
+      if ((A.type === "design" || A.type === "slides")) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      clearTimeout(metaTimer);
+      metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
+      return;
+    }
+    noteChanged(A, evt);
+    design?.onChange(evt.path, evt);
+    versions?.changed();
+  }
+}
+
+function showStageMessage(title, body, type = A.type) {
+  const el = $("#empty");
+  el.hidden = false;
+  el.innerHTML = `<div class="card">${typeMark(type, 40, 22)}<h2>${esc(title)}</h2><p>${esc(body)}</p></div>`;
+}
+
+function showGone(title, body) {
+  const el = $("#gone");
+  el.hidden = false;
+  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p><a class="btn primary" href="/">Back to artifacts</a></div>`;
+  document.title = "OpenRender";
+}

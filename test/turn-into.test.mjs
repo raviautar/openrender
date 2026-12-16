@@ -1,0 +1,103 @@
+// Turn into: a deck of five slides (a title, a list, a table, a picture and a skipped one, with notes) made into a doc
+// and into a design, each a new artifact beside the deck, which stays as it was.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { startServer } from "./helpers.mjs";
+import { makeTurnInto } from "../lib/turn-into.mjs";
+
+let srv, T, deckId;
+const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c30000000049454e44ae426082", "hex");
+
+async function call(method, p, body, type = "application/json") {
+  const res = await fetch(srv.url + p, { method, headers: body == null ? {} : { "content-type": type }, body: body == null ? undefined : type === "application/json" ? JSON.stringify(body) : body });
+  const j = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`${method} ${p}: ${res.status} ${j?.error}`);
+  return j;
+}
+
+before(async () => {
+  srv = await startServer({ watch: false });
+  T = makeTurnInto({ store: srv.app.store, docs: srv.app.docs });
+  deckId = (await call("POST", "/api/artifacts", { type: "slides", title: "Training plan" })).id;
+  await call("PUT", `/api/artifacts/${deckId}/files/assets/route.png`, PNG, "application/octet-stream");
+  await call("POST", `/api/artifacts/${deckId}/deck/ops`, { ops: [
+    { op: "slide.add", id: "s1", html: '<h1 class="t-display">Training plan</h1>\n<p class="t-lead">Twelve weeks to a marathon</p>\n<p class="t-caption" data-oa-placeholder="Caption"></p>' },
+    { op: "slide.add", id: "s2", notes: "Say the long run is on Sunday.", html: '<h2 class="t-h2">Key points</h2>\n<ul><li>Long run on <b>Sunday</b></li><li>Easy swim on Monday</li></ul>\n<ol><li>Warm up</li><li>Cool down</li></ol>\n<p class="t-body">Rest when tired.</p>' },
+    { op: "slide.add", id: "s3", html: '<h2 class="t-h2">Weekly load</h2>\n<table class="oa-table"><tbody><tr><th>Week</th><th>km</th></tr><tr><td>1</td><td>30</td></tr><tr><td>2</td><td>35</td></tr></tbody></table>' },
+    { op: "slide.add", id: "s4", notes: "Point at the hill.\n\nThen the river.", html: '<h2 class="t-h2">The route</h2>\n<img src="../assets/route.png" alt="Route map" style="position: absolute; left: 100px; top: 200px; width: 400px; height: 300px">' },
+    { op: "slide.add", id: "s5", skip: true, html: '<h2 class="t-h2">Spare slide</h2>\n<p>Not shown anywhere</p>' },
+  ] });
+});
+after(async () => { await srv?.stop(); });
+
+const deckState = () => {
+  const d = srv.app.store.readDeck(deckId);
+  return JSON.stringify({ rev: d.rev, hashes: d.hashes, files: srv.app.store.listFiles(deckId) });
+};
+
+test("turn into doc: a section per slide, lists, a table, a picture, notes quoted, the skipped slide left out", () => {
+  const before = deckState();
+  const r = T.turnInto(deckId, "doc");
+  assert.equal(r.type, "doc");
+  assert.equal(r.title, "Training plan (doc)");
+  assert.equal(r.url, `/a/${r.id}`);
+  assert.notEqual(r.id, deckId);
+  const md = srv.app.docs.readTab(r.id, null).markdown;
+  const heads = md.split("\n").filter((l) => l.startsWith("## "));
+  assert.deepEqual(heads, ["## Training plan", "## Key points", "## Weekly load", "## The route"]);
+  assert.match(md, /Twelve weeks to a marathon/);
+  assert.doesNotMatch(md, /Caption/);
+  assert.match(md, /- Long run on \*\*Sunday\*\*\n- Easy swim on Monday/);
+  assert.match(md, /1\. Warm up\n2\. Cool down/);
+  assert.match(md, /Rest when tired\./);
+  assert.match(md, /\| Week \| km \|\n\| --- \| --- \|\n\| 1 \| 30 \|\n\| 2 \| 35 \|/);
+  assert.match(md, /!\[Route map\]\(assets\/route\.png\)/);
+  assert.deepEqual(fs.readFileSync(path.join(srv.app.store.rootOf(r.id), "assets", "route.png")), PNG);
+  assert.match(md, /\*\*Notes\*\*\n\n> Say the long run is on Sunday\./);
+  assert.match(md, /\*\*Notes\*\*\n\n> Point at the hill\.\n\n> Then the river\./);
+  assert.doesNotMatch(md, /Spare slide|Not shown/);
+  // In slide order: the list before the table before the picture.
+  assert.ok(md.indexOf("Long run") < md.indexOf("| Week") && md.indexOf("| Week") < md.indexOf("![Route"));
+  assert.equal(srv.app.docs.versions(r.id).length, 1);
+  assert.equal(deckState(), before);
+});
+
+test("turn into design: an artboard per slide in rows at the deck's size, each a copy that stands alone", () => {
+  const before = deckState();
+  const r = T.turnInto(deckId, "design");
+  assert.equal(r.type, "design");
+  assert.equal(r.title, "Training plan (design)");
+  const { canvas } = srv.app.store.readCanvas(r.id);
+  const files = Object.keys(canvas.boards);
+  assert.deepEqual(files, ["Slide-1.dc.html", "Slide-2.dc.html", "Slide-3.dc.html", "Slide-4.dc.html", "Slide-5.dc.html"]);
+  const b = (n) => canvas.boards[`Slide-${n}.dc.html`];
+  assert.deepEqual([b(1).w, b(1).h], [1920, 1080]);
+  assert.deepEqual([b(1).x, b(1).y, b(2).x, b(4).x, b(5).x, b(5).y], [0, 0, 2000, 6000, 0, 1200]);
+  assert.deepEqual(files.map((f) => canvas.boards[f].title), ["Slide 1: Training plan", "Slide 2: Key points", "Slide 3: Weekly load", "Slide 4: The route", "Slide 5: Spare slide"]);
+  const root = srv.app.store.rootOf(r.id);
+  const read = (n) => fs.readFileSync(path.join(root, "project", `Slide-${n}.dc.html`), "utf8");
+  const words = ["Twelve weeks to a marathon", "Easy swim on Monday", "<td>35</td>", "The route", "Not shown anywhere"];
+  for (let n = 1; n <= 5; n++) {
+    const html = read(n);
+    assert.match(html, new RegExp(words[n - 1]));
+    assert.match(html, /<style data-oa-theme>[\s\S]*\.t-display \{[\s\S]*--slide-bg: #ffffff;/);
+    assert.doesNotMatch(html, /href="\.\/theme\.css"/);
+    assert.match(html, /<script src="\.\/support\.js"><\/script>/);
+    assert.match(html, /<body class="slide/);
+  }
+  assert.doesNotMatch(read(1), /data-oa-placeholder="Caption"/);
+  assert.match(read(4), /<img src="\.\.\/assets\/route\.png" alt="Route map" style="position: absolute; left: 100px; top: 200px; width: 400px; height: 300px">/);
+  assert.deepEqual(fs.readFileSync(path.join(root, "assets", "route.png")), PNG);
+  assert.equal(deckState(), before);
+});
+
+test("turn into: only a deck, only doc or design", async () => {
+  const doc = (await call("POST", "/api/artifacts", { type: "doc" })).id;
+  assert.throws(() => T.turnInto(doc, "design"), (e) => e.status === 400 && /only a deck of slides/.test(e.message));
+  assert.throws(() => T.turnInto(deckId, "sheet"), (e) => e.status === 400 && /"doc" or "design"/.test(e.message));
+  const empty = (await call("POST", "/api/artifacts", { type: "slides" })).id;
+  assert.throws(() => T.turnInto(empty, "doc"), (e) => e.status === 400 && /no slides/.test(e.message));
+  assert.throws(() => T.turnInto("nope", "doc"), (e) => e.status === 404);
+});

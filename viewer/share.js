@@ -1,0 +1,155 @@
+// OpenRender share and export: the Share dialog (who can open the link, Copy link, Export ›) and the exports
+// (a board or a page as PNG, taken by the server's Chrome; a board's HTML file).
+
+import { icon, esc, toast } from "./ui.js";
+
+let info = null;
+export async function serverInfo() {
+  if (info) return info;
+  try { info = await (await fetch("/api/info")).json(); } catch { info = { export: false, local: true, publicUrl: null }; }
+  return info;
+}
+
+function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+const fileName = (res, fallback) => {
+  const cd = res.headers.get("content-disposition") || "";
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  try { return m ? decodeURIComponent(m[1]) : fallback; } catch { return fallback; }
+};
+
+// A PNG from the server: {board} or {page}.
+export async function exportPng(id, what, fallback = "export.png") {
+  const i = await serverInfo();
+  if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+  const busy = toast("Exporting…", { ms: 60000 });
+  try {
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    save(await res.blob(), fileName(res, fallback));
+    busy.remove();
+    toast("Exported");
+  } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+}
+
+// A deck's export from the server (lib/slides-export.mjs): pdf, png (one slide), zip (every slide as PNG), pptx.
+export async function exportDeck(id, query, fallback = "slides") {
+  const i = await serverInfo();
+  if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+  const busy = toast("Exporting…", { ms: 120000 });
+  try {
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export?${new URLSearchParams(query)}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    save(await res.blob(), fileName(res, fallback));
+    busy.remove();
+    toast("Exported");
+  } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+}
+
+// A deck's export items: PDF, PNG (this slide, or every slide in a .zip), and PowerPoint in three kinds.
+function deckItems(ctx, i) {
+  if (!i.export) return [{ label: "Export needs Chrome or Chromium on this computer", icon: "download", disabled: true }];
+  const s = ctx.slide();
+  return [
+    { label: "Download as PDF", icon: "download", onSelect: () => exportDeck(ctx.id, { format: "pdf" }, "slides.pdf") },
+    { label: "PowerPoint", icon: "slides", items: [
+      { label: "Current fonts", desc: "Editable; uses the presentation's fonts", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "current" }, "slides.pptx") },
+      { label: "Basic fonts", desc: "Editable; fonts every computer has", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "basic" }, "slides.pptx") },
+      { label: "Slides as pictures", desc: "Each slide as one picture; text can't be edited", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "pictures" }, "slides.pptx") },
+    ] },
+    { label: "PNG", icon: "image", items: [
+      { label: "This slide", disabled: !s, onSelect: () => exportDeck(ctx.id, { format: "png", slide: s.id }, "slide.png") },
+      { label: "All slides (.zip)", onSelect: () => exportDeck(ctx.id, { format: "zip" }, "slides.zip") },
+    ] },
+  ];
+}
+
+export async function downloadBoardHtml(url, file) {
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.statusText);
+    save(new Blob([await res.text()], { type: "text/html" }), file);
+  } catch (e) { toast(`Not downloaded: ${e.message}`, { error: true }); }
+}
+
+// The export items of the title menu and the Share dialog. ctx: {type, board(): the selected board or null,
+// png(what, name), html(file)}
+export async function exportItems(ctx) {
+  const i = await serverInfo();
+  if (ctx.type === "doc") return ctx.docItems(i);
+  if (ctx.type === "slides") return deckItems(ctx, i);
+  const items = [];
+  const board = ctx.board?.();
+  if (!i.export) items.push({ label: "PNG needs Chrome or Chromium on this computer", icon: "image", disabled: true });
+  if (ctx.type === "design") {
+    if (i.export) {
+      items.push({ label: "Selected board as PNG", icon: "image", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.png({ board }, `${board}.png`) });
+      items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
+    }
+    items.push({ label: "Download board HTML", icon: "download", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.html(board) });
+  } else if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
+  return items;
+}
+
+// The Share dialog, true to a local app: anyone who can reach this server can open the link.
+export async function openShare({ title, link, exportCtx }) {
+  const i = await serverInfo();
+  const d = document.createElement("dialog");
+  d.className = "oa-dialog share-dialog";
+  d.setAttribute("aria-labelledby", "share-title");
+  const where = i.local
+    ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The server listens on 127.0.0.1, so the link opens here. Set OPENRENDER_PUBLIC_URL to reach it from elsewhere.</span>`
+    : `<span class="sh-ic">${icon("globe", 16)}</span><span><strong>Through ${esc(i.publicUrl)}.</strong> Whoever can reach that address can open the link.</span>`;
+  d.innerHTML = `<div class="sh-head"><h2 id="share-title">${esc(title)}</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
+    <p class="sh-lead">Anyone who can reach this server can open this link.</p>
+    <div class="sh-where">${where}</div>
+    <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon("link", 15)}Copy link</button></div>
+    <button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;
+  document.body.append(d);
+  d.querySelector(".sh-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  d.querySelector(".sh-copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(link); toast("Link copied"); }
+    catch { const input = d.querySelector(".sh-link input"); input.select(); toast("Press ⌘C to copy the link"); }
+  });
+  // Export › opens its choices in the dialog (a menu would sit under the dialog's backdrop).
+  const ex = d.querySelector(".sh-export");
+  ex.addEventListener("click", async () => {
+    const open = ex.getAttribute("aria-expanded") === "true";
+    d.querySelector(".sh-export-list")?.remove();
+    ex.setAttribute("aria-expanded", String(!open));
+    if (open) return;
+    const list = document.createElement("div");
+    list.className = "sh-export-list";
+    list.setAttribute("role", "menu");
+    // Choices with their own choices (PowerPoint ›) are listed under their name.
+    const add = (it, sub = null) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = `${icon(sub ? sub.icon || "download" : it.icon || "download", 15)}<span class="sh-x">${esc(sub ? `${sub.label}: ${it.label}` : it.label)}${it.desc ? `<span class="sh-desc">${esc(it.desc)}</span>` : ""}</span>`;
+      if (it.disabled) { b.disabled = true; if (it.tip) b.title = it.tip; }
+      b.addEventListener("click", () => { d.close(); it.onSelect?.(); });
+      list.append(b);
+    };
+    for (const it of await exportItems(exportCtx)) {
+      if (it.items) for (const x of it.items) add(x, it);
+      else add(it);
+    }
+    ex.after(list);
+  });
+  d.showModal();
+  d.querySelector(".sh-copy").focus();
+}

@@ -1,0 +1,615 @@
+// OpenRender doc page: a document in tabs, written by the person and their agent at the same time.
+//
+// The editor (doc-editor.js) holds the open tab as blocks. What the person types is saved a moment later as the
+// tab's Markdown with the hash it was made from; when the agent wrote the tab in between, the server refuses (409)
+// and the page merges block by block: the person's changed blocks go onto the agent's text, and when both changed
+// the same block, both are kept and flagged. An agent's write that arrives while the person types is merged in the
+// same way, without moving the caret.
+
+import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
+import { parseDoc, headings, readText, plainOf, slug } from "./doc-md.js";
+import { merge3 } from "./doc-edits.js";
+import { createEditor } from "./doc-editor.js";
+import { initDocBars, DI } from "./doc-bars.js";
+import { initDocSide } from "./doc-side.js";
+import { K } from "./keys.js";
+import { detailsItems } from "./details.js";
+
+const $ = (s) => document.querySelector(s);
+const enc = encodeURIComponent;
+const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
+const DEFAULT_TITLE = "Untitled document";
+
+async function req(method, url, body) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
+  return data;
+}
+
+export const hooks = {};
+let D = null;            // the page's state
+
+export async function startDoc(A, ctx) {
+  const base = `/api/artifacts/${enc(A.id)}/doc`;
+  document.body.classList.add("is-doc");
+  for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
+
+  // ---------- the page's parts
+  const stage = document.createElement("main");
+  stage.id = "doc-stage";
+  stage.innerHTML = `
+    <button type="button" class="doc-outline-mark" aria-label="Outline">${DI.toc}</button>
+    <nav class="doc-outline-pinned" aria-label="Outline" hidden></nav>
+    <div class="doc-wrap">
+      <div class="doc-page">
+        <div class="doc-version-bar" hidden></div>
+        <h1 class="doc-title" contenteditable="true" spellcheck="true" data-ph="Title" aria-label="Title"></h1>
+        <div class="doc-editor"></div>
+        <div class="doc-version" hidden></div>
+      </div>
+      <div class="doc-margin" aria-label="Comments and suggestions"></div>
+    </div>`;
+  document.body.insertBefore(stage, $("#toolbar"));
+  const left = $(".subbar .left"), right = $(".subbar .right");
+  left.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="doc-outline-btn" aria-label="Outline" aria-haspopup="dialog" data-tip="Outline and tabs" data-tip-pos="right">${DI.toc}</button>`);
+  right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode">${icon("edit", 15)}<span>Editing</span>${icon("down", 12)}</button>`);
+  $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="doc-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
+
+  const titleEl = stage.querySelector(".doc-title");
+  const margin = stage.querySelector(".doc-margin");
+  const page = stage.querySelector(".doc-page");
+  let info = await req("GET", base);
+
+  D = { A, info, tab: null, baseMd: "", baseHash: "", saving: false, again: false, timer: null, mode: "edit", tabCache: new Map(), version: null };
+
+  const E = createEditor(stage.querySelector(".doc-editor"), {
+    assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
+    onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); sideSoon(); },
+    onSelection: (sel) => { bars.showBar(sel); bars.slashTyped(sel); },
+    onSlash: (at) => bars.openSlash(at),
+    onTyped: (sel) => bars.slashTyped(sel),
+    onKey: (e) => {
+      if (bars.slashKey(e)) return true;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); bars.bar.querySelector('[data-a="link"]').click(); return true; }
+      if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.startComment(); return true; }
+      if (e.key === "Escape") { bars.hideBar(); return false; }
+      return false;
+    },
+    onAtom: (el, b, atom, replace) => bars.atomCard(el, b, atom, replace),
+    onCodeLang: (anchor, b, langs, set) => bars.codeLang(anchor, b, langs, set),
+    onCopyCode: (text) => navigator.clipboard?.writeText(text).then(() => toast("Code copied")),
+    onHeadingLink: (b) => {
+      const h = headings(E.blocks).find((x) => x.index === E.indexOf(b.id));
+      const link = `${location.origin}/a/${enc(A.id)}#tab=${enc(D.tab)}&h=${enc(h?.slug || "")}`;
+      navigator.clipboard?.writeText(link).then(() => toast("Link to the heading copied"), () => toast(link));
+    },
+    onJump: (s) => jumpTo(s),
+    onToast: (t, err) => toast(t, { error: !!err }),
+    uploadFile: (file) => upload(file),
+    suggesting: () => D.mode === "suggest",
+    onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
+    onSuggestTyped: (sel) => side.onSuggestTyped(sel),
+  });
+
+  const bars = initDocBars({
+    E, stage,
+    page: {
+      readOnly: () => !!D.version || A.readOnly,
+      suggesting: () => D.mode === "suggest",
+      fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
+      setFonts: async (f) => { try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
+      comment: () => side.startComment(),
+      ask: () => askAgent(),
+      upload: (kind) => pickFile(kind),
+    },
+  });
+
+  const side = initDocSide({
+    E, threads: ctx.threads, id: A.id, margin, stage,
+    tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
+    goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
+    flush: () => flush(), ask: (text) => ctx.chat()?.open(text),
+    openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(),
+  });
+
+  let sideTimer = null;
+  const sideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => side.refresh(), 150); };
+
+  // ---------- fonts
+
+  function applyFonts() {
+    const f = { headings: "serif", body: "sans", ...(D.info.fonts || {}) };
+    const css = (v) => (v === "serif" ? "var(--doc-serif)" : v === "sans" ? "var(--doc-sans)" : v === "mono" ? "ui-monospace, Menlo, monospace" : `"${v}", var(--doc-sans)`);
+    page.style.setProperty("--doc-head-font", css(f.headings));
+    page.style.setProperty("--doc-body-font", css(f.body));
+  }
+  applyFonts();
+
+  // ---------- the title
+
+  function showTitle() {
+    if (document.activeElement === titleEl) return;
+    titleEl.textContent = A.title === DEFAULT_TITLE ? "" : A.title;
+    titleEl.classList.toggle("empty", !titleEl.textContent);
+  }
+  showTitle();
+  let titleTimer = null;
+  titleEl.addEventListener("input", () => {
+    titleEl.classList.toggle("empty", !titleEl.textContent.trim());
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(saveTitle, 500);
+  });
+  titleEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || (e.key === "ArrowDown" && !e.shiftKey)) { e.preventDefault(); saveTitle(); E.caret(E.blocks[0].id, 0); E.root.focus(); }
+  });
+  titleEl.addEventListener("paste", (e) => { e.preventDefault(); document.execCommand("insertText", false, (e.clipboardData.getData("text/plain") || "").replace(/\s+/g, " ")); });
+  titleEl.addEventListener("blur", () => { saveTitle(); showTitle(); });
+  async function saveTitle() {
+    clearTimeout(titleTimer);
+    const v = titleEl.textContent.replace(/\s+/g, " ").trim();
+    if (!v || v === A.title) return;
+    try { const a = await api.patch(A.id, { title: v }); A.title = a.title; ctx.renamed?.(a); } catch (e) { toast(e.message, { error: true }); }
+  }
+  hooks.renamed = (title) => { A.title = title; showTitle(); };
+
+  // ---------- tabs
+
+  async function openTab(tid, { keepScroll = false } = {}) {
+    await flush();
+    const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
+    const r = await req("GET", `${base}/tabs/${enc(t.id)}`);
+    D.tab = r.tab;
+    D.baseMd = r.markdown;
+    D.baseHash = r.hash;
+    E.setBlocks(parseDoc(r.markdown));
+    if (!keepScroll) stage.scrollTop = 0;
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}`);
+    try { localStorage.setItem(`oa-doc-tab-${A.id}`, D.tab); } catch {}
+    renderOutline();
+    side.refresh();
+    return r;
+  }
+
+  async function reloadInfo() {
+    try { D.info = await req("GET", base); } catch { return; }
+    applyFonts();
+    if (!D.info.tabs.some((t) => t.id === D.tab)) await openTab(D.info.tabs[0].id);
+    renderOutline();
+  }
+
+  // ---------- saving and merging
+
+  function scheduleSave() {
+    if (D.version) return;
+    clearTimeout(D.timer);
+    D.timer = setTimeout(save, 600);
+    setSaved("Saving…");
+  }
+  async function flush() {
+    clearTimeout(D.timer);
+    await save();
+    await side.flushSuggestions();
+  }
+  async function save() {
+    clearTimeout(D.timer);
+    if (D.saving) { D.again = true; return D.saving; }
+    const md = E.markdown();
+    if (md === D.baseMd) { setSaved(""); return; }
+    const sentBase = D.baseHash, tab = D.tab;
+    D.saving = (async () => {
+      try {
+        const r = await req("PUT", `${base}/tabs/${enc(tab)}`, { markdown: md, base: sentBase, client: CLIENT });
+        if (D.tab === tab && D.baseHash === sentBase) { D.baseMd = md; D.baseHash = r.hash; }
+        setSaved("Saved");
+      } catch (e) {
+        if (e.status === 409 && e.data?.markdown != null && D.tab === tab) { mergeIn(e.data.markdown, e.data.hash); D.again = true; }
+        else { setSaved("Not saved"); toast(`Not saved: ${e.message}`, { error: true }); }
+      }
+    })();
+    await D.saving;
+    D.saving = false;
+    if (D.again) { D.again = false; return save(); }
+  }
+
+  // Their text onto ours: blocks only we changed stay ours, blocks only they changed become theirs.
+  function mergeIn(theirMd, theirHash) {
+    const baseBlocks = parseDoc(D.baseMd);
+    const theirs = parseDoc(theirMd);
+    const { blocks, conflicts } = merge3(baseBlocks, E.blocks, theirs);
+    D.baseMd = theirMd;
+    D.baseHash = theirHash;
+    E.replaceKeepingCaret(blocks);
+    if (conflicts.length) {
+      for (const b of conflicts) E.els.get(b.id)?.classList.add("conflict");
+      setTimeout(() => { for (const b of conflicts) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
+      toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+    }
+    side.refresh();
+    outlineSoon();
+  }
+
+  const saved = document.createElement("span");
+  saved.className = "doc-saved";
+  $(".topbar .title-wrap").after(saved);
+  let savedTimer = null;
+  function setSaved(t) {
+    saved.textContent = t;
+    clearTimeout(savedTimer);
+    if (t === "Saved") savedTimer = setTimeout(() => { saved.textContent = ""; }, 1500);
+  }
+
+  // A change made elsewhere: the agent, the CLI, a file written on disk, another window.
+  async function onChange(path, evt = {}) {
+    if (path === "doc.json") { await reloadInfo(); if (evt.version && side.panelKind === "history") side.loadHistory(); return; }
+    if (path === "doc/suggestions.json") { side.loadSuggestions(); return; }
+    if (/^assets\//.test(path)) { if (side.panelKind === "history") side.loadHistory(); return; }
+    const m = /^doc\/([^/]+)\.md$/.exec(path || "");
+    if (!m) return;
+    const tab = evt.tab || m[1];
+    if (evt.version && side.panelKind === "history") side.loadHistory();
+    D.tabCache.delete(tab);
+    if (tab !== D.tab) { reloadInfo(); return; }
+    if (evt.client === CLIENT) return;
+    if (evt.hash && evt.hash === D.baseHash) return;
+    let r;
+    try { r = await req("GET", `${base}/tabs/${enc(tab)}`); } catch { return; }
+    if (r.hash === D.baseHash || tab !== D.tab) return;
+    if (D.saving) await D.saving;
+    if (r.hash === D.baseHash) return;
+    const mine = E.markdown() !== D.baseMd;
+    mergeIn(r.markdown, r.hash);
+    if (mine) scheduleSave();
+    if (!D.saving && E.markdown() === D.baseMd) setSaved("");
+  }
+
+  // ---------- pictures and videos
+
+  function pickFile(kind) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = kind === "video" ? "video/*" : kind === "image" ? "image/*" : "image/*,video/*";
+    input.addEventListener("change", () => { for (const f of input.files) E.insertMedia(f); });
+    input.click();
+  }
+  async function upload(file) {
+    const ext = (file.name.match(/\.[A-Za-z0-9]{1,5}$/) || [file.type.startsWith("video/") ? ".mp4" : ".png"])[0].toLowerCase();
+    const name = `${Date.now().toString(36)}-${(file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "file")}${ext}`;
+    const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: file });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    return `assets/${name}`;
+  }
+
+  // ---------- the outline: tabs and their headings
+
+  const outlineBtn = $("#doc-outline-btn"), mark = stage.querySelector(".doc-outline-mark"), pinned = stage.querySelector(".doc-outline-pinned");
+  let outlineCard = null, outlineTimer = null, expanded = new Set();
+  const outlineSoon = (ms = 250) => { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, ms); };
+  let showOnPage = false;
+  try { showOnPage = localStorage.getItem("oa-doc-outline") === "1"; } catch {}
+
+  function headsOf(t) {
+    if (t.id === D.tab) return headings(E.blocks).map((h) => ({ level: h.level, text: h.text, slug: h.slug }));
+    const seen = new Map();
+    return (t.headings || []).map((h) => { let s = slug(h.text); const n = seen.get(s) || 0; seen.set(s, n + 1); if (n) s += "-" + n; return { ...h, slug: s }; });
+  }
+  function outlineHtml(inCard) {
+    const rows = D.info.tabs.map((t) => {
+      const cur = t.id === D.tab;
+      const open = cur || expanded.has(t.id);
+      const hs = headsOf(t);
+      return `<div class="ol-tab${cur ? " cur" : ""}" data-tab="${esc(t.id)}">
+          <button type="button" class="ol-exp${open ? " open" : ""}" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
+          <button type="button" class="ol-name">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
+          <button type="button" class="icon-btn ol-more" aria-label="Tab options" aria-haspopup="menu">${icon("more", 14)}</button>
+        </div>${open ? hs.map((h) => `<button type="button" class="ol-h l${h.level}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}">${esc(h.text || "Untitled")}</button>`).join("") : ""}`;
+    }).join("");
+    return `${rows}<button type="button" class="ol-new">${icon("plus", 14)}New tab…</button>
+      ${inCard ? `<hr><label class="ol-pin"><span>Show on page</span><input type="checkbox" role="switch" ${showOnPage ? "checked" : ""}></label>` : ""}`;
+  }
+  function wireOutline(el) {
+    el.addEventListener("click", async (e) => {
+      const t = e.target;
+      const tabEl = t.closest("[data-tab]");
+      if (t.closest(".ol-exp")) { const id = tabEl.dataset.tab; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderOutline(); return; }
+      if (t.closest(".ol-name")) { if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab); return; }
+      if (t.closest(".ol-more")) { tabMenu(t.closest(".ol-more"), tabEl.dataset.tab); return; }
+      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab); jumpTo(b.dataset.slug); return; }
+      if (t.closest(".ol-new")) { newTab(); return; }
+    });
+    el.querySelector(".ol-pin input")?.addEventListener("change", (e) => { setPinned(e.target.checked); });
+  }
+  function renderOutline() {
+    if (outlineCard) { outlineCard.innerHTML = outlineHtml(true); }
+    pinned.hidden = !showOnPage;
+    document.body.classList.toggle("doc-outline-on", showOnPage);
+    if (showOnPage) pinned.innerHTML = outlineHtml(false) + `<button type="button" class="ol-unpin">${icon("x", 12)}Hide outline</button>`;
+  }
+  wireOutline(pinned);
+  pinned.addEventListener("click", (e) => { if (e.target.closest(".ol-unpin")) setPinned(false); });
+  function setPinned(v) {
+    showOnPage = v;
+    try { localStorage.setItem("oa-doc-outline", v ? "1" : ""); } catch {}
+    renderOutline();
+  }
+  function openOutline(anchor, hover = false) {
+    if (outlineCard) { if (!hover) closeOutline(); return; }
+    outlineCard = document.createElement("div");
+    outlineCard.className = "doc-card outline-card";
+    outlineCard.innerHTML = outlineHtml(true);
+    document.body.append(outlineCard);
+    wireOutline(outlineCard);
+    const r = anchor.getBoundingClientRect();
+    outlineCard.style.left = Math.max(8, r.left) + "px";
+    outlineCard.style.top = (anchor === mark ? Math.max(90, r.top - 40) : r.bottom + 6) + "px";
+    if (anchor === mark) outlineCard.style.left = (r.right + 8) + "px";
+    setTimeout(() => document.addEventListener("pointerdown", outsideOutline, true));
+    if (hover) outlineCard.addEventListener("mouseleave", () => setTimeout(() => { if (outlineCard && !outlineCard.matches(":hover") && !mark.matches(":hover") && !outlineCard.contains(document.activeElement)) closeOutline(); }, 250));
+  }
+  function outsideOutline(e) { if (outlineCard && !outlineCard.contains(e.target) && e.target !== outlineBtn && !outlineBtn.contains(e.target) && !e.target.closest(".menu")) closeOutline(); }
+  function closeOutline() { outlineCard?.remove(); outlineCard = null; document.removeEventListener("pointerdown", outsideOutline, true); }
+  outlineBtn.addEventListener("click", () => openOutline(outlineBtn));
+  mark.addEventListener("mouseenter", () => openOutline(mark, true));
+  mark.addEventListener("click", () => openOutline(mark));
+
+  function tabMenu(anchor, tid) {
+    const t = D.info.tabs.find((x) => x.id === tid);
+    openMenu(anchor, [
+      { label: "Rename", icon: "edit", onSelect: () => renameTab(tid) },
+      { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: async () => {
+        const ok = await confirmDialog({ title: `Delete “${t.title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
+        if (!ok) return;
+        try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { toast(e.message, { error: true }); }
+      } },
+    ], { align: "right" });
+  }
+  function renameTab(tid) {
+    const holder = (outlineCard || pinned).querySelector(`.ol-tab[data-tab="${CSS.escape(tid)}"] .ol-name`);
+    const t = D.info.tabs.find((x) => x.id === tid);
+    if (!holder) {
+      openOutline(outlineBtn);
+      return setTimeout(() => renameTab(tid), 30);
+    }
+    const input = document.createElement("input");
+    input.className = "ol-input";
+    input.value = t.title;
+    holder.replaceWith(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = async (ok) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (ok && v && v !== t.title) { try { await req("PATCH", `${base}/tabs/${enc(tid)}`, { title: v }); } catch (e) { toast(e.message, { error: true }); } }
+      await reloadInfo();
+    };
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
+    input.addEventListener("blur", () => finish(true));
+  }
+  async function newTab() {
+    try {
+      const r = await req("POST", `${base}/tabs`, {});
+      await reloadInfo();
+      await openTab(r.tab);
+      renameTab(r.tab);
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+
+  function jumpTo(s) {
+    const h = headings(E.blocks).find((x) => x.slug === s);
+    if (!h) return;
+    const b = E.blocks[h.index];
+    if (E.els.get(b.id)?.classList.contains("hidden")) { E.selectText(h.index, 0, 0); }
+    E.els.get(b.id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    E.caret(b.id, 0);
+  }
+
+  // ---------- Editing or Suggesting
+
+  const modeBtn = $("#doc-mode-btn");
+  function setMode(m) {
+    D.mode = m;
+    modeBtn.querySelector("span").textContent = m === "suggest" ? "Suggesting" : "Editing";
+    modeBtn.classList.toggle("suggesting", m === "suggest");
+    document.body.classList.toggle("doc-suggesting", m === "suggest");
+    bars.hideBar();
+    toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
+  }
+  modeBtn.addEventListener("click", () => openMenu(modeBtn, [
+    { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
+    { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits become suggestions", onSelect: () => setMode("suggest") },
+  ].map((it) => ({ ...it, label: it.label, badge: null })), { align: "right" }));
+
+  // ---------- the comments button and its menu
+
+  const cBtn = $("#comments-btn"), cMore = $("#comments-more");
+  $("#comments-split").hidden = false;
+  cBtn.dataset.tip = "Comments";
+  function syncCommentsBtn() { cBtn.setAttribute("aria-pressed", String(side.panelKind === "comments")); }
+  cBtn.addEventListener("click", () => {
+    const sel = E.getSel();
+    if (sel && !sel.collapsed) { side.startComment(); return; }
+    if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
+    syncCommentsBtn();
+  });
+  let hideMargin = false;
+  try { hideMargin = localStorage.getItem("oa-doc-hide-margin") === "1"; } catch {}
+  side.setHideMargin(hideMargin);
+  cMore.addEventListener("click", () => openMenu(cMore, [
+    { label: "Show all comments", icon: "comment", onSelect: () => { side.openPanel("all"); syncCommentsBtn(); } },
+    { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; try { localStorage.setItem("oa-doc-hide-margin", hideMargin ? "1" : ""); } catch {} side.setHideMargin(hideMargin); } },
+  ], { align: "right" }));
+
+  // ---------- New ▾
+
+  $("#doc-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
+    label: TYPES[t].label, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
+    disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
+    onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
+  }))));
+
+  // ---------- versions shown read-only
+
+  function openVersion({ v, html, summary, restore, tab }) {
+    D.version = v;
+    E.readOnly = true;
+    stage.querySelector(".doc-editor").hidden = true;
+    margin.hidden = true;
+    const box = stage.querySelector(".doc-version");
+    box.hidden = false;
+    box.innerHTML = `<div class="doc-blocks">${html}</div>`;
+    const bar = stage.querySelector(".doc-version-bar");
+    bar.hidden = false;
+    const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-key add"></span>added or changed <span class="v-key del"></span>removed · ${esc(summary)}</div></div>
+      <span class="grow"></span><button type="button" class="btn vb-back">Back to current</button><button type="button" class="btn primary vb-restore">Restore this version</button>`;
+    bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
+    bar.querySelector(".vb-restore").addEventListener("click", restore);
+    document.body.classList.add("doc-viewing-version");
+    stage.scrollTop = 0;
+  }
+  function closeVersion() {
+    if (!D.version) return;
+    D.version = null;
+    E.readOnly = A.readOnly;
+    stage.querySelector(".doc-editor").hidden = false;
+    stage.querySelector(".doc-version").hidden = true;
+    stage.querySelector(".doc-version").textContent = "";
+    stage.querySelector(".doc-version-bar").hidden = true;
+    document.body.classList.remove("doc-viewing-version");
+    side.refresh();
+  }
+
+  // ---------- asking the agent
+
+  function askAgent() {
+    const sel = E.getSel();
+    let text = `About this doc${D.info.tabs.length > 1 ? `, tab “${D.info.tabs.find((t) => t.id === D.tab)?.title}”` : ""}: `;
+    if (sel && !sel.collapsed && sel.a.bid === sel.f.bid) {
+      const words = plainOf(E.byId(sel.a.bid)).slice(sel.a.off, sel.f.off).trim();
+      if (words) text = `About “${words.length > 80 ? words.slice(0, 80) + "…" : words}”: `;
+    }
+    ctx.chat()?.open(text);
+  }
+
+  // ---------- the first tab to show
+
+  const h = new URLSearchParams(location.hash.slice(1));
+  let first = h.get("tab");
+  const cm = /^#comment-(.+)$/.exec(location.hash);
+  if (cm) { await ctx.threads.load(); const t = ctx.threads.thread(cm[1]); if (t?.anchor?.tab) first = t.anchor.tab; }
+  if (!first) try { first = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
+  if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
+  await openTab(first);
+  await side.loadSuggestions();
+  ctx.threads.load().then(() => {
+    side.refresh();
+    if (cm && ctx.threads.thread(cm[1])) side.activate("thread", cm[1], true);
+  });
+  if (h.get("h")) setTimeout(() => jumpTo(h.get("h")), 50);
+  else if (!plainOf(E.blocks[0] || {}) && E.blocks.length === 1 && !A.readOnly) (titleEl.textContent ? E.focus() : titleEl.focus());
+
+  addEventListener("resize", () => side.placeCards());
+  addEventListener("beforeunload", (e) => { if (E.markdown() !== D.baseMd) { save(); e.preventDefault(); } });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+
+  // ---------- what the artifact page asks of a doc
+
+  return {
+    E, side, bars,
+    onChange,
+    refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = r.markdown; D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
+    history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
+    closePanels() { side.closePanel(); syncCommentsBtn(); },
+    openExport: () => side.openExport(ctx.info || {}),
+    openHistory: () => side.openHistory(),
+    outlineShown: () => showOnPage, setOutlineShown: (v) => setPinned(v),
+    marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
+    renamed: (title) => hooks.renamed(title),
+    async findIn(q) {
+      const needle = q.toLowerCase();
+      const out = [];
+      const many = D.info.tabs.length > 1;
+      for (const t of [D.info.tabs.find((x) => x.id === D.tab), ...D.info.tabs.filter((x) => x.id !== D.tab)]) {
+        let blocks;
+        if (t.id === D.tab) blocks = E.blocks;
+        else {
+          if (!D.tabCache.has(t.id)) { try { D.tabCache.set(t.id, parseDoc((await req("GET", `${base}/tabs/${enc(t.id)}`)).markdown)); } catch { D.tabCache.set(t.id, []); } }
+          blocks = D.tabCache.get(t.id);
+        }
+        blocks.forEach((b, bi) => {
+          const p = plainOf(b);
+          const low = p.toLowerCase();
+          for (let k = low.indexOf(needle); k >= 0 && needle; k = low.indexOf(needle, k + needle.length)) {
+            const at = k;
+            out.push({
+              label: p.slice(Math.max(0, at - 24), at + needle.length + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
+              go: async () => { if (D.tab !== t.id) await openTab(t.id); if (TEXT_OK(E.blocks[bi])) E.selectText(bi, at, at + needle.length); else E.els.get(E.blocks[bi]?.id)?.scrollIntoView({ block: "center" }); },
+            });
+          }
+        });
+      }
+      return out;
+    },
+    exportItems: (info) => [
+      { label: "Word (.docx)", icon: "download", onSelect: () => downloadFrom("docx") },
+      { label: info.export ? "PDF" : "PDF needs Chrome or Chromium on this computer", icon: "download", disabled: !info.export, onSelect: () => downloadFrom("pdf") },
+      { label: "Markdown", icon: "download", onSelect: () => downloadFrom("md") },
+      { label: "HTML", icon: "download", onSelect: () => downloadFrom("html") },
+    ],
+    moreMenu: (anchor, H) => moreMenu(anchor, H),
+  };
+
+  async function downloadFrom(f) {
+    await flush();
+    const busy = toast("Exporting…", { ms: 60000 });
+    try {
+      const res = await fetch(`${base}/export?format=${f}&tab=${enc(D.tab)}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = m ? decodeURIComponent(m[1]) : `document.${f}`; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      busy.remove();
+    } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+  }
+
+  // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,
+  // Details (with our Copy link and Open chat), Delete.
+  function moreMenu(anchor, H) {
+    const items = [
+      { head: `Updated ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
+      { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
+      "-",
+      { label: "Export", icon: "download", onSelect: () => side.openExport(H.info || {}) },
+      "-",
+      { label: "Edit", icon: "undo", items: [
+        { label: "Undo", hint: K("⌘Z"), disabled: !E.canUndo, onSelect: () => E.undo() },
+        { label: "Redo", hint: K("⇧⌘Z"), disabled: !E.canRedo, onSelect: () => E.redo() },
+        { label: "Find", hint: K("⌘F"), onSelect: () => H.find?.() },
+      ] },
+      { label: "View", icon: "zoomIn", items: [
+        { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
+        { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
+      ] },
+      "-",
+      { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
+      { label: "Rename", icon: "edit", onSelect: () => { titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
+      { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
+      { label: "Refresh", icon: "refresh", onSelect: () => H.refresh() },
+      { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
+        { label: "Open chat", icon: "chat", onSelect: () => ctx.chat()?.open("") },
+      ] }) },
+      "-",
+      { label: "Delete", icon: "trash", danger: true, onSelect: () => H.remove() },
+    ];
+    openMenu(anchor, items);
+  }
+}
+
+const TEXT_OK = (b) => b && b.inl;

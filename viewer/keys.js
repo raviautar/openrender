@@ -1,0 +1,87 @@
+// OpenRender keyboard preferences and the Keyboard shortcuts dialog (⌘/). Kept per browser: whether single-key
+// shortcuts (V, T, N, [, ...) work, and whether layout guides show. The dialog lists only what works here.
+
+import { icon, esc, store } from "./ui.js";
+
+export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
+export const singleKeys = () => store("oa-single-keys") !== "off";
+export const setSingleKeys = (on) => store("oa-single-keys", on ? "on" : "off");
+export const guidesOn = () => store("oa-guides") !== "off";
+export const setGuides = (on) => { store("oa-guides", on ? "on" : "off"); document.body.classList.toggle("no-guides", !on); };
+document.body.classList.toggle("no-guides", !guidesOn());
+
+// [group, [[name, keys...]]]; keys are shown as key caps, "or" between choices.
+const DESIGN = [
+  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Select all", "⌘A"],
+    ["Find", "⌘F"], ["Comment", "C"], ["Copy link", "⌥⌘L"], ["Copy as PNG", "⇧⌘C"], ["Keyboard shortcuts", "⌘/"]]],
+  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Artboard", "A"], ["Note", "S"], ["Pen", "P"], ["Rectangle", "R"],
+    ["Ellipse", "O"], ["Line", "L"], ["Arrow", "⇧L"], ["Table", "⇧T"]]],
+  ["Text", [["Edit or open what is selected", "↵"], ["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"],
+    ["Link", "⇧⌘U"], ["Bulleted list", "⇧⌘8"], ["Numbered list", "⇧⌘7"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"], ["Next table cell", "⇥"]]],
+  ["Objects", [["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⌘L"], ["Bring to front", "]", "⌥⌘]"],
+    ["Send to back", "[", "⌥⌘["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Copy properties", "⌥⌘C"], ["Paste properties", "⌥⌘V"],
+    ["Scale", "K"], ["Move a little", "→"], ["Move more", "⇧→"], ["Wrap in flex", "⇧A"], ["Flip horizontal", "⇧H"], ["Flip vertical", "⇧V"],
+    ["Swap fill and border", "⇧X"], ["Remove fill", "X"], ["Align left", "⌥A"], ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"],
+    ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"]]],
+  ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit artboards", "⇧1"], ["Zoom to selection", "⇧2"], ["Zoom to 100%", "⌘0", "⇧0"],
+    ["Hold, then click or drag to zoom", "Z"], ["Hold to move the view", "Space"], ["Next artboard", "N", "Page Down"],
+    ["Previous artboard", "⇧N", "Page Up"], ["Layout guides", "⇧G"], ["Play", "⌘↵"], ["Show or hide panels", "⌘\\"]]],
+];
+const WHITEBOARD = [
+  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Duplicate", "⌘D"], ["Delete", "⌫"], ["Select all", "⌘A"],
+    ["Find", "⌘F"], ["Comment", "C"], ["Copy link to item", "⌥⌘L"], ["Keyboard shortcuts", "⌘/"]]],
+  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Section", "F"], ["Sticky", "S"], ["Draw", "P"], ["Shape", "R"], ["Connector", "L"]]],
+  ["Objects", [["Edit the words", "↵"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Move a little", "→"], ["Move more", "⇧→"],
+    ["Next table cell", "⇥"]]],
+  ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the board", "⌘0", "⇧1"], ["Zoom to 100%", "⇧0"], ["Hold to move the view", "Space"],
+    ["Next page", "Page Down"], ["Previous page", "Page Up"]]],
+];
+
+const SLIDES = [
+  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Find", "⌘F"],
+    ["Comment", "C", "⌥⌘M"], ["Copy link to slide", "⌥⌘L"], ["Ask agent", "⌘'"], ["Keyboard shortcuts", "⌘/"]]],
+  ["Tools", [["Add slide", "⌃M"], ["Text", "T"], ["Rectangle", "R"], ["Rounded rectangle", "⇧R"], ["Ellipse", "O"], ["Diamond", "D"],
+    ["Line", "L"], ["Arrow", "⇧L"]]],
+  ["Text", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"], ["Bulleted list", "⇧⌘8"],
+    ["Numbered list", "⇧⌘7"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"]]],
+  ["Objects", [["Edit the words", "↵"], ["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⌘L"],
+    ["Bring to front", "]"], ["Send to back", "["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Copy properties", "⌥⌘C"],
+    ["Paste properties", "⌥⌘V"], ["Scale", "K"], ["Move a little", "→"], ["Move more", "⇧→"], ["Align left", "⌥A"],
+    ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"], ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"]]],
+  ["View", [["Next slide", "→", "↓", "Page Down"], ["Previous slide", "←", "↑", "Page Up"], ["Present", "⌘↵"], ["Present from the beginning", "⇧⌘↵"],
+    ["Go to a slide while presenting", "1–9"], ["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the slide", "⌘0"], ["Zoom to selection", "⇧2"],
+    ["Zoom to 100%", "⇧0"], ["Hold to move the view", "Space"], ["Show or hide the slide thumbnails", "⌘\\"]]],
+];
+
+const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl" };
+function caps(k) {
+  if (/^(Space|Page Down|Page Up|1–9)$/.test(k)) return `<kbd class="wide">${esc(k)}</kbd>`;
+  const mods = [], rest = [];
+  for (const c of k) (MOD_NAMES[c] ? mods : rest).push(c);
+  const parts = [...mods.map((m) => (IS_MAC ? m : MOD_NAMES[m])), rest.join("")];
+  return parts.map((p) => `<kbd>${esc(p)}</kbd>`).join("");
+}
+
+export function openShortcuts(kind = "design") {
+  document.querySelector(".keys-dialog")?.close();
+  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : DESIGN;
+  const d = document.createElement("dialog");
+  d.className = "oa-dialog keys-dialog";
+  d.setAttribute("aria-labelledby", "keys-title");
+  const col = (gs) => gs.map(([g, rows]) => `<section><h3>${esc(g)}</h3>${rows.map(([name, ...keys]) =>
+    `<div class="krow"><span>${esc(name)}</span><span class="kk">${keys.map(caps).join('<span class="or">or</span>')}</span></div>`).join("")}</section>`).join("");
+  const half = kind === "whiteboard" ? 2 : 2;
+  d.innerHTML = `<div class="sh-head"><h2 id="keys-title">Keyboard shortcuts</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
+    <div class="kcols"><div>${col(groups.slice(0, half))}</div><div>${col(groups.slice(half))}</div></div>
+    <label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">Tools and actions on one key, like V, T or [. Turn them off when they get in the way.</span></span>
+      <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>`;
+  document.body.append(d);
+  d.querySelector(".sh-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  d.querySelector(".kswitch input").addEventListener("change", (e) => setSingleKeys(e.target.checked));
+  d.showModal();
+  d.querySelector(".sh-close").focus();
+  return d;
+}

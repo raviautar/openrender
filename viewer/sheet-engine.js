@@ -1,0 +1,539 @@
+// OpenRender sheets: the calculation engine, shared by the page and the server, so the numbers an agent reads are
+// the numbers the person sees.
+//
+//   const e = createEngine(model)       model = {book: {sheets: [{id, name}], names, locale, timeZone},
+//                                                sheets: {id: {cells: {A1: {v} | {f: "=..."}, ...}}}}
+//   e.value(sid, r, c)                  the value shown in a cell (0-based r, c): computed, typed or spilled
+//   e.show(sid, r, c) -> {text, color?, error?, fmt}   the value in its number format
+//   e.touch(sid, ["A1", ...])           after those cells changed in the model: recalculates only what depends on them
+//   e.rebuild()                         after rows, columns, sheets or names changed
+//   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
+//   e.bounds(sid) -> {rows, cols}       the used part, spills included
+//
+// Every formula cell keeps the cells and ranges it reads. A change finds what reads it (single cells through a map,
+// ranges through buckets of 256 rows per column, tall and wide ranges in their own lists), orders those formulas so
+// each comes after what it reads (an explicit stack, no recursion), marks loops #CYCLE! and evaluates each once.
+// A formula that gives an array spills it into the cells right and below, unless one of them holds something: then
+// it shows #SPILL!. Cells that read spilled values are worked out again in a second pass.
+
+import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, compareValues } from "./sheet-funcs.js";
+import { formatValue, nowIn, toSerial, isDateFormat, loc } from "./sheet-format.js";
+
+const KEY = (r, c) => r * MAX_COLS + c;
+const BLOCK = 256;
+const VOLATILE = new Set(["TODAY", "NOW"]);
+const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
+const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
+
+export function createEngine(model, opts = {}) {
+  const sheets = new Map();          // sid -> S
+  let byName = new Map();            // lower name -> sid
+  let names = new Map();             // lower name -> {sid, r1, c1, r2, c2} | null
+  let clock = opts.now || (() => Date.now());
+
+  // ---------- reading the model
+
+  function newSheet(id, name) {
+    return { id, name, cells: new Map(), maxR: -1, maxC: -1, spills: new Map(), anchors: new Set(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set() };
+  }
+
+  function loadNames() {
+    byName = new Map();
+    for (const s of model.book?.sheets || []) byName.set(String(s.name).toLowerCase(), s.id);
+    names = new Map();
+    for (const [n, ref] of Object.entries(model.book?.names || {})) names.set(n.toLowerCase(), resolveRangeText(String(ref)));
+  }
+  function resolveRangeText(t) {
+    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(t.trim());
+    const sheetName = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : null;
+    const g = parseRange(m ? m[3] : t);
+    if (!g) return null;
+    const sid = sheetName ? byName.get(sheetName.toLowerCase()) : model.book?.sheets?.[0]?.id;
+    return sid ? { sid, ...g } : null;
+  }
+
+  function rebuild() {
+    sheets.clear();
+    loadNames();
+    for (const s of model.book?.sheets || []) sheets.set(s.id, newSheet(s.id, s.name));
+    const all = [];
+    for (const S of sheets.values()) {
+      const cells = model.sheets?.[S.id]?.cells || {};
+      for (const [a, raw] of Object.entries(cells)) {
+        const p = parseAddr(a);
+        if (!p || !raw) continue;
+        const rec = makeRec(S, p.r, p.c, raw);
+        S.cells.set(rec.key, rec);
+        grow(S, p.r, p.c);
+        if (rec.f) all.push(rec);
+      }
+    }
+    for (const rec of all) register(rec);
+    recalc(new Set(all), []);
+  }
+
+  function grow(S, r, c) { if (r > S.maxR) S.maxR = r; if (c > S.maxC) S.maxC = c; }
+
+  function makeRec(S, r, c, raw) {
+    const rec = { sid: S.id, r, c, key: KEY(r, c), raw, f: null, ast: null, deps: [], v: null, arr: null, area: null, want: null, cyc: false, vol: false, lit: null };
+    if (typeof raw.f === "string" && raw.f.startsWith("=") && raw.f.length > 1) {
+      rec.f = raw.f;
+      try { rec.ast = parse(raw.f); } catch { rec.ast = null; }
+    } else rec.lit = raw.v === undefined ? null : raw.v;
+    return rec;
+  }
+
+  // ---------- who reads what
+
+  function depsOf(rec) {
+    const out = [];
+    let vol = false, named = false;
+    const walk = (n) => {
+      if (!n) return;
+      if (n.t === "ref" || n.t === "range") {
+        const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
+        if (!sid) return;
+        if (n.t === "ref") out.push({ sid, r1: n.r, c1: n.c, r2: n.r, c2: n.c });
+        else out.push({ sid, r1: n.r1, c1: n.c1, r2: n.r2, c2: n.c2 });
+      } else if (n.t === "name") {
+        const g = names.get(n.name.toLowerCase());
+        named = true;
+        if (g) out.push({ ...g });
+      } else if (n.t === "fn") {
+        if (VOLATILE.has(n.name)) vol = true;
+        n.args.forEach(walk);
+      } else if (n.t === "bin") { walk(n.a); walk(n.b); }
+      else if (n.t === "neg" || n.t === "pct") walk(n.a);
+    };
+    walk(rec.ast);
+    rec.vol = vol;
+    rec.named = named;
+    return out;
+  }
+
+  function register(rec) {
+    rec.deps = depsOf(rec);
+    for (const d of rec.deps) {
+      const S = sheets.get(d.sid);
+      if (!S) continue;
+      const entry = { r1: d.r1, c1: d.c1, r2: d.r2, c2: d.c2, rec };
+      d.entry = entry;
+      const h = d.r2 - d.r1 + 1, w = d.c2 - d.c1 + 1;
+      if (h === 1 && w === 1) {
+        const k = KEY(d.r1, d.c1);
+        let set = S.single.get(k);
+        if (!set) S.single.set(k, (set = new Set()));
+        set.add(rec);
+        d.kind = "single";
+      } else if (w > 64) { S.wide.add(entry); d.kind = "wide"; }
+      else if (h > 1024) {
+        for (let c = d.c1; c <= d.c2; c++) { let set = S.tall.get(c); if (!set) S.tall.set(c, (set = new Set())); set.add(entry); }
+        d.kind = "tall";
+      } else {
+        for (let c = d.c1; c <= d.c2; c++) for (let b = d.r1 >> 8; b <= d.r2 >> 8; b++) {
+          const k = c * 4200 + b;
+          let set = S.blocks.get(k);
+          if (!set) S.blocks.set(k, (set = new Set()));
+          set.add(entry);
+        }
+        d.kind = "block";
+      }
+    }
+  }
+
+  function unregister(rec) {
+    for (const d of rec.deps) {
+      const S = sheets.get(d.sid);
+      if (!S) continue;
+      if (d.kind === "single") S.single.get(KEY(d.r1, d.c1))?.delete(rec);
+      else if (d.kind === "wide") S.wide.delete(d.entry);
+      else if (d.kind === "tall") for (let c = d.c1; c <= d.c2; c++) S.tall.get(c)?.delete(d.entry);
+      else if (d.kind === "block") for (let c = d.c1; c <= d.c2; c++) for (let b = d.r1 >> 8; b <= d.r2 >> 8; b++) S.blocks.get(c * 4200 + b)?.delete(d.entry);
+    }
+    rec.deps = [];
+  }
+
+  function readersOf(sid, r, c, out) {
+    const S = sheets.get(sid);
+    if (!S) return;
+    const one = S.single.get(KEY(r, c));
+    if (one) for (const rec of one) out.add(rec);
+    const blk = S.blocks.get(c * 4200 + (r >> 8));
+    if (blk) for (const e of blk) if (r >= e.r1 && r <= e.r2) out.add(e.rec);
+    const tall = S.tall.get(c);
+    if (tall) for (const e of tall) if (r >= e.r1 && r <= e.r2) out.add(e.rec);
+    for (const e of S.wide) if (r >= e.r1 && r <= e.r2 && c >= e.c1 && c <= e.c2) out.add(e.rec);
+  }
+
+  // ---------- values
+
+  function valueAt(sid, r, c) {
+    const S = sheets.get(sid);
+    if (!S) return E.REF;
+    const rec = S.cells.get(KEY(r, c));
+    if (rec && rec.f) return rec.v;
+    if (rec && rec.lit != null) return rec.lit;
+    const o = S.spills.get(KEY(r, c));
+    if (o) return o.arr[r - o.r]?.[c - o.c] ?? null;
+    return null;
+  }
+
+  function read(ref) {
+    const S = sheets.get(ref.sheet);
+    if (!S) return [[E.REF]];
+    let { r1, c1, r2, c2 } = ref;
+    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.max(r1, S.maxR);
+    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.max(c1, S.maxC);
+    const out = new Array(r2 - r1 + 1);
+    for (let r = r1; r <= r2; r++) {
+      const row = new Array(c2 - c1 + 1);
+      for (let c = c1; c <= c2; c++) row[c - c1] = valueAt(ref.sheet, r, c);
+      out[r - r1] = row;
+    }
+    return out;
+  }
+
+  const X = {
+    read,
+    cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
+    now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
+    get locale() { return model.book?.locale || "en-US"; },
+    here: { sheet: null, r: 0, c: 0 },
+    // the number format of a column's data (below its header), for what a pivot table adds up
+    fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }),
+  };
+
+  // ---------- evaluating
+
+  function ev(n, rec) {
+    switch (n.t) {
+      case "num": case "str": case "bool": return n.v;
+      case "err": return err(n.v);
+      case "blank": return null;
+      case "ref": case "range": {
+        const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
+        if (!sid) return E.REF;
+        return n.t === "ref" ? new Ref(sid, n.r, n.c) : new Ref(sid, n.r1, n.c1, n.r2, n.c2);
+      }
+      case "name": {
+        const g = names.get(n.name.toLowerCase());
+        if (!g) return E.NAME;
+        return new Ref(g.sid, g.r1, g.c1, g.r2, g.c2);
+      }
+      case "arr": return n.rows.map((row) => row.map((x) => ev(x, rec)));
+      case "neg": return unary(ev(n.a, rec), (v) => { const x = toNum(v); return isErr(x) ? x : -x; });
+      case "pct": return unary(ev(n.a, rec), (v) => { const x = toNum(v); return isErr(x) ? x : x / 100; });
+      case "bin": return binary(n.op, ev(n.a, rec), ev(n.b, rec));
+      case "fn": {
+        const f = FUNCS[n.name];
+        if (!f) return E.NAME;
+        const args = n.args.map((a) => (a.t === "blank" ? null : ev(a, rec)));
+        try { return f.fn(args, X); } catch { return E.VALUE; }
+      }
+    }
+    return E.ERROR;
+  }
+
+  const asOperand = (v) => (isRef(v) ? (v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v)) : v);
+  function unary(v, fn) {
+    v = asOperand(v);
+    return Array.isArray(v) ? v.map((row) => row.map(fn)) : fn(v);
+  }
+  function op(o, x, y) {
+    if (isErr(x)) return x;
+    if (isErr(y)) return y;
+    if (o === "&") return toStr(x, X.locale) + toStr(y, X.locale);
+    if (o === "=" || o === "<>" || o === "<" || o === ">" || o === "<=" || o === ">=") {
+      const k = compareValues(x, y);
+      return o === "=" ? k === 0 : o === "<>" ? k !== 0 : o === "<" ? k < 0 : o === ">" ? k > 0 : o === "<=" ? k <= 0 : k >= 0;
+    }
+    const a = toNum(x), b = toNum(y);
+    if (isErr(a)) return a;
+    if (isErr(b)) return b;
+    if (o === "+") return a + b;
+    if (o === "-") return a - b;
+    if (o === "*") return a * b;
+    if (o === "/") return b === 0 ? E.DIV0 : a / b;
+    if (o === "^") { const p = Math.pow(a, b); return Number.isFinite(p) ? p : E.NUM; }
+    return E.ERROR;
+  }
+  function binary(o, x, y) {
+    x = asOperand(x); y = asOperand(y);
+    const ax = Array.isArray(x), ay = Array.isArray(y);
+    if (!ax && !ay) return op(o, x, y);
+    const R = Math.max(ax ? x.length : 1, ay ? y.length : 1), C = Math.max(ax ? x[0]?.length || 0 : 1, ay ? y[0]?.length || 0 : 1);
+    const at = (v, isA, r, c) => (!isA ? v : v[v.length === 1 ? 0 : r]?.[v[0].length === 1 ? 0 : c] ?? E.NA);
+    const out = [];
+    for (let r = 0; r < R; r++) { const row = []; for (let c = 0; c < C; c++) row.push(op(o, at(x, ax, r, c), at(y, ay, r, c))); out.push(row); }
+    return out;
+  }
+
+  // A formula's result: a value, or an array that spills.
+  function result(v) {
+    if (isRef(v)) v = v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v);
+    if (Array.isArray(v)) {
+      const meta = v.meta;
+      v = v.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : Array.isArray(x) ? E.VALUE : x)));
+      if (!v.length || !v[0].length) return { v: E.VALUE };
+      if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? 0 };
+      if (meta) v.meta = meta;
+      return { v: v[0][0] ?? 0, arr: v };
+    }
+    if (v == null) return { v: 0 };
+    if (typeof v === "number" && !Number.isFinite(v)) return { v: E.NUM };
+    return { v };
+  }
+
+  // Evaluate one formula; returns the cells whose shown value changed through its spill.
+  function evaluate(rec, changed) {
+    const S = sheets.get(rec.sid);
+    X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
+    let out;
+    if (rec.cyc) out = { v: E.CYCLE };
+    else if (!rec.ast) out = { v: E.ERROR };
+    else out = result(ev(rec.ast, rec));
+    const old = rec.area;
+    const oldArr = rec.arr;
+    // take back the old spill
+    if (old) { for (let r = rec.r; r <= old.r2; r++) for (let c = rec.c; c <= old.c2; c++) if (r !== rec.r || c !== rec.c) { if (S.spills.get(KEY(r, c)) === rec) S.spills.delete(KEY(r, c)); } S.anchors.delete(rec); }
+    rec.area = null; rec.arr = null; rec.want = null;
+    if (out.arr) {
+      const r2 = rec.r + out.arr.length - 1, c2 = rec.c + out.arr[0].length - 1;
+      let blocked = r2 >= MAX_ROWS || c2 >= MAX_COLS;
+      for (let r = rec.r; r <= r2 && !blocked; r++) for (let c = rec.c; c <= c2; c++) {
+        if (r === rec.r && c === rec.c) continue;
+        const o = S.cells.get(KEY(r, c));
+        if ((o && (o.f || o.lit != null)) || (S.spills.get(KEY(r, c)) && S.spills.get(KEY(r, c)) !== rec)) { blocked = true; break; }
+      }
+      if (blocked) { rec.v = E.SPILL; rec.want = { r2, c2 }; S.anchors.add(rec); }
+      else {
+        rec.v = out.arr[0][0] ?? 0;
+        rec.arr = out.arr; rec.area = { r2, c2 };
+        for (let r = rec.r; r <= r2; r++) for (let c = rec.c; c <= c2; c++) if (r !== rec.r || c !== rec.c) S.spills.set(KEY(r, c), rec);
+        S.anchors.add(rec);
+        grow(S, r2, c2);
+      }
+    } else rec.v = out.v;
+    // cells whose spilled value changed
+    if (changed && (old || rec.area)) {
+      const R2 = Math.max(old?.r2 ?? rec.r, rec.area?.r2 ?? rec.r), C2 = Math.max(old?.c2 ?? rec.c, rec.area?.c2 ?? rec.c);
+      for (let r = rec.r; r <= R2; r++) for (let c = rec.c; c <= C2; c++) {
+        if (r === rec.r && c === rec.c) continue;
+        const a = oldArr && old && r <= old.r2 && c <= old.c2 ? oldArr[r - rec.r][c - rec.c] : undefined;
+        const b = rec.arr && r <= rec.area.r2 && c <= rec.area.c2 ? rec.arr[r - rec.r][c - rec.c] : undefined;
+        if (a !== b) changed.push([rec.sid, r, c]);
+      }
+    }
+  }
+
+  // ---------- recalculating
+
+  function precedents(rec, dirty) {
+    const out = [];
+    for (const d of rec.deps) {
+      const S = sheets.get(d.sid);
+      if (!S) continue;
+      const area = (d.r2 - d.r1 + 1) * (d.c2 - d.c1 + 1);
+      if (area <= 64 || area <= dirty.size) {
+        const r2 = Math.min(d.r2, S.maxR), c2 = Math.min(d.c2, S.maxC);
+        for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
+          const p = S.cells.get(KEY(r, c));
+          if (p && p.f && dirty.has(p)) out.push(p);
+        }
+      } else {
+        for (const p of dirty) if (p.sid === d.sid && p.r >= d.r1 && p.r <= d.r2 && p.c >= d.c1 && p.c <= d.c2) out.push(p);
+      }
+      for (const a of S.anchors) {
+        if (!dirty.has(a) || a === rec) continue;
+        const g = a.area || a.want;
+        if (g && a.r <= d.r2 && g.r2 >= d.r1 && a.c <= d.c2 && g.c2 >= d.c1) out.push(a);
+      }
+    }
+    return out;
+  }
+
+  function order(dirty) {
+    const state = new Map(), out = [];
+    for (const start of dirty) {
+      if (state.get(start)) continue;
+      state.set(start, 1);
+      const stack = [{ rec: start, ps: precedents(start, dirty), i: 0 }];
+      while (stack.length) {
+        const top = stack[stack.length - 1];
+        if (top.i >= top.ps.length) { state.set(top.rec, 2); out.push(top.rec); stack.pop(); continue; }
+        const p = top.ps[top.i++];
+        const s = state.get(p);
+        if (s === 2) continue;
+        if (s === 1) {
+          // a loop: everything on the stack from p up reads itself
+          for (let k = stack.length - 1; k >= 0; k--) { stack[k].rec.cyc = true; if (stack[k].rec === p) break; }
+          continue;
+        }
+        state.set(p, 1);
+        stack.push({ rec: p, ps: precedents(p, dirty), i: 0 });
+      }
+    }
+    return out;
+  }
+
+  // dirty: formula cells to work out; positions: [sid, r, c] whose values changed.
+  function recalc(dirty, positions) {
+    for (let pass = 0; pass < 32; pass++) {
+      const queue = positions.slice();
+      for (const rec of dirty) queue.push([rec.sid, rec.r, rec.c]);
+      for (let i = 0; i < queue.length; i++) {
+        const [sid, r, c] = queue[i];
+        const found = new Set();
+        readersOf(sid, r, c, found);
+        // a formula whose spill is held up by this cell, or spills over it
+        const S = sheets.get(sid);
+        if (S) for (const a of S.anchors) { const g = a.area || a.want; if (g && r >= a.r && r <= g.r2 && c >= a.c && c <= g.c2 && (r !== a.r || c !== a.c)) found.add(a); }
+        for (const rec of found) {
+          if (dirty.has(rec)) continue;
+          dirty.add(rec);
+          queue.push([rec.sid, rec.r, rec.c]);
+          const g = rec.area || rec.want;
+          if (g) for (let rr = rec.r; rr <= g.r2; rr++) for (let cc = rec.c; cc <= g.c2; cc++) if (rr !== rec.r || cc !== rec.c) queue.push([rec.sid, rr, cc]);
+        }
+      }
+      for (const rec of dirty) rec.cyc = false;
+      const changed = [];
+      for (const rec of order(dirty)) evaluate(rec, changed);
+      if (!changed.length) return;
+      positions = changed;
+      dirty = new Set();
+    }
+  }
+
+  // ---------- changes from the model
+
+  function touch(sid, list) {
+    const S = sheets.get(sid);
+    if (!S) return rebuild();
+    const cells = model.sheets?.[sid]?.cells || {};
+    const dirty = new Set(), positions = [];
+    for (const a of list) {
+      const p = parseAddr(a);
+      if (!p) continue;
+      const k = KEY(p.r, p.c);
+      const old = S.cells.get(k);
+      if (old) {
+        if (old.f) unregister(old);
+        if (old.area) {
+          // its spilled cells are emptied
+          for (let r = old.r; r <= old.area.r2; r++) for (let c = old.c; c <= old.area.c2; c++) if (S.spills.get(KEY(r, c)) === old) { S.spills.delete(KEY(r, c)); positions.push([sid, r, c]); }
+        }
+        S.anchors.delete(old);
+        S.cells.delete(k);
+      }
+      const raw = cells[a] || cells[addr(p.r, p.c)];
+      if (raw) {
+        const rec = makeRec(S, p.r, p.c, raw);
+        S.cells.set(k, rec);
+        grow(S, p.r, p.c);
+        if (rec.f) { register(rec); dirty.add(rec); }
+      }
+      positions.push([sid, p.r, p.c]);
+    }
+    for (const S2 of sheets.values()) for (const rec of S2.cells.values()) if (rec.vol) dirty.add(rec);
+    recalc(dirty, positions);
+  }
+
+  // ---------- what the page and the tools read
+
+  function fmtOf(sid, r, c) {
+    const S = sheets.get(sid);
+    const rec = S?.cells.get(KEY(r, c));
+    if (rec?.raw?.fmt) return rec.raw.fmt;
+    if (!rec) {
+      const o = S?.spills.get(KEY(r, c));
+      return o ? (o.arr?.meta ? metaFmt(o, r, c) : autoFmt(o)) : null;
+    }
+    if (rec.f && rec.arr?.meta) return metaFmt(rec, r, c);
+    return rec.f ? autoFmt(rec) : null;
+  }
+  // a pivot table's formats: its header row, then each column's
+  function metaFmt(o, r, c) {
+    const m = o.arr.meta, i = c - o.c;
+    return (r === o.r ? m.headFmt?.[i] : m.colFmt?.[i]) || null;
+  }
+  // the formula whose spill holds this cell, or the formula itself when it spills
+  function ownerAt(sid, r, c) {
+    const S = sheets.get(sid);
+    const rec = S?.cells.get(KEY(r, c));
+    if (rec) return rec.f && rec.arr ? rec : null;
+    return S?.spills.get(KEY(r, c)) || null;
+  }
+  // A formula with no format of its own takes a date, currency or percent format from what it adds up.
+  function autoFmt(rec) {
+    if (rec.raw?.fmt) return rec.raw.fmt;
+    const n = rec.ast;
+    if (!n) return null;
+    if (n.t === "fn" && DATE_FNS.has(n.name)) return loc(X.locale).date;
+    if (n.t === "fn" && n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
+    let ok = n.t === "ref" || n.t === "range" || (n.t === "fn" && KEEP_FMT_FNS.has(n.name)) || (n.t === "bin" && (n.op === "+" || n.op === "-"));
+    if (n.t === "bin" && n.op === "-" && rec.deps.length >= 2) {
+      // a date minus a date is a number of days
+      const f0 = fmtAtDep(rec.deps[0]), f1 = fmtAtDep(rec.deps[1]);
+      if (f0 && f1 && isDateFormat(f0) && isDateFormat(f1)) return null;
+    }
+    if (!ok) return null;
+    for (const d of rec.deps) { const f = fmtAtDep(d); if (f) return f; }
+    return null;
+  }
+  function fmtAtDep(d) {
+    const S = sheets.get(d.sid);
+    if (!S) return null;
+    const r2 = Math.min(d.r2, d.r1 + 50, S.maxR), c2 = Math.min(d.c2, d.c1 + 10, S.maxC);
+    for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
+      const p = S.cells.get(KEY(r, c));
+      if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") return p.raw.fmt;
+    }
+    return null;
+  }
+
+  function show(sid, r, c) {
+    const v = valueAt(sid, r, c);
+    const fmt = fmtOf(sid, r, c);
+    const out = formatValue(v, fmt, X.locale);
+    out.fmt = fmt;
+    out.value = v;
+    const o = ownerAt(sid, r, c);
+    if (o && o.arr?.meta?.bold > r - o.r) out.bold = true;
+    return out;
+  }
+
+  function bounds(sid) {
+    const S = sheets.get(sid);
+    return S ? { rows: S.maxR + 1, cols: S.maxC + 1 } : { rows: 0, cols: 0 };
+  }
+
+  // Work out one formula without keeping it (a conditional format's rule, say).
+  function evalText(text, sid, r = 0, c = 0) {
+    try {
+      const ast = parse(text.startsWith("=") ? text : "=" + text);
+      X.here = { sheet: sid, r, c };
+      return result(ev(ast, { sid, r, c })).v;
+    } catch { return E.ERROR; }
+  }
+
+  rebuild();
+  return {
+    rebuild, touch, show, bounds, evalText, fmtOf,
+    value: valueAt,
+    read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
+    spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
+    isSpill(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return !!rec?.area; },
+    // the cells a formula spills into, or would if nothing were in the way: {r2, c2} (0-based, inclusive)
+    spillArea(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); const g = rec?.area || rec?.want; return g ? { r1: r, c1: c, r2: g.r2, c2: g.c2 } : null; },
+    // a pivot table's whole result, as values (rows of the array the formula spills)
+    arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
+    sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
+    formulaCount() { let n = 0; for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.f) n++; return n; },
+    tick() { const d = new Set(); for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.vol) d.add(rec); if (d.size) recalc(d, []); },
+    setClock(fn) { clock = fn; },
+  };
+}
+
+export { isErr, E };

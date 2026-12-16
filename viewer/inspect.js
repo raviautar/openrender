@@ -1,0 +1,865 @@
+// OpenRender inside a board: double-click a board to select the element under the pointer, change it, and the
+// change shows at once and is written into the board's .dc.html, every other byte of the file kept.
+//
+// The board runs in a sandboxed frame, so the page asks the board shim (dc-shim.js) by message for the element at
+// a point, the tree of elements and an element's styles, and sends it each change to show. The file is read and
+// changed as text (board-source.js) and written with a board.html op carrying the hash of the text it was made
+// from: when an agent wrote the board meanwhile, the server refuses it, and the change is made again on the new
+// text. Undo (⌘Z) puts back what the element had, on the file as it is then.
+//
+// Paths: a live board's elements are named by their path in the frame ("run"), the file's by their path in the
+// file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
+
+import { icon, esc, toast } from "./ui.js";
+import * as B from "./board-source.js";
+import { initInspectMore } from "./inspect-more.js";
+
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌘", "Ctrl+"));
+export const TEXT_STYLES = [["Heading 1", 32, 700], ["Heading 2", 24, 700], ["Heading 3", 20, 600], ["Body", 16, 400], ["Small", 13, 400]];
+export const SWATCHES = ["#111827", "#1b2a4a", "#475569", "#94a3b8", "#e2e8f0", "#ffffff", "#2f6bff", "#7b61ff", "#d6409f", "#e5484d", "#f76b15", "#f5b800", "#30a46c", "#0d9488"];
+const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
+const pathKey = (p) => (p ? p.join(".") : "");
+
+export function initInspect(D, { readOnly = false } = {}) {
+  const overlay = document.querySelector("#overlay");
+  const marks = document.createElement("div");
+  marks.className = "inspect-marks";
+  overlay.append(marks);
+  const I = {
+    active: false, file: null, run: null, src: null, info: null, node: null,
+    editing: false, bar: null, pop: null, busy: 0,
+  };
+  let more = null;                   // the element menu, tables, moving and sizing (inspect-more.js)
+  const models = new Map();          // file -> Promise of {text, root, runTree, nodes, byRun, bySrc}
+  const listeners = new Set();
+  const emit = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } };
+
+  // ---------- talking to the shim
+
+  let reqN = 0;
+  const waits = new Map();
+  window.addEventListener("message", (ev) => {
+    const m = ev.data;
+    if (!m || m.source !== "oa-board") return;
+    if (m.type === "reply" && waits.has(m.req)) { waits.get(m.req)(m.data); waits.delete(m.req); }
+    if (m.type === "edited") onEdited(m);
+    // A shortcut pressed while typing in the board (bold, a list, bigger text...).
+    if (m.type === "key" && I.editing && m.board === I.file) more?.typingKey(m);
+  });
+  function ask(file, type, data = {}, ms = 4000) {
+    const win = D.frameWindow(file);
+    if (!win) return Promise.resolve(null);
+    const req = ++reqN;
+    return new Promise((resolve) => {
+      const t = setTimeout(() => { waits.delete(req); resolve(null); }, ms);
+      waits.set(req, (v) => { clearTimeout(t); resolve(v); });
+      try { win.postMessage({ source: "oa-host", type, req, ...data }, "*"); } catch { clearTimeout(t); resolve(null); }
+    });
+  }
+
+  // A frame for the board, loaded and drawn.
+  const readyWaits = new Map();       // file -> [resolve]
+  D.on("frame", (file) => {
+    models.delete(file);
+    for (const r of readyWaits.get(file) || []) r(true);
+    readyWaits.delete(file);
+    // After a change that reloaded the board: the element it says to select, else the same one again.
+    if (I.after?.file === file) { const a = I.after; I.after = null; selectBySrc(file, a.src, a); }
+    else if (I.active && I.file === file && !I.editing) reselect();
+    pushTweaks(file);
+  });
+  D.on("boardfile", (file) => { if (!D.frameWindow(file)) models.delete(file); emit(); });
+  function frameReady(file, ms = 10000) {
+    D.pinFrame(file, true);
+    if (D.frameReady(file)) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const list = readyWaits.get(file) || [];
+      list.push(resolve);
+      readyWaits.set(file, list);
+      setTimeout(() => resolve(D.frameReady(file)), ms);
+    });
+  }
+
+  // ---------- the board as layers: the file's elements, matched with the live board's
+
+  async function fetchText(file) {
+    const res = await fetch(D.boardUrl(file), { cache: "no-store" });
+    if (!res.ok) throw new Error(`could not read ${file} (${res.status})`);
+    return res.text();
+  }
+
+  function model(file) {
+    if (!models.has(file)) {
+      const p = buildModel(file).catch((e) => { models.delete(file); throw e; });
+      models.set(file, p);
+    }
+    return models.get(file);
+  }
+
+  async function buildModel(file) {
+    const [text, runTree] = await Promise.all([fetchText(file), D.frameReady(file) ? ask(file, "tree", {}, 6000) : null]);
+    const root = B.parse(text);
+    const body = B.bodyOf(root);
+    const byRun = new Map(), bySrc = new Map();
+    // same: every live element is the file's element at the same path (no script made or moved any), so a change
+    // to the tree can be shown on the live board as the file gets it.
+    let same = true;
+    // Layers from the live board when there is one (that is what shows), each matched with the file's element.
+    const make = (r, s, run, src) => {
+      if (!s || !src || pathKey(src) !== pathKey(run)) same = false;
+      const decls = s ? B.styleOf(s) : [];
+      const lay = s ? B.layoutOf(decls) : {};
+      const kids = [];
+      const node = {
+        file, run, src, tag: r ? r.t : s.tag, made: !s,
+        locked: r ? !!r.a?.locked : s ? B.attrOf(s, "data-oa-locked") != null : false,
+        words: r ? r.x : B.textOf(s, text).slice(0, 48),
+        display: r ? r.d : lay.display, dir: r ? r.f : lay.dir, kids,
+      };
+      const rk = r ? r.k : null, sk = s ? B.kids(s) : [];
+      if (rk) {
+        let j = 0;
+        rk.forEach((c, i) => {
+          let k = -1;
+          for (let q = j; q < Math.min(sk.length, j + 4); q++) if (sk[q].tag === c.t) { k = q; break; }
+          const sNode = k >= 0 && !node.made ? sk[k] : null;
+          if (k >= 0) j = k + 1;
+          kids.push(make(c, sNode, run.concat(i), sNode ? src.concat(k) : null));
+        });
+      } else if (s && s.tag !== "svg") sk.forEach((c, i) => kids.push(make(null, c, run.concat(i), src.concat(i))));
+      node.role = B.roleOf({ tag: node.tag, display: node.display, dir: node.dir, kids: kids.length, text: !!node.words, attrs: r ? r.a : { type: s ? B.attrOf(s, "type") : null, role: s ? B.attrOf(s, "role") : null, "data-oa-placeholder": s ? B.attrOf(s, "data-oa-placeholder") : null, "data-oa-image": s ? B.attrOf(s, "data-oa-image") : null, "data-oa-shape": s ? B.attrOf(s, "data-oa-shape") : null } });
+      node.name = B.layerName(node.role, node.words);
+      byRun.set(pathKey(run), node);
+      if (src) bySrc.set(pathKey(src), node);
+      return node;
+    };
+    const nodes = [];
+    if (runTree) {
+      const sk = B.kids(body);
+      let j = 0;
+      runTree.forEach((c, i) => {
+        let k = -1;
+        for (let q = j; q < Math.min(sk.length, j + 4); q++) if (sk[q].tag === c.t) { k = q; break; }
+        if (k >= 0) j = k + 1;
+        nodes.push(make(c, k >= 0 ? sk[k] : null, [i], k >= 0 ? [k] : null));
+      });
+    } else B.kids(body).forEach((c, i) => nodes.push(make(null, c, [i], [i])));
+    if (runTree && runTree.length !== B.kids(body).length) same = false;
+    return { file, text, root, nodes, byRun, bySrc, live: !!runTree, same: !!runTree && same };
+  }
+
+  // The layers people see: the wrapper of the screen (x-dc) left out, its elements in its place.
+  const shown = (nodes) => nodes.flatMap((n) => (n.tag === "x-dc" ? shown(n.kids) : [n]));
+
+  async function layers(file) {
+    try { return shown((await model(file)).nodes); } catch { return []; }
+  }
+
+  // ---------- selecting
+
+  async function enter(file, w) {
+    const b = D.canvas.boards[file];
+    if (!b) return;
+    if (!(await frameReady(file))) { toast("That board did not load"); return; }
+    const run = await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y });
+    if (!run) { if (!I.active) select(file, null); return; }
+    if (I.active && I.file === file && pathKey(run) === pathKey(I.run) && I.node && textual()) { editText(); return; }
+    await select(file, run);
+    // A table cell, empty or not, opens for typing at once, as a new table's first cell does.
+    if (I.active && I.file === file && pathKey(I.run) === pathKey(run) && isCellTag(I.info?.tag)) editText();
+  }
+  const isCellTag = (t) => t === "td" || t === "th";
+
+  // A click inside the board that is open: another of its elements.
+  function click(file, w) {
+    if (!I.active || file !== I.file || I.editing) return false;
+    const b = D.canvas.boards[file];
+    ask(file, "hit", { x: w.x - b.x, y: w.y - b.y }).then((run) => { if (run && I.active && I.file === file) select(file, run); });
+    return true;
+  }
+
+  // Select an element by its live path (null: the board's first element).
+  async function select(file, run) {
+    if (!(await frameReady(file))) { toast("That board did not load"); return; }
+    let m;
+    try { m = await model(file); } catch (e) { toast(e.message, { error: true }); return; }
+    if (!run) { const first = shown(m.nodes)[0]; if (!first) return; run = first.run; }
+    if (!m.live && D.frameReady(file)) { models.delete(file); m = await model(file); }
+    const info = await ask(file, "info", { path: run });
+    if (!info) { exit(); return; }
+    closePop();
+    I.active = true;
+    I.file = file;
+    I.run = run;
+    I.node = m.byRun.get(pathKey(run)) || null;
+    I.src = I.node?.src || null;
+    I.srcStyle = srcStyleOf(m.root, I.src);
+    I.info = info;
+    D.hooks.insideChanged?.();
+    more?.selected();
+    draw();
+    emit();
+  }
+
+  // The style attribute as the file has it (the live board's own style reads colours back as rgb()).
+  function srcStyleOf(root, src) {
+    if (!src || !root) return null;
+    const n = B.nodeAt(root, src);
+    return n ? B.attrOf(n, "style") || "" : null;
+  }
+
+  // After the board reloaded (an agent changed it): the same element of the file, if it is still there.
+  async function reselect() {
+    const { file, src, run, node: was } = I;
+    let m;
+    try { m = await model(file); } catch { exit(); return; }
+    // The same element: same tag and words where it was, else the nearest one with that tag and those words
+    // (an agent may have put elements before it), else what is now where it was.
+    const at = src ? m.bySrc.get(pathKey(src)) : m.byRun.get(pathKey(run));
+    const same = (n) => n && was && n.tag === was.tag && n.words === was.words;
+    let node = same(at) ? at : null;
+    if (!node && was) {
+      const near = (n) => { const a = n.run, b = was.run; let d = Math.abs(a.length - b.length) * 100; for (let i = 0; i < Math.min(a.length, b.length); i++) d += Math.abs(a[i] - b[i]); return d; };
+      const cands = [...m.byRun.values()].filter(same).sort((a, b) => near(a) - near(b));
+      node = cands[0] || null;
+    }
+    node = node || at;
+    if (!node || !I.active || I.file !== file) { if (I.file === file) exit(); return; }
+    const info = await ask(file, "info", { path: node.run });
+    if (!info) { exit(); return; }
+    Object.assign(I, { run: node.run, node, src: node.src, info, srcStyle: srcStyleOf(m.root, node.src) });
+    draw();
+    emit();
+  }
+
+  // Select the file's element at src (after a change to the tree), and type in it when asked.
+  async function selectBySrc(file, src, { edit = false } = {}) {
+    if (!src) { exit(); return; }
+    models.delete(file);
+    const m = await model(file).catch(() => null);
+    const node = m?.bySrc.get(pathKey(src));
+    if (!node) { if (I.file === file) exit(); return; }
+    await select(file, node.run);
+    if (edit && I.active && I.file === file) editText();
+  }
+
+  function exit() {
+    if (!I.active) return;
+    if (I.editing) ask(I.file, "stop-edit", { keep: true });
+    const file = I.file;
+    more?.left();
+    Object.assign(I, { active: false, file: null, run: null, src: null, info: null, node: null, editing: false });
+    D.item(file)?.el.classList.remove("inspect-editing");
+    D.pinFrame(null, false);
+    closePop();
+    marks.replaceChildren();
+    I.bar?.remove();
+    I.bar = null;
+    emit();
+  }
+
+  // Escape: out of typing (the words kept), then the parent, then out of the board.
+  function escape() {
+    if (I.editing) { ask(I.file, "stop-edit", { keep: true }); return; }
+    if (closePop()) return;
+    let run = I.run.slice(0, -1);
+    const m = models.get(I.file);
+    const up = async () => {
+      const mm = await m;
+      while (run.length && mm?.byRun.get(pathKey(run))?.tag === "x-dc") run = run.slice(0, -1);
+      if (!run.length) exit(); else select(I.file, run);
+    };
+    up();
+  }
+
+  // ---------- the marks: the outline, its handles, and the bar above
+
+  function screenRect() {
+    const b = D.canvas.boards[I.file];
+    if (!b || !I.info) return null;
+    const r = I.info.rect, z = D.z;
+    const p = D.toScreen(b.x + r.x, b.y + r.y);
+    return { x: p.x, y: p.y, w: r.w * z, h: r.h * z };
+  }
+
+  function draw() {
+    marks.replaceChildren();
+    if (!I.active || D.pageId == null || D.canvas.boards[I.file] == null) { I.bar?.remove(); I.bar = null; return; }
+    const r = screenRect();
+    if (!r) return;
+    const box = document.createElement("div");
+    box.className = "in-box" + (I.node?.made ? " made" : "");
+    Object.assign(box.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+    marks.append(box);
+    // Corner and side handles size it (inspect-more.js); a locked or read-only element shows the corners only.
+    if (!I.editing && !I.dragging) {
+      const sizable = !readOnly && !!I.src && !I.node?.locked;
+      const spots = [["nw", r.x, r.y], ["ne", r.x + r.w, r.y], ["sw", r.x, r.y + r.h], ["se", r.x + r.w, r.y + r.h]];
+      if (sizable && r.w > 24 && r.h > 24) spots.push(["n", r.x + r.w / 2, r.y], ["s", r.x + r.w / 2, r.y + r.h], ["w", r.x, r.y + r.h / 2], ["e", r.x + r.w, r.y + r.h / 2]);
+      for (const [which, x, y] of spots) {
+        const h = document.createElement("div");
+        h.className = "in-handle h-" + which + (sizable ? " live" : "");
+        h.style.left = x + "px";
+        h.style.top = y + "px";
+        if (sizable) h.addEventListener("pointerdown", (e) => more?.resizeDown(e, which));
+        marks.append(h);
+      }
+    }
+    more?.draw(r);
+    buildBar(r);
+  }
+
+  D.on("view", () => { if (I.active) draw(); });
+  D.on("render", () => {
+    if (!I.active) return;
+    const b = D.canvas.boards[I.file];
+    if (!b || D.pageOf(b) !== D.pageId) exit();
+    else draw();
+  });
+  D.on("page", () => { exit(); models.clear(); });
+
+  const textual = () => I.node && (TEXT_ROLES.has(I.node.role) || I.info?.tag === "td" || I.info?.tag === "th") && I.info?.leaf;
+  const cs = () => I.info?.cs || {};
+
+  function textStyleNow() {
+    // A slide's text styles are the deck's classes (slides.js).
+    if (D.textStyleNow) return D.textStyleNow(I.info);
+    const size = Math.round(parseFloat(cs()["font-size"]) || 16), weight = Number(cs()["font-weight"]) || 400;
+    const hit = TEXT_STYLES.find(([, s, w]) => s === size && (w >= 600) === (weight >= 600));
+    return { name: hit ? hit[0] : "Custom", size };
+  }
+
+  function buildBar(r) {
+    if (I.editing) { I.bar?.remove(); I.bar = null; return; }
+    const cellish = I.info?.tag === "td" || I.info?.tag === "th";
+    const sig = JSON.stringify([I.file, I.run, I.info?.style, I.info?.attrs?.class, I.info?.text, I.node?.locked, textual(), I.tableSel, readOnly]);
+    if (!I.bar || I.bar.dataset.sig !== sig) {
+      I.bar?.remove();
+      const el = document.createElement("div");
+      el.id = "el-bar";
+      el.setAttribute("role", "toolbar");
+      el.setAttribute("aria-label", "Element");
+      el.dataset.sig = sig;
+      // Read-only, or made by a script: the style buttons are there to see, and off.
+      const off = readOnly ? "Read-only. Duplicate to edit." : !I.src ? "A script made this element: ask your agent to change it" : "";
+      const btn = (b, inner, label, extra = "", style = true) => `<button type="button" class="icon-btn" data-b="${b}" aria-label="${esc(label)}" data-tip="${esc(style && off ? off : label)}"${style && off ? ' aria-disabled="true"' : ""}${extra}>${inner}</button>`;
+      const dis = off ? ` aria-disabled="true" data-tip="${esc(off)}"` : "";
+      const parts = [];
+      if (textual()) {
+        const ts = textStyleNow(), c = cs();
+        const bold = Number(c["font-weight"]) >= 600, italic = c["font-style"] === "italic", under = /underline/.test(c["text-decoration-line"] || "");
+        parts.push(
+          `<button type="button" class="text-btn size-btn" data-b="textstyle" aria-haspopup="menu" aria-label="Text style"${dis}><span>${esc(ts.name)}</span><span class="num">${ts.size}</span>${icon("down", 12)}</button>`,
+          btn("bold", icon("bold", 16), `Bold  ${K("⌘B")}`, ` aria-pressed="${bold}"`),
+          btn("italic", icon("italic", 16), `Italic  ${K("⌘I")}`, ` aria-pressed="${italic}"`),
+          `<span class="split">${btn("underline", icon("underline", 16), `Underline  ${K("⌘U")}`, ` aria-pressed="${under}"`)}<button type="button" class="icon-btn caret" data-b="decoration" aria-label="Text decoration" aria-haspopup="menu"${dis}>${icon("down", 11)}</button></span>`,
+          btn("color", `<span class="swatch" style="background:${esc(c.color || "#000")}"></span>`, "Text colour", ' aria-haspopup="menu"'),
+          ...(cellish ? [btn("fill", `<span class="swatch${toHex(c["background-color"]) === "transparent" ? " none" : ""}" style="background:${esc(c["background-color"] || "transparent")}"></span>`, "Fill", ' aria-haspopup="menu"')] : []),
+          `<button type="button" class="icon-btn wide" data-b="list" aria-label="List" data-tip="${esc(off || "List")}" aria-haspopup="menu"${off ? ' aria-disabled="true"' : ""}>${icon("list", 16)}${icon("down", 11)}</button>`,
+          `<button type="button" class="icon-btn wide" data-b="align" aria-label="Align" data-tip="${esc(off || "Align")}" aria-haspopup="menu"${off ? ' aria-disabled="true"' : ""}>${icon(alignIcon(c["text-align"]), 16)}${icon("down", 11)}</button>`,
+          btn("link", icon("link", 16), `Link  ${K("⇧⌘U")}`, ' aria-haspopup="dialog"'),
+          '<span class="sep"></span>',
+        );
+      }
+      const locked = !!I.node?.locked;
+      parts.push(
+        btn("lock", icon(locked ? "lock" : "unlock", 16), locked ? "Unlock" : "Lock", ` aria-pressed="${locked}"`),
+        btn("comment", icon("comment", 16), "Comment", "", false),
+        btn("panel", icon("sliders", 16), "Properties", "", false),
+      );
+      el.innerHTML = parts.join("");
+      el.addEventListener("pointerdown", (e) => e.stopPropagation());
+      el.addEventListener("dblclick", (e) => e.stopPropagation());
+      el.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (b && b.getAttribute("aria-disabled") !== "true") barAction(b.dataset.b, b);
+      });
+      overlay.append(el);
+      I.bar = el;
+    }
+    const el = I.bar, w = el.offsetWidth, h = el.offsetHeight;
+    const stage = D.stage;
+    let x = r.x + r.w / 2 - w / 2, y = r.y - h - 10;
+    if (y < 8) y = r.y + r.h + 10;
+    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (I.pop) placePop();
+  }
+
+  const alignIcon = (a) => ({ center: "alignCenter", right: "alignRight", end: "alignRight", justify: "alignJustify" }[a] || "alignLeft");
+
+  function barAction(what, anchor) {
+    const c = cs();
+    switch (what) {
+      case "textstyle": if (D.textStylePop) { pop(anchor, (el) => D.textStylePop(el, { info: I.info, commit, closePop, popItem })); break; } pop(anchor, (el) => {
+        el.classList.add("list");
+        const now = textStyleNow();
+        for (const [name, size, weight] of TEXT_STYLES) el.append(popItem(`${name}<span class="num">${size}</span>`, now.name === name, () => commit({ style: { "font-size": size + "px", "font-weight": String(weight) } }, "Text style")));
+      }); break;
+      case "bold": commit({ style: { "font-weight": Number(c["font-weight"]) >= 600 ? "400" : "700" } }, "Bold"); break;
+      case "italic": commit({ style: { "font-style": c["font-style"] === "italic" ? "normal" : "italic" } }, "Italic"); break;
+      case "underline": commit({ style: { "text-decoration": /underline/.test(c["text-decoration-line"] || "") ? "none" : "underline" } }, "Underline"); break;
+      case "decoration": pop(anchor, (el) => {
+        el.classList.add("list");
+        const cur = c["text-decoration-line"] || "none";
+        for (const [name, v] of [["None", "none"], ["Underline", "underline"], ["Strikethrough", "line-through"]]) el.append(popItem(name, cur === v, () => commit({ style: { "text-decoration": v } }, "Text decoration")));
+      }); break;
+      case "color": colorPop(anchor, c.color, (v) => commit({ style: { color: v } }, "Text colour")); break;
+      case "fill": pop(anchor, (el) => colorPicker(el, c["background-color"], (v) => { closePop(); commit({ style: { background: null, "background-color": v || null } }, "Fill"); }, { none: true })); break;
+      case "list": pop(anchor, (el) => {
+        el.classList.add("list");
+        const isList = I.info.tag === "ul" || I.info.tag === "ol";
+        const cur = isList ? c["list-style-type"] : c.display === "list-item" ? c["list-style-type"] : "none";
+        for (const [name, v] of [["None", "none"], ["Bulleted", "disc"], ["Numbered", "decimal"]]) {
+          el.append(popItem(name, cur === v, () => commit({ style: isList ? { "list-style-type": v } : v === "none" ? { display: null, "list-style": null } : { display: "list-item", "list-style": `${v} inside` } }, "List")));
+        }
+      }); break;
+      case "align": pop(anchor, (el) => {
+        el.classList.add("list");
+        for (const [name, v] of [["Left", "left"], ["Centre", "center"], ["Right", "right"], ["Justify", "justify"]]) el.append(popItem(`${icon(alignIcon(v), 15)}${name}`, (c["text-align"] === v || (v === "left" && c["text-align"] === "start")), () => commit({ style: { "text-align": v } }, "Align")));
+      }); break;
+      case "link": linkPop(anchor); break;
+      case "lock": commit({ attrs: { "data-oa-locked": I.node?.locked ? null : "" } }, I.node?.locked ? "Unlock" : "Lock", { lockToggle: true }); break;
+      case "comment": {
+        const r = I.info.rect;
+        D.hooks.commentElement?.(I.file, r.x + r.w - 6, r.y + 6, describe());
+        break;
+      }
+      case "panel": D.hooks.openPanel?.("properties"); break;
+    }
+  }
+
+  // Heading "Home": what a comment on it tells the agent.
+  function describe() {
+    // A slide names its shapes, pictures and tables by kind (slides.js).
+    if (D.describeEl && I.info) return D.describeEl(I.info);
+    const n = I.node;
+    if (!n) return I.info?.tag ? `<${I.info.tag}>` : "an element";
+    const w = String(n.words || "").replace(/\s+/g, " ").trim();
+    return w ? `${n.role} "${w.length > 40 ? w.slice(0, 39) + "…" : w}"` : `${n.role} <${n.tag}>`;
+  }
+
+  function linkPop(anchor) {
+    pop(anchor, (el) => {
+      el.classList.add("form");
+      if (I.info.tag !== "a") {
+        el.innerHTML = `<p class="pop-note">Select a link (an &lt;a&gt; element) to set where it goes.</p>`;
+        return;
+      }
+      el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;
+      const input = el.querySelector("input");
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { closePop(); commit({ attrs: { href: input.value.trim() || null } }, "Link"); }
+        if (e.key === "Escape") closePop();
+      });
+    });
+  }
+
+  // ---------- pop-overs under the bar's buttons
+
+  function pop(anchor, build) {
+    const again = I.pop?.anchor === anchor;
+    closePop();
+    if (again) return;
+    const el = document.createElement("div");
+    el.className = "pop";
+    el.setAttribute("role", "menu");
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    build(el);
+    document.body.append(el);
+    anchor.setAttribute("aria-expanded", "true");
+    I.pop = { el, anchor };
+    placePop();
+    el.querySelector("input, button")?.focus({ preventScroll: true });
+  }
+  function placePop() {
+    const { el, anchor } = I.pop;
+    if (!anchor.isConnected) { closePop(); return; }
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let top = r.bottom + 6;
+    if (top + h > innerHeight - 8) top = r.top - h - 6;
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+    el.style.top = Math.max(8, top) + "px";
+  }
+  function closePop() {
+    if (!I.pop) return false;
+    I.pop.anchor.setAttribute("aria-expanded", "false");
+    I.pop.el.remove();
+    I.pop = null;
+    return true;
+  }
+  function popItem(html, checked, onSelect) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(!!checked));
+    b.innerHTML = `<span class="check">${checked ? icon("check", 14) : ""}</span><span class="label">${html}</span>`;
+    b.addEventListener("click", () => { closePop(); onSelect(); });
+    return b;
+  }
+  function colorPop(anchor, current, onSelect) {
+    pop(anchor, (el) => colorPicker(el, current, (v) => { closePop(); onSelect(v); }));
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (I.pop && !I.pop.el.contains(e.target) && !I.pop.anchor.contains(e.target)) closePop();
+  }, true);
+
+  // ---------- changing it
+
+  const refuse = () => {
+    if (readOnly) { toast("Read-only. Duplicate to edit."); return true; }
+    if (!I.src) { toast("A script made this element: ask your agent to change it"); return true; }
+    return false;
+  };
+
+  // Show a change at once without writing it (a slider being dragged).
+  async function preview(patch) {
+    if (!I.active || readOnly || !I.src) return;
+    const info = await ask(I.file, "apply", { path: I.run, change: patch });
+    if (info && I.active) { I.info = info; draw(); }
+  }
+
+  // An undo step for edits written to a board: data, so the page can keep it over a reload.
+  function record(file, undo, redo, label) {
+    D.record({ undo: () => replay(file, undo), redo: () => replay(file, redo), data: { board: file, undo, redo } }, label);
+  }
+
+  // Show it, write it, and put it on the undo list. With a table's row or column selected, it goes to every
+  // cell in it.
+  async function commit(patch, label = "Edit", { lockToggle = false } = {}) {
+    if (!I.active || refuse()) return false;
+    if (I.node?.locked && !lockToggle) { toast("Locked: unlock it to change it"); return false; }
+    const file = I.file, run = I.run;
+    const many = more?.targets?.() || null;
+    const targets = many?.length ? many : [{ run, src: I.src, tag: I.info.tag }];
+    const edits = targets.map((t) => ({ path: t.src, tag: t.tag, ...patch }));
+    let info = null;
+    for (const t of targets) {
+      const r = await ask(file, "apply", { path: t.run, change: patch });
+      if (pathKey(t.run) === pathKey(run)) info = r;
+    }
+    if (info && I.active && I.file === file && pathKey(I.run) === pathKey(run)) {
+      I.info = info;
+      if (patch.attrs && "data-oa-locked" in patch.attrs && I.node) I.node.locked = patch.attrs["data-oa-locked"] != null;
+      if (patch.text != null && I.node) I.node.words = String(patch.text).slice(0, 48);
+      draw();
+      emit();
+    }
+    const res = await write(file, edits);
+    if (!res) { D.reloadFrame(file); return false; }
+    if (!res.same) record(file, res.before, res.edits, label);
+    return true;
+  }
+
+  // Edits to the tree (board-edits.js): written, shown on the live board, one undo step, and the element they say
+  // selected afterwards. build: edits, {edits, select}, or text -> either (made again on the file as it is when
+  // it is written).
+  async function commitEdits(file, build, label = "Edit", { edit = false } = {}) {
+    if (readOnly) { toast("Read-only. Duplicate to edit."); return null; }
+    const res = await write(file, build);
+    if (!res) { D.reloadFrame(file); return null; }
+    if (res.same) return res;
+    record(file, res.before, res.edits, label);
+    const live = await liveApply(file, res.edits);
+    if (res.select === null) exit();
+    else if (res.select) {
+      if (live) await selectBySrc(file, res.select, { edit });
+      else I.after = { file, src: res.select, edit };
+    }
+    return res;
+  }
+
+  // The edits on the live board: a change by its element, a change to the tree by the same paths when the board
+  // has no elements a script made (else the board loads again).
+  async function liveApply(file, edits) {
+    if (!D.frameReady(file)) { D.reloadFrame(file); return false; }
+    const m = await model(file).catch(() => null);
+    if (!edits.some((e) => e.op)) {
+      for (const ch of edits) {
+        const node = m?.bySrc.get(pathKey(ch.path));
+        if (!node) { models.delete(file); D.reloadFrame(file); return false; }
+        const patch = { ...ch };
+        delete patch.path; delete patch.tag;
+        await ask(file, "apply", { path: node.run, change: patch });
+        if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
+      }
+      return true;
+    }
+    models.delete(file);
+    if (!m?.same) { D.reloadFrame(file); return false; }
+    const ok = await ask(file, "struct", { edits });
+    D.fire?.("boardfile", file);
+    if (!ok) { D.reloadFrame(file); return false; }
+    return true;
+  }
+
+  // An undo or a redo: the edits put on the file as it is now, and on the live board.
+  async function replay(file, edits) {
+    const res = await write(file, edits);
+    if (!res) { toast("Can't undo that: the element is not there any more", { error: true }); return; }
+    const live = await liveApply(file, res.edits);
+    const structural = res.edits.some((e) => e.op);
+    if (!(I.active && I.file === file) && !structural) return;
+    if (structural) {
+      const last = res.paths[res.paths.length - 1];
+      const keep = res.edits[res.edits.length - 1];
+      const gone = keep?.op === "replace" && !keep.html;
+      if (gone || !last) { if (I.file === file) exit(); return; }
+      if (live) await selectBySrc(file, last); else I.after = { file, src: last };
+      return;
+    }
+    const info = await ask(file, "info", { path: I.run });
+    if (info && I.active && I.file === file) { I.info = info; draw(); emit(); }
+  }
+
+  // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
+  // with the hash of what it read. Refused because it changed meanwhile: read again and make them on that.
+  const queues = new Map();
+  function write(file, edits) {
+    const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(file, edits));
+    queues.set(file, run.catch(() => {}));
+    return run;
+  }
+  async function writeNow(file, build) {
+    I.busy++;
+    try {
+      for (let i = 0; i < 6; i++) {
+        let text;
+        try { text = await fetchText(file); } catch (e) { toast(e.message, { error: true }); return null; }
+        let before, next, list, select, paths;
+        try {
+          const built = typeof build === "function" ? build(text) : build;
+          list = Array.isArray(built) ? built : built.edits ? built.edits : [built];
+          select = Array.isArray(built) || !built.edits ? undefined : built.select;
+          const out = B.applyEdits(text, list);
+          next = out.text; before = out.inverse; paths = out.paths;
+        } catch (e) {
+          toast(`Not saved: ${e.message}`, { error: true });
+          return null;
+        }
+        if (next === text) return { before, same: true, edits: list, select, paths, text };
+        let res, j = null;
+        try {
+          // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
+          res = D.writeBoard ? await D.writeBoard(file, next, B.textHash(text)) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ops: [{ op: "board.html", file, html: next, base: B.textHash(text) }], client: D.CLIENT }),
+          });
+          j = await res.json().catch(() => null);
+        } catch (e) { j = { error: e.message }; }
+        if (res?.ok) {
+          const m = models.get(file);
+          const root = B.parse(next);
+          if (m) m.then((mm) => { mm.text = next; mm.root = root; }).catch(() => {});
+          hashes.set(file, B.textHash(next));
+          if (I.active && I.file === file && I.src) { I.srcStyle = srcStyleOf(root, I.src); emit(); }
+          D.hooks.boardWritten?.(file);
+          return { before, edits: list, select, paths, text: next };
+        }
+        if (res?.status === 409) continue;
+        toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
+        return null;
+      }
+      toast("Not saved: the board keeps changing; try again", { error: true });
+      return null;
+    } finally { I.busy--; }
+  }
+  // Each board's text as this page last wrote it (the undo list kept over a reload checks it).
+  const hashes = new Map();
+
+  // ---------- words typed in place
+
+  // initial: a key typed on the element (it replaces the words), or {at: {x, y}}: the caret at that point of the
+  // board (a double-click). since: when the key or the click was (performance.timeOrigin + event.timeStamp).
+  function editText(initial, since) {
+    if (!I.active || I.editing) return;
+    if (!textual()) { if (I.info && !I.info.leaf) toast("It holds other elements: select one of them to type"); return; }
+    if (refuse()) return;
+    if (I.node?.locked) { toast("Locked: unlock it to change it"); return; }
+    const it = D.item(I.file);
+    if (!it?.frame) return;
+    I.editing = true;
+    closePop();
+    it.el.classList.add("inspect-editing");
+    // The board gets the keyboard at once. Keys typed before it is typing in the element are kept there and typed
+    // in after the first one (since: when that key was pressed, a time both sides read the same), so a word typed
+    // quickly arrives whole.
+    try { it.frame.focus(); } catch {}
+    draw();
+    const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
+    ask(I.file, "edit", { path: I.run, ...how, since: since || performance.timeOrigin + performance.now() }).then((ok) => {
+      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); }
+    });
+  }
+
+  // A key that reached the page while an element is being typed in (the board did not have the keyboard yet):
+  // typed in the element after what it has. True when it was taken.
+  function takeKey(e) {
+    if (!I.editing) return false;
+    const mod = e.metaKey || e.ctrlKey;
+    let k = null;
+    if (mod && !e.altKey && e.key.toLowerCase() === "a") k = "SelectAll";
+    else if (mod || (e.altKey && e.key.length !== 1)) return false;
+    else if (e.key.length === 1 || ["Backspace", "Delete", "Enter", "Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) k = e.key;
+    if (!k) return false;
+    e.preventDefault();
+    D.frameWindow(I.file)?.postMessage({ source: "oa-host", type: "type", keys: [k] }, "*");
+    return true;
+  }
+
+  // A double-click at a point of a board (w: world): the element there selected, and its words typed in with the
+  // caret where it was clicked. A table cell the same.
+  async function editAt(file, w) {
+    const b = D.canvas.boards[file];
+    if (!b || readOnly) return false;
+    const x = w.x - b.x, y = w.y - b.y;
+    const run = await ask(file, "hit", { x, y });
+    if (!run) return false;
+    if (!(I.active && I.file === file && pathKey(run) === pathKey(I.run))) await select(file, run);
+    if (!I.active || I.file !== file || I.editing || !textual()) return false;
+    editText({ at: { x, y } });
+    return true;
+  }
+
+  // The board stopped typing in an element. Each one is taken in turn, written to the element it came from (the
+  // page may still be a step behind: Tab moves on in the board at once).
+  let editedChain = Promise.resolve();
+  function onEdited(m) {
+    editedChain = editedChain.then(() => edited(m)).catch((e) => console.error(e));
+  }
+  async function edited(m) {
+    const file = m.board;
+    if (!D.canvas.boards[file] || !Array.isArray(m.path)) return;
+    const here = I.active && I.file === file && pathKey(I.run) === pathKey(m.path);
+    if (here && I.editing) {
+      I.editing = false;
+      D.item(file)?.el.classList.remove("inspect-editing");
+      // Tab in a cell: the board keeps the keyboard, typing on in the next cell.
+      if (!m.nav) D.stage.focus({ preventScroll: true });
+    }
+    if (m.changed) {
+      const mdl = await model(file).catch(() => null);
+      const node = mdl?.byRun.get(pathKey(m.path));
+      if (node && node.src && !node.made) {
+        node.words = String(m.text).slice(0, 48);
+        const res = await write(file, [{ path: node.src, tag: node.tag, text: m.text }]);
+        if (res && !res.same) record(file, res.before, res.edits, "Edit text");
+        if (!res) D.reloadFrame(file);
+      } else D.reloadFrame(file);
+    }
+    if (I.active && I.file === file) {
+      const info = await ask(file, "info", { path: I.run });
+      if (info && I.active && I.file === file) I.info = info;
+    }
+    draw();
+    emit();
+    if (!m.nav) return;
+    // Tab in a table cell: the board is typing in the next cell already (m.to): the page follows. Past the last
+    // cell, a new row; Shift-Tab, the one before.
+    if (m.to) {
+      await select(file, m.to);
+      if (I.active && I.file === file && pathKey(I.run) === pathKey(m.to)) {
+        I.editing = true;
+        D.item(file)?.el.classList.add("inspect-editing");
+        ask(file, "edit", { path: m.to });
+        draw();
+      }
+    } else if (m.nav === "next") {
+      const mdl = await model(file).catch(() => null);
+      const node = mdl?.byRun.get(pathKey(m.path));
+      if (node?.src) more?.tab("next", file, node.src);
+    }
+  }
+
+  // ---------- tweaks: the values every live board shows
+
+  let tweakCss = null;
+  function pushTweaks(file) {
+    if (!tweakCss) return;
+    const win = D.frameWindow(file);
+    try { win?.postMessage({ source: "oa-host", type: "tweaks", tweaks: tweakCss }, "*"); } catch {}
+  }
+  function setTweaks(css, { all = true } = {}) {
+    tweakCss = css;
+    if (!all) return;
+    for (const f of Object.keys(D.canvas.boards)) pushTweaks(f);
+    for (const fr of document.querySelectorAll("#play-frame")) {
+      try { fr.contentWindow.postMessage({ source: "oa-host", type: "tweaks", tweaks: css }, "*"); } catch {}
+    }
+  }
+
+  // ---------- the element menu, tables, moving and sizing (inspect-more.js)
+
+  more = initInspectMore({
+    D, I, readOnly, marks, overlay, ask, model, models, frameReady, select, selectBySrc, exit, draw, emit, commit,
+    commitEdits, write, liveApply, fetchText, textual, refuse, describe, pop, closePop, popItem,
+    reselect: () => reselect(),
+  });
+
+  // An undo step kept over a reload (design.js keeps the list): its undo and redo again, while the board is still
+  // as this page left it.
+  function restore(data) {
+    return { undo: () => replay(data.board, data.undo), redo: () => replay(data.board, data.redo) };
+  }
+
+  // ---------- for the side panel and the layer list
+
+  return {
+    get active() { return I.active; },
+    get state() { return I; },
+    get readOnly() { return readOnly; },
+    get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
+    // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
+    get typable() { return I.active && !I.editing && !!textual(); },
+    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
+    hashOf: (file) => hashes.get(file) || null,
+    // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).
+    down: (e, file, w) => more.down(e, file, w),
+    onKey: (e) => more.onKey(e),
+    menu: (e, file, w) => more.menu(e, file, w),
+    addTable: (file, w) => more.addTable(file, w),
+    paste: (e) => more.pasteEvent(e),
+    alignKey: (which) => more.align(which),
+    // Select by path in the file (a layer of a board without a live frame, or a match from Find).
+    async selectSrc(file, src) {
+      if (!(await frameReady(file))) return;
+      models.delete(file);
+      const m = await model(file).catch(() => null);
+      const node = m?.bySrc.get(pathKey(src));
+      if (node) await select(file, node.run);
+    },
+    model: (file) => model(file),
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    pageChanged() { exit(); models.clear(); },
+  };
+}
+
+// A grid of swatches, a hex field and "None".
+export function colorPicker(el, current, onPick, { none = false } = {}) {
+  el.classList.add("colors");
+  const hex = toHex(current);
+  el.innerHTML = `<div class="sw-grid">${SWATCHES.map((c) => `<button type="button" class="sw" data-c="${c}" style="background:${c}" aria-label="${c}" aria-checked="${hex === c}" role="menuitemradio"></button>`).join("")}</div>
+    <div class="hex-row">${none ? '<button type="button" class="text-btn none-btn" data-c="">None</button>' : ""}<input type="text" class="hex" value="${esc(hex || "")}" aria-label="Colour" spellcheck="false"></div>`;
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-c]");
+    if (b) onPick(b.dataset.c || null);
+  });
+  const input = el.querySelector(".hex");
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { const v = input.value.trim(); if (v) onPick(/^[0-9a-f]{3,8}$/i.test(v) ? "#" + v : v); }
+  });
+}
+
+// rgb(27, 42, 74) -> #1b2a4a; other colours as they are.
+export function toHex(c) {
+  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(String(c || "").trim());
+  if (!m) return c || "";
+  if (m[4] != null && Number(m[4]) === 0) return "transparent";
+  const h = (n) => Number(n).toString(16).padStart(2, "0");
+  return `#${h(m[1])}${h(m[2])}${h(m[3])}${m[4] != null && Number(m[4]) < 1 ? h(Math.round(Number(m[4]) * 255)) : ""}`;
+}
+
+export { K };

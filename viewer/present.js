@@ -1,0 +1,329 @@
+// OpenRender presenting: the slides on black, as large as they fit, with a pill (‹ n / N ›, notes, full screen,
+// ×) that fades when the pointer rests. Arrows, Space, Page Up and Down, Home and End, a number then Enter (or 1-9)
+// and Esc. Skipped slides and empty placeholders are left out. Transitions: Fade, Push, and Magic move (the
+// elements two slides share, matched by id or the same words, move and resize; the rest fade in).
+//
+// New window: the presenter view (viewer/presenter.html: this slide, the next one, the notes and the time) opens
+// in a window of its own and drives this one, over a BroadcastChannel named for the deck.
+
+import { icon, esc } from "./ui.js";
+
+const enc = encodeURIComponent;
+const MS = 520;
+
+// A slide's frame, loaded ?present (placeholders hidden), and a promise that it is drawn.
+function slideFrame(id, file, w, h, v = 0) {
+  const f = document.createElement("iframe");
+  f.setAttribute("sandbox", "allow-scripts");
+  f.setAttribute("scrolling", "no");
+  f.setAttribute("tabindex", "-1");
+  f.width = w;
+  f.height = h;
+  f.title = "Slide";
+  f.src = `/a/${enc(id)}/files/project/${enc(file)}?present=1&v=${v}`;
+  let done;
+  f.ready = new Promise((r) => { done = r; });
+  const on = (ev) => {
+    if (ev.source !== f.contentWindow || ev.data?.source !== "oa-board" || ev.data.type !== "ready") return;
+    removeEventListener("message", on);
+    done(true);
+  };
+  addEventListener("message", on);
+  setTimeout(() => done(false), 5000);
+  return f;
+}
+
+// Ask a frame's shim, and wait for its answer.
+let reqN = 0;
+function ask(frame, type, data = {}, ms = 1500) {
+  return new Promise((resolve) => {
+    const req = "p" + ++reqN;
+    const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, ms);
+    const h = (ev) => {
+      if (ev.data?.source !== "oa-board" || ev.data.type !== "reply" || ev.data.req !== req) return;
+      clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data);
+    };
+    addEventListener("message", h);
+    try { frame.contentWindow.postMessage({ source: "oa-host", type, req, ...data }, "*"); } catch { clearTimeout(t); resolve(null); }
+  });
+}
+
+// Magic move's pairs: each element of the slide coming in with the first one not yet taken of the slide going out
+// that has the same key (dc-shim.js: the same id, words, or a shape's kind or a picture's source, in order).
+export function pairUp(from, to) {
+  const used = new Set(), items = [];
+  for (const b of to || []) {
+    if (!b.key) continue;
+    const k = (from || []).findIndex((x, n) => x.key === b.key && !used.has(n));
+    if (k < 0) continue;
+    used.add(k);
+    items.push({ path: b.path, from: from[k].rect });
+  }
+  return items;
+}
+
+// The slides shown when presenting: not the skipped ones.
+const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
+
+// The audience view. mode: "full" (full screen), "window" (this window), "presenter" (this window, driven by a
+// presenter window opened for it).
+export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, onExit = () => {} }) {
+  const list = shownOf(deck).length ? shownOf(deck) : deck.slides;
+  let at = Math.max(0, list.findIndex((s) => s.id === start));
+  if (start && at === 0 && list[0]?.id !== start) {
+    // Presenting from a skipped slide: the next one shown.
+    const i = deck.slides.findIndex((s) => s.id === start);
+    at = Math.max(0, list.findIndex((s) => deck.slides.indexOf(s) > i));
+  }
+  const root = document.createElement("div");
+  root.className = "player" + (notes ? " with-notes" : "");
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Presenting");
+  root.tabIndex = -1;
+  root.innerHTML = `<div class="pl-stage"><div class="pl-box"></div></div><div class="pl-notes" hidden></div>
+    <div class="pl-pill" role="toolbar" aria-label="Presenting">
+      <button type="button" class="pl-btn" data-a="prev" aria-label="Previous slide">${icon("left", 18)}</button>
+      <span class="pl-count"></span>
+      <button type="button" class="pl-btn" data-a="next" aria-label="Next slide">${icon("right", 18)}</button>
+      <span class="pl-sep"></span>
+      <button type="button" class="pl-btn" data-a="notes" aria-label="Speaker notes" aria-pressed="${notes}">${icon("notes", 17)}</button>
+      <button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>
+      <button type="button" class="pl-btn" data-a="exit" aria-label="Stop presenting">${icon("x", 17)}</button>
+    </div>`;
+  document.body.append(root);
+  document.body.classList.add("presenting");
+  const stageEl = root.querySelector(".pl-stage"), boxEl = root.querySelector(".pl-box"), notesEl = root.querySelector(".pl-notes");
+  boxEl.style.width = w + "px";
+  boxEl.style.height = h + "px";
+  const frames = new Map();       // slide id -> iframe
+  let shown = null, busy = Promise.resolve(), typed = "", typedT = null, closed = false;
+  const chan = "BroadcastChannel" in window ? new BroadcastChannel(`oa-present-${id}`) : null;
+
+  function frameOf(s) {
+    let f = frames.get(s.id);
+    if (!f) { f = slideFrame(id, s.file, w, h); f.className = "pl-frame"; boxEl.append(f); frames.set(s.id, f); }
+    return f;
+  }
+  // Keep this slide and its neighbours loaded.
+  function keep() {
+    const want = new Set([at - 1, at, at + 1].map((i) => list[i]?.id).filter(Boolean));
+    for (const [sid, f] of frames) if (!want.has(sid) && f !== shown) { f.remove(); frames.delete(sid); }
+    for (const sid of want) frameOf(list.find((s) => s.id === sid));
+  }
+
+  function size() {
+    const W = stageEl.clientWidth, H = stageEl.clientHeight;
+    const z = Math.min(W / w, H / h);
+    boxEl.style.transform = `translate(${(W - w * z) / 2}px, ${(H - h * z) / 2}px) scale(${z})`;
+  }
+  const ro = new ResizeObserver(size);
+  ro.observe(stageEl);
+
+  async function show(i, dir = 1) {
+    i = Math.max(0, Math.min(list.length - 1, i));
+    const s = list[i];
+    const f = frameOf(s);
+    const was = shown;
+    at = i;
+    keep();
+    await f.ready;
+    if (closed) return;
+    const t = was && was !== f ? (dir > 0 ? s.transition : list[i + 1]?.transition) : null;
+    // Magic move: the elements both slides show, paired, and the slide coming in told to move them from where
+    // they were, before it shows (so nothing is seen in its new place first).
+    if (t === "magic") {
+      const [from, to] = await Promise.all([ask(was, "magic"), ask(f, "magic")]);
+      await ask(f, "flip", { items: pairUp(from, to), ms: MS + 180 });   // answered once the moves have started
+      if (closed) return;
+    }
+    for (const x of boxEl.querySelectorAll(".pl-frame")) if (x !== f && x !== was) x.classList.remove("on");
+    f.classList.add("on");
+    f.style.zIndex = "2";
+    if (was && was !== f) was.style.zIndex = "1";
+    if (t === "fade") {
+      await f.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MS, easing: "ease" }).finished.catch(() => {});
+    } else if (t === "push") {
+      const d = dir > 0 ? 1 : -1;
+      const a = f.animate([{ transform: `translateX(${d * 100}%)` }, { transform: "none" }], { duration: MS, easing: "cubic-bezier(.4,0,.2,1)" });
+      was.animate([{ transform: "none" }, { transform: `translateX(${-d * 100}%)` }], { duration: MS, easing: "cubic-bezier(.4,0,.2,1)" });
+      await a.finished.catch(() => {});
+    } else if (t === "magic") {
+      // What only the slide going out had fades away under the slide coming in.
+      f.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 120 });
+      await new Promise((r) => setTimeout(r, MS + 200));
+    }
+    if (shown && shown !== f) shown.classList.remove("on");
+    shown = f;
+    keep();
+    render();
+  }
+
+  function render() {
+    root.querySelector(".pl-count").textContent = `${at + 1} / ${list.length}`;
+    root.querySelector('[data-a="prev"]').disabled = at === 0;
+    root.querySelector('[data-a="next"]').disabled = at >= list.length - 1;
+    const n = list[at]?.notes || "";
+    notesEl.textContent = n || "No notes for this slide.";
+    notesEl.classList.toggle("empty", !n);
+    notesEl.hidden = !root.classList.contains("with-notes");
+    size();
+    chan?.postMessage({ type: "at", slide: list[at]?.id, index: at });
+  }
+
+  const step = (d) => { busy = busy.then(() => show(at + d, d)); };
+  const goTo = (i) => { const d = i >= at ? 1 : -1; busy = busy.then(() => show(i, d)); };
+
+  // The pill fades while the pointer rests.
+  let fade = null;
+  const wake = () => { root.classList.remove("idle"); clearTimeout(fade); fade = setTimeout(() => root.classList.add("idle"), 2200); };
+  root.addEventListener("pointermove", wake);
+  wake();
+
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]");
+    if (!b) { if (e.target.closest(".pl-stage")) step(1); return; }
+    const a = b.dataset.a;
+    if (a === "prev") step(-1);
+    else if (a === "next") step(1);
+    else if (a === "notes") { root.classList.toggle("with-notes"); b.setAttribute("aria-pressed", String(root.classList.contains("with-notes"))); render(); }
+    else if (a === "full") toggleFull();
+    else if (a === "exit") close();
+  });
+
+  function onKey(e) {
+    if (closed) return;
+    const k = e.key;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(k)) { e.preventDefault(); step(-1); }
+    else if (k === "Home") { e.preventDefault(); goTo(0); }
+    else if (k === "End") { e.preventDefault(); goTo(list.length - 1); }
+    else if (k === "Escape") { e.preventDefault(); if (!document.fullscreenElement) close(); }
+    else if (/^[0-9]$/.test(k)) {
+      e.preventDefault();
+      typed += k;
+      clearTimeout(typedT);
+      // One digit goes at once unless another follows; Enter goes to a number typed.
+      typedT = setTimeout(() => { const n = Number(typed); typed = ""; if (n >= 1) goTo(n - 1); }, 450);
+    } else if (k === "Enter" && typed) { e.preventDefault(); clearTimeout(typedT); const n = Number(typed); typed = ""; if (n >= 1) goTo(n - 1); }
+    else if (k === "f") { e.preventDefault(); toggleFull(); }
+    else if (k === "s") { e.preventDefault(); root.querySelector('[data-a="notes"]').click(); }
+  }
+  document.addEventListener("keydown", onKey, true);
+
+  function toggleFull() {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else root.requestFullscreen?.().catch(() => {});
+  }
+  // Leaving full screen (Esc) ends a full-screen presentation.
+  let wasFull = false;
+  const onFs = () => {
+    if (document.fullscreenElement) { wasFull = true; return; }
+    if (wasFull && mode === "full") close();
+    wasFull = false;
+  };
+  document.addEventListener("fullscreenchange", onFs);
+
+  // The presenter window drives this one.
+  chan?.addEventListener("message", (ev) => {
+    const m = ev.data || {};
+    if (m.type === "go" && Number.isInteger(m.index)) goTo(m.index);
+    else if (m.type === "step") step(m.dir > 0 ? 1 : -1);
+    else if (m.type === "hello") render();
+    else if (m.type === "end") close();
+  });
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("fullscreenchange", onFs);
+    ro.disconnect();
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    chan?.postMessage({ type: "closed" });
+    chan?.close();
+    root.remove();
+    document.body.classList.remove("presenting");
+    onExit(list[at]?.id);
+  }
+
+  if (mode === "full") root.requestFullscreen?.().catch(() => {});
+  if (mode === "presenter") {
+    const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
+    if (!win) notesEl.hidden = false;
+  }
+  root.focus({ preventScroll: true });
+  show(at, 1);
+  return { close, go: goTo, get index() { return at; } };
+}
+
+// ---------- the presenter window: this slide, the next, the notes, the time; it drives the audience window
+
+export async function startPresenter() {
+  const q = new URLSearchParams(location.search);
+  const id = q.get("id") || "";
+  const res = await fetch(`/api/artifacts/${enc(id)}/deck`).catch(() => null);
+  const d = res?.ok ? await res.json() : null;
+  const app = document.querySelector("#presenter");
+  if (!d) { app.innerHTML = `<p class="pr-gone">This deck could not be read.</p>`; return; }
+  const { w, h } = d;
+  const list = shownOf(d.deck).length ? shownOf(d.deck) : d.deck.slides;
+  let at = Math.max(0, list.findIndex((s) => s.id === q.get("slide")));
+  const t0 = Date.now();
+  document.title = "Presenter view";
+  app.innerHTML = `<header class="pr-bar"><span class="pr-time" aria-label="Time presenting">0:00</span><span class="pr-count"></span><span class="grow"></span>
+      <button type="button" class="pr-btn" data-a="prev">${icon("left", 16)}Previous</button><button type="button" class="pr-btn primary" data-a="next">Next${icon("right", 16)}</button>
+      <button type="button" class="pr-btn" data-a="end">End</button></header>
+    <main class="pr-main"><section class="pr-cur"><div class="pr-label">This slide</div><div class="pr-frame" data-k="cur"></div></section>
+      <aside class="pr-side"><div class="pr-label">Next</div><div class="pr-frame small" data-k="next"></div><div class="pr-label">Notes</div><div class="pr-notes"></div></aside></main>`;
+  const chan = new BroadcastChannel(`oa-present-${id}`);
+  const boxes = { cur: app.querySelector('[data-k="cur"]'), next: app.querySelector('[data-k="next"]') };
+  const put = (k, s) => {
+    const b = boxes[k];
+    if (!s) { b.innerHTML = `<div class="pr-end">End of the slides</div>`; b.dataset.sid = ""; return; }
+    if (b.dataset.sid === s.id) return;
+    b.dataset.sid = s.id;
+    const f = slideFrame(id, s.file, w, h);
+    b.replaceChildren(f);
+    fitFrame(b, f);
+  };
+  // The slide in its box at the deck's shape: as wide as the box, unless the box is too short for that (a 4:3
+  // deck in a wide window): then as tall as the room it has, centred.
+  const fitFrame = (b, f) => {
+    const p = b.parentElement;
+    const room = b.dataset.k === "cur" ? p.getBoundingClientRect().bottom - b.getBoundingClientRect().top : Infinity;
+    const z = Math.max(0.05, Math.min(p.clientWidth / w, room / h));
+    f.style.transform = `scale(${z})`;
+    b.style.width = w * z + "px";
+    b.style.height = h * z + "px";
+  };
+  function render() {
+    put("cur", list[at]);
+    put("next", list[at + 1]);
+    app.querySelector(".pr-count").textContent = `Slide ${at + 1} of ${list.length}`;
+    const n = list[at]?.notes || "";
+    app.querySelector(".pr-notes").innerHTML = n ? esc(n).replace(/\n/g, "<br>") : '<span class="faint">No notes for this slide.</span>';
+  }
+  addEventListener("resize", () => { for (const b of Object.values(boxes)) { const f = b.querySelector("iframe"); if (f) fitFrame(b, f); } });
+  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); chan.postMessage({ type: "go", index: at }); };
+  app.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { chan.postMessage({ type: "end" }); window.close(); }
+  });
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(at + 1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); go(at - 1); }
+    else if (e.key === "Home") go(0); else if (e.key === "End") go(list.length - 1);
+  });
+  chan.addEventListener("message", (ev) => {
+    const m = ev.data || {};
+    if (m.type === "at" && Number.isInteger(m.index) && m.index !== at) { at = m.index; render(); }
+    if (m.type === "closed") window.close();
+  });
+  setInterval(() => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    app.querySelector(".pr-time").textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }, 1000);
+  render();
+  chan.postMessage({ type: "hello" });
+}

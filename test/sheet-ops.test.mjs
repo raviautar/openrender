@@ -1,0 +1,184 @@
+// Sheet ops: a list applies all or none, the undo list puts things back, and the ops a person and an agent use most.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applySheetOps, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { chartData } from "../viewer/sheet-chart.js";
+
+function book(values) {
+  const model = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  if (values) applySheetOps(model, [{ op: "cells.set", at: "A1", values }]);
+  return model;
+}
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const raw = (m, a, sid = "s1") => { const c = m.sheets[sid].cells[a]; return c ? (c.f ?? c.v) : undefined; };
+const DATA = [["Day", "Run km", "Swim m"], ["Mon", 3, 1500], ["Tue", 8, 0], ["Wed", 5, 200], ["Thu", 10, 800], ["Total", "=SUM(B2:B5)", "=SUM(C2:C5)"]];
+
+test("a list of ops applies all or none", () => {
+  const m = book(DATA);
+  const before = clone(m);
+  assert.throws(() => applySheetOps(m, [
+    { op: "cells.set", at: "A10", values: [["kept?"]] },
+    { op: "rows.insert", at: 2 },
+    { op: "sheet.add", name: "New" },
+    { op: "merge", range: "A1" },
+  ]), (e) => e instanceof SheetOpError && /merge two or more cells/.test(e.message));
+  assert.deepEqual(m, before);
+  assert.throws(() => applySheetOps(m, [{ op: "cells.set", at: "B2", values: [[1]] }, { op: "nope" }]), /unknown op "nope"/);
+  assert.deepEqual(m, before);
+});
+
+test("the undo list puts back cells, structure and the book", () => {
+  const m = book(DATA);
+  const before = clone(m);
+  const out = applySheetOps(m, [
+    { op: "cells.set", at: "B2", values: [[30]] },
+    { op: "rows.insert", at: 3, count: 2 },
+    { op: "sheet.add", name: "Notes", id: "s2" },
+    { op: "cells.format", range: "A1:C1", style: { b: true } },
+  ]);
+  assert.equal(raw(m, "B8"), "=SUM(B2:B7)");
+  applySheetOps(m, out.undo);
+  assert.deepEqual(m.sheets.s1, before.sheets.s1);
+  assert.deepEqual(m.book.sheets, before.book.sheets);
+  assert.equal(m.sheets.s2, undefined);
+});
+
+test("cells.set reads input the way a person types it; raw keeps text", () => {
+  const m = book([["12%", "$1,200", "2026-12-10", "=1+1", "'007", "TRUE"]]);
+  assert.equal(raw(m, "A1"), 0.12);
+  assert.equal(raw(m, "B1"), 1200);
+  assert.equal(raw(m, "C1"), 46366);
+  assert.equal(raw(m, "D1"), "=1+1");
+  assert.equal(raw(m, "E1"), "007");
+  assert.equal(raw(m, "F1"), true);
+  assert.match(m.sheets.s1.cells.A1.fmt, /%/);
+  applySheetOps(m, [{ op: "cells.set", at: "A2", values: [["12%"]], raw: true }]);
+  assert.equal(raw(m, "A2"), "12%");
+});
+
+test("the fill handle continues numbers, weekdays and months, and moves formulas", () => {
+  const m = book([[1, "Mon", "Jan", "=A1*2"], [2]]);
+  applySheetOps(m, [
+    { op: "cells.fill", from: "A1:A2", to: "A1:A5" },
+    { op: "cells.fill", from: "B1", to: "B1:B4" },
+    { op: "cells.fill", from: "C1", to: "C1:C3" },
+    { op: "cells.fill", from: "D1", to: "D1:D3" },
+  ]);
+  assert.deepEqual(["A3", "A4", "A5"].map((a) => raw(m, a)), [3, 4, 5]);
+  assert.deepEqual(["B2", "B3", "B4"].map((a) => raw(m, a)), ["Tue", "Wed", "Thu"]);
+  assert.deepEqual(["C2", "C3"].map((a) => raw(m, a)), ["Feb", "Mar"]);
+  assert.deepEqual(["D2", "D3"].map((a) => raw(m, a)), ["=A2*2", "=A3*2"]);
+});
+
+test("copy moves formulas with it; cut leaves the source empty", () => {
+  const m = book([[1, "=A1+1"]]);
+  applySheetOps(m, [{ op: "cells.copy", from: "A1:B1", to: "A3" }]);
+  assert.equal(raw(m, "B3"), "=A3+1");
+  applySheetOps(m, [{ op: "cells.copy", from: "A3:B3", to: "D1", cut: true }]);
+  assert.equal(raw(m, "E1"), "=D1+1");
+  assert.equal(m.sheets.s1.cells.A3, undefined);
+  // references to the cut cells, from elsewhere and from another sheet, follow them
+  const n = book([[5, "=A1*2"]]);
+  applySheetOps(n, [{ op: "sheet.add", name: "Two", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!A1+1"]] }, { op: "cells.set", at: "C1", values: [["=SUM(A1:A2)"]] }]);
+  applySheetOps(n, [{ op: "cells.copy", from: "A1", to: "A5", cut: true }]);
+  assert.equal(raw(n, "B1"), "=A5*2");
+  assert.equal(raw(n, "A1", "s2"), "=Sheet1!A5+1");
+  assert.equal(raw(n, "C1"), "=SUM(A1:A2)");
+});
+
+test("sorting a table keeps the header on top and the total row at the bottom", () => {
+  const m = book(DATA);
+  const t = applySheetOps(m, [{ op: "table.add", range: "A1:C6" }]).results[0];
+  applySheetOps(m, [{ op: "sort", table: t.id, by: [{ col: "B", desc: true }] }]);
+  assert.deepEqual([2, 3, 4, 5, 6].map((r) => raw(m, "A" + r)), ["Thu", "Tue", "Wed", "Mon", "Total"]);
+  assert.equal(raw(m, "B6"), "=SUM(B2:B5)");
+  const e = createEngine(m);
+  assert.equal(e.value("s1", 5, 1), 26);
+});
+
+test("a filter by value, by condition and by text hides the rows that don't match", () => {
+  const m = book(DATA.slice(0, 5));
+  const t = applySheetOps(m, [{ op: "table.add", range: "A1:C5" }]).results[0];
+  const e = createEngine(m);
+  const hidden = () => [...filteredRows(m.sheets.s1, "s1", e.show)].map((r) => r + 1).sort();
+  applySheetOps(m, [{ op: "filter.set", table: t.id, col: "C", test: "gt", value: 100 }]);
+  assert.deepEqual(hidden(), [3]);
+  applySheetOps(m, [{ op: "filter.set", table: t.id, col: "A", values: ["Mon", "Tue"] }]);
+  assert.deepEqual(hidden(), [3, 4, 5]);
+  applySheetOps(m, [{ op: "filter.clear", table: t.id }, { op: "filter.set", table: t.id, query: "we" }]);
+  assert.deepEqual(hidden(), [2, 3, 5]);
+  assert.throws(() => applySheetOps(m, [{ op: "filter.set", table: t.id, col: "B", test: "bigger" }]), /test is gt/);
+});
+
+test("merges, freeze, sizes, cell types and protection", () => {
+  const m = book(DATA);
+  applySheetOps(m, [
+    { op: "merge", range: "E1:F1" },
+    { op: "freeze", rows: 1, cols: 1 },
+    { op: "cols.resize", at: "A", size: 140 },
+    { op: "cells.format", range: "D2:D5", type: "checkbox" },
+    { op: "cells.format", range: "E2", type: "dropdown", options: ["Open", { label: "Done", color: "#1fa67a" }] },
+    { op: "protect.range", range: "A1:C1", on: true },
+  ]);
+  const S = m.sheets.s1;
+  assert.deepEqual(S.merges, ["E1:F1"]);
+  assert.deepEqual(S.frozen, { rows: 1, cols: 1 });
+  assert.equal(S.cols.A.w ?? S.cols.A, 140);
+  assert.equal(S.cells.D2.type, "checkbox");
+  assert.deepEqual(S.cells.E2.options.map((o) => o.label ?? o), ["Open", "Done"]);
+  assert.deepEqual(S.protectedRanges, ["A1:C1"]);
+  applySheetOps(m, [{ op: "merge", range: "E1:G1" }]);
+  assert.deepEqual(m.sheets.s1.merges, ["E1:G1"]);
+});
+
+test("a chart left without a place sits one empty column right of its table", () => {
+  const m = book([["Planet", "Moons", "Day"], ["Earth", 1, "24 h"], ["Mars", 2, "24.6 h"]]);
+  applySheetOps(m, [{ op: "table.add", range: "A1:C3" }]);
+  const c = applySheetOps(m, [{ op: "chart.add", type: "bar", range: "A1:B3" }]).results[0];
+  assert.equal(m.sheets.s1.charts.find((x) => x.id === c.id).at, "E1");
+  applySheetOps(m, [{ op: "chart.update", chart: c.id, type: "line", title: "Moons", w: 500 }]);
+  const after = m.sheets.s1.charts[0];
+  assert.deepEqual([after.type, after.title, after.w, after.at], ["line", "Moons", 500, "E1"]);
+  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "donut", range: "A1:B3" }]), /type is one of/);
+});
+
+test("sheets: add, rename, move, duplicate, hide and delete; the last sheet stays", () => {
+  const m = book([[1, "=A1*2"]]);
+  applySheetOps(m, [{ op: "sheet.add", name: "Two", id: "s2" }, { op: "sheet.duplicate", sheet: "s1", id: "s3" }]);
+  assert.equal(m.book.sheets.length, 3);
+  assert.equal(raw(m, "B1", "s3"), "=A1*2");
+  applySheetOps(m, [{ op: "sheet.rename", sheet: "s2", name: "Data" }, { op: "sheet.move", sheet: "s2", to: 0 }, { op: "sheet.hide", sheet: "s3", hidden: true }]);
+  assert.equal(m.book.sheets[0].name, "Data");
+  assert.equal(m.book.sheets.find((s) => s.id === "s3").hidden, true);
+  assert.throws(() => applySheetOps(m, [{ op: "sheet.rename", sheet: "s1", name: "data" }]), SheetOpError);
+  applySheetOps(m, [{ op: "sheet.delete", sheet: "s2" }, { op: "sheet.delete", sheet: "s3" }]);
+  assert.throws(() => applySheetOps(m, [{ op: "sheet.delete", sheet: "s1" }]), SheetOpError);
+  assert.deepEqual(m.book.sheets.map((s) => s.id), ["s1"]);
+});
+
+test("a sheet's file holds one cell per line", () => {
+  const m = book([["a", 1], ["=B1*2"]]);
+  const text = sheetText(m.sheets.s1);
+  const lines = text.split("\n").filter((l) => /"(A1|B1|A2)"/.test(l));
+  assert.equal(lines.length, 3);
+  assert.deepEqual(JSON.parse(text).cells.A2, m.sheets.s1.cells.A2);
+});
+
+test("charts leave out total rows, for every chart type; a running total stays in", () => {
+  const m = book([["Day", "Run km", "Pace"], ["Mon", 3, 6], ["Tue", 8, 5], ["Wed", 5, 7], ["Total", "=SUM(B2:B4)", "=AVERAGE(C2:C4)"]]);
+  applySheetOps(m, [{ op: "table.add", range: "A1:C5" }]);
+  const e = createEngine(m);
+  for (const type of ["bar", "column", "stacked", "line", "area", "pie", "scatter"]) {
+    const c = applySheetOps(m, [{ op: "chart.add", type, range: "A1:C5" }]).results[0];
+    const ch = m.sheets.s1.charts.find((x) => x.id === c.id);
+    const d = chartData(e, "s1", ch.range, null, m.sheets.s1);
+    assert.deepEqual(d.labels, ["Mon", "Tue", "Wed"], type);
+    assert.deepEqual(d.series.map((x) => x.values), [[3, 8, 5], [6, 5, 7]], type);
+  }
+  // without the sheet (an old caller), the rows are all there
+  assert.equal(chartData(e, "s1", "A1:C5").labels.length, 4);
+  // a running total is data: each row adds one cell to the one above
+  const r = book([["Day", "km", "So far"], ["Mon", 3, "=B2"], ["Tue", 8, "=C2+B3"], ["Wed", 5, "=C3+B4"]]);
+  assert.deepEqual(chartData(createEngine(r), "s1", "A1:C4", null, r.sheets.s1).series[1].values, [3, 11, 16]);
+});

@@ -1,0 +1,208 @@
+// OpenRender play mode for a design: one board, live, at #play-<board>. Links inside it to another board open that
+// board here, and the browser's back and forward walk through them. The second bar holds ← (back to the canvas) and
+// the screen's name with a menu of every board on its page, then full screen, Fill | Fit, reload, and the bar's own
+// tweaks, comments and Share. Fit shows the board centred at its own width and the full height; Fill gives it the
+// whole area, and the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
+// is_interactive) and the static artboards.
+
+import { icon, esc, openMenu } from "./ui.js";
+import { K } from "./keys.js";
+
+const $ = (s) => document.querySelector(s);
+const enc = encodeURIComponent;
+const MODE_KEY = "oa-play-fit";
+
+// "#play-Home" or "#play-Home.dc.html" -> "Home.dc.html" when the design has it; null otherwise.
+export function playTarget(hash, boards) {
+  const m = /^#play-(.+)$/.exec(hash || "");
+  if (!m) return null;
+  let name = m[1];
+  try { name = decodeURIComponent(name); } catch {}
+  return boardNamed(name, boards);
+}
+// A board by its file, its file without .dc.html, or its title (links may use any of them).
+export function boardNamed(name, boards) {
+  name = String(name || "").replace(/^#/, "").replace(/[?#].*$/, "").split("/").pop();
+  if (!name) return null;
+  if (boards[name]) return name;
+  if (boards[name + ".dc.html"]) return name + ".dc.html";
+  const low = name.toLowerCase();
+  return Object.keys(boards).find((f) => (boards[f].title || "").toLowerCase() === low || f.toLowerCase() === low + ".dc.html") || null;
+}
+export const playHash = (file) => `#play-${enc(String(file).replace(/\.dc\.html$/, ""))}`;
+
+// Play ▾: the prototypes (the first with ⌘↩) and the static artboards, page by page in order.
+export function playMenuItems(boardsInOrder, go) {
+  const proto = boardsInOrder.filter(({ b }) => b.is_interactive);
+  const still = boardsInOrder.filter(({ b }) => !b.is_interactive);
+  const row = ({ file, b }, i, hint) => ({ label: b.title || file.replace(/\.dc\.html$/, ""), icon: hint ? "play" : "frame", ...(hint && i === 0 ? { hint: K("⌘↵") } : {}), onSelect: () => go(file) });
+  const items = [{ head: "Prototypes" }];
+  if (proto.length) items.push(...proto.map((x, i) => row(x, i, true)));
+  else items.push({ label: "No prototypes yet", disabled: true });
+  if (still.length) items.push("-", { head: "Static artboards" }, ...still.map((x, i) => row(x, i, false)));
+  return items;
+}
+
+// D: the design (design.js's api): canvas, boardsFor, pageOf, boardUrl, go.
+export function initPlay(D) {
+  const P = { file: null, frame: null, fill: false, from: null };
+  try { P.fill = localStorage.getItem(MODE_KEY) === "fill"; } catch {}
+
+  const stageEl = document.createElement("div");
+  stageEl.id = "play-stage";
+  stageEl.hidden = true;
+  stageEl.innerHTML = `<div class="play-holder"></div>`;
+  document.body.append(stageEl);
+  const holder = stageEl.firstChild;
+
+  // The bar's own parts: ← and the screen's name on the left; full screen, Fill | Fit and reload on the right.
+  const left = document.createElement("div");
+  left.className = "play-left";
+  left.hidden = true;
+  left.innerHTML = `<button type="button" class="icon-btn" data-p="back" aria-label="Back to the canvas" data-tip="Back to the canvas" data-tip-pos="right">${icon("arrowLeft", 16)}</button>
+    <button type="button" class="text-btn play-screen" data-p="screens" aria-haspopup="menu"><span class="nm"></span>${icon("down", 14)}</button>`;
+  $(".subbar .left").append(left);
+  const right = document.createElement("div");
+  right.className = "play-right";
+  right.hidden = true;
+  right.innerHTML = `<button type="button" class="icon-btn" data-p="full" aria-label="Full screen" data-tip="Full screen" data-tip-pos="left">${icon("fullscreen", 16)}</button>
+    <span class="seg" role="group" aria-label="Fill or fit"><button type="button" data-p="fill" aria-pressed="false">Fill</button><button type="button" data-p="fit" aria-pressed="false">Fit</button></span>
+    <button type="button" class="icon-btn" data-p="reload" aria-label="Reload" data-tip="Reload the screen" data-tip-pos="left">${icon("refresh", 16)}</button>`;
+  const rb = $(".subbar .right");
+  rb.insertBefore(right, rb.firstChild);
+
+  const onClick = (e) => {
+    const b = e.target.closest("[data-p]");
+    if (!b) return;
+    const p = b.dataset.p;
+    if (p === "back") back();
+    else if (p === "screens") screensMenu(b);
+    else if (p === "full") { const el = stageEl; (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen?.())?.catch?.(() => {}); }
+    else if (p === "fill") setFill(true);
+    else if (p === "fit") setFill(false);
+    else if (p === "reload") reload();
+  };
+  left.addEventListener("click", onClick);
+  right.addEventListener("click", onClick);
+
+  function boardsOnPageOf(file) {
+    const b = D.canvas.boards[file];
+    return b ? D.boardsFor(D.pageOf(b)) : [];
+  }
+
+  function screensMenu(anchor) {
+    const items = [{ head: "Screens" }, ...boardsOnPageOf(P.file).map(({ file, b }) => ({
+      label: b.title || file.replace(/\.dc\.html$/, ""), checked: file === P.file, onSelect: () => open(file),
+    }))];
+    openMenu(anchor, items);
+  }
+
+  // Open a board in play mode: the hash moves (a new history entry, so back and forward walk the screens).
+  function open(file, { fill, replace = false } = {}) {
+    if (!D.canvas.boards[file]) return;
+    if (fill != null) setFill(fill, { save: false });
+    const h = playHash(file);
+    if (location.hash !== h) {
+      if (!P.file) P.from = location.hash || null;
+      if (replace) history.replaceState(null, "", h); else history.pushState(null, "", h);
+    }
+    show(file);
+  }
+
+  // Show what the hash says (called on load and on every hashchange).
+  function show(file) {
+    const b = D.canvas.boards[file];
+    if (!b) { close(); return; }
+    const was = P.file;
+    P.file = file;
+    document.body.classList.add("play-open");
+    document.body.classList.toggle("play-fill", P.fill);
+    stageEl.hidden = false;
+    left.hidden = right.hidden = false;
+    left.querySelector(".nm").textContent = b.title || file.replace(/\.dc\.html$/, "");
+    for (const x of right.querySelectorAll('[data-p="fill"], [data-p="fit"]')) x.setAttribute("aria-pressed", String((x.dataset.p === "fill") === P.fill));
+    if (was !== file || !P.frame) {
+      // The bars rest for a moment while the screen changes.
+      document.body.classList.add("play-changing");
+      setTimeout(() => document.body.classList.remove("play-changing"), 260);
+      const frame = document.createElement("iframe");
+      frame.id = "play-frame";
+      frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+      frame.title = b.title || file;
+      frame.src = D.boardUrl(file);
+      holder.replaceChildren(frame);
+      P.frame = frame;
+    }
+    layout();
+  }
+
+  function layout() {
+    const b = P.file && D.canvas.boards[P.file];
+    if (!b || !P.frame) return;
+    const r = stageEl.getBoundingClientRect();
+    if (P.fill) {
+      holder.style.cssText = "";
+      holder.className = "play-holder fill";
+      P.frame.style.cssText = "";
+      return;
+    }
+    holder.className = "play-holder fit";
+    // Its own width (narrower when the window is), the full height.
+    const w = Math.min(b.w, Math.max(120, r.width));
+    holder.style.width = w + "px";
+    holder.style.borderRadius = (b.radius ?? 0) + "px";
+    P.frame.style.width = "100%";
+    P.frame.style.height = "100%";
+  }
+
+  function setFill(on, { save = true } = {}) {
+    P.fill = !!on;
+    if (save) { try { localStorage.setItem(MODE_KEY, P.fill ? "fill" : "fit"); } catch {} }
+    if (P.file) show(P.file);
+  }
+
+  function reload() {
+    if (!P.frame) return;
+    P.frame.src = D.boardUrl(P.file) + "?r=" + Date.now();
+  }
+
+  function close() {
+    if (!P.file && stageEl.hidden) return;
+    P.file = null;
+    P.frame = null;
+    holder.replaceChildren();
+    stageEl.hidden = true;
+    left.hidden = right.hidden = true;
+    document.body.classList.remove("play-open", "play-fill", "play-changing");
+    if (document.fullscreenElement === stageEl) document.exitFullscreen?.().catch?.(() => {});
+  }
+
+  // ← : back to the canvas, on the board's page.
+  function back() {
+    const b = P.file && D.canvas.boards[P.file];
+    const page = b ? D.pageOf(b) : null;
+    const file = P.file;
+    close();
+    D.go(page, true);
+    if (file) D.showBoard(file);
+  }
+
+  // A link inside the played board: the board it names, here.
+  function navigate(source, href) {
+    if (!P.frame || source !== P.frame.contentWindow) return false;
+    const target = boardNamed(href, D.canvas.boards);
+    if (target) open(target);
+    return true;
+  }
+
+  addEventListener("resize", layout);
+  document.addEventListener("keydown", (e) => {
+    if (!P.file || e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
+    if (e.key === "Escape" && !document.fullscreenElement) { e.preventDefault(); back(); }
+  });
+
+  return {
+    open, show, close, back, navigate, reload, setFill, screensMenu,
+    get file() { return P.file; }, get fill() { return P.fill; }, get frame() { return P.frame; },
+  };
+}

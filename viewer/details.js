@@ -1,0 +1,215 @@
+// OpenRender title menu, shared parts: Hand off to an agent (a prompt to paste into a coding agent) and
+// Details › (Activity, Storage, Hide header for session, Hide comment pins, Hide bottom toolbar).
+//
+// Activity counts page opens on this server (POST /api/artifacts/<id>/opened, made by the artifact's page only:
+// an agent's reads never count): viewers are the distinct names (or share-link visitors), views every open, and a
+// dotted line shows the views per day over the last 30 days. Storage is what the artifact's folder holds.
+
+import { icon, esc, toast, store } from "./ui.js";
+
+const enc = encodeURIComponent;
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const K = (s) => (IS_MAC ? s : s.replace("⌥", "Alt+").replace("⌘", "Ctrl+"));
+
+let infoP = null;
+const info = () => (infoP ||= fetch("/api/info").then((r) => r.json()).catch(() => ({})));
+
+export function sizeText(n) {
+  if (!(n > 0)) return "0 B";
+  if (n < 1000) return `${n} B`;
+  const u = ["KB", "MB", "GB", "TB"];
+  let v = n, i = -1;
+  do { v /= 1000; i++; } while (v >= 1000 && i < u.length - 1);
+  return `${v < 10 ? Math.round(v * 10) / 10 : Math.round(v)} ${u[i]}`;
+}
+
+// ---------- the viewer: a name (the person's, or one this browser was given) or this browser as a visitor
+
+function visitorId() {
+  let v = store("oa-visitor");
+  if (!v || !/^[A-Za-z0-9]{8,32}$/.test(v)) {
+    const b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    v = [...b].map((x) => (x % 36).toString(36)).join("");
+    store("oa-visitor", v);
+  }
+  return v;
+}
+
+// The page was opened: one view, counted by the server.
+export function countView(id) {
+  const body = { visitor: visitorId() };
+  const name = store("oa-viewer-name");
+  if (name) body.viewer = name;
+  return fetch(`/api/artifacts/${enc(id)}/opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
+}
+
+// ---------- Hand off to an agent
+
+const HANDOFF = {
+  design: {
+    what: "design",
+    prompt: (link, id) => `Implement this design in this codebase: ${link}\n\nIt is an OpenRender design (id ${id}). Read it with the OpenRender tools: get_canvas {"id": "${id}"} lists its pages and boards, and read_file {"id": "${id}", "path": "project/<board>.dc.html"} gives each board's HTML. Match how it looks, using this codebase's own components and conventions.`,
+  },
+  slides: {
+    what: "deck",
+    prompt: (link, id) => `Build this deck in this codebase: ${link}\n\nIt is an OpenRender deck (id ${id}). Read it with the OpenRender tools: get_deck {"id": "${id}"} lists its slides, notes and theme, and read_file {"id": "${id}", "path": "project/<slide>.html"} gives each slide's HTML (project/theme.css holds its fonts, colours and text styles). Keep the slides' words, order and look, using this codebase's own components and conventions.`,
+  },
+  data: {
+    what: "dashboard",
+    prompt: (link, id) => `Build this dashboard in this codebase: ${link}\n\nIt is an OpenRender dashboard (id ${id}). Read it with the OpenRender tools: get_dashboard {"id": "${id}"} gives its datasets, their sources and the page's files, query_source gives a source's rows, and read_file {"id": "${id}", "path": "project/files/index.html"} the page itself. Keep every number drawn from its data, using this codebase's own components, data access and conventions.`,
+  },
+  "design-system": {
+    what: "design system",
+    prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and read_design_system_file {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,
+  },
+};
+
+export const canHandOff = (type) => !!HANDOFF[type];
+
+export function handoffItem(A) {
+  if (!HANDOFF[A.type]) return null;
+  return { label: "Hand off to an agent", icon: "terminal", onSelect: () => openHandoff(A) };
+}
+
+export async function openHandoff(A) {
+  const h = HANDOFF[A.type];
+  if (!h) return;
+  const base = (await info()).publicUrl || location.origin;
+  const link = `${base}/a/${enc(A.id)}`;
+  const prompt = h.prompt(link, A.id);
+  const d = document.createElement("dialog");
+  d.className = "oa-dialog oa-handoff";
+  d.setAttribute("aria-labelledby", "handoff-title");
+  d.innerHTML = `<div class="ho-head"><h2 id="handoff-title">Hand off to an agent</h2><button type="button" class="icon-btn ho-close" aria-label="Close">${icon("x", 16)}</button></div>
+    <p class="ho-sub">Open your coding agent and paste in this prompt.</p>
+    <pre class="ho-prompt" tabindex="0" aria-label="The prompt">${esc(prompt)}</pre>
+    <textarea class="ho-more" rows="2" placeholder="Add instructions (optional)" aria-label="Add instructions (optional)"></textarea>
+    <div class="actions"><button type="button" class="btn primary ho-copy">${icon("copy", 15)}Copy prompt</button></div>`;
+  document.body.append(d);
+  const more = d.querySelector(".ho-more");
+  const full = () => (more.value.trim() ? `${prompt}\n\n${more.value.trim()}` : prompt);
+  d.querySelector(".ho-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.querySelector(".ho-copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(full()); toast("Prompt copied"); d.close(); } catch {
+      // No clipboard (an insecure page): select the words to copy by hand.
+      const r = document.createRange();
+      r.selectNodeContents(d.querySelector(".ho-prompt"));
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      toast("Select and copy the prompt", { error: true });
+    }
+  });
+  more.addEventListener("keydown", (e) => e.stopPropagation());
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+  more.focus();
+}
+
+// ---------- Activity
+
+export async function openActivity(A) {
+  let j = null;
+  try { const r = await fetch(`/api/artifacts/${enc(A.id)}/activity`); if (r.ok) j = await r.json(); } catch {}
+  j ||= { viewers: 0, views: 0, days: [] };
+  const d = document.createElement("dialog");
+  d.className = "oa-dialog oa-activity";
+  d.setAttribute("aria-labelledby", "activity-title");
+  d.innerHTML = `<div class="ho-head"><h2 id="activity-title">Activity</h2><button type="button" class="icon-btn ho-close" aria-label="Close">${icon("x", 16)}</button></div>
+    <div class="act-row">
+      <div class="act-n"><b>${j.viewers}</b><span>viewer${j.viewers === 1 ? "" : "s"}</span></div>
+      <div class="act-n"><b>${j.views}</b><span>view${j.views === 1 ? "" : "s"}</span></div>
+      <div class="act-line">${sparkline(j.days)}</div>
+    </div>
+    ${j.people?.length ? `<ul class="act-people">${j.people.slice(0, 8).map((p) => `<li><span>${esc(p.name)}</span><span>${p.views} view${p.views === 1 ? "" : "s"}</span></li>`).join("")}</ul>` : ""}`;
+  document.body.append(d);
+  d.querySelector(".ho-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+}
+
+// Views per day as a dotted line: a dot each day, joined where there were views.
+export function sparkline(days = []) {
+  const W = 240, H = 34, n = Math.max(1, days.length);
+  const max = Math.max(1, ...days.map((x) => x.views));
+  const x = (i) => (n === 1 ? W : 3 + (i * (W - 6)) / (n - 1));
+  const y = (v) => H - 4 - ((H - 10) * v) / max;
+  const pts = days.map((dd, i) => [x(i), y(dd.views)]);
+  const line = pts.length > 1 ? `<path d="M${pts.map((p) => p.map((v) => Math.round(v * 10) / 10).join(" ")).join("L")}" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.5 2.5" stroke-linecap="round" opacity=".55"/>` : "";
+  const dots = days.map((dd, i) => (dd.views ? `<circle cx="${pts[i][0].toFixed(1)}" cy="${pts[i][1].toFixed(1)}" r="2.2"><title>${esc(dd.date)}: ${dd.views} view${dd.views === 1 ? "" : "s"}</title></circle>` : "")).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Views per day, last ${n} days">${line}<g fill="currentColor">${dots}</g></svg>`;
+}
+
+// ---------- Storage: fetched ahead, so the menu shows it at once
+
+const storage = new Map();   // id -> {total, parts}
+export function loadStorage(id) {
+  return fetch(`/api/artifacts/${enc(id)}/storage`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) storage.set(id, j); return j; }).catch(() => null);
+}
+
+function storageItem(A) {
+  const s = storage.get(A.id);
+  loadStorage(A.id);
+  const parts = s?.parts?.length ? s.parts : [{ label: "Nothing yet", bytes: 0 }];
+  return {
+    label: "Storage", icon: "storage", hint: s ? sizeText(s.total) : "…",
+    items: parts.map((p) => ({ label: p.label, hint: sizeText(p.bytes), onSelect: () => {} })),
+  };
+}
+
+// ---------- the header, hidden until a reload or the menu again
+
+export const headerHidden = () => document.body.classList.contains("oa-noheader");
+export function hideHeader(on) {
+  document.body.classList.toggle("oa-noheader", on);
+  let b = document.querySelector(".oa-showheader");
+  if (on && !b) {
+    b = document.createElement("button");
+    b.type = "button";
+    b.className = "oa-showheader";
+    b.setAttribute("aria-label", "Show the header");
+    b.dataset.tip = "Show header";
+    b.dataset.tipPos = "left";
+    b.innerHTML = icon("down", 15);
+    b.addEventListener("click", () => hideHeader(false));
+    document.body.append(b);
+  }
+  if (!on) b?.remove();
+  window.dispatchEvent(new Event("resize"));
+}
+
+// ---------- the bottom toolbar, hidden per viewer and type (⌥⌘.)
+
+const tbKey = (type) => `oa-hide-toolbar:${type}`;
+export const toolbarHidden = () => document.body.classList.contains("oa-hide-toolbar");
+let tbType = null;
+export function hideToolbar(on, { quiet = false } = {}) {
+  document.body.classList.toggle("oa-hide-toolbar", on);
+  if (tbType) store(tbKey(tbType), on ? "1" : "");
+  if (!quiet) toast(on ? `Bottom toolbar hidden. ${K("⌥⌘.")} shows it` : "Bottom toolbar shown");
+}
+// Types with a bottom toolbar: the shortcut, and the choice read back.
+export function initToolbarToggle(type) {
+  tbType = type;
+  if (store(tbKey(type)) === "1") hideToolbar(true, { quiet: true });
+  addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === "." || e.key === "≥" || e.code === "Period")) { e.preventDefault(); hideToolbar(!toolbarHidden()); }
+  });
+}
+
+// Details ›. opts: {pins: {hidden(), set(on)}, toolbar: true, header: {hidden(), set(on)}, extra: [items]}.
+export function detailsItems(A, opts = {}) {
+  const head = opts.header || { hidden: headerHidden, set: hideHeader };
+  const items = [
+    { label: "Activity", icon: "activity", onSelect: () => openActivity(A) },
+    storageItem(A),
+    "-",
+    { label: head.hidden() ? "Show header" : "Hide header for session", icon: "header", onSelect: () => head.set(!head.hidden()) },
+  ];
+  if (opts.pins) items.push({ label: opts.pins.hidden() ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => opts.pins.set(!opts.pins.hidden()) });
+  if (opts.toolbar) items.push({ label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "toolbarIcon", hint: K("⌥⌘."), onSelect: () => hideToolbar(!toolbarHidden()) });
+  if (opts.extra?.length) items.push("-", ...opts.extra);
+  return items;
+}

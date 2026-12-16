@@ -1,0 +1,626 @@
+// OpenRender doc bars: the text bar over a selection (with the style menu), the "/" menu, the bottom toolbar,
+// the drag handle beside a block and its menu, and the small cards for links, colours, dates and dropdowns.
+//
+// ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
+
+import { icon, esc, openMenu, closeMenu, toast } from "./ui.js";
+import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
+import { K } from "./keys.js";
+
+const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+export const DI = {
+  table: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'),
+  media: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.8-4.6 3.4 3.2 2.6-2.4 4.2 3.8"/>'),
+  code: svg('<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>'),
+  braces: svg('<path d="M9 5c-2 0-2.5 1-2.5 2.5v2c0 1.2-.8 2-2 2.5 1.2.5 2 1.3 2 2.5v2C6.5 18 7 19 9 19M15 5c2 0 2.5 1 2.5 2.5v2c0 1.2.8 2 2 2.5-1.2.5-2 1.3-2 2.5v2c0 1.5-.5 2.5-2.5 2.5"/>'),
+  divider: svg('<path d="M4 12h16"/><path d="M7 7h10M7 17h10" opacity=".35"/>'),
+  toc: svg('<path d="M5 6.5h14M8 11h11M8 15.5h11M5 20h14" /><circle cx="5" cy="11" r=".5"/><circle cx="5" cy="15.5" r=".5"/>'),
+  select: svg('<rect x="4" y="7" width="16" height="10" rx="2.5"/><path d="m13.5 11 1.5 1.5 1.5-1.5"/>'),
+  date: svg('<rect x="4.5" y="5.5" width="15" height="14" rx="2"/><path d="M4.5 10h15M9 3.5v4M15 3.5v4"/>'),
+  footnote: svg('<path d="M6 18V8M6 8h4M14 6h3.5v5M14 11h7"/>', 16),
+  callout: svg('<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M8 10v.2M8 13v2.5"/>'),
+  quote: svg('<path d="M6 6v12"/><path d="M10 9h9M10 13h9M10 17h6"/>'),
+  check: svg('<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>'),
+  toggle: svg('<path d="m6 7 4 3.5L6 14"/><path d="M13 10.5h7M13 16h7"/>'),
+  h1: svg('<path d="M4 6v12M12 6v12M4 12h8M16.5 9 19 7.5V18"/>'),
+  h2: svg('<path d="M4 6v12M12 6v12M4 12h8M15.5 9.5c.4-1.3 1.4-2 2.5-2 1.4 0 2.5 1 2.5 2.3 0 2.2-5 4.6-5 8.2h5"/>'),
+  h3: svg('<path d="M4 6v12M12 6v12M4 12h8M15.5 8.2c.5-.6 1.4-1 2.3-1 1.4 0 2.5.9 2.5 2.2s-1.1 2.2-2.6 2.2c1.6 0 2.8.9 2.8 2.4s-1.2 2.6-2.8 2.6c-1 0-2-.5-2.5-1.3"/>'),
+  text: svg('<path d="M6 6h12M12 6v13"/>'),
+  alignLeft: icon("alignLeft", 16), alignCenter: icon("alignCenter", 16), alignRight: icon("alignRight", 16), alignJustify: icon("alignJustify", 16),
+  spacing: svg('<path d="M11 6.5h9M11 12h9M11 17.5h9M5 5v14M3 7l2-2 2 2M3 17l2 2 2-2"/>'),
+  indent: svg('<path d="M11 6.5h9M11 12h9M11 17.5h9M4 9l3 3-3 3"/>'),
+  colorA: svg('<path d="M7 17 12 5l5 12M8.8 13h6.4"/>'),
+  marker: svg('<path d="m14.5 4.5 5 5-8 8H6.5v-5z"/><path d="M4 20h16"/>'),
+  grip: svg('<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>', 14),
+  strike: svg('<path d="M5 12h14M16 7.5c-.6-1.5-2-2.5-4-2.5-2.5 0-4 1.3-4 3 0 1.4.9 2.3 2.5 2.9M8 16.5c.6 1.6 2.1 2.5 4.2 2.5 2.6 0 4.1-1.3 4.1-3.1 0-.8-.3-1.4-.8-1.9"/>'),
+  video: icon("video", 16),
+};
+
+const TOOL_ITEMS = () => [
+  { id: "h1", label: "Heading 1", icon: DI.h1, words: "title big" },
+  { id: "h2", label: "Heading 2", icon: DI.h2, words: "subtitle" },
+  { id: "h3", label: "Heading 3", icon: DI.h3, words: "" },
+  { id: "table", label: "Table", icon: DI.table, words: "grid rows columns" },
+  { id: "select", label: "Dropdown", icon: DI.select, words: "select choice options" },
+  "-",
+  { id: "bullet", label: "Bulleted list", icon: icon("bullets", 16), words: "unordered points" },
+  { id: "callout", label: "Callout", icon: DI.callout, words: "note info box" },
+  { id: "check", label: "Checklist", icon: DI.check, words: "todo to-do task" },
+  { id: "code", label: "Code block", icon: DI.code, words: "snippet pre" },
+  { id: "date", label: "Date", icon: DI.date, words: "today day" },
+  { id: "divider", label: "Divider", icon: DI.divider, words: "line rule hr separator" },
+  { id: "footnote", label: "Footnote", icon: DI.footnote, words: "note reference" },
+  { id: "media", label: "Image or video", icon: DI.media, words: "picture photo movie upload" },
+  { id: "number", label: "Numbered list", icon: icon("numbered", 16), words: "ordered" },
+  { id: "quote", label: "Quote", icon: DI.quote, words: "blockquote citation" },
+  { id: "toc", label: "Table of contents", icon: DI.toc, words: "toc outline headings" },
+  { id: "toggle", label: "Toggle list", icon: DI.toggle, words: "collapse details fold" },
+  "-",
+  { id: "align-left", label: "Align left", icon: DI.alignLeft, words: "" },
+  { id: "align-center", label: "Align center", icon: DI.alignCenter, words: "middle" },
+  { id: "align-right", label: "Align right", icon: DI.alignRight, words: "" },
+  "-",
+  { id: "indent", label: "Increase indent", icon: DI.indent, words: "tab nest" },
+];
+
+export const FONTS = [
+  { id: "sans", label: "Sans", hint: "Body", css: "var(--doc-sans)" },
+  { id: "serif", label: "Serif", hint: "Headings", css: "var(--doc-serif)" },
+  { id: "mono", label: "Mono", hint: "", css: "ui-monospace, Menlo, monospace" },
+  ...["Arial", "Courier New", "Georgia", "Helvetica", "Times New Roman", "Verdana"].map((f) => ({ id: f, label: f, hint: "", css: `"${f}"` })),
+];
+
+export function initDocBars(ctx) {
+  const { E, page } = ctx;
+  const stage = ctx.stage;
+  const ro = () => page.readOnly();
+
+  // ---------- one command for the "/" menu, the toolbar and the handle menu
+
+  function run(id) {
+    E.root.focus({ preventScroll: true });
+    E.restoreSel();
+    const P = (type, extra = {}) => ({ type, inl: [], indent: 0, attrs: {}, ...extra });
+    switch (id) {
+      case "p": case "h1": case "h2": case "h3": E.setType(id, { force: true }); break;
+      case "bullet": case "number": case "check": case "toggle": case "quote": E.setType(id, { force: true }); break;
+      case "callout": E.setType("callout", { force: true, kind: "note" }); break;
+      case "table": E.insertBlocks([{ type: "table", rows: [[[{ text: "" }], [], []], [[], [], []], [[], [], []]].map((r) => r.map(() => [])), aligns: ["", "", ""], header: true, borders: "all", width: "" }]); break;
+      case "code": {
+        const sel = E.getSel();
+        const b = sel && E.byId(sel.a.bid);
+        if (b && TEXT_TYPES.includes(b.type) && !plainOf(b).length) E.updateBlock(b.id, (x) => { x.type = "code"; x.text = ""; x.lang = ""; delete x.inl; });
+        else E.insertBlocks([{ type: "code", text: "", lang: "" }]);
+        const nb = E.getSel() && E.byId(E.getSel().a.bid);
+        if (nb) E.caret(nb.id, 0);
+        break;
+      }
+      case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
+      case "toc": E.insertBlocks([P("toc")]); break;
+      case "media": case "image": case "video": page.upload(id === "video" ? "video" : id === "image" ? "image" : "media"); break;
+      case "date": E.insertInline([{ atom: "date", value: new Date().toISOString().slice(0, 10) }, { text: " " }]); break;
+      case "select": E.insertInline([{ atom: "select", options: ["Option 1", "Option 2", "Option 3"], selected: 0 }, { text: " " }]); break;
+      case "footnote": addFootnote(); break;
+      case "align-left": E.setAttr("align", "left"); break;
+      case "align-center": E.setAttr("align", "center"); break;
+      case "align-right": E.setAttr("align", "right"); break;
+      case "align-justify": E.setAttr("align", "justify"); break;
+      case "indent": E.indent(1); break;
+      case "outdent": E.indent(-1); break;
+    }
+  }
+
+  // A footnote: its number at the caret, its text at the end of the tab, the caret in it.
+  function addFootnote() {
+    let n = 1;
+    const used = new Set();
+    for (const b of E.blocks) { for (const r of b.inl || []) if (r.atom === "fn") used.add(r.id); if (b.type === "footnote") used.add(b.fid); }
+    while (used.has(String(n))) n++;
+    const fid = String(n);
+    E.insertInline([{ atom: "fn", id: fid }]);
+    const list = E.blocks;
+    const nb = { type: "footnote", fid, inl: [], indent: 0, attrs: {} };
+    E.remember(true);
+    list.push(nb);
+    E.reconcile?.();
+    E.changed("shape");
+    const made = list.find((b) => b.type === "footnote" && b.fid === fid);
+    if (made?.id) { E.caret(made.id, 0); E.els.get(made.id)?.scrollIntoView({ block: "center" }); }
+  }
+
+  // ---------- the "/" menu
+
+  let slash = null;
+  function openSlash({ bid, off }) {
+    closeSlash();
+    const el = document.createElement("div");
+    el.className = "menu doc-slash";
+    el.setAttribute("role", "listbox");
+    document.body.append(el);
+    slash = { el, bid, off, q: "", i: 0, items: [] };
+    renderSlash();
+    placeAtCaret(el);
+  }
+  function filtered(q) {
+    const all = TOOL_ITEMS();
+    if (!q) return all;
+    const w = q.toLowerCase();
+    return all.filter((it) => it !== "-" && (it.label.toLowerCase().includes(w) || it.words.includes(w) || it.id.includes(w)));
+  }
+  function renderSlash() {
+    const items = filtered(slash.q);
+    slash.items = items.filter((x) => x !== "-");
+    if (!slash.items.length) { slash.el.innerHTML = `<div class="menu-head">No matches</div>`; return; }
+    slash.i = Math.min(slash.i, slash.items.length - 1);
+    slash.el.innerHTML = items.map((it) => (it === "-" ? "<hr>" : `<button type="button" role="option" data-id="${it.id}" class="${slash.items[slash.i] === it ? "key" : ""}">${it.icon}<span class="label">${esc(it.label)}</span></button>`)).join("").replace(/^<hr>|<hr>$/g, "");
+    slash.el.querySelector(".key")?.scrollIntoView({ block: "nearest" });
+    for (const b of slash.el.querySelectorAll("button")) {
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => chooseSlash(b.dataset.id));
+    }
+  }
+  function chooseSlash(id) {
+    const s = slash;
+    closeSlash();
+    // Take away the "/" and what was typed after it.
+    const b = E.byId(s.bid);
+    if (b && b.inl) {
+      const len = 1 + s.q.length;
+      E.setSel({ bid: s.bid, off: s.off - 1 }, { bid: s.bid, off: s.off - 1 + len });
+      E.deleteSelection(E.getSel());
+    }
+    run(id);
+  }
+  function closeSlash() { slash?.el.remove(); slash = null; }
+  function slashTyped(sel) {
+    if (!slash) return;
+    if (!sel || sel.a.bid !== slash.bid || sel.a.off < slash.off) return closeSlash();
+    const b = E.byId(slash.bid);
+    const q = plainOf(b).slice(slash.off, sel.a.off);
+    if (/\s\s|^\s/.test(q) || q.length > 24) return closeSlash();
+    slash.q = q;
+    slash.i = 0;
+    renderSlash();
+    if (!slash.items.length && q.length > 3) closeSlash();
+  }
+  function slashKey(e) {
+    if (!slash) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = slash.items.length;
+      if (n) slash.i = (slash.i + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      renderSlash();
+      return true;
+    }
+    if (e.key === "Enter" || e.key === "Tab") {
+      if (!slash.items.length) { closeSlash(); return false; }
+      e.preventDefault();
+      chooseSlash(slash.items[slash.i].id);
+      return true;
+    }
+    if (e.key === "Escape") { e.preventDefault(); closeSlash(); return true; }
+    return false;
+  }
+
+  function placeAtCaret(el, below = true) {
+    const r = E.caretRect();
+    if (!r) return;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    let y = below ? r.bottom + 6 : r.top - h - 6;
+    if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+  }
+
+  // ---------- the text bar over a selection
+
+  const bar = document.createElement("div");
+  bar.className = "doc-textbar";
+  bar.setAttribute("role", "toolbar");
+  bar.setAttribute("aria-label", "Text");
+  bar.hidden = true;
+  bar.innerHTML = `
+    <button type="button" class="tb-style" data-a="style" aria-haspopup="menu"><span class="sname">Body</span><span class="ssize">11</span>${icon("down", 12)}</button>
+    <span class="sep"></span>
+    <button type="button" class="icon-btn" data-a="b" aria-label="Bold" data-tip="Bold  ${K("⌘B")}">${icon("bold", 16)}</button>
+    <button type="button" class="icon-btn" data-a="i" aria-label="Italic" data-tip="Italic  ${K("⌘I")}">${icon("italic", 16)}</button>
+    <button type="button" class="icon-btn" data-a="u" aria-label="Underline" data-tip="Underline  ${K("⌘U")}">${icon("underline", 16)}</button>
+    <button type="button" class="icon-btn caret-btn" data-a="umore" aria-label="More text styles" aria-haspopup="menu">${icon("down", 12)}</button>
+    <button type="button" class="icon-btn" data-a="code" aria-label="Inline code" data-tip="Inline code  ${K("⌘E")}">${DI.braces}</button>
+    <button type="button" class="icon-btn swatch" data-a="color" aria-label="Text colour" data-tip="Text colour"><span class="sw-a">A</span></button>
+    <button type="button" class="icon-btn swatch" data-a="bg" aria-label="Highlight" data-tip="Highlight"><span class="sw-hl"></span></button>
+    <span class="sep"></span>
+    <button type="button" class="icon-btn wide" data-a="list" aria-label="Lists" aria-haspopup="menu">${icon("bullets", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-a="spacing" aria-label="Line spacing" aria-haspopup="menu">${DI.spacing}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-a="align" aria-label="Alignment" aria-haspopup="menu">${DI.alignLeft}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-a="link" aria-label="Link" aria-haspopup="menu" data-tip="Link  ${K("⌘K")}">${icon("link", 16)}${icon("down", 12)}</button>
+    <span class="sep"></span>
+    <button type="button" class="icon-btn" data-a="comment" aria-label="Comment" data-tip="Comment  ${K("⌥⌘M")}">${icon("comment", 16)}</button>`;
+  document.body.append(bar);
+  bar.addEventListener("mousedown", (e) => { if (!e.target.closest("input, select")) e.preventDefault(); });
+  bar.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]");
+    if (!b) return;
+    const a = b.dataset.a;
+    if (a === "b" || a === "i" || a === "u" || a === "code") { E.toggleMark(a); syncBar(); return; }
+    if (a === "umore") return openMenu(b, [
+      { label: "Underline", iconHtml: icon("underline", 16), hint: K("⌘U"), onSelect: () => { E.toggleMark("u"); syncBar(); } },
+      { label: "Strikethrough", iconHtml: DI.strike, hint: K("⇧⌘X"), onSelect: () => { E.toggleMark("s"); syncBar(); } },
+    ]);
+    if (a === "color" || a === "bg") return colorCard(b, a);
+    if (a === "list") return openMenu(b, listItems());
+    if (a === "spacing") return openMenu(b, [1, 1.15, 1.5, 2].map((v) => ({ label: String(v), checked: (E.state()?.spacing || 1) === v, onSelect: () => E.setAttr("spacing", v) })));
+    if (a === "align") return openMenu(b, [["left", "Align left", DI.alignLeft], ["center", "Align center", DI.alignCenter], ["right", "Align right", DI.alignRight], ["justify", "Justify", DI.alignJustify]].map(([v, l, ic]) => ({ label: l, iconHtml: ic, checked: (E.state()?.align || "left") === v, onSelect: () => E.setAttr("align", v) })));
+    if (a === "link") return linkMenu(b);
+    if (a === "comment") { page.comment(); return; }
+    if (a === "style") return styleCard(b);
+  });
+
+  const listItems = () => [
+    { label: "Bulleted list", iconHtml: icon("bullets", 16), hint: K("⇧⌘8"), onSelect: () => E.setType("bullet") },
+    { label: "Numbered list", iconHtml: icon("numbered", 16), hint: K("⇧⌘7"), onSelect: () => E.setType("number") },
+    { label: "Checklist", iconHtml: DI.check, hint: K("⇧⌘9"), onSelect: () => E.setType("check") },
+    { label: "Toggle list", iconHtml: DI.toggle, onSelect: () => E.setType("toggle") },
+  ];
+
+  function syncBar() {
+    const s = E.state();
+    if (!s) return;
+    for (const k of ["b", "i", "u", "code"]) bar.querySelector(`[data-a="${k}"]`).setAttribute("aria-pressed", String(!!s[k]));
+    bar.querySelector('[data-a="link"]').setAttribute("aria-pressed", String(!!s.link));
+    const names = { p: "Body", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3" };
+    bar.querySelector(".sname").textContent = names[s.type] || "Body";
+    bar.querySelector(".ssize").textContent = s.size || { h1: 18, h2: 15, h3: 13 }[s.type] || 11;
+    bar.querySelector(".sw-a").style.setProperty("--sw", s.color ? `var(--doc-c-${s.color}, ${s.color})` : "currentColor");
+    bar.querySelector(".sw-hl").style.setProperty("--sw", s.bg ? `var(--doc-h-${s.bg}, ${s.bg})` : "transparent");
+    const al = bar.querySelector('[data-a="align"]');
+    al.firstElementChild.outerHTML = { left: DI.alignLeft, center: DI.alignCenter, right: DI.alignRight, justify: DI.alignJustify }[s.align] || DI.alignLeft;
+    bar.classList.toggle("in-code", !!s.inCode);
+  }
+
+  let barHidden = true;
+  function showBar(sel) {
+    if (ro() || !sel || sel.collapsed || page.suggesting?.()) return hideBar();
+    const r = getSelection().getRangeAt(0).getBoundingClientRect();
+    if (!r.width && !r.height) return hideBar();
+    bar.hidden = false;
+    barHidden = false;
+    syncBar();
+    const w = bar.offsetWidth, h = bar.offsetHeight;
+    const x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8));
+    let y = r.top - h - 10;
+    if (y < 90) y = r.bottom + 10;
+    bar.style.left = x + "px";
+    bar.style.top = y + "px";
+  }
+  function hideBar() { if (barHidden) return; bar.hidden = true; barHidden = true; }
+
+  // ---------- small cards
+
+  let card = null;
+  function closeCard() { card?.remove(); card = null; document.removeEventListener("pointerdown", outside, true); }
+  function outside(e) { if (card && !card.contains(e.target) && !e.target.closest(".doc-textbar, .menu")) closeCard(); }
+  function openCard(anchor, html, cls = "") {
+    closeMenu();
+    closeCard();
+    card = document.createElement("div");
+    card.className = "doc-card " + cls;
+    card.innerHTML = html;
+    document.body.append(card);
+    const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
+    const w = card.offsetWidth, h = card.offsetHeight;
+    card.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+    let y = r.bottom + 6;
+    if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
+    card.style.top = y + "px";
+    setTimeout(() => document.addEventListener("pointerdown", outside, true));
+    card.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeCard(); E.restoreSel(); } });
+    return card;
+  }
+
+  function colorCard(anchor, which) {
+    const names = Object.keys(which === "bg" ? HIGHLIGHTS : COLORS);
+    const cur = E.state()?.[which] || null;
+    const c = openCard(anchor, `<div class="cc-title">${which === "bg" ? "Highlight" : "Text colour"}</div><div class="cc-grid">
+      <button type="button" class="cc ${!cur ? "on" : ""}" data-v="" aria-label="Default" title="Default"><span class="cc-none">${icon("none", 14)}</span></button>
+      ${names.map((n) => `<button type="button" class="cc ${cur === n ? "on" : ""}" data-v="${n}" aria-label="${n}" title="${n[0].toUpperCase() + n.slice(1)}"><span style="${which === "bg" ? `background:var(--doc-h-${n})` : `color:var(--doc-c-${n})`}">${which === "bg" ? "" : "A"}</span></button>`).join("")}</div>`, "cc-card");
+    c.addEventListener("mousedown", (e) => e.preventDefault());
+    c.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-v]");
+      if (!b) return;
+      E.setMark(which, b.dataset.v || null);
+      closeCard();
+      syncBar();
+    });
+  }
+
+  function linkMenu(anchor) {
+    const s = E.state();
+    if (s?.link) {
+      return openMenu(anchor, [
+        { label: "Edit link", icon: "edit", onSelect: () => linkCard(anchor, s.link) },
+        { label: "Open link", icon: "open", onSelect: () => window.open(s.link, "_blank", "noopener") },
+        { label: "Remove link", icon: "x", onSelect: () => E.setMark("link", null) },
+      ]);
+    }
+    linkCard(anchor, "");
+  }
+  function linkCard(anchor, value) {
+    const sel = E.lastSel;
+    const c = openCard(anchor, `<form class="lk"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste or type a link" value="${esc(value)}" aria-label="Link"><button type="submit" class="btn primary">Apply</button></form>`);
+    const input = c.querySelector("input");
+    input.focus();
+    c.querySelector("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      let v = input.value.trim();
+      if (v && !/^[a-z][\w+.-]*:|^#|^\//i.test(v)) v = "https://" + v;
+      closeCard();
+      if (sel) E.setSel(sel.a, sel.f);
+      E.setMark("link", v || null);
+    });
+  }
+
+  // The style menu: Styles (Body, Heading 1 to 3, Font styles ▸) and Custom (a font and a size in pt).
+  function styleCard(anchor) {
+    const s = E.state() || {};
+    const sel = E.lastSel;
+    const c = openCard(anchor, `<div class="sc-tabs" role="tablist"><button type="button" role="tab" data-t="styles" aria-selected="true">Styles</button><button type="button" role="tab" data-t="custom" aria-selected="false">Custom</button></div>
+      <div class="sc-pane" data-p="styles">
+        ${[["p", "Body", "⌥⌘0"], ["h1", "Heading 1", "⌥⌘1"], ["h2", "Heading 2", "⌥⌘2"], ["h3", "Heading 3", "⌥⌘3"]].map(([t, l, k]) => `<button type="button" class="sc-row sc-${t}" data-type="${t}"><span class="label">${l}</span>${(s.type || "p") === t ? `<span class="tick">${icon("check", 14)}</span>` : ""}<span class="hint">${K(k)}</span></button>`).join("")}
+        <hr><button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>
+      </div>
+      <div class="sc-pane" data-p="custom" hidden>
+        <label class="sc-field"><span>Font</span><select>${FONTS.map((f) => `<option value="${esc(f.id)}"${s.font === f.id ? " selected" : ""}>${esc(f.label)}</option>`).join("")}<option value=""${!s.font ? " selected" : ""}>Default</option></select></label>
+        <label class="sc-field"><span>Size</span><input type="number" min="6" max="96" step="1" value="${esc(s.size || "")}" placeholder="11"><span class="unit">pt</span></label>
+        <button type="button" class="btn primary sc-apply">Apply</button>
+      </div>`, "sc-card");
+    c.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-t]");
+      if (t) {
+        for (const x of c.querySelectorAll("[data-t]")) x.setAttribute("aria-selected", String(x === t));
+        for (const p of c.querySelectorAll(".sc-pane")) p.hidden = p.dataset.p !== t.dataset.t;
+        return;
+      }
+      const row = e.target.closest("[data-type]");
+      if (row) { closeCard(); if (sel) E.setSel(sel.a, sel.f); E.setType(row.dataset.type, { force: true }); syncBar(); return; }
+      if (e.target.closest("[data-fonts]")) { fontStyles(e.target.closest("[data-fonts]")); return; }
+      if (e.target.closest(".sc-apply")) {
+        const font = c.querySelector("select").value || null;
+        const size = Number(c.querySelector("input").value) || null;
+        closeCard();
+        if (sel) E.setSel(sel.a, sel.f);
+        E.setMark("font", font);
+        if (sel) E.setSel(sel.a, sel.f);
+        E.setMark("size", size);
+        syncBar();
+      }
+    });
+  }
+  const fontSummary = () => { const f = page.fonts(); const n = (v) => FONTS.find((x) => x.id === v)?.label || v; return f.headings === f.body ? n(f.body) : `${n(f.headings)}, ${n(f.body)}`; };
+
+  // Font styles ▸: the doc's fonts for headings and body (All, Headings, Body), with a search.
+  function fontStyles(anchor) {
+    const r = anchor.getBoundingClientRect();
+    let tab = "all";
+    const c = openCard({ getBoundingClientRect: () => ({ left: r.right + 6, right: r.right + 6, top: r.top - 40, bottom: r.top - 40 }) }, `<div class="sc-tabs" role="tablist">${["all", "headings", "body"].map((t) => `<button type="button" role="tab" data-ft="${t}" aria-selected="${t === "all"}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
+      <input type="search" class="fs-search" placeholder="Search fonts" aria-label="Search fonts"><div class="fs-list"></div>`, "fs-card");
+    const list = c.querySelector(".fs-list"), q = c.querySelector(".fs-search");
+    const draw = () => {
+      const f = page.fonts();
+      const cur = tab === "headings" ? f.headings : tab === "body" ? f.body : f.headings === f.body ? f.body : null;
+      const w = q.value.trim().toLowerCase();
+      list.innerHTML = FONTS.filter((x) => !w || x.label.toLowerCase().includes(w)).map((x) => `<button type="button" class="sc-row" data-font="${esc(x.id)}"><span class="label" style="font-family:${esc(x.css)}">${esc(x.label)}</span>${x.hint ? `<span class="hint">${x.hint}</span>` : ""}${cur === x.id ? `<span class="tick">${icon("check", 14)}</span>` : ""}</button>`).join("");
+    };
+    draw();
+    q.addEventListener("input", draw);
+    c.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-ft]");
+      if (t) { tab = t.dataset.ft; for (const x of c.querySelectorAll("[data-ft]")) x.setAttribute("aria-selected", String(x === t)); draw(); return; }
+      const fb = e.target.closest("[data-font]");
+      if (!fb) return;
+      const v = fb.dataset.font;
+      page.setFonts(tab === "headings" ? { headings: v } : tab === "body" ? { body: v } : { headings: v, body: v });
+      draw();
+    });
+  }
+
+  // A date: change it; a dropdown: pick, or edit its choices.
+  function atomCard(atomEl, b, atom, replace) {
+    if (atom.atom === "date") {
+      const c = openCard(atomEl, `<form class="lk"><input type="date" value="${esc(atom.value)}" aria-label="Date"><button type="submit" class="btn primary">Set</button><button type="button" class="btn" data-x="1">Remove</button></form>`);
+      c.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); const v = c.querySelector("input").value; closeCard(); if (v) replace({ ...atom, value: v }); });
+      c.querySelector("[data-x]").addEventListener("click", () => { closeCard(); replace(null); });
+      return;
+    }
+    if (atom.atom === "select") {
+      openMenu(atomEl, [
+        ...atom.options.map((o, k) => ({ label: o || "(empty)", checked: k === atom.selected, onSelect: () => replace({ ...atom, selected: k }) })),
+        "-",
+        { label: "Edit options…", icon: "edit", onSelect: () => {
+          const c = openCard(atomEl, `<form class="opts"><div class="cc-title">Options, one per line</div><textarea rows="5">${esc(atom.options.join("\n"))}</textarea><div class="row"><button type="button" class="btn" data-x="1">Remove</button><button type="submit" class="btn primary">Save</button></div></form>`);
+          const ta = c.querySelector("textarea");
+          ta.focus();
+          c.querySelector("form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const options = ta.value.split("\n").map((x) => x.trim()).filter(Boolean);
+            closeCard();
+            if (options.length) replace({ ...atom, options, selected: Math.min(atom.selected, options.length - 1) });
+          });
+          c.querySelector("[data-x]").addEventListener("click", () => { closeCard(); replace(null); });
+        } },
+      ]);
+    }
+    if (atom.atom === "fn") {
+      const def = E.blocks.find((x) => x.type === "footnote" && x.fid === atom.id);
+      if (def) { E.caret(def.id, plainOf(def).length); E.els.get(def.id)?.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    }
+  }
+
+  function codeLang(anchor, b, langs, set) {
+    openMenu(anchor, langs.map((l) => ({ label: l, checked: (b.lang || "auto") === l, onSelect: () => set(l) })));
+  }
+
+  // ---------- the bottom toolbar
+
+  const dock = document.createElement("div");
+  dock.className = "doc-dock";
+  dock.setAttribute("role", "toolbar");
+  dock.setAttribute("aria-label", "Insert");
+  dock.innerHTML = `
+    <button type="button" class="icon-btn" data-d="table" aria-label="Table" data-tip="Table">${DI.table}</button>
+    <button type="button" class="icon-btn wide" data-d="media" aria-label="Image or video" aria-haspopup="menu" data-tip="Image or video">${DI.media}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists">${icon("bullets", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert">${icon("plus", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts">${icon("more", 16)}</button>
+    <span class="sep"></span>
+    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("chat", 15)}Ask agent</button>`;
+  document.body.append(dock);
+  dock.addEventListener("mousedown", (e) => e.preventDefault());
+  dock.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-d]");
+    if (!b) return;
+    const d = b.dataset.d;
+    if (d === "ask") { page.ask(); return; }
+    if (ro() && d !== "more") { toast("This doc is read-only"); return; }
+    if (d === "table") run("table");
+    if (d === "media") openMenu(b, [
+      { label: "Image…", iconHtml: DI.media, onSelect: () => run("image") },
+      { label: "Video…", iconHtml: DI.video, onSelect: () => run("video") },
+    ]);
+    if (d === "list") openMenu(b, listItems());
+    if (d === "plus") openMenu(b, [
+      { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
+      { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
+      { label: "Table of contents", iconHtml: DI.toc, onSelect: () => run("toc") },
+      "-",
+      { label: "Dropdown", iconHtml: DI.select, onSelect: () => run("select") },
+      { label: "Date", iconHtml: DI.date, onSelect: () => run("date") },
+      { label: "Footnote", iconHtml: DI.footnote, onSelect: () => run("footnote") },
+    ]);
+    if (d === "more") moreCard(b);
+  });
+
+  function moreCard(anchor) {
+    const { words, chars } = E.words();
+    const c = openCard(anchor, `<div class="wc"><strong>${words.toLocaleString()} word${words === 1 ? "" : "s"}</strong> in this tab · ${chars.toLocaleString()} character${chars === 1 ? "" : "s"}</div><hr>
+      <button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>`, "more-card");
+    c.querySelector("[data-fonts]").addEventListener("click", (e) => {
+      openMenu(e.currentTarget, [
+        { label: "Serif", checked: page.fonts().body === "serif", onSelect: () => page.setFonts({ body: "serif", headings: "serif" }) },
+        { label: "Sans", checked: page.fonts().body === "sans", onSelect: () => page.setFonts({ body: "sans", headings: "serif" }) },
+      ]);
+    });
+    const r = anchor.getBoundingClientRect();
+    c.style.top = Math.max(8, r.top - c.offsetHeight - 10) + "px";
+  }
+
+  // ---------- the drag handle
+
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "doc-handle";
+  handle.setAttribute("aria-label", "Drag to move, click for the block's menu");
+  handle.innerHTML = DI.grip;
+  handle.hidden = true;
+  stage.append(handle);
+  let hoverId = null;
+  stage.addEventListener("mousemove", (e) => {
+    if (ro() || dragging) return;
+    const blk = e.target.closest?.(".blk");
+    if (blk && blk.parentNode === E.root && !blk.classList.contains("hidden")) {
+      hoverId = blk.dataset.bid;
+      const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
+      const tx = blk.querySelector(":scope > .tx, :scope > figure, :scope > hr, :scope > .tbl-wrap, :scope > .code-head, :scope > nav") || blk;
+      const lineTop = tx.getBoundingClientRect().top;
+      const lh = blk.dataset.type === "table" || blk.dataset.type === "code" ? 22 : Math.min(28, parseFloat(getComputedStyle(tx).lineHeight) || 24);
+      handle.style.top = (lineTop - s.top + stage.scrollTop + lh / 2 - 11) + "px";
+      handle.style.left = (r.left - s.left - 26 + Math.min(0, -((Number(blk.style.getPropertyValue("--ind")) || 0) * 0))) + "px";
+      handle.hidden = false;
+    } else if (!e.target.closest?.(".doc-handle")) handle.hidden = true;
+  });
+  stage.addEventListener("mouseleave", () => { if (!dragging) handle.hidden = true; });
+
+  let dragging = null;
+  handle.addEventListener("pointerdown", (e) => {
+    if (!hoverId) return;
+    e.preventDefault();
+    const id = hoverId;
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false, line = null, to = null;
+    handle.setPointerCapture(e.pointerId);
+    const onMove = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+      moved = true;
+      dragging = id;
+      E.els.get(id)?.classList.add("dragging");
+      if (!line) { line = document.createElement("div"); line.className = "doc-drop"; stage.append(line); }
+      // Where it would land: before the block under the pointer, or after it in its lower half.
+      const els = E.blocks.map((b) => E.els.get(b.id)).filter((el) => el && !el.classList.contains("hidden"));
+      let target = els.length, y = 0;
+      for (let k = 0; k < els.length; k++) {
+        const r = els[k].getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) { target = E.indexOf(els[k].dataset.bid); y = r.top; break; }
+        y = r.bottom;
+      }
+      if (target === els.length) target = E.blocks.length;
+      to = target;
+      const s = stage.getBoundingClientRect(), root = E.root.getBoundingClientRect();
+      line.style.top = (y - s.top + stage.scrollTop - 1) + "px";
+      line.style.left = (root.left - s.left) + "px";
+      line.style.width = root.width + "px";
+    };
+    const onUp = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      line?.remove();
+      E.els.get(id)?.classList.remove("dragging");
+      dragging = null;
+      if (moved) { if (to != null) E.moveBlock(id, to); }
+      else blockMenu(id);
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+  });
+
+  // The handle's menu: for a table its borders and width, for any block turning into another, duplicating, deleting.
+  function blockMenu(id) {
+    const b = E.byId(id);
+    if (!b) return;
+    const upd = (fn) => E.updateBlock(id, fn);
+    const items = [{ label: "Comment", icon: "comment", onSelect: () => { E.selectText(E.indexOf(id), 0, plainOf(b).length); page.comment(); } }];
+    if (b.type === "table") {
+      const sel = E.getSel();
+      const cell = sel && sel.a.bid === id ? sel.a.cell : null;
+      items.push("-",
+        { label: "Full page width", checked: b.width === "full", onSelect: () => upd((x) => { x.width = x.width === "full" ? "" : "full"; }) },
+        "-",
+        { label: "All borders", checked: (b.borders || "all") === "all", onSelect: () => upd((x) => { x.borders = "all"; }) },
+        { label: "Row lines only", checked: b.borders === "rows", onSelect: () => upd((x) => { x.borders = "rows"; }) },
+        { label: "No borders", checked: b.borders === "none", onSelect: () => upd((x) => { x.borders = "none"; }) },
+        "-",
+        { label: "Header row", checked: b.header !== false, onSelect: () => upd((x) => { x.header = x.header === false; }) },
+        { label: "Add row", icon: "plus", onSelect: () => upd((x) => { x.rows.splice(cell ? cell[0] + 1 : x.rows.length, 0, x.rows[0].map(() => [])); }) },
+        { label: "Add column", icon: "plus", onSelect: () => upd((x) => { const at = cell ? cell[1] + 1 : x.rows[0].length; for (const r of x.rows) r.splice(at, 0, []); x.aligns?.splice(at, 0, ""); }) },
+        { label: cell ? "Delete this row" : "Delete the last row", icon: "minus", disabled: b.rows.length < 2, onSelect: () => upd((x) => { x.rows.splice(cell ? cell[0] : x.rows.length - 1, 1); }) },
+        { label: cell ? "Delete this column" : "Delete the last column", icon: "minus", disabled: b.rows[0].length < 2, onSelect: () => upd((x) => { const at = cell ? cell[1] : x.rows[0].length - 1; for (const r of x.rows) r.splice(at, 1); x.aligns?.splice(at, 1); }) },
+        "-",
+        { label: "Delete table", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
+    } else {
+      if (TEXT_TYPES.includes(b.type) && b.type !== "footnote") {
+        items.push({ label: "Turn into", icon: "refresh", items: [["p", "Text"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
+      }
+      if (b.type === "callout") items.push({ label: "Callout colour", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
+      items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
+        { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
+    }
+    const r = handle.getBoundingClientRect();
+    openMenu(null, items, { x: r.left, y: r.bottom + 4 });
+  }
+
+  return {
+    openSlash, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard,
+    get dock() { return dock; }, get bar() { return bar; }, handle,
+    destroy() { bar.remove(); dock.remove(); handle.remove(); closeSlash(); closeCard(); },
+  };
+}

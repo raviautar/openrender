@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifacts · OpenRender</title>
+<script>try { var t = localStorage.getItem("oa-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="icon" href="/viewer/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">
+<link rel="stylesheet" href="/viewer/theme.css">
+<link rel="stylesheet" href="/viewer/home.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="Sidebar">
+    <a class="wordmark" href="/"><span class="logo" id="logo"></span>OpenRender</a>
+    <nav class="side-nav">
+      <button type="button" class="side-item" id="side-new" aria-haspopup="menu" aria-expanded="false"><span class="ic" data-icon="plus"></span>New</button>
+      <button type="button" class="side-item" id="side-search"><span class="ic" data-icon="search"></span>Search</button>
+      <a class="side-item active" href="/" aria-current="page"><span class="ic" data-icon="layers"></span>Artifacts</a>
+    </nav>
+    <section class="side-group" id="pinned-group" hidden>
+      <button type="button" class="side-head" aria-expanded="true" aria-controls="pinned-list">Pinned <span class="ic chev" data-icon="down"></span></button>
+      <ul class="side-list" id="pinned-list"></ul>
+    </section>
+    <section class="side-group" id="recent-group" hidden>
+      <button type="button" class="side-head" aria-expanded="true" aria-controls="recent-list">Recents <span class="ic chev" data-icon="down"></span></button>
+      <ul class="side-list" id="recent-list"></ul>
+    </section>
+    <div class="side-foot">
+      <button type="button" class="side-item" id="theme-btn" aria-haspopup="menu" aria-expanded="false"><span class="ic" data-icon="sun"></span><span id="theme-label">Theme</span></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="content">
+      <h1 class="heading">Artifacts</h1>
+      <div class="bar-row">
+        <div class="tabs" role="tablist" aria-label="Whose artifacts">
+          <button type="button" role="tab" class="tab" data-tab="all" aria-selected="true">All</button>
+          <button type="button" role="tab" class="tab" data-tab="yours" aria-selected="false">Yours</button>
+          <button type="button" role="tab" class="tab" data-tab="shared" aria-selected="false">Shared with you</button>
+        </div>
+        <div class="tools">
+          <label class="search-box" id="search-box" hidden>
+            <span class="ic" data-icon="search"></span>
+            <input type="search" id="search" placeholder="Search by title" aria-label="Search artifacts by title" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" class="icon-btn" id="btn-search" aria-label="Search" data-tip="Search  /"><span class="ic" data-icon="search"></span></button>
+          <button type="button" class="icon-btn" id="btn-filter" aria-label="Filter by type" aria-haspopup="menu" aria-expanded="false" data-tip="Filter"><span class="ic" data-icon="filter"></span><span class="dot" hidden></span></button>
+          <button type="button" class="icon-btn" id="btn-view" aria-label="Show as list" data-tip="List view"><span class="ic" data-icon="list"></span></button>
+          <button type="button" class="icon-btn" id="btn-new" aria-label="New artifact" aria-haspopup="menu" aria-expanded="false" data-tip="New" data-tip-pos="left"><span class="ic" data-icon="plus"></span></button>
+        </div>
+      </div>
+
+      <section class="make" aria-labelledby="make-head">
+        <h2 class="make-head" id="make-head">Make something new</h2>
+        <div class="tiles" id="tiles"></div>
+      </section>
+
+      <div id="filter-note" class="filter-note" hidden></div>
+      <div id="results" class="grid" aria-live="polite"></div>
+      <div id="empty" class="empty" hidden></div>
+    </div>
+  </main>
+</div>
+<script src="/viewer/home.js" type="module"></script>
+</body>
+</html>

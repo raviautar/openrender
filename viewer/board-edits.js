@@ -1,0 +1,364 @@
+// OpenRender edits inside a board that change its tree: tables (made, typed in, rows and columns added, moved
+// and deleted, the header row turned on and off) and the element menu (duplicate, delete, wrap in a flex or grid,
+// group, ungroup, flip, swap fill and border, remove fill, scale, z-order, paste), what ⌘V pastes, and where a
+// duplicated board goes on the canvas. Each builder reads the board's
+// text and gives a list of edits for board-source.js (applyEdits), plus the path to select afterwards. Plain
+// JavaScript, no DOM: the page uses it and the tests run it in Node.
+
+import * as B from "./board-source.js";
+
+export const CELL = "border: 1px solid #d8dee8; padding: 6px 10px; text-align: left; vertical-align: top; min-width: 64px; height: 22px";
+export const HEAD = "background: #f1f3f7; font-weight: 600";
+const HEAD_DECLS = Object.fromEntries(B.parseStyle(HEAD));
+export const TABLE = "border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4";
+const SECTIONS = new Set(["thead", "tbody", "tfoot"]);
+const CELLS = new Set(["td", "th"]);
+
+const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const attrEsc = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+// A new table: cols × rows, the first row a header row of "Column". at: {left, top} places it absolutely.
+export function tableHtml({ cols = 3, rows = 3, at = null, width = null } = {}) {
+  const pos = at ? `; position: absolute; left: ${Math.round(at.left)}px; top: ${Math.round(at.top)}px; width: ${Math.round(width || 300)}px` : "";
+  const style = at ? TABLE.replace("width: 100%", "").replace(/;\s*;/, ";").replace(/^;\s*|;\s*$/g, "") + pos : TABLE;
+  const th = `<th style="${CELL}; ${HEAD}">Column</th>`;
+  const td = `<td style="${CELL}"></td>`;
+  const out = [`<table style="${style}">`, "<tbody>"];
+  out.push(`<tr>${th.repeat(cols)}</tr>`);
+  for (let r = 1; r < rows; r++) out.push(`<tr>${td.repeat(cols)}</tr>`);
+  out.push("</tbody>", "</table>");
+  return out.join("\n");
+}
+
+// ---------- reading a table
+
+function up(root, path, test) {
+  for (let i = path.length; i >= 0; i--) {
+    const p = path.slice(0, i);
+    const n = p.length ? B.nodeAt(root, p) : null;
+    if (n && test(n)) return { node: n, path: p };
+  }
+  return null;
+}
+
+// The table an element is in: {path, rows: [{path, cells: [{path, tag}]}], r, c} (r, c: where `at` is, or -1).
+export function tableAt(text, at) {
+  const root = B.parse(text);
+  const t = up(root, at, (n) => n.tag === "table");
+  if (!t) return null;
+  const rows = [];
+  const rowOf = (tr, path) => ({ path, cells: B.kids(tr).map((c, i) => ({ c, i })).filter((x) => CELLS.has(x.c.tag)).map((x) => ({ path: path.concat(x.i), tag: x.c.tag })) });
+  B.kids(t.node).forEach((k, i) => {
+    const p = t.path.concat(i);
+    if (k.tag === "tr") rows.push(rowOf(k, p));
+    else if (SECTIONS.has(k.tag)) B.kids(k).forEach((tr, j) => { if (tr.tag === "tr") rows.push(rowOf(tr, p.concat(j))); });
+  });
+  const key = (p) => p.join(".");
+  const ak = key(at);
+  let r = -1, c = -1;
+  rows.forEach((row, ri) => {
+    if (ak === key(row.path) || ak.startsWith(key(row.path) + ".")) {
+      r = ri;
+      row.cells.forEach((cell, ci) => { if (ak === key(cell.path) || ak.startsWith(key(cell.path) + ".")) c = ci; });
+    }
+  });
+  return { path: t.path, rows, r, c, cols: Math.max(0, ...rows.map((x) => x.cells.length)) };
+}
+
+// The cell after (or before) one, in reading order; null past the end.
+export function nextCell(info, r, c, d = 1) {
+  let i = r * 1000 + c;
+  const all = [];
+  info.rows.forEach((row, ri) => row.cells.forEach((cell, ci) => all.push({ ri, ci, path: cell.path })));
+  i = all.findIndex((x) => x.ri === r && x.ci === c);
+  const n = all[i + d];
+  return n || null;
+}
+
+function cellOpen(text, path) {
+  const n = B.nodeAt(B.parse(text), path);
+  return { tag: n.tag, attrs: text.slice(n.start + 1 + n.tag.length, n.attrsEnd), style: B.attrOf(n, "style") || "" };
+}
+
+// The same cell, empty (a header cell says "Column"), with the attributes of the one it is made from.
+function blankLike(text, path, header) {
+  const o = cellOpen(text, path);
+  const tag = header ? "th" : "td";
+  let style = B.parseStyle(o.style);
+  if (header && o.tag !== "th") style = B.patchStyle(style, HEAD_DECLS);
+  if (!header && o.tag === "th") style = B.patchStyle(style, Object.fromEntries(Object.keys(HEAD_DECLS).map((k) => [k, null])));
+  const attrs = o.attrs.replace(/\s(style|id|colspan|rowspan)\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/gi, "").replace(/\s*\/$/, "");
+  return `<${tag}${attrs}${style.length ? ` style="${attrEsc(B.styleText(style))}"` : ""}>${header ? "Column" : ""}</${tag}>`;
+}
+
+const isHeaderRow = (row) => !!row && row.cells.length > 0 && row.cells.every((c) => c.tag === "th");
+
+// Whether the table the element at `at` is in has a header row (its first row all <th>): the ✓ on the cell
+// menu's Header row.
+export function headerRowOn(text, at) {
+  const t = tableAt(text, at);
+  return !!t && isHeaderRow(t.rows[0]);
+}
+
+// Table edits: {edits, select: path to select after, or null}. action: rowAbove, rowBelow, colLeft, colRight,
+// moveColLeft, moveColRight, moveRowUp, moveRowDown, header, deleteRow, deleteCol, deleteTable.
+export function tableEdits(text, at, action) {
+  const t = tableAt(text, at);
+  if (!t) throw new B.ChangeError("that is not in a table");
+  const { rows } = t;
+  const r = Math.max(0, t.r), c = Math.max(0, t.c);
+  const row = rows[r];
+  const edits = [];
+  let select = null;
+  switch (action) {
+    case "rowAbove": case "rowBelow": {
+      const ref = rows[r];
+      const header = isHeaderRow(ref) && action === "rowAbove" ? false : false;
+      const cells = ref.cells.map((cell) => blankLike(text, cell.path, header)).join("");
+      const tr = cellOpen(text, ref.path);
+      const html = `<tr${tr.attrs.replace(/\s*\/$/, "")}>${cells}</tr>`;
+      const idx = ref.path[ref.path.length - 1] + (action === "rowBelow" ? 1 : 0);
+      const parent = ref.path.slice(0, -1);
+      edits.push({ op: "insert", parent, index: idx, html });
+      select = parent.concat(idx, ref.cells[0] ? ref.cells[0].path[ref.cells[0].path.length - 1] : 0);
+      break;
+    }
+    case "colLeft": case "colRight": {
+      for (const rw of rows) {
+        const ref = rw.cells[Math.min(c, rw.cells.length - 1)];
+        if (!ref) continue;
+        const idx = ref.path[ref.path.length - 1] + (action === "colRight" ? 1 : 0);
+        edits.push({ op: "insert", parent: rw.path, index: idx, html: blankLike(text, ref.path, ref.tag === "th") });
+        if (rw === row) select = rw.path.concat(idx);
+      }
+      break;
+    }
+    case "moveColLeft": case "moveColRight": {
+      const d = action === "moveColRight" ? 1 : -1;
+      if (c + d < 0 || c + d >= t.cols) return { edits: [], select: at };
+      for (const rw of rows) {
+        const cell = rw.cells[c], other = rw.cells[c + d];
+        if (!cell || !other) continue;
+        edits.push({ op: "move", path: cell.path, index: other.path[other.path.length - 1] });
+        if (rw === row) select = other.path;
+      }
+      break;
+    }
+    case "moveRowUp": case "moveRowDown": {
+      const d = action === "moveRowDown" ? 1 : -1;
+      const other = rows[r + d];
+      if (!other || other.path.slice(0, -1).join(".") !== row.path.slice(0, -1).join(".")) return { edits: [], select: at };
+      edits.push({ op: "move", path: row.path, index: other.path[other.path.length - 1] });
+      select = other.path.concat(row.cells[c] ? row.cells[c].path[row.cells[c].path.length - 1] : 0);
+      break;
+    }
+    case "header": {
+      const first = rows[0];
+      if (!first) break;
+      const on = !isHeaderRow(first);
+      for (const cell of first.cells) {
+        const o = cellOpen(text, cell.path);
+        const tag = on ? "th" : "td";
+        const inner = B.innerOf(text, cell.path);
+        let style = B.parseStyle(o.style);
+        style = on ? B.patchStyle(style, HEAD_DECLS) : B.patchStyle(style, Object.fromEntries(Object.keys(HEAD_DECLS).map((k) => [k, null])));
+        const attrs = o.attrs.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/i, "").replace(/\s*\/$/, "");
+        edits.push({ op: "replace", path: cell.path, html: `<${tag}${attrs}${style.length ? ` style="${attrEsc(B.styleText(style))}"` : ""}>${inner}</${tag}>` });
+      }
+      select = at;
+      break;
+    }
+    case "deleteRow": {
+      if (rows.length <= 1) return tableEdits(text, at, "deleteTable");
+      edits.push({ op: "remove", path: row.path });
+      const next = rows[r + 1] && rows[r + 1].path.slice(0, -1).join(".") === row.path.slice(0, -1).join(".") ? row.path : rows[r - 1]?.path;
+      select = next ? next.concat(0) : t.path;
+      break;
+    }
+    case "deleteCol": {
+      if (t.cols <= 1) return tableEdits(text, at, "deleteTable");
+      for (const rw of rows) if (rw.cells[c]) edits.push({ op: "remove", path: rw.cells[c].path });
+      const keep = row.cells[c + 1] ? row.cells[c].path : row.cells[c - 1]?.path;
+      select = keep || t.path;
+      break;
+    }
+    case "deleteTable": edits.push({ op: "remove", path: t.path }); select = null; break;
+    default: throw new B.ChangeError(`unknown table action ${action}`);
+  }
+  return { edits, select };
+}
+
+// ---------- the element menu
+
+// Holds blocks of other elements: pasted elements go in it rather than after it.
+const CONTAINERS = new Set(["div", "section", "main", "article", "aside", "header", "footer", "nav", "form", "body", "x-dc", "ul", "ol", "li", "figure", "fieldset", "details", "td", "th", "blockquote"]);
+export const isContainer = (tag) => CONTAINERS.has(String(tag).toLowerCase());
+
+const decls = (text, path) => Object.fromEntries(B.styleOf(B.nodeAt(B.parse(text), path)));
+const change = (text, path, style) => ({ path, tag: B.nodeAt(B.parse(text), path).tag, style });
+
+// {edits, select}. arg: what the action needs (the html to paste, a scale, the siblings' z-indexes).
+export function elementEdits(text, path, action, arg = {}) {
+  const root = B.parse(text);
+  const n = B.nodeAt(root, path);
+  if (!n) throw new B.ChangeError("that element is not in the board any more");
+  const parent = path.slice(0, -1), i = path[path.length - 1];
+  const outer = text.slice(n.start, n.end);
+  const st = decls(text, path);
+  switch (action) {
+    case "delete": return { edits: [{ op: "remove", path }], select: null };
+    case "duplicate": return { edits: [{ op: "insert", parent, index: i + 1, html: outer }], select: parent.concat(i + 1) };
+    case "group": return { edits: [{ op: "replace", path, html: `<div>${outer}</div>` }], select: path };
+    case "wrapFlex": return { edits: [{ op: "replace", path, html: `<div style="display: flex; gap: 8px; align-items: flex-start">${outer}</div>` }], select: path };
+    case "wrapGrid": return { edits: [{ op: "replace", path, html: `<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">${outer}</div>` }], select: path };
+    case "ungroup": {
+      const k = B.kids(n);
+      if (!k.length) throw new B.ChangeError("it holds no elements to take out");
+      const inner = text.slice(n.openEnd, n.innerEnd ?? n.end).trim();
+      return { edits: [{ op: "replace", path, html: inner }], select: path };
+    }
+    case "flipH": case "flipV": {
+      const fn = action === "flipH" ? "scaleX(-1)" : "scaleY(-1)";
+      const cur = st.transform || "";
+      const has = cur.includes(fn);
+      const next = (has ? cur.replace(fn, "") : `${cur} ${fn}`).replace(/\s+/g, " ").trim();
+      return { edits: [change(text, path, { transform: next || null })], select: path };
+    }
+    case "removeFill": return { edits: [change(text, path, { background: null, "background-image": null, "background-color": "transparent" })], select: path };
+    case "swapFill": {
+      const fill = arg.fill || colourIn(st["background-color"] || st.background || "");
+      const border = parseBorder(st.border || "");
+      const line = arg.border || st["border-color"] || border.color || "";
+      const width = border.width || "1px", style = border.style || "solid";
+      const patch = { background: null, "background-color": line || "transparent", "border-color": null };
+      patch.border = fill && fill !== "transparent" ? `${width} ${style} ${fill}` : null;
+      return { edits: [change(text, path, patch)], select: path };
+    }
+    case "scale": {
+      const k = Number(arg.scale);
+      if (!(k > 0)) throw new B.ChangeError("scale is a number above 0");
+      const now = Number(st.zoom) || 1;
+      const z = Math.round(now * k * 1000) / 1000;
+      return { edits: [change(text, path, { zoom: Math.abs(z - 1) < 0.001 ? null : String(z) })], select: path };
+    }
+    case "front": case "back": case "forward": case "backward": {
+      const sib = (arg.siblings || []).filter((v) => Number.isFinite(v));
+      const cur = Number(st["z-index"]) || 0;
+      const max = sib.length ? Math.max(...sib) : 0, min = sib.length ? Math.min(...sib) : 0;
+      const z = action === "front" ? Math.max(cur, max + 1) : action === "back" ? Math.min(cur, min - 1) : action === "forward" ? cur + 1 : cur - 1;
+      const patch = { "z-index": String(z) };
+      if (!st.position || st.position === "static") patch.position = "relative";
+      return { edits: [change(text, path, patch)], select: path };
+    }
+    case "pasteProps": return { edits: [{ path, tag: n.tag, css: String(arg.css || "") }], select: path };
+    case "paste": case "pasteInside": {
+      const html = String(arg.html || "");
+      const count = B.countElements(html);
+      if (!count) throw new B.ChangeError("nothing to paste");
+      const inside = action === "pasteInside" || (isContainer(n.tag) && !CELLS.has(n.tag) && n.tag !== "li");
+      const at = inside ? { parent: path, index: B.kids(n).length } : { parent, index: i + 1 };
+      return { edits: [{ op: "insert", parent: at.parent, index: at.index, html }], select: at.parent.concat(at.index) };
+    }
+    default: throw new B.ChangeError(`unknown action ${action}`);
+  }
+}
+
+// A paste or a table at a point: into `parent` as its last element; placed at (left, top) when its parent lays
+// out its elements by position. {edits, select}
+export function insertAt(text, parent, html, { at = null } = {}) {
+  const root = B.parse(text);
+  const p = parent.length ? B.nodeAt(root, parent) : B.bodyOf(root);
+  if (!p) throw new B.ChangeError("that element is not in the board any more");
+  const index = B.kids(p).length;
+  const edits = [{ op: "insert", parent, index, html }];
+  const path = parent.concat(index);
+  if (at) {
+    const tmp = B.applyEdits(text, edits).text;
+    const tag = B.nodeAt(B.parse(tmp), path)?.tag;
+    if (tag) edits.push({ path, tag, style: { position: "absolute", left: `${Math.round(at.left)}px`, top: `${Math.round(at.top)}px`, margin: "0" } });
+  }
+  return { edits, select: path };
+}
+
+// ---------- pasting
+
+// HTML from the clipboard as elements: no document around them (html, head, body), no fragment marks.
+export function cleanHtml(html) {
+  html = String(html || "").replace(/^[\s\S]*?<!--StartFragment-->/, "").replace(/<!--EndFragment-->[\s\S]*$/, "");
+  const body = /<body[^>]*>([\s\S]*?)(?:<\/body>|$)/i.exec(html);
+  if (body) html = body[1];
+  return html.replace(/<\/?(?:html|body)[^>]*>/gi, "").replace(/<head[^>]*>[\s\S]*?<\/head>/gi, "").replace(/<meta[^>]*>/gi, "").trim();
+}
+
+// What ⌘V puts in a board, from the clipboard's text/html and text/plain (and our own last copy, when the
+// clipboard holds neither). The browser rewrites text/html as it goes onto the clipboard: every href and src made
+// into a full address against the page (href="#" comes back as "http://host/a/<id>#"). Copy inside a board puts
+// the element's exact text on text/plain as well, so markup there wins: every attribute as it was written.
+// Words become a paragraph. "" when there is nothing to paste.
+export function pasteHtml({ html = "", plain = "", fallback = "" } = {}) {
+  const text = String(plain || "");
+  if (/^\s*</.test(text) && B.countElements(text)) return text.trim();
+  const h = cleanHtml(html);
+  if (B.countElements(h)) return h;
+  if (text.trim()) return `<p>${esc(text.trim()).replace(/\n/g, "<br>")}</p>`;
+  return cleanHtml(fallback);
+}
+
+// ---------- boards on the canvas
+
+// Where a duplicate of boards goes: {dx, dy} to move the copy by. `u` is the box of what is copied, `others` the
+// boxes of every board on the page (the originals too). Right of the original when that spot is clear; else the
+// first clear spot right of the row the original stands in (or under the row, when right of it is far off); the
+// copy never overlaps another board, with `gap` between them.
+export function duplicateSpot(u, others, gap = 80) {
+  const clear = (x, y) => others.every((o) => x + u.w + gap / 2 <= o.x || o.x + o.w + gap / 2 <= x || y + u.h + gap / 2 <= o.y || o.y + o.h + gap / 2 <= y);
+  const at = (x, y) => ({ dx: Math.round(x - u.x), dy: Math.round(y - u.y) });
+  let x = u.x + u.w + gap;
+  if (clear(x, u.y)) return at(x, u.y);
+  // The row: the boards beside the original, top to bottom overlapping it.
+  const row = others.filter((o) => o.y < u.y + u.h && u.y < o.y + o.h);
+  const right = Math.max(u.x + u.w, ...row.map((o) => o.x + o.w));
+  x = right + gap;
+  for (let i = 0; i < others.length + 1; i++) {
+    if (clear(x, u.y)) {
+      // Far right of a long row: under the row is nearer.
+      if (x - (u.x + u.w) <= Math.max(1600, u.w * 4)) return at(x, u.y);
+      break;
+    }
+    const blocking = others.filter((o) => !(x + u.w + gap / 2 <= o.x || o.x + o.w + gap / 2 <= x || u.y + u.h + gap / 2 <= o.y || o.y + o.h + gap / 2 <= u.y));
+    x = Math.max(...blocking.map((o) => o.x + o.w)) + gap;
+  }
+  let y = Math.max(u.y + u.h, ...row.map((o) => o.y + o.h)) + gap;
+  for (let i = 0; i < others.length + 1; i++) {
+    if (clear(u.x, y)) return at(u.x, y);
+    const blocking = others.filter((o) => !(u.x + u.w + gap / 2 <= o.x || o.x + o.w + gap / 2 <= u.x || y + u.h + gap / 2 <= o.y || o.y + o.h + gap / 2 <= y));
+    y = Math.max(...blocking.map((o) => o.y + o.h)) + gap;
+  }
+  return at(u.x, y);
+}
+
+// The colour in a background shorthand, if it is a plain one.
+function colourIn(v) {
+  const m = /(#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|\b(?:transparent|white|black|red|blue|green|gray|grey|yellow|orange|purple|pink)\b)/i.exec(String(v));
+  return m ? m[1] : "";
+}
+
+function parseBorder(v) {
+  const out = { width: "", style: "", color: "" };
+  const parts = String(v).match(/(?:[a-z-]+\([^)]*\)|[^\s]+)/gi) || [];
+  for (const p of parts) {
+    if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(p)) out.style = p;
+    else if (/^\d|^(thin|medium|thick)$/i.test(p)) out.width = p;
+    else out.color = p;
+  }
+  return out;
+}
+
+// The HTML of an element with its looks written into it, for Copy as SVG: the shim sends the element with every
+// computed style inlined; this wraps it in an SVG.
+export function svgOf(html, w, h) {
+  const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml">${html}</div></foreignObject></svg>`;
+}
+
+export { esc };

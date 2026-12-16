@@ -1,0 +1,803 @@
+// OpenRender inside a board, part two: tables (made with the Table tool, typed in with Tab, + for rows and
+// columns, handles that select a column or a row, the cell menu), the element menu (right-click: cut, copy, paste,
+// duplicate, lock, copy as PNG, SVG or HTML, properties, group, wrap, scale, flip, fill and border, order, delete)
+// and its shortcuts, and moving and sizing by hand (drag to reorder in a flex or grid, drag to move an absolutely
+// placed element with snapping, corner and side handles, arrow keys). Every change is a list of edits written
+// into the board's file through inspect.js (commit, commitEdits), with one undo step each.
+
+import { icon, esc, toast, openMenu, store } from "./ui.js";
+import * as B from "./board-source.js";
+import * as T from "./board-edits.js";
+import { serverInfo } from "./share.js";
+import { K, IS_MAC, singleKeys, guidesOn } from "./keys.js";
+
+const key = (p) => (p ? p.join(".") : "");
+const TABLEY = new Set(["td", "th", "tr", "table", "tbody", "thead", "tfoot"]);
+const CLIP = "oa-element-clip", PROPS = "oa-element-props";
+const RO = "Read-only. Duplicate to edit.";
+
+export function initInspectMore(X) {
+  const { D, I, marks } = X;
+  const M = { table: null, srcOf: new Map(), sib: null, guides: [], line: null, ghost: null, menuAt: null, drag: null };
+
+  const board = () => D.canvas.boards[I.file];
+  const toScreen = (x, y) => { const b = board(); return D.toScreen(b.x + x, b.y + y); };
+  const can = () => !X.readOnly && !!I.src;
+  const locked = () => !!I.node?.locked;
+  const isCell = () => I.info?.tag === "td" || I.info?.tag === "th";
+
+  // ---------- what is selected: its parent's layout and, in a table, the table's cells
+
+  function selected() {
+    I.tableSel = null;
+    M.table = null;
+    M.sib = null;
+    const file = I.file, run = I.run;
+    X.ask(file, "siblings", { path: run }).then((s) => { if (I.active && I.file === file && key(I.run) === key(run)) { M.sib = s; X.draw(); } });
+    if (TABLEY.has(I.info?.tag)) loadTable();
+  }
+
+  async function loadTable() {
+    const file = I.file, run = I.run;
+    const t = await X.ask(file, "table", { path: run });
+    if (!t || !I.active || I.file !== file || key(I.run) !== key(run)) return;
+    const m = await X.model(file).catch(() => null);
+    M.srcOf = new Map();
+    for (const row of t.rows) for (const c of row.cells) M.srcOf.set(key(c.path), m?.byRun.get(key(c.path))?.src || null);
+    M.table = t;
+    X.draw();
+  }
+
+  function left() {
+    Object.assign(M, { table: null, sib: null, guides: [], line: null, ghost: null, drag: null });
+    I.tableSel = null;
+    I.dragging = false;
+  }
+
+  // The cell selected: its row and column in the table.
+  function cellAt() {
+    const t = M.table;
+    if (!t) return null;
+    for (let r = 0; r < t.rows.length; r++) {
+      const c = t.rows[r].cells.findIndex((x) => key(x.path) === key(I.run));
+      if (c >= 0) return { r, c };
+    }
+    return null;
+  }
+
+  // The cells a change goes to when a row or a column is selected.
+  function targets() {
+    const t = M.table, s = I.tableSel;
+    if (!t || !s) return null;
+    const cells = s.kind === "col" ? t.rows.map((row) => row.cells[s.i]).filter(Boolean) : (t.rows[s.i]?.cells || []);
+    return cells.map((c) => ({ run: c.path, src: M.srcOf.get(key(c.path)), tag: c.tag })).filter((c) => c.src);
+  }
+
+  // ---------- the marks: layout guides, snapping guides, the insertion line, and a table's buttons
+
+  function mk(cls, x, y, w, h) {
+    const el = document.createElement("div");
+    el.className = cls;
+    Object.assign(el.style, { left: x + "px", top: y + "px" });
+    if (w != null) el.style.width = w + "px";
+    if (h != null) el.style.height = h + "px";
+    marks.append(el);
+    return el;
+  }
+  function btn(cls, x, y, html, label, fn) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.innerHTML = html;
+    b.setAttribute("aria-label", label);
+    b.dataset.tip = label;
+    Object.assign(b.style, { left: x + "px", top: y + "px" });
+    b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+    marks.append(b);
+    return b;
+  }
+
+  function draw() {
+    const b = board();
+    if (!b) return;
+    const z = D.z;
+    // Layout guides: the box of the parent the element sits in.
+    if (guidesOn() && M.sib && !I.editing) {
+      const pr = M.sib.parent.rect, p = toScreen(pr.x, pr.y);
+      if (pr.w && pr.h) mk("in-guide-box", p.x, p.y, pr.w * z, pr.h * z);
+    }
+    // While dragging: snapping guides, the insertion line, the element where it would go.
+    if (M.sib && (M.guides.length || M.line)) {
+      const pr = M.sib.parent.rect;
+      for (const g of M.guides) {
+        if (g.x != null) { const p = toScreen(g.x, Math.min(pr.y, g.y0 ?? pr.y)); mk("in-snap v", p.x, p.y, null, Math.max(pr.h, (g.y1 ?? 0) - (g.y0 ?? 0)) * z); }
+        else { const p = toScreen(Math.min(pr.x, g.x0 ?? pr.x), g.y); mk("in-snap h", p.x, p.y, Math.max(pr.w, (g.x1 ?? 0) - (g.x0 ?? 0)) * z, null); }
+      }
+      if (M.line) {
+        const l = M.line, p = toScreen(l.x, l.y);
+        mk("in-insert" + (l.v ? " v" : " h"), p.x, p.y, l.v ? null : l.len * z, l.v ? l.len * z : null);
+      }
+    }
+    if (M.ghost) { const g = M.ghost, p = toScreen(g.x, g.y); mk("in-ghost", p.x, p.y, g.w * z, g.h * z); }
+    // A table: + for a column (right of the header row) and a row (under the first column); while a cell is
+    // selected, a handle above its column and left of its row.
+    const t = M.table;
+    if (!t || I.dragging || !t.rows.length) return;
+    const tr = t.rect, head = t.rows[0], first = head.cells[0];
+    if (can() && !locked()) {
+      const pc = toScreen(tr.x + tr.w, head.rect.y + head.rect.h / 2);
+      btn("in-plus", pc.x + 16, pc.y, icon("plus", 14), "Add a column", () => tableAction("colRight", lastCellOf(0)));
+      if (first) {
+        const pr = toScreen(first.rect.x + first.rect.w / 2, tr.y + tr.h);
+        btn("in-plus", pr.x, pr.y + 16, icon("plus", 14), "Add a row", () => tableAction("rowBelow", t.rows[t.rows.length - 1].cells[0]?.path));
+      }
+    }
+    const at = cellAt();
+    if (at) {
+      const row = t.rows[at.r], cell = row.cells[at.c];
+      const ch = toScreen(cell.rect.x + cell.rect.w / 2, tr.y);
+      btn("in-handle-btn col" + (I.tableSel?.kind === "col" ? " on" : ""), ch.x, ch.y - 11, '<svg width="14" height="8" viewBox="0 0 14 8" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.2"/><circle cx="7" cy="2" r="1.2"/><circle cx="12" cy="2" r="1.2"/><circle cx="2" cy="6" r="1.2"/><circle cx="7" cy="6" r="1.2"/><circle cx="12" cy="6" r="1.2"/></g></svg>', "Select the column", () => selectLine("col", at.c));
+      const rh = toScreen(tr.x, row.rect.y + row.rect.h / 2);
+      btn("in-handle-btn row" + (I.tableSel?.kind === "row" ? " on" : ""), rh.x - 11, rh.y, '<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M1 3h8M1 6h8M1 9h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>', "Select the row", () => selectLine("row", at.r));
+    }
+    if (I.tableSel) {
+      const cells = I.tableSel.kind === "col" ? t.rows.map((r) => r.cells[I.tableSel.i]).filter(Boolean) : t.rows[I.tableSel.i]?.cells || [];
+      for (const c of cells) { const p = toScreen(c.rect.x, c.rect.y); mk("in-tint", p.x, p.y, c.rect.w * z, c.rect.h * z); }
+    }
+  }
+
+  const lastCellOf = (r) => { const row = M.table?.rows[r]; return row?.cells[row.cells.length - 1]?.path; };
+
+  function selectLine(kind, i) {
+    I.tableSel = I.tableSel?.kind === kind && I.tableSel.i === i ? null : { kind, i };
+    X.draw();
+    X.emit();
+  }
+
+  // ---------- tables
+
+  // A table where the board was clicked with the Table tool: in the element under the pointer that holds others,
+  // as its last element, or at the click when that one places its elements by position.
+  async function addTable(file, w) {
+    if (X.readOnly) { toast(RO); return; }
+    const b = D.canvas.boards[file];
+    if (!b || !(await X.frameReady(file))) { toast("That board did not load"); return; }
+    const x = w.x - b.x, y = w.y - b.y;
+    const drop = await X.ask(file, "drop", { x, y });
+    if (!drop) { toast("That board did not answer: ask your agent to add the table"); return; }
+    const parent = await srcOfRun(file, drop.path);
+    if (!parent) { toast("A script made that part of the board: ask your agent to change it"); return; }
+    const at = drop.abs ? { left: x - drop.rect.x, top: y - drop.rect.y } : null;
+    await X.commitEdits(file, (text) => {
+      const r = T.insertAt(text, parent, T.tableHtml({ at }));
+      return { edits: r.edits, select: r.select.concat(0, 0, 0) };
+    }, "New table", { edit: true });
+  }
+
+  async function srcOfRun(file, run) {
+    if (!run.length) return [];
+    const m = await X.model(file).catch(() => null);
+    const n = m?.byRun.get(key(run));
+    return n && !n.made ? n.src : null;
+  }
+
+  // An action on the table of the cell at `src` (the selected cell when left out).
+  async function tableAction(action, run = I.run) {
+    if (!can()) { toast(X.readOnly ? RO : "A script made this table: ask your agent to change it"); return; }
+    if (locked()) { toast("Locked: unlock it to change it"); return; }
+    const src = M.srcOf.get(key(run)) || (key(run) === key(I.run) ? I.src : null) || (await srcOfRun(I.file, run));
+    if (!src) return;
+    const labels = { rowAbove: "Add row", rowBelow: "Add row", colLeft: "Add column", colRight: "Add column", moveColLeft: "Move column", moveColRight: "Move column",
+      moveRowUp: "Move row", moveRowDown: "Move row", header: "Header row", deleteRow: "Delete row", deleteCol: "Delete column", deleteTable: "Delete table" };
+    const keepSel = I.tableSel;
+    await X.commitEdits(I.file, (text) => T.tableEdits(text, src, action), labels[action] || "Table");
+    if (keepSel && /^move/.test(action)) {
+      const d = /Right|Down/.test(action) ? 1 : -1;
+      I.tableSel = { kind: keepSel.kind, i: keepSel.i + d };
+      X.draw();
+    }
+  }
+
+  // Tab out of a cell: the next one, or a new row after the last.
+  async function tab(nav, file = I.file, src = I.src) {
+    const m = await X.model(file).catch(() => null);
+    if (!m) return;
+    const t = T.tableAt(m.text, src);
+    if (!t || t.r < 0 || t.c < 0) return;
+    const n = T.nextCell(t, t.r, t.c, nav === "prev" ? -1 : 1);
+    if (n) { await X.selectBySrc(file, n.path, { edit: true }); return; }
+    if (nav !== "next" || !can()) return;
+    await X.commitEdits(file, (text) => {
+      const tt = T.tableAt(text, src);
+      const last = tt.rows[tt.rows.length - 1];
+      return T.tableEdits(text, last.cells[0].path, "rowBelow");
+    }, "Add row", { edit: true });
+  }
+
+  // ---------- the element menu
+
+  const clip = () => { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } };
+  const hasClip = () => !!clip()?.html;
+
+  async function menu(e, file, w) {
+    const b = D.canvas.boards[file];
+    if (!b) return;
+    const x = w.x - b.x, y = w.y - b.y;
+    const r = I.active && I.file === file ? I.info?.rect : null;
+    if (!r || x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) {
+      const run = await X.ask(file, "hit", { x, y });
+      if (run) await X.select(file, run);
+    }
+    if (!I.active || I.file !== file) return;
+    M.menuAt = { x, y };
+    // A cell: whether its table has a header row, from the file as it is now (the ✓ on Header row).
+    M.head = false;
+    if (isCell()) {
+      const src = I.src;
+      const m = await X.model(file).catch(() => null);
+      try { M.head = src && m ? T.headerRowOn(m.text, src) : !!M.table?.rows[0]?.cells.every((c) => c.tag === "th"); } catch { M.head = false; }
+      if (!I.active || I.file !== file) return;
+    }
+    openMenu(null, items(), { x: e.clientX, y: e.clientY });
+  }
+
+  function items() {
+    const ok = can() && !locked();
+    const dis = (cond) => !!cond;
+    const out = [];
+    if (isCell()) {
+      const head = M.head;
+      out.push(
+        { label: "Insert", icon: "plus", disabled: !ok, items: [
+          { label: "Row above", onSelect: () => tableAction("rowAbove") },
+          { label: "Row below", onSelect: () => tableAction("rowBelow") },
+          { label: "Column left", onSelect: () => tableAction("colLeft") },
+          { label: "Column right", onSelect: () => tableAction("colRight") },
+        ] },
+        { label: "Move", icon: "right", disabled: !ok, items: [
+          { label: "Column left", onSelect: () => tableAction("moveColLeft") },
+          { label: "Column right", onSelect: () => tableAction("moveColRight") },
+          { label: "Row up", onSelect: () => tableAction("moveRowUp") },
+          { label: "Row down", onSelect: () => tableAction("moveRowDown") },
+        ] },
+        "-",
+        { label: "Header row", checked: !!head, disabled: !ok, onSelect: () => tableAction("header") },
+        "-",
+      );
+    }
+    out.push(
+      { label: "Cut", icon: "copy", hint: K("⌘X"), disabled: dis(!ok), onSelect: () => copy(true) },
+      { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copy(false) },
+      { label: "Copy link to artboard", icon: "link", hint: K("⌥⌘L"), onSelect: copyLink },
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: dis(!can() || !hasClip()), onSelect: () => paste(false) },
+      { label: "Paste here", icon: "page", disabled: dis(!can() || !hasClip()), onSelect: () => paste(true) },
+      { label: "Duplicate", icon: "copy", hint: K("⌘D"), disabled: dis(!ok), onSelect: () => run("duplicate", "Duplicate") },
+      { label: locked() ? "Unlock" : "Lock", icon: locked() ? "unlock" : "lock", hint: K("⌘L"), disabled: dis(!can()), onSelect: toggleLock },
+      "-",
+      { label: "Copy as", icon: "image", items: [
+        { label: "PNG", hint: K("⇧⌘C"), onSelect: copyPng },
+        { label: "SVG", onSelect: copySvg },
+        { label: "HTML", onSelect: copyHtml },
+      ] },
+      { label: "Copy properties", icon: "sliders", hint: K("⌥⌘C"), disabled: dis(!I.src), onSelect: copyProps },
+      { label: "Paste properties", icon: "sliders", hint: K("⌥⌘V"), disabled: dis(!ok || store(PROPS) == null), onSelect: pasteProps },
+      "-",
+      { label: "Group", icon: "group", hint: K("⌘G"), disabled: dis(!ok), onSelect: () => run("group", "Group") },
+      { label: "Ungroup", icon: "ungroup", hint: K("⇧⌘G"), disabled: dis(!ok || !I.info?.kids || I.info?.tag !== "div"), onSelect: () => run("ungroup", "Ungroup") },
+      { label: "Wrap in", icon: "row", disabled: dis(!ok), items: [
+        { label: "Flex", hint: K("⇧A"), onSelect: () => run("wrapFlex", "Wrap in flex") },
+        { label: "Grid", onSelect: () => run("wrapGrid", "Wrap in grid") },
+      ] },
+      { label: "Scale…", icon: "sizeText", hint: "K", disabled: dis(!ok), onSelect: scale },
+      "-",
+      { label: "Flip", icon: "straight", disabled: dis(!ok), items: [
+        { label: "Horizontal", hint: K("⇧H"), onSelect: () => run("flipH", "Flip") },
+        { label: "Vertical", hint: K("⇧V"), onSelect: () => run("flipV", "Flip") },
+      ] },
+      { label: "Swap fill and border", icon: "border", hint: K("⇧X"), disabled: dis(!ok), onSelect: () => run("swapFill", "Swap fill and border") },
+      { label: "Remove fill", icon: "none", hint: "X", disabled: dis(!ok), onSelect: () => run("removeFill", "Remove fill") },
+      "-",
+      { label: "Bring to front", icon: "bringFront", hint: "]", disabled: dis(!ok), onSelect: () => order("front") },
+      { label: "Bring forward", icon: "bringFront", hint: K("⌘]"), disabled: dis(!ok), onSelect: () => order("forward") },
+      { label: "Send backward", icon: "sendBack", hint: K("⌘["), disabled: dis(!ok), onSelect: () => order("backward") },
+      { label: "Send to back", icon: "sendBack", hint: "[", disabled: dis(!ok), onSelect: () => order("back") },
+      "-",
+    );
+    if (isCell()) {
+      out.push({ label: "Delete", icon: "trash", danger: true, disabled: !ok, items: [
+        { label: "Row", danger: true, onSelect: () => tableAction("deleteRow") },
+        { label: "Column", danger: true, onSelect: () => tableAction("deleteCol") },
+        { label: "Table", danger: true, onSelect: () => tableAction("deleteTable") },
+      ] });
+    } else out.push({ label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: !ok, onSelect: () => run("delete", "Delete") });
+    return out;
+  }
+
+  function guard() {
+    if (!I.active) return false;
+    if (!can()) { toast(X.readOnly ? RO : "A script made this element: ask your agent to change it"); return false; }
+    if (locked()) { toast("Locked: unlock it to change it"); return false; }
+    return true;
+  }
+
+  async function run(action, label, arg = {}) {
+    if (!guard()) return;
+    const src = I.src;
+    if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("That is the board itself"); return; }
+    await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
+  }
+
+  function toggleLock() {
+    if (!I.active) return;
+    X.commit({ attrs: { "data-oa-locked": locked() ? null : "" } }, locked() ? "Unlock" : "Lock", { lockToggle: true });
+  }
+
+  async function order(which) {
+    if (!guard()) return;
+    const s = M.sib || await X.ask(I.file, "siblings", { path: I.run });
+    const others = (s?.kids || []).filter((_, i) => i !== s.index).map((k) => k.z);
+    await run(which, { front: "Bring to front", back: "Send to back", forward: "Bring forward", backward: "Send backward" }[which], { siblings: others });
+  }
+
+  // The element's text as the file has it (one a script made: as it shows).
+  async function outer() {
+    if (I.src) {
+      const m = await X.model(I.file).catch(() => null);
+      try { return B.outerOf(m?.text ?? (await X.fetchText(I.file)), I.src); } catch {}
+    }
+    return (await X.ask(I.file, "snapshot", { path: I.run }))?.html || "";
+  }
+
+  async function writeClip(parts) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem(Object.fromEntries(Object.entries(parts).map(([t, v]) => [t, v instanceof Blob || v instanceof Promise ? v : new Blob([v], { type: t })])))]);
+      return true;
+    } catch {
+      try { if (parts["text/plain"] != null && typeof parts["text/plain"] === "string") { await navigator.clipboard.writeText(parts["text/plain"]); return true; } } catch {}
+      return false;
+    }
+  }
+
+  async function copy(cut) {
+    if (!I.active) return;
+    if (cut && !guard()) return;
+    const html = await outer();
+    if (!html) return;
+    try { localStorage.setItem(CLIP, JSON.stringify({ html, at: Date.now() })); } catch {}
+    await writeClip({ "text/html": html, "text/plain": html });
+    if (cut) await run("delete", "Cut");
+    toast(cut ? "Cut" : `Copied ${X.describe()}`);
+  }
+
+  function copyLink() {
+    const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(I.file)}`;
+    writeClip({ "text/plain": url }).then((ok) => toast(ok ? "Link to the board copied" : url, { ms: ok ? 2600 : 6000 }));
+  }
+
+  // Copy as PNG: the server's Chrome takes the element (lib/export.mjs), and the picture goes on the clipboard.
+  async function copyPng() {
+    if (!I.active) return;
+    const i = await serverInfo();
+    if (!i.export) { toast("Copy as PNG needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+    const r = I.info.rect;
+    const busy = toast("Taking the picture…", { ms: 60000 });
+    const png = fetch(`/api/artifacts/${encodeURIComponent(D.id)}/export`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ board: I.file, rect: { x: r.x, y: r.y, w: r.w, h: r.h } }),
+    }).then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText); return res.blob(); });
+    let ok = false;
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); ok = true; } catch (e) { ok = false; }
+    busy.remove();
+    if (ok) toast("Copied as PNG");
+    else png.then(() => toast("The picture is taken, but this browser did not let it onto the clipboard", { error: true }), (e) => toast(`Not copied: ${e.message}`, { error: true }));
+  }
+
+  async function copySvg() {
+    if (!I.active) return;
+    const s = await X.ask(I.file, "snapshot", { path: I.run });
+    if (!s) return;
+    const svg = T.svgOf(s.html, s.w, s.h);
+    const ok = await writeClip({ "text/plain": svg });
+    toast(ok ? "Copied as SVG" : "Not copied", { error: !ok });
+  }
+
+  async function copyHtml() {
+    const html = await outer();
+    const ok = await writeClip({ "text/plain": html, "text/html": html });
+    toast(ok ? "Copied as HTML" : "Not copied", { error: !ok });
+  }
+
+  function copyProps() {
+    if (!I.active || !I.src) return;
+    store(PROPS, I.srcStyle ?? "");
+    toast("Properties copied");
+  }
+  function pasteProps() {
+    const css = store(PROPS);
+    if (css == null || !guard()) return;
+    X.commit({ css }, "Paste properties");
+  }
+
+  // Paste: into the element selected when it holds others, else after it; "Paste here" at the spot clicked.
+  async function paste(here, html = clip()?.html) {
+    html = cleanHtml(html);
+    if (!html || !guard()) return;
+    const file = I.file;
+    if (here && M.menuAt) {
+      const drop = await X.ask(file, "drop", M.menuAt);
+      if (!drop) return;
+      const parent = await srcOfRun(file, drop.path);
+      if (!parent) { toast("A script made that part of the board: ask your agent to change it"); return; }
+      const at = drop.abs ? { left: M.menuAt.x - drop.rect.x, top: M.menuAt.y - drop.rect.y } : null;
+      await X.commitEdits(file, (text) => T.insertAt(text, parent, html, { at }), "Paste");
+      return;
+    }
+    const src = I.src;
+    await X.commitEdits(file, (text) => T.elementEdits(text, src, "paste", { html }), "Paste");
+  }
+
+  const cleanHtml = T.cleanHtml;
+
+  // ⌘V inside a board: what the clipboard holds, as HTML (from another board, or anywhere) or as words. Markup on
+  // text/plain wins over text/html, which the browser rewrote with full addresses (board-edits.js, pasteHtml).
+  function pasteEvent(e) {
+    if (!I.active || I.editing) return false;
+    const d = e.clipboardData;
+    const html = T.pasteHtml({ html: d?.getData("text/html") || "", plain: d?.getData("text/plain") || "", fallback: clip()?.html || "" });
+    if (!html) return false;
+    e.preventDefault();
+    paste(false, html);
+    return true;
+  }
+
+  function scale() {
+    if (!guard()) return;
+    const anchor = I.bar || document.body;
+    X.pop(anchor, (el) => {
+      el.classList.add("form");
+      el.innerHTML = `<label class="pop-field"><span>Scale, in percent</span><input type="number" min="5" max="1000" step="5" value="100"></label><p class="pop-note">Everything in it grows or shrinks together.</p>`;
+      const input = el.querySelector("input");
+      input.addEventListener("keydown", (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") { const v = Number(input.value); X.closePop(); if (v > 0 && v !== 100) run("scale", "Scale", { scale: v / 100 }); }
+        if (ev.key === "Escape") X.closePop();
+      });
+      setTimeout(() => input.select(), 0);
+    });
+  }
+
+  // ---------- text shortcuts on the element selected (or being typed in)
+
+  function textKey(k, shift) {
+    const c = I.info?.cs || {};
+    if (k === "b") return X.commit({ style: { "font-weight": Number(c["font-weight"]) >= 600 ? "400" : "700" } }, "Bold");
+    if (k === "i") return X.commit({ style: { "font-style": c["font-style"] === "italic" ? "normal" : "italic" } }, "Italic");
+    if (k === "u" && !shift) return X.commit({ style: { "text-decoration": /underline/.test(c["text-decoration-line"] || "") ? "none" : "underline" } }, "Underline");
+    if (k === "x" && shift) return X.commit({ style: { "text-decoration": /line-through/.test(c["text-decoration-line"] || "") ? "none" : "line-through" } }, "Strikethrough");
+    if ((k === "8" || k === "7") && shift) {
+      const want = k === "8" ? "disc" : "decimal";
+      const isList = I.info.tag === "ul" || I.info.tag === "ol";
+      const cur = isList ? c["list-style-type"] : c.display === "list-item" ? c["list-style-type"] : "none";
+      const v = cur === want ? "none" : want;
+      return X.commit({ style: isList ? { "list-style-type": v } : v === "none" ? { display: null, "list-style": null } : { display: "list-item", "list-style": `${v} inside` } }, "List");
+    }
+    if ((k === "." || k === ",") && shift) {
+      const size = Math.round(parseFloat(c["font-size"]) || 16);
+      const next = k === "." ? size + 2 : Math.max(6, size - 2);
+      return X.commit({ style: { "font-size": next + "px" } }, k === "." ? "Bigger text" : "Smaller text");
+    }
+    if (k === "u" && shift) return linkPop();
+    return null;
+  }
+
+  function linkPop() {
+    if (!guard()) return;
+    if (I.info.tag !== "a") { toast("Select a link (an <a> element) to set where it goes"); return; }
+    X.pop(I.bar || document.body, (el) => {
+      el.classList.add("form");
+      el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;
+      const input = el.querySelector("input");
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { X.closePop(); X.commit({ attrs: { href: input.value.trim() || null } }, "Link"); }
+        if (e.key === "Escape") X.closePop();
+      });
+    });
+  }
+
+  // A shortcut pressed while typing in the board (the shim passes it up).
+  function typingKey(m) {
+    const k = String(m.key || "").toLowerCase();
+    const code = m.code || "";
+    const kk = code === "Digit8" ? "8" : code === "Digit7" ? "7" : code === "Period" ? "." : code === "Comma" ? "," : k;
+    textKey(kk, !!m.shift);
+  }
+
+  // ---------- moving and sizing
+
+  const absolute = () => /^(absolute|fixed)$/.test(I.info?.cs?.position || "");
+
+  // Pointer down inside the board while an element of it is selected: drag it when the press is on it, else
+  // select the element pressed.
+  function down(e, file, w) {
+    if (!I.active || I.file !== file || I.editing) return false;
+    const b = board();
+    const x = w.x - b.x, y = w.y - b.y, r = I.info.rect;
+    const on = x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    if (!on) {
+      X.ask(file, "hit", { x, y }).then((run) => { if (run && I.active && I.file === file) X.select(file, run); });
+      return true;
+    }
+    if (!can() || locked() || I.info.tag === "x-dc" || !I.src.length) return true;
+    startDrag(e, w);
+    return true;
+  }
+
+  function capture(e, act) {
+    const stage = D.stage, id = e.pointerId;
+    try { stage.setPointerCapture(id); } catch {}
+    const mv = (ev) => { if (ev.pointerId === id) act.move(ev); };
+    const end = (ev, cancel) => {
+      if (ev.pointerId !== id) return;
+      stage.removeEventListener("pointermove", mv);
+      stage.removeEventListener("pointerup", upH);
+      stage.removeEventListener("pointercancel", cancelH);
+      try { stage.releasePointerCapture(id); } catch {}
+      M.drag = null;
+      if (cancel) act.cancel?.(); else act.up(ev);
+    };
+    const upH = (ev) => end(ev, false), cancelH = (ev) => end(ev, true);
+    stage.addEventListener("pointermove", mv);
+    stage.addEventListener("pointerup", upH);
+    stage.addEventListener("pointercancel", cancelH);
+    M.drag = { cancel: () => end({ pointerId: id }, true) };
+  }
+
+  // Snap a box (board pixels) to its siblings' and its parent's edges and centres: the moves that do it, and the
+  // guides to show.
+  function snapOf(box, others, tol) {
+    const xs = [], ys = [];
+    for (const o of others) {
+      xs.push({ v: o.x, o }, { v: o.x + o.w / 2, o }, { v: o.x + o.w, o });
+      ys.push({ v: o.y, o }, { v: o.y + o.h / 2, o }, { v: o.y + o.h, o });
+    }
+    let bx = null, by = null;
+    for (const e of [box.x, box.x + box.w / 2, box.x + box.w]) for (const c of xs) { const d = c.v - e; if (Math.abs(d) <= tol && (!bx || Math.abs(d) < Math.abs(bx.d))) bx = { d, v: c.v, o: c.o }; }
+    for (const e of [box.y, box.y + box.h / 2, box.y + box.h]) for (const c of ys) { const d = c.v - e; if (Math.abs(d) <= tol && (!by || Math.abs(d) < Math.abs(by.d))) by = { d, v: c.v, o: c.o }; }
+    const guides = [];
+    if (bx) guides.push({ x: bx.v, y0: Math.min(box.y, bx.o.y), y1: Math.max(box.y + box.h, bx.o.y + bx.o.h) });
+    if (by) guides.push({ y: by.v, x0: Math.min(box.x, by.o.x), x1: Math.max(box.x + box.w, by.o.x + by.o.w) });
+    return { dx: bx ? bx.d : 0, dy: by ? by.d : 0, guides };
+  }
+
+  function startDrag(e, w0) {
+    const file = I.file, run = I.run, src = I.src, info = I.info, r = info.rect;
+    const abs = absolute();
+    let sib = M.sib, moved = false, last = null, slot = null, busy = false, again = null;
+    if (!sib) X.ask(file, "siblings", { path: run }).then((s) => { sib = s; });
+    const from = run[run.length - 1];
+    const parentBox = () => { const p = sib.parent; return { x: p.rect.x + p.border[1] + p.padding[3], y: p.rect.y + p.border[0] + p.padding[0], w: p.rect.w - p.padding[1] - p.padding[3] - p.border[1] * 2, h: p.rect.h - p.padding[0] - p.padding[2] - p.border[0] * 2 }; };
+    const show = (style) => {
+      if (busy) { again = style; return; }
+      busy = true;
+      X.ask(file, "apply", { path: run, change: { style } }).then((i) => {
+        busy = false;
+        if (i && I.active && key(I.run) === key(run)) { I.info = i; X.draw(); }
+        if (again) { const s = again; again = null; show(s); }
+      });
+    };
+    capture(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        let dx = p.x - w0.x, dy = p.y - w0.y;
+        if (!moved && Math.hypot(dx, dy) * D.z < 4) return;
+        if (!sib) return;
+        if (!moved) { moved = true; I.dragging = true; }
+        if (abs) {
+          const l0 = Number.isFinite(parseFloat(info.cs.left)) ? parseFloat(info.cs.left) : r.x - parentBox().x;
+          const t0 = Number.isFinite(parseFloat(info.cs.top)) ? parseFloat(info.cs.top) : r.y - parentBox().y;
+          const others = sib.kids.filter((_, i) => i !== sib.index).map((k) => k.rect).concat([parentBox()]);
+          const s = ev.altKey || !guidesOn() ? { dx: 0, dy: 0, guides: [] } : snapOf({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, others, 6 / D.z);
+          dx += s.dx; dy += s.dy;
+          M.guides = s.guides;
+          last = { left: Math.round(l0 + dx) + "px", top: Math.round(t0 + dy) + "px" };
+          show(last);
+          return;
+        }
+        // In a flex, a grid or a column of blocks: where it would go among its siblings.
+        const par = sib.parent;
+        const across = /flex/.test(par.display) ? !/column/.test(par.dir) : /grid/.test(par.display);
+        const others = sib.kids.map((k, i) => ({ ...k.rect, i })).filter((k) => k.i !== sib.index);
+        const lx = p.x - board().x, ly = p.y - board().y;
+        let n = 0;
+        if (/grid/.test(par.display) && others.length) {
+          let best = null;
+          for (const o of others) { const d = Math.hypot(o.x + o.w / 2 - lx, o.y + o.h / 2 - ly); if (!best || d < best.d) best = { o, d }; }
+          n = others.indexOf(best.o) + (lx > best.o.x + best.o.w / 2 ? 1 : 0);
+        } else for (const o of others) if ((across ? o.x + o.w / 2 : o.y + o.h / 2) < (across ? lx : ly)) n++;
+        slot = n;
+        const ref = others[n] || others[n - 1];
+        const after = !others[n];
+        if (ref) {
+          const vline = across || /grid/.test(par.display);
+          M.line = vline
+            ? { v: true, x: after ? ref.x + ref.w + 2 : ref.x - 2, y: ref.y, len: ref.h }
+            : { v: false, x: ref.x, y: after ? ref.y + ref.h + 2 : ref.y - 2, len: ref.w };
+        } else M.line = null;
+        M.guides = [];
+        M.ghost = { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h };
+        X.draw();
+      },
+      up() {
+        const wasMoved = moved;
+        I.dragging = false;
+        M.guides = []; M.line = null; M.ghost = null;
+        if (!wasMoved) { X.draw(); return; }
+        if (abs) { if (last) X.commit({ style: last }, "Move"); else X.draw(); return; }
+        X.draw();
+        if (slot != null && slot !== from) {
+          const parent = src.slice(0, -1);
+          X.commitEdits(file, { edits: [{ op: "move", path: src, index: slot }], select: parent.concat(slot) }, "Move");
+        }
+      },
+      cancel() {
+        I.dragging = false;
+        M.guides = []; M.line = null; M.ghost = null;
+        if (abs && last) X.ask(file, "apply", { path: run, change: { style: { left: info.cs.left, top: info.cs.top } } }).then(() => X.reselect());
+        X.draw();
+      },
+    });
+  }
+
+  // A handle pulled: width and height fixed in pixels (and left, top for an element placed by position).
+  function resizeDown(e, which) {
+    if (e.button !== 0 || !I.active || !can() || locked()) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const file = I.file, run = I.run, info = I.info, r = info.rect, c = info.cs;
+    const w0 = D.toWorld(e.clientX, e.clientY);
+    const abs = absolute();
+    const px = (v) => parseFloat(v) || 0;
+    const border = c["box-sizing"] === "border-box";
+    const padX = border ? 0 : px(c["padding-left"]) + px(c["padding-right"]) + px(c["border-left-width"]) + px(c["border-right-width"]);
+    const padY = border ? 0 : px(c["padding-top"]) + px(c["padding-bottom"]) + px(c["border-top-width"]) + px(c["border-bottom-width"]);
+    const l0 = px(c.left), t0 = px(c.top);
+    let style = null, busy = false, again = null;
+    const show = (s) => {
+      if (busy) { again = s; return; }
+      busy = true;
+      X.ask(file, "apply", { path: run, change: { style: s } }).then((i) => {
+        busy = false;
+        if (i && I.active && key(I.run) === key(run)) { I.info = i; X.draw(); }
+        if (again) { const n = again; again = null; show(n); }
+      });
+    };
+    I.dragging = true;
+    capture(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        const dx = p.x - w0.x, dy = p.y - w0.y;
+        const s = {};
+        if (/[ew]/.test(which)) {
+          const w = Math.max(4, which.includes("e") ? r.w + dx : r.w - dx);
+          s.width = Math.round(w - padX) + "px";
+          if (which.includes("w") && abs) s.left = Math.round(l0 + (r.w - w)) + "px";
+        }
+        if (/[ns]/.test(which)) {
+          const h = Math.max(4, which.includes("s") ? r.h + dy : r.h - dy);
+          s.height = Math.round(h - padY) + "px";
+          if (which.includes("n") && abs) s.top = Math.round(t0 + (r.h - h)) + "px";
+        }
+        style = s;
+        show(s);
+      },
+      up() { I.dragging = false; if (style) X.commit({ style }, "Resize"); else X.draw(); },
+      cancel() { I.dragging = false; X.reselect(); },
+    });
+  }
+
+  // Arrow keys: 1 px (Shift: 10) for an element placed by position; one place among its siblings otherwise.
+  async function nudge(dx, dy, big) {
+    if (!guard()) return;
+    if (absolute()) {
+      const c = I.info.cs, step = big ? 10 : 1;
+      const style = {};
+      if (dx) style.left = Math.round((parseFloat(c.left) || 0) + dx * step) + "px";
+      if (dy) style.top = Math.round((parseFloat(c.top) || 0) + dy * step) + "px";
+      X.commit({ style }, "Nudge");
+      return;
+    }
+    const src = I.src, from = src[src.length - 1];
+    const s = M.sib || await X.ask(I.file, "siblings", { path: I.run });
+    const count = s?.kids.length || 1;
+    const to = Math.max(0, Math.min(count - 1, from + (dx || dy) * (big ? 10 : 1)));
+    if (to === from) return;
+    const parent = src.slice(0, -1);
+    await X.commitEdits(I.file, { edits: [{ op: "move", path: src, index: to }], select: parent.concat(to) }, "Move");
+  }
+
+  // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: where it sits in its parent.
+  function align(which) {
+    if (!guard()) return;
+    const parentFlex = /flex/.test(I.info.parent?.display || "");
+    const row = parentFlex && !/column/.test(I.info.parent?.dir || "");
+    if (absolute() && M.sib) {
+      const p = M.sib.parent, r = I.info.rect;
+      const inner = { w: p.rect.w - p.padding[1] - p.padding[3] - p.border[1] * 2, h: p.rect.h - p.padding[0] - p.padding[2] - p.border[0] * 2 };
+      const pos = { left: { left: "0px" }, center: { left: Math.round((inner.w - r.w) / 2) + "px" }, right: { left: Math.round(inner.w - r.w) + "px" },
+        top: { top: "0px" }, middle: { top: Math.round((inner.h - r.h) / 2) + "px" }, bottom: { top: Math.round(inner.h - r.h) + "px" } }[which];
+      X.commit({ style: pos }, "Align");
+      return;
+    }
+    const patch = {
+      left: row ? { "align-self": null, "margin-left": "0", "margin-right": "auto" } : { "margin-left": "0", "margin-right": "auto" },
+      center: { "margin-left": "auto", "margin-right": "auto" },
+      right: { "margin-left": "auto", "margin-right": "0" },
+      top: { "align-self": "flex-start" }, middle: { "align-self": "center" }, bottom: { "align-self": "flex-end" },
+    }[which];
+    X.commit({ style: patch }, "Align");
+  }
+
+  // ---------- keys while an element of a board is selected; true when one was used
+
+  function onKey(e) {
+    if (!I.active || I.editing) return false;
+    const k = e.key, lower = k.length === 1 ? k.toLowerCase() : k, code = e.code;
+    const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+    const done = (fn) => { e.preventDefault(); fn(); return true; };
+    if (k === "Escape" && I.tableSel) return done(() => { I.tableSel = null; X.draw(); X.emit(); });
+    if (mod && e.altKey) {
+      if (code === "KeyC") return done(copyProps);
+      if (code === "KeyV") return done(pasteProps);
+      if (code === "KeyL") return done(copyLink);
+      if (code === "BracketRight") return done(() => order("front"));
+      if (code === "BracketLeft") return done(() => order("back"));
+      return false;
+    }
+    if (mod) {
+      if (lower === "x" && !e.shiftKey) return done(() => copy(true));
+      if (lower === "c" && e.shiftKey) return done(copyPng);
+      if (lower === "c") return done(() => copy(false));
+      if (lower === "v") return true;          // the paste event that follows does it (pasteEvent)
+      if (lower === "d") return done(() => run("duplicate", "Duplicate"));
+      if (lower === "l") return done(toggleLock);
+      if (lower === "g") return done(() => (e.shiftKey ? run("ungroup", "Ungroup") : run("group", "Group")));
+      if (code === "BracketRight") return done(() => order("forward"));
+      if (code === "BracketLeft") return done(() => order("backward"));
+      const kk = code === "Digit8" ? "8" : code === "Digit7" ? "7" : code === "Period" ? "." : code === "Comma" ? "," : lower;
+      if (["b", "i", "u", "x", "8", "7", ".", ","].includes(kk) && (kk !== "x" || e.shiftKey)) {
+        if (!can()) { e.preventDefault(); toast(X.readOnly ? RO : "A script made this element: ask your agent to change it"); return true; }
+        return done(() => textKey(kk, e.shiftKey));
+      }
+      return false;
+    }
+    if (e.altKey) {
+      const a = { KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom" }[code];
+      if (a) return done(() => align(a));
+      return false;
+    }
+    if (k === "Delete" || k === "Backspace") return done(() => (isCell() ? tableAction("deleteRow") : run("delete", "Delete")));
+    if (k.startsWith("Arrow")) return done(() => nudge(k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0, k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, e.shiftKey));
+    if (!singleKeys()) return false;
+    if (e.shiftKey) {
+      if (code === "KeyA") return done(() => run("wrapFlex", "Wrap in flex"));
+      if (code === "KeyH") return done(() => run("flipH", "Flip"));
+      if (code === "KeyV") return done(() => run("flipV", "Flip"));
+      if (code === "KeyX") return done(() => run("swapFill", "Swap fill and border"));
+      return false;
+    }
+    if (lower === "x") return done(() => run("removeFill", "Remove fill"));
+    if (lower === "k") return done(scale);
+    if (k === "]") return done(() => order("front"));
+    if (k === "[") return done(() => order("back"));
+    return false;
+  }
+
+  document.addEventListener("paste", (e) => {
+    if (!I.active || I.editing || e.target.closest?.("input, textarea, [contenteditable]")) return;
+    pasteEvent(e);
+  });
+
+  return { selected, left, draw, targets, tab, menu, addTable, pasteEvent, onKey, typingKey, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
+}

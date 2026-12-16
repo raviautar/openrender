@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRender</title>
+<script>try { var t = localStorage.getItem("oa-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="icon" href="/viewer/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/viewer/theme.css">
+<link rel="stylesheet" href="/viewer/artifact.css">
+<link rel="stylesheet" href="/viewer/comments.css">
+<link rel="stylesheet" href="/viewer/whiteboard.css">
+<link rel="stylesheet" href="/viewer/panel.css">
+<link rel="stylesheet" href="/viewer/doc.css">
+<link rel="stylesheet" href="/viewer/slides.css">
+<link rel="stylesheet" href="/viewer/sheet.css">
+<link rel="stylesheet" href="/viewer/dash.css">
+<link rel="stylesheet" href="/viewer/ds.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="icon-btn" href="/" aria-label="Home" data-tip="Home" data-tip-pos="right"><span class="ic" data-icon="home"></span></a>
+  <span class="type-ink" id="type-mark" hidden></span>
+  <div class="title-wrap">
+    <button type="button" class="title-btn" id="title-btn" aria-label="Rename"></button>
+    <span class="title-text" id="title-text" hidden></span>
+    <input class="title-input" id="title-input" aria-label="Title" hidden>
+  </div>
+  <span class="chip" id="ro-chip" hidden><span class="ic" data-icon="lock" data-size="12"></span>Read-only</span>
+  <button type="button" class="icon-btn" id="more-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" hidden><span class="ic" data-icon="more"></span></button>
+  <div class="spacer"></div>
+  <button type="button" class="text-btn" id="chat-btn" aria-pressed="false" data-tip="Chat with your agent about this artifact" data-tip-pos="left" hidden><span class="ic" data-icon="chat"></span>Chat</button>
+</header>
+
+<div class="subbar">
+  <div class="left">
+    <div class="pages" id="pages" hidden>
+      <button type="button" class="text-btn" id="page-button" aria-haspopup="listbox" aria-expanded="false" aria-label="Pages">
+        <span class="count" id="page-count"></span><span id="page-name">…</span><span class="ic" data-icon="down" data-size="14"></span>
+      </button>
+      <ul id="page-list" role="listbox" aria-label="Pages" hidden></ul>
+    </div>
+  </div>
+  <div class="right">
+    <button type="button" class="icon-btn" id="play-btn" aria-label="Play" data-tip="Play: open the first interactive board" data-tip-pos="left" hidden><span class="ic" data-icon="play"></span></button>
+    <button type="button" class="icon-btn" id="panel-btn" aria-pressed="false" aria-label="Properties, code and tweaks" data-tip="Properties, code and tweaks" data-tip-pos="left" hidden><span class="ic" data-icon="sliders"></span></button>
+    <span class="split" id="comments-split" hidden><button type="button" class="icon-btn" id="comments-btn" aria-pressed="false" aria-label="Comment" data-tip="Comment  C" data-tip-pos="left"><span class="ic" data-icon="comment"></span></button><button type="button" class="icon-btn caret" id="comments-more" aria-label="Comment options" aria-haspopup="menu" aria-expanded="false"><span class="ic" data-icon="down" data-size="12"></span></button></span>
+    <button type="button" class="text-btn" id="share-btn" aria-label="Share" data-tip="Share the link, export" data-tip-pos="left" hidden><span class="ic" data-icon="share"></span>Share</button>
+  </div>
+</div>
+
+<main id="stage" tabindex="0" aria-label="Canvas">
+  <div id="world"></div>
+  <div id="labels"></div>
+  <div id="overlay"><div class="marks"></div></div>
+</main>
+<div id="empty" class="stage-empty" hidden></div>
+
+<div class="toolbar" id="toolbar" role="toolbar" aria-label="Tools" hidden></div>
+
+<div id="zoom" hidden>
+  <button type="button" id="zoom-button" aria-haspopup="menu" aria-expanded="false" aria-label="Zoom"><span id="zoom-value">100%</span><span class="ic" data-icon="down" data-size="12"></span></button>
+  <div id="zoom-menu" role="menu" hidden>
+    <button type="button" data-zoom="in" role="menuitem">Zoom in <kbd>+</kbd></button>
+    <button type="button" data-zoom="out" role="menuitem">Zoom out <kbd>−</kbd></button>
+    <button type="button" data-zoom="fit" role="menuitem">Fit page <kbd>⇧1</kbd></button>
+    <hr>
+    <button type="button" data-zoom="0.25" role="menuitem">25%</button>
+    <button type="button" data-zoom="0.5" role="menuitem">50%</button>
+    <button type="button" data-zoom="1" role="menuitem">100% <kbd>⇧0</kbd></button>
+    <button type="button" data-zoom="2" role="menuitem">200%</button>
+  </div>
+</div>
+
+<div id="gone" class="gone" hidden></div>
+
+<script src="/viewer/artifact.js" type="module"></script>
+</body>
+</html>

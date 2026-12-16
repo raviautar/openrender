@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- OpenRender: a deck's slides for the server's headless Chrome (lib/slides-export.mjs). mode=print lays them out
+     one per page, at slide size, for the PDF; mode=measure loads each slide with ?measure and sends what the slides
+     report (where every text, shape, picture and table sits) back to the server, for the PowerPoint export. -->
+<html><head><meta charset="utf-8"><title>Slides</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; }
+  .page { position: relative; overflow: hidden; break-after: page; page-break-after: always; }
+  .page:last-child { break-after: auto; page-break-after: auto; }
+  iframe { display: block; border: 0; }
+</style>
+</head><body><script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var id = q.get("id") || "", mode = q.get("mode") || "print", only = q.get("slide");
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) return;
+  var enc = encodeURIComponent;
+  fetch("/api/artifacts/" + enc(id) + "/deck").then(function (r) { return r.json(); }).then(function (d) {
+    var w = d.w, h = d.h;
+    var page = document.createElement("style");
+    page.textContent = "@page { size: " + w + "px " + h + "px; margin: 0; } .page { width: " + w + "px; height: " + h + "px; }";
+    document.head.appendChild(page);
+    var slides = d.deck.slides.filter(function (s) { return only ? s.id === only || s.file === only : !s.skip; });
+    var out = {}, left = slides.length;
+    var done = function () {
+      if (mode !== "measure") return;
+      // Back to the server that asked (lib/slides-export.mjs), which then closes the browser.
+      var data = { w: w, h: h, slides: slides.map(function (s) { return { id: s.id, file: s.file, notes: s.notes || "", data: out[s.file] || null }; }) };
+      fetch("/api/artifacts/" + enc(id) + "/export/measured", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: q.get("token") || "", data: data }) });
+    };
+    window.addEventListener("message", function (ev) {
+      var m = ev.data;
+      if (!m || m.source !== "oa-board" || m.type !== "measure") return;
+      if (!(m.board in out)) { out[m.board] = m.data; left--; if (!left) done(); }
+    });
+    if (!slides.length) done();
+    slides.forEach(function (s) {
+      var box = document.createElement("div");
+      box.className = "page";
+      var f = document.createElement("iframe");
+      // Not sandboxed: headless Chrome lays out and prints same-origin frames in its own process, reliably. These
+      // are the deck's own slides, as the thumbnails load them.
+      f.setAttribute("scrolling", "no");
+      f.width = w;
+      f.height = h;
+      f.src = "/a/" + enc(id) + "/files/project/" + enc(s.file) + "?" + (mode === "measure" ? "measure=1" : "present=1");
+      box.appendChild(f);
+      document.body.appendChild(box);
+    });
+  });
+})();
+</script></body></html>

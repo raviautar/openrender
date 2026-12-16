@@ -1,0 +1,148 @@
+// OpenRender version history of a design, a whiteboard or a deck: the History panel on the right, and an
+// earlier version shown read-only over the live page, with "Back to current" and "Restore this version".
+// The version itself is this same page in a frame, at /a/<id>?version=<v> (artifact.js starts it read-only, with
+// its files read from the version: ui.js artifactFileUrl). Restoring makes a new version, so nothing is lost.
+
+import { icon, esc, toast } from "./ui.js";
+
+const enc = encodeURIComponent;
+const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day.";
+const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck" };
+
+async function req(method, url, body) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+// "Today at 3:04 PM", "Yesterday at ...", "Dec 9 at ..."
+export function whenText(iso, n = new Date()) {
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === n.toDateString()) return `Today at ${t}`;
+  const y = new Date(n); y.setDate(n.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
+}
+const authorsOf = (v) => (v.authors?.length ? v.authors : v.author ? [v.author] : []);
+const whoText = (v) => authorsOf(v).map((a) => (a.name || "someone") + (a.kind === "agent" ? " (agent)" : "")).join(", ") || "someone";
+const COLORS = ["#3d6df2", "#7b61ff", "#d0405a", "#0e8a6a", "#c26a12", "#1d8fcf", "#a03fb5"];
+const avatarColor = (a) => (a?.kind === "agent" ? "var(--agent)" : COLORS[[...String(a?.name || "?")].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length]);
+const initial = (a) => (String(a?.name || "?").trim()[0] || "?").toUpperCase();
+
+// A: the artifact; onPanel(which): the page closes its other panels; where(): the hash the version opens at
+// (the page or slide shown now); readOnly: no Restore.
+export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
+  const base = `/api/artifacts/${enc(A.id)}/versions`;
+  const S = { el: null, list: [], open: null, view: null, timer: null };
+
+  async function open() {
+    onPanel("history");
+    if (!S.el) {
+      const p = document.createElement("aside");
+      p.className = "doc-panel vh-panel";
+      p.setAttribute("aria-label", "Version history");
+      document.body.append(p);
+      document.body.classList.add("vh-open");
+      S.el = p;
+    }
+    render();
+    await load();
+  }
+
+  function close() {
+    closeVersion();
+    S.el?.remove();
+    S.el = null;
+    S.open = null;
+    document.body.classList.remove("vh-open");
+  }
+
+  async function load() {
+    if (!S.el) return;
+    try { S.list = await req("GET", base); } catch (e) { toast(e.message, { error: true }); }
+    render();
+  }
+
+  function render() {
+    const p = S.el;
+    if (!p) return;
+    p.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-list" role="list"></div>
+      <p class="vh-foot">${esc(KEEP)}</p>`;
+    const box = p.querySelector(".dp-list");
+    if (!S.list.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>A version is kept for each minute of editing, by you or an agent. This ${NOUN[A.type] || "artifact"}'s history starts at its next change.</p>`;
+    for (const v of S.list) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.setAttribute("role", "listitem");
+      it.className = "dp-item ver" + (S.open === v.id || (!S.open && v.current) ? " on" : "");
+      const first = authorsOf(v)[0];
+      it.innerHTML = `<div class="ver-when">${esc(whenText(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(first)}">${esc(initial(first))}</span><span class="name">${esc(whoText(v))}</span></div>
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+      it.addEventListener("click", () => show(v));
+      box.append(it);
+    }
+    p.querySelector(".dp-close").addEventListener("click", close);
+  }
+
+  // The version over the live page: a bar that says which, and the page as it was, read-only.
+  function show(v) {
+    if (v.current) { closeVersion(); render(); return; }
+    S.open = v.id;
+    render();
+    closeVersion(false);
+    const view = document.createElement("div");
+    view.className = "vh-view";
+    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what">Viewing the version of ${esc(whenText(v.at))} by ${esc(whoText(v))}</span><span class="grow"></span>
+      <button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore">Restore this version</button>`}</div>`;
+    const frame = document.createElement("iframe");
+    frame.className = "vh-frame";
+    frame.title = `The version of ${whenText(v.at)}`;
+    frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${where() || ""}`;
+    view.append(frame);
+    view.querySelector(".vh-back").addEventListener("click", () => { closeVersion(); render(); });
+    view.querySelector(".vh-restore")?.addEventListener("click", () => restore(v));
+    document.body.append(view);
+    document.body.classList.add("vh-viewing");
+    S.view = view;
+  }
+
+  function closeVersion(clear = true) {
+    if (clear) S.open = null;
+    if (!S.view) return;
+    S.view.remove();
+    S.view = null;
+    document.body.classList.remove("vh-viewing");
+  }
+
+  async function restore(v) {
+    const btn = S.view?.querySelector(".vh-restore");
+    if (btn) btn.disabled = true;
+    try {
+      await req("POST", `${base}/${enc(v.id)}/restore`, {});
+      closeVersion();
+      toast(`Restored. The ${NOUN[A.type] || "artifact"} as it was before is kept as a version too.`);
+      await load();
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      toast(e.message, { error: true });
+    }
+  }
+
+  // Something changed: the list again, a moment later.
+  function changed() {
+    if (!S.el) return;
+    clearTimeout(S.timer);
+    S.timer = setTimeout(load, 400);
+  }
+
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && S.view && !e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) { closeVersion(); render(); }
+  });
+
+  return { open, close, changed, get isOpen() { return !!S.el; }, get viewing() { return !!S.view; } };
+}

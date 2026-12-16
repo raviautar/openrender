@@ -1,0 +1,734 @@
+// OpenRender board shim. Our own code, written from the board file format; it stands in for the
+// runtime a board loads as "./support.js". The server answers every support.js request with this file, after a
+// line that sets the design's tweaks (window.__OPENRENDER_TWEAKS).
+//
+// A board file is plain HTML:
+//   <x-dc> <helmet> head things: font links, styles </helmet> the screen, in HTML and CSS </x-dc>
+//   <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+//     class Component extends DCLogic { renderVals() { return {}; } }
+//   </script>
+//
+// What the shim does:
+//   1. <x-dc> takes no box of its own, so the screen lays out as if it sat in <body>.
+//   2. The <helmet> contents move into <head>.
+//   3. The x-dc script runs against a small DCLogic base class, and its values are read.
+//      Boards whose renderVals() returns values are not filled in yet: the shim says so in the console.
+//   4. A click on a link to another board (".dc.html") is passed to the viewer, which opens that board,
+//      so a board can be walked as a prototype. Other links do nothing.
+//   5. The shim tells the viewer when the board is drawn (fonts included), and its background colour.
+//   6. The design's tweaks set CSS custom properties (--name) and data-name attributes on <html>.
+//   7. The viewer can look inside the board and change it live (inspect.js): it asks, by message, for the element
+//      at a point, the tree of elements, an element's styles, and sends changes to show at once. Elements are named
+//      by their path among element children from <body> (helmet, script, style, link, meta, template, noscript,
+//      title and base not counted), as viewer/board-source.js names them in the file.
+//   8. Slides (viewer/slide-layouts.js) load it too. ?present (presenting) and ?measure (exporting) hide the empty
+//      placeholders; the player asks for the elements two slides share and moves them (Magic move); ?measure posts
+//      where every text, shape, picture and table sits, with its font and colours, for the PowerPoint export.
+(function () {
+  "use strict";
+  var style = document.createElement("style");
+  style.textContent = "x-dc{display:contents}helmet{display:none}[data-oa-editing]{outline:none;cursor:text}";
+  (document.head || document.documentElement).appendChild(style);
+  var QUERY = location.search || "";
+  if (/[?&](present|measure)\b/.test(QUERY)) document.documentElement.classList.add("oa-present");
+
+  function post(msg) {
+    try { parent.postMessage(Object.assign({ source: "oa-board", board: boardName() }, msg), "*"); } catch (e) {}
+  }
+
+  function boardName() {
+    var parts = location.pathname.split("/");
+    return decodeURIComponent(parts[parts.length - 1] || "");
+  }
+
+  // ---------- tweaks
+
+  function setTweaks(t) {
+    if (!t) return;
+    var root = document.documentElement, k;
+    for (k in t.vars || {}) {
+      if (t.vars[k] == null || t.vars[k] === "") root.style.removeProperty("--" + k);
+      else root.style.setProperty("--" + k, String(t.vars[k]));
+    }
+    for (k in t.attrs || {}) {
+      if (t.attrs[k] == null) root.removeAttribute("data-" + k);
+      else root.setAttribute("data-" + k, String(t.attrs[k]));
+    }
+  }
+  try { setTweaks(window.__OPENRENDER_TWEAKS); } catch (e) {}
+
+  // The design system's tokens.css, swapped in place when the system changes (or another is picked): the new sheet
+  // loads first and the old one goes after, so nothing flashes and the board's scripts keep running.
+  function setSystem(href) {
+    var head = document.head || document.documentElement;
+    var old = [].slice.call(document.querySelectorAll("link[data-oa-ds]"));
+    if (!href) { old.forEach(function (l) { l.remove(); }); return; }
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = href;
+    l.setAttribute("data-oa-ds", "");
+    var done = function () { old.forEach(function (o) { if (o !== l) o.remove(); }); requestAnimationFrame(function () { post({ type: "bg", bg: background() }); }); };
+    l.onload = done;
+    l.onerror = done;
+    if (old.length) old[0].after(l); else head.insertBefore(l, head.firstChild);
+  }
+
+  function DCLogic(props) {
+    this.props = props || {};
+    this.state = {};
+  }
+  DCLogic.prototype.renderVals = function () { return {}; };
+  DCLogic.prototype.setState = function (patch) { Object.assign(this.state, patch || {}); };
+  window.DCLogic = DCLogic;
+
+  function runScripts() {
+    var blocks = document.querySelectorAll('script[type="text/x-dc"]');
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i], props = {};
+      try { props = JSON.parse(el.getAttribute("data-props") || "{}"); } catch (e) {}
+      try {
+        // The block declares a class named Component; hand it back to us.
+        var Component = new Function("DCLogic", el.textContent + "\n;return typeof Component === 'function' ? Component : null;")(DCLogic);
+        if (!Component) continue;
+        var vals = new Component(props).renderVals() || {};
+        if (Object.keys(vals).length) {
+          console.warn("[openrender] this board computes values (" + Object.keys(vals).join(", ") + "); the shim does not fill them in yet");
+        }
+      } catch (e) {
+        console.warn("[openrender] board script failed:", e);
+      }
+    }
+  }
+
+  function liftHelmet() {
+    var helmets = document.querySelectorAll("x-dc > helmet, helmet");
+    for (var i = 0; i < helmets.length; i++) {
+      var h = helmets[i];
+      while (h.firstChild) document.head.appendChild(h.firstChild);
+      h.remove();
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (editing) return;
+    var a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
+    if (!a) return;
+    ev.preventDefault();
+    var href = a.getAttribute("href") || "";
+    if (/\.dc\.html(?:[?#].*)?$/.test(href)) post({ type: "navigate", href: href.replace(/[?#].*$/, "") });
+    // href="#Detail": another board by its name (the page plays it when there is one by that name).
+    else if (/^#[^#\s]+$/.test(href)) post({ type: "navigate", href: href.slice(1), byName: true });
+  }, true);
+
+  // The colour behind the top of the screen, so the viewer can stand a plain box of it in for the board when it
+  // is too small to be worth drawing.
+  function background() {
+    try {
+      var el = document.elementFromPoint(6, 6);
+      while (el && el.nodeType === 1) {
+        var c = getComputedStyle(el).backgroundColor;
+        if (c && c !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(c)) return c;
+        el = el.parentElement;
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  // ---------- looking inside: paths, the tree, an element's styles
+
+  var SKIP = { HELMET: 1, SCRIPT: 1, STYLE: 1, LINK: 1, META: 1, TEMPLATE: 1, NOSCRIPT: 1, TITLE: 1, BASE: 1, HEAD: 1 };
+  function kids(el) {
+    var out = [];
+    for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (!SKIP[c.tagName.toUpperCase()]) out.push(c);
+    return out;
+  }
+  function tagOf(el) { return el.tagName.toLowerCase(); }
+  function nodeAt(path) {
+    var n = document.body;
+    if (!n || !path) return null;
+    for (var i = 0; i < path.length; i++) {
+      var k = kids(n);
+      if (path[i] < 0 || path[i] >= k.length) return null;
+      n = k[path[i]];
+    }
+    return n;
+  }
+  function pathOf(el) {
+    var out = [];
+    while (el && el !== document.body) {
+      var p = el.parentElement;
+      if (!p) return null;
+      var i = kids(p).indexOf(el);
+      if (i < 0) return null;
+      out.unshift(i);
+      el = p;
+    }
+    return el === document.body ? out : null;
+  }
+  function words(el, n) {
+    var t = (el.textContent || "").replace(/\s+/g, " ").trim();
+    return t.length > n ? t.slice(0, n) : t;
+  }
+  function ownText(el) {
+    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && /\S/.test(c.nodeValue)) return true;
+    return false;
+  }
+  function isLeaf(el) {
+    for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (c.tagName !== "BR") return false;
+    return true;
+  }
+
+  var MAX_NODES = 6000;
+  function tree() {
+    var count = 0;
+    var walk = function (el) {
+      count++;
+      var cs = getComputedStyle(el), t = tagOf(el);
+      var n = { t: t, d: cs.display, f: cs.flexDirection, x: words(el, 48), h: ownText(el) ? 1 : 0, k: [] };
+      var a = {};
+      if (el.getAttribute("type")) a.type = el.getAttribute("type");
+      if (el.getAttribute("role")) a.role = el.getAttribute("role");
+      if (el.hasAttribute("data-oa-locked")) a.locked = 1;
+      if (el.hasAttribute("data-oa-image")) a.img = 1;
+      else if (el.hasAttribute("data-oa-placeholder")) a.ph = 1;
+      n.a = a;
+      if (t !== "svg" && count < MAX_NODES) {
+        var ks = kids(el);
+        for (var i = 0; i < ks.length && count < MAX_NODES; i++) n.k.push(walk(ks[i]));
+      }
+      return n;
+    };
+    var top = kids(document.body), out = [];
+    for (var i = 0; i < top.length; i++) out.push(walk(top[i]));
+    return out;
+  }
+
+  function rectOf(el) {
+    var r = el.getBoundingClientRect();
+    // x-dc and other display: contents boxes have no box of their own: use their children's.
+    if (!r.width && !r.height && getComputedStyle(el).display === "contents") {
+      var ks = kids(el), x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (var i = 0; i < ks.length; i++) {
+        var q = rectOf(ks[i]);
+        x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x + q.w); y1 = Math.max(y1, q.y + q.h);
+      }
+      if (x0 < Infinity) return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+  }
+
+  var PROPS = ["display", "position", "font-family", "font-weight", "font-size", "font-style", "line-height", "letter-spacing",
+    "color", "text-align", "text-decoration-line", "width", "height", "flex-grow", "flex-direction", "flex-wrap", "gap", "row-gap",
+    "column-gap", "align-items", "justify-content", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "margin-top", "margin-right", "margin-bottom", "margin-left", "background-color", "background-image", "opacity",
+    "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+    "border-top-style", "border-top-width", "border-top-color", "list-style-type", "top", "left", "box-shadow", "z-index", "transform", "zoom",
+    "box-sizing", "border-left-width", "border-right-width", "border-bottom-width"];
+  var INHERITED = ["font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "color", "text-align",
+    "text-transform", "white-space", "word-spacing", "list-style-type", "cursor", "visibility"];
+
+  function info(path) {
+    var el = nodeAt(path);
+    if (!el) return null;
+    var cs = getComputedStyle(el), c = {};
+    for (var i = 0; i < PROPS.length; i++) c[PROPS[i]] = cs.getPropertyValue(PROPS[i]);
+    var p = el.parentElement, pcs = p ? getComputedStyle(p) : null;
+    // What it takes from its parents: inherited properties set in a parent's own style, nearest parent first.
+    var inherited = [], seen = {};
+    for (i = 0; i < el.style.length; i++) seen[el.style[i]] = 1;
+    for (var a = p; a && a !== document.documentElement; a = a.parentElement) {
+      var decls = [];
+      for (var j = 0; j < INHERITED.length; j++) {
+        var prop = INHERITED[j], v = a.style ? a.style.getPropertyValue(prop) : "";
+        if (v && !seen[prop]) { decls.push([prop, v]); seen[prop] = 1; }
+      }
+      if (decls.length) inherited.push({ tag: tagOf(a), decls: decls });
+    }
+    var attrs = {};
+    ["href", "src", "alt", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
+    return {
+      path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el),
+      text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,
+      parent: p && p !== document.body ? { tag: tagOf(p), display: pcs.display, dir: pcs.flexDirection } : null,
+      inherited: inherited, attrs: attrs, kids: kids(el).length,
+    };
+  }
+
+  // ---------- changing it live
+
+  function apply(path, ch) {
+    var el = nodeAt(path);
+    if (!el || !ch) return null;
+    var k;
+    if (ch.text != null && isLeaf(el)) {
+      var lines = String(ch.text).split("\n");
+      while (el.firstChild) el.removeChild(el.firstChild);
+      for (var i = 0; i < lines.length; i++) {
+        if (i) el.appendChild(document.createElement("br"));
+        el.appendChild(document.createTextNode(lines[i]));
+      }
+    }
+    if (ch.css != null) {
+      if (String(ch.css).trim()) el.setAttribute("style", ch.css); else el.removeAttribute("style");
+    } else if (ch.style) {
+      for (k in ch.style) {
+        if (ch.style[k] == null || ch.style[k] === "") el.style.removeProperty(k);
+        else el.style.setProperty(k, String(ch.style[k]).replace(/\s*!important\s*$/i, ""));
+      }
+      if (!el.getAttribute("style")) el.removeAttribute("style");
+    }
+    for (k in ch.attrs || {}) {
+      if (/^on/i.test(k)) continue;
+      if (ch.attrs[k] == null) el.removeAttribute(k); else el.setAttribute(k, ch.attrs[k]);
+    }
+    return info(path);
+  }
+
+  // Typing over an element's words, in place. Enter, Escape or a click elsewhere leaves it and keeps them (⌘Z on
+  // the page takes them back).
+  var editing = null;
+  var tabbed = [];
+  // On a slide, keys pressed here while nothing is being typed in (the page gave the slide the keyboard and asked
+  // it to type in an element; the ask is on its way): kept a moment, and typed in that element once it is ready.
+  // A design's board is left alone (its own fields and scripts take keys).
+  var early = [];
+  var TYPED = { Backspace: 1, Delete: 1, Enter: 1, Escape: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };
+  document.addEventListener("keydown", function (e) {
+    if (editing || !document.body || !document.body.classList.contains("slide")) return;
+    if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.metaKey || e.ctrlKey || (e.altKey && e.key.length !== 1)) return;
+    if (e.key.length !== 1 && !TYPED[e.key]) return;
+    var t = performance.timeOrigin + e.timeStamp;
+    early = early.filter(function (x) { return x.t > t - 3000; });
+    early.push({ k: e.key, t: t });
+    e.preventDefault();
+  }, true);
+  function edit(path, initial, point, since) {
+    // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
+    // answered (the typing stays where it is now); the words and the caret are left be.
+    var at = tabbed.indexOf(String(path));
+    if (at >= 0) { tabbed.splice(0, at + 1); if (editing) return true; }
+    if (editing && editing.path.join() === String(path)) return true;
+    stopEdit(true);
+    var el = nodeAt(path);
+    if (!el || !isLeaf(el)) return false;
+    var before = el.innerText;
+    try { el.setAttribute("contenteditable", "plaintext-only"); } catch (e) {}
+    if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
+    el.setAttribute("data-oa-editing", "");
+    editing = { el: el, path: path, before: before };
+    el.focus();
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      // A double-click: the caret where it was clicked, inside the words.
+      if (point && document.caretRangeFromPoint) {
+        var c = document.caretRangeFromPoint(point.x, point.y);
+        if (c && el.contains(c.startContainer)) { c.collapse(true); r = c; }
+      }
+      var s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    } catch (e) {}
+    // Typing on a selected element: the first key replaces its words.
+    if (typeof initial === "string" && initial) { try { document.execCommand("insertText", false, initial); } catch (e) {} }
+    el.addEventListener("keydown", onEditKey);
+    el.addEventListener("blur", onEditBlur);
+    // The keys pressed here since the page asked for this (since), in order.
+    var kept = early.filter(function (x) { return since != null && x.t >= since; });
+    early = [];
+    if (kept.length) typeKeys(kept.map(function (x) { return x.k; }));
+    return true;
+  }
+  function onEditKey(e) {
+    if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); stopEdit(true); }
+    // In a table cell, Tab and Shift-Tab go to the next and the previous cell.
+    else if (e.key === "Tab" && /^T[DH]$/.test(editing && editing.el.tagName)) {
+      e.preventDefault();
+      // The next cell takes the typing at once, so what is typed next lands there and not on the page; the page
+      // writes the cell left and asks for this one too (edit() above keeps it as it is).
+      var cell = editing.el, t = cell.closest("table"), cells = t ? [].slice.call(t.querySelectorAll("th, td")).filter(function (c) { return c.closest("table") === t; }) : [];
+      var next = cells[cells.indexOf(cell) + (e.shiftKey ? -1 : 1)];
+      var np = next && pathOf(next);
+      stopEdit(true, e.shiftKey ? "prev" : "next", np || null);
+      if (np) { edit(np); tabbed.push(String(np)); } else document.body.focus();
+    }
+    // The text shortcuts belong to the page (bold, lists, bigger text...): pass them up.
+    else if ((e.metaKey || e.ctrlKey) && !/^[acvxz]$/i.test(e.key)) {
+      post({ type: "key", key: e.key, code: e.code, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey });
+      if (/^[biu]$/i.test(e.key) || e.shiftKey) e.preventDefault();
+    }
+  }
+  // Keys the page kept while this element was being made ready for typing, typed now, in order.
+  function typeKeys(keys) {
+    for (var i = 0; i < keys.length && editing; i++) {
+      var k = keys[i];
+      try {
+        if (k === "Enter" || k === "Escape") { stopEdit(true); return true; }
+        if (k === "Backspace") document.execCommand("delete");
+        else if (k === "Delete") document.execCommand("forwardDelete");
+        else if (k === "SelectAll") document.execCommand("selectAll");
+        else if (k === "ArrowLeft" || k === "ArrowRight" || k === "Home" || k === "End") {
+          var s = getSelection();
+          if (s.modify) s.modify("move", k === "ArrowLeft" || k === "Home" ? "backward" : "forward", k.indexOf("Arrow") === 0 ? "character" : "lineboundary");
+        } else document.execCommand("insertText", false, k);
+      } catch (e) {}
+    }
+    return true;
+  }
+  function onEditBlur() { stopEdit(true); }
+  function stopEdit(keep, nav, to) {
+    if (!editing) return;
+    var ed = editing;
+    editing = null;
+    ed.el.removeEventListener("keydown", onEditKey);
+    ed.el.removeEventListener("blur", onEditBlur);
+    ed.el.removeAttribute("contenteditable");
+    ed.el.removeAttribute("data-oa-editing");
+    var text = ed.el.innerText.replace(/\n$/, "");
+    if (!keep) { apply(ed.path, { text: ed.before }); text = ed.before; }
+    try { getSelection().removeAllRanges(); } catch (e) {}
+    post({ type: "edited", path: ed.path, text: text, changed: keep && text !== ed.before, nav: nav || null, to: to || null });
+  }
+
+  // ---------- changing the tree live, as viewer/board-source.js changes the file (applyEdits)
+
+  function fragment(html) {
+    var t = document.createElement("template");
+    t.innerHTML = html;
+    return t.content;
+  }
+  function struct(edits) {
+    for (var i = 0; i < edits.length; i++) {
+      var e = edits[i], el, k, p;
+      if (!e.op) { if (!apply(e.path, e)) return null; continue; }
+      if (e.op === "insert") {
+        p = e.parent.length ? nodeAt(e.parent) : document.body;
+        if (!p) return null;
+        k = kids(p);
+        var idx = e.index == null || e.index > k.length ? k.length : e.index;
+        if (idx < k.length) p.insertBefore(fragment(e.html), k[idx]); else p.appendChild(fragment(e.html));
+      } else if (e.op === "remove") {
+        el = nodeAt(e.path);
+        if (!el) return null;
+        el.remove();
+      } else if (e.op === "move") {
+        el = nodeAt(e.path);
+        if (!el) return null;
+        p = el.parentElement;
+        el.remove();
+        k = kids(p);
+        if (e.index < k.length) p.insertBefore(el, k[e.index]); else p.appendChild(el);
+      } else if (e.op === "replace") {
+        p = nodeAt(e.path.slice(0, -1)) || document.body;
+        k = kids(p);
+        var at = e.path[e.path.length - 1], n = Math.max(1, e.count || 1);
+        if (at + n > k.length) return null;
+        var next = k[at + n - 1].nextSibling;
+        for (var j = 0; j < n; j++) k[at + j].remove();
+        if (e.html) p.insertBefore(fragment(e.html), next);
+      }
+    }
+    return true;
+  }
+
+  // Where a new element goes for a point: the nearest element there that holds others (or the board), and
+  // whether that one places its elements by position.
+  var HOLDS = { DIV: 1, SECTION: 1, MAIN: 1, ARTICLE: 1, ASIDE: 1, HEADER: 1, FOOTER: 1, NAV: 1, FORM: 1, BODY: 1, "X-DC": 1, LI: 1, FIGURE: 1, FIELDSET: 1, BLOCKQUOTE: 1 };
+  function drop(x, y) {
+    var el = document.elementFromPoint(x, y) || document.body;
+    while (el.ownerSVGElement) el = el.ownerSVGElement;
+    while (el && el !== document.body && (!HOLDS[el.tagName.toUpperCase()] || getComputedStyle(el).display === "contents")) el = el.parentElement;
+    if (!el) el = document.body;
+    // An x-dc wrapper takes no box: its parent is the body, and its elements are what show.
+    if (el === document.body) { var xs = kids(document.body); if (xs.length === 1 && xs[0].tagName === "X-DC") el = xs[0]; }
+    var path = el === document.body ? [] : pathOf(el);
+    var ks = kids(el), abs = 0;
+    for (var i = 0; i < ks.length; i++) { var ps = getComputedStyle(ks[i]).position; if (ps === "absolute" || ps === "fixed") abs++; }
+    var r = rectOf(el);
+    var pos = el === document.body || el.tagName === "X-DC" ? "relative" : getComputedStyle(el).position;
+    return { path: path, rect: r, abs: ks.length > 0 && abs * 2 >= ks.length, positioned: pos !== "static", tag: tagOf(el) };
+  }
+
+  // A table's rows and cells, as rectangles.
+  function table(path) {
+    var t = nodeAt(path);
+    while (t && t.tagName !== "TABLE") t = t.parentElement;
+    if (!t) return null;
+    var rows = [];
+    for (var i = 0; i < t.rows.length; i++) {
+      var tr = t.rows[i], cells = [];
+      for (var j = 0; j < tr.cells.length; j++) cells.push({ path: pathOf(tr.cells[j]), rect: rectOf(tr.cells[j]), tag: tagOf(tr.cells[j]) });
+      rows.push({ path: pathOf(tr), rect: rectOf(tr), cells: cells });
+    }
+    return { path: pathOf(t), rect: rectOf(t), rows: rows };
+  }
+
+  // The element's parent and its elements: their boxes, how the parent lays them out, their z-index.
+  function siblings(path) {
+    var el = nodeAt(path);
+    if (!el) return null;
+    var p = el.parentElement || document.body;
+    if (p.tagName === "X-DC" || getComputedStyle(p).display === "contents") { /* its box is its children's */ }
+    var pcs = getComputedStyle(p), ks = kids(p), out = [];
+    for (var i = 0; i < ks.length; i++) {
+      var cs = getComputedStyle(ks[i]);
+      out.push({ rect: rectOf(ks[i]), z: parseInt(cs.zIndex, 10) || 0, position: cs.position, display: cs.display });
+    }
+    return {
+      index: ks.indexOf(el), kids: out, parent: { rect: rectOf(p), display: pcs.display, dir: pcs.flexDirection, wrap: pcs.flexWrap,
+        padding: [pcs.paddingTop, pcs.paddingRight, pcs.paddingBottom, pcs.paddingLeft].map(parseFloat),
+        border: [pcs.borderTopWidth, pcs.borderLeftWidth].map(parseFloat), cols: pcs.gridTemplateColumns },
+    };
+  }
+
+  // The element with its looks written into each part, as XHTML (Copy as SVG).
+  var LOOKS = ["display", "box-sizing", "width", "height", "padding", "margin", "border", "border-radius", "background-color", "background-image",
+    "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-decoration",
+    "flex-direction", "flex-wrap", "gap", "align-items", "justify-content", "grid-template-columns", "opacity", "box-shadow", "white-space",
+    "list-style", "vertical-align", "border-collapse", "overflow", "object-fit", "transform"];
+  function snapshot(path) {
+    var el = nodeAt(path);
+    if (!el) return null;
+    var copy = el.cloneNode(true);
+    var walk = function (a, b) {
+      if (a.nodeType !== 1) return;
+      var cs = getComputedStyle(a), s = "";
+      for (var i = 0; i < LOOKS.length; i++) { var v = cs.getPropertyValue(LOOKS[i]); if (v) s += LOOKS[i] + ":" + v + ";"; }
+      b.setAttribute("style", s);
+      b.removeAttribute("data-oa-locked");
+      for (var j = 0; j < a.children.length; j++) walk(a.children[j], b.children[j]);
+    };
+    walk(el, copy);
+    var r = rectOf(el);
+    var html = new XMLSerializer().serializeToString(copy).replace(/ xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/g, "");
+    return { html: html, w: r.w, h: r.h };
+  }
+
+  // The deepest element at a point, an svg as a whole.
+  function hit(x, y) {
+    var el = document.elementFromPoint(x, y);
+    if (!el || el === document.body || el === document.documentElement) return null;
+    while (el.ownerSVGElement) el = el.ownerSVGElement;
+    while (el && el !== document.body && SKIP[el.tagName.toUpperCase()]) el = el.parentElement;
+    return el && el !== document.body ? pathOf(el) : null;
+  }
+
+  window.addEventListener("message", function (ev) {
+    var m = ev.data;
+    if (!m || m.source !== "oa-host" || ev.source !== parent) return;
+    var out = null;
+    try {
+      switch (m.type) {
+        case "hit": out = hit(m.x, m.y); break;
+        case "tree": out = tree(); break;
+        case "info": out = info(m.path); break;
+        case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
+        case "apply": out = apply(m.path, m.change); break;
+        case "edit": out = edit(m.path, m.initial, m.at, m.since); break;
+        case "type": out = typeKeys(m.keys || []); break;
+        case "magic": out = magicList(); break;
+        case "flip": out = flip(m.items || [], m.ms || 600); break;
+        case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
+        case "measure": out = measure(); break;
+        case "stop-edit": stopEdit(m.keep !== false); out = true; break;
+        case "struct": out = struct(m.edits || []); break;
+        case "drop": out = drop(m.x, m.y); break;
+        case "table": out = table(m.path); break;
+        case "siblings": out = siblings(m.path); break;
+        case "snapshot": out = snapshot(m.path); break;
+        case "tweaks": setTweaks(m.tweaks); out = true; requestAnimationFrame(() => post({ type: "bg", bg: background() })); break;
+        case "ds": setSystem(m.href || null); if (m.vars) setTweaks({ vars: m.vars }); out = true; break;
+        default: return;
+      }
+    } catch (e) { out = null; }
+    if (m.req != null) post({ type: "reply", req: m.req, data: out });
+  });
+
+  // ---------- slides: Magic move, and what the PowerPoint export needs
+
+  // The elements a slide shows, each with a key another slide can share: its id, its data-oa-key, a shape's kind,
+  // a picture's or a video's source, a table's words or a text's words. Two elements with the same key are paired
+  // in the order they come (the second ellipse with the second ellipse).
+  function magicList() {
+    var out = [];
+    var walk = function (el) {
+      var ks = kids(el);
+      for (var i = 0; i < ks.length; i++) {
+        var c = ks[i], cs = getComputedStyle(c);
+        if (cs.display === "none" || cs.visibility === "hidden") continue;
+        var t = tagOf(c), key = null, w;
+        if (c.id) key = "#" + c.id;
+        else if (c.getAttribute("data-oa-key")) key = "k:" + c.getAttribute("data-oa-key");
+        else if (c.hasAttribute("data-oa-shape")) key = "shape:" + (c.getAttribute("data-oa-shape") || "rect");
+        else if (t === "img" || t === "video" || t === "iframe") key = t + ":" + (c.getAttribute("src") || "");
+        else if (t === "table") { w = words(c, 400).toLowerCase(); key = "table:" + w; }
+        else if (isLeaf(c)) { w = words(c, 200).toLowerCase(); if (w) key = "t:" + w; }
+        var leafish = t === "img" || t === "video" || t === "iframe" || t === "svg" || isLeaf(c) || c.hasAttribute("data-oa-shape") || t === "table";
+        if (key || leafish) out.push({ path: pathOf(c), key: key, rect: rectOf(c) });
+        if (!leafish && !key) walk(c);
+      }
+    };
+    walk(document.body);
+    return out;
+  }
+
+  // Magic move on the slide coming in: the elements both slides show start where they were on the slide going out
+  // and move and resize into place (one whose box is the same stays put); the rest fade in. The page asks for this
+  // before it shows the slide, so nothing jumps.
+  function flip(items, ms) {
+    var moved = {};
+    var ease = "cubic-bezier(.45,0,.2,1)";
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], el = nodeAt(it.path);
+      if (!el || !it.from) continue;
+      moved[it.path.join(".")] = 1;
+      var to = rectOf(el), f = it.from;
+      if (!to.w || !to.h || !el.animate) continue;
+      var dx = f.x - to.x, dy = f.y - to.y, sx = f.w / to.w, sy = f.h / to.h;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(f.w - to.w) < 0.5 && Math.abs(f.h - to.h) < 0.5) continue;
+      // Words grow and shrink evenly, from their line's height.
+      if (isLeaf(el) && words(el, 1) && !el.hasAttribute("data-oa-shape")) sx = sy;
+      el.animate([{ transformOrigin: "0 0", transform: "translate(" + dx + "px," + dy + "px) scale(" + sx + "," + sy + ")" },
+        { transformOrigin: "0 0", transform: "none" }], { duration: ms, easing: ease });
+    }
+    var list = magicList();
+    for (var j = 0; j < list.length; j++) {
+      var p = list[j].path.join(".");
+      if (moved[p]) continue;
+      var e2 = nodeAt(list[j].path);
+      if (e2 && e2.animate) e2.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(ms * 0.6), delay: Math.round(ms * 0.35), easing: "ease-out", fill: "backwards" });
+    }
+    return true;
+  }
+
+  // Where everything sits, for the PowerPoint export: texts (with their runs), shapes, pictures and tables, back to
+  // front, in slide pixels.
+  function px(v) { return parseFloat(v) || 0; }
+  function visibleColor(c) { return c && c !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(c) ? c : null; }
+  function fontOf(cs) { return (cs.fontFamily || "").split(",")[0].replace(/["']/g, "").trim(); }
+  function runStyle(cs, text) {
+    var deco = cs.textDecorationLine || "";
+    return { text: cs.textTransform === "uppercase" ? text.toUpperCase() : text, font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize),
+      bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic", underline: /underline/.test(deco),
+      strike: /line-through/.test(deco), color: cs.color, spacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing) };
+  }
+  var INLINE = { inline: 1, "inline-block": 0, contents: 1 };
+  function inlineOnly(el) {
+    for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+      if (c.tagName === "BR") continue;
+      var d = getComputedStyle(c).display;
+      if (!INLINE[d] || !inlineOnly(c)) return false;
+    }
+    return true;
+  }
+  function paragraphs(el, cs) {
+    var paras = [{ runs: [] }];
+    var walk = function (n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          var t = c.nodeValue.replace(/\s+/g, " ");
+          if (t) paras[paras.length - 1].runs.push(runStyle(getComputedStyle(c.parentElement), t));
+        } else if (c.nodeType === 1) {
+          if (c.tagName === "BR") paras.push({ runs: [] });
+          else if (getComputedStyle(c).display !== "none") walk(c);
+        }
+      }
+    };
+    walk(el);
+    for (var i = 0; i < paras.length; i++) {
+      var r = paras[i].runs;
+      if (r.length) { r[0].text = r[0].text.replace(/^ /, ""); r[r.length - 1].text = r[r.length - 1].text.replace(/ $/, ""); }
+      paras[i].runs = r.filter(function (x) { return x.text; });
+    }
+    var lh = cs.lineHeight === "normal" ? 1.2 : px(cs.lineHeight) / (px(cs.fontSize) || 16);
+    return { paras: paras, align: cs.textAlign, lineHeight: Math.round(lh * 100) / 100, size: px(cs.fontSize) };
+  }
+  function measure() {
+    var items = [], n = 0;
+    var zOf = function (el) {
+      var z = 0, pos = 0;
+      for (var a = el; a && a !== document.body; a = a.parentElement) {
+        var cs = getComputedStyle(a);
+        if (cs.position !== "static") { pos = 1; if (cs.zIndex !== "auto") { z = parseInt(cs.zIndex, 10) || 0; } }
+      }
+      return [z, pos];
+    };
+    var add = function (el, it) {
+      var r = rectOf(el), zp = zOf(el), cs = getComputedStyle(el);
+      it.x = r.x; it.y = r.y; it.w = r.w; it.h = r.h; it.z = zp[0]; it.pos = zp[1]; it.n = n++;
+      var op = 1;
+      for (var a = el; a && a !== document.documentElement; a = a.parentElement) op *= parseFloat(getComputedStyle(a).opacity) || 0;
+      if (op < 1) it.opacity = Math.round(op * 100) / 100;
+      var tr = cs.transform;
+      if (tr && tr !== "none") { var m = /matrix\(([^)]+)\)/.exec(tr); if (m) { var v = m[1].split(",").map(parseFloat); it.rotate = Math.round(Math.atan2(v[1], v[0]) * 180 / Math.PI); } }
+      items.push(it);
+    };
+    var walk = function (el) {
+      for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+        if (SKIP[c.tagName.toUpperCase()]) continue;
+        var cs = getComputedStyle(c), t = tagOf(c);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
+        var r = rectOf(c);
+        if (!r.w && !r.h && cs.display !== "contents") continue;
+        if (t === "img") { add(c, { kind: "pic", src: c.currentSrc || c.src, radius: px(cs.borderTopLeftRadius), fit: cs.objectFit }); continue; }
+        if (t === "video") { if (c.poster) add(c, { kind: "pic", src: c.poster }); else add(c, { kind: "shape", geom: "rect", fill: "#000000" }); continue; }
+        if (t === "svg" || t === "canvas" || t === "iframe") { add(c, { kind: "shape", geom: "rect", fill: visibleColor(cs.backgroundColor) || "#eef1f6", note: t }); continue; }
+        if (t === "table") {
+          var rows = [];
+          for (var i = 0; i < c.rows.length; i++) {
+            var tr = c.rows[i], cells = [];
+            for (var j = 0; j < tr.cells.length; j++) {
+              var td = tr.cells[j], tcs = getComputedStyle(td), tr2 = rectOf(td);
+              var p = paragraphs(td, tcs);
+              cells.push({ w: tr2.w, h: tr2.h, fill: visibleColor(tcs.backgroundColor) || visibleColor(getComputedStyle(tr).backgroundColor), paras: p.paras, align: p.align,
+                pad: [px(tcs.paddingTop), px(tcs.paddingRight), px(tcs.paddingBottom), px(tcs.paddingLeft)],
+                border: px(tcs.borderBottomWidth) ? { w: px(tcs.borderBottomWidth), color: tcs.borderBottomColor } : null, span: td.colSpan || 1 });
+            }
+            rows.push({ h: rectOf(tr).h, cells: cells });
+          }
+          add(c, { kind: "table", rows: rows });
+          continue;
+        }
+        var fill = visibleColor(cs.backgroundColor), bw = px(cs.borderTopWidth), shape = c.getAttribute("data-oa-shape");
+        var line = bw && cs.borderTopStyle !== "none" ? { w: bw, color: cs.borderTopColor, dash: cs.borderTopStyle } : null;
+        var rad = px(cs.borderTopLeftRadius);
+        if (fill || line || shape) {
+          var geom = shape || (rad >= Math.min(r.w, r.h) / 2 - 0.5 && rad > 0 ? "ellipse" : rad > 0 ? "roundRect" : "rect");
+          if (shape === "rounded") geom = "roundRect";
+          add(c, { kind: "shape", geom: geom, fill: fill, line: line, radius: rad });
+        }
+        var hasText = (c.innerText || "").trim().length > 0;
+        if (hasText && inlineOnly(c)) {
+          var pr = paragraphs(c, cs);
+          var bullet = cs.display === "list-item" ? cs.listStyleType : null;
+          add(c, { kind: "text", paras: pr.paras, align: pr.align, lineHeight: pr.lineHeight, size: pr.size, bullet: bullet && bullet !== "none" ? bullet : null,
+            pad: [px(cs.paddingTop), px(cs.paddingRight), px(cs.paddingBottom), px(cs.paddingLeft)], valign: cs.display === "flex" || cs.display === "grid" ? cs.alignItems : "start" });
+          continue;
+        }
+        walk(c);
+      }
+    };
+    walk(document.body);
+    items.sort(function (a, b) { return a.z - b.z || a.pos - b.pos || a.n - b.n; });
+    var bcs = getComputedStyle(document.body);
+    return { w: document.documentElement.clientWidth, h: document.documentElement.clientHeight,
+      bg: visibleColor(bcs.backgroundColor) || visibleColor(getComputedStyle(document.documentElement).backgroundColor) || "#ffffff", items: items };
+  }
+
+  function start() {
+    liftHelmet();
+    runScripts();
+    var done = function () {
+      // scripts: the board runs code of its own (besides this shim), so it can be run again.
+      var scripts = 0, ss = document.querySelectorAll("script");
+      for (var i = 0; i < ss.length; i++) if (!/(^|\/)support\.js$/.test(ss[i].getAttribute("src") || "")) scripts++;
+      post({ type: "ready", width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight, bg: background(), scripts: scripts });
+      if (/[?&]measure\b/.test(QUERY)) setTimeout(function () { var d = null; try { d = measure(); } catch (e) { d = { error: String(e) }; } post({ type: "measure", data: d }); }, 50);
+    };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(done, done); else done();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();

@@ -1,0 +1,122 @@
+// The doc format: Markdown to blocks and back. The serializer's own output comes back exactly, for every block type.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseDoc, serializeDoc, parseInline, serializeInline, plainOf, headings, wordCount, hashText, blockKey, docHtml } from "../viewer/doc-md.js";
+
+// Parse, forget the source, write: the canonical form. Then the canonical form must be a fixed point.
+const canon = (md) => serializeDoc(parseDoc(md).map((b) => ({ ...b, raw: null })));
+function roundTrips(md, expectType) {
+  const blocks = parseDoc(md);
+  if (expectType) assert.ok(blocks.some((b) => b.type === expectType), `no ${expectType} in ${JSON.stringify(blocks.map((b) => b.type))}`);
+  assert.equal(serializeDoc(blocks), md.endsWith("\n") ? md : md + "\n", "unchanged blocks write their own source");
+  const c = canon(md);
+  assert.equal(canon(c), c, "canonical form is a fixed point");
+  return { blocks, canonical: c };
+}
+
+const CASES = {
+  p: "Plain words in a paragraph.\n",
+  h1: "# Heading one\n",
+  h2: "## Heading two\n",
+  h3: "### Heading three\n",
+  bullet: "- one\n- two\n  - nested\n",
+  number: "1. one\n2. two\n   1. inner\n",
+  check: "- [ ] to do\n- [x] done\n",
+  quote: "> a quoted line\n",
+  callout: "> [!warning] Mind the gap.\n",
+  toggle: "<details><summary>More</summary>\n\nInside the toggle.\n\n</details>\n",
+  code: "```js\nconst x = 1;\n```\n",
+  divider: "---\n",
+  toc: "[[toc]]\n",
+  image: "![A photo](assets/photo.png)\n",
+  table: "| Item | Count |\n| --- | ---: |\n| apples | 3 |\n",
+  footnote: "Words with a note[^1].\n\n[^1]: The note.\n",
+};
+
+for (const [type, md] of Object.entries(CASES)) {
+  test(`round-trip: ${type}`, () => {
+    const { canonical } = roundTrips(md, type === "image" ? "image" : type);
+    assert.ok(canonical.length > 0);
+  });
+}
+
+test("round-trip: video, alignment and colour attributes", () => {
+  const { blocks } = roundTrips("![video](assets/clip.mp4)\n\nCentred words. {align=center}\n\nSome [red words]{color=red bg=yellow} here.\n");
+  assert.equal(blocks[0].video, true);
+  assert.equal(blocks[1].attrs.align, "center");
+  const run = blocks[2].inl.find((r) => r.color);
+  assert.equal(run.color, "red");
+  assert.equal(run.bg, "yellow");
+});
+
+test("round-trip: dates, dropdowns and footnote refs are inline atoms", () => {
+  const { blocks } = roundTrips("Due @2026-12-10 and pick [[select: A | *B | C]] with a note[^n].\n\n[^n]: Here.\n");
+  const atoms = blocks[0].inl.filter((r) => r.atom).map((r) => r.atom);
+  assert.deepEqual(atoms, ["date", "select", "fn"]);
+  assert.equal(blocks[0].inl.find((r) => r.atom === "select").selected, 1);
+});
+
+test("round-trip: a document with every block, written from scratch", () => {
+  const md = Object.values(CASES).join("\n");
+  const c = canon(md);
+  assert.equal(canon(c), c);
+  const types = new Set(parseDoc(c).map((b) => b.type));
+  for (const t of ["p", "h1", "h2", "h3", "bullet", "number", "check", "quote", "callout", "toggle", "code", "divider", "toc", "image", "table", "footnote"]) assert.ok(types.has(t), t);
+});
+
+test("inline marks round-trip", () => {
+  for (const s of ["**bold** and _italic_ and ~~gone~~", "<u>under</u> and `code` and [a link](https://example.com)", "mid<i>word</i>italic", "a `` tick ` inside `` b", "[**_styled_**]{color=blue font=\"Times New Roman\" size=14}"]) {
+    const runs = parseInline(s);
+    assert.equal(serializeInline(parseInline(serializeInline(runs))), serializeInline(runs), s);
+  }
+});
+
+test("escapes keep plain text plain", () => {
+  for (const text of ["1. not a list", "# not a heading", "- not a bullet", "> not a quote", "C# and F#", "a {align=center} tail", "*stars* and _unders_"]) {
+    const md = serializeDoc([{ type: "p", inl: [{ text }], indent: 0, attrs: {} }]);
+    const back = parseDoc(md);
+    assert.equal(back.length, 1, md);
+    assert.equal(back[0].type, "p", md);
+    assert.equal(plainOf(back[0]), text, md);
+  }
+});
+
+test("headings, word count, hash and block keys", () => {
+  const blocks = parseDoc("# One\n\nTwo words.\n\n## Sub\n");
+  assert.deepEqual(headings(blocks).map((h) => [h.level, h.text, h.slug]), [[1, "One", "one"], [2, "Sub", "sub"]]);
+  assert.equal(wordCount(blocks).words, 4);
+  assert.equal(hashText("abc"), hashText("abc"));
+  assert.notEqual(hashText("abc"), hashText("abd"));
+  assert.notEqual(blockKey(blocks[0]), blockKey(blocks[1]));
+});
+
+test("lists of different kinds stay apart: bulleted, numbered and checklist", () => {
+  const B = (type, text, extra = {}) => ({ type, inl: [{ text }], indent: 0, attrs: {}, ...extra });
+  // As the editor makes them: a bulleted list, then a checklist typed under it.
+  const md = serializeDoc([B("bullet", "Run three times"), B("bullet", "Swim twice"), B("check", "Book the pool", { checked: false })]);
+  assert.equal(md, "- Run three times\n- Swim twice\n\n- [ ] Book the pool\n");
+  assert.deepEqual(parseDoc(md).map((b) => b.type), ["bullet", "bullet", "check"]);
+  assert.equal(serializeDoc(parseDoc(md)), md, "the serializer's own output comes back exactly");
+  assert.equal(serializeDoc(parseDoc(md).map((b) => ({ ...b, raw: null }))), md);
+  const html = docHtml(parseDoc(md));
+  assert.match(html, /<ul>\n<li>Run three times<\/li>\n<li>Swim twice<\/li>\n<\/ul>\n<ul class="checks">\n<li><input type="checkbox" disabled> Book the pool<\/li>\n<\/ul>/);
+  // Every pair of kinds, at the top and nested.
+  const kinds = [["bullet", "- "], ["number", "1. "], ["check", "- [ ] "]];
+  for (const [a] of kinds) for (const [b] of kinds) {
+    if (a === b) continue;
+    for (const nested of [false, true]) {
+      const blocks = [...(nested ? [B("bullet", "Parent")] : []), B(a, "First", a === "check" ? { checked: false } : {}), B(b, "Second", b === "check" ? { checked: true } : {})];
+      if (nested) { blocks[1].indent = 1; blocks[2].indent = 1; }
+      const out = serializeDoc(blocks);
+      assert.match(out, /\n\n *(-|1\.) .*Second/, `${a} then ${b}${nested ? " nested" : ""}: ${JSON.stringify(out)}`);
+      const back = parseDoc(out);
+      assert.deepEqual(back.map((x) => [x.type, x.indent]), blocks.map((x) => [x.type, x.indent]), out);
+      assert.equal(serializeDoc(back), out);
+      assert.equal(serializeDoc(back.map((x) => ({ ...x, raw: null }))), out);
+    }
+  }
+  // An existing doc that wrote them as one list still loads as it did.
+  assert.deepEqual(parseDoc("- Swim twice\n- [ ] Book the pool\n").map((b) => b.type), ["bullet", "check"]);
+  // One kind stays one list.
+  assert.equal(serializeDoc([B("check", "a", { checked: false }), B("check", "b", { checked: true })]), "- [ ] a\n- [x] b\n");
+});

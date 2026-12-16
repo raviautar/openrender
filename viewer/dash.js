@@ -1,0 +1,1311 @@
+// OpenRender dashboard page: the bars around a dashboard, the sandboxed frame its page runs in, and what the
+// person does with it: Sources (every figure's source, a file's rows, a live request with its filters and rules, a
+// calculation's code), the pencil (the page's words edited in place), Properties (a look and style tweaks),
+// comments, version history, print, download and embed.
+//
+// The frame (viewer/dash-runtime.js) has no origin of its own, so it never calls the server: it asks this page for a
+// dataset, this page runs the source on the server and sends the rows in. A write by the agent comes in as a changed
+// event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
+// dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
+
+import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER, api } from "./ui.js";
+import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
+import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
+import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
+import { K } from "./keys.js";
+import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
+
+const $ = (s) => document.querySelector(s);
+const enc = encodeURIComponent;
+const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
+const BLANK = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+const LIVE = new Set(["url", "sqlite", "sheet"]);
+
+async function req(method, url, body, type) {
+  const raw = type && body != null;
+  const res = await fetch(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : raw ? body : JSON.stringify(body) });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
+  return data;
+}
+
+let LIBS = null;
+function libs() {
+  if (!LIBS) LIBS = Promise.all(["/viewer/dash-d3.js", "/viewer/dash-runtime.js", "/viewer/dash-formats.js"].map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })));
+  return LIBS;
+}
+
+export function blanksOf(source) {
+  const out = new Set();
+  const scan = (s) => { if (typeof s === "string") for (const m of s.matchAll(BLANK)) out.add(m[1]); };
+  if (!source || typeof source !== "object") return [];
+  if (source.kind === "url") { scan(source.url); for (const v of Object.values(source.headers || {})) scan(v); }
+  else if (source.kind === "sheet") { scan(source.range); scan(source.sheet); }
+  else if (source.kind === "sqlite") scan(source.query);
+  return [...out];
+}
+
+const safeJson = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+const noClose = (t) => String(t).replace(/<\/script/gi, "<\\/script");
+
+// A look linked to a design system (look.system.designSystem) follows it: the system's current look, read from the
+// server, with the person's tweaks on top. What dash/look stores is the look as it was when picked, used until then.
+const SYS_LOOKS = new Map();
+const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); return l ? { ...l, ...(look.tweaks ? { tweaks: look.tweaks } : {}) } : look; };
+
+// The frame's whole document: the look, the libraries, what the page needs to start, and the page.
+export function buildSrcdoc(docs, { d3, runtime, formats = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null }) {
+  const files = docs.files || {};
+  const prep = preparePage(files["index.html"] || "", files);
+  const init = {
+    datasets: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, { title: v.title || k }])),
+    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, results: results || undefined, scripts: [],
+  };
+  const lang = String(docs.meta?.lang || "en").replace(/[^A-Za-z0-9-]/g, "") || "en";
+  const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(sysLook(docs.look))}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
+  const lines = head.split("\n").length - 1;
+  init.scripts = prep.scripts.map((s) => ({ ...s, line: s.line + lines }));
+  return { html: head.replace("@@INIT@@", () => safeJson(init)) + prep.html + "</div>\n</body>\n</html>\n", prep };
+}
+
+const fmtShort = (v) => {
+  if (v == null) return "—";
+  if (typeof v === "number") return Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : String(Math.round(v * 1000) / 1000);
+  if (typeof v === "string") return v.length > 18 ? v.slice(0, 17) + "…" : v;
+  if (Array.isArray(v)) return `${v.length} row${v.length === 1 ? "" : "s"}`;
+  if (typeof v === "object") return "1 row";
+  return String(v);
+};
+const cellText = (v) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+function day(iso) {
+  const d = new Date(iso), n = new Date();
+  const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === n.toDateString()) return `Today at ${t}`;
+  const y = new Date(n); y.setDate(n.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
+}
+// the formats a draft can take, as Properties lists them (lib/dash-files.mjs has the same)
+const FORMATS = { dashboard: "Dashboard", scrollyteller: "Scrollyteller", "visual-short": "Visual short", "visual-analysis": "Visual analysis" };
+const fsvg = (d) => `<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const FI = {
+  dashboard: fsvg('<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M4 10h16M10.5 10v9.5"/>'),
+  scrollyteller: fsvg('<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/>'),
+  "visual-short": fsvg('<circle cx="12" cy="12" r="8"/><path d="m10.2 8.8 5 3.2-5 3.2z"/>'),
+  "visual-analysis": fsvg('<path d="M4.5 4.5v15h15"/><path d="m7.5 15 3.5-4 3 2.5 4.5-6"/>'),
+};
+const ago = (iso) => { const r = relTime(iso); return r === "now" ? "now" : r; };
+const DI = {
+  db: '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 6v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  file: '<svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z M14 3.5V8h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  fx: '<svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5c-2 0-2.8 1.2-3.2 3.4L9.4 18.6c-.4 2-1.3 2.9-3 2.9M7.5 10h7M14 13l5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  live: '<svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2.5-6 5 12 2.5-6h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  rows: '<svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h15M4.5 12h15M4.5 17.5h15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  info: '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v5M12 8v.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  expand: '<svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5h5.5V10M10 19.5H4.5V14M19.5 4.5 13.5 10.5M4.5 19.5l6-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn: '<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5 21 19.5H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4.5M12 17v.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  print: '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4.5h10V9M7 16.5H5.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+};
+
+export async function startDash(A, ctx = {}) {
+  const base = `/api/artifacts/${enc(A.id)}/dash`;
+  const bare = !!ctx.bare;
+  const threads = ctx.threads || null;
+  document.body.classList.add("is-dash");
+  if (bare) document.body.classList.add("dx-bare");
+  for (const s of ["#stage", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
+
+  const S = {
+    docs: await req("GET", base),
+    setVals: {}, tool: "select", panel: null, frame: null, next: null, versionFrame: null, cache: new Map(), results: new Map(), panelKeys: new Map(),
+    calcs: [], report: null, pick: null, undo: [], printing: false, finds: new Map(), embed: null, pinsHidden: false,
+  };
+  const [d3, runtime, formats] = await libs();
+  async function followSystem(send = true) {
+    const id = S.docs.look?.system?.designSystem;
+    if (!id) return;
+    try { SYS_LOOKS.set(id, await req("GET", `/api/artifacts/${enc(id)}/ds/look`)); } catch { return; }
+    if (send) { sendLook(); renderProps(); }
+  }
+  await followSystem(false);
+  const H = new URLSearchParams(location.search);
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
+  void H;
+
+  // ---------- the page's parts
+
+  const stage = document.createElement("main");
+  stage.id = "dash-stage";
+  stage.innerHTML = `<div class="dx-version" hidden></div>`;
+  document.body.insertBefore(stage, $("#toolbar"));
+  const card = document.createElement("div");
+  card.className = "dx-card sx-card";
+  card.hidden = true;
+  document.body.append(card);
+
+  if (!bare) {
+    const left = $(".subbar .left"), right = $(".subbar .right");
+    left.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn dx-updated" data-tip="Load every source again" data-tip-pos="right"></button>`);
+    right.insertAdjacentHTML("afterbegin", `
+      <button type="button" class="icon-btn" id="dx-props" aria-pressed="false" aria-label="Properties" data-tip="Properties" data-tip-pos="left">${icon("sliders", 16)}</button>
+      <button type="button" class="icon-btn wide" id="dx-sources" aria-pressed="false" aria-label="Sources" data-tip="Sources" data-tip-pos="left">${DI.db}<span class="dx-count"></span></button>
+      <span class="split" id="dx-comments-split"><button type="button" class="icon-btn" id="dx-comments" aria-pressed="false" aria-label="Comments" data-tip="Comments" data-tip-pos="left">${icon("comment", 16)}</button><button type="button" class="icon-btn caret" id="dx-comments-more" aria-label="Comment options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
+    $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="dx-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
+    const tb = $("#toolbar");
+    tb.hidden = false;
+    tb.classList.add("dx-toolbar");
+    tb.setAttribute("aria-label", "Dashboard tools");
+    tb.innerHTML = `<button type="button" class="icon-btn" data-tool="select" aria-pressed="true" aria-label="Select" data-tip="Select  V" data-tip-pos="top">${icon("cursor", 16)}</button>
+      <button type="button" class="icon-btn" data-tool="pencil" aria-pressed="false" aria-label="Edit words" data-tip="Edit words  E" data-tip-pos="top" ${A.readOnly ? "disabled" : ""}>${icon("edit", 16)}</button>
+      <button type="button" class="icon-btn dx-undo" aria-label="Undo" data-tip="Undo your last edit" data-tip-pos="top" hidden>${icon("undo", 16)}</button>
+      <span class="sep"></span>
+      <button type="button" class="text-btn ask" data-tip="Ask your agent about this dashboard" data-tip-pos="top">${icon("sparkle", 15)}<span>Ask agent</span></button>`;
+    tb.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.tool) setTool(b.dataset.tool);
+      else if (b.classList.contains("dx-undo")) undoPencil();
+      else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
+    });
+    $(".dx-updated").addEventListener("click", () => reloadData());
+    $("#dx-props").addEventListener("click", () => (S.panel?.kind === "props" ? closePanel() : openProps()));
+    $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources()));
+    $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
+    $("#dx-comments-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
+      { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
+      { label: S.pinsHidden ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { S.pinsHidden = !S.pinsHidden; sendPins(); } },
+    ], { align: "right" }));
+    $("#dx-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
+      label: TYPES[t].label, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
+      disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
+      onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
+    }))));
+  }
+
+  // ---------- theme: the app's, or the one this viewer picked for this dashboard
+
+  const APPEAR_KEY = `oa-dash-appearance-${A.id}`;
+  const appearance = () => { if (bare) return "light"; try { return localStorage.getItem(APPEAR_KEY) || "app"; } catch { return "app"; } };
+  const frameTheme = () => {
+    const a = appearance();
+    if (a === "light" || a === "dark") return a;
+    const t = document.documentElement.dataset.theme;
+    if (t === "light" || t === "dark") return t;
+    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  };
+  new MutationObserver(() => sendLook()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => sendLook());
+
+  // ---------- frames
+
+  const frames = new Set();
+  const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
+  const live = () => S.frame;
+  const frameMode = () => (S.tool === "pencil" ? "pencil" : S.panel?.kind === "sources" ? "sources" : "select");
+
+  function makeFrame(docs, { version = null, draft = null } = {}) {
+    const theme = frameTheme();
+    const { html, prep } = buildSrcdoc(docs, {
+      d3, runtime, formats, theme, mode: version ? "select" : frameMode(), params: S.setVals, user: S.docs.user || "you", userName: threads?.state.user?.name || "You",
+      embed: version ? null : S.embed, hash: null,
+    });
+    const el = document.createElement("iframe");
+    el.className = "dx-frame";
+    el.title = docs.meta?.title || A.title;
+    el.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox");
+    const f = { el, docs, text: (docs.files || {})["index.html"] || "", prep, seq: S.docs.seq || 0, wanted: new Set(), ready: false, version, draft, outers: new Map(), embeddable: [] };
+    frames.add(f);
+    // A Visual short keeps its controls (progress, chapters, speed) clear of the bottom toolbar: the frame ends above it.
+    if (!version) document.body.classList.toggle("dx-short", /class=["'][^"']*\bvs\b/.test(f.text));
+    if (version) { el.classList.add("version"); stage.append(el); }
+    else if (S.frame) { el.classList.add("next"); stage.append(el); S.next?.el.remove(); if (S.next) frames.delete(S.next); S.next = f; }
+    else { stage.append(el); S.frame = f; }
+    el.srcdoc = html;
+    return f;
+  }
+  function dropFrame(f) { if (!f) return; if (SPEAK?.f === f) stopSpeaking(); frames.delete(f); f.el.remove(); }
+
+  // ---------- reading aloud: the frame sends the words of its data-read element, a paragraph at a time; the voice is
+  // this page's (a sandboxed frame has no voice of its own). Only where the browser has a voice for the language.
+
+  let SPEAK = null;   // {f, parts, i, phase}
+  const synth = () => (typeof speechSynthesis !== "undefined" ? speechSynthesis : null);
+  function voiceFor(lang) {
+    const list = synth()?.getVoices?.() || [];
+    const l = String(lang || "en").toLowerCase(), base = l.split("-")[0];
+    return list.find((v) => v.lang?.toLowerCase() === l) || list.find((v) => v.lang?.toLowerCase().split(/[-_]/)[0] === base) || null;
+  }
+  const hasVoice = (lang) => !!voiceFor(lang);
+  synth()?.addEventListener?.("voiceschanged", () => { for (const f of frames) if (f.readLang) post(f, { t: "voice", ok: hasVoice(f.readLang) }); });
+  function speak(f, parts) {
+    const s = synth();
+    if (!s || !parts.length) return;
+    stopSpeaking();
+    const me = { f, parts, i: 0, phase: "starting" };
+    SPEAK = me;
+    const say = (i) => {
+      if (SPEAK !== me) return;
+      if (i >= parts.length) { me.phase = "ended"; post(f, { t: "spoken", i: parts.length - 1, phase: "ended" }); SPEAK = null; return; }
+      me.i = i;
+      const u = new SpeechSynthesisUtterance(parts[i].text);
+      const v = voiceFor(parts[i].lang);
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = parts[i].lang || "en";
+      u.onstart = () => { if (SPEAK === me) { me.phase = "playing"; post(f, { t: "spoken", i, phase: "playing" }); } };
+      u.onend = () => say(i + 1);
+      u.onerror = (e) => { if (SPEAK === me && e.error !== "interrupted" && e.error !== "canceled") say(i + 1); };
+      s.speak(u);
+    };
+    post(f, { t: "spoken", i: 0, phase: "starting" });
+    // a paused voice stays paused after cancel in some browsers: resume it so the new reading starts
+    s.cancel(); try { s.resume(); } catch {}
+    say(0);
+  }
+  function stopSpeaking() {
+    const cur = SPEAK;
+    SPEAK = null;
+    try { synth()?.cancel(); synth()?.resume(); } catch {}
+    if (cur && frames.has(cur.f)) post(cur.f, { t: "spoken", i: -1, phase: "stopped" });
+  }
+  addEventListener("pagehide", () => stopSpeaking());
+  function rebuild() {
+    closeCard();
+    S.undo = [];
+    showUndo();
+    const f = makeFrame(S.docs);
+    if (!bare && !S.embed) checking(f.seq);
+    return f;
+  }
+  function swapIn(f) {
+    if (S.next !== f) return;
+    const old = S.frame;
+    S.frame = f; S.next = null;
+    f.el.classList.remove("next");
+    dropFrame(old);
+  }
+
+  // ---------- data: the frame asks, the server runs the source
+
+  const valsFor = (source) => { const o = {}; for (const n of blanksOf(source)) o[n] = n in S.setVals ? S.setVals[n] : S.docs.params?.[n] ?? null; return o; };
+  const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(ds?.source))}`; };
+  async function fetchSource(f, id) {
+    const ds = f.docs.datasets?.[id];
+    try {
+      return await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, ...(f.version && ds ? { source: ds.source } : {}) });
+    } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
+  }
+  function deliver(f, id, { force = false } = {}) {
+    if (!f.docs.datasets?.[id]) return;
+    f.wanted.add(id);
+    const key = keyFor(f, id);
+    let entry = S.cache.get(key);
+    if (!entry || force) {
+      if (force && entry) post(f, { t: "data", results: { [id]: { status: "loading" } } });
+      entry = { p: fetchSource(f, id) };
+      S.cache.set(key, entry);
+    }
+    entry.p.then((r) => {
+      if (!frames.has(f) || keyFor(f, id) !== key) return;
+      post(f, { t: "data", results: { [id]: r } });
+      if (f === S.frame) { S.results.set(id, r); renderSub(); refreshPanel("data"); }
+    });
+  }
+  // A source the page doesn't read (or hasn't yet) loads when Sources shows it, so the list and the source's view
+  // say whether it works. Loaded again when its source or filters change.
+  function loadForPanel(ids) {
+    const f = S.frame || S.next;
+    if (!f) return;
+    for (const id of ids) {
+      if (!f.docs.datasets?.[id] || f.wanted.has(id)) continue;
+      const key = keyFor(f, id);
+      if (S.panelKeys.get(id) === key) continue;
+      S.panelKeys.set(id, key);
+      let entry = S.cache.get(key);
+      if (!entry) { entry = { p: fetchSource(f, id) }; S.cache.set(key, entry); }
+      entry.p.then((r) => {
+        if (S.panelKeys.get(id) !== key || (S.frame || S.next)?.wanted.has(id) && S.results.has(id)) return;
+        S.results.set(id, r);
+        renderSub();
+        refreshPanel("data");
+      });
+    }
+  }
+  function redeliver(pred, force = true) {
+    for (const f of frames) for (const id of f.wanted) { const ds = f.docs.datasets?.[id]; if (ds && pred(ds, id)) deliver(f, id, { force }); }
+  }
+  function reloadData() { S.cache.clear(); redeliver(() => true); toast("Loading every source again"); }
+
+  // ---------- messages from the frames
+
+  addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || m.oa !== "dash") return;
+    const f = [...frames].find((x) => x.el.contentWindow === e.source);
+    if (!f) return;
+    switch (m.t) {
+      case "need": for (const id of m.ids || []) deliver(f, id); break;
+      case "ready":
+        f.ready = true; f.embeddable = m.embeddable || [];
+        if (f === S.next) swapIn(f);
+        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode() }); }
+        break;
+      case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
+      case "pick": if (!f.version) onPick(m.info); break;
+      case "bar": if (!f.version) onBar(m.action, m.info); break;
+      case "pencil": if (f === live()) savePencil(f, m.edits || []); break;
+      case "report":
+        // the page the person sees reports: the dashboard itself, or the draft shown in its place
+        if (f === live() && !f.version) {
+          S.report = { check: m.check, runs: m.runs, page: m.page };
+          if (m.calcs) S.calcs = m.calcs;
+          refreshPanel("report");
+          if (!bare && !S.embed && !A.readOnly && !S.draftFrame) req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.seq, showing: "published" }).catch(() => {});
+        } else if (f === S.draftFrame && !A.readOnly) {
+          req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: S.docs.seq || f.seq, showing: `drafts/${f.draft}` }).catch(() => {});
+        }
+        break;
+      case "readable": f.readLang = m.lang || "en"; post(f, { t: "voice", ok: hasVoice(f.readLang) }); break;
+      case "speak": speak(f, m.parts || []); break;
+      case "speak-pause": if (SPEAK?.f === f) { try { speechSynthesis.pause(); } catch {} SPEAK.phase = "paused"; post(f, { t: "spoken", i: SPEAK.i, phase: "paused" }); } break;
+      case "speak-resume": if (SPEAK?.f === f) { try { speechSynthesis.resume(); } catch {} SPEAK.phase = "playing"; post(f, { t: "spoken", i: SPEAK.i, phase: "playing" }); } break;
+      case "speak-stop": if (SPEAK?.f === f) stopSpeaking(); break;
+      case "params": S.setVals = { ...(m.params || {}) }; paramsChanged(m.names || []); break;
+      case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
+      case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
+      case "rpc": rpc(f, m); break;
+      case "key": onFrameKey(m); break;
+      case "openthread": openThread(m.id); break;
+      case "printready": doPrint(f, m.height); break;
+      case "embedded": if (!m.ok) { document.body.classList.remove("dx-embed"); S.embed = null; post(f, { t: "goto", id: hash }); } break;
+      case "found": { const r = S.finds.get(m.req); if (r) { S.finds.delete(m.req); r(m.list || []); } break; }
+    }
+  });
+
+  function paramsChanged(names) {
+    const hit = (ds) => blanksOf(ds.source).some((n) => names.includes(n));
+    redeliver(hit);
+    refreshPanel("data");
+  }
+
+  async function rpc(f, m) {
+    try {
+      if (m.kind !== "db") throw new Error("not available");
+      const r = await req("POST", `${base}/rows`, { ...m.body, client: CLIENT });
+      post(f, { t: "rpc", id: m.id, ok: true, result: { id: r.id, path: r.path } });
+    } catch (e) { post(f, { t: "rpc", id: m.id, ok: false, error: e.message }); }
+  }
+
+  function onFrameKey(m) {
+    if (m.key === "Escape") { if (!card.hidden) closeCard(); return; }
+    if (m.meta && m.key.toLowerCase() === "z" && !m.shift && S.tool === "pencil") { undoPencil(); return; }
+    if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: true, ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
+  }
+
+  // ---------- what the open page reports, and that it is open
+
+  function checking(seq) {
+    if (A.readOnly) return;
+    req("POST", `${base}/report`, { check: { state: "checking", page: [], at: new Date().toISOString() }, seq, showing: S.draftFrame ? `drafts/${S.draftFrame.draft}` : "published" }).catch(() => {});
+  }
+  if (!bare && !A.readOnly) {
+    const hello = () => { if (document.visibilityState === "visible" && !S.embed) req("POST", `${base}/report`, { hello: true }).catch(() => {}); };
+    hello();
+    setInterval(hello, 20000);
+    document.addEventListener("visibilitychange", hello);
+  }
+
+  // ---------- live: a change by someone else
+
+  let syncing = Promise.resolve();
+  function onChange(path, evt = {}) {
+    syncing = syncing.then(() => apply(evt)).catch((e) => console.error(e));
+  }
+  async function apply(evt) {
+    const paths = evt.paths || [];
+    const rows = paths.some((p) => p.startsWith("data/"));
+    const content = paths.some((p) => !p.startsWith("data/"));
+    if (rows) redeliver((ds) => ds.source?.kind === "store");
+    if (!content) { if (S.frame) S.frame.seq = Math.max(S.frame.seq, evt.seq || 0); return; }
+    const old = S.docs;
+    S.docs = await req("GET", base);
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (evt.client === CLIENT) { if (S.frame) S.frame.seq = S.docs.seq; renderSub(); refreshPanel("docs"); return; }
+    const idsChanged = !same(Object.keys(old.datasets || {}).sort(), Object.keys(S.docs.datasets || {}).sort());
+    if (!same(old.files, S.docs.files) || idsChanged || !same(old.params, S.docs.params) || !same(old.meta?.lang, S.docs.meta?.lang)) {
+      if (S.tool === "pencil") post(S.frame, { t: "save" });
+      if (!S.versionFrame) rebuild();
+    } else if (S.frame) {
+      S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets, look: S.docs.look, meta: S.docs.meta, settings: S.docs.settings };
+      if (!same(old.look, S.docs.look)) { if (S.docs.look?.system?.designSystem !== old.look?.system?.designSystem) followSystem(); sendLook(); }
+      for (const id of S.frame.wanted) if (!same(old.datasets?.[id], S.docs.datasets?.[id])) deliver(S.frame, id, { force: true });
+      S.frame.seq = S.docs.seq;
+      checking(S.frame.seq);
+      post(S.frame, { t: "report" });
+    }
+    renderSub();
+    refreshPanel("docs");
+    if (S.draft && paths.some((p) => p.startsWith(`drafts/${S.draft.id}`))) showDraft();
+  }
+  // a sheet a dataset reads changed
+  let otherTimer = null;
+  let sysTimer = null;
+  function onOther(evt) {
+    if (evt.type !== "changed") return;
+    if (evt.id && evt.id === S.docs.look?.system?.designSystem) { clearTimeout(sysTimer); sysTimer = setTimeout(() => followSystem(), 150); return; }
+    const hit = Object.values(S.docs.datasets || {}).some((ds) => ds.source?.kind === "sheet" && ds.source.artifact === evt.id);
+    if (!hit) return;
+    clearTimeout(otherTimer);
+    otherTimer = setTimeout(() => redeliver((ds) => ds.source?.kind === "sheet" && ds.source.artifact === evt.id), 250);
+  }
+
+  // ---------- the second bar
+
+  function renderSub() {
+    if (bare) return;
+    const times = Object.values(S.docs.datasets || {}).map((d) => d.updated?.at).filter(Boolean);
+    for (const r of S.results.values()) if (r?.at) times.push(r.at);
+    times.push(A.updatedAt);
+    const last = times.filter(Boolean).sort().at(-1);
+    const u = $(".dx-updated");
+    if (u) u.textContent = `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
+    const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
+    const c = $(".dx-count");
+    if (c) c.textContent = n ? String(n) : "";
+  }
+  setInterval(renderSub, 30000);
+
+  // ---------- tools: select, pencil
+
+  function setTool(t) {
+    if (A.readOnly && t === "pencil") return;
+    if (S.versionFrame) return;
+    S.tool = t;
+    for (const b of document.querySelectorAll(".dx-toolbar [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+    document.body.classList.toggle("dx-pencil", t === "pencil");
+    post(S.frame, { t: "mode", mode: frameMode() });
+    closeCard();
+  }
+  addEventListener("keydown", (e) => {
+    if (e.target.closest?.("input, textarea, [contenteditable], select") || e.metaKey || e.ctrlKey || e.altKey || bare) return;
+    if (e.key === "v" || e.key === "V") setTool("select");
+    else if (e.key === "e" || e.key === "E") setTool("pencil");
+    else if (e.key === "Escape") { if (!card.hidden) closeCard(); else if (S.tool === "pencil") setTool("select"); }
+  });
+  const showUndo = () => { const u = $(".dx-undo"); if (u) u.hidden = !S.undo.length; };
+
+  // ---------- the pencil: hand edits saved into files/index.html
+
+  let pencilQ = Promise.resolve();
+  function savePencil(f, edits) {
+    pencilQ = pencilQ.then(async () => {
+      const list = [];
+      for (const e of edits) {
+        const old = f.outers.get(e.n) ?? outerOf(f.text, e.n);
+        if (old) list.push({ n: e.n, old, inner: e.inner, at: f.prep.nodes[e.n]?.start || 0 });
+      }
+      if (!list.length) return;
+      const before = S.docs.files?.["index.html"];
+      try {
+        const r = await req("POST", `${base}/pencil`, { file: "index.html", edits: list, client: CLIENT });
+        for (const o of r.outers || []) f.outers.set(o.n, o.outer);
+        if (!r.unchanged) {
+          S.undo.push({ before, hash: r.hash });
+          showUndo();
+          S.docs.files = { ...S.docs.files, "index.html": null };
+        }
+      } catch (e) {
+        toast(e.message, { error: true });
+        if (e.status === 409) { S.docs = await req("GET", base); rebuild(); }
+      }
+    });
+    return pencilQ;
+  }
+  async function undoPencil() {
+    await pencilQ;
+    const u = S.undo.pop();
+    showUndo();
+    if (!u) return;
+    try {
+      S.docs = await req("GET", base);
+      if (S.docs.hashes?.["index.html"] !== u.hash) { S.undo = []; showUndo(); toast("The page changed since that edit. Version history has the earlier page."); return; }
+      await req("POST", `${base}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: u.before } }], client: CLIENT });
+      S.docs = await req("GET", base);
+      const keep = S.undo;
+      rebuild();
+      S.undo = keep;
+      showUndo();
+      toast("Undone");
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+
+  // ---------- picking a figure, a cell, a chart
+
+  function onPick(info) {
+    S.pick = info;
+    if (!info) { if (cardFor?.new) closeCard(); return; }
+    if (S.tool === "pencil") return;
+    if (info.source && !bare) openSources({ view: info.source, pick: info });
+  }
+  function aboutText(info) {
+    if (!info) return "";
+    const t = titleOf(info.source);
+    if (info.kind === "figure" || info.kind === "cell") return `About ${info.shown || info.value}${t ? ` (${t}${info.field ? `, ${info.field}` : ""}${info.key?.length ? `, ${info.key.join(", ")}` : ""})` : ""}: `;
+    if (info.kind === "chart" || info.kind === "table") return `About the ${info.kind} from ${t || info.source}: `;
+    const w = (info.text || "").slice(0, 50);
+    return w ? `About “${w}${(info.text || "").length > 50 ? "…" : ""}”: ` : "";
+  }
+  function onBar(action, info) {
+    if (action === "ask") ctx.chat?.()?.open(aboutText(info));
+    else if (action === "comment") newComment(info);
+  }
+  const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
+
+  // ---------- comments: on any part with an id, with the figure's source, field and value
+
+  let cardFor = null;
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const dashThreads = () => (threads ? threads.comments().filter((t) => t.anchor && typeof t.anchor.el === "string") : []);
+  const quoteOf = (a) => [a.what && a.what !== "element" ? a.what : null, a.source ? titleOf(a.source) : null, a.field, a.row, a.value].filter(Boolean).join(" · ") || (a.el && a.el !== "page" ? `#${a.el}` : "The page");
+  function placeCard(rect) {
+    const sr = (S.frame?.el || stage).getBoundingClientRect();
+    card.style.visibility = "hidden";
+    card.hidden = false;
+    const w = card.offsetWidth, h = card.offsetHeight;
+    let x = sr.left + (rect ? rect.x : sr.width / 2 - w / 2), y = sr.top + (rect ? rect.y + rect.h + 10 : 80);
+    if (y + h > innerHeight - 70) y = Math.max(sr.top + 8, (rect ? sr.top + rect.y - h - 10 : innerHeight - h - 70));
+    x = Math.max(8, Math.min(x, innerWidth - w - 8 - (document.body.classList.contains("chat-open") || S.panel ? 360 : 0)));
+    card.style.left = x + "px"; card.style.top = y + "px"; card.style.visibility = "";
+  }
+  function newComment(info) {
+    if (!threads) return;
+    const anchor = { el: info?.elId || "page", ...(info?.source ? { source: info.source } : {}), ...(info?.field ? { field: info.field } : {}), ...(info?.value != null && info.value !== "" ? { value: String(info.value) } : info?.shown ? { value: info.shown } : {}), ...(info?.key?.length ? { row: info.key.join(", ") } : {}), what: info?.kind || "element" };
+    cardFor = { new: anchor, rect: info?.rect };
+    renderCard();
+  }
+  function renderCard() {
+    if (!cardFor) return;
+    if (cardFor.new) {
+      card.innerHTML = `<div class="mc-quote">${esc(quoteOf(cardFor.new))}</div>
+        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
+        <div class="mc-foot"><label class="mc-send"><input type="checkbox" class="sendit" ${threads.state.listening ? "checked" : ""}>Send to agent</label><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
+      placeCard(cardFor.rect);
+      card.querySelector("textarea").focus();
+      return;
+    }
+    const t = threads.thread(cardFor.thread);
+    if (!t) { closeCard(); return; }
+    const st = statusOf(t);
+    card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
+      <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
+      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${st === "sent" ? `<div class="mc-status">${icon("sparkle", 13)}Waiting for the agent</div>` : ""}
+      ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
+      <div class="mc-foot">${st !== "sent" ? `<button type="button" class="text-btn" data-k="send">${icon("sparkle", 14)}Send to agent</button>` : ""}<span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+    placeCard(cardFor.rect);
+  }
+  card.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") closeCard();
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
+  });
+  card.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-k]");
+    if (!b) return;
+    const k = b.dataset.k;
+    try {
+      if (k === "cancel" || k === "close") { closeCard(); return; }
+      if (k === "post") {
+        const text = card.querySelector("textarea").value.trim();
+        if (!text) return;
+        const t = await threads.create({ text, anchor: cardFor.new, page: null });
+        if (card.querySelector(".sendit")?.checked) await threads.sendOne(t.id);
+        cardFor = { thread: t.id, rect: cardFor.rect };
+        renderCard();
+        return;
+      }
+      const t = threads.thread(cardFor.thread);
+      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
+      if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
+      if (k === "send") { await threads.sendOne(t.id); renderCard(); toast(threads.state.listening ? "Sent to the agent" : "Sent. The agent gets it when it next checks for comments."); }
+      if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); }
+    } catch (er) { toast(er.message, { error: true }); }
+  });
+  function closeCard() { card.hidden = true; cardFor = null; }
+  function openThread(tid) {
+    const t = threads?.thread(tid);
+    if (!t) return;
+    if (t.anchor?.el && t.anchor.el !== "page") post(S.frame, { t: "select", el: t.anchor.el });
+    cardFor = { thread: tid, rect: null };
+    renderCard();
+  }
+  function sendPins() {
+    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && t.anchor.el !== "page").map((t) => ({ id: t.id, el: t.anchor.el, agent: t.messages.at(-1)?.author?.kind === "agent" }));
+    post(S.frame, { t: "threads", list });
+  }
+  threads?.subscribe(() => { sendPins(); if (cardFor?.thread && !card.contains(document.activeElement)) renderCard(); refreshPanel("comments"); });
+
+  // ---------- panels on the right: Sources, Properties, comments, history
+
+  function closePanel() {
+    if (!S.panel) return;
+    S.panel.el.remove();
+    const kind = S.panel.kind;
+    S.panel = null;
+    document.body.classList.remove("dx-panel-open");
+    for (const id of ["#dx-props", "#dx-sources", "#dx-comments"]) $(id)?.setAttribute("aria-pressed", "false");
+    if (kind === "history" && S.versionFrame) closeVersion();
+    if (kind === "sources") post(S.frame, { t: "hl", source: null });
+    post(S.frame, { t: "mode", mode: frameMode() });
+  }
+  function newPanel(kind, label) {
+    if (S.panel?.kind === kind) return S.panel;
+    ctx.onPanel?.(kind === "comments" ? "comments" : "history");
+    closePanel();
+    const el = document.createElement("aside");
+    el.className = "doc-panel dx-panel";
+    el.setAttribute("aria-label", label);
+    document.body.append(el);
+    document.body.classList.add("dx-panel-open");
+    S.panel = { el, kind };
+    $({ props: "#dx-props", sources: "#dx-sources", comments: "#dx-comments" }[kind] || "#none")?.setAttribute("aria-pressed", "true");
+    post(S.frame, { t: "mode", mode: frameMode() });
+    return S.panel;
+  }
+  let panelTimer = null;
+  function refreshPanel(why) {
+    if (!S.panel) return;
+    clearTimeout(panelTimer);
+    panelTimer = setTimeout(() => {
+      if (!S.panel) return;
+      if (S.panel.kind === "sources" && !S.panel.el.contains(document.activeElement)) renderSources();
+      else if (S.panel.kind === "comments" && why === "comments") renderComments();
+      else if (S.panel.kind === "props" && why === "docs" && !S.panel.el.contains(document.activeElement)) renderProps();
+      else if (S.panel.kind === "history" && why === "docs") loadHistory();
+    }, 60);
+  }
+
+  // ---------- Sources
+
+  function openSources({ view = null, pick = null } = {}) {
+    const p = newPanel("sources", "Sources");
+    p.view = view; p.pick = pick; p.expanded = false; p.editing = false;
+    renderSources();
+    post(S.frame, { t: "hl", source: view && !pick ? view : null });
+  }
+  const groupOf = (ds) => (ds.source?.kind === "file" ? "Files" : ds.source?.kind === "store" ? "Saved rows" : LIVE.has(ds.source?.kind) ? "Live" : "Other");
+  function freshness(ds, r) {
+    if (ds.source?.kind === "file") return ds.updated?.at ? `Uploaded ${ago(ds.updated.at)}${ds.updated.by ? ` by ${ds.updated.by}` : ""}` : "";
+    const bits = [];
+    if (ds.updated?.at) bits.push(`Changed ${ago(ds.updated.at)}${ds.updated.by ? ` by ${ds.updated.by}` : ""}`);
+    if (r?.at) bits.push(`${r.status && r.status !== "ok" && r.status !== "loading" ? "failed" : "loaded"} ${ago(r.at)}`);
+    return bits.join(", ").replace(/^l/, "L");
+  }
+  function table(columns, rows, { max = 8, hlRow = -1, hlField = null, outline = false } = {}) {
+    const cols = columns?.length ? columns : rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : [];
+    const list = rows.slice(0, max);
+    return `<div class="dx-table-wrap${outline ? " on" : ""}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th class="${c === hlField ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td class="${i === hlRow && c === hlField ? "hl" : ""}">${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  function renderSources() {
+    const p = S.panel;
+    if (!p || p.kind !== "sources") return;
+    if (p.view) return renderSourceView();
+    const groups = { Live: [], Files: [], "Saved rows": [], Calculations: [], Other: [] };
+    loadForPanel(Object.keys(S.docs.datasets || {}));
+    for (const [id, ds] of Object.entries(S.docs.datasets || {})) {
+      const st = sourceRight(ds, S.results.get(id), ago);
+      const right = st.failed ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : esc(st.text);
+      groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span><span class="dx-r">${right}</span></button>`);
+    }
+    for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span><span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
+    const marks = [...(S.report?.runs?.marks || [])];
+    const any = Object.values(groups).some((g) => g.length);
+    p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span><button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-list">${marks.length ? `<div class="dx-warn"><div class="dx-warn-h">${marks.length} mark${marks.length === 1 ? "" : "s"} don't match their data</div>${marks.slice(0, 12).map((m) => `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
+      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<p class="dp-empty">No sources yet. Ask your agent to add data: a CSV file, a sheet, a URL or a SQLite query.</p>`}</div>`;
+    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelector(".dx-info").addEventListener("click", () => toast("Every figure, table and chart on the page names its source. Click one to see where it comes from.", { ms: 5000 }));
+    for (const b of p.el.querySelectorAll(".dx-src")) {
+      b.addEventListener("click", () => { p.view = b.dataset.id; p.pick = null; p.expanded = false; p.editing = false; renderSources(); post(S.frame, { t: "hl", source: b.dataset.id }); });
+      b.addEventListener("mouseenter", () => post(S.frame, { t: "hl", source: b.dataset.id }));
+      b.addEventListener("mouseleave", () => post(S.frame, { t: "hl", source: null }));
+    }
+  }
+
+  function renderSourceView() {
+    const p = S.panel, id = p.view;
+    const ds = S.docs.datasets?.[id];
+    const calc = S.calcs.find((c) => c.id === id);
+    if (!ds && !calc) { p.view = null; renderSources(); return; }
+    const pick = p.pick && p.pick.source === id ? p.pick : null;
+    if (ds) loadForPanel([id]);
+    const r = S.results.get(id);
+    const failed = r && r.status && r.status !== "ok" && r.status !== "loading";
+    let body = "";
+    const head = `<div class="dp-head"><button type="button" class="icon-btn dx-back" aria-label="All sources">${icon("back", 16)}</button><span class="title dx-title">${esc(ds?.title || calc?.title || id)}</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    const desc = ds?.description || calc?.description || "";
+    body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
+    body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${ds?.link ? ` · <a href="${esc(ds.link)}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
+    if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
+      body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+    }
+    const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
+    if (calc) {
+      body += `<details class="dx-sec" open><summary>Formula</summary>
+        <div class="dx-inputs">${calc.inputs.map((i) => `<button type="button" class="dx-chip" data-go="${esc(i)}">${S.docs.datasets?.[i]?.source?.kind === "file" ? DI.file : S.calcs.some((c) => c.id === i) ? DI.fx : DI.live}${esc(titleOf(i))}</button>`).join("") || `<span class="dx-muted">No inputs</span>`}</div>
+        <div class="dx-code"><button type="button" class="icon-btn dx-copy" aria-label="Copy code" data-tip="Copy">${icon("copy", 14)}</button><pre><code>${esc(calc.code)}</code></pre></div></details>
+        <details class="dx-sec" open><summary>Result</summary>${calc.status === "ok" ? resultHtml(calc.value, hlRow, hlField) : `<p class="dx-bad">${esc(calc.message || "Still working it out")}</p>`}</details>`;
+    } else {
+      const src = ds.source || {};
+      const kind = src.kind;
+      if (kind === "file") {
+        const rows = r?.rows || [];
+        body += `<details class="dx-sec" open><summary>File</summary>
+          <div class="dx-filebar">${DI.file}<span class="dx-fname">${esc(src.name || "file")}</span><span class="grow"></span>
+            <button type="button" class="icon-btn" data-a="expand" aria-label="${p.expanded ? "Fewer rows" : "All rows"}" data-tip="${p.expanded ? "Fewer rows" : "All rows"}">${DI.expand}</button>
+            <button type="button" class="icon-btn" data-a="copy" aria-label="Copy rows" data-tip="Copy rows">${icon("copy", 14)}</button>
+            <button type="button" class="icon-btn" data-a="csv" aria-label="Download CSV" data-tip="Download CSV">${icon("download", 14)}</button>
+            ${A.readOnly ? "" : `<button type="button" class="icon-btn" data-a="edit" aria-label="Edit file" data-tip="Edit file">${icon("edit", 14)}</button>`}</div>
+          ${r ? (r.status === "ok" ? table(r.columns, rows, { max: p.expanded ? 500 : 8, hlRow, hlField, outline: pick && pick.kind !== "figure" && pick.kind !== "cell" }) : `<p class="dx-bad dx-failed">${DI.warn}${esc(plainError(r.message))}</p>`) : `<p class="dx-muted">Loading…</p>`}
+          <p class="dx-muted dx-size">${r?.status === "ok" ? `${rows.length} row${rows.length === 1 ? "" : "s"}${r.truncated ? " (more not shown)" : ""}` : ""}<span class="dx-bytes"></span> · ${esc((src.format || "").toUpperCase())}</p></details>`;
+      } else {
+        body += `<details class="dx-sec" open><summary>${kind === "store" ? "Saved rows" : "Request"}</summary>${requestHtml(id, ds, p)}</details>`;
+        body += `<details class="dx-sec" open><summary>Result</summary>
+          <div class="dx-filebar"><span class="dx-muted">${r?.status === "ok" ? `${(r.rows || []).length} row${(r.rows || []).length === 1 ? "" : "s"}${r.truncated ? " (more not shown)" : ""}` : failed ? `<span class="dx-bad">Failed</span>` : r?.status === "loading" || !r ? "Loading…" : ""}</span><span class="grow"></span>
+            <button type="button" class="icon-btn" data-a="expand" aria-label="${p.expanded ? "Fewer rows" : "All rows"}" data-tip="${p.expanded ? "Fewer rows" : "All rows"}">${DI.expand}</button>
+            <button type="button" class="icon-btn" data-a="copy" aria-label="Copy rows" data-tip="Copy rows">${icon("copy", 14)}</button>
+            <button type="button" class="icon-btn" data-a="csv" aria-label="Download CSV" data-tip="Download CSV">${icon("download", 14)}</button></div>
+          ${r ? (r.status === "ok" ? (r.rows?.length ? table(r.columns, r.rows, { max: p.expanded ? 500 : 8, hlRow, hlField, outline: pick && pick.kind !== "figure" && pick.kind !== "cell" }) : r.value !== undefined ? `<pre class="dx-raw">${esc(String(typeof r.value === "string" ? r.value : JSON.stringify(r.value, null, 2)).slice(0, 4000))}</pre>` : `<p class="dx-muted">No rows</p>`) : r.status === "loading" ? "" : `<p class="dx-bad dx-failed">${DI.warn}${esc(plainError(r.message))}</p>`) : ""}</details>`;
+      }
+    }
+    p.el.innerHTML = head + `<div class="dp-list dx-view">${body}</div>`;
+    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelector(".dx-back").addEventListener("click", () => { p.view = null; p.pick = null; renderSources(); post(S.frame, { t: "hl", source: null }); });
+    p.el.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { p.view = b.dataset.go; p.pick = null; renderSources(); }));
+    p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
+    p.el.querySelectorAll(".dx-filebar [data-a], .dx-req [data-a]").forEach((b) => b.addEventListener("click", () => sourceAction(id, b.dataset.a, b)));
+    p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
+    if (ds?.source?.kind === "file" && ds.source.url) blobText(ds.source.url).then((t) => { const el = p.el.querySelector(".dx-bytes"); if (el && t != null) el.textContent = ` · ${bytes(new Blob([t]).size)}`; });
+  }
+  function resultHtml(v, hlRow, hlField) {
+    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
+    if (v && typeof v === "object") return table(Object.keys(v), [v], { max: 1, hlRow: hlRow === -1 ? -1 : 0, hlField });
+    return `<div class="dx-value big">${esc(cellText(v))}</div>`;
+  }
+  function requestHtml(id, ds, p) {
+    const src = ds.source || {};
+    if (p.editing) {
+      return `<div class="dx-req"><textarea class="dx-req-text" spellcheck="false" aria-label="Source">${esc(JSON.stringify(src, null, 2))}</textarea>
+        <div class="dx-req-out" aria-live="polite"></div>
+        <div class="dx-req-acts">${ds.earlier?.length ? `<button type="button" class="text-btn" data-a="earlier">${icon("undo", 14)}Restore earlier</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save">Save</button></div></div>`;
+    }
+    const lines = [];
+    if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
+    if (src.kind === "sqlite") lines.push(`<div class="dx-kv"><span>File</span><code>${esc(src.file)}</code></div>`, `<div class="dx-code"><pre><code>${esc(src.query)}</code></pre></div>`);
+    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(src.artifact)}</a></div>`, src.sheet ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><code>${esc(src.range)}</code></div>` : "");
+    if (src.kind === "store") lines.push(`<div class="dx-kv"><span>Path</span><code>${esc(src.path)}</code></div>`);
+    const names = blanksOf(src);
+    if (names.length) {
+      lines.push(`<div class="dx-gh sub">Filters</div>`);
+      for (const n of names) {
+        const v = n in S.setVals ? S.setVals[n] : S.docs.params?.[n];
+        const rule = src.rules?.[n];
+        lines.push(`<div class="dx-kv"><span>${esc(n)}</span><code>${esc(JSON.stringify(v ?? null))}</code>${rule ? `<em>${esc(ruleText(rule))}</em>` : `<em class="dx-muted">no rule</em>`}</div>`);
+      }
+    }
+    return `<div class="dx-req">${lines.join("")}${A.readOnly || src.kind === "store" ? "" : `<div class="dx-req-acts"><span class="grow"></span><button type="button" class="btn" data-a="editsrc">${icon("edit", 14)}Edit request</button></div>`}</div>`;
+  }
+  const ruleText = (r) => (r.enum ? `one of ${r.enum.join(", ")}` : r.pattern ? `matches ${r.pattern}` : r.type === "number" ? `a number${r.minimum != null ? ` from ${r.minimum}` : ""}${r.maximum != null ? ` to ${r.maximum}` : ""}` : r.items ? `a list${r.minItems != null ? ` of at least ${r.minItems}` : ""}${r.maxItems != null ? `, at most ${r.maxItems}` : ""}` : "a rule");
+  const blobCache = new Map();
+  function blobText(url) {
+    if (!blobCache.has(url)) blobCache.set(url, fetch(`/a/${enc(A.id)}${url}`).then((r) => (r.ok ? r.text() : null)).catch(() => null));
+    return blobCache.get(url);
+  }
+  const csvUrl = (id) => `${base}/source/${enc(id)}?format=csv&params=${enc(JSON.stringify(S.setVals))}`;
+  function downloadCsv(id) {
+    const a = document.createElement("a");
+    a.href = csvUrl(id);
+    a.download = "";
+    document.body.append(a); a.click(); a.remove();
+  }
+  async function sourceAction(id, a, btn) {
+    const p = S.panel, ds = S.docs.datasets?.[id], r = S.results.get(id);
+    if (a === "expand") { p.expanded = !p.expanded; renderSourceView(); return; }
+    if (a === "copy") {
+      if (!r?.rows) return;
+      const cols = r.columns?.length ? r.columns : Object.keys(r.rows[0] || {});
+      const tsv = [cols.join("\t"), ...r.rows.map((row) => cols.map((c) => cellText(row[c]).replace(/[\t\n]/g, " ")).join("\t"))].join("\n");
+      navigator.clipboard?.writeText(tsv).then(() => toast("Rows copied"));
+      return;
+    }
+    if (a === "csv") { downloadCsv(id); return; }
+    if (a === "edit") { editFile(id); return; }
+    if (a === "editsrc") { p.editing = true; renderSourceView(); p.el.querySelector(".dx-req-text")?.focus(); return; }
+    if (a === "cancel") { p.editing = false; renderSourceView(); return; }
+    const ta = p.el.querySelector(".dx-req-text"), out = p.el.querySelector(".dx-req-out");
+    let draft;
+    if (a === "test" || a === "save") {
+      try { draft = JSON.parse(ta.value); } catch (e) { out.innerHTML = `<span class="dx-bad">That isn't JSON: ${esc(e.message)}</span>`; return; }
+    }
+    if (a === "test") {
+      out.textContent = "Testing…";
+      try {
+        const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: draft });
+        out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}</span>` : `<span class="dx-bad">${esc(t.message || "didn't load")}</span>`;
+      } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
+      return;
+    }
+    if (a === "save") {
+      try {
+        const { updated, ...rest } = S.docs.datasets[id];
+        void updated;
+        await req("POST", `${base}/write`, { writes: [{ op: "set", path: `datasets/${id}`, data: { ...rest, source: draft } }], client: CLIENT });
+        p.editing = false;
+        S.docs = await req("GET", base);
+        if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+        toast("Saved. The page loads it again.");
+        renderSourceView();
+      } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
+      return;
+    }
+    if (a === "earlier") {
+      openMenu(btn, (ds.earlier || []).map((e) => ({
+        label: `${e.at ? day(e.at) : "Earlier"}${e.by ? ` · ${e.by}` : ""}`,
+        onSelect: () => { ta.value = JSON.stringify(e.source, null, 2); out.textContent = "The earlier request is in the box. Test it, then Save."; },
+      })));
+    }
+  }
+
+  // Edit file: a new file uploaded or its text changed, tested, then saved.
+  async function editFile(id) {
+    const ds = S.docs.datasets?.[id];
+    if (!ds) return;
+    const src = ds.source || {};
+    const original = (await blobText(src.url)) ?? "";
+    let name = src.name || "data.csv", format = src.format || "csv";
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog dx-edit";
+    d.setAttribute("aria-labelledby", "dx-edit-title");
+    d.innerHTML = `<h2 id="dx-edit-title">Edit file</h2><p class="dx-sub">${esc(ds.title || id)}</p>
+      <div class="dx-gh sub">File</div>
+      <div class="dx-filebar"><button type="button" class="btn dx-upload">${icon("up", 14)}Upload</button><input type="file" hidden accept=".csv,.tsv,.json,.txt,text/csv,application/json,text/plain"><span class="dx-fmeta"></span></div>
+      <textarea class="dx-edit-text" spellcheck="false" aria-label="The file's text"></textarea>
+      <div class="dx-req-out" aria-live="polite"></div>
+      <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save" disabled>Save</button></div>`;
+    document.body.append(d);
+    const ta = d.querySelector("textarea"), out = d.querySelector(".dx-req-out"), save = d.querySelector('[data-a="save"]'), meta = d.querySelector(".dx-fmeta");
+    ta.value = original;
+    const showMeta = () => { meta.textContent = `${name} · ${format.toUpperCase()} · ${bytes(new Blob([ta.value]).size)}`; save.disabled = ta.value === original && name === src.name; };
+    showMeta();
+    ta.addEventListener("input", showMeta);
+    ta.addEventListener("keydown", (e) => e.stopPropagation());
+    const input = d.querySelector("input[type=file]");
+    d.querySelector(".dx-upload").addEventListener("click", () => input.click());
+    input.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      ta.value = await file.text();
+      name = file.name;
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      format = ["csv", "tsv", "json"].includes(ext) ? ext : ext === "txt" ? "text" : format;
+      showMeta();
+    });
+    d.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-a]");
+      if (!b) { if (e.target === d) d.close(); return; }
+      if (b.dataset.a === "cancel") { d.close(); return; }
+      if (b.dataset.a === "test") {
+        out.textContent = "Testing…";
+        try {
+          const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: { ...src, name, format }, text: ta.value });
+          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "didn't load")}</span>`;
+        } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; }
+      }
+      if (b.dataset.a === "save") {
+        save.disabled = true;
+        try {
+          const up = await req("POST", `${base}/upload?name=${enc(name)}`, ta.value, "application/octet-stream");
+          await req("POST", `${base}/write`, { writes: [{ op: "update", path: `datasets/${id}`, data: { source: { kind: "file", url: up.url, name: up.name, format } } }], client: CLIENT });
+          S.docs = await req("GET", base);
+          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+          d.close();
+          toast("File saved. The page shows the new rows.");
+          renderSources();
+        } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; save.disabled = false; }
+      }
+    });
+    d.addEventListener("close", () => d.remove());
+    d.showModal();
+    ta.focus();
+  }
+
+  // ---------- Properties: the look and the style tweaks
+
+  function openProps() { const p = newPanel("props", "Properties"); p.looks = false; renderProps(); }
+  const curLook = () => sysLook(S.docs.look) || null;
+  // the design systems on this server, read when the list opens
+  let systems = null;
+  async function loadSystems() {
+    try {
+      const all = (await api.list()).filter((a) => a.type === "design-system");
+      systems = (await Promise.all(all.map(async (a) => { try { const look = await req("GET", `/api/artifacts/${enc(a.id)}/ds/look`); SYS_LOOKS.set(a.id, look); return { ...look, system: { name: a.title, designSystem: a.id }, note: "Design system" }; } catch { return null; } }))).filter(Boolean);
+    } catch { systems = []; }
+    renderProps();
+  }
+  const lkey = (l) => (l.system.designSystem ? `ds:${l.system.designSystem}` : l.system.name);
+  const lookList = () => {
+    const out = [{ ...DEFAULT_LOOK, note: "Blue, orange and teal on a soft grey" }, ...(systems || []), ...LOOKS];
+    const cur = curLook();
+    const custom = cur?.light && !cur.system?.designSystem && !out.some((l) => l.system.name === cur.system?.name) ? cur : S.docs.settings?.customLook;
+    if (custom?.light && !out.some((l) => l.system.name === custom.system?.name)) out.splice(1, 0, { ...custom, note: "The agent's look for this dashboard" });
+    return out;
+  };
+  const swatches = (l, n = 4) => { const r = resolveLook({ ...l, tweaks: curLook()?.tweaks }); const pal = frameTheme() === "dark" ? r.dark : r.light; return `<span class="dx-sw" style="background:${pal.ground}">${pal.charts.slice(0, n).map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  function renderProps() {
+    const p = S.panel;
+    if (!p || p.kind !== "props") return;
+    const cur = curLook(), t = cur?.tweaks || {};
+    const name = cur?.light ? lookName(cur) : "Default look";
+    const curKey = cur?.light ? lkey(cur) : DEFAULT_LOOK.system.name;
+    const sel = (k, opts, val) => `<select class="dx-select" data-tw="${k}" ${A.readOnly ? "disabled" : ""}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(val ?? "") === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+    const ap = appearance();
+    p.el.innerHTML = `<div class="dp-head"><span class="title">Properties</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-list dx-props">
+        <div class="dx-gh">Design system</div>
+        <button type="button" class="dx-lookrow cur" data-a="looks" aria-expanded="${p.looks}"><span class="dx-ln">${esc(name)}</span>${swatches(cur?.light ? cur : DEFAULT_LOOK)}${icon(p.looks ? "down" : "right", 14)}</button>
+        ${p.looks ? `<div class="dx-looks">${lookList().map((l) => `<button type="button" class="dx-lookrow${lkey(l) === curKey ? " on" : ""}" data-look="${esc(lkey(l))}" ${A.readOnly ? "disabled" : ""}><span class="dx-ln">${esc(l.system.name)}<small>${esc(l.note || "")}</small></span>${swatches(l, 5)}${lkey(l) === curKey ? icon("check", 14) : ""}</button>`).join("")}</div>` : ""}
+        <div class="dx-gh">Appearance</div>
+        <div class="dx-seg" role="radiogroup" aria-label="Appearance">${[["app", "Match app"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" role="radio" aria-checked="${ap === v}" data-ap="${v}">${l}</button>`).join("")}</div>
+        <div class="dx-gh">Style</div>
+        <label class="dx-row"><span>Chart colors</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
+        <label class="dx-row"><span>Page color</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
+        <label class="dx-row"><span>Font</span>${sel("font", [["", "Default"], ...Object.keys(FONTS).filter((f) => f !== "Public Sans").map((k) => [k, k])], t.font || "")}</label>
+        <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? 8)}" ${A.readOnly ? "disabled" : ""}></label>
+        <label class="dx-row"><span>Text size</span>${sel("textSize", [["", "Default 14"], ...TEXT_SIZES.filter((s) => s !== 14).map((s) => [String(s), String(s)])], t.textSize ?? "")}</label>
+        ${Object.keys(t).length && !A.readOnly ? `<button type="button" class="text-btn dx-reset" data-a="reset">${icon("undo", 14)}Reset style</button>` : ""}
+        <div class="dx-gh">Format</div>
+        <p class="dx-note">Pick a format for a new draft. Nothing changes until you save.</p>
+        <div class="dx-formats">${Object.entries(FORMATS).map(([k, l]) => `<button type="button" class="dx-format${S.draft?.kind === k ? " on" : ""}" data-format="${k}" ${A.readOnly ? "disabled" : ""}>${FI[k]}<span>${esc(l)}</span></button>`).join("")}</div>
+      </div>`;
+    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelector('[data-a="looks"]').addEventListener("click", () => { p.looks = !p.looks; if (p.looks && !systems) loadSystems(); renderProps(); });
+    p.el.querySelectorAll("[data-look]").forEach((b) => b.addEventListener("click", () => pickLook(b.dataset.look)));
+    p.el.querySelectorAll("[data-ap]").forEach((b) => b.addEventListener("click", () => { try { if (b.dataset.ap === "app") localStorage.removeItem(APPEAR_KEY); else localStorage.setItem(APPEAR_KEY, b.dataset.ap); } catch {} sendLook(); renderProps(); }));
+    p.el.querySelectorAll("[data-tw]").forEach((el) => el.addEventListener("change", () => setTweak(el.dataset.tw, el.value)));
+    p.el.querySelector(".dx-num")?.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); });
+    p.el.querySelector('[data-a="reset"]')?.addEventListener("click", () => saveLook({ ...(curLook() || {}), tweaks: undefined }));
+    p.el.querySelectorAll("[data-format]").forEach((b) => b.addEventListener("click", () => pickFormat(b.dataset.format)));
+  }
+
+  // ---------- formats and drafts: a format picked in Properties (or a remix of an earlier version) is a draft the
+  // agent writes beside the page; the person sees it in place of the page and saves it or discards it.
+
+  const DRAFT_KEY = `oa-dash-draft-${A.id}`;
+  const draftBar = document.createElement("div");
+  draftBar.className = "dx-version dx-draftbar";
+  draftBar.hidden = true;
+  stage.append(draftBar);
+  S.draft = null;
+  S.draftFrame = null;
+  try { const v = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (v?.id && S.docs.drafts?.[v.id]) S.draft = { id: v.id, kind: S.docs.drafts[v.id].head?.kind || v.kind }; } catch {}
+  const keepDraft = () => { try { if (S.draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(S.draft)); else localStorage.removeItem(DRAFT_KEY); } catch {} };
+  const draftDocs = (d) => ({ ...S.docs, files: d.files, datasets: { ...(S.docs.datasets || {}), ...(d.datasets || {}) }, params: d.params || S.docs.params });
+
+  async function pickFormat(kind, { from = null, when = null } = {}) {
+    if (A.readOnly || !FORMATS[kind]) return;
+    let r;
+    try { r = await req("POST", `${base}/drafts`, { kind, ...(from ? { from } : {}) }); } catch (e) { toast(e.message, { error: true }); return; }
+    S.draft = { id: r.id, kind };
+    keepDraft();
+    S.docs = await req("GET", base);
+    if (S.versionFrame) closeVersion();
+    if (S.panel?.kind === "props") renderProps();
+    showDraft();
+    const name = FORMATS[kind];
+    const text = `Remix this dashboard as a ${name} (request: remix, format: ${kind}, draft: drafts/${r.id})${from ? `, starting from the version of ${when || from} (versions/${from}), which the draft holds as a copy` : ""}. `
+      + `Write the page to drafts/${r.id}/files/index.html with edit_dashboard, and drafts/${r.id}/datasets/<id> only for a source that is new or changes. `
+      + `The data skill describes the ${name} format. Nothing changes for anyone until I press Save.`;
+    try { await threads?.create({ kind: "chat", text }); ctx.chat?.()?.open(""); } catch (e) { toast(e.message, { error: true }); }
+    toast(`Draft started: the agent is writing the ${name}`);
+  }
+  function showDraft() {
+    if (!S.draft) return;
+    const d = S.docs.drafts?.[S.draft.id];
+    if (!d) { closeDraft(); toast("The draft was saved or discarded"); return; }
+    if (S.tool === "pencil") setTool("select");
+    const page = d.files?.["index.html"];
+    const sig = JSON.stringify([d.files, d.datasets, d.params]);
+    if (page && (!S.draftFrame || S.draftFrame.sig !== sig)) {
+      if (S.draftFrame) dropFrame(S.draftFrame);
+      S.draftFrame = makeFrame(draftDocs(d), { version: `draft:${S.draft.id}`, draft: S.draft.id });
+      S.draftFrame.sig = sig;
+      checking(S.docs.seq || 0);
+    }
+    if (S.draftFrame) document.body.classList.add("dx-viewing");
+    const name = FORMATS[d.head?.kind] || "Dashboard";
+    draftBar.hidden = false;
+    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · the agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
+    draftBar.querySelector(".dx-save")?.addEventListener("click", saveDraft);
+    draftBar.querySelector(".dx-discard")?.addEventListener("click", discardDraft);
+  }
+  function closeDraft() {
+    if (S.draftFrame) { dropFrame(S.draftFrame); S.draftFrame = null; }
+    S.draft = null;
+    keepDraft();
+    draftBar.hidden = true;
+    if (!S.versionFrame) document.body.classList.remove("dx-viewing");
+    if (S.panel?.kind === "props") renderProps();
+    if (S.frame) { checking(S.frame.seq); post(S.frame, { t: "report" }); }
+  }
+  async function saveDraft() {
+    if (!S.draft) return;
+    try { await req("POST", `${base}/drafts/${enc(S.draft.id)}/save`, {}); } catch (e) { toast(e.message, { error: true }); return; }
+    closeDraft();
+    toast("Saved: the draft is the page now. History keeps the page before.");
+  }
+  async function discardDraft() {
+    if (!S.draft) return;
+    try { await req("POST", `${base}/drafts/${enc(S.draft.id)}/discard`, {}); } catch (e) { if (e.status !== 404) { toast(e.message, { error: true }); return; } }
+    closeDraft();
+    toast("Draft discarded");
+  }
+  function remixMenu(anchor, v) {
+    openMenu(anchor, [{ head: "Remix as a new draft" }, ...Object.entries(FORMATS).map(([k, l]) => ({ label: l, iconHtml: FI[k], onSelect: () => pickFormat(k, { from: v.id, when: day(v.at) }) }))]);
+  }
+  async function saveLook(look) {
+    const clean = JSON.parse(JSON.stringify(look || {}));
+    if (clean.tweaks && !Object.keys(clean.tweaks).length) delete clean.tweaks;
+    const writes = [Object.keys(clean).length ? { op: "set", path: "dash/look", data: clean } : { op: "delete", path: "dash/look" }];
+    const cur = S.docs.look;
+    if (cur?.light && !cur.system?.designSystem && !LOOKS.some((l) => l.system.name === cur.system?.name) && clean.system?.name !== cur.system?.name) writes.push({ op: "set", path: "dash/settings", data: { ...(S.docs.settings || {}), customLook: { system: cur.system, light: cur.light, dark: cur.dark } } });
+    const prev = S.docs.look;
+    S.docs.look = Object.keys(clean).length ? clean : null;
+    sendLook();
+    renderProps();
+    try { await req("POST", `${base}/write`, { writes, client: CLIENT }); }
+    catch (e) { S.docs.look = prev; sendLook(); renderProps(); toast(e.message, { error: true }); }
+  }
+  function pickLook(nm) {
+    const l = lookList().find((x) => lkey(x) === nm);
+    if (!l) return;
+    const tweaks = curLook()?.tweaks;
+    if (l.system.name === DEFAULT_LOOK.system.name) saveLook(tweaks ? { system: { name: "Default look" }, tweaks } : {});
+    else if (l.system.designSystem) saveLook({ system: { name: l.system.name, designSystem: l.system.designSystem }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) });
+    else saveLook({ system: { name: l.system.name }, light: l.light, dark: l.dark, ...(tweaks ? { tweaks } : {}) });
+  }
+  function setTweak(k, v) {
+    const look = { ...(curLook() || {}) };
+    const t = { ...(look.tweaks || {}) };
+    if (v === "" || v == null) delete t[k];
+    else t[k] = k === "corners" || k === "textSize" ? Number(v) : v;
+    if (k === "corners" && Number(v) === 8) delete t[k];
+    look.tweaks = t;
+    saveLook(look);
+  }
+  function sendLook() {
+    const css = lookCss(sysLook(S.docs.look)), theme = frameTheme();
+    for (const f of frames) post(f, { t: "look", css: f.version ? lookCss(f.docs.look) : css, theme });
+  }
+
+  // ---------- the comments panel
+
+  function openComments() { const p = newPanel("comments", "Comments"); p.filter = "open"; renderComments(); }
+  function renderComments() {
+    const p = S.panel;
+    if (!p || p.kind !== "comments") return;
+    const list = dashThreads().filter((t) => (p.filter === "resolved" ? t.resolved : p.filter === "all" ? true : !t.resolved));
+    p.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : "No comments yet. Click a figure, a chart or any part of the page, then the comment button in the small bar."}</p>`}</div>`;
+    const box = p.el.querySelector(".dp-list");
+    for (const t of list) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.className = "dp-item" + (t.resolved ? " resolved" : "");
+      const m = t.messages[0];
+      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}${statusOf(t) === "sent" ? `<span class="dp-st">waiting</span>` : ""}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      it.addEventListener("click", () => openThread(t.id));
+      box.append(it);
+    }
+    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { p.filter = b.dataset.f; renderComments(); }));
+  }
+
+  // ---------- version history: an older page, read-only, on today's data
+
+  async function openHistory() { const p = newPanel("history", "History"); p.versions = []; p.open = null; await loadHistory(); }
+  async function loadHistory() {
+    const p = S.panel;
+    if (!p || p.kind !== "history") return;
+    try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
+    const box = document.createElement("div");
+    p.el.innerHTML = `<div class="dp-head"><span class="title">History</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    box.className = "dp-list";
+    p.el.append(box);
+    if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
+    for (const v of p.versions) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
+      it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+      it.addEventListener("click", async () => {
+        if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }
+        try { const data = await req("GET", `${base}/versions/${enc(v.id)}`); p.open = v.id; showVersion(v, data); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
+      });
+      box.append(it);
+    }
+    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+  }
+  function showVersion(v, data) {
+    if (S.versionFrame) dropFrame(S.versionFrame);
+    if (S.draftFrame) S.draftFrame.el.hidden = true;
+    draftBar.hidden = true;
+    closeCard();
+    if (S.tool === "pencil") setTool("select");
+    const docs = { meta: data.docs.meta, params: data.docs.params, look: data.docs.look, settings: data.docs.settings, datasets: data.docs.datasets || {}, files: data.docs.files || {} };
+    S.versionFrame = makeFrame(docs, { version: v.id });
+    document.body.classList.add("dx-viewing");
+    const bar = stage.querySelector(".dx-version");
+    bar.hidden = false;
+    bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span><button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
+    bar.querySelector(".dx-remix")?.addEventListener("click", (e) => remixMenu(e.currentTarget, v));
+    bar.querySelector(".dx-back-cur").addEventListener("click", () => { closeVersion(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } });
+    bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
+      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) { toast(e.message, { error: true }); }
+    });
+  }
+  function closeVersion() {
+    if (!S.versionFrame) return;
+    dropFrame(S.versionFrame);
+    S.versionFrame = null;
+    document.body.classList.remove("dx-viewing");
+    stage.querySelector(".dx-version").hidden = true;
+    if (S.frame && JSON.stringify(S.frame.docs.files) !== JSON.stringify(S.docs.files)) rebuild();
+    if (S.draft) { if (S.draftFrame) S.draftFrame.el.hidden = false; showDraft(); }
+  }
+
+  // ---------- print, download, CSV
+
+  function print() {
+    if (!S.frame?.ready) { toast("The page is still loading"); return; }
+    S.printing = true;
+    document.body.classList.add("dx-printing");
+    closeCard();
+    post(S.frame, { t: "print" });
+  }
+  function doPrint(f, height) {
+    if (!S.printing || f !== S.frame) return;
+    f.el.style.height = `${Math.max(200, height)}px`;
+    setTimeout(() => { try { window.print(); } catch {} if (!("onafterprint" in window)) afterPrint(); }, 80);
+  }
+  function afterPrint() {
+    if (!S.printing) return;
+    S.printing = false;
+    document.body.classList.remove("dx-printing");
+    if (S.frame) { S.frame.el.style.height = ""; post(S.frame, { t: "afterprint" }); }
+  }
+  addEventListener("afterprint", afterPrint);
+
+  async function downloadHtml() {
+    const f = S.frame;
+    if (!f) return;
+    const busy = toast("Making the page…", { ms: 30000 });
+    try {
+      const results = {};
+      await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
+        const e = S.cache.get(keyFor(f, id));
+        results[id] = e ? await e.p : await fetchSource(f, id);
+      }));
+      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results });
+      const blob = new Blob([html], { type: "text/html" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${(A.title || "dashboard").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80)}.html`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      busy.remove();
+    } catch (e) { busy.remove(); toast(e.message, { error: true }); }
+  }
+
+  function exportItems() {
+    const ids = Object.keys(S.docs.datasets || {});
+    return [
+      { label: "Print or save as PDF", iconHtml: DI.print, hint: K("⌘P"), onSelect: () => print() },
+      { label: "Download the page as HTML", icon: "download", onSelect: () => downloadHtml() },
+      { label: "A source as CSV", icon: "table", disabled: !ids.length, items: ids.map((id) => ({ label: S.docs.datasets[id].title || id, onSelect: () => downloadCsv(id) })) },
+    ];
+  }
+  addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p" && !bare) { e.preventDefault(); print(); }
+  });
+
+  // ---------- the title menu, as for docs: what Claude's has, but no desktop app, browser shortcut or Move to
+
+  function moreMenu(anchor, Hh) {
+    openMenu(anchor, [
+      { head: `Updated ${ago(A.updatedAt) === "now" ? "just now" : ago(A.updatedAt)}` },
+      { label: "Version history", icon: "history", onSelect: () => openHistory() },
+      "-",
+      { label: "Export", icon: "download", items: exportItems() },
+      handoffItem(A),
+      "-",
+      { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
+      ...(A.readOnly ? [] : [{ label: "Edit details", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
+      { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
+      { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
+      { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
+      { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
+        { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
+        { label: "Find", icon: "search", hint: K("⌘F"), onSelect: () => Hh.find?.() },
+        { label: "Sources", iconHtml: DI.db, onSelect: () => openSources() },
+      ] }) },
+      ...(A.readOnly ? [] : ["-", { label: "Delete", icon: "trash", danger: true, onSelect: () => Hh.remove() }]),
+    ]);
+  }
+  // The bottom toolbar, as on every type (details.js: remembered per viewer, ⌥⌘.).
+  function toggleToolbar() { hideToolbar(!toolbarHidden()); }
+
+  // ---------- find: the page's words
+
+  let findN = 0;
+  function findIn(q) {
+    return new Promise((resolve) => {
+      if (!S.frame) { resolve([]); return; }
+      const id = ++findN;
+      S.finds.set(id, (list) => resolve(list.map((h) => ({ label: h.label, go: () => post(S.frame, { t: "show-found", k: h.k }) }))));
+      post(S.frame, { t: "find", q, req: id });
+      setTimeout(() => { if (S.finds.has(id)) { S.finds.delete(id); resolve([]); } }, 2000);
+    });
+  }
+
+  async function refresh() {
+    S.docs = await req("GET", base);
+    S.cache.clear();
+    rebuild();
+    renderSub();
+  }
+
+  // ---------- start
+
+  rebuild();
+  renderSub();
+  if (S.draft) showDraft();
+  const cm = /^#comment-(.+)$/.exec(location.hash);
+  if (cm && threads) threads.load().then(() => openThread(cm[1]));
+
+  return {
+    onChange, onOther, refresh,
+    history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return false; }, undo: undoPencil, redo: () => {} },
+    closePanels() { closePanel(); },
+    renamed: () => {},
+    findIn,
+    exportItems,
+    moreMenu,
+    // for tests in a browser
+    _state: S,
+  };
+}

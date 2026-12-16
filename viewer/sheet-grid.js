@@ -1,0 +1,678 @@
+// OpenRender sheet page: the grid, drawn on one canvas. Rows and columns are laid out as running sums (so 10,000
+// rows scroll at full speed: only what shows is drawn), frozen rows and columns stay put, merged cells draw as one,
+// text runs over empty neighbours, and checkboxes, dropdown chips and people draw in their cells. A transparent
+// scroller on top takes the wheel and the scroll bars; a layer above it holds what is HTML (the editor, charts,
+// buttons).
+//
+// createGrid(G, stage) -> grid; G is the page's state (sheet.js): model, engine, sid, sel, and what is being typed.
+
+import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt } from "./sheet-ops.js";
+
+export const HH = 24, HW = 46;          // header height, row-number width
+export const REF_COLORS = ["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
+
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+export function createGrid(G, stage) {
+  const canvas = document.createElement("canvas");
+  canvas.className = "sg-canvas";
+  const scroller = document.createElement("div");
+  scroller.className = "sg-scroll";
+  scroller.tabIndex = -1;
+  const spacer = document.createElement("div");
+  spacer.className = "sg-spacer";
+  scroller.append(spacer);
+  const over = document.createElement("div");
+  over.className = "sg-over";
+  stage.append(canvas, scroller, over);
+  const ctx = canvas.getContext("2d");
+
+  let L = null;            // layout of the shown sheet
+  let theme = null;
+  let W = 0, H = 0, dpr = 1;
+  let queued = false;
+
+  function readTheme() {
+    theme = {
+      bg: css("--surface") || "#fff", head: css("--stage") || "#eef2f9", headSel: css("--accent-soft") || "#e2eaff",
+      line: css("--line") || "#dbe4f3", lineStrong: css("--line-strong") || "#c6d3ea", ink: css("--ink") || "#152038",
+      muted: css("--muted") || "#5b6886", faint: css("--faint") || "#8a96b0", accent: css("--accent") || "#3d6df2",
+      accentSoft: css("--accent-soft") || "#e2eaff", tint: css("--surface-2") || "#eef3fc", danger: css("--danger") || "#d0405a",
+      comment: "#e8a33a", dark: document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches),
+    };
+  }
+  readTheme();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readTheme(); schedule(); });
+  new MutationObserver(() => { readTheme(); schedule(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---------- layout
+
+  function layout() {
+    const S = G.sheet();
+    const used = G.engine.bounds(G.sid);
+    const prevRows = L && L.sid === G.sid ? L.nRows : 0;
+    const nRows = Math.min(MAX_ROWS, Math.max(1000, used.rows + 200, prevRows, (S.frozen?.rows || 0) + 50, (G.sel?.r || 0) + 100));
+    const nCols = Math.min(MAX_COLS, Math.max(26, used.cols + 6, (S.frozen?.cols || 0) + 10, L && L.sid === G.sid ? L.nCols : 0, (G.sel?.c || 0) + 10));
+    const rowY = new Float64Array(nRows + 1), colX = new Float64Array(nCols + 1);
+    const hidden = G.hiddenRows || new Set();
+    const rowMeta = S.rows || {}, colMeta = S.cols || {};
+    for (let r = 0; r < nRows; r++) {
+      const m = rowMeta[r + 1];
+      const h = (m && m.hidden) || hidden.has(r) ? 0 : (m && m.h) || DEFAULT_H;
+      rowY[r + 1] = rowY[r] + h;
+    }
+    for (let c = 0; c < nCols; c++) {
+      const m = colMeta[colName(c)];
+      const w = m && m.hidden ? 0 : (m && m.w) || DEFAULT_W;
+      colX[c + 1] = colX[c] + w;
+    }
+    const fr = Math.min(S.frozen?.rows || 0, nRows), fc = Math.min(S.frozen?.cols || 0, nCols);
+    const merges = (S.merges || []).map(parseRange).filter(Boolean);
+    L = { sid: G.sid, nRows, nCols, rowY, colX, fr, fc, frH: rowY[fr], fcW: colX[fc], merges };
+    spacer.style.width = (HW + colX[nCols] + 200) + "px";
+    spacer.style.height = (HH + rowY[nRows] + 60) + "px";
+    schedule();
+    return L;
+  }
+
+  const rowH = (r) => L.rowY[r + 1] - L.rowY[r];
+  const colW = (c) => L.colX[c + 1] - L.colX[c];
+  // the index whose span holds pos (running sums, binary search)
+  function find(arr, n, pos) {
+    let lo = 0, hi = n - 1;
+    if (pos <= 0) return 0;
+    if (pos >= arr[n]) return n - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (arr[mid] <= pos) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  // Where a cell is on screen (pixels from the stage's top left), merged cells as a whole.
+  function cellBox(r, c) {
+    const m = mergeAt(G.sheet(), r, c);
+    if (m) return boxOf(m);
+    return boxOf({ r1: r, c1: c, r2: r, c2: c });
+  }
+  function boxOf(g) {
+    const sx = scroller.scrollLeft, sy = scroller.scrollTop;
+    const x = HW + L.colX[g.c1] - (g.c1 >= L.fc ? sx : 0);
+    const y = HH + L.rowY[g.r1] - (g.r1 >= L.fr ? sy : 0);
+    const x2 = HW + L.colX[Math.min(g.c2 + 1, L.nCols)] - (g.c2 >= L.fc ? sx : 0);
+    const y2 = HH + L.rowY[Math.min(g.r2 + 1, L.nRows)] - (g.r2 >= L.fr ? sy : 0);
+    return { x, y, w: x2 - x, h: y2 - y };
+  }
+
+  // What is under a point given in client pixels.
+  function hit(clientX, clientY) {
+    const b = canvas.getBoundingClientRect();
+    const vx = clientX - b.left, vy = clientY - b.top;
+    const sx = scroller.scrollLeft, sy = scroller.scrollTop;
+    const toC = (x) => { const lx = x - HW; return lx < L.fcW ? find(L.colX, L.nCols, lx) : find(L.colX, L.nCols, lx + sx); };
+    const toR = (y) => { const ly = y - HH; return ly < L.frH ? find(L.rowY, L.nRows, ly) : find(L.rowY, L.nRows, ly + sy); };
+    const out = { vx, vy };
+    if (vx < HW && vy < HH) return { ...out, area: "corner" };
+    if (vy < HH) {
+      const c = toC(vx);
+      const bx = cellBox(0, c);
+      const xr = HW + L.colX[c + 1] - (c >= L.fc ? sx : 0), xl = HW + L.colX[c] - (c >= L.fc ? sx : 0);
+      if (Math.abs(vx - xr) <= 4) return { ...out, area: "colEdge", c };
+      if (Math.abs(vx - xl) <= 3 && c > 0) return { ...out, area: "colEdge", c: c - 1 };
+      return { ...out, area: "colhead", c, box: bx };
+    }
+    if (vx < HW) {
+      const r = toR(vy);
+      const yb = HH + L.rowY[r + 1] - (r >= L.fr ? sy : 0), yt = HH + L.rowY[r] - (r >= L.fr ? sy : 0);
+      if (Math.abs(vy - yb) <= 3) return { ...out, area: "rowEdge", r };
+      if (Math.abs(vy - yt) <= 2 && r > 0) return { ...out, area: "rowEdge", r: r - 1 };
+      return { ...out, area: "rowhead", r };
+    }
+    const r = toR(vy), c = toC(vx);
+    // the fill handle: the dot at the selection's bottom right
+    const fh = G.fillHandle?.();
+    if (fh && Math.abs(vx - fh.x) <= 5 && Math.abs(vy - fh.y) <= 5) return { ...out, area: "fill", r, c };
+    return { ...out, area: "cell", r, c };
+  }
+
+  function viewSize() { return { w: W, h: H }; }
+  function visibleRows() {
+    const top = find(L.rowY, L.nRows, scroller.scrollTop + L.frH), bottom = find(L.rowY, L.nRows, scroller.scrollTop + H - HH);
+    return { top, bottom, count: Math.max(1, bottom - top) };
+  }
+
+  // Scroll so a cell shows.
+  function reveal(r, c) {
+    if (r >= L.nRows - 1 || c >= L.nCols - 1) layout();
+    const box = { y: L.rowY[r], h: rowH(r), x: L.colX[c], w: colW(c) };
+    const viewH = H - HH - L.frH - 16, viewW = W - HW - L.fcW - 16;
+    if (r >= L.fr) {
+      const top = scroller.scrollTop + L.frH;
+      if (box.y < top) scroller.scrollTop = box.y - L.frH;
+      else if (box.y + box.h > top + viewH) scroller.scrollTop = box.y + box.h - viewH - L.frH;
+    }
+    if (c >= L.fc) {
+      const left = scroller.scrollLeft + L.fcW;
+      if (box.x < left) scroller.scrollLeft = box.x - L.fcW;
+      else if (box.x + box.w > left + viewW) scroller.scrollLeft = box.x + box.w - viewW - L.fcW;
+    }
+    // more rows when the bottom comes near
+  }
+
+  // ---------- drawing
+
+  function resize() {
+    const b = stage.getBoundingClientRect();
+    dpr = window.devicePixelRatio || 1;
+    W = Math.max(1, Math.floor(b.width)); H = Math.max(1, Math.floor(b.height));
+    canvas.width = Math.floor(W * dpr); canvas.height = Math.floor(H * dpr);
+    canvas.style.width = W + "px"; canvas.style.height = H + "px";
+    schedule();
+  }
+  new ResizeObserver(resize).observe(stage);
+
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; draw(); });
+  }
+
+  scroller.addEventListener("scroll", () => {
+    // more rows near the bottom
+    if (scroller.scrollTop + H > HH + L.rowY[L.nRows] - 400 && L.nRows < MAX_ROWS) { const n = L.nRows; L.nRows = Math.min(MAX_ROWS, n + 1000); extendRows(n); }
+    draw();
+    G.onScroll?.();
+  }, { passive: true });
+
+  function extendRows(from) {
+    const S = G.sheet();
+    const rowY = new Float64Array(L.nRows + 1);
+    rowY.set(L.rowY.subarray(0, from + 1));
+    for (let r = from; r < L.nRows; r++) { const m = S.rows?.[r + 1]; rowY[r + 1] = rowY[r] + ((m && m.hidden) || G.hiddenRows?.has(r) ? 0 : (m && m.h) || DEFAULT_H); }
+    L.rowY = rowY;
+    spacer.style.height = (HH + rowY[L.nRows] + 60) + "px";
+  }
+
+  const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px "Public Sans", system-ui, sans-serif`;
+
+  function draw() {
+    if (!L || !theme) return;
+    if (L.sid !== G.sid) layout();
+    const S = G.sheet();
+    const sid = G.sid;
+    const sx = scroller.scrollLeft, sy = scroller.scrollTop;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, W, H);
+    const cells = S.cells;
+    const sel = G.sel;
+    const cfs = prepCf(S);
+    const tables = (S.tables || []).map((t) => ({ t, g: parseRange(t.range) })).filter((x) => x.g);
+    const comments = G.commentCells?.() || new Map();
+
+    // rows and columns in each part of the view: frozen, then scrolled
+    const rowsOf = (frozen) => {
+      if (frozen) return L.fr ? [0, L.fr - 1] : null;
+      const r1 = find(L.rowY, L.nRows, sy + L.frH), r2 = find(L.rowY, L.nRows, sy + H - HH);
+      return [Math.max(r1, L.fr), r2];
+    };
+    const colsOf = (frozen) => {
+      if (frozen) return L.fc ? [0, L.fc - 1] : null;
+      const c1 = find(L.colX, L.nCols, sx + L.fcW), c2 = find(L.colX, L.nCols, sx + W - HW);
+      return [Math.max(c1, L.fc), c2];
+    };
+    const parts = [];
+    for (const fr of [false, true]) for (const fc of [false, true]) {
+      const rr = rowsOf(fr), cc = colsOf(fc);
+      if (!rr || !cc || rr[0] > rr[1] || cc[0] > cc[1]) continue;
+      const x0 = HW + (fc ? 0 : L.fcW), y0 = HH + (fr ? 0 : L.frH);
+      parts.push({ rr, cc, ox: fc ? HW : HW - sx, oy: fr ? HH : HH - sy, clip: [x0, y0, fc ? L.fcW : W - x0, fr ? L.frH : H - y0] });
+    }
+
+    for (const P of parts) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(...P.clip); ctx.clip();
+      const [r1, r2] = P.rr, [c1, c2] = P.cc;
+      const X = (c) => P.ox + L.colX[c], Y = (r) => P.oy + L.rowY[r];
+      // merged cells cover others
+      const covered = new Set();
+      const mergesHere = L.merges.filter((m) => m.r2 >= r1 && m.r1 <= r2 && m.c2 >= c1 && m.c1 <= c2);
+      for (const m of mergesHere) for (let r = Math.max(m.r1, r1); r <= Math.min(m.r2, r2); r++) for (let c = Math.max(m.c1, c1); c <= Math.min(m.c2, c2); c++) covered.add(r * MAX_COLS + c);
+      // fills
+      for (let r = r1; r <= r2; r++) {
+        const h = rowH(r); if (!h) continue;
+        for (let c = c1; c <= c2; c++) {
+          const w = colW(c); if (!w || covered.has(r * MAX_COLS + c)) continue;
+          const fill = fillOf(S, cells[addr(r, c)], r, c, cfs, tables);
+          if (fill) { ctx.fillStyle = fill; ctx.fillRect(X(c), Y(r), w, h); }
+        }
+      }
+      // grid lines
+      ctx.strokeStyle = theme.line;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let r = r1; r <= r2 + 1; r++) { const y = Math.round(Y(r)) - 0.5; ctx.moveTo(X(c1), y); ctx.lineTo(X(c2 + 1), y); }
+      for (let c = c1; c <= c2 + 1; c++) { const x = Math.round(X(c)) - 0.5; ctx.moveTo(x, Y(r1)); ctx.lineTo(x, Y(r2 + 1)); }
+      ctx.stroke();
+      // merged cells: one box each
+      for (const m of mergesHere) {
+        const x = X(m.c1), y = Y(m.r1), w = L.colX[m.c2 + 1] - L.colX[m.c1], h = L.rowY[m.r2 + 1] - L.rowY[m.r1];
+        ctx.fillStyle = fillOf(S, cells[addr(m.r1, m.c1)], m.r1, m.c1, cfs, tables) || theme.bg;
+        ctx.fillRect(x, y, w - 1, h - 1);
+      }
+      // text and controls
+      for (let r = r1; r <= r2; r++) {
+        const h = rowH(r); if (!h) continue;
+        for (let c = c1; c <= c2; c++) {
+          const key = r * MAX_COLS + c;
+          if (covered.has(key) && !mergesHere.some((m) => m.r1 === r && m.c1 === c)) continue;
+          const m = covered.has(key) ? mergesHere.find((x) => x.r1 === r && x.c1 === c) : null;
+          const w = m ? L.colX[m.c2 + 1] - L.colX[m.c1] : colW(c);
+          const hh = m ? L.rowY[m.r2 + 1] - L.rowY[m.r1] : h;
+          if (!w) continue;
+          drawCell(S, sid, r, c, X(c), Y(r), w, hh, cfs, tables, c2, P, !!m);
+        }
+      }
+      // borders on top
+      for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+        const s = cells[addr(r, c)]?.s;
+        if (!s || !(s.bt || s.bb || s.bl || s.br)) continue;
+        const x = X(c), y = Y(r), w = colW(c), h = rowH(r);
+        const line = (spec, x1, y1, x2, y2) => {
+          if (!spec) return;
+          const [style, color] = String(spec).split(/\s+/);
+          ctx.strokeStyle = color || theme.ink;
+          ctx.lineWidth = style === "thick" ? 3 : style === "medium" ? 2 : 1;
+          ctx.setLineDash(style === "dashed" ? [4, 3] : style === "dotted" ? [1, 2] : []);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.setLineDash([]);
+        };
+        line(s.bt, x - 0.5, y - 0.5, x + w - 0.5, y - 0.5);
+        line(s.bb, x - 0.5, y + h - 0.5, x + w - 0.5, y + h - 0.5);
+        line(s.bl, x - 0.5, y - 0.5, x - 0.5, y + h - 0.5);
+        line(s.br, x + w - 0.5, y - 0.5, x + w - 0.5, y + h - 0.5);
+      }
+      // tables: an outline and a filter mark in each header cell
+      for (const { t, g } of tables) {
+        if (g.r2 < r1 || g.r1 > r2 || g.c2 < c1 || g.c1 > c2) continue;
+        const x = X(g.c1), y = Y(g.r1), w = L.colX[g.c2 + 1] - L.colX[g.c1], h = L.rowY[g.r2 + 1] - L.rowY[g.r1];
+        ctx.strokeStyle = theme.lineStrong; ctx.lineWidth = 1;
+        ctx.strokeRect(x - 0.5, y - 0.5, w, h);
+        if (t.header !== false && g.r1 >= r1 && g.r1 <= r2) {
+          for (let c = Math.max(g.c1, c1); c <= Math.min(g.c2, c2); c++) {
+            if (!colW(c)) continue;
+            const on = t.filters && t.filters[c - g.c1];
+            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + rowH(g.r1) / 2, on ? theme.accent : theme.faint, on);
+          }
+        }
+      }
+      // comments: a mark in the cell's corner
+      for (const [k, st] of comments) {
+        const [r, c] = k;
+        if (r < r1 || r > r2 || c < c1 || c > c2) continue;
+        const x = X(c) + colW(c), y = Y(r);
+        ctx.fillStyle = st === "agent" ? css("--agent") || "#7b61ff" : theme.comment;
+        ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
+      }
+      drawSelection(P, X, Y);
+      ctx.restore();
+    }
+
+    // frozen dividers
+    if (L.fr) { ctx.fillStyle = theme.lineStrong; ctx.fillRect(0, HH + L.frH - 1, W, 2); }
+    if (L.fc) { ctx.fillStyle = theme.lineStrong; ctx.fillRect(HW + L.fcW - 1, 0, 2, H); }
+    drawHeaders(sx, sy);
+    G.afterDraw?.();
+  }
+
+  function drawFilterMark(x, y, color, on) {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 3.5); ctx.lineTo(x + 9, y - 3.5);
+    ctx.moveTo(x + 2, y); ctx.lineTo(x + 7, y);
+    ctx.moveTo(x + 3.5, y + 3.5); ctx.lineTo(x + 5.5, y + 3.5);
+    ctx.stroke();
+    if (on) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x + 10, y - 5, 2.2, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  // ---------- conditional formats
+
+  function prepCf(S) {
+    const out = [];
+    for (const f of S.cf || []) {
+      const g = parseRange(f.range);
+      if (!g) continue;
+      const rule = f.rule || {};
+      const item = { g, rule };
+      if (rule.kind === "scale") {
+        let lo = Infinity, hi = -Infinity;
+        const b = G.engine.bounds(G.sid);
+        for (let r = g.r1; r <= Math.min(g.r2, b.rows - 1); r++) for (let c = g.c1; c <= Math.min(g.c2, b.cols - 1); c++) {
+          const v = G.engine.value(G.sid, r, c);
+          if (typeof v === "number") { if (v < lo) lo = v; if (v > hi) hi = v; }
+        }
+        item.lo = rule.min ?? lo; item.hi = rule.max ?? hi;
+      }
+      out.push(item);
+    }
+    return out;
+  }
+  function cfOf(cfs, r, c) {
+    let out = null;
+    for (const f of cfs) {
+      if (r < f.g.r1 || r > f.g.r2 || c < f.g.c1 || c > f.g.c2) continue;
+      const v = G.engine.value(G.sid, r, c);
+      const rule = f.rule;
+      const n = (x) => Number(x);
+      if (rule.kind === "scale") {
+        if (typeof v !== "number" || !(f.hi > f.lo)) { if (typeof v === "number") out = { fill: mix(0.5) }; continue; }
+        out = { fill: mix((v - f.lo) / (f.hi - f.lo)) };
+        continue;
+      }
+      let ok = false;
+      if (rule.kind === "gt") ok = typeof v === "number" && v > n(rule.value);
+      else if (rule.kind === "lt") ok = typeof v === "number" && v < n(rule.value);
+      else if (rule.kind === "between") ok = typeof v === "number" && v >= Math.min(n(rule.value), n(rule.value2)) && v <= Math.max(n(rule.value), n(rule.value2));
+      else if (rule.kind === "eq") ok = typeof v === "number" ? v === n(rule.value) : String(v ?? "").toLowerCase() === String(rule.value ?? "").toLowerCase();
+      else if (rule.kind === "contains") ok = v != null && String(G.engine.show(G.sid, r, c).text).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
+      if (ok) out = { fill: rule.fill || "#dcf3e4", color: rule.color || null };
+    }
+    return out;
+  }
+  // white to our accent, a little lighter in dark mode
+  function mix(t) {
+    t = Math.max(0, Math.min(1, t));
+    const a = theme.dark ? [27, 36, 57] : [255, 255, 255], b = theme.dark ? [80, 120, 240] : [111, 147, 255];
+    const k = 0.15 + 0.7 * t;
+    return `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * k)).join(",")})`;
+  }
+
+  function fillOf(S, cell, r, c, cfs, tables) {
+    const cf = cfs.length ? cfOf(cfs, r, c) : null;
+    if (cf?.fill) return cf.fill;
+    const f = cell?.s?.fill;
+    if (f) return f;
+    for (const { t, g } of tables) if (t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2) return theme.head;
+    return null;
+  }
+
+  // ---------- one cell
+
+  function drawCell(S, sid, r, c, x, y, w, h, cfs, tables, cLast, P, merged) {
+    const cell = S.cells[addr(r, c)];
+    const st = cell?.s || {};
+    const type = cell?.type;
+    const pad = 5;
+    if (type === "checkbox") {
+      const v = G.engine.value(sid, r, c) === true;
+      const s = 13, bx = x + (st.al === "left" ? pad : st.al === "right" ? w - s - pad : (w - s) / 2), by = y + (h - s) / 2;
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = v ? theme.accent : theme.faint;
+      ctx.fillStyle = v ? theme.accent : "transparent";
+      roundRect(bx, by, s, s, 3);
+      if (v) ctx.fill();
+      ctx.stroke();
+      if (v) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(bx + 3, by + 6.8); ctx.lineTo(bx + 5.6, by + 9.3); ctx.lineTo(bx + 10.2, by + 3.8); ctx.stroke(); }
+      return;
+    }
+    let shown = G.engine.show(sid, r, c);
+    if (G.showFormulas && cell?.f) shown = { text: cell.f, value: cell.f };
+    let text = shown.text;
+    if (!text && type !== "dropdown") return;
+    const cf = cfs.length ? cfOf(cfs, r, c) : null;
+    ctx.font = fontOf(shown.bold && !st.b ? { ...st, b: true } : st);
+    const inTableHead = !st.color && tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2);
+    ctx.fillStyle = cf?.color || shown.color || st.color || (shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink);
+    if (type === "dropdown" || type === "person") {
+      if (!text && type === "dropdown") return;
+      const opt = (cell.options || []).find((o) => o.label === text);
+      const color = type === "person" ? null : opt?.color || null;
+      const tw = Math.min(w - 2 * pad - 4, ctx.measureText(text).width + (type === "person" ? 26 : 16));
+      const cx = x + pad - 1, cy = y + (h - 18) / 2;
+      ctx.fillStyle = color ? chipBg(color) : theme.tint;
+      roundRect(cx, cy, Math.max(18, tw), 18, 9);
+      ctx.fill();
+      if (type === "person") {
+        ctx.fillStyle = theme.accent; ctx.beginPath(); ctx.arc(cx + 9, cy + 9, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.font = `600 8.5px "Public Sans", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText((text.trim()[0] || "?").toUpperCase(), cx + 9, cy + 9.5);
+        ctx.font = fontOf(st);
+      }
+      ctx.fillStyle = color ? chipInk(color) : theme.ink;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, Math.max(18, tw), 18); ctx.clip();
+      ctx.fillText(text, cx + (type === "person" ? 19 : 7), cy + 9.5);
+      ctx.restore();
+      return;
+    }
+    const isNum = typeof shown.value === "number" && !shown.error;
+    const align = st.al || (shown.error || typeof shown.value === "boolean" ? "center" : isNum ? "right" : "left");
+    const va = st.va || "bottom";
+    ctx.textBaseline = "alphabetic";
+    const size = ((Number(st.size) || 10) * 4) / 3;
+    if (st.wrap === "wrap") {
+      const lines = wrapLines(text, w - 2 * pad);
+      const lh = size * 1.3;
+      const total = lines.length * lh;
+      let ty = va === "top" ? y + size + 3 : va === "middle" ? y + (h - total) / 2 + size : y + h - total + size - 4;
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w - 1, h - 1); ctx.clip();
+      ctx.textAlign = align;
+      for (const line of lines) { ctx.fillText(line, align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2, ty); decorate(st, line, align, x, w, pad, ty); ty += lh; }
+      ctx.restore();
+      return;
+    }
+    const ty = va === "top" ? y + size + 3 : va === "middle" ? y + h / 2 + size * 0.36 : y + h - 6;
+    let tw = ctx.measureText(text).width;
+    let clipW = w - 1;
+    // run over empty neighbours (text to the right)
+    if (tw > w - 2 * pad && align === "left" && st.wrap !== "clip" && !isNum && !merged) {
+      let cc = c + 1;
+      while (cc <= Math.min(cLast + 10, L.nCols - 1) && clipW < tw + 2 * pad) {
+        if (G.engine.show(sid, r, cc).text || S.cells[addr(r, cc)]?.s?.fill || S.cells[addr(r, cc)]?.type || mergeAt(S, r, cc)) break;
+        clipW += colW(cc);
+        cc++;
+      }
+      if (clipW > w - 1) { ctx.fillStyle = theme.bg; ctx.fillRect(x + w, y + 1, clipW - w, h - 2); ctx.fillStyle = cf?.color || shown.color || st.color || theme.ink; }
+    }
+    // a number too wide for its cell shows ###
+    // in General format a long number loses decimals to fit, as in any spreadsheet
+    if (isNum && tw > w - 2 * pad && (!shown.fmt || shown.fmt === "General") && !Number.isInteger(shown.value) && Math.abs(shown.value) < 1e15) {
+      for (let d = 9; d >= 0; d--) { const t2 = String(Number(shown.value.toFixed(d))); if (ctx.measureText(t2).width <= w - 2 * pad) { text = t2; tw = ctx.measureText(t2).width; break; } }
+    }
+    if (isNum && tw > w - 2 * pad && !st.wrap) { text = "#".repeat(Math.max(1, Math.floor((w - 2 * pad) / ctx.measureText("#").width))); tw = ctx.measureText(text).width; }
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, clipW, h - 1); ctx.clip();
+    ctx.textAlign = align;
+    const tx = align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2;
+    ctx.fillText(text, tx, ty);
+    decorate(st, text, align, x, w, pad, ty);
+    ctx.restore();
+  }
+  function decorate(st, text, align, x, w, pad, ty) {
+    if (!st.u && !st.st) return;
+    const tw = ctx.measureText(text).width;
+    const left = align === "left" ? x + pad : align === "right" ? x + w - pad - tw : x + w / 2 - tw / 2;
+    ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (st.u) { ctx.moveTo(left, ty + 2.5); ctx.lineTo(left + tw, ty + 2.5); }
+    if (st.st) { ctx.moveTo(left, ty - 4); ctx.lineTo(left + tw, ty - 4); }
+    ctx.stroke();
+  }
+  function wrapLines(text, width) {
+    const out = [];
+    for (const para of String(text).split("\n")) {
+      let line = "";
+      for (const word of para.split(/(\s+)/)) {
+        const next = line + word;
+        if (line && ctx.measureText(next).width > width) { out.push(line.trimEnd()); line = word.trimStart(); }
+        else line = next;
+      }
+      out.push(line);
+    }
+    return out;
+  }
+  function roundRect(x, y, w, h, rr) {
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y); ctx.arcTo(x + w, y, x + w, y + h, rr); ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr); ctx.arcTo(x, y, x + w, y, rr); ctx.closePath();
+  }
+  const chipBg = (c) => (theme.dark ? hexA(c, 0.28) : hexA(c, 0.18));
+  const chipInk = (c) => (theme.dark ? "#e5ebf9" : darken(c));
+  function hexA(c, a) { const m = /^#?([0-9a-f]{6})$/i.exec(c); if (!m) return c; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+  function darken(c) { const m = /^#?([0-9a-f]{6})$/i.exec(c); if (!m) return theme.ink; const n = parseInt(m[1], 16); return `rgb(${[(n >> 16), (n >> 8) & 255, n & 255].map((x) => Math.round(x * 0.55)).join(",")})`; }
+
+  // ---------- selection, references being typed, the copy outline, the fill preview
+
+  function drawSelection(P, X, Y) {
+    const sel = G.sel;
+    if (!sel) return;
+    const boxOfRange = (g) => {
+      const x = X(g.c1), y = Y(g.r1);
+      return { x, y, w: X(Math.min(g.c2 + 1, L.nCols)) - x, h: Y(Math.min(g.r2 + 1, L.nRows)) - y };
+    };
+    // the ranges a formula being typed names
+    for (const ref of G.typedRefs?.() || []) {
+      const b = boxOfRange(ref.g);
+      ctx.fillStyle = hexA(ref.color, 0.1); ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = ref.color; ctx.lineWidth = 2; ctx.setLineDash(ref.dashed ? [5, 3] : []);
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 2, b.h - 2); ctx.setLineDash([]);
+    }
+    if (!G.editing || !G.editing.formula) {
+      for (const g of sel.ranges) {
+        const b = boxOfRange(g);
+        if (g.r1 !== g.r2 || g.c1 !== g.c2 || sel.ranges.length > 1) { ctx.fillStyle = hexA(theme.accent, theme.dark ? 0.18 : 0.1); ctx.fillRect(b.x, b.y, b.w, b.h); }
+        ctx.strokeStyle = theme.accent; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      }
+    }
+    // the current cell
+    const m = mergeAt(G.sheet(), sel.r, sel.c);
+    const cg = m || { r1: sel.r, c1: sel.c, r2: sel.r, c2: sel.c };
+    const cb = boxOfRange(cg);
+    if (!(G.editing && G.editing.inCell)) {
+      ctx.strokeStyle = theme.accent; ctx.lineWidth = 2;
+      ctx.strokeRect(cb.x + 0.5, cb.y + 0.5, cb.w - 2, cb.h - 2);
+    }
+    // a spill's area
+    const sp = G.engine.spillAt(G.sid, sel.r, sel.c) || (G.engine.isSpill(G.sid, sel.r, sel.c) ? { r: sel.r, c: sel.c } : null);
+    if (sp) {
+      const anchor = G.engine.isSpill(G.sid, sp.r, sp.c);
+      if (anchor) {
+        let r2 = sp.r, c2 = sp.c;
+        while (r2 + 1 < L.nRows && G.engine.spillAt(G.sid, r2 + 1, sp.c)?.r === sp.r) r2++;
+        while (c2 + 1 < L.nCols && G.engine.spillAt(G.sid, sp.r, c2 + 1)?.c === sp.c) c2++;
+        const b = boxOfRange({ r1: sp.r, c1: sp.c, r2, c2 });
+        ctx.strokeStyle = theme.accent; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+        ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3); ctx.setLineDash([]);
+      }
+    }
+    // the fill handle and its preview
+    const pg = sel.ranges[sel.ranges.length - 1];
+    if (!G.editing && pg && sel.ranges.length === 1) {
+      const b = boxOfRange(pg);
+      ctx.fillStyle = theme.accent; ctx.strokeStyle = theme.bg; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(b.x + b.w - 1, b.y + b.h - 1, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    if (G.fillTo) {
+      const b = boxOfRange(G.fillTo);
+      ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); ctx.setLineDash([]);
+    }
+    if (G.copied && G.copied.sid === G.sid) {
+      const b = boxOfRange(G.copied.g);
+      ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -((Date.now() / 60) % 9);
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+  }
+
+  // ---------- headers
+
+  function drawHeaders(sx, sy) {
+    const sel = G.sel;
+    const selCols = new Set(), selRows = new Set();
+    let fullC = new Set(), fullR = new Set();
+    if (sel) for (const g of sel.ranges) {
+      for (let c = g.c1; c <= Math.min(g.c2, L.nCols - 1); c++) { selCols.add(c); if (g.r1 === 0 && g.r2 >= MAX_ROWS - 1) fullC.add(c); }
+      for (let r = g.r1; r <= Math.min(g.r2, L.nRows - 1); r++) { selRows.add(r); if (g.c1 === 0 && g.c2 >= MAX_COLS - 1) fullR.add(r); }
+    }
+    ctx.font = `500 11.5px "Public Sans", system-ui, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    // column letters
+    ctx.save();
+    ctx.beginPath(); ctx.rect(HW, 0, W - HW, HH); ctx.clip();
+    ctx.fillStyle = theme.head; ctx.fillRect(HW, 0, W - HW, HH);
+    const cRanges = [];
+    if (L.fc) cRanges.push([0, L.fc - 1, HW]);
+    cRanges.push([Math.max(L.fc, find(L.colX, L.nCols, sx + L.fcW)), find(L.colX, L.nCols, sx + W - HW), HW - sx]);
+    for (const [c1, c2, ox] of cRanges) {
+      for (let c = c1; c <= c2; c++) {
+        const x = ox + L.colX[c], w = colW(c);
+        if (c >= L.fc && x + w < HW + L.fcW) continue;
+        if (!w) { ctx.fillStyle = theme.faint; ctx.fillRect(x - 2, HH - 7, 4, 4); continue; }
+        if (selCols.has(c)) { ctx.fillStyle = fullC.has(c) ? theme.accent : theme.headSel; ctx.fillRect(x, 0, w, HH); }
+        ctx.fillStyle = fullC.has(c) ? "#fff" : selCols.has(c) ? theme.accent : theme.muted;
+        ctx.fillText(colName(c), x + w / 2, HH / 2 + 0.5);
+        ctx.fillStyle = theme.line; ctx.fillRect(Math.round(x + w) - 1, 4, 1, HH - 8);
+      }
+    }
+    ctx.restore();
+    ctx.fillStyle = theme.line; ctx.fillRect(0, HH - 1, W, 1);
+    // row numbers
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, HH, HW, H - HH); ctx.clip();
+    ctx.fillStyle = theme.head; ctx.fillRect(0, HH, HW, H - HH);
+    const rRanges = [];
+    if (L.fr) rRanges.push([0, L.fr - 1, HH]);
+    rRanges.push([Math.max(L.fr, find(L.rowY, L.nRows, sy + L.frH)), find(L.rowY, L.nRows, sy + H - HH), HH - sy]);
+    const filtered = G.filteredTables?.() || [];
+    for (const [r1, r2, oy] of rRanges) {
+      for (let r = r1; r <= r2; r++) {
+        const y = oy + L.rowY[r], h = rowH(r);
+        if (r >= L.fr && y + h < HH + L.frH) continue;
+        if (!h) { ctx.fillStyle = theme.faint; ctx.fillRect(HW - 8, y - 2, 4, 4); continue; }
+        if (selRows.has(r)) { ctx.fillStyle = fullR.has(r) ? theme.accent : theme.headSel; ctx.fillRect(0, y, HW, h); }
+        const inFilter = filtered.some((g) => r > g.r1 && r <= g.r2);
+        ctx.fillStyle = fullR.has(r) ? "#fff" : selRows.has(r) ? theme.accent : inFilter ? theme.accent : theme.muted;
+        ctx.fillText(String(r + 1), HW / 2, y + h / 2 + 0.5);
+        ctx.fillStyle = theme.line; ctx.fillRect(4, Math.round(y + h) - 1, HW - 8, 1);
+      }
+    }
+    ctx.restore();
+    ctx.fillStyle = theme.line; ctx.fillRect(HW - 1, 0, 1, H);
+    ctx.fillStyle = theme.head; ctx.fillRect(0, 0, HW - 1, HH - 1);
+    // the corner: select all
+    ctx.fillStyle = theme.faint; ctx.beginPath(); ctx.moveTo(HW - 6, HH - 13); ctx.lineTo(HW - 6, HH - 6); ctx.lineTo(HW - 13, HH - 6); ctx.closePath(); ctx.fill();
+  }
+
+  // the widest text in a column, for a double-click on its edge
+  function fitWidth(c) {
+    const S = G.sheet();
+    const b = G.engine.bounds(G.sid);
+    let w = 30;
+    for (let r = 0; r < Math.min(b.rows, 5000); r++) {
+      const cell = S.cells[addr(r, c)];
+      const t = G.engine.show(G.sid, r, c).text;
+      if (!t) continue;
+      ctx.font = fontOf(cell?.s);
+      w = Math.max(w, ctx.measureText(t).width + (cell?.type === "dropdown" || cell?.type === "person" ? 34 : 14));
+    }
+    return Math.min(600, Math.ceil(w));
+  }
+  function fitHeight(r) {
+    const S = G.sheet();
+    let h = DEFAULT_H;
+    for (const [a, cell] of Object.entries(S.cells)) {
+      if (!a.endsWith(String(r + 1)) || cell?.s?.wrap !== "wrap") continue;
+      const p = /^([A-Z]+)(\d+)$/.exec(a);
+      if (!p || Number(p[2]) !== r + 1) continue;
+      ctx.font = fontOf(cell.s);
+      const c = L.colX.length && colName ? (() => { let n = 0; for (const ch of p[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; })() : 0;
+      const lines = wrapLines(G.engine.show(G.sid, r, c).text, colW(c) - 10).length;
+      h = Math.max(h, Math.ceil(lines * ((Number(cell.s.size) || 10) * 4 / 3) * 1.3 + 8));
+    }
+    return h;
+  }
+
+  layout();
+  resize();
+  return {
+    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, reveal, visibleRows, viewSize, fitWidth, fitHeight,
+    get L() { return L; }, rowH, colW, readTheme, tableAt: (r, c) => tableAt(G.sheet(), r, c),
+  };
+}

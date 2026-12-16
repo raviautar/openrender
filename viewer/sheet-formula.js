@@ -1,0 +1,386 @@
+// OpenRender sheets: addresses, the formula tokenizer and parser, and references that move. Shared by the page
+// and the server (no DOM, no Node).
+//
+//   colName(0) -> "A", colIndex("AB") -> 27, addr(r, c) -> "B4" (0-based r, c), parseAddr("B4") -> {r: 3, c: 1}
+//   parseRange("A1:C3" | "B:B" | "2:5" | "A1") -> {r1, c1, r2, c2} (0-based, inclusive)
+//   tokenize(text) -> tokens with start and end; parse(text) -> an AST (see parse below)
+//   rewriteRefs(text, fn) -> the formula with each reference fn returned text for replaced, the rest kept as typed
+//   moveFormula(text, dr, dc) -> the formula copied dr rows and dc columns away (relative parts move)
+//   shiftFormula(text, {sheet, axis, at, count, here}) -> the formula after rows or columns were inserted (count > 0)
+//   or deleted (count < 0) on sheet; references into deleted cells become #REF!
+
+export const MAX_ROWS = 1048576;
+export const MAX_COLS = 16384;
+
+export function colName(c) {
+  let s = "";
+  c += 1;
+  while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); }
+  return s;
+}
+export function colIndex(name) {
+  let n = 0;
+  for (const ch of String(name).toUpperCase()) { const k = ch.charCodeAt(0) - 64; if (k < 1 || k > 26) return -1; n = n * 26 + k; }
+  return n - 1;
+}
+export const addr = (r, c) => colName(c) + (r + 1);
+
+const ADDR_RE = /^\$?([A-Za-z]{1,3})\$?([0-9]{1,7})$/;
+export function parseAddr(a) {
+  const m = ADDR_RE.exec(String(a || "").trim());
+  if (!m) return null;
+  const c = colIndex(m[1]), r = Number(m[2]) - 1;
+  if (c < 0 || c >= MAX_COLS || r < 0 || r >= MAX_ROWS) return null;
+  return { r, c };
+}
+
+// "A1:C3", "B:B", "2:5", "A1" -> {r1, c1, r2, c2}, sorted; null when it is not a range.
+export function parseRange(s) {
+  s = String(s || "").trim().replace(/\$/g, "");
+  const parts = s.split(":");
+  if (parts.length === 1) { const a = parseAddr(parts[0]); return a ? { r1: a.r, c1: a.c, r2: a.r, c2: a.c } : null; }
+  if (parts.length !== 2) return null;
+  const [x, y] = parts;
+  const a = parseAddr(x), b = parseAddr(y);
+  if (a && b) return { r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
+  if (/^[A-Za-z]{1,3}$/.test(x) && /^[A-Za-z]{1,3}$/.test(y)) {
+    const c1 = colIndex(x), c2 = colIndex(y);
+    if (c1 < 0 || c2 < 0 || c1 >= MAX_COLS || c2 >= MAX_COLS) return null;
+    return { r1: 0, c1: Math.min(c1, c2), r2: MAX_ROWS - 1, c2: Math.max(c1, c2) };
+  }
+  if (/^[0-9]{1,7}$/.test(x) && /^[0-9]{1,7}$/.test(y)) {
+    const r1 = Number(x) - 1, r2 = Number(y) - 1;
+    if (r1 < 0 || r2 < 0 || r1 >= MAX_ROWS || r2 >= MAX_ROWS) return null;
+    return { r1: Math.min(r1, r2), c1: 0, r2: Math.max(r1, r2), c2: MAX_COLS - 1 };
+  }
+  return null;
+}
+export function rangeText({ r1, c1, r2, c2 }) {
+  if (r1 === 0 && r2 === MAX_ROWS - 1) return `${colName(c1)}:${colName(c2)}`;
+  if (c1 === 0 && c2 === MAX_COLS - 1) return `${r1 + 1}:${r2 + 1}`;
+  return r1 === r2 && c1 === c2 ? addr(r1, c1) : `${addr(r1, c1)}:${addr(r2, c2)}`;
+}
+export const inRange = (g, r, c) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
+
+// A sheet's name as a formula writes it: quoted when it is not a plain word.
+export function sheetRef(name) {
+  return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !parseAddr(name) && !/^(TRUE|FALSE)$/i.test(name) ? name : `'${String(name).replace(/'/g, "''")}'`;
+}
+
+// ---------- tokens
+
+export const ERRORS = ["#DIV/0!", "#REF!", "#NAME?", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CYCLE!", "#ERROR!"];
+const ERR_RE = /(#DIV\/0!|#REF!|#NAME\?|#VALUE!|#N\/A|#NUM!|#NULL!|#SPILL!|#CYCLE!|#ERROR!)/iy;
+const CELL = "\\$?[A-Za-z]{1,3}\\$?[0-9]{1,7}";
+const COLS = "\\$?[A-Za-z]{1,3}:\\$?[A-Za-z]{1,3}";
+const ROWS = "\\$?[0-9]{1,7}:\\$?[0-9]{1,7}";
+const SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!";
+const REF_RE = new RegExp(`(?:${SHEET})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${ROWS}))`, "y");
+const SHEET_REF_ERR = new RegExp(`${SHEET}#REF!`, "iy");
+const NUM_RE = /(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
+const IDENT_RE = /[A-Za-z_\\][A-Za-z0-9_.\\]*/y;
+const AFTER_REF = /[A-Za-z0-9_(.!\\]/;
+const PART_RE = /^(\$?)([A-Za-z]{1,3})?(\$?)([0-9]{1,7})?$/;
+const at = (re, s, i) => { re.lastIndex = i; return re.exec(s); };
+
+// One reference's parts: each end with its absolute flags.
+function refParts(body) {
+  const ends = body.split(":");
+  return ends.map((e) => {
+    const m = PART_RE.exec(e);
+    return { ac: !!(m[2] && m[1]), c: m[2] ? colIndex(m[2]) : null, ar: !!(m[4] && (m[2] ? m[3] : m[1])), r: m[4] ? Number(m[4]) - 1 : null };
+  });
+}
+
+export function tokenize(text) {
+  const s = String(text ?? "");
+  const out = [];
+  let i = s.startsWith("=") ? 1 : 0;
+  const push = (type, start, end, extra) => { const t = { type, text: s.slice(start, end), start, end }; if (extra) Object.assign(t, extra); out.push(t); };
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === " " || ch === "\n" || ch === "\t" || ch === "\r") { let j = i; while (j < s.length && /\s/.test(s[j])) j++; push("ws", i, j); i = j; continue; }
+    if (ch === '"') {
+      let j = i + 1, v = "";
+      for (;;) {
+        if (j >= s.length) break;
+        if (s[j] === '"') { if (s[j + 1] === '"') { v += '"'; j += 2; continue; } j++; break; }
+        v += s[j++];
+      }
+      push("str", i, j, { value: v, open: s[j - 1] !== '"' || j - 1 === i });
+      i = j; continue;
+    }
+    if (ch === "#") {
+      const m = at(ERR_RE, s, i);
+      if (m) { push("err", i, i + m[0].length, { value: m[0].toUpperCase() }); i += m[0].length; continue; }
+    }
+    // A reference, unless what follows makes it a name or a function (LOG10( is a function, not column LOG row 10).
+    const rm = at(REF_RE, s, i);
+    if (rm) {
+      const end = i + rm[0].length;
+      const next = s[end] || "";
+      if (!AFTER_REF.test(next)) {
+        const body = rm[3] || rm[4] || rm[5];
+        const parts = refParts(body);
+        const sheet = rm[1] != null ? rm[1].replace(/''/g, "'") : rm[2] != null ? rm[2] : null;
+        const kind = rm[3] ? (parts.length > 1 ? "range" : "cell") : rm[4] ? "cols" : "rows";
+        const okCols = parts.every((p) => p.c == null || (p.c >= 0 && p.c < MAX_COLS));
+        const okRows = parts.every((p) => p.r == null || (p.r >= 0 && p.r < MAX_ROWS));
+        if (okCols && okRows) { push("ref", i, end, { sheet, kind, parts, quoted: rm[1] != null }); i = end; continue; }
+      }
+    }
+    // A sheet name followed by #REF! (a reference that was deleted)
+    const sr = (ch === "'" || /[A-Za-z_]/.test(ch)) && at(SHEET_REF_ERR, s, i);
+    if (sr) { push("err", i, i + sr[0].length, { value: "#REF!" }); i += sr[0].length; continue; }
+    if ((ch >= "0" && ch <= "9") || ch === ".") {
+      const m = at(NUM_RE, s, i);
+      if (m) { push("num", i, i + m[0].length, { value: Number(m[0]) }); i += m[0].length; continue; }
+    }
+    const id = at(IDENT_RE, s, i);
+    if (id) {
+      const end = i + id[0].length;
+      let j = end;
+      while (s[j] === " ") j++;
+      if (s[j] === "(") push("fn", i, end, { name: id[0].toUpperCase() });
+      else if (/^(TRUE|FALSE)$/i.test(id[0])) push("bool", i, end, { value: id[0].toUpperCase() === "TRUE" });
+      else push("name", i, end, { name: id[0] });
+      i = end; continue;
+    }
+    const two = s.slice(i, i + 2);
+    if (two === "<=" || two === ">=" || two === "<>") { push("op", i, i + 2); i += 2; continue; }
+    if ("+-*/^&=<>%".includes(ch)) { push("op", i, i + 1); i++; continue; }
+    if (ch === "(") { push("lp", i, i + 1); i++; continue; }
+    if (ch === ")") { push("rp", i, i + 1); i++; continue; }
+    if (ch === ",") { push("comma", i, i + 1); i++; continue; }
+    if (ch === ";") { push("semi", i, i + 1); i++; continue; }
+    if (ch === "{") { push("lb", i, i + 1); i++; continue; }
+    if (ch === "}") { push("rb", i, i + 1); i++; continue; }
+    if (ch === ":") { push("colon", i, i + 1); i++; continue; }
+    push("bad", i, i + 1);
+    i++;
+  }
+  return out;
+}
+
+// ---------- the parser
+//
+// Nodes: {t: "num"|"str"|"bool"|"err", v}, {t: "ref", sheet, r, c} (one cell), {t: "range", sheet, r1, c1, r2, c2},
+// {t: "name", name}, {t: "fn", name, args}, {t: "bin", op, a, b}, {t: "neg", a}, {t: "pct", a}, {t: "arr", rows}.
+// Precedence, lowest first: comparison, &, + -, * /, ^, unary minus, %.
+
+export class ParseError extends Error {}
+
+export function refRange(tok) {
+  const [a, b] = tok.parts;
+  if (tok.kind === "cell") return { r1: a.r, c1: a.c, r2: a.r, c2: a.c };
+  if (tok.kind === "range") return { r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
+  if (tok.kind === "cols") return { r1: 0, c1: Math.min(a.c, b.c), r2: MAX_ROWS - 1, c2: Math.max(a.c, b.c) };
+  return { r1: Math.min(a.r, b.r), c1: 0, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
+}
+
+export function parse(text) {
+  const toks = tokenize(text).filter((t) => t.type !== "ws");
+  let p = 0;
+  const peek = () => toks[p];
+  const take = () => toks[p++];
+  const isOp = (t, ...ops) => t && t.type === "op" && ops.includes(t.text);
+  const expect = (type) => { const t = take(); if (!t || t.type !== type) throw new ParseError(`expected ${type === "rp" ? ")" : type}`); return t; };
+
+  function compare() {
+    let a = concat();
+    while (isOp(peek(), "=", "<>", "<", ">", "<=", ">=")) { const op = take().text; a = { t: "bin", op, a, b: concat() }; }
+    return a;
+  }
+  function concat() {
+    let a = add();
+    while (isOp(peek(), "&")) { take(); a = { t: "bin", op: "&", a, b: add() }; }
+    return a;
+  }
+  function add() {
+    let a = mul();
+    while (isOp(peek(), "+", "-")) { const op = take().text; a = { t: "bin", op, a, b: mul() }; }
+    return a;
+  }
+  function mul() {
+    let a = pow();
+    while (isOp(peek(), "*", "/")) { const op = take().text; a = { t: "bin", op, a, b: pow() }; }
+    return a;
+  }
+  function pow() {
+    let a = unary();
+    while (isOp(peek(), "^")) { take(); a = { t: "bin", op: "^", a, b: unary() }; }
+    return a;
+  }
+  function unary() {
+    if (isOp(peek(), "-")) { take(); return { t: "neg", a: unary() }; }
+    if (isOp(peek(), "+")) { take(); return unary(); }
+    return postfix();
+  }
+  function postfix() {
+    let a = primary();
+    while (isOp(peek(), "%")) { take(); a = { t: "pct", a }; }
+    return a;
+  }
+  function primary() {
+    const t = take();
+    if (!t) throw new ParseError("the formula ends too soon");
+    if (t.type === "num") return { t: "num", v: t.value };
+    if (t.type === "str") return { t: "str", v: t.value };
+    if (t.type === "bool") return { t: "bool", v: t.value };
+    if (t.type === "err") return { t: "err", v: t.value };
+    if (t.type === "ref") {
+      const g = refRange(t);
+      if (t.kind === "cell") return { t: "ref", sheet: t.sheet, r: g.r1, c: g.c1 };
+      return { t: "range", sheet: t.sheet, ...g };
+    }
+    if (t.type === "name") return { t: "name", name: t.name };
+    if (t.type === "fn") {
+      expect("lp");
+      const args = [];
+      if (peek()?.type === "rp") { take(); return { t: "fn", name: t.name, args }; }
+      for (;;) {
+        if (peek()?.type === "comma") args.push({ t: "blank" });
+        else if (peek()?.type === "rp") args.push({ t: "blank" });
+        else args.push(compare());
+        const n = take();
+        if (!n) throw new ParseError("missing )");
+        if (n.type === "rp") break;
+        if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
+      }
+      return { t: "fn", name: t.name, args };
+    }
+    if (t.type === "lp") { const e = compare(); expect("rp"); return e; }
+    if (t.type === "lb") {
+      const rows = [[]];
+      for (;;) {
+        const n = peek();
+        if (!n) throw new ParseError("missing }");
+        if (n.type === "rb") { take(); break; }
+        if (n.type === "comma") { take(); continue; }
+        if (n.type === "semi") { take(); rows.push([]); continue; }
+        const e = unary();
+        if (!["num", "str", "bool", "err", "neg"].includes(e.t)) throw new ParseError("an array holds constants");
+        rows[rows.length - 1].push(e);
+      }
+      return { t: "arr", rows };
+    }
+    throw new ParseError(`unexpected ${t.text}`);
+  }
+
+  if (!toks.length) throw new ParseError("the formula is empty");
+  const ast = compare();
+  if (p < toks.length) throw new ParseError(`unexpected ${toks[p].text}`);
+  return ast;
+}
+
+// ---------- rewriting references, keeping everything else as typed
+
+function partText(p) {
+  return (p.c != null ? (p.ac ? "$" : "") + colName(p.c) : "") + (p.r != null ? (p.ar ? "$" : "") + (p.r + 1) : "");
+}
+export function refTokenText(tok) {
+  const sheet = tok.sheet != null ? sheetRef(tok.sheet) + "!" : "";
+  return sheet + tok.parts.map(partText).join(":");
+}
+
+// fn(tok) -> new text for the reference, or undefined to keep it.
+export function rewriteRefs(text, fn) {
+  const s = String(text);
+  if (!s.startsWith("=")) return s;
+  let out = "", last = 0;
+  for (const t of tokenize(s)) {
+    if (t.type !== "ref") continue;
+    const nt = fn(t);
+    if (nt == null) continue;
+    out += s.slice(last, t.start) + nt;
+    last = t.end;
+  }
+  return out + s.slice(last);
+}
+
+// A formula copied dr rows down and dc columns right: relative parts move; a part pushed off the sheet is #REF!.
+export function moveFormula(text, dr, dc) {
+  if (!dr && !dc) return text;
+  return rewriteRefs(text, (t) => {
+    let bad = false;
+    const parts = t.parts.map((p) => {
+      const q = { ...p };
+      if (q.r != null && !q.ar) { q.r += dr; if (q.r < 0 || q.r >= MAX_ROWS) bad = true; }
+      if (q.c != null && !q.ac) { q.c += dc; if (q.c < 0 || q.c >= MAX_COLS) bad = true; }
+      return q;
+    });
+    if (bad) return (t.sheet != null ? sheetRef(t.sheet) + "!" : "") + "#REF!";
+    return refTokenText({ ...t, parts });
+  });
+}
+
+// Rows or columns inserted (count > 0) or deleted (count < 0) at index at (0-based) of the sheet named sheet.
+// here: the name of the sheet the formula sits on (its plain references point there).
+export function shiftFormula(text, { sheet, axis, at, count, here }) {
+  return rewriteRefs(text, (t) => {
+    const target = t.sheet != null ? t.sheet : here;
+    if (String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
+    const key = axis === "rows" ? "r" : "c";
+    if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;   // whole columns don't move on rows
+    const parts = t.parts.map((p) => ({ ...p }));
+    const prefix = t.sheet != null ? sheetRef(t.sheet) + "!" : "";
+    if (count > 0) {
+      let changed = false;
+      if (parts.length === 1 || t.kind === "cell") {
+        const p = parts[0];
+        if (p[key] != null && p[key] >= at) { p[key] += count; changed = true; }
+      } else {
+        const [a, b] = parts;
+        const lo = Math.min(a[key], b[key]), hi = Math.max(a[key], b[key]);
+        // A range grows when rows go in inside it; it moves when they go in above it.
+        for (const p of [a, b]) {
+          if (p[key] == null) continue;
+          if (p[key] === lo && lo >= at) { p[key] += count; changed = true; }
+          else if (p[key] === hi && hi >= at) { p[key] += count; changed = true; }
+        }
+      }
+      if (!changed) return undefined;
+      if (parts.some((p) => p[key] != null && p[key] >= (key === "r" ? MAX_ROWS : MAX_COLS))) return prefix + "#REF!";
+      return refTokenText({ ...t, parts });
+    }
+    const n = -count, end = at + n;           // [at, end) deleted
+    if (t.kind === "cell") {
+      const p = parts[0];
+      if (p[key] >= end) { p[key] -= n; return refTokenText({ ...t, parts }); }
+      if (p[key] >= at) return prefix + "#REF!";
+      return undefined;
+    }
+    const [a, b] = parts;
+    const first = a[key] <= b[key] ? a : b, second = first === a ? b : a;
+    let lo = first[key], hi = second[key];
+    if (lo >= at && hi < end) return prefix + "#REF!";
+    const nlo = lo >= end ? lo - n : lo >= at ? at : lo;
+    const nhi = hi >= end ? hi - n : hi >= at ? at - 1 : hi;
+    if (nlo === lo && nhi === hi) return undefined;
+    first[key] = nlo; second[key] = nhi;
+    return refTokenText({ ...t, parts });
+  });
+}
+
+// A sheet renamed: formulas that name it follow.
+export function renameSheetIn(text, from, to) {
+  return rewriteRefs(text, (t) => {
+    if (t.sheet == null || t.sheet.toLowerCase() !== String(from).toLowerCase()) return undefined;
+    return refTokenText({ ...t, sheet: to });
+  });
+}
+
+// A sheet deleted: references to it become #REF!.
+export function dropSheetIn(text, name) {
+  return rewriteRefs(text, (t) => {
+    if (t.sheet == null || t.sheet.toLowerCase() !== String(name).toLowerCase()) return undefined;
+    return "#REF!";
+  });
+}
+
+// The references in a formula, for colouring them while it is typed: [{start, end, sheet, range}] in order.
+export function refsIn(text) {
+  const out = [];
+  for (const t of tokenize(text)) if (t.type === "ref") out.push({ start: t.start, end: t.end, sheet: t.sheet, range: refRange(t), text: t.text });
+  return out;
+}

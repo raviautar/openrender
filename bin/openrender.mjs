@@ -1,0 +1,573 @@
+#!/usr/bin/env node
+// oa: drive OpenRender from a shell or an agent. Talks to the server's HTTP API. No dependencies.
+
+import fs from "node:fs";
+
+// The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
+// server written as localhost.
+const BASE = (process.env.OPENRENDER_URL || "http://127.0.0.1:4321").replace(/\/+$/, "");
+const LINK = ((process.env.OPENRENDER_PUBLIC_URL || "").trim() || BASE.replace("//127.0.0.1", "//localhost")).replace(/\/+$/, "");
+
+const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, set OPENRENDER_URL to change; links use OPENRENDER_PUBLIC_URL when set)
+
+  openrender help                          this text
+  openrender list [--json]                 every artifact: id, type, title, last change
+  openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title]   make one; prints its id and URL
+                                           (openrender new design-system [title] makes a design system)
+  openrender show <id>                     its details and files
+  openrender url <id>                      its page URL
+  openrender rename <id> <title>           a new title
+  openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
+  openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
+  openrender rm <id>                       move it to the trash
+  openrender files <id>                    its files
+  openrender get <id> <path>               print a file, e.g. project/canvas.json
+  openrender put <id> <path> [file|-]      write a file from a file or stdin (- or nothing)
+  openrender ops <id> [file|-]             apply canvas edits to a design, from JSON: [{"op": "note.add", ...}]
+                                           (the ops are listed at the top of viewer/canvas-ops.js)
+  openrender board <id> [page]             a whiteboard's items, one per line (--json for the whole whiteboard.json)
+  openrender board-ops <id> [file|-]       apply edits to a whiteboard, from JSON: [{"op": "item.add", ...}]
+                                           (the ops are listed at the top of viewer/board-ops.js)
+  openrender doc <id> [tab]                a doc's tab as Markdown (--json for the tabs and the hash too)
+  openrender doc-write <id> [tab] [file|-] replace a tab with Markdown from a file or stdin
+  openrender doc-edit <id> [--tab t] [--suggest] [file|-]
+                                           targeted edits from JSON: [{"find": "old", "replace": "new"},
+                                           {"after_heading": "Risks", "insert": "- more"}, {"replace_section": "Goals",
+                                           "markdown": "..."}, {"append": "..."}]; --suggest makes them suggestions
+  openrender deck <id>                     a deck's slides, one per line: number, id, layout, words (--json for deck.json)
+  openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
+                                           (the ops are listed at the top of viewer/deck-ops.js)
+  openrender versions <id>                 an artifact's versions, newest first: id, when, who (any type)
+  openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks)
+  openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
+  openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
+                                           and row numbers (--json for the values, formulas and formats)
+  openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
+                                           (the ops are listed at the top of viewer/sheet-ops.js)
+  openrender dash <id>                     a dashboard: its meta, filters, look, datasets, files and the last report
+                                           (--json for every document; --report waits up to 20 s for a fresh report)
+  openrender dash-write <id> [file|-]      write a dashboard's documents in one batch, all or none, from JSON:
+                                           [{"op": "set", "path": "datasets/sales", "data": {...}}] (set, update, delete)
+  openrender dash-upload <id> <file>       store a file a dataset can name; prints its url (/_blob/<hash>)
+  openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
+                                           skipped (--json for every file); with a path, that file under project/
+  openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
+                                           {"README.md": "...", "tokens.json": "{...}", "old.md": null} (or {"files": {...}})
+  openrender ds-upload <id> <file> <path>  store a font (fonts/...) or an asset (assets/<Group>/...) in a design system
+
+  openrender comments [id] [--status open|sent|resolved|all]   comment threads and chat, on one artifact or all
+  openrender wait [--timeout <s>]          wait for comments sent to the agent (300 s by default); prints them
+  openrender reply <id> <thread> <text> [--resolve]            answer a thread (and resolve it)
+  openrender resolve <id> <thread>         resolve a thread that was sent to the agent
+                                           Replies are signed OPENRENDER_AGENT, or "Agent".
+
+Add --json to any command for machine output. An open page updates live after every change.
+A design is project/canvas.json plus one project/<board>.dc.html per board: see skills/design/SKILL.md.
+A whiteboard is whiteboard.json, items on pages: see skills/whiteboard/SKILL.md.
+A doc is doc.json plus doc/<tab>.md, Markdown per tab: see skills/docs/SKILL.md.
+A sheet is project/sheet.json plus project/sheets/<id>.json, cells per sheet: see skills/sheets/SKILL.md.
+A dashboard is project/dash, project/datasets and project/files/index.html: see skills/data/SKILL.md.
+A design system is project/tokens.json, README.md, components/ and more: see skills/design-system/SKILL.md.`;
+
+class CliError extends Error {}
+
+async function call(method, p, body, { raw = false, type } = {}) {
+  let res;
+  try {
+    res = await fetch(BASE + p, {
+      method,
+      headers: body == null ? {} : { "content-type": type || "application/json" },
+      body: body == null ? undefined : (type ? body : JSON.stringify(body)),
+    });
+  } catch (e) {
+    throw new CliError(`cannot reach OpenRender at ${BASE} (${e.cause?.code || e.message}); start it with: node server.mjs (or openrender)`);
+  }
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
+    throw new CliError(msg);
+  }
+  return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
+}
+
+const enc = encodeURIComponent;
+const encPath = (p) => p.split("/").map(enc).join("/");
+const out = (s) => process.stdout.write(s.endsWith("\n") ? s : s + "\n");
+const pageUrl = (a) => LINK + (a.url || `/a/${enc(a.id)}`);
+
+function need(args, n, usage) {
+  if (args.length < n) throw new CliError(`usage: ${usage}`);
+}
+
+async function readStdin() {
+  const chunks = [];
+  for await (const c of process.stdin) chunks.push(c);
+  return Buffer.concat(chunks);
+}
+
+// --name value pairs out of the arguments.
+function option(args, name, { flag = false } = {}) {
+  const i = args.indexOf(name);
+  if (i < 0) return flag ? false : null;
+  if (flag) { args.splice(i, 1); return true; }
+  const v = args[i + 1];
+  if (v == null) throw new CliError(`${name} needs a value`);
+  args.splice(i, 2);
+  return v;
+}
+
+const AGENT = (process.env.OPENRENDER_AGENT || "").trim() || "Agent";
+
+function threadLines(list) {
+  if (!list.length) return "no comments";
+  return list.map((t) => {
+    const where = t.kind === "chat" ? "chat"
+      : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
+      : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
+        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
+    const head = `${t.artifact.id}  ${t.thread}  [${t.status}]  ${t.artifact.title} · ${where}`;
+    const msgs = t.messages.map((m) => `    ${m.from}${m.kind === "agent" ? " (agent)" : ""}: ${m.text.replace(/\n/g, "\n      ")}`);
+    return [head, ...msgs, `    ${LINK}${t.link}`].join("\n");
+  }).join("\n\n");
+}
+
+async function main(argv) {
+  const asJson = argv.includes("--json");
+  const args = argv.filter((a) => a !== "--json");
+  const cmd = args.shift();
+  const show = (obj, plain) => out(asJson ? JSON.stringify(obj, null, 2) : plain);
+
+  switch (cmd) {
+    case undefined: case "help": case "-h": case "--help":
+      return out(HELP);
+
+    case "list": case "ls": {
+      const list = await call("GET", "/api/artifacts");
+      if (asJson) return out(JSON.stringify(list.map(({ preview, ...a }) => a), null, 2));
+      if (!list.length) return out("no artifacts yet; make one with: oa new design");
+      return out(list.map((a) => [a.id, a.type, (a.updatedAt || "").slice(0, 16).replace("T", " "),
+        a.title + (a.readOnly ? " (read-only)" : "") + (a.pinned ? " (pinned)" : "")].join("\t")).join("\n"));
+    }
+
+    case "new": {
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system> [title]");
+      const [type, ...rest] = args;
+      const body = { type };
+      if (rest.length) body.title = rest.join(" ");
+      const a = await call("POST", "/api/artifacts", body);
+      return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
+    }
+
+    case "show": {
+      need(args, 1, "openrender show <id>");
+      const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
+      const files = await call("GET", `/api/artifacts/${enc(args[0])}/files`);
+      if (asJson) return out(JSON.stringify({ ...a, url: pageUrl(a), files }, null, 2));
+      const lines = [
+        `id        ${a.id}`, `type      ${a.type}`, `title     ${a.title}`, `url       ${pageUrl(a)}`,
+        `created   ${a.createdAt || "-"}`, `updated   ${a.updatedAt || "-"}`, `opened    ${a.openedAt || "-"}`,
+        `pinned    ${a.pinned ? "yes" : "no"}`, `read-only ${a.readOnly ? "yes" : "no"}`,
+      ];
+      if (a.index) {
+        try {
+          const c = JSON.parse((await call("GET", `/api/artifacts/${enc(a.id)}/files/${encPath(a.index)}`, null, { raw: true })).toString("utf8"));
+          lines.push(`canvas    ${a.index}: ${(c.pages || []).length} pages, ${Object.keys(c.boards || {}).length} boards, ${Object.keys(c.notes || {}).length} notes`);
+        } catch {}
+      }
+      if (a.type === "doc") {
+        try {
+          const d = await call("GET", `/api/artifacts/${enc(a.id)}/doc`);
+          lines.push(`doc       ${d.tabs.length} tab${d.tabs.length === 1 ? "" : "s"}: ${d.tabs.map((t) => `${t.id} “${t.title}” (${t.words} words)`).join(", ")}`);
+        } catch {}
+      }
+      if (a.type === "whiteboard") {
+        try {
+          const { board: b } = await call("GET", `/api/artifacts/${enc(a.id)}/board`);
+          lines.push(`board     whiteboard.json: ${b.pages.length} page${b.pages.length === 1 ? "" : "s"}, ${Object.keys(b.items).length} items`);
+        } catch {}
+      }
+      if (a.source?.url) lines.push(`source    ${a.source.url} (version ${a.source.version || "?"})`);
+      lines.push(`files     ${files.length}`);
+      for (const f of files.slice(0, 40)) lines.push(`  ${f.path}  ${f.size}`);
+      if (files.length > 40) lines.push(`  ... ${files.length - 40} more (openrender files ${a.id})`);
+      return out(lines.join("\n"));
+    }
+
+    case "files": {
+      need(args, 1, "openrender files <id>");
+      const files = await call("GET", `/api/artifacts/${enc(args[0])}/files`);
+      return show(files, files.map((f) => `${f.path}\t${f.size}`).join("\n") || "(no files)");
+    }
+
+    case "url": {
+      need(args, 1, "openrender url <id>");
+      const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
+      return show({ id: a.id, url: pageUrl(a) }, pageUrl(a));
+    }
+
+    case "rename": {
+      need(args, 2, "openrender rename <id> <title>");
+      const [id, ...rest] = args;
+      const a = await call("PATCH", `/api/artifacts/${enc(id)}`, { title: rest.join(" ") });
+      return show(a, `${a.id}\t${a.title}`);
+    }
+
+    case "pin": case "unpin": {
+      need(args, 1, `openrender ${cmd} <id>`);
+      const a = await call("PATCH", `/api/artifacts/${enc(args[0])}`, { pinned: cmd === "pin" });
+      return show(a, `${a.id}\t${a.pinned ? "pinned" : "unpinned"}`);
+    }
+
+    case "dup": case "duplicate": {
+      need(args, 1, "openrender dup <id>");
+      const a = await call("POST", `/api/artifacts/${enc(args[0])}/duplicate`);
+      return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
+    }
+
+    case "rm": case "delete": {
+      need(args, 1, "openrender rm <id>");
+      const r = await call("DELETE", `/api/artifacts/${enc(args[0])}`);
+      return show(r, `${r.id}\tmoved to the trash`);
+    }
+
+    case "get": {
+      need(args, 2, "openrender get <id> <path>");
+      const buf = await call("GET", `/api/artifacts/${enc(args[0])}/files/${encPath(args[1])}`, null, { raw: true });
+      process.stdout.write(buf);
+      return;
+    }
+
+    case "put": {
+      need(args, 2, "openrender put <id> <path> [file|-]");
+      const [id, p, from = "-"] = args;
+      let body;
+      if (from === "-") body = await readStdin();
+      else {
+        try { body = fs.readFileSync(from); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      const r = await call("PUT", `/api/artifacts/${enc(id)}/files/${encPath(p)}?as=agent&name=${enc(AGENT)}`, body, { type: "application/octet-stream" });
+      return show(r, `${r.id}\t${r.path}\t${r.size} bytes`);
+    }
+
+    case "ops": {
+      need(args, 1, "openrender ops <id> [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.ops;
+      const r = await call("POST", `/api/artifacts/${enc(id)}/canvas/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
+      return show(r, `${r.id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
+    }
+
+    case "board": {
+      need(args, 1, "openrender board <id> [page]");
+      const [id, pageId] = args;
+      const r = await call("GET", `/api/artifacts/${enc(id)}/board`);
+      const b = r.board;
+      if (asJson) return out(JSON.stringify(b, null, 2));
+      const pages = pageId ? b.pages.filter((p) => p.id === pageId) : b.pages;
+      if (!pages.length) throw new CliError(`no page ${pageId}; the pages are ${b.pages.map((p) => p.id).join(", ")}`);
+      const order = (b.order || []).filter((k) => b.items[k]).concat(Object.keys(b.items).filter((k) => !(b.order || []).includes(k)));
+      const lines = [];
+      for (const p of pages) {
+        const ids = order.filter((k) => (b.items[k].page ?? b.pages[0].id) === p.id);
+        lines.push(`${p.id}  ${p.name}  (${ids.length} item${ids.length === 1 ? "" : "s"})`);
+        for (const k of ids) {
+          const it = b.items[k];
+          const end = (e) => (e?.item ? e.item + (e.side ? `:${e.side}` : "") : e ? `(${e.x},${e.y})` : "?");
+          const where = it.kind === "connector" ? `${end(it.from)} -> ${end(it.to)}` : `${it.x},${it.y}${it.w ? ` ${it.w}x${it.h ?? ""}` : ""}`;
+          const words = it.text || it.title || it.label || it.name || "";
+          const kind = it.kind === "shape" ? `shape:${it.shape || "rect"}` : it.kind;
+          lines.push(`  ${k}\t${kind}\t${where}${it.parent ? `\tin ${it.parent}` : ""}${words ? `\t${JSON.stringify(words.length > 60 ? words.slice(0, 60) + "…" : words)}` : ""}`);
+        }
+      }
+      return out(lines.join("\n"));
+    }
+
+    case "board-ops": {
+      need(args, 1, "openrender board-ops <id> [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.ops;
+      const r = await call("POST", `/api/artifacts/${enc(id)}/board/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
+      return show(r, `${r.id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
+    }
+
+    case "deck": {
+      need(args, 1, "openrender deck <id>");
+      const [id] = args;
+      const d = await call("GET", `/api/artifacts/${enc(id)}/deck`);
+      if (asJson) return out(JSON.stringify(d, null, 2));
+      const { slideParts } = await import("../viewer/slide-layouts.js");
+      const lines = [`${d.deck.size} (${d.w} x ${d.h}), background ${d.deck.background}, ${d.deck.slides.length} slide${d.deck.slides.length === 1 ? "" : "s"}`];
+      for (const [i, s] of d.deck.slides.entries()) {
+        let text = "";
+        try { text = (await call("GET", `/api/artifacts/${enc(id)}/files/project/${enc(s.file)}`, undefined, { raw: true })).toString("utf8"); } catch {}
+        const words = slideParts(text).filter((p) => p.words).map((p) => p.words.replace(/\s+/g, " ")).join(" | ");
+        lines.push(`${i + 1}\t${s.id}\t${s.layout || "-"}${s.skip ? "\tskipped" : ""}\t${words}${s.notes ? `\tnotes: ${s.notes.replace(/\s+/g, " ").slice(0, 80)}` : ""}`);
+      }
+      return out(lines.join("\n"));
+    }
+
+    case "deck-ops": {
+      need(args, 1, "openrender deck-ops <id> [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.ops;
+      const r = await call("POST", `/api/artifacts/${enc(id)}/deck/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
+      return show(r, `${r.id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
+    }
+
+    case "versions": {
+      need(args, 1, "openrender versions <id>");
+      const list = await call("GET", `/api/artifacts/${enc(args[0])}/versions`);
+      const by = (v) => (v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => a.name + (a.kind === "agent" ? " (agent)" : "")).join(", ");
+      return show(list, list.length ? list.map((v) => `${v.id}\t${v.at}\t${by(v)}${v.current ? "\tcurrent" : ""}${v.restoredFrom ? `\trestored from ${v.restoredFrom}` : ""}`).join("\n") : "no versions yet");
+    }
+
+    case "restore": {
+      need(args, 2, "openrender restore <id> <version>");
+      const [id, v] = args;
+      const r = await call("POST", `/api/artifacts/${enc(id)}/versions/${enc(v)}/restore`, { as: "agent", name: AGENT });
+      return show(r, r.unchanged ? `${v} is the current version already` : `restored ${v}: a new version ${r.version}`);
+    }
+
+    case "turn-into": {
+      need(args, 2, "openrender turn-into <id> doc|design");
+      const [id, to] = args;
+      if (to !== "doc" && to !== "design") throw new CliError("turn a deck into doc or design: oa turn-into <id> doc|design");
+      const r = await call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, as: "agent", name: AGENT });
+      return show({ ...r, url: LINK + r.url }, `${r.id}\t${r.title}\t${LINK}${r.url}`);
+    }
+
+    case "sheet": {
+      const range = option(args, "--range");
+      const formulas = option(args, "--formulas", { flag: true });
+      need(args, 1, "openrender sheet <id> [sheet] [--range A1:F20] [--formulas]");
+      const [id, sheet] = args;
+      const q = new URLSearchParams({ formats: "1", ...(sheet ? { sheet } : {}), ...(range ? { range } : {}), ...(formulas || asJson ? { formulas: "1" } : {}) });
+      const v = await call("GET", `/api/artifacts/${enc(id)}/sheet/values?${q}`);
+      if (asJson) return out(JSON.stringify(v, null, 2));
+      const { sheetTable } = await import("../mcp/sheet-tools.mjs");
+      const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}`, sheetTable(v)];
+      if (formulas && Object.keys(v.formulas || {}).length) lines.push("", ...Object.entries(v.formulas).map(([k, f]) => `${k}\t${f}`));
+      return out(lines.join("\n"));
+    }
+
+    case "sheet-ops": {
+      need(args, 1, "openrender sheet-ops <id> [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.ops;
+      const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
+      return show(r, `${id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
+    }
+
+    case "dash": {
+      const report = option(args, "--report", { flag: true });
+      need(args, 1, "openrender dash <id> [--report]");
+      const [id] = args;
+      const d = await call("GET", `/api/artifacts/${enc(id)}/dash`);
+      const r = report ? await call("GET", `/api/artifacts/${enc(id)}/dash/report?wait=20`) : null;
+      if (asJson) return out(JSON.stringify(r ? { ...d, report: r } : d, null, 2));
+      const lines = [`${d.meta?.title || id} (${id}) · ${LINK}/a/${enc(id)}`];
+      lines.push(`filters: ${Object.keys(d.params || {}).length ? JSON.stringify(d.params) : "none"}`, `look: ${d.look?.system?.name || "default"}${d.look?.tweaks ? ` with ${JSON.stringify(d.look.tweaks)}` : ""}`);
+      const ds = Object.entries(d.datasets || {});
+      lines.push(ds.length ? "datasets:" : "datasets: none");
+      for (const [k, v] of ds) lines.push(`  ${k}\t${v.source?.kind || "?"}\t${v.title || ""}${v.updated?.at ? `\tupdated ${v.updated.at.slice(0, 16).replace("T", " ")}${v.updated.by ? ` by ${v.updated.by}` : ""}` : ""}`);
+      lines.push(`files: ${Object.entries(d.files || {}).map(([k, t]) => `${k} (${t.length} chars)`).join(", ") || "none"}`);
+      const rep = r || d.report || {};
+      if (rep.check) {
+        lines.push(`check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}`);
+        for (const e of rep.check.page || []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
+      } else lines.push(r && !r.open ? "check: none (nobody has the page open)" : "check: none yet");
+      return out(lines.join("\n"));
+    }
+
+    case "dash-write": {
+      need(args, 1, "openrender dash-write <id> [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the writes must be JSON: a list of writes, or {\"writes\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.writes;
+      if (!Array.isArray(list) || !list.length) throw new CliError("the writes are a list: [{\"op\": \"set\", \"path\": \"dash/meta\", \"data\": {\"title\": \"Sales\"}}]");
+      const r = await call("POST", `/api/artifacts/${enc(id)}/dash/write`, { writes: list, client: "cli", as: "agent", name: AGENT });
+      return show(r, `${id}\t${r.paths.length} written: ${r.paths.join(", ")}`);
+    }
+
+    case "dash-upload": {
+      need(args, 2, "openrender dash-upload <id> <file>");
+      const [id, file] = args;
+      let buf;
+      try { buf = fs.readFileSync(file); } catch (e) { throw new CliError(`cannot read ${file}: ${e.code || e.message}`); }
+      const name = file.split(/[\\/]/).pop();
+      const r = await call("POST", `/api/artifacts/${enc(id)}/dash/upload?name=${enc(name)}`, buf, { type: "application/octet-stream" });
+      return show(r, `${r.url}\t${r.name}\t${r.format}\t${r.size} bytes\nuse it as {"kind": "file", "url": "${r.url}", "name": "${r.name}", "format": "${r.format}"}`);
+    }
+
+    case "ds": {
+      need(args, 1, "openrender ds <id> [path]");
+      const [id, file] = args;
+      if (file) {
+        const buf = await call("GET", `/api/artifacts/${enc(id)}/ds/file?path=${enc(file.replace(/^project\//, ""))}`, null, { raw: true });
+        process.stdout.write(buf);
+        return;
+      }
+      if (asJson) return out(JSON.stringify(await call("GET", `/api/artifacts/${enc(id)}/ds`), null, 2));
+      const a = await call("GET", `/api/artifacts/${enc(id)}`);
+      const text = (await call("GET", `/api/artifacts/${enc(id)}/ds/summary`, null, { raw: true })).toString("utf8");
+      return out(`${a.title} (${id}) · ${LINK}/a/${enc(id)}\n\n${text}`);
+    }
+
+    case "ds-write": {
+      need(args, 1, "openrender ds-write <id> [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let files;
+      try { files = JSON.parse(text); } catch { throw new CliError("the files must be JSON: {\"README.md\": \"...\", \"old.md\": null}"); }
+      const note = files && typeof files.note === "string" ? files.note : undefined;
+      if (files && typeof files.files === "object" && !Array.isArray(files.files)) files = files.files;
+      if (!files || typeof files !== "object" || Array.isArray(files) || !Object.keys(files).length) throw new CliError("the files are {path: text | {\"base64\": \"...\"} | null}");
+      const r = await call("POST", `/api/artifacts/${enc(id)}/ds/files`, { files, note, client: "cli", as: "agent", name: AGENT });
+      const lines = [`wrote ${r.wrote.length}, removed ${r.removed.length}${r.skipped?.length ? `, not kept ${r.skipped.length}` : ""}`];
+      for (const x of r.skipped || []) lines.push(`  ${x.path}: ${x.reason}`);
+      lines.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:` : "nothing skipped");
+      for (const d of r.drops || []) lines.push(`  ${d.family}${d.name ? " " + d.name : ""}${d.theme ? ` (${d.theme})` : ""}: ${d.reason}`);
+      return show(r, lines.join("\n"));
+    }
+
+    case "ds-upload": {
+      need(args, 3, "openrender ds-upload <id> <file> <path>");
+      const [id, file, to] = args;
+      let buf;
+      try { buf = fs.readFileSync(file); } catch (e) { throw new CliError(`cannot read ${file}: ${e.code || e.message}`); }
+      const q = new URLSearchParams({ path: to.replace(/^project\//, ""), client: "cli", as: "agent", name: AGENT });
+      const r = await call("POST", `/api/artifacts/${enc(id)}/ds/upload?${q}`, buf, { type: "application/octet-stream" });
+      return show(r, `${r.path}\t${r.size} bytes${r.wrote.includes("tokens.json") ? "\tadded to type.fonts" : ""}`);
+    }
+
+    case "doc": {
+      need(args, 1, "openrender doc <id> [tab]");
+      const [id, tab] = args;
+      const info = await call("GET", `/api/artifacts/${enc(id)}/doc`);
+      const t = tab ? (info.tabs.find((x) => x.id === tab || x.title.toLowerCase() === tab.toLowerCase()) || null) : info.tabs[0];
+      if (!t) throw new CliError(`no tab ${tab}; the tabs are ${info.tabs.map((x) => `${x.id} (${x.title})`).join(", ")}`);
+      const r = await call("GET", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`);
+      if (asJson) return out(JSON.stringify(r, null, 2));
+      process.stdout.write(r.markdown);
+      if (info.tabs.length > 1) process.stderr.write(`(tab ${r.tab} of ${info.tabs.map((x) => x.id).join(", ")})\n`);
+      return;
+    }
+
+    case "doc-write": {
+      need(args, 1, "openrender doc-write <id> [tab] [file|-]");
+      const [id, ...rest] = args;
+      let tab = null, from = "-";
+      if (rest.length === 2) [tab, from] = rest;
+      else if (rest.length === 1) { if (rest[0] === "-" || fs.existsSync(rest[0])) from = rest[0]; else tab = rest[0]; }
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      const info = await call("GET", `/api/artifacts/${enc(id)}/doc`);
+      const t = tab ? info.tabs.find((x) => x.id === tab || x.title.toLowerCase() === tab.toLowerCase()) : info.tabs[0];
+      if (!t) throw new CliError(`no tab ${tab}; the tabs are ${info.tabs.map((x) => x.id).join(", ")}`);
+      const r = await call("PUT", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`, { markdown: text, client: "cli", as: "agent", name: AGENT });
+      return show(r, `${id}\t${t.id}\t${r.unchanged ? "unchanged" : "written"}`);
+    }
+
+    case "doc-edit": {
+      const tab = option(args, "--tab");
+      const suggest = option(args, "--suggest", { flag: true });
+      need(args, 1, "openrender doc-edit <id> [--tab t] [--suggest] [file|-]");
+      const [id, from = "-"] = args;
+      let text;
+      if (from === "-") text = (await readStdin()).toString("utf8");
+      else {
+        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+      }
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the edits must be JSON: a list of edits, or {\"edits\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.edits;
+      const info = await call("GET", `/api/artifacts/${enc(id)}/doc`);
+      const t = tab ? info.tabs.find((x) => x.id === tab || x.title.toLowerCase() === tab.toLowerCase()) : info.tabs[0];
+      if (!t) throw new CliError(`no tab ${tab}; the tabs are ${info.tabs.map((x) => x.id).join(", ")}`);
+      const r = await call("POST", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}/edits`, { edits: list, suggest, client: "cli", as: "agent", name: AGENT });
+      return show(r, suggest ? `${id}\t${t.id}\t${r.suggestions.length} suggestion${r.suggestions.length === 1 ? "" : "s"}` : `${id}\t${t.id}\t${r.changed ? "changed" : "unchanged"}`);
+    }
+
+    case "comments": {
+      const status = option(args, "--status") || "open";
+      const q = new URLSearchParams({ status, as: "agent" });
+      if (args[0]) q.set("id", args[0]);
+      const list = await call("GET", `/api/comments?${q}`);
+      return show(list.map((t) => ({ ...t, link: LINK + t.link })), threadLines(list));
+    }
+
+    case "wait": {
+      const timeout = Number(option(args, "--timeout") ?? 300);
+      if (!Number.isFinite(timeout) || timeout < 0) throw new CliError("--timeout is a number of seconds");
+      const end = Date.now() + Math.min(1800, timeout) * 1000;
+      for (;;) {
+        const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+        const got = await call("GET", `/api/comments/wait?timeout=${Math.min(60, left)}&name=${enc(AGENT)}`);
+        if (got.length || Date.now() >= end) return show(got.map((t) => ({ ...t, link: LINK + t.link })), got.length ? threadLines(got) : "nothing sent to the agent");
+      }
+    }
+
+    case "reply": {
+      const resolve = option(args, "--resolve", { flag: true });
+      need(args, 3, "openrender reply <id> <thread> <text> [--resolve]");
+      const [id, thread, ...words] = args;
+      const t = await call("POST", `/api/artifacts/${enc(id)}/comments/${enc(thread)}/messages`, { text: words.join(" "), as: "agent", name: AGENT, ...(resolve ? { resolve: true } : {}) });
+      return show(t, `${t.id}\treplied${t.resolved ? " and resolved" : ""}`);
+    }
+
+    case "resolve": {
+      need(args, 2, "openrender resolve <id> <thread>");
+      const t = await call("PATCH", `/api/artifacts/${enc(args[0])}/comments/${enc(args[1])}`, { resolved: true, as: "agent", name: AGENT });
+      return show(t, `${t.id}\tresolved`);
+    }
+
+    default:
+      throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: oa help`);
+  }
+}
+
+main(process.argv.slice(2)).catch((e) => {
+  process.stderr.write(`openrender: ${e instanceof CliError ? e.message : e.stack || e}\n`);
+  process.exitCode = 1;
+});

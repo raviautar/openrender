@@ -1,0 +1,734 @@
+// OpenRender MCP tools: what an agent can do, as tool definitions and their handlers. Every handler
+// talks to the server's HTTP API, so each write goes through the same store as the browser and the CLI,
+// and every open page updates live. No dependencies.
+//
+// makeTools({client, link, agent}) -> {list: [tool definitions], call(name, args) -> text}
+//   client.call(method, path, body?, {raw?, type?})   the HTTP API (see lib/http.mjs)
+//   link(path)                                        a link people can open, e.g. link("/a/<id>")
+//   agent()                                           the name replies are signed with (the MCP client's name)
+
+import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
+import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
+import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
+import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
+import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
+import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
+
+export class ToolError extends Error {}
+
+const enc = encodeURIComponent;
+// How many versions the artifact keeps (list_versions lists them).
+async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
+const encPath = (p) => String(p).split("/").map(enc).join("/");
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).join("");
+
+export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
+export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen"];
+const BOARD_GAP = 80;                         // between boards in a row
+const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+
+// ---------- schemas
+
+const id = { type: "string", description: "The artifact's id, as list_artifacts or create_artifact gives it." };
+const num = (description) => ({ type: "number", description });
+const str = (description) => ({ type: "string", description });
+const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+
+const boardFields = {
+  html: str("The board file. Either a whole board file (<!doctype html> ... with <script src=\"./support.js\">, <x-dc> and the text/x-dc block), or just the screen's markup, which is wrapped in that skeleton for you. Styles go in <helmet><style>...</style></helmet>."),
+  x: num("Left edge on the canvas, in pixels at 100%. Leave x and y out to place the board 80 px right of the last board on its page."),
+  y: num("Top edge on the canvas, in pixels at 100%."),
+  w: num("Width in pixels: 390 for a phone, 1280 to 1440 for a web page."),
+  h: num("Height in pixels: 844 for a phone, about 800 to 900 for a web page's first screen."),
+  title: str("The name shown above the board. Defaults to the board's name."),
+  page: str("The page id the board sits on (see get_canvas). Defaults to the first page."),
+  interactive: { type: "boolean", description: "True when the board links to other boards (<a href=\"Other.dc.html\">), so Play can walk it as a prototype." },
+  radius: num("Corner radius in pixels (0 by default)."),
+};
+
+const noteFields = {
+  page: str("The page id. Defaults to the first page."),
+  x: num("Left edge (or the start point of an arrow or line), in canvas pixels."),
+  y: num("Top edge (or the start point of an arrow or line)."),
+  text: str("sticky and title: the text. In a sticky, lines starting with \"• \" become a bulleted list."),
+  w: num("sticky: width (240 by default). rect, oval: width."),
+  h: num("rect, oval: height."),
+  size: num("sticky: text size (16 by default). title: text size (75 by default)."),
+  maxW: num("title: the widest it may get before it wraps."),
+  fill: str(`sticky: one of ${STICKY_FILLS.join(", ")} (yellow by default). rect, oval: one of those names or a CSS colour (light gray by default).`),
+  x2: num("arrow, line: the end point's x (an arrow's head is here)."),
+  y2: num("arrow, line: the end point's y."),
+  d: str("pen: an SVG path, relative to (x, y), e.g. \"M0 0 L120 40 L200 10\"."),
+  color: str("rect, oval: the border colour. pen: the stroke colour. A CSS colour."),
+  width: num("arrow, line, pen, rect, oval: stroke width in pixels."),
+};
+
+export const TOOLS = [
+  {
+    name: "list_artifacts",
+    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard) or design-system; pulled canvases are read-only designs), title, last change, and the link to open it.",
+    inputSchema: obj({}),
+  },
+  {
+    name: "create_artifact",
+    description: "Make a new artifact and get its id and the link to open it. Give the user the link right away: they watch it in the browser while you build. Types today: design (pages of boards: screens, web pages), whiteboard (stickies, shapes, sections, connectors, drawings; see get_whiteboard and add_items) doc (a document in tabs of Markdown; see get_doc and write_doc), slides (a deck: one HTML file per slide; see get_deck and add_slide) sheet (a spreadsheet: cells with values and formulas the user sees worked out; see get_sheet and set_cells) dashboard (alias data: a page of numbers, charts and tables drawn from datasets, every number showing where it came from; see get_dashboard and edit_dashboard) and design-system (a brand's README, tokens across themes, type, spacing, radii, shadows, components with live previews, and assets, that other artifacts use; see get_design_system and write_design_system).",
+    inputSchema: obj({ type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system"], description: "design, whiteboard, doc, slides (a deck), sheet (a spreadsheet), dashboard (data is the same) or design-system." }, title: str("The title. Optional.") }, ["type"]),
+  },
+  {
+    name: "get_artifact",
+    description: "One artifact's details: type, title, times, pinned, read-only, its files, and how many pages and boards, notes or items it has.",
+    inputSchema: obj({ id }, ["id"]),
+  },
+  {
+    name: "rename_artifact",
+    description: "Give an artifact a new title. Open pages show it at once.",
+    inputSchema: obj({ id, title: str("The new title.") }, ["id", "title"]),
+  },
+  {
+    name: "duplicate_artifact",
+    description: "Copy an artifact. The copy is always editable, so this is how to edit a read-only pulled canvas.",
+    inputSchema: obj({ id }, ["id"]),
+  },
+  {
+    name: "delete_artifact",
+    description: "Move an artifact to the trash folder in the data folder. Only when the user asks for it.",
+    inputSchema: obj({ id }, ["id"]),
+  },
+  {
+    name: "open_url",
+    description: "The link to an artifact (optionally to one page or one board). With a board and play: true, the link plays that board as the user would (a prototype: its links to other boards open them). With open: true on macOS it also opens it in the default browser.",
+    inputSchema: obj({
+      id, page: str("A page id, to link straight to that page."), board: str("A board name, to link straight to that board."),
+      play: { type: "boolean", description: "With board: a link that plays the board full size (#play-<board>), not one that shows it on the canvas." },
+      open: { type: "boolean", description: "macOS: also open the link in the browser." },
+    }, ["id"]),
+  },
+  {
+    name: "list_files",
+    description: "An artifact's files with their sizes. A design is project/canvas.json plus one project/<name>.dc.html per board, and images in assets/.",
+    inputSchema: obj({ id }, ["id"]),
+  },
+  {
+    name: "read_file",
+    description: "Read one file of an artifact, e.g. project/canvas.json or project/Home.dc.html. Read before you write: the user may have changed it in the meantime.",
+    inputSchema: obj({ id, path: str("The file's path inside the artifact.") }, ["id", "path"]),
+  },
+  {
+    name: "write_file",
+    description: "Write one file of an artifact (made if it is new). Open pages update at once. For boards and notes, add_board, update_board and add_note are easier than writing canvas.json by hand.",
+    inputSchema: obj({
+      id, path: str("The file's path inside the artifact, e.g. project/Home.dc.html or assets/logo.png."),
+      content: str("The file's content: text, or base64 when encoding is base64."),
+      encoding: { type: "string", enum: ["utf8", "base64"], description: "utf8 (default) or base64 for images and other binary files." },
+    }, ["id", "path", "content"]),
+  },
+  {
+    name: "get_canvas",
+    description: "A design's canvas.json: its pages, boards (file name -> place, size, title, page) and notes (stickies, titles, arrows, shapes), with versions: how many versions the design keeps (list_versions lists them; it is not part of canvas.json). Read it before changing a design.",
+    inputSchema: obj({ id, page: str("Only the boards and notes on this page id. Optional.") }, ["id"]),
+  },
+  {
+    name: "add_board",
+    description: "Add a board (one screen or web page) to a design: writes its file and its place on the canvas. Leave x and y out to put it 80 px right of the last board on the page. Returns the board's link.",
+    inputSchema: obj({ id, name: str("The board's file name, e.g. Home or Home.dc.html (letters, digits, dot, dash, underscore). Links between boards use it: <a href=\"Home.dc.html\">."), ...boardFields }, ["id", "name", "html", "w", "h"]),
+  },
+  {
+    name: "update_board",
+    description: "Change a board: its markup (html), place, size, title, page, interactive flag or corner radius. Only the fields you give change.",
+    inputSchema: obj({ id, name: str("The board's file name, e.g. Home.dc.html."), ...boardFields }, ["id", "name"]),
+  },
+  {
+    name: "remove_board",
+    description: "Remove a board from a design: its place on the canvas and its file.",
+    inputSchema: obj({ id, name: str("The board's file name.") }, ["id", "name"]),
+  },
+  {
+    name: "add_note",
+    description: "Add a note to a design's canvas: a sticky (a coloured note with text), a title (big text above a row of boards), an arrow or line between two points, a rect or oval shape, or a pen stroke. Returns the note's id.",
+    inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS, description: "What to add." }, ...noteFields }, ["id", "kind", "x", "y"]),
+  },
+  {
+    name: "update_note",
+    description: "Change a note: move it, change its text, size, colour or end points. Only the fields you give change; the kind stays.",
+    inputSchema: obj({ id, note: str("The note's id, from add_note or get_canvas."), ...noteFields }, ["id", "note"]),
+  },
+  {
+    name: "remove_note",
+    description: "Remove a note from a design's canvas.",
+    inputSchema: obj({ id, note: str("The note's id.") }, ["id", "note"]),
+  },
+  {
+    name: "add_page",
+    description: "Add a page to a design or a whiteboard, at the end of its page list. On a whiteboard, parent makes it a subpage of that page (after its other subpages). Returns the page's id and link.",
+    inputSchema: obj({ id, name: str("The page's name, e.g. Sign-up flow."), parent: str("Whiteboards: the page id this one goes under, as a subpage. Optional.") }, ["id", "name"]),
+  },
+  {
+    name: "move_page",
+    description: "Move a page of a design or a whiteboard: at is its new place among its siblings (from 0; a whiteboard's subpages move with it). On a whiteboard, parent puts it under another page (null: back to the top level); a page can't go under its own subpage.",
+    inputSchema: obj({
+      id, page: str("The page id."), at: num("The new place among its siblings, from 0. Optional."),
+      parent: { type: ["string", "null"], description: "Whiteboards: the page to put it under, or null for the top level. Optional." },
+    }, ["id", "page"]),
+  },
+  {
+    name: "rename_page",
+    description: "Give a page of a design or a whiteboard a new name.",
+    inputSchema: obj({ id, page: str("The page id (see get_canvas)."), name: str("The new name.") }, ["id", "page", "name"]),
+  },
+  {
+    name: "remove_page",
+    description: "Remove a page from a design or a whiteboard. Refused while the page holds boards, notes or items, unless force is true: then they go too, board files included. Each keeps at least one page. Only when the user asks.",
+    inputSchema: obj({ id, page: str("The page id."), force: { type: "boolean", description: "Also remove what is on the page." } }, ["id", "page"]),
+  },
+  {
+    name: "get_tweaks",
+    description: "A design's tweaks: the controls you defined so the user can try variations on every board (a brand colour, a corner radius, density, dark mode), each with your value, and the values the user turned them to.",
+    inputSchema: obj({ id }, ["id"]),
+  },
+  {
+    name: "set_tweaks",
+    description: "Define a design's tweaks; the list you give replaces the old one. Each tweak sets the CSS variable --<var> (var defaults to id) on every board, so a board opts in with var(--accent, #2f6bff). type: color, number (min, max, step, unit), select (options), toggle (sets 1/0 and data-<var>=\"true\"/\"false\" on <html>) or text. The user's values stay unless you change a tweak's type or value. At most 40.",
+    inputSchema: obj({
+      id,
+      tweaks: {
+        type: "array",
+        description: "The tweaks, in the order the Tweaks tab shows them.",
+        items: obj({
+          id: str("A name: letters, digits, dash, underscore; starts with a letter."),
+          label: str("What the Tweaks tab calls it, e.g. Accent."),
+          type: { type: "string", enum: ["color", "number", "select", "toggle", "text"] },
+          value: { description: "Your value: a colour (#2f6bff), a number, one of the options, true/false, or text." },
+          var: str("The CSS variable, without --. Defaults to id. Optional."),
+          min: num("Number: the least. Optional."), max: num("Number: the most. Optional."), step: num("Number: the step. Optional."),
+          unit: str("Number: the unit put after it, e.g. px. Optional."),
+          options: { type: "array", description: "Select: the choices, as strings or {label, value}.", items: {} },
+          description: str("A line shown on hover. Optional."),
+        }, ["id", "type", "value"]),
+      },
+    }, ["id", "tweaks"]),
+  },
+  ...BOARD_TOOLS,
+  ...DOC_TOOLS,
+  ...SLIDE_TOOLS,
+  ...SHEET_TOOLS,
+  ...DASH_TOOLS,
+  ...DS_TOOLS,
+  {
+    name: "list_comments",
+    description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages and a link. Without id, across every artifact. status: open (default: not resolved), sent (sent to you and not answered yet), resolved, or all.",
+    inputSchema: obj({ id: { ...id, description: "Only this artifact. Optional." }, status: { type: "string", enum: ["open", "sent", "resolved", "all"], description: "open (default), sent, resolved or all." } }),
+  },
+  {
+    name: "wait_for_comments",
+    description: "Wait until the user sends comments or chat messages to the agent, then get them (each sent thread is handed out once). Returns [] when the time runs out. This is the comments loop: wait, make each change, reply_to_comment, then wait again. While you wait, the user's page shows that an agent is listening.",
+    inputSchema: obj({ timeout_s: num("How long to wait, in seconds: 300 by default, at most 1800.") }),
+  },
+  {
+    name: "reply_to_comment",
+    description: "Answer a comment thread or a chat message. Say in one or two plain lines what you changed. resolve: true also resolves the thread, which you may do only for threads sent to you.",
+    inputSchema: obj({ id, thread: str("The thread id, from wait_for_comments or list_comments."), text: str("The reply."), resolve: { type: "boolean", description: "Also resolve the thread (only threads sent to you)." } }, ["id", "thread", "text"]),
+  },
+  {
+    name: "resolve_comment",
+    description: "Resolve a comment thread that was sent to you, once its change is made. Threads the user did not send to you are theirs to resolve.",
+    inputSchema: obj({ id, thread: str("The thread id.") }, ["id", "thread"]),
+  },
+];
+
+// ---------- the handlers
+
+export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener }) {
+  const artifactLink = (aid, hash = "") => link(`/a/${enc(aid)}`) + hash;
+  const pretty = (v) => JSON.stringify(v, null, 2);
+
+  async function getArtifact(aid) {
+    need(aid, "id");
+    return client.call("GET", `/api/artifacts/${enc(aid)}`);
+  }
+
+  async function readText(aid, p) {
+    return (await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}`, null, { raw: true })).toString("utf8");
+  }
+
+  async function writeBytes(aid, p, body) {
+    return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?as=agent&name=${enc(agent() || "Agent")}`, body, { type: "application/octet-stream" });
+  }
+
+  // A design's canvas, for changing: refuses read-only canvases and other types with a plain message.
+  async function loadCanvas(aid, { write = true } = {}) {
+    const a = await getArtifact(aid);
+    if (a.type !== "design") throw new ToolError(`${aid} is a ${a.type}; this tool works on designs`);
+    if (write && a.readOnly) throw new ToolError(`${aid} is a pulled canvas and read-only; duplicate_artifact makes an editable copy`);
+    const index = a.index || "project/canvas.json";
+    let c;
+    try { c = JSON.parse(await readText(aid, index)); } catch (e) {
+      if (e instanceof ToolError) throw e;
+      throw new ToolError(`${index} in ${aid} is not valid JSON: ${e.message}`);
+    }
+    c.pages = Array.isArray(c.pages) ? c.pages : [];
+    c.boards = c.boards && typeof c.boards === "object" ? c.boards : {};
+    c.order = Array.isArray(c.order) ? c.order : [];
+    c.notes = c.notes && typeof c.notes === "object" ? c.notes : {};
+    c.noteOrder = Array.isArray(c.noteOrder) ? c.noteOrder : [];
+    if (!c.pages.length) c.pages.push({ id: "p1", name: "Page 1" });
+    const dir = index.includes("/") ? index.slice(0, index.lastIndexOf("/") + 1) : "";
+    return { a, c, dir };
+  }
+
+  // Changes go to the server as canvas ops (viewer/canvas-ops.js): it applies them to the latest canvas.json,
+  // so edits the user makes in the browser meanwhile are kept.
+  function ops(aid, list) {
+    return client.call("POST", `/api/artifacts/${enc(aid)}/canvas/ops`, { ops: list, client: "mcp", as: "agent", name: agent() || "Agent" });
+  }
+
+  function pageName(name) {
+    need(name, "name");
+    const n = String(name).replace(/\s+/g, " ").trim();
+    if (!n) throw new ToolError("name must not be empty");
+    return n;
+  }
+
+  function pageFor(c, page) {
+    if (page == null) return c.launch?.page && c.pages.some((p) => p.id === c.launch.page) ? c.launch.page : c.pages[0].id;
+    if (!c.pages.some((p) => p.id === page)) {
+      throw new ToolError(`no page ${JSON.stringify(page)}; the pages are ${c.pages.map((p) => `${p.id} (${p.name})`).join(", ")}`);
+    }
+    return page;
+  }
+  const pageOf = (c, item) => item.page ?? c.pages[0]?.id;
+
+  function boardsOn(c, pageId) {
+    const seen = new Set();
+    const files = c.order.filter((f) => c.boards[f] && !seen.has(f) && seen.add(f))
+      .concat(Object.keys(c.boards).filter((f) => !seen.has(f)));
+    return files.filter((f) => pageOf(c, c.boards[f]) === pageId).map((f) => ({ file: f, b: c.boards[f] }));
+  }
+
+  // 80 px right of the right-most board on the page, level with the last board added.
+  function freeSpot(c, pageId) {
+    const on = boardsOn(c, pageId).filter(({ b }) => isNum(b.x) && isNum(b.y) && isNum(b.w));
+    if (!on.length) return { x: 0, y: 0 };
+    const right = Math.max(...on.map(({ b }) => b.x + b.w));
+    return { x: right + BOARD_GAP, y: on[on.length - 1].b.y };
+  }
+
+  function boardFile(name) {
+    need(name, "name");
+    const base = String(name).trim().replace(/\.dc\.html$/i, "");
+    if (!BOARD_NAME.test(base)) throw new ToolError(`bad board name ${JSON.stringify(name)}: use letters, digits, dot, dash or underscore, e.g. Home or Sign-up`);
+    return base + ".dc.html";
+  }
+
+  function boardPatch(args, b) {
+    for (const k of ["x", "y", "w", "h", "radius"]) {
+      if (args[k] == null) continue;
+      if (!isNum(args[k])) throw new ToolError(`${k} must be a number`);
+      if ((k === "w" || k === "h") && args[k] <= 0) throw new ToolError(`${k} must be more than 0`);
+      b[k] = args[k];
+    }
+    if (args.title != null) b.title = String(args.title);
+    if (args.interactive != null) b.is_interactive = !!args.interactive;
+    return b;
+  }
+
+  function noteFromArgs(kind, args, n = {}) {
+    const set = (k, v) => { if (v != null) n[k] = v; };
+    for (const k of ["x", "y", "w", "h", "x2", "y2", "size", "maxW", "width"]) {
+      if (args[k] != null && !isNum(args[k])) throw new ToolError(`${k} must be a number`);
+    }
+    set("x", args.x); set("y", args.y);
+    const css = () => (n.css = n.css && typeof n.css === "object" ? n.css : {});
+    if (kind === "sticky") {
+      set("text", args.text); set("w", args.w); set("size", args.size);
+      if (args.fill != null) {
+        if (!STICKY_FILLS.includes(args.fill)) throw new ToolError(`a sticky's fill is one of ${STICKY_FILLS.join(", ")}`);
+        n.fill = args.fill;
+      }
+    } else if (kind === "title1") {
+      set("text", args.text); set("size", args.size); set("maxW", args.maxW);
+    } else if (kind === "arrow" || kind === "line") {
+      set("x2", args.x2); set("y2", args.y2);
+      if (args.width != null) css()["stroke-width"] = String(args.width);
+    } else if (kind === "rect" || kind === "oval") {
+      set("w", args.w); set("h", args.h); set("fill", args.fill);
+      if (args.color != null) css().stroke = String(args.color);
+      if (args.width != null) css()["stroke-width"] = String(args.width);
+    } else if (kind === "pen") {
+      set("d", args.d);
+      if (args.color != null) css().stroke = String(args.color);
+      if (args.width != null) css()["stroke-width"] = String(args.width);
+    }
+    return n;
+  }
+
+  function checkNote(kind, n) {
+    const miss = (keys) => keys.filter((k) => n[k] == null || n[k] === "");
+    const want = { sticky: ["x", "y", "text"], title1: ["x", "y", "text"], arrow: ["x", "y", "x2", "y2"], line: ["x", "y", "x2", "y2"],
+      rect: ["x", "y", "w", "h"], oval: ["x", "y", "w", "h"], pen: ["x", "y", "d"] }[kind];
+    const m = miss(want);
+    if (m.length) throw new ToolError(`a ${kind === "title1" ? "title" : kind} needs ${m.join(", ")}`);
+  }
+
+  const handlers = {
+    async list_artifacts() {
+      const list = await client.call("GET", "/api/artifacts");
+      return pretty(list.map((a) => ({
+        id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
+        ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
+      })));
+    },
+
+    async create_artifact({ type, title }) {
+      need(type, "type");
+      const a = await client.call("POST", "/api/artifacts", title == null ? { type } : { type, title });
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work." });
+    },
+
+    async get_artifact({ id: aid }) {
+      const a = await getArtifact(aid);
+      const files = await client.call("GET", `/api/artifacts/${enc(aid)}/files`);
+      const out = { ...a, url: artifactLink(aid), files };
+      if (a.type === "design" && a.index) {
+        try {
+          const c = JSON.parse(await readText(aid, a.index));
+          out.canvas = {
+            pages: (c.pages || []).map((p) => ({ id: p.id, name: p.name, boards: Object.values(c.boards || {}).filter((b) => (b.page ?? c.pages?.[0]?.id) === p.id).length })),
+            boards: Object.keys(c.boards || {}).length, notes: Object.keys(c.notes || {}).length,
+          };
+        } catch {}
+      }
+      if (a.type === "doc") {
+        try {
+          const d = await client.call("GET", `/api/artifacts/${enc(aid)}/doc`);
+          out.doc = { tabs: d.tabs.map((t) => ({ id: t.id, title: t.title, words: t.words, headings: t.headings.map((h) => h.text) })) };
+        } catch {}
+      }
+      if (a.type === "slides") {
+        try {
+          const d = await client.call("GET", `/api/artifacts/${enc(aid)}/deck`);
+          out.deck = { size: d.deck.size, slides: d.deck.slides.length, sections: d.deck.sections.map((s) => s.name), read: "get_deck lists each slide's words" };
+        } catch {}
+      }
+      if (a.type === "sheet") {
+        try { out.sheet = { ...(await client.call("GET", `/api/artifacts/${enc(aid)}/sheet/info`)), read: "get_sheet shows a sheet's values" }; } catch {}
+      }
+      if (a.type === "whiteboard") {
+        try {
+          const { board: b } = await client.call("GET", `/api/artifacts/${enc(aid)}/board`);
+          out.whiteboard = { pages: b.pages.map((p) => ({ id: p.id, name: p.name, items: Object.values(b.items).filter((it) => (it.page ?? b.pages[0].id) === p.id).length })), items: Object.keys(b.items).length };
+        } catch {}
+      }
+      return pretty(out);
+    },
+
+    async rename_artifact({ id: aid, title }) {
+      need(aid, "id"); need(title, "title");
+      const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { title });
+      return pretty({ id: a.id, title: a.title, url: artifactLink(a.id) });
+    },
+
+    async duplicate_artifact({ id: aid }) {
+      need(aid, "id");
+      const a = await client.call("POST", `/api/artifacts/${enc(aid)}/duplicate`);
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id) });
+    },
+
+    async delete_artifact({ id: aid }) {
+      need(aid, "id");
+      await client.call("DELETE", `/api/artifacts/${enc(aid)}`);
+      return `Moved ${aid} to the trash.`;
+    },
+
+    async open_url({ id: aid, page, board, play, open }) {
+      const a = await getArtifact(aid);
+      let hash = "";
+      if (play && !board) throw new ToolError("play needs a board: the board to play");
+      if (board && play) {
+        if (a.type !== "design") throw new ToolError(`${aid} is a ${a.type}; play links are for a design's boards`);
+        hash = `#play-${enc(boardFile(board).replace(/\.dc\.html$/, ""))}`;
+      } else if (board) hash = `#artboard-${enc(boardFile(board))}`;
+      else if (page) hash = `#page-${enc(page)}`;
+      const url = artifactLink(a.id, hash);
+      if (!open) return url;
+      if (platform !== "darwin") return `${url}\n(Opening a browser from here works on macOS only; give the user the link.)`;
+      try { opener(url); } catch (e) { return `${url}\n(Could not open the browser: ${e.message})`; }
+      return `${url}\nOpened in the browser.`;
+    },
+
+    async list_files({ id: aid }) {
+      need(aid, "id");
+      return pretty(await client.call("GET", `/api/artifacts/${enc(aid)}/files`));
+    },
+
+    async read_file({ id: aid, path }) {
+      need(aid, "id"); need(path, "path");
+      const buf = await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(path)}`, null, { raw: true });
+      if (buf.includes(0)) return `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`;
+      return buf.toString("utf8");
+    },
+
+    async write_file({ id: aid, path, content, encoding = "utf8" }) {
+      need(aid, "id"); need(path, "path");
+      if (typeof content !== "string") throw new ToolError("content must be text");
+      const body = encoding === "base64" ? Buffer.from(content, "base64") : Buffer.from(content, "utf8");
+      const r = await writeBytes(aid, path, body);
+      return pretty({ ...r, url: artifactLink(aid) });
+    },
+
+    async get_canvas({ id: aid, page }) {
+      const { c, a } = await loadCanvas(aid, { write: false });
+      const sys = await systemNote(a);
+      // versions: how many the design keeps (list_versions lists them); not part of canvas.json
+      const versions = a.readOnly ? 0 : await versionCount(client, aid);
+      const head = sys ? sys + "\n" : "";
+      if (page == null) return head + pretty({ versions, ...c });
+      const p = pageFor(c, page);
+      const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
+      const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
+      return head + pretty({ versions, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
+    },
+
+    async add_board(args) {
+      const file = boardFile(args.name);
+      if (typeof args.html !== "string" || !args.html.trim()) throw new ToolError("html is needed: the board's markup");
+      for (const k of ["w", "h"]) if (!isNum(args[k]) || args[k] <= 0) throw new ToolError(`${k} is needed: a number of pixels`);
+      const { c, a } = await loadCanvas(args.id);
+      if (c.boards[file]) throw new ToolError(`board ${file} is already there; use update_board to change it`);
+      const page = pageFor(c, args.page);
+      const spot = freeSpot(c, page);
+      const b = boardPatch({ ...args, x: args.x ?? spot.x, y: args.y ?? spot.y }, { page });
+      if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
+      const html = boardHtml(args.html, b.w, b.h);
+      await ops(a.id, [{ op: "board.add", file, entry: b, html }]);
+      return pretty({ board: file, ...b, url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
+    },
+
+    async update_board(args) {
+      const file = boardFile(args.name);
+      const { c, a } = await loadCanvas(args.id);
+      const b = c.boards[file];
+      if (!b) throw new ToolError(`no board ${file}; the boards are ${Object.keys(c.boards).join(", ") || "none yet"}`);
+      const set = boardPatch(args, {});
+      if (args.page != null) set.page = pageFor(c, args.page);
+      const list = [];
+      if (Object.keys(set).length) list.push({ op: "board.update", file, set });
+      if (args.html != null) {
+        if (typeof args.html !== "string" || !args.html.trim()) throw new ToolError("html must be the board's markup");
+        list.push({ op: "board.html", file, html: boardHtml(args.html, set.w ?? b.w, set.h ?? b.h) });
+      }
+      if (!list.length) throw new ToolError("nothing to change: give html, x, y, w, h, title, page, interactive or radius");
+      await ops(a.id, list);
+      return pretty({ board: file, ...b, ...set, url: artifactLink(a.id, `#artboard-${enc(file)}`) });
+    },
+
+    async remove_board(args) {
+      const file = boardFile(args.name);
+      const { c, a } = await loadCanvas(args.id);
+      if (!c.boards[file]) throw new ToolError(`no board ${file}`);
+      await ops(a.id, [{ op: "board.remove", file }]);
+      return `Removed ${file}.`;
+    },
+
+    async add_note(args) {
+      const kind = args.kind === "title" ? "title1" : args.kind;
+      if (!NOTE_KINDS.includes(args.kind)) throw new ToolError(`kind is one of ${NOTE_KINDS.join(", ")}`);
+      const { c, a } = await loadCanvas(args.id);
+      const page = pageFor(c, args.page);
+      const n = noteFromArgs(kind, args, kind === "sticky" ? { page } : { kind, page });
+      if (kind === "sticky") { n.w ??= 240; n.size ??= 16; }
+      if (kind === "title1") n.size ??= 75;
+      checkNote(kind, n);
+      let nid;
+      do nid = "n" + shortId(); while (c.notes[nid]);
+      await ops(a.id, [{ op: "note.add", id: nid, note: n }]);
+      return pretty({ note: nid, ...n, url: artifactLink(a.id, `#page-${enc(page)}`) });
+    },
+
+    async update_note(args) {
+      need(args.note, "note");
+      const { c, a } = await loadCanvas(args.id);
+      const n = c.notes[args.note];
+      if (!n) throw new ToolError(`no note ${args.note}`);
+      const kind = n.kind || "sticky";
+      const set = noteFromArgs(kind, args, {});
+      if (set.css) set.css = { ...(n.css || {}), ...set.css };
+      if (args.page != null) set.page = pageFor(c, args.page);
+      if (!Object.keys(set).length) throw new ToolError("nothing to change");
+      const merged = { ...n, ...set };
+      checkNote(kind, merged);
+      await ops(a.id, [{ op: "note.update", id: args.note, set }]);
+      return pretty({ note: args.note, ...merged });
+    },
+
+    async remove_note(args) {
+      need(args.note, "note");
+      const { c, a } = await loadCanvas(args.id);
+      if (!c.notes[args.note]) throw new ToolError(`no note ${args.note}`);
+      await ops(a.id, [{ op: "note.remove", id: args.note }]);
+      return `Removed note ${args.note}.`;
+    },
+
+    async add_page(args) {
+      const name = pageName(args.name);
+      if (await isBoard(args.id)) return board.pages.add(args.id, name, args.parent);
+      if (args.parent != null) throw new ToolError("a design's pages don't nest; parent works on whiteboards");
+      const { a } = await loadCanvas(args.id);
+      const r = await ops(a.id, [{ op: "page.add", page: { name } }]);
+      const pid = r.results[0].id;
+      return pretty({ page: pid, name, url: artifactLink(a.id, `#page-${enc(pid)}`) });
+    },
+
+    async rename_page(args) {
+      need(args.page, "page");
+      const name = pageName(args.name);
+      if (await isBoard(args.id)) return board.pages.rename(args.id, args.page, name);
+      const { c, a } = await loadCanvas(args.id);
+      pageFor(c, args.page);
+      await ops(a.id, [{ op: "page.update", id: args.page, set: { name } }]);
+      return pretty({ page: args.page, name, url: artifactLink(a.id, `#page-${enc(args.page)}`) });
+    },
+
+    async move_page(args) {
+      need(args.page, "page");
+      if (args.at == null && args.parent === undefined) throw new ToolError("give at, parent or both");
+      if (args.at != null && !isNum(args.at)) throw new ToolError("at is a number, from 0");
+      if (await isBoard(args.id)) return board.pages.move(args.id, args.page, args.at, args.parent);
+      if (args.parent !== undefined) throw new ToolError("a design's pages don't nest; parent works on whiteboards");
+      const { c, a } = await loadCanvas(args.id);
+      pageFor(c, args.page);
+      await ops(a.id, [{ op: "page.move", id: args.page, at: args.at }]);
+      const { c: after } = await loadCanvas(args.id);
+      return pretty({ page: args.page, pages: after.pages.map((p) => ({ id: p.id, name: p.name })), url: artifactLink(a.id, `#page-${enc(args.page)}`) });
+    },
+
+    async remove_page(args) {
+      need(args.page, "page");
+      if (await isBoard(args.id)) return board.pages.remove(args.id, args.page, args.force);
+      const { c, a } = await loadCanvas(args.id);
+      pageFor(c, args.page);
+      const r = await ops(a.id, [{ op: "page.remove", id: args.page, ...(args.force ? { force: true } : {}) }]);
+      const n = r.results[0].removed;
+      return `Removed page ${args.page}${n ? ` and everything on it (${n} board${n === 1 ? "" : "s"} and notes)` : ""}.`;
+    },
+  };
+
+  const board = makeBoardTools({ client, artifactLink, agent, ToolError });
+  Object.assign(handlers, board.handlers);
+  Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError }).handlers);
+  async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
+  // The design system an artifact uses, in a line an agent reads first.
+  async function systemNote(a) {
+    if (!a?.designSystem) return "";
+    let t = a.designSystem;
+    try { t = `“${(await client.call("GET", `/api/artifacts/${enc(a.designSystem)}`)).title}” (${a.designSystem})`; } catch {}
+    return `Uses the design system ${t}: ${artifactLink(a.designSystem)}. Its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}: use var(--name) and its type classes. Read it with get_design_system ${a.designSystem}.`;
+  }
+
+  // A thread as the agent gets it, with a link people can open.
+  const withLink = (t) => ({ ...t, link: link(t.link) });
+  const as = () => ({ as: "agent", name: agent() || "Agent" });
+
+  Object.assign(handlers, {
+    async get_tweaks({ id: aid }) {
+      need(aid, "id");
+      const t = await client.call("GET", `/api/artifacts/${enc(aid)}/tweaks`);
+      return pretty({ tweaks: t.tweaks, values: t.values, url: artifactLink(aid) });
+    },
+
+    async set_tweaks({ id: aid, tweaks }) {
+      need(aid, "id");
+      if (!Array.isArray(tweaks)) throw new ToolError("tweaks is needed: a list, [] to remove them all");
+      const t = await client.call("PUT", `/api/artifacts/${enc(aid)}/tweaks`, { tweaks, client: "mcp", as: "agent", name: agent() || "Agent" });
+      const kept = Object.keys(t.values || {});
+      return pretty({
+        tweaks: t.tweaks.map((x) => `${x.id} (${x.type}) -> var(--${x.var})`),
+        ...(kept.length ? { user_values_kept: t.values } : {}),
+        note: "Boards pick a tweak up with var(--name, fallback); toggles and selects also set data-name on <html>.",
+      });
+    },
+
+    async list_comments({ id: aid, status = "open" }) {
+      const q = new URLSearchParams({ status, as: "agent" });
+      if (aid) q.set("id", aid);
+      const list = await client.call("GET", `/api/comments?${q}`);
+      return pretty(list.map(withLink));
+    },
+
+    async wait_for_comments({ timeout_s = 300 }) {
+      if (!isNum(timeout_s) || timeout_s < 0) throw new ToolError("timeout_s must be a number of seconds");
+      const end = Date.now() + Math.min(1800, timeout_s) * 1000;
+      // The server holds one wait for at most a minute; ask again until something comes or the time is up.
+      for (;;) {
+        const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+        const got = await client.call("GET", `/api/comments/wait?timeout=${Math.min(60, left)}&name=${enc(agent() || "Agent")}`);
+        if (got.length) {
+          return pretty({
+            threads: got.map(withLink),
+            next: "For each: read where it sits (get_canvas and read_file the board for a design, get_whiteboard for a whiteboard, get_doc for a doc, get_deck for slides, where anchor.slide is the slide's number; anchor.element names the element of the board it is about, e.g. Heading \"Welcome\"; in a doc anchor.quote is the words, in anchor.tab under anchor.section; in a sheet anchor.cell is the cell on anchor.sheetName with its shown value and formula, get_sheet reads it; in a dashboard anchor.element is the id of the part, with the figure's anchor.source (a dataset or calc), anchor.field and the anchor.value it showed, get_dashboard reads the page; in a design system anchor.section is the part of the system (colors, type, spacing, radius, shadow, components, assets, overview or a section file) and anchor.name the token, style, component or file, get_design_system reads it), make the change (in a doc, edit_doc or suggest_doc on those words), then reply_to_comment in one or two plain lines saying what changed, with resolve: true when it is done. The user sees each change land. Then wait_for_comments again.",
+          });
+        }
+        if (Date.now() >= end) return "[]";
+      }
+    },
+
+    async reply_to_comment({ id: aid, thread, text, resolve }) {
+      need(aid, "id"); need(thread, "thread");
+      if (typeof text !== "string" || !text.trim()) throw new ToolError("text is needed: the reply");
+      const t = await client.call("POST", `/api/artifacts/${enc(aid)}/comments/${enc(thread)}/messages`, { text, ...(resolve ? { resolve: true } : {}), ...as() });
+      return pretty({ thread: t.id, resolved: t.resolved, messages: t.messages.length, link: artifactLink(aid, t.kind === "chat" ? "#chat" : `#comment-${enc(t.id)}`) });
+    },
+
+    async resolve_comment({ id: aid, thread }) {
+      need(aid, "id"); need(thread, "thread");
+      const t = await client.call("PATCH", `/api/artifacts/${enc(aid)}/comments/${enc(thread)}`, { resolved: true, ...as() });
+      return `Resolved thread ${t.id}.`;
+    },
+  });
+
+  async function call(name, args = {}) {
+    const h = handlers[name];
+    if (!h) throw new ToolError(`no tool ${name}`);
+    if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
+    return h(args);
+  }
+
+  return { list: TOOLS, call, has: (name) => !!handlers[name] };
+}
+
+// ---------- board files
+
+// A whole board file is kept as it is; a fragment of markup is put in the skeleton the board shim runs.
+export function boardHtml(html, w, h) {
+  if (/<!doctype\s|<html[\s>]/i.test(html)) return html;
+  const inner = /<x-dc[\s>]/i.test(html) ? html.trim()
+    : `<x-dc>\n<helmet><style>html,body{margin:0}body{background:#fff}</style></helmet>\n${html.trim()}\n</x-dc>`;
+  const props = JSON.stringify({ $preview: { width: w, height: h } }).replace(/'/g, "&#39;");
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><script src="./support.js"></script></head>
+<body>
+${inner}
+<script type="text/x-dc" data-dc-script data-props='${props}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body></html>
+`;
+}
+
+function need(v, name) {
+  if (v == null || v === "") throw new ToolError(`${name} is needed`);
+}
+
+function isNum(v) { return typeof v === "number" && Number.isFinite(v); }
+
+function defaultOpener(url) {
+  const p = spawn("open", [url], { detached: true, stdio: "ignore" });
+  p.on("error", () => {});
+  p.unref();
+}

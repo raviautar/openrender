@@ -1,0 +1,481 @@
+// OpenRender shared UI: icons, the API, live events, menus, a confirm dialog, toasts, times, the theme.
+// Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
+
+const P = {
+  home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  numbered: '<path d="M10 6.5h10M10 12h10M10 17.5h10"/><path d="M4.5 5l1-.5v4M4 15.2c.3-.6 1.9-.8 1.9.3 0 .8-1.9 1.6-1.9 2.5h2"/>',
+  heat: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/><rect x="12" y="4" width="8" height="8" fill="currentColor" stroke="none" opacity=".55"/><rect x="4" y="12" width="8" height="8" fill="currentColor" stroke="none" opacity=".25"/>',
+  clock: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 2M9.5 3.5h5"/>',
+  history: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.5H8M12 8v4.5l3 1.5"/>',
+  turnInto: '<rect x="3.5" y="8.5" width="11" height="11" rx="2"/><path d="M9.5 5.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/>',
+  arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+  pause: '<path d="M9 6.5v11M15 6.5v11"/>',
+  reset: '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M5 4.5v3.8h3.8"/>',
+  video: '<rect x="3.5" y="6" width="12.5" height="12" rx="2"/><path d="m16 10.5 4.5-2.5v8L16 13.5"/>',
+  person: '<circle cx="12" cy="7.5" r="3"/><path d="M6 20v-3.5a6 6 0 0 1 12 0V20"/>',
+  bullets: '<path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10"/><circle cx="5" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="17.5" r="1" fill="currentColor" stroke="none"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+  filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+  list: '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.75" cy="6.5" r=".6"/><circle cx="4.75" cy="12" r=".6"/><circle cx="4.75" cy="17.5" r=".6"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+  more: '<circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
+  down: '<path d="m7.5 10 4.5 4.5 4.5-4.5"/>',
+  right: '<path d="m10 7.5 4.5 4.5-4.5 4.5"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  pin: '<path d="M9.5 4h5l-.8 5.2 3.3 3.3V14H7v-1.5l3.3-3.3z"/><path d="M12 14v6"/>',
+  unpin: '<path d="M9.5 4h5l-.8 5.2 3.3 3.3V14H7v-1.5l3.3-3.3z"/><path d="M12 14v6M4 4l16 16"/>',
+  lock: '<rect x="5.5" y="11" width="13" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+  chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+  comment: '<path d="M12 4.5a7.5 7.5 0 1 1-3.6 14.1L4.5 19.5l1-3.7A7.5 7.5 0 0 1 12 4.5z"/>',
+  share: '<path d="M12 14.5V4M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  send: '<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>',
+  edit: '<path d="M5 19h3.5L19 8.5 15.5 5 5 15.5z"/><path d="m13.5 7 3.5 3.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+  trash: '<path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l.9 12.1a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9L17.5 7M9.5 7V4.5h5V7"/>',
+  refresh: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.2 4.5v3.8h-3.8"/>',
+  open: '<path d="M14 4h6v6M20 4l-8 8"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M6 18l1.3-1.3M16.7 7.3 18 6"/>',
+  moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
+  monitor: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 20h7M12 16v4"/>',
+  layers: '<path d="m12 4 8 4-8 4-8-4z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/>',
+  back: '<path d="M15 6l-6 6 6 6"/>',
+  cursor: '<path d="M6.5 4.5 18 11l-5.2 1.6L10 18z"/>',
+  hand: '<path d="M8.5 12.5V7a1.5 1.5 0 0 1 3 0v4.5M11.5 11V5.5a1.5 1.5 0 0 1 3 0V11M14.5 11V7a1.5 1.5 0 0 1 3 0v6.5a6.5 6.5 0 0 1-6.5 6.5c-2 0-3.4-.8-4.6-2.3l-2.6-3.4a1.4 1.4 0 0 1 2.2-1.8l2 2.2"/>',
+  text: '<path d="M5.5 6.5V5h13v1.5M12 5v14M9.5 19h5"/>',
+  frame: '<path d="M8 3.5v17M16 3.5v17M3.5 8h17M3.5 16h17"/>',
+  sticky: '<path d="M5 4.5h14a.5.5 0 0 1 .5.5v9l-5.5 5.5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5z"/><path d="M19.5 14H15a1 1 0 0 0-1 1v4.5"/>',
+  draw: '<path d="M4 17.5c2.5-5 4.5-9.5 6.5-9.5 2.8 0-1.2 9.5 2 9.5 2.2 0 3.6-3.6 4.6-6.2M17 7.5l1.5-1.5"/>',
+  shape: '<rect x="4.5" y="5.5" width="15" height="13" rx="2"/>',
+  rect: '<rect x="4.5" y="6" width="15" height="12" rx="1.5"/>',
+  ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6.5"/>',
+  line: '<path d="M5 19 19 5"/>',
+  arrow: '<path d="M5 19 19 5M10.5 5H19v8.5"/>',
+  bold: '<path d="M7.5 5h5.25a3.25 3.25 0 0 1 0 6.5H7.5zM7.5 11.5h6a3.5 3.5 0 0 1 0 7h-6z"/>',
+  italic: '<path d="M10 5h8M6 19h8M14.5 5l-5 14"/>',
+  unlock: '<rect x="5.5" y="11" width="13" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 6.8-1.2"/>',
+  sparkle: '<path d="M12 4.5c.6 3.6 1.9 5.9 6.5 7.5-4.6 1.6-5.9 3.9-6.5 7.5-.6-3.6-1.9-5.9-6.5-7.5 4.6-1.6 5.9-3.9 6.5-7.5z"/>',
+  link: '<path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1"/><path d="M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/>',
+  weight: '<path d="M4.5 6.5h15"/><path d="M4.5 12h15" stroke-width="3"/><path d="M4.5 18h15" stroke-width="4.5"/>',
+  border: '<rect x="5" y="5" width="14" height="14" rx="2" stroke-dasharray="3 2.4"/>',
+  bringFront: '<rect x="9" y="9" width="10.5" height="10.5" rx="1.5" fill="currentColor" stroke="none"/><path d="M15 6V5.5a1 1 0 0 0-1-1H5.5a1 1 0 0 0-1 1V14a1 1 0 0 0 1 1H6"/>',
+  sendBack: '<rect x="4.5" y="4.5" width="10.5" height="10.5" rx="1.5" fill="currentColor" stroke="none"/><path d="M18 9h.5a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V18"/>',
+  page: '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5V8h4"/>',
+  pages: '<rect x="8.5" y="8.5" width="11" height="11.5" rx="2"/><path d="M5 15.5V6a2 2 0 0 1 2-2h8.5"/>',
+  terminal: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/>',
+  activity: '<path d="M4 18.5h16"/><path d="m5 15 4.5-5 3.5 3 6-6.5"/>',
+  storage: '<ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
+  header: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17"/>',
+  toolbarIcon: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M8 16h8"/>',
+  rename: '<path d="M4 7.5V6h11v1.5M9.5 6v12M7.5 18h4"/><path d="M17.5 9v10M15.5 9h4M15.5 19h4"/>',
+  zoomIn: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M11 8.5v5M8.5 11h5"/>',
+  users: '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 5.8a3 3 0 0 1 0 5.4M17 14a5.5 5.5 0 0 1 3.5 5"/>',
+  // Whiteboard tools and bar
+  hash: '<path d="M9.5 4.5 8 19.5M16 4.5l-1.5 15M5 9h14.5M4.5 15H19"/>',
+  sticker: '<path d="M19.5 12.5a7.5 7.5 0 1 1-8-8c.5 3.7 3.8 7.4 8 8z"/><path d="M11.5 4.5a8 8 0 0 0 8 8"/><circle cx="9.5" cy="11" r=".9" fill="currentColor" stroke="none"/><path d="M9 15.2c1.4 1.2 3.4 1.4 5 .4"/>',
+  image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.8-4.6 3.4 3.2 2.6-2.4 4.2 3.8"/>',
+  connector: '<path d="M5 18h4.5a2 2 0 0 0 2-2V8a2 2 0 0 1 2-2H19"/><path d="m16 3.5 3 2.5-3 2.5"/><circle cx="5" cy="18" r="1.3"/>',
+  underline: '<path d="M7.5 5v6a4.5 4.5 0 0 0 9 0V5M6 19.5h12"/>',
+  alignLeft: '<path d="M4.5 6.5h15M4.5 10.5h9M4.5 14.5h15M4.5 18.5h9"/>',
+  alignCenter: '<path d="M4.5 6.5h15M7.5 10.5h9M4.5 14.5h15M7.5 18.5h9"/>',
+  alignRight: '<path d="M4.5 6.5h15M10.5 10.5h9M4.5 14.5h15M10.5 18.5h9"/>',
+  group: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5" stroke-dasharray="3 2.6"/><rect x="7" y="7" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/>',
+  ungroup: '<rect x="4.5" y="4.5" width="7" height="7" rx="1.2"/><rect x="12.5" y="12.5" width="7" height="7" rx="1.2"/>',
+  tidy: '<rect x="4.5" y="4.5" width="6" height="6" rx="1.2"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.2"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.2"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.2"/>',
+  elbow: '<path d="M5 6h5.5a2 2 0 0 1 2 2v8a2 2 0 0 0 2 2H19"/>',
+  straight: '<path d="M5 18 19 6"/>',
+  headEnd: '<path d="M4.5 12H18M14.5 8l4 4-4 4"/>',
+  headBoth: '<path d="M5.5 12h13M9.5 8l-4 4 4 4M14.5 8l4 4-4 4"/>',
+  headNone: '<path d="M4.5 12h15"/>',
+  dash: '<path d="M4 12h3.5M10.25 12h3.5M16.5 12H20"/>',
+  label: '<rect x="4" y="7.5" width="16" height="9" rx="2.5"/><path d="M8 12h8"/>',
+  sizeText: '<path d="M4 18 8.5 6h1L14 18M5.6 14h6.8M15 18l2.75-7h.5L21 18M15.9 15.8h4.2"/>',
+  palette: '<path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.6-1.3.3-2.7 1.7-2.7H17a3 3 0 0 0 3-3C20 7.5 16.4 4 12 4z"/><circle cx="8" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="11" cy="7.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.2" cy="8.6" r="1" fill="currentColor" stroke="none"/>',
+  // The side panel and the element bar
+  download: '<path d="M12 4.5v10.5M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>',
+  sliders: '<path d="M4.5 7.5h8M16.5 7.5h3M4.5 16.5h3M11.5 16.5h8"/><circle cx="14.5" cy="7.5" r="2"/><circle cx="9.5" cy="16.5" r="2"/>',
+  button: '<rect x="3.5" y="7.5" width="17" height="9" rx="3"/><path d="M9 12h6"/>',
+  row: '<rect x="3.5" y="7" width="5" height="10" rx="1.2"/><rect x="9.5" y="7" width="5" height="10" rx="1.2"/><rect x="15.5" y="7" width="5" height="10" rx="1.2"/>',
+  column: '<rect x="7" y="3.5" width="10" height="5" rx="1.2"/><rect x="7" y="9.5" width="10" height="5" rx="1.2"/><rect x="7" y="15.5" width="10" height="5" rx="1.2"/>',
+  input: '<rect x="3.5" y="7" width="17" height="10" rx="2"/><path d="M7.5 10v4"/>',
+  alignJustify: '<path d="M4.5 6.5h15M4.5 10.5h15M4.5 14.5h15M4.5 18.5h15"/>',
+  alignObjLeft: '<path d="M4.5 4v16"/><rect x="7" y="7" width="12" height="4" rx="1"/><rect x="7" y="13" width="7" height="4" rx="1"/>',
+  alignObjCenter: '<path d="M12 4v16"/><rect x="6" y="7" width="12" height="4" rx="1"/><rect x="8.5" y="13" width="7" height="4" rx="1"/>',
+  alignObjRight: '<path d="M19.5 4v16"/><rect x="5" y="7" width="12" height="4" rx="1"/><rect x="10" y="13" width="7" height="4" rx="1"/>',
+  alignObjTop: '<path d="M4 4.5h16"/><rect x="7" y="7" width="4" height="12" rx="1"/><rect x="13" y="7" width="4" height="7" rx="1"/>',
+  alignObjMiddle: '<path d="M4 12h16"/><rect x="7" y="6" width="4" height="12" rx="1"/><rect x="13" y="8.5" width="4" height="7" rx="1"/>',
+  alignObjBottom: '<path d="M4 19.5h16"/><rect x="7" y="5" width="4" height="12" rx="1"/><rect x="13" y="10" width="4" height="7" rx="1"/>',
+  none: '<circle cx="12" cy="12" r="7"/><path d="m7 17 10-10"/>',
+  bsolid: '<path d="M4.5 12h15"/>',
+  bdashed: '<path d="M4.5 12h4M10 12h4M15.5 12h4"/>',
+  bdotted: '<path d="M5 12h.01M9.33 12h.01M13.67 12h.01M18 12h.01" stroke-width="2.6"/>',
+  sides: '<path d="M8 4.5H5.5a1 1 0 0 0-1 1V8M16 4.5h2.5a1 1 0 0 1 1 1V8M8 19.5H5.5a1 1 0 0 1-1-1V16M16 19.5h2.5a1 1 0 0 0 1-1V16"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
+  corners: '<path d="M4.5 10V7.5a3 3 0 0 1 3-3H10M14 4.5h2.5a3 3 0 0 1 3 3V10M19.5 14v2.5a3 3 0 0 1-3 3H14M10 19.5H7.5a3 3 0 0 1-3-3V14"/>',
+  undo: '<path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/>',
+  redo: '<path d="m15 14 4.5-4.5L15 5"/><path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3"/>',
+  globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.6 3.5 5.2 3.5 8s-1 5.4-3.5 8c-2.5-2.6-3.5-5.2-3.5-8s1-5.4 3.5-8z"/>',
+  computer: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 20h7M12 16v4"/>',
+  up: '<path d="m7.5 14 4.5-4.5 4.5 4.5"/>',
+  // The types
+  doc: '<path d="M6.5 3.5h7l4.5 4.5v11.5a1 1 0 0 1-1 1H6.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h4.5"/>',
+  slides: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5"/><path d="M12 16v3M8.5 20h7"/><path d="m10.5 7.8 3.6 2.4-3.6 2.4z"/>',
+  sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/>',
+  design: '<path d="M12 3.5 17.5 10l-2.3 6.5H8.8L6.5 10z"/><path d="M12 3.5v7"/><circle cx="12" cy="12" r="1.5"/><path d="M8.5 20h7"/>',
+  data: '<path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6" rx=".8"/><rect x="10.5" y="5.5" width="3" height="11.5" rx=".8"/><rect x="15.5" y="8.5" width="3" height="8.5" rx=".8"/>',
+  "design-system": '<path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.6-1.3.3-2.7 1.7-2.7H17a3 3 0 0 0 3-3C20 7.5 16.4 4 12 4z"/><circle cx="8" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="11" cy="7.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.2" cy="8.6" r="1" fill="currentColor" stroke="none"/>',
+  whiteboard: '<rect x="3.5" y="3.5" width="8" height="8" rx="1.6"/><circle cx="16.5" cy="16.5" r="4"/><path d="M11.5 7.5h3a2 2 0 0 1 2 2v3"/>',
+  left: '<path d="m14 7.5-4.5 4.5 4.5 4.5"/>',
+  table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
+  roundRect: '<rect x="4.5" y="6" width="15" height="12" rx="4"/>',
+  diamond: '<path d="M12 4 20 12 12 20 4 12z"/>',
+  blockArrow: '<path d="M4 9.5h9V6l7 6-7 6v-3.5H4z"/>',
+  fullscreen: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
+  notes: '<rect x="4.5" y="4" width="15" height="16" rx="1.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
+  eyeOff: '<path d="M3.5 12s3-6 8.5-6c1.6 0 3 .5 4.2 1.2M20.5 12s-3 6-8.5 6c-1.6 0-3-.5-4.2-1.2"/><path d="M4 20 20 4"/>',
+  logo: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="10" cy="10" r="2.5"/><path d="M13.5 16.5h3M16.5 13.5v3"/>',
+};
+
+export function icon(name, size = 16, cls = "") {
+  return `<svg class="i ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ""}</svg>`;
+}
+
+export const TYPES = {
+  doc: { label: "Docs", one: "Doc", creatable: true },
+  slides: { label: "Slides", one: "Slides", creatable: true },
+  design: { label: "Design", one: "Design", creatable: true },
+  sheet: { label: "Sheets", one: "Sheet", creatable: true },
+  data: { label: "Data", one: "Dashboard", creatable: true },
+  whiteboard: { label: "Whiteboard", one: "Whiteboard", creatable: true },
+  "design-system": { label: "Design system", one: "Design system", creatable: true },
+};
+export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard"];
+export const MENU_ORDER = ["doc", "slides", "design", "sheet", "data", "whiteboard", "design-system"];
+
+export function typeMark(type, size = 22, iconSize = 14) {
+  return `<span class="type-mark" data-type="${type}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
+}
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// ---------- the API
+
+async function req(method, url, body) {
+  const res = await fetch(url, {
+    method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+const enc = encodeURIComponent;
+export const api = {
+  list: () => req("GET", "/api/artifacts"),
+  get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
+  create: (type, title) => req("POST", "/api/artifacts", title ? { type, title } : { type }),
+  patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
+  remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
+  duplicate: (id) => req("POST", `/api/artifacts/${enc(id)}/duplicate`),
+  opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
+  turnInto: (id, to) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { to }),
+};
+
+// ---------- ?version=<v>: the page shows that version of a design, a whiteboard or a deck, read-only (versions.js
+// puts it in a frame over the live one). Its files and its canvas, board or deck are read from the version.
+export const SHOWN_VERSION = (() => { try { return new URLSearchParams(location.search).get("version") || null; } catch { return null; } })();
+// The URL of an artifact's file, as it is now or in the version shown.
+export const artifactFileUrl = (id, rel) => (SHOWN_VERSION ? `/a/${enc(id)}/v/${enc(SHOWN_VERSION)}/files/` : `/a/${enc(id)}/files/`) + String(rel).split("/").map(enc).join("/");
+// Where the canvas, the board or the deck is read: /api/artifacts/<id>/<part>, or the version's.
+export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${enc(id)}/versions/${enc(SHOWN_VERSION)}/${part}` : `/api/artifacts/${enc(id)}/${part}`);
+
+// ---------- live events: handler(evt) for every event; onReconnect() after the stream comes back,
+// since events in the gap are lost and the page should read again.
+//
+// The stream holds one of the browser's few connections to this server (Chrome allows six per host), and every
+// open tab holds one. So a page lets go of it as soon as it is left (or about to be), and a tab hidden for a while
+// lets go too and reconnects, reading again, when it is shown: a click on a link never waits behind them.
+const HIDDEN_MS = 10000;
+export function onEvents(handler, onReconnect = () => {}) {
+  let es = null, lost = false, stopped = false, hideTimer = null;
+  const open = () => {
+    if (es || stopped) return;
+    es = new EventSource("/api/events");
+    es.onmessage = (m) => { try { handler(JSON.parse(m.data)); } catch {} };
+    es.addEventListener("hello", () => { if (lost) { lost = false; onReconnect(); } });
+    es.onerror = () => { lost = true; };
+  };
+  const shut = () => {
+    if (!es) return;
+    es.close();
+    es = null;
+    lost = true;           // events meanwhile are missed: read again on the way back
+  };
+  const leaving = () => { clearTimeout(hideTimer); shut(); };
+  // A navigation that does not happen after all (a download, say) leaves the page here: listen again then.
+  addEventListener("beforeunload", () => {
+    leaving();
+    setTimeout(() => { if (document.visibilityState === "visible") open(); }, 5000);
+  });
+  addEventListener("pagehide", leaving);
+  // Back from the back-forward cache: listen again.
+  addEventListener("pageshow", (e) => { if (e.persisted && document.visibilityState === "visible") open(); });
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(hideTimer);
+    if (document.visibilityState === "hidden") hideTimer = setTimeout(shut, HIDDEN_MS);
+    else open();
+  });
+  open();
+  return () => { stopped = true; leaving(); };
+}
+
+// ---------- times
+
+export function relTime(iso) {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 45) return "now";
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  const d = new Date(t), n = new Date();
+  const opts = d.getFullYear() === n.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" };
+  return d.toLocaleDateString("en-US", opts);
+}
+
+// An artifact's "Updated" time, kept live: every change to its content (any "changed" event but artifact.json,
+// which brings its own updatedAt) moves it to now, in place, so every module holding the same object sees it.
+export function noteChanged(A, evt, now = new Date()) {
+  if (!A || !evt || evt.type !== "changed" || evt.id !== A.id || evt.path === "artifact.json") return false;
+  const t = now.toISOString();
+  if (A.updatedAt && A.updatedAt > t) return false;
+  A.updatedAt = t;
+  return true;
+}
+
+// ---------- menus
+let openMenuEl = null;
+export function closeMenu() {
+  if (!openMenuEl) return;
+  const { el, anchor, cleanup } = openMenuEl;
+  openMenuEl = null;
+  cleanup();
+  el.remove();
+  document.querySelectorAll(".menu.sub").forEach((s) => s.remove());
+  anchor?.setAttribute("aria-expanded", "false");
+}
+export const menuOpen = () => !!openMenuEl;
+
+// One panel of buttons. An item with items opens them as a submenu to its side.
+// depth: 0 for the menu, 1 for its submenu, 2 for a submenu of that (Details › Storage ›).
+function menuPanel(items, depth = 0) {
+  const sub = depth > 0;
+  const el = document.createElement("div");
+  el.className = "menu" + (sub ? " sub" : "");
+  if (sub) el.dataset.depth = String(depth);
+  el.setAttribute("role", "menu");
+  for (const it of items) {
+    if (it === "-") { el.append(document.createElement("hr")); continue; }
+    if (it.head) { const h = document.createElement("div"); h.className = "menu-head"; h.textContent = it.head; el.append(h); continue; }
+    if (it.el) { el.append(it.el()); continue; }       // a row of its own (the zoom row of View ▸)
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", it.checked != null ? "menuitemradio" : "menuitem");
+    if (it.checked != null) b.setAttribute("aria-checked", String(!!it.checked));
+    if (it.danger) b.className = "danger";
+    if (it.disabled) { b.setAttribute("aria-disabled", "true"); }
+    if (it.tip) { b.dataset.tip = it.tip; b.dataset.tipPos = "right"; }
+    if (it.items) b.setAttribute("aria-haspopup", "menu");
+    b.innerHTML = (it.checked != null ? `<span class="check">${it.checked ? icon("check", 14) : ""}</span>` : "")
+      + (it.iconHtml || (it.icon ? icon(it.icon, 16) : ""))
+      + (it.desc ? `<span class="label two">${esc(it.label)}<span class="desc">${esc(it.desc)}</span></span>` : `<span class="label">${esc(it.label)}</span>`)
+      + (it.badge ? `<span class="soon">${esc(it.badge)}</span>` : "")
+      + (it.hint ? `<span class="hint">${esc(it.hint)}</span>` : "")
+      + (it.items ? `<span class="hint">${icon("right", 14)}</span>` : "");
+    const openSub = () => {
+      document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); });
+      if (!it.items || it.disabled) return;
+      const s = menuPanel(it.items, depth + 1);
+      document.body.append(s);
+      const r = b.getBoundingClientRect();
+      const w = s.offsetWidth, h = s.offsetHeight;
+      let left = r.right + 4;
+      if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
+      s.style.left = left + "px";
+      s.style.top = Math.max(8, Math.min(r.top - 5, innerHeight - h - 8)) + "px";
+    };
+    b.addEventListener("pointerenter", () => { if (!sub || it.items) openSub(); else document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); }); });
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (it.disabled) return;
+      if (it.items) { openSub(); document.querySelector(`.menu.sub[data-depth="${depth + 1}"] button:not([aria-disabled='true'])`)?.focus(); return; }
+      closeMenu();
+      it.onSelect?.();
+    });
+    el.append(b);
+  }
+  return el;
+}
+
+// items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
+export function openMenu(anchor, items, { align = "left", x, y } = {}) {
+  const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
+  closeMenu();
+  if (again) return;
+  const el = menuPanel(items);
+  document.body.append(el);
+  // Place it below the anchor (or at x, y), inside the window.
+  const r = anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y };
+  const w = el.offsetWidth, h = el.offsetHeight;
+  let left = align === "right" ? r.right - w : r.left;
+  left = Math.max(8, Math.min(left, innerWidth - w - 8));
+  let top = anchor ? r.bottom + 6 : r.bottom;
+  if (top + h > innerHeight - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
+  el.style.left = left + "px";
+  el.style.top = top + "px";
+  anchor?.setAttribute("aria-expanded", "true");
+
+  const inMenus = (t) => el.contains(t) || [...document.querySelectorAll(".menu.sub")].some((s) => s.contains(t));
+  const buttons = () => [...(document.activeElement?.closest(".menu") || el).querySelectorAll("button:not([aria-disabled='true'])")];
+  const onDown = (e) => { if (!inMenus(e.target) && !anchor?.contains(e.target)) closeMenu(); };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); anchor?.focus(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const bs = buttons(), i = bs.indexOf(document.activeElement);
+      const n = e.key === "ArrowDown" ? (i + 1) % bs.length : (i - 1 + bs.length) % bs.length;
+      bs[n]?.focus();
+    }
+    if (e.key === "ArrowRight" && document.activeElement?.getAttribute("aria-haspopup") === "menu") { e.preventDefault(); document.activeElement.click(); }
+    if (e.key === "ArrowLeft" && document.activeElement?.closest(".menu.sub")) {
+      e.preventDefault();
+      // Back to the panel this one opened from.
+      const d = Number(document.activeElement.closest(".menu.sub").dataset.depth);
+      document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) >= d) s.remove(); });
+      const back = d > 1 ? document.querySelector(`.menu.sub[data-depth="${d - 1}"]`) : el;
+      back?.querySelector("[aria-haspopup='menu']")?.focus();
+    }
+  };
+  const onScroll = (e) => { if (!inMenus(e.target)) closeMenu(); };
+  document.addEventListener("pointerdown", onDown, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", closeMenu);
+  document.addEventListener("scroll", onScroll, true);
+  openMenuEl = {
+    el, anchor,
+    cleanup() {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", closeMenu);
+      document.removeEventListener("scroll", onScroll, true);
+    },
+  };
+  // From the keyboard, the first item takes the focus.
+  if (anchor && document.activeElement === anchor && anchor.matches(":focus-visible")) buttons()[0]?.focus();
+  return el;
+}
+
+// ---------- confirm dialog: resolves true or false
+
+export function confirmDialog({ title, body = "", confirm = "OK", danger = false }) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog";
+    d.setAttribute("aria-labelledby", "oa-dialog-title");
+    d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ""}
+      <div class="actions"><button type="button" class="btn" value="no">Cancel</button>
+      <button type="button" class="btn ${danger ? "danger" : "primary"}" value="yes">${esc(confirm)}</button></div>`;
+    document.body.append(d);
+    let answer = false;
+    d.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (b) { answer = b.value === "yes"; d.close(); }
+      else if (e.target === d) d.close();     // a click on the backdrop
+    });
+    d.addEventListener("close", () => { d.remove(); resolve(answer); });
+    d.showModal();
+    d.querySelector('[value="yes"]').focus();
+  });
+}
+
+// One line of text asked for: the text, or null when cancelled.
+export function promptDialog({ title, label = "", placeholder = "", confirm = "OK", value = "" }) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog";
+    d.setAttribute("aria-labelledby", "oa-dialog-title");
+    d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2><label class="oa-field">${label ? `<span>${esc(label)}</span>` : ""}<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>
+      <div class="actions"><button type="button" class="btn" value="no">Cancel</button>
+      <button type="button" class="btn primary" value="yes">${esc(confirm)}</button></div>`;
+    document.body.append(d);
+    const input = d.querySelector("input");
+    let answer = null;
+    d.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (b) { answer = b.value === "yes" ? input.value.trim() : null; d.close(); }
+      else if (e.target === d) d.close();
+    });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { answer = input.value.trim(); d.close(); } });
+    d.addEventListener("close", () => { d.remove(); resolve(answer || null); });
+    d.showModal();
+    input.focus();
+  });
+}
+
+// ---------- toasts
+
+export function toast(text, { error = false, ms = 2600, action = null } = {}) {
+  let box = document.querySelector(".toasts");
+  if (!box) { box = document.createElement("div"); box.className = "toasts"; box.setAttribute("role", "status"); document.body.append(box); }
+  const t = document.createElement("div");
+  t.className = "toast" + (error ? " error" : "");
+  t.textContent = text;
+  // An action on the toast: Undo, say.
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "toast-action";
+    b.textContent = action.label;
+    b.addEventListener("click", () => { t.remove(); action.onClick(); });
+    t.append(b);
+    ms = Math.max(ms, 5000);
+  }
+  box.append(t);
+  setTimeout(() => t.remove(), ms);
+  return t;
+}
+
+// ---------- theme: system, light or dark, remembered per browser
+
+const THEME_KEY = "oa-theme";
+export function getTheme() {
+  try { return localStorage.getItem(THEME_KEY) || "system"; } catch { return "system"; }
+}
+export function setTheme(t) {
+  try { if (t === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch {}
+  if (t === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = t;
+}
+export function themeMenuItems(after = () => {}) {
+  const cur = getTheme();
+  return [
+    { head: "Theme" },
+    { label: "System", icon: "monitor", checked: cur === "system", onSelect: () => { setTheme("system"); after(); } },
+    { label: "Light", icon: "sun", checked: cur === "light", onSelect: () => { setTheme("light"); after(); } },
+    { label: "Dark", icon: "moon", checked: cur === "dark", onSelect: () => { setTheme("dark"); after(); } },
+  ];
+}
+
+export function store(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch { return null; }
+  return value;
+}

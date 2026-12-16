@@ -1,0 +1,403 @@
+// OpenRender sheets: dates as serial numbers, number formats, and what a typed value means. Shared by the page and
+// the server.
+//
+//   toSerial(y, m, d) / fromSerial(n) -> {y, m, d, H, M, S, wd}   days since 1899-12-30, as spreadsheets count them
+//   formatValue(value, fmt, locale) -> {text, color?}             Excel-style patterns: 0.00, #,##0, 0%, $#,##0.00,
+//                                                                 yyyy-mm-dd, mmm d, h:mm AM/PM, "text";[Red]-0 ...
+//   parseInput(text, locale) -> {v, fmt?} | {f}                   a number, percent, currency, date, time, boolean
+//                                                                 or text, as a person typed it; "=" starts a formula
+//   displayGeneral(n)                                             a number with no format: up to 10 significant digits
+
+const DAY_MS = 86400000;
+const EPOCH = Date.UTC(1899, 11, 30);
+
+export function toSerial(y, m, d, H = 0, M = 0, S = 0) {
+  return (Date.UTC(y, m - 1, d) - EPOCH) / DAY_MS + (H * 3600 + M * 60 + S) / 86400;
+}
+export function fromSerial(n) {
+  const days = Math.floor(n + 1e-9);
+  let secs = Math.round((n - days) * 86400);
+  const t = new Date(EPOCH + days * DAY_MS);
+  if (secs >= 86400) secs = 86399;
+  return {
+    y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), wd: t.getUTCDay(),
+    H: Math.floor(secs / 3600), M: Math.floor((secs % 3600) / 60), S: secs % 60,
+  };
+}
+
+// Today in a time zone, as {y, m, d, H, M, S}.
+export function nowIn(timeZone, at = Date.now()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: timeZone || undefined, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(new Date(at));
+    const g = (k) => Number(parts.find((p) => p.type === k)?.value);
+    return { y: g("year"), m: g("month"), d: g("day"), H: g("hour") % 24, M: g("minute"), S: g("second") };
+  } catch {
+    const d = new Date(at);
+    return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate(), H: d.getHours(), M: d.getMinutes(), S: d.getSeconds() };
+  }
+}
+
+// Today in a time zone, as a serial day number.
+export function todayIn(timeZone) { const t = nowIn(timeZone); return toSerial(t.y, t.m, t.d); }
+
+// ---------- locales
+
+export const LOCALES = {
+  "en-US": { label: "English (United States)", dec: ".", group: ",", cur: "$", date: "m/d/yyyy", dmy: false },
+  "en-GB": { label: "English (United Kingdom)", dec: ".", group: ",", cur: "£", date: "dd/mm/yyyy", dmy: true },
+  "nl-NL": { label: "Nederlands (Nederland)", dec: ",", group: ".", cur: "€", date: "d-m-yyyy", dmy: true },
+  "de-DE": { label: "Deutsch (Deutschland)", dec: ",", group: ".", cur: "€", date: "dd.mm.yyyy", dmy: true },
+  "fr-FR": { label: "Français (France)", dec: ",", group: " ", cur: "€", date: "dd/mm/yyyy", dmy: true },
+};
+export const loc = (l) => LOCALES[l] || LOCALES["en-US"];
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+// ---------- General: no format
+
+export function displayGeneral(n, locale) {
+  if (!Number.isFinite(n)) return "#NUM!";
+  let s;
+  if (n === 0) s = "0";
+  else if (Math.abs(n) >= 1e11 || Math.abs(n) < 1e-9) s = n.toExponential(5).replace(/\.?0+e/, "E").replace("e", "E").replace(/E\+?/, (x) => (x.includes("-") ? x : "E+"));
+  else if (Number.isInteger(n)) s = String(n);
+  else s = String(Number(n.toPrecision(10)));
+  if (s.includes("e")) s = Number(n.toPrecision(6)).toExponential().toUpperCase();
+  const L = loc(locale);
+  return L.dec === "." ? s : s.replace(".", L.dec);
+}
+
+// ---------- number formats
+
+const fmtCache = new Map();
+
+function splitSections(fmt) {
+  const out = [];
+  let cur = "", q = false;
+  for (let i = 0; i < fmt.length; i++) {
+    const ch = fmt[i];
+    if (ch === '"') q = !q;
+    if (ch === "\\" && !q) { cur += ch + (fmt[i + 1] || ""); i++; continue; }
+    if (ch === ";" && !q) { out.push(cur); cur = ""; continue; }
+    cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+const isDateFmt = (sec) => /[yd]|(?<![#0?.,])m|[hs]|AM\/PM|A\/P/i.test(sec.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ""));
+
+function compile(fmt) {
+  let hit = fmtCache.get(fmt);
+  if (hit) return hit;
+  const secs = splitSections(fmt).map((raw) => {
+    let color = null, cond = null;
+    let s = raw.replace(/\[(red|blue|green|black|white|yellow|magenta|cyan|color\s*\d+)\]/gi, (m, c) => { color = c.toLowerCase(); return ""; });
+    s = s.replace(/\[([<>=]{1,2})(-?[\d.]+)\]/, (m, op, v) => { cond = { op, v: Number(v) }; return ""; });
+    s = s.replace(/\[\$([^\]-]*)(?:-[^\]]*)?\]/g, (m, sym) => `"${sym}"`);
+    return { raw: s, color, cond, date: isDateFmt(s), text: s.includes("@") };
+  });
+  hit = { secs, text: secs.length > 3 ? secs[3] : secs.find((x) => x.text) || null };
+  fmtCache.set(fmt, hit);
+  return hit;
+}
+
+export function isDateFormat(fmt) {
+  if (!fmt || fmt === "General" || fmt === "@") return false;
+  return compile(fmt).secs[0].date;
+}
+export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"/g, "")); }
+
+// A literal piece and a placeholder piece of a numeric section.
+function numberPart(n, s, L) {
+  // literals out, placeholders in
+  let pct = 0;
+  const lit = [];
+  let pat = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') { const j = s.indexOf('"', i + 1); lit.push(s.slice(i + 1, j < 0 ? s.length : j)); pat += `\u0000${lit.length - 1}\u0000`; i = j < 0 ? s.length : j; continue; }
+    if (ch === "\\") { lit.push(s[i + 1] || ""); pat += `\u0000${lit.length - 1}\u0000`; i++; continue; }
+    if (ch === "_") { lit.push(" "); pat += `\u0000${lit.length - 1}\u0000`; i++; continue; }
+    if (ch === "*") { i++; continue; }
+    if (ch === "%") pct++;
+    pat += ch;
+  }
+  n *= Math.pow(100, pct);
+  // scientific
+  const sci = /([0#?.,]+)E([+-])([0#]+)/i.exec(pat);
+  let body;
+  if (sci) {
+    const mant = sci[1];
+    const decs = (mant.split(".")[1] || "").replace(/[^0#?]/g, "").length;
+    const exp = n === 0 ? 0 : Math.floor(Math.log10(Math.abs(n)));
+    const m = n / Math.pow(10, exp);
+    let es = String(Math.abs(exp)).padStart(sci[3].length, "0");
+    body = pat.replace(sci[0], Math.abs(m).toFixed(decs).replace(".", L.dec) + "E" + (exp < 0 ? "-" : sci[2] === "+" ? "+" : "") + es);
+  } else {
+    const m = /[0#?][0#?,]*(?:\.[0#?]*)?|\.[0#?]+/.exec(pat);
+    if (!m) body = pat;
+    else {
+      const spec = m[0];
+      let [ip, dp = ""] = spec.split(".");
+      // trailing commas scale by 1000
+      let scale = 0;
+      while (ip.endsWith(",")) { scale++; ip = ip.slice(0, -1); }
+      const grouping = ip.includes(",");
+      ip = ip.replace(/,/g, "");
+      const v = Math.abs(n) / Math.pow(1000, scale);
+      const decs = dp.length;
+      let fixed = v.toFixed(decs);
+      let [is, ds = ""] = fixed.split(".");
+      // optional decimals (#) drop trailing zeros
+      if (decs) {
+        let keep = decs;
+        for (let k = decs - 1; k >= 0 && dp[k] === "#" && ds[k] === "0"; k--) keep = k;
+        ds = ds.slice(0, keep);
+      }
+      const minInt = (ip.match(/0/g) || []).length;
+      if (is === "0" && minInt === 0) is = "";
+      is = is.padStart(minInt, "0");
+      if (grouping) is = is.replace(/\B(?=(\d{3})+(?!\d))/g, L.group);
+      const numText = is + (spec.includes(".") && (ds.length || /0/.test(dp)) ? L.dec + ds : "");
+      body = pat.slice(0, m.index) + numText + pat.slice(m.index + spec.length);
+    }
+  }
+  return body.replace(/\u0000(\d+)\u0000/g, (x, k) => lit[Number(k)]);
+}
+
+function datePart(n, s) {
+  const t = fromSerial(n);
+  const ampm = /AM\/PM|A\/P/i.test(s);
+  const out = [];
+  let i = 0;
+  const tokens = [];
+  while (i < s.length) {
+    const rest = s.slice(i);
+    if (s[i] === '"') { const j = s.indexOf('"', i + 1); tokens.push({ lit: s.slice(i + 1, j < 0 ? s.length : j) }); i = j < 0 ? s.length : j + 1; continue; }
+    if (s[i] === "\\") { tokens.push({ lit: s[i + 1] || "" }); i += 2; continue; }
+    const m = /^(yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|am\/pm|A\/P|a\/p|\.0+|\[h\]|\[m\])/i.exec(rest);
+    if (m) { tokens.push({ k: m[0] }); i += m[0].length; continue; }
+    tokens.push({ lit: s[i] }); i++;
+  }
+  // m after h or before s is minutes
+  for (let k = 0; k < tokens.length; k++) {
+    const tk = tokens[k].k;
+    if (!tk || !/^m{1,2}$/i.test(tk)) continue;
+    const prev = tokens.slice(0, k).reverse().find((x) => x.k);
+    const next = tokens.slice(k + 1).find((x) => x.k);
+    if ((prev && /^h/i.test(prev.k)) || (next && /^s/i.test(next.k))) tokens[k].min = true;
+  }
+  for (const tk of tokens) {
+    if (tk.lit != null) { out.push(tk.lit); continue; }
+    const k = tk.k, lk = k.toLowerCase();
+    if (tk.min) { out.push(lk === "mm" ? String(t.M).padStart(2, "0") : String(t.M)); continue; }
+    if (lk === "yyyy") out.push(String(t.y));
+    else if (lk === "yy") out.push(String(t.y % 100).padStart(2, "0"));
+    else if (lk === "mmmmm") out.push(MONTHS[t.m - 1][0]);
+    else if (lk === "mmmm") out.push(MONTHS[t.m - 1]);
+    else if (lk === "mmm") out.push(MONTHS[t.m - 1].slice(0, 3));
+    else if (lk === "mm") out.push(String(t.m).padStart(2, "0"));
+    else if (lk === "m") out.push(String(t.m));
+    else if (lk === "dddd") out.push(DAYS[t.wd]);
+    else if (lk === "ddd") out.push(DAYS[t.wd].slice(0, 3));
+    else if (lk === "dd") out.push(String(t.d).padStart(2, "0"));
+    else if (lk === "d") out.push(String(t.d));
+    else if (lk === "hh" || lk === "h") { const h = ampm ? ((t.H + 11) % 12) + 1 : t.H; out.push(lk === "hh" ? String(h).padStart(2, "0") : String(h)); }
+    else if (lk === "[h]") out.push(String(Math.floor(n * 24)));
+    else if (lk === "[m]") out.push(String(Math.floor(n * 1440)));
+    else if (lk === "ss" || lk === "s") out.push(lk === "ss" ? String(t.S).padStart(2, "0") : String(t.S));
+    else if (lk === "am/pm") out.push(t.H < 12 ? "AM" : "PM");
+    else if (lk === "a/p") out.push(t.H < 12 ? "A" : "P");
+    else if (lk.startsWith(".")) out.push("." + "0".repeat(lk.length - 1));
+  }
+  return out.join("");
+}
+
+function textSection(v, s) {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') { const j = s.indexOf('"', i + 1); out += s.slice(i + 1, j < 0 ? s.length : j); i = j < 0 ? s.length : j; continue; }
+    if (ch === "\\") { out += s[i + 1] || ""; i++; continue; }
+    out += ch === "@" ? v : ch;
+  }
+  return out;
+}
+
+const COLORS = { red: "#d0302f", blue: "#2a5bd7", green: "#1e8a4c", black: null, white: "#fff", yellow: "#a17c00", magenta: "#c03a83", cyan: "#0e6d80" };
+
+// value: number, string, boolean, null or {error}. -> {text, color?}
+export function formatValue(v, fmt, locale = "en-US") {
+  if (v == null || v === "") return { text: "" };
+  if (typeof v === "object" && v.error) return { text: v.error, error: true };
+  if (typeof v === "boolean") return { text: v ? "TRUE" : "FALSE" };
+  const L = loc(locale);
+  if (!fmt || fmt === "General") {
+    if (typeof v === "number") return { text: displayGeneral(v, locale) };
+    return { text: String(v) };
+  }
+  if (fmt === "@") return { text: typeof v === "number" ? displayGeneral(v, locale) : String(v) };
+  const c = compile(fmt);
+  if (typeof v === "string") {
+    return c.text ? { text: textSection(v, c.text.raw), color: COLORS[c.text.color] || undefined } : { text: v };
+  }
+  let sec, n = v, neg = false;
+  const sx = c.secs.filter((x) => !x.text || c.secs.length > 3);
+  const conds = sx.some((x) => x.cond);
+  if (conds) {
+    const test = (cd) => cd && (cd.op === ">" ? n > cd.v : cd.op === ">=" ? n >= cd.v : cd.op === "<" ? n < cd.v : cd.op === "<=" ? n <= cd.v : cd.op === "=" ? n === cd.v : n !== cd.v);
+    sec = sx.find((x) => test(x.cond)) || sx.find((x) => !x.cond) || sx[0];
+    if (sec !== sx[0] && n < 0) n = -n;
+  } else if (n < 0 && sx.length >= 2) { sec = sx[1]; n = -n; }
+  else if (n === 0 && sx.length >= 3) sec = sx[2];
+  else { sec = sx[0]; if (n < 0) neg = true; }
+  let text;
+  if (sec.date) {
+    if (n < 0) return { text: "#NUM!", error: true };
+    text = datePart(n, sec.raw);
+  } else {
+    text = numberPart(neg ? -n : n, sec.raw, L);
+    if (neg && /[0-9]/.test(text) && Number(text.replace(/[^0-9]/g, "")) !== 0) text = "-" + text;
+  }
+  return { text, color: COLORS[sec.color] || undefined };
+}
+
+// ---------- the formats the menus offer
+
+export const FORMATS = {
+  number: [["0", "1235"], ["0.0", "1234.6"], ["0.00", "1234.57"], ["#,##0", "1,235"], ["#,##0.00", "1,234.57"], ["0.00E+00", "1.23E+03"]],
+  percent: [["0%", "12%"], ["0.0%", "12.3%"], ["0.00%", "12.35%"]],
+  currency: [["$#,##0.00", "$1,234.57"], ["$#,##0", "$1,235"], ["€#,##0.00", "€1,234.57"], ["£#,##0.00", "£1,234.57"], ["¥#,##0", "¥1,235"], ["$#,##0.00;($#,##0.00)", "($1,234.57)"]],
+  date: [["m/d/yyyy", "12/10/2026"], ["yyyy-mm-dd", "2026-12-10"], ["d/m/yyyy", "10/12/2026"], ["mmm d, yyyy", "Dec 10, 2026"], ["mmmm d, yyyy", "December 10, 2026"], ["dddd, mmmm d, yyyy", "Thursday, December 10, 2026"], ["mmm yyyy", "Dec 2026"], ["h:mm AM/PM", "3:45 PM"], ["hh:mm", "15:45"], ["hh:mm:ss", "15:45:30"], ["m/d/yyyy h:mm AM/PM", "12/10/2026 3:45 PM"], ["yyyy-mm-dd hh:mm", "2026-12-10 15:45"]],
+};
+
+// More or fewer decimals for a format (null: General): the toolbar's .0 and .00 buttons.
+export function changeDecimals(fmt, by, value) {
+  if (!fmt || fmt === "General") {
+    if (by < 0 && typeof value === "number") {
+      const d = Math.max(0, (displayGeneral(value).split(".")[1] || "").length - 1);
+      return d ? "0." + "0".repeat(d) : "0";
+    }
+    const d = typeof value === "number" ? (displayGeneral(value).split(".")[1] || "").length : 0;
+    return "0." + "0".repeat(Math.max(1, d + Math.max(0, by)));
+  }
+  if (isDateFormat(fmt)) return fmt;
+  return splitSections(fmt).map((sec) => {
+    const last = sec.search(/[0#](?!.*[0#])/s);
+    if (last < 0) return sec;
+    const dot = sec.lastIndexOf(".", last);
+    const hasDot = dot >= 0 && /^[0#]*$/.test(sec.slice(dot + 1, last + 1));
+    if (by > 0) return hasDot ? sec.slice(0, last + 1) + "0" + sec.slice(last + 1) : sec.slice(0, last + 1) + ".0" + sec.slice(last + 1);
+    if (!hasDot) return sec;
+    const decs = last - dot;
+    if (decs <= 1) return sec.slice(0, dot) + sec.slice(last + 1);
+    return sec.slice(0, last) + sec.slice(last + 1);
+  }).join(";");
+}
+
+// ---------- what a typed value means
+
+const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
+const mon = (s) => ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(s.slice(0, 3).toLowerCase()) + 1;
+const okDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() && y >= 1900 && y <= 9999;
+
+export function parseNumber(s, locale = "en-US") {
+  const L = loc(locale);
+  let t = String(s).trim();
+  if (!t) return null;
+  if (L.dec === ",") t = t.replace(new RegExp(`\\${L.group === " " ? "s" : L.group}(?=\\d{3}(\\D|$))`, "g"), "").replace(",", ".");
+  else t = t.replace(/,(?=\d{3}(\D|$))/g, "");
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function parseDate(s, locale = "en-US") {
+  const t = String(s).trim();
+  const L = loc(locale);
+  let m, y, mo, d, H = 0, M = 0, S = 0, hasTime = false, hasDate = false, fmt = null;
+  const time = /(?:\s+|T)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(t);
+  let datePart = t;
+  if (time) {
+    H = Number(time[1]); M = Number(time[2]); S = Number(time[3] || 0);
+    if (time[4]) { const pm = time[4].toLowerCase() === "pm"; if (H === 12) H = pm ? 12 : 0; else if (pm) H += 12; }
+    if (H > 23 || M > 59 || S > 59) return null;
+    hasTime = true;
+    datePart = t.slice(0, time.index).trim();
+  }
+  if (datePart) {
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(datePart))) { y = +m[1]; mo = +m[2]; d = +m[3]; fmt = "yyyy-mm-dd"; }
+    else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(datePart))) {
+      y = +m[3]; if (y < 100) y += y < 50 ? 2000 : 1900;
+      if (L.dmy) { d = +m[1]; mo = +m[2]; } else { mo = +m[1]; d = +m[2]; }
+      fmt = L.date;
+    } else if ((m = new RegExp(`^${MONTH_RE}\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})$`, "i").exec(datePart))) { mo = mon(m[1]); d = +m[2]; y = +m[3]; fmt = "mmm d, yyyy"; }
+    else if ((m = new RegExp(`^(\\d{1,2})\\s+${MONTH_RE}\\.?,?\\s+(\\d{4})$`, "i").exec(datePart))) { d = +m[1]; mo = mon(m[2]); y = +m[3]; fmt = "d mmm yyyy"; }
+    else return null;
+    if (!okDate(y, mo, d)) return null;
+    hasDate = true;
+  }
+  if (!hasDate && !hasTime) return null;
+  const v = hasDate ? toSerial(y, mo, d, H, M, S) : (H * 3600 + M * 60 + S) / 86400;
+  if (hasDate && hasTime) fmt = `${fmt} ${time[4] ? "h:mm AM/PM" : "hh:mm"}`;
+  else if (hasTime) fmt = time[4] ? "h:mm AM/PM" : (time[3] ? "hh:mm:ss" : "hh:mm");
+  return { v, fmt };
+}
+
+// What a person typed: {f} for a formula, {v, fmt?} for a value. Text that starts with ' stays text.
+export function parseInput(text, locale = "en-US") {
+  const s = String(text ?? "");
+  if (s === "") return { v: null };
+  if (s.startsWith("=") && s.length > 1) return { f: s };
+  if (s.startsWith("'")) return { v: s.slice(1), fmt: undefined, text: true };
+  const t = s.trim();
+  if (/^(true|false)$/i.test(t)) return { v: t.toLowerCase() === "true" };
+  const L = loc(locale);
+  let n = parseNumber(t, locale);
+  if (n != null) {
+    // typed with thousands separators: it keeps them
+    const grouped = L.dec === "," ? new RegExp(`\\d\\${L.group === " " ? "s" : L.group}\\d{3}`).test(t) : /\d,\d{3}/.test(t);
+    if (!grouped) return { v: n };
+    const decs = (t.split(L.dec)[1] || "").replace(/\D/g, "").length;
+    return { v: n, fmt: decs ? "#,##0." + "0".repeat(Math.min(decs, 10)) : "#,##0" };
+  }
+  let m;
+  if ((m = /^([+-]?)(.*?)\s*%$/.exec(t)) && (n = parseNumber(m[2], locale)) != null) {
+    const decs = (m[2].split(L.dec)[1] || "").length;
+    return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
+  }
+  if ((m = /^(-?)\s*([$€£¥])\s*(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[3], locale)) != null) {
+    const neg = m[1] === "-" || n < 0;
+    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0.00` };
+  }
+  if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0.00 ${m[2]}` };
+  const d = parseDate(t, locale);
+  if (d) return d;
+  return { v: s };
+}
+
+// A cell's text in its editor: the formula, or the value as it reads in its format when that format is a date.
+export function editText(cell, locale = "en-US") {
+  if (!cell) return "";
+  if (cell.f) return cell.f;
+  const v = cell.v;
+  if (v == null) return "";
+  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+  if (typeof v === "number") {
+    if (cell.fmt && isDateFormat(cell.fmt)) {
+      const t = fromSerial(v);
+      const hasTime = Math.abs(v - Math.floor(v)) > 1e-9;
+      const ds = cell.fmt.match(/[hs]/i) && !cell.fmt.match(/[yd]/i) ? "" : formatValue(v, "yyyy-mm-dd").text;
+      const ts = hasTime || /[hs]/i.test(cell.fmt) ? `${t.H}:${String(t.M).padStart(2, "0")}${t.S ? ":" + String(t.S).padStart(2, "0") : ""}` : "";
+      return [ds, ts].filter(Boolean).join(" ");
+    }
+    if (cell.fmt && isPercentFormat(cell.fmt)) return displayGeneral(Number((v * 100).toPrecision(12)), locale) + "%";
+    return displayGeneral(v, locale);
+  }
+  const s = String(v);
+  // Text that would read as something else keeps its quote mark.
+  const p = parseInput(s, locale);
+  return p.f || (p.v !== s && !p.text) ? "'" + s : s;
+}

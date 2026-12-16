@@ -1,0 +1,147 @@
+// Sheets in and out: the xlsx writer and reader (our own zip and XML), CSV and tab-separated text, and import and
+// export through the API.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { xlsx, readXlsx } from "../lib/xlsx.mjs";
+import { sniff, parseDelimited, toDelimited } from "../viewer/sheet-io.js";
+import { startServer } from "./helpers.mjs";
+
+function sample() {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [
+    { op: "cells.set", at: "A1", values: [["Item", "Price", "When", "Done"], ["Tea & <cake>", 3.5, "2026-12-10", true], ["Total", "=SUM(B2:B2)", null, false]] },
+    { op: "cells.format", range: "B2:B3", fmt: "$#,##0.00" },
+    { op: "cells.format", range: "A1:D1", style: { b: true, fill: "#e8f0fe", color: "#1f2937" } },
+    { op: "cells.borders", range: "A1:D3", kind: "all" },
+    { op: "merge", range: "E1:F1" },
+    { op: "freeze", rows: 1 },
+    { op: "cols.resize", at: "A", size: 150 },
+    { op: "sheet.add", name: "Other's", id: "s2" },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B3*2", "Ünïcødé ✓"]] },
+    { op: "name.set", name: "Prices", ref: "Sheet1!B2:B3" },
+  ]);
+  return m;
+}
+
+test("the xlsx writer and reader keep values, formulas, formats, styles, merges, freeze, widths, sheets and names", () => {
+  const m = sample();
+  const e = createEngine(m);
+  const buf = xlsx(m, { value: e.value });
+  assert.equal(buf.subarray(0, 2).toString(), "PK");
+  const back = readXlsx(buf);
+  assert.deepEqual(back.book.sheets.map((s) => s.name), ["Sheet1", "Other's"]);
+  assert.equal(back.book.names.Prices.replace(/\$/g, ""), "Sheet1!B2:B3");
+  const [a, b] = back.book.sheets.map((s) => back.sheets[s.id]);
+  assert.equal(a.cells.A2.v, "Tea & <cake>");
+  assert.equal(a.cells.B2.v, 3.5);
+  assert.equal(a.cells.B2.fmt, "$#,##0.00");
+  assert.equal(a.cells.C2.v, 46366);
+  assert.match(a.cells.C2.fmt, /yy/);
+  assert.equal(a.cells.D2.v, true);
+  assert.equal(a.cells.D3.v, false);
+  assert.equal(a.cells.B3.f, "=SUM(B2:B2)");
+  assert.equal(a.cells.A1.s.b, true);
+  assert.equal(a.cells.A1.s.fill, "#e8f0fe");
+  assert.ok(a.cells.A3.s.bt);
+  assert.deepEqual(a.merges, ["E1:F1"]);
+  assert.equal(a.frozen.rows, 1);
+  assert.ok(Math.abs((a.cols.A.w ?? a.cols.A) - 150) <= 2);
+  assert.equal(b.cells.A1.f, "=Sheet1!B3*2");
+  assert.equal(b.cells.B1.v, "Ünïcødé ✓");
+  // the book read back works out the same numbers
+  const e2 = createEngine(back);
+  assert.equal(e2.value(back.book.sheets[1].id, 0, 0), 7);
+});
+
+test("another zip tool reads the xlsx file as sound", (t) => {
+  const which = spawnSync("unzip", ["-v"], { encoding: "utf8" });
+  if (which.status !== 0) { t.skip("no unzip on this machine"); return; }
+  const m = sample();
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || "/tmp", "oa-xlsx-"));
+  const file = path.join(dir, "book.xlsx");
+  fs.writeFileSync(file, xlsx(m, { value: createEngine(m).value }));
+  const list = spawnSync("unzip", ["-l", file], { encoding: "utf8" }).stdout;
+  for (const n of ["[Content_Types].xml", "xl/workbook.xml", "xl/styles.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"]) assert.ok(list.includes(n), n);
+  assert.equal(spawnSync("unzip", ["-tq", file], { encoding: "utf8" }).status, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the reader refuses what is not an Excel file", () => {
+  assert.throws(() => readXlsx(Buffer.from("hello")), /not an Excel file/);
+});
+
+test("CSV and tab-separated text: quotes, line breaks, delimiters and the byte order mark", () => {
+  assert.equal(sniff("a;b;c\n1;2;3"), ";");
+  assert.equal(sniff("a\tb,c"), "\t");
+  assert.equal(sniff("a,b\n"), ",");
+  assert.deepEqual(parseDelimited("﻿name,note\r\n\"Smith, J\",\"said \"\"hi\"\"\nthen left\"\r\nx,\n"), [["name", "note"], ["Smith, J", "said \"hi\"\nthen left"], ["x", ""]]);
+  assert.deepEqual(parseDelimited("a;b\n1;2"), [["a", "b"], ["1", "2"]]);
+  const rows = [["a,b", "q\"uote", "line\nbreak", " pad", 12]];
+  assert.equal(toDelimited(rows), "\"a,b\",\"q\"\"uote\",\"line\nbreak\",\" pad\",12\r\n");
+  assert.deepEqual(parseDelimited(toDelimited(rows)), [["a,b", "q\"uote", "line\nbreak", " pad", "12"]]);
+  assert.equal(toDelimited([["a", "b"], ["1", "2"]], "\t"), "a\tb\n1\t2");
+});
+
+let S;
+before(async () => { S = await startServer({ watch: false, browser: null }); });
+after(async () => { await S.stop(); });
+
+const j = async (method, p, body, type = "application/json") => {
+  const res = await fetch(S.url + p, { method, headers: body != null ? { "content-type": type } : {}, body: body == null ? undefined : type === "application/json" ? JSON.stringify(body) : body });
+  const text = Buffer.from(await res.arrayBuffer());
+  let data; try { data = JSON.parse(text.toString("utf8")); } catch { data = text; }
+  return { status: res.status, data, headers: res.headers };
+};
+
+test("CSV import fills an empty sheet; export gives the shown values back", async () => {
+  const a = (await j("POST", "/api/artifacts", { type: "sheet", title: "Budget" })).data;
+  const csv = "Item,Cost,Paid\r\nRent,\"1,200\",TRUE\r\nFood,350.5,FALSE\r\n\"Gym, monthly\",40,TRUE\r\n";
+  const imp = await j("POST", `/api/artifacts/${a.id}/sheet/import?format=csv&sheet=s1&name=budget.csv`, csv, "text/csv");
+  assert.equal(imp.status, 200, JSON.stringify(imp.data));
+  assert.equal(imp.data.rows, 4);
+  const v = (await j("GET", `/api/artifacts/${a.id}/sheet/values?range=A1:C4`)).data;
+  assert.deepEqual(v.rows[1], ["Rent", "1,200", "TRUE"]);
+  assert.equal(v.sheets.length, 1);
+  await j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A5", values: [["Total", "=SUM(B2:B4)"]] }] });
+  const out = await j("GET", `/api/artifacts/${a.id}/sheet/export?format=csv`);
+  assert.equal(out.status, 200);
+  assert.match(out.headers.get("content-type"), /text\/csv/);
+  assert.match(out.headers.get("content-disposition"), /Budget\.csv/);
+  const text = out.data.toString("utf8").replace(/^﻿/, "");
+  // a total takes the format of the numbers it adds up (1,200 was typed with a thousands separator)
+  assert.deepEqual(parseDelimited(text)[4], ["Total", "1,591", ""]);
+  assert.deepEqual(parseDelimited(text)[3], ["Gym, monthly", "40", "TRUE"]);
+  // importing again into a sheet that is not empty makes a new sheet
+  const again = await j("POST", `/api/artifacts/${a.id}/sheet/import?format=csv&sheet=s1&name=more.csv`, "x,y\n1,2\n", "text/csv");
+  assert.notEqual(again.data.sheet, "s1");
+  const info = (await j("GET", `/api/artifacts/${a.id}/sheet/info`)).data;
+  assert.deepEqual(info.sheets.map((s) => s.name), ["Sheet1", "more"]);
+});
+
+test("xlsx export and import through the API: a fresh book takes the file's sheets", async () => {
+  const a = (await j("POST", "/api/artifacts", { type: "sheet", title: "Source" })).data;
+  await j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [
+    { op: "cells.set", at: "A1", values: [["n", "sq"], [3, "=A2*A2"], [4, "=A3*A3"]] },
+    { op: "cells.format", range: "A1:B1", style: { b: true } },
+    { op: "sheet.add", name: "Notes" },
+    { op: "cells.set", sheet: "Notes", at: "A1", values: [["=SUM(Sheet1!B2:B3)"]] },
+  ] });
+  const x = await j("GET", `/api/artifacts/${a.id}/sheet/export?format=xlsx`);
+  assert.equal(x.status, 200);
+  assert.match(x.headers.get("content-type"), /spreadsheetml/);
+  const b = (await j("POST", "/api/artifacts", { type: "sheet", title: "Copy" })).data;
+  const imp = await j("POST", `/api/artifacts/${b.id}/sheet/import?format=xlsx&name=Source.xlsx`, x.data, "application/octet-stream");
+  assert.equal(imp.status, 200, JSON.stringify(imp.data));
+  const info = (await j("GET", `/api/artifacts/${b.id}/sheet/info`)).data;
+  assert.deepEqual(info.sheets.map((s) => s.name), ["Sheet1", "Notes"]);
+  const notes = (await j("GET", `/api/artifacts/${b.id}/sheet/values?sheet=Notes&formulas=1`)).data;
+  assert.deepEqual(notes.rows, [["25"]]);
+  assert.equal(notes.formulas.A1, "=SUM(Sheet1!B2:B3)");
+  const bad = await j("POST", `/api/artifacts/${b.id}/sheet/import?format=xlsx`, Buffer.from("nope"), "application/octet-stream");
+  assert.equal(bad.status, 400);
+});

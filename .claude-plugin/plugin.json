@@ -1,0 +1,34 @@
+{
+  "name": "openrender",
+  "version": "0.16.0",
+  "description": "A free, open-source alternative to Claude Artifacts. Your designs, whiteboards, docs, slides, sheets, dashboards and design systems live on your machine; your agent builds them while you watch in the browser.",
+  "author": {
+    "name": "OpenRender"
+  },
+  "homepage": "https://github.com/raviautar/openrender",
+  "repository": "https://github.com/raviautar/openrender",
+  "license": "MIT",
+  "keywords": [
+    "artifacts",
+    "design",
+    "whiteboard",
+    "canvas",
+    "mcp",
+    "local-first",
+    "prototype"
+  ],
+  "mcpServers": {
+    "openrender": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs"
+      ]
+    }
+  },
+  "network": {
+    "hosts": [
+      "127.0.0.1",
+      "localhost"
+    ]
+  }
+}

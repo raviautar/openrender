@@ -1,0 +1,1422 @@
+// OpenRender design editor: the tools in the bottom pill, selecting, moving, resizing and deleting boards and
+// notes, the bar above a selection, text typed in place, the board and note menus, copy and paste, and undo.
+// Every edit becomes canvas ops (canvas-ops.js) handed to design.js, which shows them at once and sends them.
+//
+// Keys: V select, H hand, T text, A artboard, S sticky, P pen, R rectangle, O ellipse, L line, Shift+L arrow.
+// Space-drag, a middle-button or a right-button drag pans in any tool (pan.js). Delete or Backspace removes, Escape clears, arrows nudge (Shift: 10 px),
+// ⌘Z undo, ⇧⌘Z redo, ⌘C copy, ⌘V paste, ⌘D duplicate, ⌘L lock, ⌥⌘L copy a link to the board, ⌘A select all,
+// F2 rename a board, Enter edits the selected sticky or text.
+
+import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
+import { randomId, BLANK_BOARD } from "./canvas-ops.js";
+import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
+import { singleKeys } from "./keys.js";
+import { duplicateSpot } from "./board-edits.js";
+import { panGesture } from "./pan.js";
+
+const $ = (s) => document.querySelector(s);
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const mod = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
+const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌥", "Alt+").replace("⌘", "Ctrl+").replace("⌫", "Del"));
+const RO_TIP = "Read-only. Duplicate to edit.";
+const CLIP = "openrender/canvas";
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const round = (v) => Math.round(v);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+const TOOLS = {
+  select: { label: "Select", key: "V", icon: "cursor" },
+  hand: { label: "Hand", key: "H", icon: "hand" },
+  text: { label: "Text", key: "T", icon: "text" },
+  artboard: { label: "Artboard", key: "A", icon: "frame" },
+  sticky: { label: "Sticky note", key: "S", icon: "sticky" },
+  pen: { label: "Pen", key: "P", icon: "draw" },
+};
+const SHAPES = {
+  rect: { label: "Rectangle", key: "R", icon: "rect" },
+  oval: { label: "Ellipse", key: "O", icon: "ellipse" },
+  line: { label: "Line", key: "L", icon: "line" },
+  arrow: { label: "Arrow", key: "⇧L", icon: "arrow" },
+  table: { label: "Table", key: "⇧T", icon: "sheet" },
+};
+const STICKY_SIZES = [["Small", 14], ["Medium", 16], ["Large", 20], ["Extra large", 28]];
+const TEXT_SIZES = [["Small", 16], ["Medium", 20], ["Large", 28], ["Extra large", 40], ["Huge", 75]];
+const INKS = [["Default", ""], ["Grey", "#6b7280"], ["Red", "#c93535"], ["Orange", "#c7620a"], ["Green", "#2b7f48"],
+  ["Teal", "#0d7272"], ["Blue", "#2f5de0"], ["Purple", "#7046cc"], ["Pink", "#bb3b74"]];
+const STROKES = [["Default", ""], ["Ink", "#2b2a27"], ["Grey", "#9aa1ad"], ["Red", "#d64545"], ["Orange", "#e07b1f"],
+  ["Green", "#3a9a5b"], ["Blue", "#3d6df2"], ["Purple", "#7b61ff"], ["Pink", "#d3508c"]];
+const SHAPE_FILLS = [["Light grey", null], ...FILL_NAMES.map((n) => [cap(n), n]), ["White", "#ffffff"], ["None", "transparent"]];
+const WEIGHTS = [["Thin", 2], ["Medium", 4], ["Thick", 8]];
+const BORDERS = [["None", 0], ["Thin", 2], ["Thick", 6]];
+
+export function initEdit(D) {
+  const S = D.S, stage = D.stage, world = D.world;
+  const overlay = $("#overlay"), marks = overlay.querySelector(".marks"), bar = $("#toolbar");
+  const E = {
+    tool: "select", held: false, shape: SHAPES[store("oa-shape")] ? store("oa-shape") : "rect", space: false,
+    sel: new Set(), act: null, editing: null, pop: null, barKey: null, floatBar: null, clip: null, pasteN: 0, pasteAt: 0,
+  };
+  const cur = () => S.shown;
+
+  // ---------- items and keys: "b:<board file>" or "n:<note id>"
+
+  const keyType = (k) => (k.startsWith("b:") ? "board" : "note");
+  const keyName = (k) => k.slice(2);
+  function itemOf(k, c = cur()) {
+    return keyType(k) === "board" ? c.boards[keyName(k)] : c.notes[keyName(k)];
+  }
+  const isLocked = (k) => !!itemOf(k)?.locked;
+  const onPage = (k) => { const it = itemOf(k); return !!it && D.pageOf(it) === S.pageId; };
+
+  function boundsOf(k) {
+    const it = itemOf(k);
+    if (!it) return null;
+    if (keyType(k) === "board") return { x: it.x, y: it.y, w: it.w, h: it.h };
+    return noteBox(it, D.noteEl(keyName(k)));
+  }
+
+  function union(keys) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const k of keys) {
+      const b = boundsOf(k);
+      if (!b) continue;
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    }
+    return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
+  function noteIdsOnPage() {
+    const c = cur();
+    const order = c.noteOrder.filter((k) => c.notes[k]);
+    const seen = new Set(order);
+    return order.concat(Object.keys(c.notes).filter((k) => !seen.has(k)))
+      .filter((id) => c.notes[id] && D.pageOf(c.notes[id]) === S.pageId && D.noteEl(id));
+  }
+  const allKeysOnPage = () => S.boardsOnPage.map((it) => "b:" + it.file).concat(noteIdsOnPage().map((id) => "n:" + id));
+
+  function setSel(keys) {
+    E.sel = new Set(keys);
+    renderOverlay();
+  }
+
+  // ---------- hit tests, in canvas pixels
+
+  function distSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function hitNote(id, w, tol) {
+    const n = cur().notes[id];
+    const kind = kindOf(n);
+    if (kind === "arrow" || kind === "line") {
+      return distSeg(w.x, w.y, n.x, n.y, n.x2 ?? n.x, n.y2 ?? n.y) <= tol + strokeWidth(n, 4) / 2;
+    }
+    const b = boundsOf("n:" + id);
+    if (!b) return false;
+    if (kind === "pen") {
+      if (w.x < b.x - tol * 2 || w.x > b.x + b.w + tol * 2 || w.y < b.y - tol * 2 || w.y > b.y + b.h + tol * 2) return false;
+      const pts = penPoints(n.d);
+      const sw = strokeWidth(n, PEN_WIDTH) / 2 + tol;
+      for (let i = 1; i < pts.length; i++) {
+        if (distSeg(w.x, w.y, n.x + pts[i - 1][0], n.y + pts[i - 1][1], n.x + pts[i][0], n.y + pts[i][1]) <= sw) return true;
+      }
+      return pts.length === 1 && Math.hypot(w.x - n.x - pts[0][0], w.y - n.y - pts[0][1]) <= sw;
+    }
+    return w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h;
+  }
+
+  // A note, a board's frame (its edge), a board's inside, or nothing.
+  function hitTest(w) {
+    const tol = 6 / S.z;
+    const ids = noteIdsOnPage();
+    for (let i = ids.length - 1; i >= 0; i--) if (hitNote(ids[i], w, tol)) return { key: "n:" + ids[i] };
+    for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
+      const { b, file } = S.boardsOnPage[i];
+      if (w.x < b.x - tol || w.x > b.x + b.w + tol || w.y < b.y - tol || w.y > b.y + b.h + tol) continue;
+      const inside = w.x > b.x + tol && w.x < b.x + b.w - tol && w.y > b.y + tol && w.y < b.y + b.h - tol;
+      return inside ? { content: file } : { key: "b:" + file };
+    }
+    return null;
+  }
+
+  function intersects(a, r) {
+    return a.x <= r.x + r.w && a.x + a.w >= r.x && a.y <= r.y + r.h && a.y + a.h >= r.y;
+  }
+
+  // ---------- the marks: selection outlines, handles, locks, the bar above
+
+  let selSig = "";
+  function renderOverlay(rebuildBar = true) {
+    for (const k of [...E.sel]) if (!onPage(k)) E.sel.delete(k);
+    const sig = [...E.sel].join("\n");
+    if (sig !== selSig) { selSig = sig; D.fire?.("select", [...E.sel]); }
+    for (const it of S.boardsOnPage) it.label?.classList.toggle("selected", E.sel.has("b:" + it.file));
+    marks.replaceChildren();
+    const keys = [...E.sel];
+    if (!keys.length || E.editing) { hideBar(); return; }
+    const single = keys.length === 1;
+    const editable = !D.readOnly;
+    for (const k of keys) {
+      const it = itemOf(k), kind = keyType(k) === "board" ? "board" : kindOf(it);
+      const locked = !!it.locked;
+      const box = boundsOf(k);
+      const p = D.toScreen(box.x, box.y), w = box.w * S.z, h = box.h * S.z;
+      if (kind === "arrow" || kind === "line") {
+        const a = D.toScreen(it.x, it.y), b = D.toScreen(it.x2 ?? it.x, it.y2 ?? it.y);
+        const len = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
+        const ln = mark("sel-line");
+        Object.assign(ln.style, { left: a.x + "px", top: a.y + "px", width: len + "px", transform: `rotate(${ang}rad)` });
+        if (single && editable && !locked) { handle(k, "p1", a.x, a.y, true); handle(k, "p2", b.x, b.y, true); }
+        if (locked) lockBadge((a.x + b.x) / 2, Math.min(a.y, b.y) - 18);
+        continue;
+      }
+      const sel = mark("sel-box" + (D.readOnly ? " look" : ""));
+      Object.assign(sel.style, { left: p.x + "px", top: p.y + "px", width: w + "px", height: h + "px" });
+      if (locked) lockBadge(p.x + w - 8, p.y - 18);
+      if (!single || !editable || locked) continue;
+      if (kind === "sticky" || kind === "title1") {
+        handle(k, "l", p.x, p.y + h / 2); handle(k, "r", p.x + w, p.y + h / 2);
+      } else if (kind !== "pen") {
+        handle(k, "nw", p.x, p.y); handle(k, "ne", p.x + w, p.y); handle(k, "sw", p.x, p.y + h); handle(k, "se", p.x + w, p.y + h);
+      }
+    }
+    if (rebuildBar || !E.floatBar) buildBar(keys); else placeBar();
+  }
+
+  function mark(cls) {
+    const el = document.createElement("div");
+    el.className = cls;
+    marks.append(el);
+    return el;
+  }
+
+  function lockBadge(x, y) {
+    const el = mark("lock-badge");
+    el.innerHTML = icon("lock", 11);
+    el.title = "Locked";
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+  }
+
+  function handle(k, which, x, y, round = false) {
+    const el = mark("handle" + (round ? " round" : "") + " h-" + which);
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.addEventListener("pointerdown", (e) => startResize(e, k, which));
+  }
+
+  // ---------- pointer: tools, select, move, marquee, pan
+
+  stage.addEventListener("pointerdown", (e) => {
+    // A right press pans from anywhere on the canvas, a selection's handles included.
+    if (e.target.closest(e.button === 2 ? "#float-bar, .pop, .board-label, .note-edit, .menu" : "#float-bar, .handle, .pop, .board-label, .note-edit, .menu")) return;
+    if (E.editing) { finishEdit(); return; }
+    if (E.act) return;
+    closePop();
+    const playing = D.playing();
+    if (playing) D.stopPlay();
+    const pan = e.button === 1 || e.button === 2 || E.space || E.tool === "hand";
+    if (pan) { startPan(e); return; }
+    if (e.button !== 0) return;
+    if (E.zoomKey) { startZoom(e); return; }
+    const w = D.toWorld(e.clientX, e.clientY);
+    if (E.tool === "select") { selectDown(e, w); return; }
+    if (D.readOnly) return;
+    if (E.tool === "table") { placeTable(e, w); return; }
+    if (E.tool === "text" || E.tool === "sticky") startPlace(e, w);
+    else if (E.tool === "pen") startPen(e, w);
+    else startDraw(e, w);
+  });
+
+  stage.addEventListener("pointermove", (e) => { if (E.act && e.pointerId === E.act.id) E.act.move(e); });
+  const endAct = (e, cancel) => {
+    const a = E.act;
+    if (!a || e.pointerId !== a.id) return;
+    E.act = null;
+    try { stage.releasePointerCapture(a.id); } catch {}
+    if (cancel) a.cancel?.(); else a.up?.(e);
+    renderOverlay();
+  };
+  stage.addEventListener("pointerup", (e) => endAct(e, false));
+  stage.addEventListener("pointercancel", (e) => endAct(e, true));
+
+  function begin(e, act) {
+    act.id = e.pointerId;
+    E.act = act;
+    try { stage.setPointerCapture(e.pointerId); } catch {}
+    hideBar();
+  }
+
+  // Z held: a click zooms in there (Alt: out), a drag zooms to the area dragged.
+  function startZoom(e) {
+    const sx = e.clientX, sy = e.clientY, r0 = stage.getBoundingClientRect();
+    let box = null, moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+        moved = true;
+        if (!box) { box = document.createElement("div"); box.className = "marquee zoom"; overlay.append(box); }
+        Object.assign(box.style, { left: Math.min(sx, ev.clientX) - r0.left + "px", top: Math.min(sy, ev.clientY) - r0.top + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
+      },
+      up(ev) {
+        box?.remove();
+        if (!moved) { D.zoomAt(sx - r0.left, sy - r0.top, ev.altKey ? 1 / 1.6 : 1.6); return; }
+        const a = D.toWorld(Math.min(sx, ev.clientX), Math.min(sy, ev.clientY)), b = D.toWorld(Math.max(sx, ev.clientX), Math.max(sy, ev.clientY));
+        D.zoomToBox({ x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }, 0);
+      },
+      cancel() { box?.remove(); },
+    });
+  }
+
+  // The Table tool: a table goes inside a board, where it was clicked (inspect-more.js).
+  function placeTable(e, w) {
+    const hit = hitTest(w);
+    const file = hit?.content || (hit?.key && keyType(hit.key) === "board" ? keyName(hit.key) : null);
+    begin(e, {
+      move() {},
+      up() {
+        placed();
+        if (!file || !D.inside) { toast("Click inside an artboard to add a table."); return; }
+        setSel([]);
+        D.inside.addTable(file, w);
+      },
+    });
+  }
+
+  // Middle, Space, Hand and right-button drags (pan.js): a right press that doesn't move opens the menu instead.
+  const panner = panGesture({
+    stage, view: () => ({ tx: S.tx, ty: S.ty }), setView: (tx, ty) => D.setView(S.z, tx, ty),
+    openMenu: (e, opts) => contextMenu(e, opts),
+  });
+  function startPan(e) { begin(e, panner.act(e)); }
+
+  function selectDown(e, w) {
+    const hit = hitTest(w);
+    // Inside a board (inspect.js): a press on the element selected drags it; on another of the same board's
+    // elements, picks that one.
+    if (D.inside?.active) {
+      if (hit?.content && !e.shiftKey && D.inside.down(e, hit.content, w)) return;
+      D.inside.exit();
+    }
+    if (hit?.key) {
+      if (e.shiftKey) {
+        if (E.sel.has(hit.key)) E.sel.delete(hit.key); else E.sel.add(hit.key);
+        renderOverlay();
+        return;
+      }
+      const was = E.sel.has(hit.key);
+      if (!was) setSel([hit.key]);
+      if (!D.readOnly) startMove(e, w, hit.key, was);
+      return;
+    }
+    if (hit?.content) { if (!e.shiftKey) setSel([]); return; }
+    startMarquee(e, w);
+  }
+
+  function labelDown(e, file) {
+    // The middle and the right button pan from a board's name as they do from the canvas.
+    if ((e.button === 1 || e.button === 2) && !E.act) {
+      if (E.editing) finishEdit();
+      closePop();
+      startPan(e);
+      return;
+    }
+    if (e.button !== 0 || E.tool !== "select" && E.tool !== "hand") return;
+    if (E.editing) finishEdit();
+    D.inside?.exit();
+    closePop();
+    if (E.space || E.tool === "hand") { startPan(e); return; }
+    const k = "b:" + file;
+    if (e.shiftKey) { if (E.sel.has(k)) E.sel.delete(k); else E.sel.add(k); renderOverlay(); return; }
+    const was = E.sel.has(k);
+    if (!was) setSel([k]);
+    if (!D.readOnly) startMove(e, D.toWorld(e.clientX, e.clientY), k, was);
+  }
+
+  function moveOps(keys, dx, dy) {
+    const c = S.data, ops = [];
+    for (const k of keys) {
+      if (keyType(k) === "board") {
+        const b = c.boards[keyName(k)];
+        if (b) ops.push({ op: "board.update", file: keyName(k), set: { x: round(b.x + dx), y: round(b.y + dy) } });
+      } else {
+        const n = c.notes[keyName(k)];
+        if (!n) continue;
+        const set = { x: round(n.x + dx), y: round(n.y + dy) };
+        if (typeof n.x2 === "number") set.x2 = round(n.x2 + dx);
+        if (typeof n.y2 === "number") set.y2 = round(n.y2 + dy);
+        ops.push({ op: "note.update", id: keyName(k), set });
+      }
+    }
+    return ops;
+  }
+
+  function startMove(e, w, clickKey, wasSelected) {
+    const keys = [...E.sel].filter((k) => !isLocked(k));
+    let moved = false, warned = false, ops = [];
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        let dx = p.x - w.x, dy = p.y - w.y;
+        if (!moved && Math.hypot(dx, dy) * S.z < 3) return;
+        if (!keys.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
+        moved = true;
+        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        ops = moveOps(keys, dx, dy);
+        D.preview(ops);
+      },
+      up(ev) {
+        if (moved && ops.length) D.commit(ops, { label: "Move" });
+        else if (wasSelected && !ev.shiftKey && E.sel.size > 1) setSel([clickKey]);
+      },
+      cancel() { D.preview(null); },
+    });
+  }
+
+  function startMarquee(e, w) {
+    const base = e.shiftKey ? new Set(E.sel) : new Set();
+    const sx = e.clientX, sy = e.clientY;
+    const r0 = stage.getBoundingClientRect();
+    let box = null, moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
+        moved = true;
+        if (!box) { box = document.createElement("div"); box.className = "marquee"; overlay.append(box); }
+        const x = Math.min(sx, ev.clientX) - r0.left, y = Math.min(sy, ev.clientY) - r0.top;
+        Object.assign(box.style, { left: x + "px", top: y + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
+        E.sel = new Set(base);
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) E.sel.add(k); }
+        renderOverlay(false);
+      },
+      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
+      cancel() { box?.remove(); },
+    });
+  }
+
+  // ---------- resize: sticky and text by their sides, shapes and boards by their corners, lines by their ends
+
+  function startResize(e, k, which) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const it = clone(itemOf(k, S.data));
+    const kind = keyType(k) === "board" ? "board" : kindOf(it);
+    const box = boundsOf(k);
+    const min = kind === "board" ? 40 : 8;
+    let ops = [], moved = false;
+    begin(e, {
+      move(ev) {
+        moved = true;
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        let set;
+        if (which === "p1" || which === "p2") {
+          const ox = which === "p1" ? it.x2 : it.x, oy = which === "p1" ? it.y2 : it.y;
+          let [x, y] = [p.x, p.y];
+          if (ev.shiftKey) [x, y] = snap45(ox, oy, x, y);
+          set = which === "p1" ? { x: round(x), y: round(y) } : { x2: round(x), y2: round(y) };
+        } else if (which === "l" || which === "r") {
+          const right = box.x + box.w;
+          let x = box.x, wd;
+          if (which === "r") wd = Math.max(40, p.x - box.x);
+          else { x = Math.min(right - 40, p.x); wd = right - x; }
+          set = { x: round(x), w: round(wd) };
+          if (kind === "title1") set.maxW = round(wd);
+        } else {
+          const fx = which.includes("w") ? box.x + box.w : box.x, fy = which.includes("n") ? box.y + box.h : box.y;
+          let wd = Math.max(min, Math.abs(p.x - fx)), ht = Math.max(min, Math.abs(p.y - fy));
+          if (ev.shiftKey) { const ratio = box.w / box.h || 1; if (wd / ht > ratio) ht = wd / ratio; else wd = ht * ratio; }
+          const x = which.includes("w") ? fx - wd : fx, y = which.includes("n") ? fy - ht : fy;
+          set = { x: round(x), y: round(y), w: round(wd), h: round(ht) };
+        }
+        ops = [kind === "board" ? { op: "board.update", file: keyName(k), set } : { op: "note.update", id: keyName(k), set }];
+        D.preview(ops);
+      },
+      up() { if (moved) D.commit(ops, { label: "Resize" }); },
+      cancel() { D.preview(null); },
+    });
+  }
+
+  function snap45(ox, oy, x, y) {
+    const ang = Math.atan2(y - oy, x - ox), len = Math.hypot(x - ox, y - oy);
+    const a = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+    return [ox + Math.cos(a) * len, oy + Math.sin(a) * len];
+  }
+
+  // ---------- making things
+
+  const newNoteId = () => "n" + randomId(10);
+  function newBoardFile(prefix) {
+    let f;
+    do f = `${prefix}-${randomId(4)}.dc.html`; while (S.data.boards[f]);
+    return f;
+  }
+  function nextArtboardTitle() {
+    let n = 0;
+    for (const b of Object.values(S.data.boards)) { const m = /^Artboard (\d+)$/.exec(b.title || ""); if (m) n = Math.max(n, Number(m[1])); }
+    return `Artboard ${n + 1}`;
+  }
+
+  function placed() { if (!E.held) setTool("select"); }
+
+  function startPlace(e, w) {
+    const tool = E.tool;
+    begin(e, {
+      move() {},
+      up() {
+        const note = tool === "text"
+          ? { kind: "title1", size: 28, w: 240, bold: false, text: "", x: round(w.x), y: round(w.y - 28 * 0.6), page: S.pageId }
+          : { text: "", w: 240, size: 16, x: round(w.x - 16), y: round(w.y - 16), page: S.pageId };
+        placed();
+        setSel([]);
+        startEdit({ note, isNew: true });
+      },
+    });
+  }
+
+  function startDraw(e, w) {
+    const kind = E.tool === "artboard" ? "artboard" : E.tool;
+    let draft = null, g = null, moved = false;
+    const geom = (p, shift) => {
+      if (kind === "line" || kind === "arrow") {
+        let [x2, y2] = [p.x, p.y];
+        if (shift) [x2, y2] = snap45(w.x, w.y, x2, y2);
+        return { x: round(w.x), y: round(w.y), x2: round(x2), y2: round(y2) };
+      }
+      let wd = Math.abs(p.x - w.x), ht = Math.abs(p.y - w.y);
+      if (shift) wd = ht = Math.max(wd, ht);
+      return { x: round(p.x < w.x ? w.x - wd : w.x), y: round(p.y < w.y ? w.y - ht : w.y), w: round(wd), h: round(ht) };
+    };
+    const noteOf = (gg) => (kind === "line" || kind === "arrow")
+      ? { kind, ...gg, css: { "stroke-width": "2" }, page: S.pageId }
+      : { kind, ...gg, page: S.pageId };
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        if (!moved && Math.hypot(p.x - w.x, p.y - w.y) * S.z < 3) return;
+        moved = true;
+        g = geom(p, ev.shiftKey);
+        draft?.remove();
+        if (kind === "artboard") {
+          draft = document.createElement("div");
+          draft.className = "board-draft";
+          Object.assign(draft.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
+        } else draft = drawNote(null, noteOf(g.w === 0 && g.h === 0 ? { ...g, w: 1, h: 1 } : g));
+        if (draft) { draft.classList.add("draft"); world.append(draft); }
+      },
+      up() {
+        draft?.remove();
+        const tiny = !g || ((kind === "line" || kind === "arrow") ? Math.hypot(g.x2 - g.x, g.y2 - g.y) * S.z < 4 : g.w * S.z < 4 || g.h * S.z < 4);
+        if (tiny) {
+          // A click: a thing of a standard size, from where it was clicked.
+          if (kind === "artboard") g = { x: round(w.x), y: round(w.y), w: 390, h: 844 };
+          else if (kind === "line" || kind === "arrow") g = { x: round(w.x), y: round(w.y), x2: round(w.x + 160), y2: round(w.y) };
+          else g = { x: round(w.x), y: round(w.y), w: 120, h: 120 };
+        }
+        if (kind === "artboard") {
+          const file = newBoardFile("Artboard");
+          const entry = { page: S.pageId, x: g.x, y: g.y, w: g.w, h: g.h, title: nextArtboardTitle(), handmade: true };
+          if (D.commit([{ op: "board.add", file, entry, html: BLANK_BOARD }], { label: "New artboard" })) setSel(["b:" + file]);
+        } else {
+          const id = newNoteId();
+          if (D.commit([{ op: "note.add", id, note: noteOf(g) }], { label: `New ${SHAPES[kind].label.toLowerCase()}` })) setSel(["n:" + id]);
+        }
+        placed();
+      },
+      cancel() { draft?.remove(); },
+    });
+  }
+
+  function startPen(e, w) {
+    const pts = [[w.x, w.y]];
+    const svg = drawNote(null, { kind: "pen", x: 0, y: 0, d: `M${w.x} ${w.y}` });
+    svg.classList.add("draft");
+    world.append(svg);
+    const path = svg.querySelector("path");
+    begin(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        const last = pts[pts.length - 1];
+        if (Math.hypot(p.x - last[0], p.y - last[1]) * S.z < 2) return;
+        pts.push([p.x, p.y]);
+        path.setAttribute("d", "M" + pts.map((q) => `${q[0]} ${q[1]}`).join(" L"));
+      },
+      up() {
+        svg.remove();
+        if (pts.length < 2) return;
+        const smooth = chaikin(simplify(pts, 0.8 / S.z));
+        const xs = smooth.map((q) => q[0]), ys = smooth.map((q) => q[1]);
+        const x = Math.floor(Math.min(...xs)), y = Math.floor(Math.min(...ys));
+        const r1 = (v) => Math.round(v * 10) / 10;
+        const d = "M" + smooth.map((q) => `${r1(q[0] - x)} ${r1(q[1] - y)}`).join(" L");
+        const note = { kind: "pen", d, x, y, w: Math.ceil(Math.max(...xs) - x), h: Math.ceil(Math.max(...ys) - y), css: { "stroke-width": String(PEN_WIDTH) }, page: S.pageId };
+        const id = newNoteId();
+        if (D.commit([{ op: "note.add", id, note }], { label: "Pen stroke" }) && !E.held) setSel(["n:" + id]);
+        placed();
+      },
+      cancel() { svg.remove(); },
+    });
+  }
+
+  // Fewer points (Ramer-Douglas-Peucker), then corners rounded once (Chaikin): a light smoothing.
+  function simplify(pts, eps) {
+    if (pts.length < 3) return pts;
+    let max = 0, idx = 0;
+    const [a, b] = [pts[0], pts[pts.length - 1]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = distSeg(pts[i][0], pts[i][1], a[0], a[1], b[0], b[1]);
+      if (d > max) { max = d; idx = i; }
+    }
+    if (max <= eps) return [a, b];
+    return simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps));
+  }
+  function chaikin(pts) {
+    if (pts.length < 3) return pts;
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p, q] = [pts[i], pts[i + 1]];
+      out.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  // ---------- text typed in place
+
+  stage.addEventListener("dblclick", (e) => {
+    if (e.target.closest("#float-bar, .handle, .board-label, .note-edit")) return;
+    if (E.tool !== "select") return;
+    const w = D.toWorld(e.clientX, e.clientY);
+    const hit = hitTest(w);
+    if (hit?.key && keyType(hit.key) === "note") {
+      const id = keyName(hit.key), n = S.data.notes[id];
+      const kind = kindOf(n);
+      if ((kind === "sticky" || kind === "title1") && !D.readOnly) startEdit({ id, note: n });
+      return;
+    }
+    // Double-click inside a board selects the element under the pointer (inspect.js); on its edge it opens it.
+    if (hit?.content && D.inside) { setSel([]); D.inside.enter(hit.content, w); return; }
+    const file = hit?.content || (hit?.key && keyName(hit.key));
+    if (file) D.openFocus(file);
+  });
+
+  function startEdit({ id = null, note, isNew = false }) {
+    finishEdit();
+    const kind = kindOf(note);
+    const ta = document.createElement("textarea");
+    ta.className = "note-edit " + (kind === "sticky" ? "is-sticky" : "is-text");
+    ta.setAttribute("aria-label", kind === "sticky" ? "Sticky note text" : "Text");
+    ta.rows = 1;
+    Object.assign(ta.style, textStyle(note), { left: note.x + "px", top: note.y + "px" });
+    if (kind === "sticky") ta.style.width = (note.w ?? 240) + "px";
+    else if (note.maxW) ta.style.maxWidth = note.maxW + "px";
+    ta.value = note.text || "";
+    world.append(ta);
+    if (id) D.hideNote(id);
+    E.editing = { id, note, isNew, ta, kind };
+    if (id) E.sel = new Set(["n:" + id]);
+    renderOverlay();
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    ta.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); finishEdit(); return; }
+      if (e.key !== "Enter") return;
+      if (mod(e)) { e.preventDefault(); finishEdit(); return; }
+      if (kind !== "sticky") {
+        if (!e.shiftKey) { e.preventDefault(); finishEdit(); }
+        return;
+      }
+      // A sticky: Enter on a bulleted line starts the next bullet; on an empty bullet it ends the list.
+      const pos = ta.selectionStart, start = ta.value.lastIndexOf("\n", pos - 1) + 1;
+      const line = ta.value.slice(start, pos);
+      if (/^\s*•\s*$/.test(line) && ta.selectionEnd === pos) {
+        e.preventDefault();
+        ta.setRangeText("", start, pos, "end");
+      } else if (/^\s*•\s/.test(line)) {
+        e.preventDefault();
+        ta.setRangeText("\n• ", pos, ta.selectionEnd, "end");
+      }
+    });
+    ta.addEventListener("input", () => {
+      // "- " or "* " at the start of a line in a sticky becomes a bullet.
+      if (kind !== "sticky") return;
+      const pos = ta.selectionStart, start = ta.value.lastIndexOf("\n", pos - 1) + 1;
+      if (/^[-*] $/.test(ta.value.slice(start, pos))) ta.setRangeText("• ", start, pos, "end");
+    });
+    ta.addEventListener("blur", () => { if (E.editing?.ta === ta) finishEdit(); });
+    ta.addEventListener("pointerdown", (e) => e.stopPropagation());
+    ta.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+  }
+
+  function finishEdit(save = true) {
+    const ed = E.editing;
+    if (!ed) return;
+    E.editing = null;
+    const text = ed.ta.value.replace(/\s+$/, "");
+    ed.ta.remove();
+    if (ed.id) D.hideNote(null);
+    if (save) {
+      if (ed.isNew) {
+        if (text.trim()) {
+          const id = newNoteId();
+          if (D.commit([{ op: "note.add", id, note: { ...ed.note, text } }], { label: ed.kind === "sticky" ? "New sticky" : "New text" })) E.sel = new Set(["n:" + id]);
+        }
+      } else if (S.data.notes[ed.id]) {
+        if (!text.trim()) D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
+        else if (text !== S.data.notes[ed.id].text) D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" });
+      }
+    }
+    renderOverlay();
+    stage.focus({ preventScroll: true });
+  }
+
+  // ---------- the bar above a selection
+
+  function hideBar() {
+    E.floatBar?.remove();
+    E.floatBar = null;
+    E.barKey = null;
+    closePop();
+  }
+
+  // On a read-only canvas the bar only holds the comment button.
+  function buildBar(keys) {
+    if (E.act) { hideBar(); return; }
+    if (D.readOnly) {
+      if (keys.length !== 1 || keyType(keys[0]) !== "note") { hideBar(); return; }
+      const sig = JSON.stringify(["ro", keys]);
+      if (sig === E.barKey && E.floatBar) { placeBar(); return; }
+      hideBar();
+      showBar([`<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`], sig);
+      return;
+    }
+    const items = keys.map((k) => itemOf(k));
+    const sig = JSON.stringify([keys, items]);
+    if (sig === E.barKey && E.floatBar) { placeBar(); return; }
+    const popOpen = E.pop && E.floatBar?.contains(E.pop.anchor) ? E.pop.anchor.dataset.b : null;
+    hideBar();
+    const parts = [];
+    const lock = keys.every(isLocked);
+    const lockBtn = `<button type="button" class="icon-btn" data-b="lock" aria-pressed="${lock}" aria-label="${lock ? "Unlock" : "Lock"}" data-tip="${lock ? "Unlock" : "Lock"}  ${K("⌘L")}">${icon(lock ? "lock" : "unlock", 16)}</button>`;
+    if (keys.length > 1) {
+      parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="delete" aria-label="Delete" data-tip="Delete  ${K("⌫")}">${icon("trash", 16)}</button>`);
+    } else {
+      const k = keys[0], n = items[0];
+      if (keyType(k) === "board") return;
+      const kind = kindOf(n);
+      if (kind === "sticky" || kind === "title1") {
+        const sizes = kind === "sticky" ? STICKY_SIZES : TEXT_SIZES;
+        const size = Number(n.size) || (kind === "sticky" ? 20 : 75);
+        const named = sizes.find((s) => s[1] === size);
+        const bold = kind === "sticky" ? !!n.bold : n.bold !== false;
+        parts.push(
+          `<button type="button" class="text-btn size-btn" data-b="size" aria-haspopup="menu" aria-label="Text size">${named ? `<span>${named[0]}</span>` : ""}<span class="num">${size}</span>${icon("down", 12)}</button>`,
+          `<button type="button" class="icon-btn" data-b="bold" aria-pressed="${bold}" aria-label="Bold" data-tip="Bold">${icon("bold", 16)}</button>`,
+          `<button type="button" class="icon-btn" data-b="italic" aria-pressed="${!!n.italic}" aria-label="Italic" data-tip="Italic">${icon("italic", 16)}</button>`,
+          `<button type="button" class="icon-btn" data-b="ink" aria-haspopup="menu" aria-label="Text colour" data-tip="Text colour"><span class="ink-a" style="--ink:${esc(n.color || "currentColor")}">A</span></button>`,
+        );
+        if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${FILL[n.fill] || FILL.yellow}"></span></button>`);
+        parts.push('<span class="sep"></span>', lockBtn);
+        parts.push(`<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
+      } else if (kind === "rect" || kind === "oval") {
+        const fill = n.fill ?? n.color;
+        parts.push(
+          `<button type="button" class="icon-btn" data-b="shapefill" aria-haspopup="menu" aria-label="Fill" data-tip="Fill"><span class="swatch${fill === "transparent" ? " none" : ""}" style="background:${esc(FILL[fill] || fill || "var(--shape-fill)")}"></span></button>`,
+          `<button type="button" class="icon-btn" data-b="border" aria-haspopup="menu" aria-label="Border" data-tip="Border">${icon("border", 16)}</button>`,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`,
+        );
+      } else {
+        const color = (n.css || {}).stroke || n.color || "";
+        parts.push(
+          `<button type="button" class="icon-btn" data-b="stroke" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${esc(color || (kind === "pen" ? PEN_STROKE : "var(--canvas-arrow)"))}"></span></button>`,
+          `<button type="button" class="icon-btn" data-b="weight" aria-haspopup="menu" aria-label="Stroke weight" data-tip="Stroke weight">${icon("weight", 16)}</button>`,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`,
+        );
+      }
+    }
+    showBar(parts, sig, popOpen);
+  }
+
+  function showBar(parts, sig, popOpen = null) {
+    const el = document.createElement("div");
+    el.id = "float-bar";
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", "Selection");
+    el.innerHTML = parts.join("");
+    overlay.append(el);
+    E.floatBar = el;
+    E.barKey = sig;
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || b.getAttribute("aria-disabled") === "true") return;
+      barAction(b.dataset.b, b);
+    });
+    placeBar();
+    if (popOpen) el.querySelector(`[data-b="${popOpen}"]`)?.click();
+  }
+
+  function placeBar() {
+    const el = E.floatBar;
+    if (!el) return;
+    const u = union([...E.sel]);
+    if (!u) return;
+    const a = D.toScreen(u.x, u.y), b = D.toScreen(u.x + u.w, u.y + u.h);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = (a.x + b.x) / 2 - w / 2, y = a.y - h - 12;
+    if (y < 8) y = b.y + 12;
+    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (E.pop) placePop();
+  }
+
+  // Set the same fields on every selected note.
+  function setNotes(set, label = "Style") {
+    const ops = [...E.sel].filter((k) => keyType(k) === "note").map((k) => ({ op: "note.update", id: keyName(k), set }));
+    if (ops.length) D.commit(ops, { label });
+  }
+
+  function cssSet(patch) {
+    const k = [...E.sel][0], n = S.data.notes[keyName(k)];
+    const css = { ...(n.css || {}) };
+    for (const [a, v] of Object.entries(patch)) { if (v == null || v === "") delete css[a]; else css[a] = v; }
+    setNotes({ css: Object.keys(css).length ? css : null });
+  }
+
+  function barAction(what, anchor) {
+    const k = [...E.sel][0];
+    const n = itemOf(k);
+    const kind = kindOf(n);
+    switch (what) {
+      case "lock": toggleLock(); break;
+      case "comment": D.hooks.comment?.(k); break;
+      case "delete": del(); break;
+      case "bold": setNotes({ bold: kind === "sticky" ? (n.bold ? null : true) : n.bold === false }); break;
+      case "italic": setNotes({ italic: n.italic ? null : true }); break;
+      case "size": {
+        const sizes = kind === "sticky" ? STICKY_SIZES : TEXT_SIZES;
+        const size = Number(n.size) || (kind === "sticky" ? 20 : 75);
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of sizes) el.append(popItem(`${name}<span class="num">${v}</span>`, v === size, () => setNotes({ size: v }, "Text size")));
+          const row = document.createElement("label");
+          row.className = "num-row";
+          row.innerHTML = `<span>Size</span><input type="number" min="6" max="400" step="1" value="${size}" aria-label="Text size in pixels">`;
+          const input = row.querySelector("input");
+          input.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") { const v = Math.round(Number(input.value)); if (v >= 6 && v <= 400) { closePop(); setNotes({ size: v }, "Text size"); } }
+            if (e.key === "Escape") closePop();
+          });
+          el.append(row);
+        });
+        break;
+      }
+      case "ink": swatchPop(anchor, INKS, n.color || "", (v) => setNotes({ color: v || null }, "Text colour")); break;
+      case "fill": swatchPop(anchor, FILL_NAMES.map((f) => [cap(f), f]), n.fill || "yellow", (v) => setNotes({ fill: v === "yellow" ? null : v }, "Colour"), (v) => FILL[v]); break;
+      case "shapefill": swatchPop(anchor, SHAPE_FILLS, n.fill ?? null, (v) => setNotes({ fill: v, color: null }, "Fill"), (v) => (v == null ? "var(--shape-fill)" : FILL[v] || v)); break;
+      case "border": {
+        const sw = parseFloat((n.css || {})["stroke-width"]) || 0;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of BORDERS) el.append(popItem(name, (sw === 0 && v === 0) || (v && Math.abs(sw - v) < 1.5), () => cssSet({ "stroke-width": v ? String(v) : null, ...(v ? {} : { stroke: null }) })));
+        });
+        break;
+      }
+      case "stroke": swatchPop(anchor, STROKES, (n.css || {}).stroke || "", (v) => cssSet({ stroke: v || null })); break;
+      case "weight": {
+        const sw = strokeWidth(n, kind === "pen" ? PEN_WIDTH : 4);
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [name, v] of WEIGHTS) el.append(popItem(`<span class="weight" style="height:${Math.max(1, v / 2)}px"></span>${name}`, Math.abs(sw - v) < 1.5, () => cssSet({ "stroke-width": String(v) })));
+        });
+        break;
+      }
+    }
+  }
+
+  // ---------- small pop-overs under the bar's buttons
+
+  function pop(anchor, build) {
+    const again = E.pop?.anchor === anchor;
+    closePop();
+    if (again) return;
+    const el = document.createElement("div");
+    el.className = "pop";
+    el.setAttribute("role", "menu");
+    build(el);
+    document.body.append(el);
+    anchor.setAttribute("aria-expanded", "true");
+    E.pop = { el, anchor };
+    placePop();
+    el.querySelector("button, input")?.focus({ preventScroll: true });
+  }
+  function placePop() {
+    const { el, anchor } = E.pop;
+    if (!anchor.isConnected) { closePop(); return; }
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let top = r.bottom + 6;
+    if (top + h > innerHeight - 8) top = r.top - h - 6;
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+    el.style.top = Math.max(8, top) + "px";
+  }
+  function closePop() {
+    if (!E.pop) return;
+    E.pop.anchor.setAttribute("aria-expanded", "false");
+    E.pop.el.remove();
+    E.pop = null;
+  }
+  function popItem(html, checked, onSelect) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(!!checked));
+    b.innerHTML = `<span class="check">${checked ? icon("check", 14) : ""}</span><span class="label">${html}</span>`;
+    b.addEventListener("click", () => { closePop(); onSelect(); });
+    return b;
+  }
+  function swatchPop(anchor, list, current, onSelect, colorOf = (v) => v) {
+    pop(anchor, (el) => {
+      el.classList.add("swatches");
+      for (const [name, v] of list) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "sw" + (v === "transparent" ? " none" : "") + (v === "" ? " default" : "");
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(v === current));
+        b.setAttribute("aria-label", name);
+        b.title = name;
+        b.style.background = v === "" ? "" : (colorOf(v) || "");
+        b.addEventListener("click", () => { closePop(); onSelect(v); });
+        el.append(b);
+      }
+    });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (E.pop && !E.pop.el.contains(e.target) && !E.pop.anchor.contains(e.target)) closePop();
+  }, true);
+
+  // ---------- the commands: lock, delete, order, pages, copy, paste, duplicate, rename
+
+  function toggleLock() {
+    if (D.readOnly) return;
+    const keys = [...E.sel];
+    if (!keys.length) return;
+    const lock = keys.some((k) => !isLocked(k));
+    const ops = keys.map((k) => keyType(k) === "board"
+      ? { op: "board.update", file: keyName(k), set: { locked: lock ? true : null } }
+      : { op: "note.update", id: keyName(k), set: { locked: lock ? true : null } });
+    D.commit(ops, { label: lock ? "Lock" : "Unlock" });
+  }
+
+  async function del() {
+    if (D.readOnly) return;
+    const keys = [...E.sel];
+    const gone = keys.filter((k) => !isLocked(k));
+    if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
+    const files = gone.filter((k) => keyType(k) === "board").map(keyName);
+    const html = files.length ? await D.boardHtmls(files) : {};
+    const ops = gone.map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
+    if (D.commit(ops, { html, label: "Delete" })) setSel(keys.filter(isLocked));
+  }
+
+  function nudge(dx, dy) {
+    const keys = [...E.sel].filter((k) => !isLocked(k));
+    if (keys.length) D.commit(moveOps(keys, dx, dy), { label: "Nudge" });
+  }
+
+  function reorder(front) {
+    const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
+    if (!ids.length) return;
+    const c = S.data;
+    const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
+    const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
+    D.commit([{ op: "order.set", noteOrder: front ? rest.concat(picked) : picked.concat(rest) }], { label: front ? "Bring to front" : "Send to back" });
+  }
+
+  function moveToPage(pageId) {
+    const keys = [...E.sel];
+    const movable = keys.filter((k) => !isLocked(k));
+    if (!movable.length) { toast("Locked: unlock it to move it"); return; }
+    const ops = movable.map((k) => keyType(k) === "board"
+      ? { op: "board.update", file: keyName(k), set: { page: pageId } }
+      : { op: "note.update", id: keyName(k), set: { page: pageId } });
+    if (D.commit(ops, { label: "Move to page" })) {
+      const name = cur().pages.find((p) => p.id === pageId)?.name || pageId;
+      toast(`Moved to ${name}`);
+      setSel(keys.filter(isLocked));
+    }
+  }
+
+  const pageItems = () => cur().pages.filter((p) => p.id !== S.pageId).map((p) => ({ label: p.name, onSelect: () => moveToPage(p.id) }));
+
+  async function clipOf(keys) {
+    const files = keys.filter((k) => keyType(k) === "board").map(keyName).filter((f) => S.data.boards[f]);
+    const ids = keys.filter((k) => keyType(k) === "note").map(keyName).filter((id) => S.data.notes[id]);
+    const html = await D.boardHtmls(files);
+    const boxes = Object.fromEntries(ids.map((id) => [id, noteBox(S.data.notes[id], D.noteEl(id))]));
+    return {
+      kind: CLIP, v: 1, at: Date.now(), from: S.a.id, page: S.pageId,
+      boards: files.map((f) => ({ file: f, entry: clone(S.data.boards[f]), html: html[f] ?? BLANK_BOARD })),
+      notes: ids.map((id) => ({ id, note: clone(S.data.notes[id]), box: boxes[id] })),
+    };
+  }
+
+  async function copy() {
+    const keys = [...E.sel];
+    if (!keys.length) return;
+    const clip = await clipOf(keys);
+    E.clip = clip;
+    try { localStorage.setItem("oa-clip", JSON.stringify(clip)); } catch { /* too big for storage: this tab keeps it */ }
+    const nb = clip.boards.length, nn = clip.notes.length;
+    toast(`Copied ${[nb ? `${nb} board${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}`);
+  }
+
+  function readClip() {
+    let ls = null;
+    try { ls = JSON.parse(localStorage.getItem("oa-clip") || "null"); } catch {}
+    if (ls?.kind !== CLIP) ls = null;
+    if (E.clip && (!ls || ls.at <= E.clip.at)) return E.clip;
+    return ls;
+  }
+  const hasClip = () => !!readClip();
+
+  function copyName(file, used) {
+    const base = file.replace(/\.dc\.html$/, "").replace(/-copy(-\d+)?$/, "").slice(0, 70);
+    let f = `${base}-copy.dc.html`, n = 1;
+    while (used.has(f)) f = `${base}-copy-${++n}.dc.html`;
+    used.add(f);
+    return f;
+  }
+
+  function clipBounds(clip) {
+    const boxes = clip.boards.map((b) => ({ x: b.entry.x, y: b.entry.y, w: b.entry.w, h: b.entry.h }))
+      .concat(clip.notes.map(({ note, box }) => box || noteBox(note, null)));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  function paste(clip = readClip(), offset = null) {
+    if (D.readOnly || !clip || (!clip.boards.length && !clip.notes.length)) return;
+    const u = clipBounds(clip);
+    let dx, dy;
+    if (offset) ({ dx, dy } = offset);
+    else {
+      const vw = stage.clientWidth, vh = stage.clientHeight;
+      const view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
+      if (clip.from === S.a.id && clip.page === S.pageId && intersects(u, view)) {
+        E.pasteN = E.pasteAt === clip.at ? E.pasteN + 1 : 1;
+        dx = dy = 24 * E.pasteN;
+      } else {
+        E.pasteN = 0;
+        dx = round(view.x + view.w / 2 - (u.x + u.w / 2));
+        dy = round(view.y + view.h / 2 - (u.y + u.h / 2));
+      }
+      E.pasteAt = clip.at;
+    }
+    const used = new Set(Object.keys(S.data.boards));
+    const ops = [], keys = [];
+    for (const { file, entry, html } of clip.boards) {
+      const f = copyName(file, used);
+      const e = { ...clone(entry), x: round(entry.x + dx), y: round(entry.y + dy), page: S.pageId };
+      delete e.locked;
+      ops.push({ op: "board.add", file: f, entry: e, html: html ?? BLANK_BOARD });
+      keys.push("b:" + f);
+    }
+    for (const { note } of clip.notes) {
+      const id = newNoteId();
+      const n = { ...clone(note), x: round(note.x + dx), y: round(note.y + dy), page: S.pageId };
+      if (typeof n.x2 === "number") n.x2 = round(note.x2 + dx);
+      if (typeof n.y2 === "number") n.y2 = round(note.y2 + dy);
+      delete n.locked;
+      ops.push({ op: "note.add", id, note: n });
+      keys.push("n:" + id);
+    }
+    if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) setSel(keys);
+  }
+
+  async function duplicate() {
+    if (D.readOnly) return;
+    const keys = [...E.sel];
+    if (!keys.length) return;
+    const clip = await clipOf(keys);
+    const u = clipBounds(clip);
+    // Boards: in free space, right of the original when that is clear (board-edits.js, duplicateSpot).
+    const others = Object.values(S.data.boards).filter((b) => D.pageOf(b) === S.pageId).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
+    paste(clip, clip.boards.length ? duplicateSpot(u, others, 80) : { dx: 24, dy: 24 });
+  }
+
+  // A board on the clipboard: as a picture the server's Chrome takes, or as its HTML file.
+  async function copyBoardPng(file) {
+    const info = await (await fetch("/api/info").catch(() => null))?.json().catch(() => null);
+    if (!info?.export) { toast("Copy as PNG needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+    const busy = toast("Taking the picture…", { ms: 60000 });
+    const png = fetch(`/api/artifacts/${encodeURIComponent(D.id)}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ board: file }) })
+      .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || r.statusText); return r.blob(); });
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); busy.remove(); toast("Copied as PNG"); }
+    catch (e) { busy.remove(); png.then(() => toast("The picture is taken, but this browser did not let it onto the clipboard", { error: true }), (er) => toast(`Not copied: ${er.message}`, { error: true })); }
+  }
+  async function copyBoardHtml(file) {
+    try {
+      const r = await fetch(D.boardUrl(file), { cache: "no-store" });
+      const text = await r.text();
+      await navigator.clipboard.writeText(text);
+      toast("Copied as HTML");
+    } catch (e) { toast(`Not copied: ${e.message}`, { error: true }); }
+  }
+
+  function copyLink(file) {
+    const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(file)}`;
+    const done = () => toast("Link to the board copied");
+    try { navigator.clipboard.writeText(url).then(done, () => toast(url, { ms: 6000 })); } catch { toast(url, { ms: 6000 }); }
+  }
+
+  function rename(file) {
+    if (D.readOnly) return;
+    const it = D.item(file);
+    if (!it) return;
+    if (!it.label || it.label.style.display === "none") {
+      D.showBoard(file);
+      requestAnimationFrame(() => requestAnimationFrame(() => rename(file)));
+      return;
+    }
+    setSel(["b:" + file]);
+    const label = it.label, name = label.querySelector(".name");
+    if (!name) return;
+    const input = document.createElement("input");
+    input.className = "label-input";
+    input.value = it.b.title || file.replace(/\.dc\.html$/, "");
+    input.setAttribute("aria-label", "Board name");
+    name.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const v = input.value.replace(/\s+/g, " ").trim();
+      if (input.isConnected) input.replaceWith(name);
+      if (save && v && v !== (it.b.title || "")) D.commit([{ op: "board.update", file, set: { title: v } }], { label: "Rename" });
+      stage.focus({ preventScroll: true });
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener("blur", () => finish(true));
+    input.addEventListener("pointerdown", (e) => e.stopPropagation());
+  }
+
+  // ---------- menus: a board's, a note's, the canvas's
+
+  function boardItems(file) {
+    const ro = D.readOnly;
+    const b = cur().boards[file];
+    const locked = [...E.sel].every(isLocked);
+    const many = E.sel.size > 1;
+    const items = [
+      { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
+      { label: "Copy link to artboard", icon: "link", hint: K("⌥⌘L"), disabled: many, onSelect: () => copyLink(file) },
+    ];
+    const copyAs = { label: "Copy as", icon: "image", disabled: many, items: [
+      { label: "PNG", hint: K("⇧⌘C"), onSelect: () => copyBoardPng(file) },
+      { label: "HTML", onSelect: () => copyBoardHtml(file) },
+    ] };
+    if (!ro) {
+      items.push(
+        { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
+        { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
+        { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
+        "-",
+        copyAs,
+        "-",
+        { label: "Move to page", icon: "layers", items: pageItems(), disabled: cur().pages.length < 2 },
+        "-",
+        { label: "Rename", icon: "rename", hint: "F2", disabled: many, onSelect: () => rename(file) },
+        { label: "Set as thumbnail", icon: "image", disabled: many, onSelect: () => D.hooks.setThumbnail?.(file) },
+      );
+    } else items.push("-", copyAs, "-");
+    items.push(
+      { label: "Play on canvas", icon: "play", disabled: many || !b, onSelect: () => D.playOnCanvas(file) },
+      { label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file) },
+    );
+    if (!ro) items.push("-", { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del });
+    return items;
+  }
+
+  function noteItems() {
+    if (D.readOnly) return [{ label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy }];
+    const locked = [...E.sel].every(isLocked);
+    return [
+      { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
+      { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
+      { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
+      "-",
+      { label: "Move to page", icon: "layers", items: pageItems(), disabled: cur().pages.length < 2 },
+      { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
+      { label: "Send to back", icon: "sendBack", onSelect: () => reorder(false) },
+      "-",
+      { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del },
+    ];
+  }
+
+  function canvasItems() {
+    return [
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: D.readOnly || !hasClip(), onSelect: () => paste() },
+      { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(allKeysOnPage()) },
+    ];
+  }
+
+  function menuFor(k) {
+    if (!k) return canvasItems();
+    return keyType(k) === "board" && [...E.sel].every((s) => keyType(s) === "board") ? boardItems(keyName(k)) : noteItems();
+  }
+
+  function contextMenu(e, { board } = {}) {
+    if (E.editing) finishEdit();
+    // Inside a board: the menu of the element there.
+    if (!board && D.inside?.active) {
+      const w = D.toWorld(e.clientX, e.clientY);
+      const hit = hitTest(w);
+      if (hit?.content && hit.content === D.inside.state.file) { D.inside.menu(e, hit.content, w); return; }
+    }
+    let k = board ? "b:" + board : null;
+    if (!k) { const hit = hitTest(D.toWorld(e.clientX, e.clientY)); k = hit?.key || (hit?.content ? "b:" + hit.content : null); }
+    if (k && !E.sel.has(k)) setSel([k]);
+    if (!k && E.sel.size) setSel([]);
+    openMenu(null, menuFor(k), { x: e.clientX, y: e.clientY });
+  }
+  stage.addEventListener("contextmenu", (e) => {
+    if (e.target.closest("#float-bar, .note-edit, .label-input, .board-label")) return;
+    e.preventDefault();
+    panner.menu(e);
+  });
+
+  function boardMenu(file, anchor) {
+    const k = "b:" + file;
+    if (!E.sel.has(k)) setSel([k]);
+    openMenu(anchor, menuFor(k), { align: "right" });
+  }
+
+  // ---------- keys
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || document.body.classList.contains("play-open")) return;
+    const key = e.key;
+    if (key === " " && !mod(e)) {
+      e.preventDefault();
+      if (!E.space) { E.space = true; stage.classList.add("space"); }
+      return;
+    }
+    // Z held: click or drag to zoom.
+    if ((key === "z" || key === "Z") && !mod(e) && !e.altKey && !e.shiftKey && singleKeys()) {
+      if (!E.zoomKey) { E.zoomKey = true; stage.classList.add("zooming"); }
+      return;
+    }
+    // An element of a board selected: its own shortcuts first (inspect-more.js).
+    if (D.inside?.active && !E.editing && D.inside.onKey(e)) return;
+    if (mod(e)) {
+      const k = key.toLowerCase();
+      // Text shortcuts on a selected sticky or text: bold, italic, bigger and smaller.
+      const one = E.sel.size === 1 ? [...E.sel][0] : null;
+      const note = one && keyType(one) === "note" ? itemOf(one) : null;
+      if (note && !D.readOnly && !e.altKey && ["sticky", "title1"].includes(kindOf(note))) {
+        const sticky = kindOf(note) === "sticky";
+        if (k === "b" && !e.shiftKey) { e.preventDefault(); setNotes({ bold: sticky ? (note.bold ? null : true) : note.bold === false }, "Bold"); return; }
+        if (k === "i" && !e.shiftKey) { e.preventDefault(); setNotes({ italic: note.italic ? null : true }, "Italic"); return; }
+        if (e.shiftKey && (e.code === "Period" || e.code === "Comma")) {
+          e.preventDefault();
+          const sizes = (sticky ? STICKY_SIZES : TEXT_SIZES).map((s) => s[1]);
+          const size = Number(note.size) || (sticky ? 20 : 75);
+          const next = e.code === "Period" ? sizes.find((s) => s > size) ?? size : [...sizes].reverse().find((s) => s < size) ?? size;
+          if (next !== size) setNotes({ size: next }, e.code === "Period" ? "Bigger text" : "Smaller text");
+          return;
+        }
+      }
+      if (k === "z" || (k === "y" && !IS_MAC)) {
+        e.preventDefault();
+        if (E.act) return;
+        if (k === "y" || e.shiftKey) D.redo(); else D.undo();
+        return;
+      }
+      if (k === "c" && e.shiftKey) {
+        e.preventDefault();
+        const boards = [...E.sel].filter((s) => keyType(s) === "board");
+        if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one board to copy it as PNG");
+        return;
+      }
+      if (k === "c") { e.preventDefault(); copy(); return; }
+      if (k === "v") { e.preventDefault(); paste(); return; }
+      if (k === "d") { e.preventDefault(); duplicate(); return; }
+      if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
+      if (k === "l" && e.altKey || e.code === "KeyL" && e.altKey) {
+        e.preventDefault();
+        const boards = [...E.sel].filter((s) => keyType(s) === "board");
+        if (boards.length === 1) copyLink(keyName(boards[0]));
+        return;
+      }
+      if (k === "l") { e.preventDefault(); toggleLock(); return; }
+      return;
+    }
+    if (e.altKey) {
+      // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: line up what is selected.
+      const a = { KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom" }[e.code];
+      if (a && E.sel.size > 1 && !D.readOnly) { e.preventDefault(); alignSel(a); }
+      return;
+    }
+    if (key === "Escape") {
+      if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} a.cancel?.(); renderOverlay(); return; }
+      if (D.playing()) { D.stopPlay(); return; }
+      if (E.pop) { closePop(); return; }
+      if (D.inside?.active) { D.inside.escape(); return; }
+      if (E.tool !== "select") { setTool("select"); return; }
+      setSel([]);
+      return;
+    }
+    if (D.inside?.active) {
+      if (key === "Enter") { e.preventDefault(); D.inside.editText(); }
+      if (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")) e.preventDefault();
+      if (key !== "Enter" && key !== "Delete" && key !== "Backspace" && !key.startsWith("Arrow")) { /* tool keys below */ } else return;
+    }
+    if (key === "Delete" || key === "Backspace") { e.preventDefault(); del(); return; }
+    if (key.startsWith("Arrow") && E.sel.size) {
+      e.preventDefault();
+      if (D.readOnly) return;
+      const step = e.shiftKey ? 10 : 1;
+      nudge(key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0, key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0);
+      return;
+    }
+    if (key === "F2") {
+      const boards = [...E.sel].filter((s) => keyType(s) === "board");
+      if (boards.length === 1) { e.preventDefault(); rename(keyName(boards[0])); }
+      return;
+    }
+    if (key === "Enter" && E.sel.size === 1 && !D.readOnly) {
+      const k = [...E.sel][0];
+      const kind = keyType(k) === "note" ? kindOf(itemOf(k)) : null;
+      if (kind === "sticky" || kind === "title1") { e.preventDefault(); startEdit({ id: keyName(k), note: S.data.notes[keyName(k)] }); }
+      return;
+    }
+    if (!singleKeys()) return;
+    const tools = { v: "select", h: "hand", t: "text", a: "artboard", s: "sticky", p: "pen", r: "rect", o: "oval" };
+    const lower = key.toLowerCase();
+    if (lower === "l") { setTool(e.shiftKey ? "arrow" : "line"); return; }
+    if (lower === "t" && e.shiftKey) { setTool("table"); return; }
+    if (tools[lower] && !e.shiftKey) setTool(tools[lower]);
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.key === " ") { E.space = false; stage.classList.remove("space"); }
+    if (e.key === "z" || e.key === "Z") { E.zoomKey = false; stage.classList.remove("zooming"); }
+  });
+  window.addEventListener("blur", () => { E.space = false; E.zoomKey = false; stage.classList.remove("space", "zooming"); });
+
+  // Line up the selected boards and notes by their boxes.
+  function alignSel(which) {
+    const keys = [...E.sel].filter((k) => !isLocked(k));
+    const u = union(keys);
+    if (!u || keys.length < 2) return;
+    const ops = [];
+    for (const k of keys) {
+      const b = boundsOf(k);
+      let dx = 0, dy = 0;
+      if (which === "left") dx = u.x - b.x;
+      if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
+      if (which === "right") dx = u.x + u.w - (b.x + b.w);
+      if (which === "top") dy = u.y - b.y;
+      if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
+      if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
+      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps([k], dx, dy));
+    }
+    if (ops.length) D.commit(ops, { label: "Align" });
+  }
+
+  // ---------- the tool pill
+
+  function buildToolbar() {
+    const ro = D.readOnly;
+    const btn = (t, spec, extra = "") => {
+      const draws = t !== "select" && t !== "hand";
+      const tip = ro && draws ? RO_TIP : `${spec.label}  ${spec.key}`;
+      return `<button type="button" class="icon-btn" data-tool="${t}" aria-pressed="false" aria-label="${spec.label}" data-tip="${tip}" data-tip-pos="top"${ro && draws ? ' aria-disabled="true"' : ""}${extra}>${icon(spec.icon, 17)}</button>`;
+    };
+    const sh = SHAPES[E.shape];
+    bar.innerHTML = btn("select", TOOLS.select) + btn("hand", TOOLS.hand) + '<span class="sep" aria-hidden="true"></span>'
+      + btn("text", TOOLS.text) + btn("artboard", TOOLS.artboard) + btn("sticky", TOOLS.sticky) + btn("pen", TOOLS.pen)
+      + `<span class="shape-group">${btn("shape", sh)}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
+      + '<span class="sep" aria-hidden="true"></span>'
+      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+    bar.hidden = false;
+    for (const b of bar.querySelectorAll("[data-tool]")) {
+      const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
+      b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), false); });
+      b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), true); });
+    }
+    bar.querySelector(".ask").addEventListener("click", () => D.hooks.ask?.([...E.sel]));
+    bar.querySelector(".shape-more").addEventListener("click", (e) => {
+      if (ro) return;
+      openMenu(e.currentTarget, Object.entries(SHAPES).map(([k, s]) => ({
+        label: s.label, icon: s.icon, hint: K(s.key), checked: k === E.shape, onSelect: () => setTool(k),
+      })), { align: "left" });
+    });
+    setTool("select");
+  }
+
+  function setTool(t, held = false) {
+    const draws = t !== "select" && t !== "hand";
+    if (D.readOnly && draws) { toast(RO_TIP); return; }
+    if (E.editing) finishEdit();
+    if (SHAPES[t]) { E.shape = t; store("oa-shape", t); }
+    E.tool = t;
+    E.held = held && draws;
+    for (const b of bar.querySelectorAll("[data-tool]")) {
+      const on = b.dataset.tool === t || (b.dataset.tool === "shape" && !!SHAPES[t]);
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("held", on && E.held);
+    }
+    const sb = bar.querySelector('[data-tool="shape"]');
+    if (sb) {
+      const s = SHAPES[E.shape];
+      sb.innerHTML = icon(s.icon, 17);
+      sb.setAttribute("aria-label", s.label);
+      if (!D.readOnly) sb.dataset.tip = `${s.label}  ${s.key}`;
+    }
+    stage.dataset.tool = t;
+    stage.classList.toggle("hand", t === "hand");
+  }
+
+  buildToolbar();
+
+  return {
+    labelDown, boardMenu, rename,
+    // A contextmenu on a board's name: through the pan gesture, so a right-drag from there opens no menu.
+    contextMenu: (e, opts) => panner.menu(e, opts),
+    // What is under a canvas point: {board} (its edge or inside), {note}, or null.
+    hit(w) {
+      const h = hitTest(w);
+      if (!h) return null;
+      if (h.content) return { board: h.content };
+      return keyType(h.key) === "board" ? { board: keyName(h.key) } : { note: keyName(h.key) };
+    },
+    rendered() { renderOverlay(); },
+    viewChanged() { if (E.sel.size) renderOverlay(false); },
+    pageChanged() {
+      if (E.editing) finishEdit();
+      if (E.act) { const a = E.act; E.act = null; a.cancel?.(); }
+      E.sel = new Set();
+      hideBar();
+      marks.replaceChildren();
+    },
+    cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
+    selection: () => [...E.sel],
+    select: (keys) => { if (keys.length) D.inside?.exit(); setSel(keys); },
+    boundsOf,
+  };
+}

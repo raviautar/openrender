@@ -1,0 +1,747 @@
+// OpenRender whiteboard: reads a whiteboard.json and draws one page at a time, on a white board with a faint
+// grid, with pan and zoom. It stays live: an agent's edits (or a file written on disk) are drawn as they land.
+// People edit it too (wb-edit.js): every edit is a list of board ops (board-ops.js), shown at once and sent to the
+// server, which applies them to the latest whiteboard.json, so an agent's edits and theirs both land.
+//
+// Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
+// are drawn again only when they change. ?perf shows frames per second.
+
+import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { applyBoardOps, invertBoardOps, normalize, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { initPageList } from "./page-list.js";
+import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
+import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
+import { initBoardEdit } from "./wb-edit.js";
+
+const $ = (s) => document.querySelector(s);
+const stage = $("#stage"), world = $("#world");
+
+const MIN_Z = 0.05, MAX_Z = 6;
+const CLIENT = "tab-" + randomId(8);
+const EXPORTING = new URLSearchParams(location.search).has("export");
+const GRID = 24;
+
+const S = {
+  a: null, readOnly: false, user: "You",
+  server: null, data: null, shown: null, previewOps: null,
+  rev: null, ackSeq: 0, pending: [], sending: false, undo: [], redo: [],
+  pageId: null, z: 1, tx: 0, ty: 0, views: {},
+  els: new Map(),          // id -> {el, key}
+  measured: new Map(),     // a text's drawn size: id -> {w, h}
+  routes: new Map(),       // a connector's points: id -> [{x, y}]
+  editing: null,           // the item whose text is being typed in place: it is not redrawn meanwhile
+  hidden: new Set(),       // items hidden while something stands in for them
+};
+
+export const hooks = {};
+const listeners = { view: [], render: [] };
+export function on(name, fn) { listeners[name].push(fn); }
+const fire = (name) => { for (const fn of listeners[name]) { try { fn(); } catch (e) { console.error(e); } } };
+
+let E = null;
+
+// ---------- start
+
+export async function startWhiteboard(artifact, { user } = {}) {
+  S.a = artifact;
+  S.readOnly = !!artifact.readOnly;
+  if (user) S.user = user;
+  stage.classList.add("whiteboard", "wb");
+  document.body.classList.add("is-whiteboard");
+  $("#zoom").hidden = false;
+  $("#pages").hidden = false;
+  $("#zoom-menu").innerHTML = `<button type="button" data-zoom="in" role="menuitem">Zoom in <kbd>⌘+</kbd></button>
+    <button type="button" data-zoom="out" role="menuitem">Zoom out <kbd>⌘−</kbd></button>
+    <button type="button" data-zoom="fit" role="menuitem">Fit the board <kbd>⌘0</kbd></button><hr>
+    <button type="button" data-zoom="0.25" role="menuitem">25%</button><button type="button" data-zoom="0.5" role="menuitem">50%</button>
+    <button type="button" data-zoom="1" role="menuitem">100% <kbd>⇧0</kbd></button><button type="button" data-zoom="2" role="menuitem">200%</button>`;
+  await loadData();
+  restoreHistory();
+  E = initBoardEdit(api);
+  bindUi();
+  if (new URLSearchParams(location.search).has("perf")) startPerf();
+  window.addEventListener("hashchange", () => fromHash(false));
+  fromHash(true);
+}
+
+async function fetchBoard() {
+  const res = await fetch(artifactReadUrl(S.a.id, "board"));
+  if (!res.ok) throw new Error(`could not read whiteboard.json (${res.status})`);
+  return res.json();
+}
+
+async function loadData() {
+  const j = await fetchBoard();
+  S.server = normalize(j.board);
+  S.rev = j.rev;
+  rebuildData();
+}
+
+const fileUrl = (rel) => artifactFileUrl(S.a.id, rel);
+// Images are kept by their content hash (assets/<hash>.<ext>), so a pasted copy finds them in any artifact.
+function assetUrl(src) {
+  if (/^https?:/.test(src)) return src;
+  const m = /^assets\/([0-9a-f]{16,64})\.[a-z0-9]+$/i.exec(src || "");
+  return m ? `/_blob/${m[1]}` : fileUrl(src || "");
+}
+
+// #page-<id> opens a page; #item-<id> opens the page an item is on and centres it.
+function fromHash(first) {
+  const h = decodeURIComponent(location.hash || "");
+  let m = h.match(/^#page-(.+)$/);
+  if (m) return go(m[1], false);
+  if (/^#(comment-.+|chat)$/.test(h)) { if (first || !S.pageId) go(null, false, true); return; }
+  m = h.match(/^#item-(.+)$/);
+  if (m && S.shown.items[m[1]]) {
+    go(pageOf(S.shown.items[m[1]]), false, true);
+    showItem(m[1]);
+    return;
+  }
+  if (first || !S.pageId) go(null, false);
+}
+
+function go(pageId, push = true, keepHash = false) {
+  const pages = S.shown.pages;
+  const page = pages.find((p) => p.id === pageId) || pages[0];
+  if (!keepHash) {
+    const hash = `#page-${page.id}`;
+    if (location.hash !== hash) { if (push) history.pushState(null, "", hash); else history.replaceState(null, "", hash); }
+  }
+  if (S.pageId !== page.id) showPage(page);
+}
+
+function showItem(id) {
+  const b = itemBox(id);
+  if (!b) return;
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const z = Math.min(1.5, Math.max(S.z, 0.5), (vw - 160) / Math.max(1, b.w), (vh - 160) / Math.max(1, b.h));
+  setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z, true);
+  E?.select([id]);
+}
+
+// ---------- a page
+
+const pageOf = (item) => pageOfItem(S.shown, item);
+
+function showPage(page) {
+  if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  S.pageId = page.id;
+  world.replaceChildren();
+  S.els.clear();
+  S.measured.clear();
+  S.routes.clear();
+  E?.pageChanged();
+  render();
+  const saved = S.views[page.id];
+  if (saved) setView(saved.z, saved.tx, saved.ty, true);
+  else {
+    fit(true);
+    const first = { z: S.z, tx: S.tx, ty: S.ty };
+    document.fonts.ready.then(() => {
+      if (S.pageId !== page.id) return;
+      S.measured.clear();
+      for (const d of S.els.values()) d.key = null;
+      render();
+      if (S.z === first.z && S.tx === first.tx && S.ty === first.ty) fit(true);
+    });
+  }
+}
+
+// Items on the current page, bottom to top.
+function idsOnPage(b = S.shown) {
+  return ordered(b).filter((id) => pageOfItem(b, b.items[id]) === S.pageId);
+}
+
+const measuredOf = (id) => S.measured.get(id);
+function itemBox(id, b = S.shown) {
+  const it = b.items[id];
+  if (!it) return null;
+  if (it.kind === "connector") {
+    const pts = S.routes.get(id) || routeOf(it, (k) => itemBox(k, b));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  return boxOf(it, id, measuredOf);
+}
+
+// Draw what S.shown holds for the current page. Each item is drawn again only when it changed (a connector also
+// when an item it joins moved).
+function render() {
+  const page = S.shown.pages.find((p) => p.id === S.pageId);
+  $("#page-name").textContent = page ? page.name : "Page";
+  renderPageList();
+  const b = S.shown;
+  const ids = idsOnPage(b);
+  const keep = new Set();
+  const texts = [];
+  const previews = new Map();
+  const ctx = { assetUrl, page: pageInfo, preview: (pid) => { if (!previews.has(pid)) previews.set(pid, pagePreview(pid)); return previews.get(pid); } };
+  ids.forEach((id, i) => {
+    const it = b.items[id];
+    keep.add(id);
+    if (it.kind === "connector") return;
+    let d = S.els.get(id);
+    const key = JSON.stringify(it) + refsKey(it, ctx);
+    if (id !== S.editing && (!d || d.key !== key)) {
+      const el = drawItem(id, it, ctx);
+      if (d) d.el.replaceWith(el); else world.append(el);
+      d = { el, key };
+      S.els.set(id, d);
+      if (it.kind === "text") texts.push(id);
+    }
+    if (d) {
+      d.el.style.zIndex = String(i + 1);
+      d.el.style.visibility = S.hidden.has(id) ? "hidden" : "";
+    }
+  });
+  // Texts are as tall as their words: measure them once drawn, for selections and connectors.
+  for (const id of texts) {
+    const el = S.els.get(id)?.el;
+    if (el) S.measured.set(id, { w: el.offsetWidth, h: el.offsetHeight });
+  }
+  // Connectors run around the items in their way: each gets the boxes near its two ends (sections aside), and
+  // connectors between the same two items get different sides.
+  const conns = ids.filter((id) => b.items[id].kind === "connector");
+  const obstacles = conns.length ? ids.filter((id) => !["connector", "section"].includes(b.items[id].kind)).map((id) => ({ id, ...itemBox(id, b) })) : [];
+  const spread = spreadSides(conns.map((id) => [id, b.items[id]]));
+  ids.forEach((id, i) => {
+    let it = b.items[id];
+    if (it.kind !== "connector") return;
+    if (spread.has(id)) { const s = spread.get(id); it = { ...it, from: { ...it.from, side: s }, to: { ...it.to, side: s } }; }
+    const boxFor = (k) => (b.items[k] && pageOf(b.items[k]) === S.pageId ? itemBox(k, b) : null);
+    const ends = [it.from?.item, it.to?.item].map((k) => (k ? boxFor(k) : null));
+    const near = ends[0] && ends[1] && it.route !== "straight" ? nearBoxes(ends[0], ends[1], obstacles) : null;
+    const key = JSON.stringify([it, ends, near]);
+    let d = S.els.get(id);
+    if (!d || d.key !== key) {
+      const pts = routeOf(it, boxFor, near);
+      S.routes.set(id, pts);
+      const el = drawConnector(id, it, pts);
+      if (d) d.el.replaceWith(el); else world.append(el);
+      d = { el, key };
+      S.els.set(id, d);
+    }
+    d.el.style.zIndex = String(i + 1);
+    d.el.style.visibility = S.hidden.has(id) ? "hidden" : "";
+  });
+  for (const [id, d] of S.els) {
+    if (keep.has(id) || id === S.editing) continue;
+    d.el.remove();
+    S.els.delete(id);
+    S.measured.delete(id);
+    S.routes.delete(id);
+  }
+  updateEmpty(ids.length);
+  E?.rendered();
+  fire("render");
+}
+
+// A page as mentions, links and cards show it: its name and its parent's (null when it is gone).
+function pageInfo(pid) {
+  const pages = S.shown.pages;
+  const p = pages.find((q) => q.id === pid);
+  if (!p) return null;
+  return { id: p.id, name: p.name, parentName: pages.find((q) => q.id === p.parent)?.name || "" };
+}
+
+// What a drawn item shows of other pages, so it is drawn again when that changes.
+function refsKey(it, ctx) {
+  if (it.kind === "pagecard") { const p = pageInfo(it.target); return p ? `|${p.name}|${p.parentName}|${ctx.preview(it.target)}` : "|gone"; }
+  const words = [it.text, ...(Array.isArray(it.rows) ? it.rows.flat() : [])].filter((s) => typeof s === "string" && s.includes("](page:"));
+  if (!words.length) return "";
+  const ids = new Set();
+  for (const s of words) for (const m of s.matchAll(/\]\(page:([A-Za-z0-9][A-Za-z0-9_.-]*)\)/g)) ids.add(m[1]);
+  return "|" + [...ids].map((k) => pageInfo(k)?.name ?? "\u0000").join("|");
+}
+
+// A page in miniature, for a page card: its items as plain blocks, fitted into the card's picture.
+function pagePreview(pid) {
+  const b = S.shown;
+  const boxes = [];
+  for (const id of ordered(b)) {
+    const it = b.items[id];
+    if (pageOfItem(b, it) !== pid || it.kind === "connector") continue;
+    const bx = boxOf(it, id);
+    if (!bx || !(bx.w > 0) || !(bx.h > 0)) continue;
+    boxes.push({ it, bx });
+    if (boxes.length > 300) break;
+  }
+  if (!boxes.length) return "";
+  const u = union(boxes.map((x) => x.bx));
+  const pad = Math.max(u.w, u.h) * 0.06;
+  const vb = [u.x - pad, u.y - pad, u.w + pad * 2, u.h + pad * 2].map((v) => Math.round(v)).join(" ");
+  const r = (v) => Math.round(v);
+  const shapes = boxes.map(({ it, bx }) => {
+    const at = `x="${r(bx.x)}" y="${r(bx.y)}" width="${r(bx.w)}" height="${r(bx.h)}"`;
+    switch (it.kind) {
+      case "section": return `<rect ${at} rx="8" fill="${esc(it.fill ? fillOf(it.fill) : "#f6f7f9")}" stroke="#c9cfdb" vector-effect="non-scaling-stroke"/>`;
+      case "sticky": return `<rect ${at} fill="${esc(fillOf(it.fill))}"/>`;
+      case "shape": return `<rect ${at} rx="${r(Math.min(bx.w, bx.h) * (it.shape === "ellipse" || it.shape === "pill" ? 0.5 : 0.08))}" fill="${esc(fillOf(it.fill, FILLS.grey))}"/>`;
+      case "text": return `<rect x="${r(bx.x)}" y="${r(bx.y + bx.h * 0.3)}" width="${r(bx.w)}" height="${r(Math.max(2, bx.h * 0.4))}" rx="2" fill="#aab2c3"/>`;
+      case "stroke": return `<path d="${esc(it.d)}" transform="translate(${r(it.x)} ${r(it.y)})" fill="none" stroke="#8a93a6" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+      default: return `<rect ${at} rx="4" fill="#dfe2e8"/>`;
+    }
+  }).join("");
+  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${shapes}</svg>`;
+}
+
+// The boxes a connector between boxes a and b may have to go around: those in or near the space the two span,
+// reaching a little further above and below (where a run round the row goes).
+const REACH = 400;
+function nearBoxes(a, b, boxes) {
+  const x0 = Math.min(a.x, b.x) - 60, x1 = Math.max(a.x + a.w, b.x + b.w) + 60;
+  const y0 = Math.min(a.y, b.y) - REACH, y1 = Math.max(a.y + a.h, b.y + b.h) + REACH;
+  const out = [];
+  for (const o of boxes) if (o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0) out.push(o);
+  return out;
+}
+
+function updateEmpty(n) {
+  const el = $("#empty");
+  el.hidden = n > 0;
+  if (n) return;
+  const any = Object.keys(S.shown.items).length > 0;
+  el.className = "stage-empty wb-empty";
+  el.innerHTML = any
+    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    : `<div class="card">${typeMark("whiteboard", 34, 18)}<p><strong>Start with a sticky (S), a shape or a section</strong> from the bar below, or drop in a picture.</p>
+       <p class="tip"><span>Tip</span> Ask your agent to lay it out: “map our launch plan as a flow on this whiteboard”.</p></div>`;
+}
+
+// ---------- live: what changed on disk or through the API
+
+let dataTimer = null;
+export function onChange(path, evt = {}) {
+  if (!S.data) return;
+  if (path !== "whiteboard.json" && path !== "") return;
+  if (evt.client === CLIENT) return;
+  clearTimeout(dataTimer);
+  dataTimer = setTimeout(reloadData, 30);
+}
+
+let reloading = false, reloadAgain = false;
+async function reloadData() {
+  if (reloading) { reloadAgain = true; return; }
+  reloading = true;
+  try {
+    let tries = 0;
+    do {
+      reloadAgain = false;
+      let j;
+      try { j = await fetchBoard(); } catch { return; }
+      if (j.seq < S.ackSeq && tries++ < 5) { reloadAgain = true; continue; }
+      S.server = normalize(j.board);
+      S.rev = j.rev;
+      rebuildData();
+      afterData();
+    } while (reloadAgain);
+  } finally { reloading = false; }
+}
+
+export async function refresh() {
+  S.ackSeq = 0;
+  await loadData();
+  afterData();
+}
+
+function rebuildData() {
+  let d = S.server;
+  for (const batch of S.pending) {
+    try { d = applyBoardOps(d, batch.ops, { defaultPage: S.pageId }).board; } catch {}
+  }
+  S.data = d;
+  S.shown = d;
+}
+
+function afterData() {
+  if (S.previewOps) {
+    try { S.shown = applyBoardOps(S.data, S.previewOps, { defaultPage: S.pageId }).board; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
+  } else S.shown = S.data;
+  if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) { S.pageId = null; go(null, false); return; }
+  render();
+}
+
+// ---------- edits: shown at once, sent in order, undone by their inverse
+
+function commit(ops, { record = true, label, quiet = false } = {}) {
+  if (S.readOnly || !ops.length) return false;
+  let out, inverse = null;
+  try {
+    out = applyBoardOps(S.data, ops, { defaultPage: S.pageId });
+    if (record) inverse = invertBoardOps(S.data, ops);
+  } catch (e) {
+    if (!quiet) toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
+    return false;
+  }
+  S.data = out.board;
+  const batch = { ops, sent: false };
+  S.pending.push(batch);
+  if (record) {
+    batch.entry = { ops, inverse, label };
+    S.undo.push(batch.entry);
+    if (S.undo.length > 300) S.undo.shift();
+    S.redo.length = 0;
+  }
+  S.previewOps = null;
+  afterData();
+  send();
+  return out;
+}
+
+async function send() {
+  if (S.sending) return;
+  S.sending = true;
+  try {
+    for (;;) {
+      const batch = S.pending.find((b) => !b.sent);
+      if (!batch) break;
+      batch.sent = true;
+      let res, j = null;
+      try {
+        res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/board/ops`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT }),
+        });
+        j = await res.json().catch(() => null);
+      } catch (e) { j = { error: `OpenRender did not answer (${e.message})` }; }
+      S.pending.splice(S.pending.indexOf(batch), 1);
+      if (res?.ok) {
+        S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
+        S.rev = j.rev;
+        try { S.server = applyBoardOps(S.server, batch.ops, { defaultPage: S.pageId }).board; } catch {}
+        keepHistory();
+      } else {
+        toast(`Not saved: ${(j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "")}`, { error: true });
+        if (batch.entry) { S.undo = S.undo.filter((e) => e !== batch.entry); S.redo = S.redo.filter((e) => e !== batch.entry); }
+        await reloadData();
+      }
+    }
+  } finally { S.sending = false; }
+}
+
+function undo() {
+  const e = S.undo.pop();
+  if (!e) return;
+  if (!e.inverse?.length || !commit(e.inverse, { record: false, quiet: true })) { toast("Can't undo that: it was changed since", { error: true }); return; }
+  S.redo.push(e);
+  keepHistory();
+}
+
+function redo() {
+  const e = S.redo.pop();
+  if (!e) return;
+  if (!commit(e.ops, { record: false, quiet: true })) { toast("Can't redo that: it was changed since", { error: true }); return; }
+  S.undo.push(e);
+  keepHistory();
+}
+
+// The undo list kept over a reload: the last 100 steps, in this tab's session storage, with the revision of
+// whiteboard.json they lead to. Read back only while the file is still at that revision (a change made
+// meanwhile, by an agent say, drops the list).
+const histKey = () => `oa-undo:${S.a.id}`;
+let histTimer = null;
+function keepHistory() {
+  if (S.readOnly || !S.a) return;
+  clearTimeout(histTimer);
+  histTimer = setTimeout(saveHistory, 250);
+}
+function saveHistory(force = false) {
+  if (S.pending.length && !force) { keepHistory(); return; }
+  const pack = (e) => ({ ops: e.ops, inverse: e.inverse, label: e.label });
+  try {
+    if (!S.undo.length && !S.redo.length) sessionStorage.removeItem(histKey());
+    else sessionStorage.setItem(histKey(), JSON.stringify({ rev: S.rev, undo: S.undo.slice(-100).map(pack), redo: S.redo.slice(-100).map(pack) }));
+  } catch { /* too big or not allowed: the list lives as long as the page */ }
+}
+function restoreHistory() {
+  if (S.readOnly) return;
+  let h = null;
+  try { h = JSON.parse(sessionStorage.getItem(histKey()) || "null"); } catch {}
+  if (!h) return;
+  if (h.rev !== S.rev) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
+  S.undo = h.undo || [];
+  S.redo = h.redo || [];
+}
+addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
+
+// Take the last undo entry off the stack (an edit that turned out to be nothing, like an empty text).
+function dropLastUndo(entryOps) {
+  const last = S.undo[S.undo.length - 1];
+  if (last && last.ops === entryOps) S.undo.pop();
+}
+
+function preview(ops) {
+  S.previewOps = ops && ops.length ? ops : null;
+  afterData();
+}
+
+// ---------- view: pan and zoom
+
+function setView(z, tx, ty, now = false) {
+  S.z = Math.min(MAX_Z, Math.max(MIN_Z, z));
+  S.tx = tx;
+  S.ty = ty;
+  world.style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.z})`;
+  // The grid: one line every 24 px, every 120 px when that gets too fine.
+  let step = GRID * S.z;
+  while (step < 12) step *= 5;
+  stage.style.backgroundSize = `${step}px ${step}px`;
+  stage.style.backgroundPosition = `${S.tx % step}px ${S.ty % step}px`;
+  frame(now);
+}
+
+let frameReq = 0, lz = null;
+function frame(now = false) {
+  if (now) { cancelAnimationFrame(frameReq); frameReq = 0; onFrame(); return; }
+  if (!frameReq) frameReq = requestAnimationFrame(onFrame);
+}
+function onFrame() {
+  frameReq = 0;
+  if (lz !== S.z) {
+    lz = S.z;
+    const pct = S.z * 100;
+    $("#zoom-value").textContent = (pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct)) + "%";
+  }
+  E?.viewChanged();
+  fire("view");
+}
+
+function zoomAt(sx, sy, factor) {
+  const z = Math.min(MAX_Z, Math.max(MIN_Z, S.z * factor));
+  const wx = (sx - S.tx) / S.z, wy = (sy - S.ty) / S.z;
+  setView(z, sx - wx * z, sy - wy * z);
+}
+const zoomTo = (z) => zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, z / S.z);
+
+function pageBounds() {
+  const ids = idsOnPage();
+  return union(ids.map((id) => itemBox(id)));
+}
+
+function fit(now = true) {
+  const u = pageBounds();
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  if (!u) { setView(1, vw / 2, vh / 2 - 40, now); return; }
+  // ?export (lib/export.mjs): the page alone, fitted to the window with a small margin.
+  const exp = EXPORTING, pad = exp ? 40 : 80, bar = exp ? 0 : 60;
+  const z = Math.min(1, (vw - 2 * pad) / Math.max(1, u.w), (vh - 2 * pad - bar) / Math.max(1, u.h));
+  setView(z, (vw - u.w * z) / 2 - u.x * z, (vh - bar - u.h * z) / 2 - u.y * z, now);
+}
+
+// ---------- the page list (page-list.js): switch, add, nest, rename, duplicate, move and delete pages
+
+let PL = null;
+function pageList() {
+  PL ||= initPageList({
+    kind: "whiteboard", id: S.a.id, nested: true,
+    pages: () => S.shown.pages, current: () => S.pageId, readOnly: () => S.readOnly,
+    counts() {
+      const counts = {};
+      for (const it of Object.values(S.shown.items)) counts[pageOf(it)] = (counts[pageOf(it)] || 0) + 1;
+      return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, `${n} item${n === 1 ? "" : "s"}`]));
+    },
+    held(ids) {
+      const set = new Set(ids);
+      return { items: Object.values(S.shown.items).filter((it) => set.has(pageOf(it))).length };
+    },
+    commit: (ops, opts) => commit(ops, opts),
+    go: (id) => go(id),
+    duplicate: async (id) => duplicatePageOps(S.data, id),
+  });
+  return PL;
+}
+function renderPageList() { pageList().render(); }
+function togglePages(open) { pageList().toggle(open); }
+
+function toggleZoomMenu(open) {
+  const m = $("#zoom-menu");
+  open = open ?? m.hidden;
+  m.hidden = !open;
+  $("#zoom-button").setAttribute("aria-expanded", String(open));
+}
+
+function bindUi() {
+  $("#page-button").addEventListener("click", (e) => { e.stopPropagation(); togglePages(); });
+  $("#zoom-button").addEventListener("click", (e) => { e.stopPropagation(); toggleZoomMenu(); });
+  $("#zoom-menu").addEventListener("click", (e) => {
+    const v = e.target.closest("button")?.dataset.zoom;
+    if (!v) return;
+    toggleZoomMenu(false);
+    if (v === "in") zoomTo(S.z * 1.25);
+    else if (v === "out") zoomTo(S.z / 1.25);
+    else if (v === "fit") fit();
+    else zoomTo(Number(v));
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("#page-list, .menu, dialog")) togglePages(false);
+    if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
+  });
+  window.addEventListener("resize", () => frame());
+  // Scroll pans; pinch, or ⌘ or Ctrl with the wheel, zooms around the pointer.
+  stage.addEventListener("wheel", (e) => {
+    if (e.target.closest?.(".wb-pop, [contenteditable='plaintext-only'], [contenteditable='true']")) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1;
+    const r = stage.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
+    else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
+  }, { passive: false });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { togglePages(false); toggleZoomMenu(false); }
+    if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); fit(); return; }
+    if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
+    if (mod && !e.altKey && (e.key === "-" || e.key === "_")) { e.preventDefault(); zoomTo(S.z / 1.25); return; }
+    if (mod || e.altKey) return;
+    if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
+    else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
+    else if (e.key === "PageDown" || e.key === "PageUp") {
+      const pages = S.shown.pages;
+      const i = pages.findIndex((p) => p.id === S.pageId) + (e.key === "PageDown" ? 1 : -1);
+      if (pages[i]) go(pages[i].id);
+    }
+  });
+}
+
+// ---------- ?perf: frames per second and items drawn
+
+function startPerf() {
+  const box = document.createElement("div");
+  box.id = "perf";
+  document.body.append(box);
+  let frames = 0, t0 = performance.now();
+  const samples = [];
+  const tick = (t) => {
+    frames++;
+    if (t - t0 >= 500) {
+      const fps = Math.round(frames * 1000 / (t - t0));
+      samples.push(fps);
+      if (samples.length > 120) samples.shift();
+      frames = 0; t0 = t;
+      box.textContent = `${fps} fps · ${S.els.size} items drawn of ${idsOnPage().length} on this page · ${Math.round(S.z * 1000) / 10}%`;
+      box.classList.toggle("slow", fps < 50);
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  window.openRender.fpsSamples = samples;
+}
+
+// ---------- what the editor works with
+
+const api = {
+  S, stage, world, CLIENT, hooks,
+  get readOnly() { return S.readOnly; },
+  get user() { return S.user; },
+  toWorld(cx, cy) {
+    const r = stage.getBoundingClientRect();
+    return { x: (cx - r.left - S.tx) / S.z, y: (cy - r.top - S.ty) / S.z };
+  },
+  toScreen(x, y) { return { x: x * S.z + S.tx, y: y * S.z + S.ty }; },
+  setView, zoomAt, zoomTo, fit, render, commit, preview, undo, redo, dropLastUndo, pageOf, go,
+  idsOnPage: () => idsOnPage(), itemBox: (id) => itemBox(id), routeOf: (id) => S.routes.get(id) || null,
+  el: (id) => S.els.get(id)?.el || null, assetUrl, pageInfo,
+  // A mention, a link or a card opens its page.
+  openPage(pid) { if (pageInfo(pid)) go(pid); else toast("That page was deleted"); },
+  boxFor: (b) => (k) => itemBox(k, b),
+  setEditing(id) { S.editing = id; },
+  hide(ids) { S.hidden = new Set(ids); render(); },
+  measure(id) {
+    const el = S.els.get(id)?.el;
+    if (el && S.shown.items[id]?.kind === "text") S.measured.set(id, { w: el.offsetWidth, h: el.offsetHeight });
+  },
+  async upload(file, ext = null) {
+    const buf = await file.arrayBuffer();
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+    ext ||= ({ "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/ogg": "ogv", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif" })[file.type] || "png";
+    const rel = `assets/${hash}.${ext}`;
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files/${rel}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `could not save the file (${res.status})`);
+    return rel;
+  },
+};
+
+// ---------- what comments.js works with
+
+export function commentHost() {
+  const r = () => stage.getBoundingClientRect();
+  return {
+    kind: "whiteboard", stage, get readOnly() { return S.readOnly; },
+    toWorld: (cx, cy) => api.toWorld(cx, cy),
+    toScreen: (x, y) => api.toScreen(x, y),
+    z: () => S.z,
+    pageId: () => S.pageId,
+    pages: () => S.shown.pages,
+    go: (pageId) => go(pageId, true, true),
+    centerOn(x, y, z = S.z) { setView(z, r().width / 2 - x * z, r().height / 2 - y * z, true); },
+    board: () => null,
+    note: () => null,
+    item(id) {
+      const it = S.shown.items[id];
+      if (!it) return null;
+      const box = itemBox(id);
+      if (!box) return null;
+      return { x: box.x, y: box.y, box, kind: it.kind, shape: it.shape, text: it.text || it.title || it.label || "", page: pageOf(it) };
+    },
+    hit: (w) => E?.hit(w) ?? null,
+    onView: (fn) => on("view", fn),
+    onRender: (fn) => on("render", fn),
+    focusOpen: () => false,
+  };
+}
+
+// What the side panel (panel.js) and the title menu work with.
+const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
+export function panelHost() {
+  return {
+    kind: "whiteboard",
+    get readOnly() { return S.readOnly; },
+    pageId: () => S.pageId,
+    items: () => idsOnPage().map((id) => ({ id, it: S.shown.items[id] })),
+    selection: () => (E ? E.selection() : []),
+    select: (ids) => E?.select(ids),
+    show: (id) => showItem(id),
+    onRender: (fn) => on("render", fn),
+  };
+}
+// Find: the items on every page whose words hold q, this page's first, each with the page it is on.
+export function findIn(q) {
+  const out = [];
+  const needle = q.toLowerCase();
+  const b = S.shown;
+  const pages = b.pages;
+  const many = pages.length > 1;
+  const at = pages.findIndex((p) => p.id === S.pageId);
+  const order = pages.map((p, i) => ({ p, i })).sort((x, y) => (x.i === at ? -1 : y.i === at ? 1 : x.i - y.i));
+  for (const { p } of order) {
+    for (const id of ordered(b)) {
+      const it = b.items[id];
+      if (pageOfItem(b, it) !== p.id) continue;
+      const cells = it.kind === "table" && Array.isArray(it.rows) ? it.rows.flat() : [];
+      const words = [it.text, it.title, it.label, ...cells].filter(Boolean).join(" ");
+      if (words && words.toLowerCase().includes(needle)) out.push({ id, words, page: p.id, pageName: many ? p.name : null });
+    }
+  }
+  return out;
+}
+// Show an item found: its page first.
+export function showFound(id) {
+  const it = S.shown.items[id];
+  if (!it) return;
+  const p = pageOf(it);
+  if (p !== S.pageId) go(p);
+  showItem(id);
+}
+
+window.openRender = {
+  get view() { return { z: S.z, tx: S.tx, ty: S.ty, page: S.pageId }; },
+  setView: (z, tx, ty) => setView(z, tx, ty, true), fit, zoomTo, bounds: pageBounds, refresh,
+  centerOn(x, y, z = S.z) { setView(z, stage.clientWidth / 2 - x * z, stage.clientHeight / 2 - y * z, true); },
+  get board() { return S.shown; },
+  get selection() { return E ? E.selection() : []; },
+  stats: () => ({ items: idsOnPage().length, drawn: S.els.size, z: S.z }),
+};
+
+export { editHistory as history };

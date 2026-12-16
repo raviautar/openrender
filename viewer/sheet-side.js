@@ -1,0 +1,588 @@
+// OpenRender sheet page: what sits beside and over the grid. Charts (SVG, moved and resized by hand, following
+// their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
+// Comments panel), version history and a cell's own history, and import and export.
+
+import { icon, esc, openMenu, closeMenu, toast, confirmDialog } from "./ui.js";
+import { K } from "./keys.js";
+import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
+import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
+import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
+import { CHART_TYPES } from "./sheet-ops.js";
+
+const enc = encodeURIComponent;
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+export function createSide(X) {
+  const { G, grid, apply, ctx } = X;
+  const threads = ctx.threads;
+
+  // ---------- charts
+
+  const layer = document.createElement("div");
+  layer.className = "sx-charts";
+  grid.over.append(layer);
+  const els = new Map();       // chart id -> {el, key}
+  let chartSel = null;
+  let dirty = true;
+
+  function chartsOf() { return G.sheet()?.charts || []; }
+  function themeColors() { return { ink: css("--ink"), muted: css("--muted"), line: css("--line"), bg: css("--surface") }; }
+  function renderCharts() {
+    const list = chartsOf();
+    const keep = new Set(list.map((c) => c.id));
+    for (const [id, o] of els) if (!keep.has(id)) { o.el.remove(); els.delete(id); }
+    const th = themeColors();
+    for (const ch of list) {
+      let o = els.get(ch.id);
+      if (!o) {
+        const el = document.createElement("div");
+        el.className = "sx-chart";
+        el.dataset.id = ch.id;
+        el.innerHTML = `<div class="sx-chart-svg"></div><div class="sx-chart-tools"><button type="button" class="icon-btn" data-c="settings" aria-label="Chart settings" data-tip="Settings">${icon("sliders", 15)}</button><button type="button" class="icon-btn" data-c="ask" aria-label="Ask agent" data-tip="Ask agent">${icon("sparkle", 15)}</button><button type="button" class="icon-btn" data-c="delete" aria-label="Delete chart" data-tip="Delete chart">${icon("trash", 15)}</button></div>`
+          + ["nw", "ne", "sw", "se"].map((h) => `<span class="sx-h ${h}" data-h="${h}"></span>`).join("");
+        layer.append(el);
+        o = { el, key: "" };
+        els.set(ch.id, o);
+        bindChart(el);
+      }
+      const d = chartData(G.engine, G.sid, ch.range, G.hiddenRows, G.sheet());
+      const key = JSON.stringify([ch, d.labels, d.series, th]);
+      if (key !== o.key || dirty) {
+        o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h, ...th });
+        o.key = key;
+      }
+      o.el.classList.toggle("on", chartSel === ch.id);
+    }
+    dirty = false;
+    placeCharts();
+  }
+  function placeCharts() {
+    for (const ch of chartsOf()) {
+      const o = els.get(ch.id);
+      if (!o) continue;
+      const p = parseAddr(ch.at) || { r: 0, c: 0 };
+      const b = grid.cellBox(p.r, p.c);
+      o.el.style.transform = `translate(${b.x + (ch.dx || 0)}px, ${b.y + (ch.dy || 0)}px)`;
+      o.el.style.width = ch.w + "px";
+      o.el.style.height = ch.h + "px";
+    }
+  }
+  // where a chart's top left falls: a cell and the offset in it
+  function anchorAt(x, y) {
+    const rect = grid.canvas.getBoundingClientRect();
+    const h = grid.hit(rect.left + Math.max(47, x), rect.top + Math.max(25, y));
+    const r = Math.max(0, h.r ?? 0), c = Math.max(0, h.c ?? 0);
+    const b = grid.cellBox(r, c);
+    return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
+  }
+  function bindChart(el) {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const id = el.dataset.id;
+      const ch = chartsOf().find((c) => c.id === id);
+      if (!ch) return;
+      if (e.target.closest(".sx-chart-tools")) return;
+      e.preventDefault(); e.stopPropagation();
+      if (G.editing) X.commitEdit();
+      selectChart(id);
+      if (G.readOnly) return;
+      const hnd = e.target.closest("[data-h]")?.dataset.h;
+      const p = parseAddr(ch.at) || { r: 0, c: 0 };
+      const b0 = grid.cellBox(p.r, p.c);
+      const x0 = b0.x + (ch.dx || 0), y0 = b0.y + (ch.dy || 0);
+      const sx = e.clientX, sy = e.clientY;
+      let box = { x: x0, y: y0, w: ch.w, h: ch.h }, moved = false;
+      const mv = (ev) => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (!moved && Math.hypot(dx, dy) < 3) return;
+        moved = true;
+        if (!hnd) box = { ...box, x: x0 + dx, y: y0 + dy };
+        else {
+          let { x, y, w, h } = { x: x0, y: y0, w: ch.w, h: ch.h };
+          if (hnd.includes("e")) w = ch.w + dx; if (hnd.includes("s")) h = ch.h + dy;
+          if (hnd.includes("w")) { w = ch.w - dx; x = x0 + dx; } if (hnd.includes("n")) { h = ch.h - dy; y = y0 + dy; }
+          w = Math.max(160, w); h = Math.max(120, h);
+          box = { x, y, w, h };
+        }
+        el.style.transform = `translate(${box.x}px, ${box.y}px)`;
+        el.style.width = box.w + "px"; el.style.height = box.h + "px";
+      };
+      const up = () => {
+        removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+        if (!moved) return;
+        const a = anchorAt(box.x, box.y);
+        apply([{ op: "chart.update", chart: id, ...a, ...(hnd ? { w: Math.round(box.w), h: Math.round(box.h) } : {}) }]);
+      };
+      addEventListener("pointermove", mv);
+      addEventListener("pointerup", up);
+    });
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-c]");
+      if (!b) return;
+      const id = el.dataset.id;
+      if (b.dataset.c === "delete") removeChart(id);
+      if (b.dataset.c === "ask") askChart(id);
+      if (b.dataset.c === "settings") chartSettings(id);
+    });
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const id = el.dataset.id;
+      selectChart(id);
+      openMenu(null, [
+        { label: "Go to cells", icon: "table", onSelect: () => { const ch = chartsOf().find((c) => c.id === id); if (ch) X.goTo(ch.range); } },
+        { label: "Ask agent", icon: "sparkle", onSelect: () => askChart(id) },
+        { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copyChart(id) },
+        { label: "Settings", icon: "sliders", onSelect: () => chartSettings(id) },
+        "-",
+        { label: "Delete chart", icon: "trash", danger: true, onSelect: () => removeChart(id) },
+      ], { x: e.clientX, y: e.clientY });
+    });
+    el.addEventListener("dblclick", (e) => { e.stopPropagation(); chartSettings(el.dataset.id); });
+  }
+  function selectChart(id) {
+    chartSel = id;
+    for (const [cid, o] of els) o.el.classList.toggle("on", cid === id);
+    X.focusSink();
+  }
+  function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; toast("Chart deleted", { action: { label: "Undo", onClick: () => X.undo() } }); } }
+  function askChart(id) { const ch = chartsOf().find((c) => c.id === id); if (ch) ctx.chat()?.open(`About the ${CHART_LABELS[ch.type].toLowerCase()} chart${ch.title ? ` “${ch.title}”` : ""} (${ch.id}) of ${ch.range} on the sheet “${X.sheetName()}”: `); }
+  async function copyChart(id) {
+    const o = els.get(id);
+    if (!o) return;
+    const svgText = o.el.querySelector("svg").outerHTML;
+    try {
+      const img = new Image();
+      const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      const cv = document.createElement("canvas");
+      cv.width = img.width * 2; cv.height = img.height * 2;
+      const c2 = cv.getContext("2d");
+      c2.fillStyle = css("--surface") || "#fff"; c2.fillRect(0, 0, cv.width, cv.height);
+      c2.scale(2, 2); c2.drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      const png = await new Promise((res) => cv.toBlob(res, "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      toast("Chart copied as a picture");
+    } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
+  }
+  function addChart(type, g) {
+    const d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
+    if (!type) {
+      // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
+      const n = d.labels.length;
+      const dated = d.labelCol && /\d{4}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\/|-/i.test(d.labels.join(" "));
+      type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
+    }
+    const title = autoTitle(d, G.engine, G.sid);
+    const out = apply([{ op: "chart.add", type, range: rangeText(g), title }]);
+    if (!out) return;
+    chartSel = out.results[0]?.id || null;
+    renderCharts();
+    const ch = chartsOf().find((c) => c.id === chartSel);
+    if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
+    toast("Chart added", { action: { label: "Undo", onClick: () => X.undo() } });
+  }
+  // the chart's settings: type, range, title, legend, stacked
+  function chartSettings(id) {
+    const ch = chartsOf().find((c) => c.id === id);
+    if (!ch) return;
+    document.querySelector(".sx-chartset")?.remove();
+    const p = document.createElement("div");
+    p.className = "sx-chartset";
+    p.innerHTML = `<div class="dp-head"><span class="title">Chart</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div>
+      <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${CHART_LABELS[t]}</option>`).join("")}</select></label>
+      <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
+      <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
+      <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
+      <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${["bar", "column", "stacked"].includes(ch.type) ? "" : "disabled"}>Stacked</label>`;
+    document.body.append(p);
+    const set = (patch) => { if (G.readOnly) return; apply([{ op: "chart.update", chart: id, ...patch }]); };
+    p.addEventListener("change", (e) => {
+      const n = e.target.name;
+      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !["bar", "column", "stacked"].includes(e.target.value); }
+      if (n === "range") { if (parseRange(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9", { error: true }); }
+      if (n === "title") set({ title: e.target.value.trim() || null });
+      if (n === "legend") set({ legend: e.target.checked });
+      if (n === "stacked") set({ stacked: e.target.checked });
+    });
+    p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape") { p.remove(); X.focusSink(); } });
+    p.querySelector("[data-x]").addEventListener("click", () => { p.remove(); X.focusSink(); });
+  }
+
+  // ---------- the table's button at its top right
+
+  const tbtns = document.createElement("div");
+  tbtns.className = "sx-tbtns";
+  grid.over.append(tbtns);
+  function placeTables() {
+    const S = G.sheet();
+    const list = S?.tables || [];
+    if (tbtns.childElementCount !== list.length) {
+      tbtns.innerHTML = list.map((t) => `<button type="button" class="sx-tbtn" data-t="${esc(t.id)}" aria-label="Table: sort and filter" data-tip="Sort and filter">${icon("sliders", 14)}</button>`).join("");
+    }
+    list.forEach((t, i) => {
+      const b = tbtns.children[i];
+      b.dataset.t = t.id;
+      const g = parseRange(t.range);
+      if (!g) { b.hidden = true; return; }
+      const box = grid.boxOf({ r1: g.r1, c1: g.c2, r2: g.r1, c2: g.c2 });
+      b.hidden = box.y < 22 || box.x + box.w < 46;
+      b.classList.toggle("on", !!(t.filters || t.query));
+      b.style.transform = `translate(${box.x + box.w + 6}px, ${box.y + (box.h - 22) / 2}px)`;
+    });
+  }
+  tbtns.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]");
+    if (!b) return;
+    const t = (G.sheet().tables || []).find((x) => x.id === b.dataset.t);
+    if (t) X.menus.tableMenu(b, t);
+  });
+  tbtns.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  // a click on a table's header filter mark opens that column's filter
+  function cellClicked(r, c) {
+    const S = G.sheet();
+    for (const t of S.tables || []) {
+      const g = parseRange(t.range);
+      if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2) continue;
+      const b = grid.cellBox(r, c);
+      if (lastHover && lastHover.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return; }
+    }
+    const th = threadAt(r, c);
+    if (th) openThread(th.id);
+    else closeCard();
+  }
+  let lastHover = null;
+  function hover(h) { lastHover = h; }
+
+  // ---------- comments on cells
+
+  const cellKey = (sid, a) => `${sid}!${a}`;
+  let marks = new Map();       // "sid!A1" -> thread
+  function cellThreads() { return threads.comments().filter((t) => t.anchor && typeof t.anchor.cell === "string"); }
+  function rebuildMarks() {
+    marks = new Map();
+    for (const t of cellThreads()) {
+      if (t.resolved) continue;
+      const sid = t.anchor.sheet;
+      marks.set(cellKey(sid, t.anchor.cell), t);
+    }
+    grid.schedule();
+  }
+  G.commentCells = () => {
+    const out = new Map();
+    for (const [k, t] of marks) {
+      const [sid, a] = [k.slice(0, k.indexOf("!")), k.slice(k.indexOf("!") + 1)];
+      if (sid !== G.sid) continue;
+      const p = parseAddr(a);
+      if (p) out.set([p.r, p.c], statusOf(t) === "sent" ? "agent" : "person");
+    }
+    return out;
+  };
+  function threadAt(r, c) { return marks.get(cellKey(G.sid, addr(r, c))) || null; }
+
+  const card = document.createElement("div");
+  card.className = "sx-card";
+  card.hidden = true;
+  document.body.append(card);
+  let cardFor = null;           // {thread} | {new: {sid, a}}
+  function placeCard() {
+    if (card.hidden || !cardFor) return;
+    const sid = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.sheet : cardFor.new.sid;
+    const a = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.cell : cardFor.new.a;
+    if (sid !== G.sid || !a) { card.style.visibility = "hidden"; return; }
+    const p = parseAddr(a);
+    const b = grid.cellBox(p.r, p.c);
+    const rect = grid.canvas.getBoundingClientRect();
+    let x = rect.left + b.x + b.w + 8, y = rect.top + b.y;
+    if (x + card.offsetWidth > innerWidth - 12) x = rect.left + b.x - card.offsetWidth - 8;
+    y = Math.max(rect.top + 26, Math.min(y, innerHeight - card.offsetHeight - 60));
+    card.style.visibility = "";
+    card.style.left = x + "px"; card.style.top = y + "px";
+  }
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  function renderCard() {
+    if (!cardFor) return;
+    if (cardFor.new) {
+      const shown = X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
+      card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
+        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
+        <div class="mc-foot"><label class="mc-send"><input type="checkbox" class="sendit" ${threads.state.listening ? "checked" : ""}>Send to agent</label><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
+      card.hidden = false;
+      placeCard();
+      card.querySelector("textarea").focus();
+      return;
+    }
+    const t = threads.thread(cardFor.thread);
+    if (!t) { closeCard(); return; }
+    const st = statusOf(t);
+    card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="more" aria-label="More">${icon("more", 15)}</button><button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
+      <div class="mc-quote">${esc(t.anchor.cell)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
+      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${st === "sent" ? `<div class="mc-status">${icon("sparkle", 13)}Waiting for the agent</div>` : ""}
+      ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
+      <div class="mc-foot">${st !== "sent" ? `<button type="button" class="text-btn" data-k="send">${icon("sparkle", 14)}Send to agent</button>` : ""}</div>`}`;
+    card.hidden = false;
+    placeCard();
+  }
+  card.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") { closeCard(); X.focusSink(); }
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
+  });
+  card.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-k]");
+    if (!b) return;
+    const k = b.dataset.k;
+    try {
+      if (k === "cancel" || k === "close") { closeCard(); X.focusSink(); return; }
+      if (k === "post") {
+        const text = card.querySelector("textarea").value.trim();
+        if (!text) return;
+        const { sid, a } = cardFor.new;
+        const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
+        if (card.querySelector(".sendit")?.checked) await threads.sendOne(t.id);
+        cardFor = { thread: t.id };
+        rebuildMarks(); renderCard();
+        return;
+      }
+      const t = threads.thread(cardFor.thread);
+      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
+      if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
+      if (k === "send") { await threads.sendOne(t.id); renderCard(); toast(threads.state.listening ? "Sent to the agent" : "Sent. The agent gets it when it next checks for comments."); }
+      if (k === "more") openMenu(b, [
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(X.A.id)}#comment-${t.id}`).then(() => toast("Link copied")) },
+        { label: "Delete thread", icon: "trash", danger: true, onSelect: async () => { if (await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); } } },
+      ]);
+    } catch (er) { toast(er.message, { error: true }); }
+  });
+  function closeCard() { card.hidden = true; cardFor = null; }
+  function commentOn(r, c) {
+    const th = threadAt(r, c);
+    if (th) { openThread(th.id); return; }
+    cardFor = { new: { sid: G.sid, a: addr(r, c) } };
+    renderCard();
+  }
+  function openThread(tid) {
+    const t = threads.thread(tid);
+    if (!t?.anchor?.cell) return;
+    if (t.anchor.sheet !== G.sid && G.model.sheets[t.anchor.sheet]) X.switchSheet(t.anchor.sheet);
+    const p = parseAddr(t.anchor.cell);
+    if (p) { X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
+    cardFor = { thread: tid };
+    renderCard();
+  }
+  threads.subscribe(() => { rebuildMarks(); if (cardFor?.thread && !card.contains(document.activeElement)) renderCard(); renderPanel(); });
+
+  // ---------- the side panel: comments or history
+
+  let panel = null;
+  function closePanel() {
+    if (!panel) return;
+    panel.el.remove();
+    panel = null;
+    document.body.classList.remove("doc-panel-open", "sx-panel-open");
+    if (G.viewing) X.closeVersion();
+    grid.schedule();
+  }
+  function newPanel(kind, label) {
+    ctx.onPanel(kind === "comments" ? "comments" : "history");
+    closePanel();
+    const el = document.createElement("aside");
+    el.className = "doc-panel sx-panel";
+    el.setAttribute("aria-label", label);
+    document.body.append(el);
+    document.body.classList.add("sx-panel-open");
+    panel = { el, kind, filter: "open" };
+    return panel;
+  }
+  function openPanel() {
+    if (panel?.kind === "comments") { closePanel(); return; }
+    newPanel("comments", "Comments");
+    renderPanel();
+  }
+  function renderPanel() {
+    if (!panel || panel.kind !== "comments") return;
+    const list = cellThreads().filter((t) => (panel.filter === "resolved" ? t.resolved : panel.filter === "all" ? true : !t.resolved));
+    const name = (sid) => G.model.book.sheets.find((s) => s.id === sid)?.name || sid;
+    panel.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${panel.filter === "resolved" ? "No resolved comments." : `No comments yet. Right-click a cell and choose Comment, or press ${K("⌥⌘M")}.`}</p>`}</div>`;
+    const box = panel.el.querySelector(".dp-list");
+    for (const t of list) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.className = "dp-item" + (t.resolved ? " resolved" : "");
+      const m = t.messages[0];
+      it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${esc(t.anchor.cell)}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
+        <div class="mc-head">${who(m?.author, m?.at)}${statusOf(t) === "sent" ? `<span class="dp-st">waiting</span>` : ""}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } openThread(t.id); });
+      box.append(it);
+    }
+    panel.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    panel.el.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { panel.filter = b.dataset.f; renderPanel(); }));
+  }
+
+  // ---------- version history
+
+  async function openHistory() {
+    newPanel("history", "Version history");
+    panel.versions = [];
+    panel.open = null;
+    await loadHistory();
+  }
+  async function loadHistory() {
+    if (!panel || panel.kind !== "history") return;
+    try { panel.versions = await X.req("GET", `${X.base}/versions`); } catch (e) { toast(e.message, { error: true }); }
+    renderHistory();
+  }
+  function day(iso) {
+    const d = new Date(iso), n = new Date();
+    const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    if (d.toDateString() === n.toDateString()) return `Today at ${t}`;
+    const y = new Date(n); y.setDate(n.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
+    return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
+  }
+  function renderHistory() {
+    if (!panel || panel.kind !== "history") return;
+    panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="dp-list"></div>`;
+    const box = panel.el.querySelector(".dp-list");
+    if (!panel.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the sheet is edited.</p>`;
+    for (const v of panel.versions) {
+      const it = document.createElement("button");
+      it.type = "button";
+      it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
+      it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+      it.addEventListener("click", async () => {
+        if (v.current) { panel.open = null; X.closeVersion(); renderHistory(); return; }
+        try { const data = await X.req("GET", `${X.base}/versions/${enc(v.id)}`); panel.open = v.id; renderHistory(); X.showVersion(v, data); } catch (e) { toast(e.message, { error: true }); }
+      });
+      box.append(it);
+    }
+    panel.el.querySelector(".dp-close").addEventListener("click", closePanel);
+  }
+  function versionClosed() { if (panel?.kind === "history") { panel.open = null; renderHistory(); } }
+
+  // A cell's past values, from the versions.
+  async function cellHistory(r, c) {
+    const a = addr(r, c);
+    let list;
+    try { list = await X.req("GET", `${X.base}/history?sheet=${enc(G.sid)}&cell=${enc(a)}`); } catch (e) { toast(e.message, { error: true }); return; }
+    const b = grid.cellBox(r, c), rect = grid.canvas.getBoundingClientRect();
+    const items = list.length ? list.slice(0, 20).map((h) => ({
+      label: h.empty ? "(empty)" : (h.text || "(empty)") + (h.formula ? `   ${h.formula}` : ""), desc: `${day(h.at)} · ${h.author?.name || ""}${h.author?.kind === "agent" ? " (agent)" : ""}`,
+      onSelect: () => {},
+    })) : [{ label: "No history for this cell yet", disabled: true }];
+    openMenu(null, [{ head: `History of ${a}` }, ...items], { x: rect.left + b.x + b.w + 6, y: rect.top + b.y });
+  }
+
+  // ---------- import and export
+
+  function importFile(kind) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = kind === "csv" ? ".csv,.tsv,.txt,text/csv" : ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    input.addEventListener("change", async () => {
+      const f = input.files[0];
+      if (!f) return;
+      const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
+      const busy = toast("Importing…", { ms: 60000 });
+      try {
+        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}`, { method: "POST", body: await f.arrayBuffer() });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || res.statusText);
+        busy.remove();
+        await X.refetch();
+        const target = r.sheet || r.sheets?.[0]?.id;
+        if (target && G.model.sheets[target]) X.switchSheet(target);
+        toast(fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`);
+      } catch (e) { busy.remove(); toast(`Not imported: ${e.message}`, { error: true }); }
+    });
+    input.click();
+  }
+  async function download(format) {
+    const busy = toast("Exporting…", { ms: 60000 });
+    try {
+      const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
+      const name = m ? decodeURIComponent(m[1]) : `sheet.${format}`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      busy.remove();
+      toast(`Downloaded ${name}`);
+    } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+  }
+  function openExport() {
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog doc-export";
+    d.innerHTML = `<div class="dx-head"><h2>Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dx-sec">Download as</div>
+      <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet, with formulas and formats</span></span>${icon("download", 16)}</button>
+      <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”</span></span>${icon("download", 16)}</button>`;
+    document.body.append(d);
+    d.querySelector(".dx-close").addEventListener("click", () => d.close());
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); const b = e.target.closest("[data-f]"); if (b) { d.close(); download(b.dataset.f); } });
+    d.addEventListener("close", () => { d.remove(); X.focusSink(); });
+    d.showModal();
+  }
+  function exportItems() {
+    return [
+      { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
+      { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
+    ];
+  }
+
+  // ---------- find: every sheet's shown values
+
+  function findIn(q) {
+    const needle = q.toLowerCase();
+    const out = [];
+    const order = [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)];
+    for (const sid of order) {
+      const S = G.model.sheets[sid];
+      if (!S) continue;
+      const hits = [];
+      for (const a of Object.keys(S.cells)) {
+        const p = parseAddr(a);
+        const t = G.engine.show(sid, p.r, p.c).text;
+        if (t && t.toLowerCase().includes(needle)) hits.push({ p, a, t });
+      }
+      hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
+      for (const h of hits.slice(0, 200)) out.push({
+        label: `${h.a}: ${h.t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null,
+        go: () => { if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.p.r, h.p.c); X.reveal(h.p.r, h.p.c); },
+      });
+    }
+    return out;
+  }
+
+  // ---------- what the page tells us
+
+  function place() { placeCharts(); placeTables(); placeCard(); }
+  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); }
+  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); if (cardFor) { renderCard(); placeCard(); } }
+  function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
+  function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }
+  // Delete or ⌘C on a selected chart
+  document.addEventListener("keydown", (e) => {
+    if (!chartSel || G.editing || document.activeElement?.closest?.("input, textarea:not(.sx-sink), select, dialog")) return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); e.stopImmediatePropagation(); removeChart(chartSel); }
+  }, true);
+  function copySelected() { if (!chartSel) return false; copyChart(chartSel); return true; }
+
+  new MutationObserver(() => { dirty = true; renderCharts(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { dirty = true; renderCharts(); });
+
+  renderCharts();
+  return {
+    place, changed, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
+    addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn,
+  };
+}

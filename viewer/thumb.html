@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- OpenRender: one board, scaled down, for a headless browser to take its thumbnail (lib/thumbs.mjs). -->
+<html><head><meta charset="utf-8"><title>Board thumbnail</title>
+<style>html,body{margin:0;overflow:hidden;background:#fff}iframe{display:block;border:0;transform-origin:0 0}</style>
+</head><body><script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var src = q.get("src") || "", w = Number(q.get("w")) || 390, h = Number(q.get("h")) || 844, s = Number(q.get("s")) || 1;
+  var x = Number(q.get("x")) || 0, y = Number(q.get("y")) || 0;   // a part of the board: moved so it is in the corner
+  if (src.charAt(0) !== "/" || src.charAt(1) === "/") return;
+  var f = document.createElement("iframe");
+  // A dashboard (/a/<id>?embed=1) is an app page of ours: it reads its data from the server.
+  f.setAttribute("sandbox", /^\/a\/[^/?#]+\?embed=1$/.test(src) ? "allow-scripts allow-same-origin" : "allow-scripts");
+  f.setAttribute("scrolling", "no");
+  f.width = w;
+  f.height = h;
+  f.style.transform = "translate(" + (-x * s) + "px, " + (-y * s) + "px) scale(" + s + ")";
+  f.src = src;
+  document.body.appendChild(f);
+})();
+</script></body></html>

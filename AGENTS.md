@@ -1,0 +1,34 @@
+# OpenRender for agents
+
+You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and design systems) while the user watches in the browser, and they edit too. Every write shows up on their open page at once, and their edits reach the same files.
+
+## Read first
+
+- [skills/openrender/SKILL.md](skills/openrender/SKILL.md): the loop (make it, give the user the link, build, say what changed) and the tools.
+- Then the skill for the type at hand: [design](skills/design/SKILL.md), [whiteboard](skills/whiteboard/SKILL.md), [docs](skills/docs/SKILL.md), [slides](skills/slides/SKILL.md), [sheets](skills/sheets/SKILL.md), [data](skills/data/SKILL.md) (dashboards) or [design-system](skills/design-system/SKILL.md). Each one holds its type's file format and tools. [comments](skills/comments/SKILL.md) covers comments and chat.
+
+## Ways in
+
+- **MCP** (best): `node mcp/server.mjs`, or the Claude Code plugin. It finds the server on port 4321 or starts one.
+- **CLI**: `node bin/openrender.mjs help`. `OPENRENDER_URL` points it at another server.
+- **HTTP**: each type has a route for edits, applied to the latest files in order, all or none: `canvas/ops`, `board/ops`, `deck/ops`, `sheet/ops`, `doc/tabs/<tab>/edits`, `dash/write` and `ds/files` under `/api/artifacts/<id>/`. The ops are listed at the top of their files in `viewer/` (`canvas-ops.js`, `board-ops.js`, `deck-ops.js`, `sheet-ops.js`), every route at the top of `lib/http.mjs`.
+- **Files**: an artifact is a folder under `data/artifacts/<id>/`, and the server sees direct writes. Prefer the ops while the user may be editing.
+
+## Rules
+
+- Give the user the link before you start building, and again when you're done.
+- Read before you write: the user edits too. Keep what they changed, don't move or remove what they made unless they ask, and leave locked things where they are. A write with a stale `base` hash gets 409: read again and redo your change on top.
+- In a doc, edit the part you mean (`edit_doc`), and suggest (`suggest_doc`) when you'd change the user's own words.
+- Over HTTP, send `as: "agent"` and `name` with writes to designs, whiteboards and decks, so their versions name you.
+- Don't write `artifact.json`; rename and pin through the tools or the API.
+- Pulled canvases are read-only; `duplicate_artifact` makes a copy you can edit.
+- Delete, or restore a version, only when the user asks.
+- Comments and chat reach you only when the user sends them (`wait_for_comments`, or `openrender wait`). Answer each in its thread in a line or two, and resolve only threads sent to you.
+
+## Working on this repo
+
+- `npm test` runs the whole suite. No npm packages, Node 20 or later.
+- The server binds 127.0.0.1 only. Links use `OPENRENDER_PUBLIC_URL` when it's set.
+- `server.mjs` and `lib/` are the server: the store, the HTTP API and one module per type (`docs`, `sheets`, `dash`, `ds`, `versions`, the exports). `mcp/` is the MCP server with one tools file per type, `bin/openrender.mjs` the CLI, `viewer/` the pages, `skills/` what agents read, `test/` the tests.
+- The ops, formats and engines in `viewer/` (`*-ops.js`, `sheet-*.js`, `doc-md.js`, `doc-edits.js`, `ds-compile.js`, `board-geom.js`, `page-refs.js`, `slide-layouts.js`) run in Node and in the browser alike. Change them in one place and test them in Node.
+- `docs/PARITY.md` tracks what's built against Claude Artifacts.

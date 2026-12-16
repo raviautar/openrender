@@ -1,0 +1,371 @@
+// Slides: the deck ops (each op, all or none, undo), the layouts and text styles, the PowerPoint writer, the deck
+// API (ops, the 409 base check, events) and the export routes (501 without a browser; real files with one).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import zlib from "node:zlib";
+import { startServer, collectEvents } from "./helpers.mjs";
+import { applyDeckOps, invertDeckOps, normalizeDeck, emptyDeck, sectionRuns, DECK_OPS } from "../viewer/deck-ops.js";
+import * as L from "../viewer/slide-layouts.js";
+import { textHash } from "../viewer/board-source.js";
+import { pptx, colorOf, basicFont, imageSize, EMU } from "../lib/pptx.mjs";
+import { zip, unzip, crc32 } from "../lib/zip.mjs";
+import { findBrowser } from "../lib/thumbs.mjs";
+
+// ---------- deck ops
+
+let n = 0;
+const ids = () => `id${++n}`;
+const apply = (deck, ops, files = {}) => applyDeckOps(deck, ops, { read: (f) => files[f] ?? null, makeId: ids });
+
+test("every op is known, and an empty or unknown list is refused", () => {
+  assert.deepEqual(DECK_OPS, ["slide.add", "slide.update", "slide.html", "slide.remove", "slide.move", "section.add", "section.update", "section.remove", "sections.set", "deck.update"]);
+  assert.throws(() => apply(emptyDeck(), []), /one or more/);
+  assert.throws(() => apply(emptyDeck(), [{ op: "slide.fly" }]), /op 1 \(slide.fly\): unknown op/);
+});
+
+test("slide.add: from a layout, from html, placed after, before and at an index; ids and files are unique", () => {
+  const r = apply(emptyDeck(), [
+    { op: "slide.add", id: "a", layout: "title", text: { title: "Hello" } },
+    { op: "slide.add", id: "b", html: "<p>Body only</p>" },
+    { op: "slide.add", id: "c", after: "a" },
+    { op: "slide.add", id: "d", before: "a", notes: "first", transition: "fade", skip: true },
+    { op: "slide.add", id: "e", index: 1 },
+  ]);
+  assert.deepEqual(r.deck.slides.map((s) => s.id), ["d", "e", "a", "c", "b"]);
+  const a = r.deck.slides.find((s) => s.id === "a");
+  assert.equal(a.layout, "title");
+  assert.equal(a.file, "slide-a.html");
+  assert.match(r.files.write.get("slide-a.html"), /<h1 class="t-display"[^>]*>Hello<\/h1>/);
+  assert.equal(r.deck.slides.find((s) => s.id === "c").layout, "blank");
+  assert.equal(r.deck.slides.find((s) => s.id === "b").layout, undefined);
+  const b = r.files.write.get("slide-b.html");
+  assert.match(b, /<script src="\.\/support\.js"><\/script>/);
+  assert.match(b, /<link rel="stylesheet" href="\.\/theme\.css">/);
+  assert.match(b, /<p>Body only<\/p>/);
+  const d = r.deck.slides[0];
+  assert.deepEqual([d.notes, d.transition, d.skip], ["first", "fade", true]);
+  assert.deepEqual(r.results.map((x) => x.id), ["a", "b", "c", "d", "e"]);
+  assert.throws(() => apply(r.deck, [{ op: "slide.add", id: "a" }]), /there is a slide a already/);
+  assert.throws(() => apply(r.deck, [{ op: "slide.add", layout: "nope" }]), /no layout "nope"/);
+  assert.throws(() => apply(r.deck, [{ op: "slide.add", after: "zz" }]), /no slide "zz" to go after/);
+  assert.throws(() => apply(r.deck, [{ op: "slide.add", file: "../x.html" }]), /a slide file/);
+  const auto = apply(r.deck, [{ op: "slide.add" }]);
+  assert.match(auto.results[0].id, /^id\d+$/);
+});
+
+test("slide.update, slide.html, slide.move and slide.remove", () => {
+  const start = apply(emptyDeck(), [{ op: "slide.add", id: "a" }, { op: "slide.add", id: "b" }, { op: "slide.add", id: "c" }]).deck;
+  let r = apply(start, [{ op: "slide.update", slide: "b", notes: "say it", transition: "push", skip: true, layout: "Bullets" }]);
+  const b = r.deck.slides[1];
+  assert.deepEqual([b.notes, b.transition, b.skip, b.layout], ["say it", "push", true, "bullets"]);
+  r = apply(r.deck, [{ op: "slide.update", slide: "slide-b.html", transition: "none", skip: false, layout: null }]);
+  assert.equal(r.deck.slides[1].transition, undefined);
+  assert.equal(r.deck.slides[1].skip, undefined);
+  assert.equal(r.deck.slides[1].layout, undefined);
+  assert.throws(() => apply(r.deck, [{ op: "slide.update", slide: "b", transition: "spin" }]), /transition is one of/);
+  assert.throws(() => apply(r.deck, [{ op: "slide.update", slide: "b", section: "nope" }]), /no section/);
+  assert.throws(() => apply(r.deck, [{ op: "slide.update", slide: "b", notes: 5 }]), /notes are text/);
+
+  r = apply(start, [{ op: "slide.html", slide: "a", html: "<!doctype html><html><head></head><body><h2>Own</h2></body></html>" }]);
+  assert.match(r.files.write.get("slide-a.html"), /support\.js[\s\S]*<h2>Own<\/h2>/);
+
+  r = apply(start, [{ op: "slide.move", slide: "a", after: "c" }]);
+  assert.deepEqual(r.deck.slides.map((s) => s.id), ["b", "c", "a"]);
+  r = apply(r.deck, [{ op: "slide.move", slide: "a", index: 0 }, { op: "slide.move", slide: "c", before: "b" }]);
+  assert.deepEqual(r.deck.slides.map((s) => s.id), ["a", "c", "b"]);
+
+  r = apply(start, [{ op: "slide.remove", slide: "b" }]);
+  assert.deepEqual(r.deck.slides.map((s) => s.id), ["a", "c"]);
+  assert.deepEqual(r.files.remove, ["slide-b.html"]);
+  // Added and removed in one list: nothing is written, nothing is left.
+  r = apply(start, [{ op: "slide.add", id: "x" }, { op: "slide.remove", slide: "x" }]);
+  assert.equal(r.files.write.has("slide-x.html"), false);
+  assert.throws(() => apply(start, [{ op: "slide.remove", slide: "zz" }]), /no slide "zz"/);
+});
+
+test("sections: add with slides, rename, remove, set; runs for the grid", () => {
+  const start = apply(emptyDeck(), ["a", "b", "c", "d"].map((id) => ({ op: "slide.add", id }))).deck;
+  let r = apply(start, [{ op: "section.add", id: "s2", name: "  Later  ", slides: ["c", "d"] }, { op: "section.add", id: "s1", name: "Start", slides: ["a"] }]);
+  assert.deepEqual(r.deck.sections, [{ id: "s1", name: "Start" }, { id: "s2", name: "Later" }]);
+  assert.deepEqual(sectionRuns(r.deck).map((x) => [x.section?.id ?? null, x.slides.map((s) => s.id)]), [["s1", ["a"]], [null, ["b"]], ["s2", ["c", "d"]]]);
+  r = apply(r.deck, [{ op: "section.update", id: "s2", name: "Next" }]);
+  assert.equal(r.deck.sections[1].name, "Next");
+  r = apply(r.deck, [{ op: "section.remove", id: "s1" }]);
+  assert.deepEqual(r.deck.sections.map((s) => s.id), ["s2"]);
+  assert.equal(r.deck.slides[0].section, undefined);
+  r = apply(r.deck, [{ op: "sections.set", sections: [{ id: "z", name: "Z" }], assign: { a: "z", c: null } }]);
+  assert.deepEqual(r.deck.slides.map((s) => s.section ?? null), ["z", null, null, null]);
+  assert.throws(() => apply(r.deck, [{ op: "section.add", id: "z" }]), /there is a section z already/);
+});
+
+test("deck.update: size rescales slides placed by position; background is a colour", () => {
+  const start = apply(emptyDeck(), [{ op: "slide.add", id: "a", html: '<div style="position: absolute; left: 960px; top: 540px; width: 480px; height: 270px"></div>' }]);
+  const files = Object.fromEntries(start.files.write);
+  const r = apply(start.deck, [{ op: "deck.update", size: "4:3", background: "#fafaf7" }], files);
+  assert.equal(r.deck.size, "4:3");
+  assert.equal(r.deck.background, "#fafaf7");
+  assert.match(r.files.write.get("slide-a.html"), /left: 720px; top: 540px; width: 360px; height: 270px/);
+  assert.throws(() => apply(start.deck, [{ op: "deck.update", size: "21:9" }]), /size is 16:9 or 4:3/);
+  assert.throws(() => apply(start.deck, [{ op: "deck.update", background: "red; color: blue" }]), /background is a CSS colour/);
+});
+
+test("all or none: a bad op leaves the deck as it was, and names the op", () => {
+  const start = apply(emptyDeck(), [{ op: "slide.add", id: "a" }]).deck;
+  const copy = JSON.stringify(start);
+  assert.throws(() => apply(start, [{ op: "slide.add", id: "b" }, { op: "slide.move", slide: "nope" }]), /op 2 \(slide.move\)/);
+  assert.equal(JSON.stringify(start), copy);
+});
+
+test("invertDeckOps undoes adds, updates, html, moves, removes, sections and the deck", () => {
+  let files = {};
+  const first = apply(emptyDeck(), [{ op: "slide.add", id: "a", layout: "title" }, { op: "slide.add", id: "b", notes: "keep me", transition: "fade" }]);
+  files = Object.fromEntries(first.files.write);
+  const deck = first.deck;
+  const ops = [
+    { op: "slide.update", slide: "a", notes: "new", skip: true },
+    { op: "slide.html", slide: "a", html: "<p>changed</p>" },
+    { op: "slide.move", slide: "b", index: 0 },
+    { op: "section.add", id: "s", name: "S", slides: ["a"] },
+    { op: "slide.remove", slide: "b" },
+    { op: "slide.add", id: "c" },
+    { op: "deck.update", background: "#000000" },
+  ];
+  const inverse = invertDeckOps(deck, ops, (f) => files[f] ?? null);
+  const done = apply(deck, ops, files);
+  const after = { ...files, ...Object.fromEntries(done.files.write) };
+  for (const f of done.files.remove) delete after[f];
+  const back = applyDeckOps(done.deck, inverse, { read: (f) => after[f] ?? null });
+  assert.deepEqual(normalizeDeck(back.deck), normalizeDeck(deck));
+  assert.equal(back.files.write.get("slide-a.html"), files["slide-a.html"]);
+  assert.equal(back.files.write.get("slide-b.html"), files["slide-b.html"]);
+  assert.deepEqual(back.files.remove, ["slide-c.html"]);
+});
+
+test("normalizeDeck fills defaults and drops slides without a usable file", () => {
+  const d = normalizeDeck({ size: "3:2", slides: [{ id: "a", file: "a.html" }, { id: "b", file: "../b.html" }, { id: "a", file: "c.html" }, 5], sections: [{ id: "bad id!" }] });
+  assert.equal(d.size, "16:9");
+  assert.equal(d.background, "#ffffff");
+  assert.deepEqual(d.sections, []);
+  assert.equal(d.slides.length, 2);
+  assert.notEqual(d.slides[0].id, d.slides[1].id);
+});
+
+// ---------- layouts and text styles
+
+test("layouts: ten of them, each a slide with the theme, the shim and its placeholders", () => {
+  assert.deepEqual(L.LAYOUT_IDS, ["blank", "title", "section", "title-body", "bullets", "two-columns", "table", "quote", "image-caption", "closing"]);
+  for (const id of L.LAYOUT_IDS) {
+    const html = L.layoutHtml(id);
+    assert.match(html, /<script src="\.\/support\.js"><\/script>/, id);
+    assert.match(html, /<link rel="stylesheet" href="\.\/theme\.css">/, id);
+    assert.equal(L.bodyClass(html), id === "blank" ? "slide layout-blank" : `slide layout-${id}`, id);
+    assert.equal(L.untouched(html, id), true, id);
+  }
+  assert.equal(L.layoutOf("Two columns").id, "two-columns");
+  assert.deepEqual(L.layoutKeys(L.layoutOf("two-columns")).map((k) => k.key), ["title", "left_title", "left", "right_title", "right"]);
+});
+
+test("layoutHtml fills placeholders; slideParts reads words in order; a filled slide is not untouched", () => {
+  const h = L.layoutHtml("bullets", { title: "Why", points: ["One <b>", "Two"] });
+  assert.deepEqual(L.slideParts(h).map((p) => p.words), ["Why", "One <b>", "Two"]);
+  assert.match(h, /One &lt;b&gt;/);
+  assert.equal(L.untouched(h, "bullets"), false);
+  const t = L.layoutHtml("table", { title: "Numbers", table: [["a", "b"], ["1", "2"]] });
+  assert.match(t, /<tr><th>a<\/th><th>b<\/th><\/tr>\s*<tr><td>1<\/td><td>2<\/td><\/tr>/);
+  const empty = L.slideParts(L.layoutHtml("quote"));
+  assert.ok(empty.every((p) => p.placeholder && !p.words));
+});
+
+test("text styles map to classes, and a class is swapped for another", () => {
+  assert.deepEqual(L.TEXT_STYLES.map((s) => s.id), ["display", "h1", "h2", "h3", "lead", "eyebrow", "body", "caption"]);
+  assert.equal(L.styleOfClass("t-h2 big").id, "h2");
+  assert.equal(L.styleOfClass("big"), null);
+  assert.equal(L.withStyleClass("x t-body", "h1"), "t-h1 x");
+  assert.deepEqual(L.sizeOf("4:3"), { w: 1440, h: 1080, name: "Standard" });
+  assert.match(L.themeCss(), /Public Sans/);
+});
+
+test("slideFromHtml keeps a whole file and wraps a fragment; rescaleSlide moves placed things", () => {
+  const whole = L.slideFromHtml("<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>");
+  assert.match(whole, /<script src="\.\/support\.js"><\/script>\n<\/head>/);
+  assert.match(whole, /<title>x<\/title>/);
+  const frag = L.slideFromHtml("<p>hi</p>");
+  assert.match(frag, /<body class="slide">[\s\S]*<p>hi<\/p>/);
+  const moved = L.rescaleSlide('<body><div style="position: absolute; left: 1920px; top: 100px; width: 960px"></div></body>', "16:9", "4:3");
+  assert.match(moved, /left: 1440px; top: 100px; width: 720px/);
+});
+
+// ---------- the PowerPoint writer
+
+function png(w, h) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("the zip writer and reader round-trip, stored and deflated", () => {
+  const files = [{ name: "a.txt", data: "hello" }, { name: "b/c.xml", data: Buffer.from("<x/>".repeat(100)) }];
+  for (const deflate of [false, true]) {
+    const out = unzip(zip(files, new Date(2026, 0, 1), { deflate }));
+    assert.equal(out["a.txt"].toString(), "hello");
+    assert.equal(out["b/c.xml"].toString(), "<x/>".repeat(100));
+  }
+});
+
+test("pptx: parts, sizes, text, shapes, a picture, a table, notes and transitions", () => {
+  assert.deepEqual(colorOf("rgb(61, 109, 242)"), { hex: "3D6DF2", alpha: 1 });
+  assert.equal(colorOf("transparent"), null);
+  assert.equal(basicFont("Public Sans"), "Arial");
+  assert.equal(basicFont("ui-monospace, Menlo"), "Courier New");
+  assert.deepEqual(imageSize(png(4, 3)), { w: 4, h: 3 });
+  const buf = pptx({
+    title: "Test & deck", w: 1920, h: 1080, fonts: "current", when: new Date(2026, 0, 1),
+    slides: [
+      { bg: "#ffffff", notes: "Say <this>", transition: "fade", items: [
+        { kind: "text", x: 128, y: 104, w: 800, h: 80, size: 64, align: "left", paras: [{ runs: [{ text: "Hello & welcome", font: "Public Sans", size: 64, bold: true, color: "rgb(20, 26, 46)" }] }] },
+        { kind: "text", x: 128, y: 300, w: 800, h: 40, size: 32, bullet: "disc", paras: [{ runs: [{ text: "A point", font: "Public Sans", size: 32 }] }] },
+        { kind: "shape", geom: "ellipse", x: 1500, y: 700, w: 200, h: 200, fill: "#3d6df2" },
+        { kind: "shape", geom: "arrow", x: 100, y: 900, w: 400, h: 4, fill: "#141a2e" },
+        { kind: "pic", x: 1000, y: 100, w: 400, h: 300, fit: "cover", data: png(8, 2) },
+        { kind: "table", x: 128, y: 500, w: 600, h: 120, rows: [
+          { h: 60, cells: [{ w: 300, paras: [{ runs: [{ text: "Region", size: 32, bold: true }] }] }, { w: 300, paras: [{ runs: [{ text: "Q3", size: 32 }] }] }] },
+          { h: 60, cells: [{ w: 600, span: 2, paras: [{ runs: [{ text: "All", size: 32 }] }] }] },
+        ] },
+      ] },
+      { picture: png(16, 9), notes: "", transition: "magic" },
+    ],
+  });
+  const parts = unzip(buf);
+  for (const p of ["[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml", "ppt/_rels/presentation.xml.rels", "ppt/slideMasters/slideMaster1.xml",
+    "ppt/slideLayouts/slideLayout1.xml", "ppt/theme/theme1.xml", "ppt/notesMasters/notesMaster1.xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml",
+    "ppt/notesSlides/notesSlide1.xml", "ppt/media/image1.png", "ppt/media/image2.png", "docProps/core.xml", "docProps/app.xml"]) assert.ok(parts[p], p);
+  const pres = parts["ppt/presentation.xml"].toString();
+  assert.match(pres, new RegExp(`<p:sldSz cx="${1920 * EMU}" cy="${1080 * EMU}"/>`));
+  assert.equal((pres.match(/<p:sldId /g) || []).length, 2);
+  const s1 = parts["ppt/slides/slide1.xml"].toString();
+  assert.match(s1, /<a:t>Hello &amp; welcome<\/a:t>/);
+  assert.match(s1, /sz="3200" b="1"/);
+  assert.match(s1, /<a:latin typeface="Public Sans"\/>/);
+  assert.match(s1, /<a:buChar char="•"\/>/);
+  assert.match(s1, /<a:prstGeom prst="ellipse">/);
+  assert.match(s1, /<p:cxnSp>[\s\S]*<a:tailEnd type="triangle"/);
+  assert.match(s1, /<p:pic>[\s\S]*r:embed="rId3"[\s\S]*<a:srcRect /);
+  assert.match(s1, /<a:tbl>[\s\S]*<a:t>Region<\/a:t>[\s\S]*gridSpan="2"/);
+  assert.match(s1, /<p:transition spd="med"><p:fade\/><\/p:transition>/);
+  assert.match(parts["ppt/slides/slide2.xml"].toString(), /<p:pic>/);
+  assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString(), /<a:t>Say &lt;this&gt;<\/a:t>/);
+  assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString(), /type="body" idx="3"/);
+  assert.match(parts["[Content_Types].xml"].toString(), /Extension="png"/);
+  assert.match(parts["docProps/core.xml"].toString(), /<dc:title>Test &amp; deck<\/dc:title>/);
+  for (const [name, data] of Object.entries(parts)) if (/\.xml$|\.rels$/.test(name)) assert.match(data.toString(), /^<\?xml version="1.0"/, name);
+  // Basic fonts swap every face for one every computer has.
+  const basic = unzip(pptx({ slides: [{ items: [{ kind: "text", x: 0, y: 0, w: 100, h: 40, paras: [{ runs: [{ text: "x", font: "Public Sans" }] }] }] }], fonts: "basic" }));
+  assert.match(basic["ppt/slides/slide1.xml"].toString(), /typeface="Arial"/);
+  assert.doesNotMatch(basic["ppt/slides/slide1.xml"].toString(), /Public Sans/);
+});
+
+// ---------- the deck API and the export routes
+
+let S;
+before(async () => { S = await startServer({ watch: false, browser: null }); });
+after(async () => { await S.stop(); });
+
+const call = async (method, p, body) => {
+  const r = await fetch(S.url + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text();
+  let j = null; try { j = JSON.parse(t); } catch {}
+  return { status: r.status, json: j, text: t, headers: r.headers };
+};
+
+test("a new deck: deck.json, theme.css, an empty slide list; ops write files and send an event", async () => {
+  const a = (await call("POST", "/api/artifacts", { type: "slides" })).json;
+  assert.equal(a.type, "slides");
+  assert.equal(a.title, "Untitled presentation");
+  const d = (await call("GET", `/api/artifacts/${a.id}/deck`)).json;
+  assert.deepEqual([d.deck.slides, d.w, d.h], [[], 1920, 1080]);
+  assert.match((await call("GET", `/a/${a.id}/files/project/theme.css`)).text, /--slide-bg|Public Sans/);
+  const sub = await collectEvents(S.url, (ev) => ev.some((e) => e.type === "changed" && e.id === a.id), 3000);
+  await new Promise((r) => setTimeout(r, 100));
+  const r = await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "one", layout: "title", text: { title: "Hi" } }], client: "me" });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.files.includes("project/slide-one.html"), JSON.stringify(r.json.files));
+  const ev = (await sub.events).find((e) => e.type === "changed" && e.id === a.id);
+  assert.equal(ev.client, "me");
+  assert.ok(ev.files.includes("project/slide-one.html"));
+  const html = (await call("GET", `/a/${a.id}/files/project/slide-one.html`)).text;
+  assert.match(html, />Hi</);
+  const deck = (await call("GET", `/api/artifacts/${a.id}/deck`)).json;
+  assert.equal(deck.hashes["slide-one.html"], textHash(html));
+});
+
+test("the deck API: all or none (400), the base check (409), removes delete the file", async () => {
+  const a = (await call("POST", "/api/artifacts", { type: "slides", title: "API" })).json;
+  await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "a" }, { op: "slide.add", id: "b" }] });
+  const bad = await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "c" }, { op: "slide.move", slide: "nope" }] });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /op 2 \(slide.move\)/);
+  assert.deepEqual((await call("GET", `/api/artifacts/${a.id}/deck`)).json.deck.slides.map((s) => s.id), ["a", "b"]);
+  const text = (await call("GET", `/a/${a.id}/files/project/slide-a.html`)).text;
+  const ok = await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.html", slide: "a", html: text.replace("</body>", "<p>one</p></body>"), base: textHash(text) }] });
+  assert.equal(ok.status, 200);
+  const stale = await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.html", slide: "a", html: text, base: textHash(text) }] });
+  assert.equal(stale.status, 409);
+  assert.match(stale.json.error, /changed since it was read/);
+  await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.remove", slide: "b" }] });
+  assert.equal((await call("GET", `/a/${a.id}/files/project/slide-b.html`)).status, 404);
+  const notDeck = (await call("POST", "/api/artifacts", { type: "doc" })).json;
+  assert.ok((await call("POST", `/api/artifacts/${notDeck.id}/deck/ops`, { ops: [{ op: "slide.add" }] })).status >= 400);
+  const thumb = await call("PATCH", `/api/artifacts/${a.id}`, { thumbnail: "a" });
+  assert.equal(thumb.status, 200);
+});
+
+test("exports need a browser: 501 without one, and a bad format is refused", async () => {
+  const a = (await call("POST", "/api/artifacts", { type: "slides" })).json;
+  await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", layout: "title" }] });
+  for (const f of ["pdf", "png", "zip", "pptx"]) assert.equal((await call("GET", `/api/artifacts/${a.id}/export?format=${f}`)).status, 501, f);
+});
+
+const browser = findBrowser();
+test("exports with a browser: PDF, PNG, zip and the three PowerPoint kinds", { skip: browser ? false : "no Chrome or Chromium here", timeout: 120000 }, async () => {
+  const B = await startServer({ watch: false, browser });
+  try {
+    const post = (p, body) => fetch(B.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const a = await post("/api/artifacts", { type: "slides", title: "Export deck" });
+    await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [
+      { op: "slide.add", id: "one", layout: "title", text: { title: "Hello", subtitle: "World" }, notes: "Notes one" },
+      { op: "slide.add", id: "two", layout: "bullets", text: { title: "Points", points: ["A", "B"] }, transition: "fade" },
+      { op: "slide.add", id: "hide", layout: "title", text: { title: "Skipped" }, skip: true },
+    ] });
+    const get = async (q) => {
+      const r = await fetch(`${B.url}/api/artifacts/${a.id}/export?${q}`);
+      assert.equal(r.status, 200, q);
+      return { buf: Buffer.from(await r.arrayBuffer()), cd: r.headers.get("content-disposition") };
+    };
+    const pdf = await get("format=pdf");
+    assert.equal(pdf.buf.subarray(0, 4).toString(), "%PDF");
+    assert.equal((pdf.buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length, 2);
+    assert.match(pdf.cd, /Export deck\.pdf/);
+    const one = await get("format=png&slide=two");
+    assert.deepEqual(imageSize(one.buf), { w: 1920, h: 1080 });
+    const all = unzip((await get("format=zip")).buf);
+    assert.equal(Object.keys(all).length, 2);
+    for (const fonts of ["current", "basic", "pictures"]) {
+      const parts = unzip((await get(`format=pptx&fonts=${fonts}`)).buf);
+      assert.ok(parts["ppt/slides/slide2.xml"] && !parts["ppt/slides/slide3.xml"], fonts);
+      const s1 = parts["ppt/slides/slide1.xml"].toString();
+      if (fonts === "pictures") assert.match(s1, /<p:pic>/);
+      else {
+        assert.match(s1, /<a:t>Hello<\/a:t>/, fonts);
+        assert.match(s1, fonts === "basic" ? /typeface="Arial"/ : /typeface="Public Sans"/, fonts);
+        assert.match(parts["ppt/slides/slide2.xml"].toString(), /<a:t>A<\/a:t>[\s\S]*<a:t>B<\/a:t>/);
+      }
+      assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString(), /Notes one/);
+    }
+  } finally { await B.stop(); }
+});

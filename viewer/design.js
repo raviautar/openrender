@@ -1,0 +1,1267 @@
+// OpenRender design canvas: reads a design's canvas.json and its board files and draws one page at a time,
+// with its boards at their places, its notes, titles and arrows, and pan and zoom. It stays live: when the
+// canvas changes it draws what changed (keeping the view), and a changed board reloads only its frame.
+// People edit it too (edit.js): every edit is a list of canvas ops (canvas-ops.js), shown at once and sent to
+// the server, which applies them to the latest canvas.json, so an agent's edits and theirs both land.
+//
+// canvas.json, as this canvas reads it:
+//   pages      [{id, name}]                              in order; the first is where a board without a page sits
+//   boards     {"<file>.dc.html": {page, x, y, w, h, radius, title, is_interactive?, locked?, handmade?}}
+//   order      ["<file>.dc.html", ...]                   stacking order of the boards
+//   notes      {"<id>": note}                             see notes.js for the kinds
+//   noteOrder  ["<id>", ...]                              stacking order of the notes
+//   launch     {page}                                     the page to open first
+//   title      the canvas's name
+//
+// Speed: only boards in or near the view keep a live frame, nearest first and a few at a time. A board smaller
+// than that shows its thumbnail (taken by the server, lib/thumbs.mjs) or, before there is one, a plain box in its
+// background colour. Without a browser on the server to take thumbnails, boards in view get live frames a few at
+// a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
+// once per frame. ?perf shows the numbers.
+
+import { icon, typeMark, esc, toast, confirmDialog, openMenu, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps } from "./canvas-ops.js";
+import { initPageList } from "./page-list.js";
+import { textHash } from "./board-source.js";
+import { drawNote, place, noteBox, kindOf } from "./notes.js";
+import { initEdit } from "./edit.js";
+import { initInspect } from "./inspect.js";
+import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
+import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed } from "./play.js";
+
+const $ = (s) => document.querySelector(s);
+const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
+
+const MIN_Z = 0.01, MAX_Z = 8;
+const LOAD_AT_ONCE = 4;         // boards that load at the same time (Chrome keeps 6 connections per host: leave room)
+const NOTE_Z = 100000;          // notes stack above every board
+const LIVE_PX = 20;             // a board narrower than this on screen gets no live frame...
+const DROP_PX = 12;             // ...and one narrower than this loses it
+const THUMB_LIVE_PX = 160;      // the same for a board with a thumbnail: the picture is enough below this
+const THUMB_DROP_PX = 120;
+const IDLE_PX = 3;              // no thumbnails at all: boards in view this wide get a frame once the canvas rests
+const IDLE_MAX = 60;            // ...up to this many live frames
+const IDLE_MS = 600;
+const NEAR = 0.5, FAR = 1.5;    // load within half a view of the edges, unload beyond one and a half
+const CLIENT = "tab-" + randomId(8);
+// ?export: the page as a picture for lib/export.mjs: every board live, no bars, fitted to the window.
+const EXPORTING = new URLSearchParams(location.search).has("export");
+
+const S = {
+  a: null, readOnly: true, index: "", boardDir: "",
+  server: null,                 // the canvas as last read from the server
+  data: null,                   // that, plus the edits sent and not yet answered
+  shown: null,                  // what is drawn: data, or data plus an edit in progress (a drag)
+  previewOps: null,
+  rev: null, ackSeq: 0,
+  pending: [],                  // edit batches not yet answered by the server, oldest first
+  sending: false,
+  waiting: new Set(),           // board files written by an unanswered batch: not loaded until it lands
+  undo: [], redo: [],
+  pageId: null,
+  z: 1, tx: 0, ty: 0, lz: null, // lz: the zoom the board names were laid out for
+  views: {},                    // the view per page, kept while the page is open
+  items: new Map(),             // file -> {file, b, key, el, label, frame, loading, playing}
+  boardsOnPage: [],             // the items, in stacking order
+  notes: new Map(),             // id -> {el, key}
+  hideNote: null,               // a note being edited (its text field stands in for it)
+  frames: new Map(),            // frame window -> item, for the board's "ready"
+  queue: [], active: 0, loadToken: 0,
+  bg: {},                       // board file -> background colour: read by the server, then from the board itself
+  thumbs: {},                   // board file -> thumbnail url
+  thumbsAvailable: null,        // whether the server takes thumbnails (null: not asked yet)
+  idle: false,                  // the view has rested for IDLE_MS
+  scripted: {},                 // board file -> true: it runs code of its own (its name strip gets ↻)
+};
+
+// What comments.js and artifact.js plug in: hooks.ask(keys), hooks.comment(key); and listeners for the view
+// and for each render.
+export const hooks = {};
+const listeners = { view: [], render: [], frame: [], undo: [], tweaks: [] };
+export function on(name, fn) { (listeners[name] ||= []).push(fn); }
+const fire = (name, ...args) => { for (const fn of listeners[name] || []) { try { fn(...args); } catch (e) { console.error(e); } } };
+
+let E = null;                   // the editor
+let P = null;                   // play mode (play.js)
+
+// ---------- start
+
+export async function startDesign(artifact) {
+  S.a = artifact;
+  S.readOnly = !!artifact.readOnly;
+  S.index = artifact.index || "project/canvas.json";
+  S.boardDir = S.index.includes("/") ? S.index.slice(0, S.index.lastIndexOf("/") + 1) : "";
+  $("#zoom").hidden = false;
+  $("#pages").hidden = false;
+  $("#play-btn").hidden = false;
+  // A version shown read-only: its boards live, no pictures (those are of the boards as they are now).
+  if (EXPORTING || SHOWN_VERSION) S.thumbsAvailable = false;
+  await Promise.all([loadData(), loadBackgrounds()]);
+  E = initEdit(api);
+  api.inside = initInspect(api, { readOnly: S.readOnly });
+  api.E = E;
+  if (!S.readOnly && !EXPORTING) restoreHistory().catch(() => {});
+  bindUi();
+  P = initPlay(api);
+  if (new URLSearchParams(location.search).has("perf")) startPerf();
+  window.addEventListener("hashchange", () => fromHash(false));
+  fromHash(true);
+}
+
+async function fetchCanvas() {
+  const res = await fetch(artifactReadUrl(S.a.id, "canvas"));
+  if (!res.ok) throw new Error(`could not read ${S.index} (${res.status})`);
+  return res.json();
+}
+
+async function loadData() {
+  const j = await fetchCanvas();
+  S.server = normalize(j.canvas);
+  S.rev = j.rev;
+  rebuildData();
+}
+
+function fileUrl(rel) {
+  return artifactFileUrl(S.a.id, rel);
+}
+
+function boardUrl(file) {
+  return fileUrl(S.boardDir + file);
+}
+
+// Each board's background colour, for the plain box that stands in for a board too small to draw.
+async function loadBackgrounds() {
+  if (SHOWN_VERSION) return;
+  try {
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/backgrounds`);
+    if (!res.ok) return;
+    Object.assign(S.bg, await res.json());
+    for (const f of Object.keys(S.shown?.boards || {})) if (!(f in S.bg)) S.bg[f] = "#fff";
+    for (const it of S.items.values()) it.el.style.background = S.bg[it.file] || "#fff";
+  } catch {}
+}
+
+// #page-<id> opens a page; #artboard-<file> opens the page a board is on and centres it.
+function fromHash(first) {
+  const h = decodeURIComponent(location.hash || "");
+  const played = P && playTargetOf(location.hash, S.shown.boards);
+  if (played) {
+    if (S.pageId !== pageOf(S.shown.boards[played]) || first) go(pageOf(S.shown.boards[played]), false, true);
+    P.show(played);
+    return;
+  }
+  P?.close();
+  let m = h.match(/^#page-(.+)$/);
+  if (m) return go(m[1], false);
+  // A comment or the chat: comments.js and chat.js open them; the canvas shows the first page meanwhile.
+  if (/^#(comment-.+|chat)$/.test(h)) { if (first || !S.pageId) go(null, false, true); return; }
+  m = h.match(/^#artboard-(.+)$/);
+  if (m) {
+    const boards = S.shown.boards;
+    const file = boards[m[1]] ? m[1] : boards[m[1] + ".dc.html"] ? m[1] + ".dc.html" : null;
+    if (file) {
+      go(pageOf(boards[file]), false, true);
+      showBoard(file);
+      return;
+    }
+  }
+  if (first || !S.pageId) go(null, false);
+}
+
+function go(pageId, push = true, keepHash = false) {
+  const pages = S.shown.pages;
+  const page = pages.find((p) => p.id === pageId) || pages.find((p) => p.id === S.shown.launch?.page) || pages[0];
+  if (!page) { showPage(null); return; }
+  if (!keepHash) {
+    const hash = `#page-${page.id}`;
+    if (location.hash !== hash) {
+      if (push) history.pushState(null, "", hash); else history.replaceState(null, "", hash);
+    }
+  }
+  if (S.pageId !== page.id) showPage(page);
+}
+
+// Centre a board, at a zoom that shows it whole, and mark it for a moment.
+function showBoard(file) {
+  const it = S.items.get(file);
+  if (!it) return;
+  const { b } = it;
+  const pad = 80, vw = stage.clientWidth, vh = stage.clientHeight;
+  const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - 2 * pad) / b.h);
+  setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z);
+  it.el.classList.remove("flash");
+  void it.el.offsetWidth;
+  it.el.classList.add("flash");
+}
+
+// ---------- a page
+
+const pageOf = (item) => pageOfItem(S.shown, item);
+
+function boardsFor(pageId, c = S.shown) {
+  const boards = c.boards;
+  const order = c.order.filter((f) => boards[f]);
+  const seen = new Set(order);
+  return order.concat(Object.keys(boards).filter((f) => !seen.has(f)))
+    .filter((f) => pageOfItem(c, boards[f]) === pageId)
+    .map((file) => ({ file, b: boards[file] }));
+}
+
+function showPage(page) {
+  if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  S.pageId = page?.id ?? null;
+  world.replaceChildren();
+  labelsEl.replaceChildren();
+  S.frames.clear();
+  S.items.clear();
+  S.notes.clear();
+  S.boardsOnPage = [];
+  S.queue = [];
+  S.active = 0;
+  S.loadToken++;
+  S.lz = null;
+  E?.pageChanged();
+  fire("page");
+  render();
+  if (!page) return;
+
+  const saved = S.views[page.id];
+  if (saved) setView(saved.z, saved.tx, saved.ty, true);
+  else {
+    fit();
+    // Text sizes the notes, so fit again once the note font is in, unless the view was moved meanwhile.
+    const first = { z: S.z, tx: S.tx, ty: S.ty };
+    document.fonts.ready.then(() => {
+      if (S.pageId === page.id && S.z === first.z && S.tx === first.tx && S.ty === first.ty) fit();
+    });
+  }
+  // Board names are cut to fit by measuring them, so measure again once the font is in.
+  document.fonts.ready.then(() => {
+    if (S.pageId !== page.id) return;
+    for (const { label } of S.boardsOnPage) label._room = label._iconW = undefined;
+    S.lz = null;
+    frame();
+  });
+  scheduleLive(0);
+  loadThumbs(page.id);
+  performance.mark?.("oa-page-shown");
+}
+
+// Draw what S.shown holds for the current page: boards, notes, names, the page list, the editor's marks.
+function render() {
+  const page = S.shown.pages.find((p) => p.id === S.pageId);
+  $("#page-name").textContent = page ? page.name : "No pages";
+  renderPageList();
+  if (page) {
+    syncBoards();
+    syncNotes();
+  }
+  S.lz = null;
+  frame(true);
+  scheduleLive(0);
+  updateEmpty();
+  syncPlay();
+  E?.rendered();
+  fire("render");
+}
+
+// Boards on the current page: new ones are made, moved ones are moved, gone ones are removed. A board
+// that stays keeps its frame (moving a frame in the page would reload it), so stacking is by z-index.
+function syncBoards() {
+  const want = boardsFor(S.pageId);
+  const keep = new Set();
+  want.forEach(({ file, b }, i) => {
+    keep.add(file);
+    const key = JSON.stringify(b);
+    let it = S.items.get(file);
+    if (!it) {
+      const el = document.createElement("div");
+      el.className = "board";
+      el.dataset.file = file;
+      world.append(el);
+      it = { file, b, key: null, el, label: null, frame: null, loading: false };
+      S.items.set(file, it);
+    }
+    if (it.key !== key) {
+      if (it.frame && (it.b.w !== b.w || it.b.h !== b.h)) {
+        it.frame.width = b.w;
+        it.frame.height = b.h;
+      }
+      const labelChanged = !it.label || it.b.title !== b.title || !!it.b.is_interactive !== !!b.is_interactive || !!it.b.locked !== !!b.locked;
+      it.b = b;
+      it.key = key;
+      place(it.el, b.x, b.y, b.w, b.h);
+      it.el.style.borderRadius = (b.radius ?? 0) + "px";
+      it.el.style.background = S.bg[file] || "#fff";
+      if (labelChanged) {
+        const label = makeLabel(file, b);
+        if (it.label) it.label.replaceWith(label); else labelsEl.append(label);
+        it.label = label;
+      }
+      if (it.frame) it.frame.title = b.title || file;
+      showThumb(it);
+    }
+    it.el.style.zIndex = String(i + 1);
+  });
+  for (const [file, it] of S.items) {
+    if (keep.has(file)) continue;
+    unload(it);
+    it.el.remove();
+    it.label?.remove();
+    S.items.delete(file);
+  }
+  S.boardsOnPage = want.map((w) => S.items.get(w.file));
+}
+
+// Notes on the current page, redrawn only when they change.
+function syncNotes() {
+  const notes = S.shown.notes;
+  const nOrder = S.shown.noteOrder.filter((k) => notes[k]);
+  const nSeen = new Set(nOrder);
+  const keep = new Set();
+  let i = 0;
+  for (const id of nOrder.concat(Object.keys(notes).filter((k) => !nSeen.has(k)))) {
+    const n = notes[id];
+    if (!n || pageOf(n) !== S.pageId) continue;
+    const key = JSON.stringify(n);
+    let d = S.notes.get(id);
+    if (!d || d.key !== key) {
+      const el = drawNote(id, n);
+      if (!el) { d?.el.remove(); S.notes.delete(id); continue; }
+      el.dataset.note = id;
+      if (d) d.el.replaceWith(el); else world.append(el);
+      d = { el, key };
+      S.notes.set(id, d);
+    }
+    d.el.style.zIndex = String(NOTE_Z + i++);
+    d.el.style.visibility = id === S.hideNote ? "hidden" : "";
+    keep.add(id);
+  }
+  for (const [id, d] of S.notes) if (!keep.has(id)) { d.el.remove(); S.notes.delete(id); }
+}
+
+// ---------- empty states
+
+function updateEmpty() {
+  const el = $("#empty");
+  const nothingHere = !S.boardsOnPage.length && !S.notes.size && !!S.pageId;
+  el.hidden = !nothingHere;
+  if (!nothingHere) return;
+  const anything = Object.keys(S.shown.boards).length || Object.keys(S.shown.notes).length;
+  el.classList.toggle("plain", !!anything);
+  const draw = S.readOnly ? "" : "<p>Draw with the tools below, or ask your agent to build it.</p>";
+  el.innerHTML = anything
+    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
+        <p>Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>oa help</code>.</p>
+        <p>This page shows each change as it lands.</p></div>`;
+}
+
+// ---------- board names: the board's title above it, at a size that does not change with the zoom
+
+function makeLabel(file, b) {
+  const el = document.createElement("div");
+  el.className = "board-label";
+  el.dataset.file = file;
+  el.title = b.title || file;
+  // As on Claude: a prototype (is_interactive) shows download, reload, play and full window; a static board expand
+  // and download (and reload when it runs code of its own). Our board menu comes last.
+  const btn = (act, ic, label) => `<button type="button" class="dl" data-act="${act}" aria-label="${label}" title="${label}">${icon(ic, 14)}</button>`;
+  el.innerHTML = '<span class="name"></span><span class="icon">'
+    + (b.locked ? `<span class="lock" title="Locked">${icon("lock", 12)}</span>` : "")
+    + (b.is_interactive
+      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Run the board again") + btn("play", "play", "Play") + btn("open", "expand", "Full window")
+      : btn("open", "expand", "Expand") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Run the board again") : ""))
+    + `<button type="button" class="more" data-act="menu" aria-label="Board menu">${icon("more", 15)}</button></span>`;
+  el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
+  el.addEventListener("pointerdown", (e) => {
+    // A right press pans from the name's buttons too; a left one is theirs.
+    if (e.target.closest("input") || (e.target.closest("button") && e.button !== 2)) return;
+    E.labelDown(e, file);
+  });
+  el.addEventListener("click", (e) => {
+    const act = e.target.closest("button")?.dataset.act;
+    if (act === "play") P.open(file, { fill: false });
+    else if (act === "open") P.open(file, { fill: true });
+    else if (act === "menu") E.boardMenu(file, e.target.closest("button"));
+    else if (act === "export") hooks.exportBoard?.(file);
+    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Running the board again"); } }
+  });
+  el.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) E.rename(file); });
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); E.contextMenu(e, { board: file }); });
+  return el;
+}
+
+// The names layer moves with the view as a whole; each name is placed again only when the zoom changes.
+function placeLabels() {
+  for (const { b, label } of S.boardsOnPage) {
+    const w = b.w * S.z;
+    if (w < 48) { if (label.style.display !== "none") label.style.display = "none"; continue; }
+    label.style.display = "";
+    label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
+    label.style.width = w + "px";
+    fitName(label, w);
+  }
+}
+
+// A name too long for its board is cut to the longest start that fits, followed by "..."; one that fits is
+// shown whole.
+const measure = document.createElement("canvas").getContext("2d");
+const LABEL_FONT = '400 13px "Public Sans", system-ui, sans-serif';
+const LABEL_GAP = 8, LABEL_PAD = 4, LABEL_SPACING = "0.2px";   // keep in step with .board-label in artifact.css
+function fitName(label, w) {
+  const icn = label._iconW || (label._iconW = label.lastChild.getBoundingClientRect().width);
+  const room = Math.round((w - icn - LABEL_GAP - LABEL_PAD) * 10) / 10;
+  if (label._room === room) return;
+  label._room = room;
+  const full = label._name;
+  measure.font = LABEL_FONT;
+  measure.letterSpacing = LABEL_SPACING;
+  let text = full;
+  if (measure.measureText(full).width > room) {
+    let lo = 0, hi = full.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (measure.measureText(full.slice(0, mid) + "...").width <= room) lo = mid; else hi = mid - 1;
+    }
+    text = full.slice(0, lo) + "...";
+  }
+  label.firstChild.textContent = text;
+}
+
+// ---------- live frames: boards in or near the view, nearest the middle first
+
+function screenBox(b) {
+  return { l: b.x * S.z + S.tx, t: b.y * S.z + S.ty, r: (b.x + b.w) * S.z + S.tx, btm: (b.y + b.h) * S.z + S.ty };
+}
+
+function within(b, margin) {
+  const vw = stage.clientWidth, vh = stage.clientHeight, r = screenBox(b);
+  return r.r > -vw * margin && r.l < vw * (1 + margin) && r.btm > -vh * margin && r.t < vh * (1 + margin);
+}
+
+// Without thumbnails, once the view rests, the boards in it get frames however small they are (up to IDLE_MAX).
+const idleFill = () => S.thumbsAvailable === false && S.idle;
+const liveAt = (it) => (S.thumbs[it.file] ? THUMB_LIVE_PX : LIVE_PX);
+const dropAt = (it) => (it.idleFrame ? IDLE_PX - 1 : S.thumbs[it.file] ? THUMB_DROP_PX : DROP_PX);
+const wantsFrame = (it) => EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
+  || (idleFill() && it.b.w * S.z >= IDLE_PX && within(it.b, 0));
+
+function updateLive() {
+  if (!S.pageId) return;
+  const want = [];
+  let live = 0;
+  for (const it of S.boardsOnPage) {
+    if (it.playing || it.pinned || EXPORTING) { if (!it.frame && !S.waiting.has(it.file)) want.push(it); if (it.frame) live++; continue; }
+    const tiny = it.b.w * S.z < dropAt(it);
+    if (it.frame && (tiny || !within(it.b, FAR))) unload(it);
+    else if (!it.frame && wantsFrame(it) && !S.waiting.has(it.file)) want.push(it);
+    if (it.frame) live++;
+  }
+  // Frames that only the resting canvas asked for: no more than IDLE_MAX in all.
+  const small = (it) => !EXPORTING && !it.pinned && !it.playing && it.b.w * S.z < liveAt(it);
+  let room = IDLE_MAX - live;
+  for (let i = want.length - 1; i >= 0; i--) if (small(want[i]) && room-- <= 0) want.splice(i, 1);
+  const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
+  const d = (it) => Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy);
+  S.queue = want.sort((a, b) => d(a) - d(b));
+  pump();
+}
+
+function pump() {
+  const token = S.loadToken;
+  while (S.active < (EXPORTING ? 64 : LOAD_AT_ONCE) && S.queue.length) {
+    const it = S.queue.shift();
+    if (S.items.get(it.file) !== it || it.frame || !wantsFrame(it) || S.waiting.has(it.file)) continue;
+    load(it, token);
+  }
+}
+
+function load(it, token) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("scrolling", "no");
+  frame.setAttribute("tabindex", "-1");
+  frame.title = it.b.title || it.file;
+  frame.width = it.b.w;
+  frame.height = it.b.h;
+  S.active++;
+  it.loading = true;
+  it.el.classList.add("loading");
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    it.loading = false;
+    if (token !== S.loadToken) return;
+    S.active--;
+    setTimeout(() => { it.el.classList.remove("loading"); if (it.frame === frame && it.img) it.img.hidden = true; }, 120);
+    pump();
+  };
+  it.finish = finish;
+  it.idleFrame = it.b.w * S.z < liveAt(it);
+  frame.addEventListener("load", () => setTimeout(finish, 400), { once: true });
+  setTimeout(finish, 8000);
+  frame.src = boardUrl(it.file);
+  it.el.append(frame);
+  it.frame = frame;
+  S.frames.set(frame.contentWindow, it);
+}
+
+function unload(it) {
+  if (!it.frame) return;
+  S.frames.delete(it.frame.contentWindow);
+  it.frame.remove();
+  it.frame = null;
+  it.idleFrame = false;
+  it.el.classList.remove("loading");
+  if (it.img) it.img.hidden = false;
+  if (it.loading) it.finish?.();
+}
+
+// ---------- thumbnails: a picture of the board, shown while it has no live frame
+
+let thumbTimer = null;
+async function loadThumbs(pageId = S.pageId) {
+  if (!pageId || S.thumbsAvailable === false) return;
+  try {
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs?page=${encodeURIComponent(pageId)}`);
+    if (!res.ok) return;
+    const j = await res.json();
+    const was = S.thumbsAvailable;
+    S.thumbsAvailable = j.available;
+    Object.assign(S.thumbs, j.thumbs);
+    for (const it of S.items.values()) showThumb(it);
+    if (was !== j.available || Object.keys(j.thumbs).length) scheduleLive();
+  } catch {}
+}
+function thumbsSoon(ms = 1200) {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => loadThumbs(), ms);
+}
+
+function showThumb(it) {
+  const url = S.thumbs[it.file];
+  if (!url) return;
+  if (!it.img) {
+    const img = document.createElement("img");
+    img.className = "thumb";
+    img.alt = "";
+    img.decoding = "async";
+    img.draggable = false;
+    it.el.prepend(img);
+    it.img = img;
+  }
+  if (it.img.getAttribute("src") !== url) it.img.src = url;
+  it.img.hidden = !!(it.frame && !it.loading);
+  it.el.classList.add("has-thumb");
+}
+
+// A thumbnail the server just took.
+export function onThumb(evt) {
+  if (evt.id !== S.a?.id || !evt.file) return;
+  S.thumbs[evt.file] = evt.url;
+  const it = S.items.get(evt.file);
+  if (it) { showThumb(it); scheduleLive(); }
+}
+
+function reloadFrame(it) {
+  if (!it.frame) { scheduleLive(); return; }
+  it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
+}
+
+// Frames are loaded and dropped once the view rests, so a pan or a zoom never waits on a board loading.
+let liveTimer = null;
+function scheduleLive(rest = 150) {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(updateLive, rest);
+}
+
+// ---------- live: what changed on disk or through the API
+
+let dataTimer = null;
+export function onChange(path, evt = {}) {
+  if (!S.data) return;
+  if (path === S.boardDir + "tweaks.json") { fire("tweaks", evt); tweaksChanged(); return; }
+  if (path === S.index || path === "" || path === S.boardDir.replace(/\/$/, "")) {
+    // Our own edits are drawn already; the files they wrote reload when the server answers (a board changed from
+    // inside, by inspect.js, is drawn already too).
+    if (evt.client === CLIENT) { if (evt.files?.length) thumbsSoon(); return; }
+    clearTimeout(dataTimer);
+    dataTimer = setTimeout(reloadData, 40);
+    for (const f of evt.files || []) boardFileChanged(f);
+    return;
+  }
+  boardFileChanged(path);
+}
+
+// The tweaks changed: a picture of a board shows the old ones, so it goes (its box shows the board's colour as
+// the tweaks make it now) until the new picture is in; live boards read the new ones themselves.
+// The design system changed, or another was picked: live boards swap its tokens themselves (the "ds" message from
+// artifact.js); pictures of boards go the same way as for tweaks.
+export function systemChanged() { tweaksChanged(); }
+
+function tweaksChanged() {
+  for (const it of S.items.values()) {
+    if (it.img) { it.img.remove(); it.img = null; it.el.classList.remove("has-thumb"); }
+  }
+  S.thumbs = {};
+  loadBackgrounds();
+  thumbsSoon(400);
+  scheduleLive();
+}
+
+function boardFileChanged(path) {
+  if (!path.startsWith(S.boardDir) || !path.endsWith(".dc.html")) return;
+  const file = path.slice(S.boardDir.length);
+  thumbsSoon();          // its picture is taken again; the old one shows until the new one is in
+  fire("boardfile", file);
+  const it = S.items.get(file);
+  if (it?.frame) reloadFrame(it);
+  if (P?.file === file) P.reload();
+}
+
+let reloading = false, reloadAgain = false;
+async function reloadData() {
+  if (reloading) { reloadAgain = true; return; }
+  reloading = true;
+  try {
+    let tries = 0;
+    do {
+      reloadAgain = false;
+      let j;
+      try { j = await fetchCanvas(); } catch { return; }   // half written: the next change event reads it again
+      // Older than an edit of ours the server has answered: read again.
+      if (j.seq < S.ackSeq && tries++ < 5) { reloadAgain = true; continue; }
+      S.server = normalize(j.canvas);
+      S.rev = j.rev;
+      rebuildData();
+      afterData();
+      if (Object.keys(S.shown.boards).some((f) => !(f in S.bg))) loadBackgrounds();
+      if (S.boardsOnPage.some((it) => !S.thumbs[it.file])) thumbsSoon();
+    } while (reloadAgain);
+  } finally {
+    reloading = false;
+  }
+}
+
+// data = what the server has, plus our edits on their way.
+function rebuildData() {
+  let d = S.server;
+  for (const batch of S.pending) {
+    try { d = applyOps(d, batch.ops, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
+  }
+  S.data = d;
+  S.shown = d;
+}
+
+// Something in data changed: redraw, keeping an edit in progress on top if it still applies.
+function afterData() {
+  if (S.previewOps) {
+    try { S.shown = applyOps(S.data, S.previewOps, { defaultPage: S.pageId }).canvas; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
+  } else S.shown = S.data;
+  if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
+    S.pageId = null;
+    go(null, false);
+    return;
+  }
+  render();
+  if (P?.file && !S.shown.boards[P.file]) P.back();
+}
+
+// Refresh: read everything again and reload every board on the page.
+export async function refresh() {
+  S.ackSeq = 0;
+  S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
+  await loadData();
+  const view = { z: S.z, tx: S.tx, ty: S.ty };
+  const id = S.pageId;
+  S.pageId = null;
+  S.views = { ...S.views, [id]: view };
+  go(id, false);
+}
+
+// ---------- edits: shown at once, sent in order, undone by their inverse
+
+// Apply ops here and send them. Returns false (and says why) when they don't apply.
+function commit(ops, { record = true, html = {}, label } = {}) {
+  if (S.readOnly || !ops.length) return false;
+  let out, inverse = null;
+  try {
+    out = applyOps(S.data, ops, { defaultPage: S.pageId });
+    if (record) inverse = invertOps(S.data, ops, (f) => html[f]);
+  } catch (e) {
+    toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
+    return false;
+  }
+  S.data = out.canvas;
+  const batch = { ops, files: [...out.files.write.keys()], sent: false };
+  for (const f of batch.files) S.waiting.add(f);
+  S.pending.push(batch);
+  if (record) {
+    batch.entry = { ops, inverse, label };
+    S.undo.push(batch.entry);
+    if (S.undo.length > 200) S.undo.shift();
+    S.redo.length = 0;
+  }
+  S.previewOps = null;
+  afterData();
+  send();
+  return out;
+}
+
+async function send() {
+  if (S.sending) return;
+  S.sending = true;
+  try {
+    for (;;) {
+      const batch = S.pending.find((b) => !b.sent);
+      if (!batch) break;
+      batch.sent = true;
+      let res, j = null;
+      try {
+        res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT }),
+        });
+        j = await res.json().catch(() => null);
+      } catch (e) { j = { error: `OpenRender did not answer (${e.message})` }; }
+      S.pending.splice(S.pending.indexOf(batch), 1);
+      for (const f of batch.files) S.waiting.delete(f);
+      if (res?.ok) {
+        S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
+        S.rev = j.rev;
+        keepHistory();
+        try { S.server = applyOps(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
+        for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
+        scheduleLive();
+      } else {
+        toast(`Not saved: ${(j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "")}`, { error: true });
+        if (batch.entry) {
+          S.undo = S.undo.filter((e) => e !== batch.entry);
+          S.redo = S.redo.filter((e) => e !== batch.entry);
+        }
+        await reloadData();
+      }
+    }
+  } finally {
+    S.sending = false;
+  }
+}
+
+// An entry is canvas ops and their inverse, or an edit inside a board (inspect.js), which brings its own
+// undo() and redo().
+function undo() {
+  const e = S.undo.pop();
+  if (!e) return;
+  if (e.custom) { S.redo.push(e); e.custom.undo(); fire("undo"); keepHistory(); return; }
+  if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
+  S.redo.push(e);
+  fire("undo");
+}
+
+function redo() {
+  const e = S.redo.pop();
+  if (!e) return;
+  if (e.custom) { S.undo.push(e); e.custom.redo(); fire("undo"); keepHistory(); return; }
+  if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
+  S.undo.push(e);
+  fire("undo");
+}
+
+// An edit made elsewhere (inside a board) joins the undo list.
+function record(custom, label) {
+  if (S.readOnly) return;
+  S.undo.push({ custom, label });
+  if (S.undo.length > 200) S.undo.shift();
+  S.redo.length = 0;
+  fire("undo");
+  keepHistory();
+}
+
+// ---------- the undo list kept over a reload: the last 100 steps per artifact, in this tab's session storage,
+// with the canvas's revision and the text hash of each board they touch. Read back only while all of those are
+// as they were (a change made meanwhile, by an agent say, drops the list).
+
+const HISTORY = 100;
+const histKey = () => `oa-undo:${S.a.id}`;
+const histHashes = {};
+let histTimer = null;
+function keepHistory() {
+  if (S.readOnly || !S.a) return;
+  clearTimeout(histTimer);
+  histTimer = setTimeout(saveHistory, 250);
+}
+function saveHistory(force = false) {
+  if (S.pending.length && !force) { keepHistory(); return; }
+  const boards = {};
+  const pack = (e) => {
+    if (e.custom) {
+      const d = e.custom.data;
+      if (!d) return null;
+      boards[d.board] = api.inside?.hashOf(d.board) || histHashes[d.board] || null;
+      return { board: d, label: e.label };
+    }
+    return { ops: e.ops, inverse: e.inverse, label: e.label };
+  };
+  const undo = S.undo.slice(-HISTORY).map(pack).filter(Boolean);
+  const redo = S.redo.slice(-HISTORY).map(pack).filter(Boolean);
+  try {
+    if (!undo.length && !redo.length) sessionStorage.removeItem(histKey());
+    else sessionStorage.setItem(histKey(), JSON.stringify({ rev: S.rev, boards, undo, redo }));
+  } catch { /* too big or not allowed: the list lives as long as the page */ }
+}
+async function restoreHistory() {
+  let h = null;
+  try { h = JSON.parse(sessionStorage.getItem(histKey()) || "null"); } catch {}
+  if (!h || h.rev !== S.rev) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
+  for (const [file, hash] of Object.entries(h.boards || {})) {
+    let text = null;
+    try { const r = await fetch(boardUrl(file), { cache: "no-store" }); text = r.ok ? await r.text() : null; } catch {}
+    if (text == null || !hash || textHash(text) !== hash) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
+    histHashes[file] = hash;
+  }
+  const unpack = (e) => (e.board ? { custom: { ...api.inside.restore(e.board), data: e.board }, label: e.label } : { ops: e.ops, inverse: e.inverse, label: e.label });
+  S.undo = (h.undo || []).map(unpack);
+  S.redo = (h.redo || []).map(unpack);
+  fire("undo");
+}
+addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
+const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
+
+// Show ops on top of data without sending them (an edit in progress); null stops.
+function preview(ops) {
+  S.previewOps = ops && ops.length ? ops : null;
+  afterData();
+}
+
+// ---------- view: pan and zoom
+
+// The two layers move at once; names, the zoom figure, the editor's marks and the live frames follow once
+// per frame.
+let idleTimer = null;
+function setView(z, tx, ty, now = false) {
+  S.z = Math.min(MAX_Z, Math.max(MIN_Z, z));
+  S.tx = tx;
+  S.ty = ty;
+  S.idle = false;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { S.idle = true; if (S.thumbsAvailable === false) updateLive(); }, IDLE_MS);
+  world.style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.z})`;
+  labelsEl.style.transform = `translate(${S.tx}px, ${S.ty}px)`;
+  frame(now);
+}
+
+let frameReq = 0;
+function frame(now = false) {
+  if (now) { cancelAnimationFrame(frameReq); frameReq = 0; onFrame(); return; }
+  if (!frameReq) frameReq = requestAnimationFrame(onFrame);
+}
+
+function onFrame() {
+  frameReq = 0;
+  if (S.lz !== S.z) {
+    S.lz = S.z;
+    placeLabels();
+    const pct = S.z * 100;
+    $("#zoom-value").textContent = (pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct)) + "%";
+  }
+  E?.viewChanged();
+  fire("view");
+  scheduleLive();
+}
+
+function zoomAt(sx, sy, factor) {
+  const z = Math.min(MAX_Z, Math.max(MIN_Z, S.z * factor));
+  const wx = (sx - S.tx) / S.z, wy = (sy - S.ty) / S.z;
+  setView(z, sx - wx * z, sy - wy * z);
+}
+
+function zoomTo(z) {
+  zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, z / S.z);
+}
+
+// The page's extent: boards from the data, notes from their drawn elements (offsets are in canvas units).
+function pageBounds() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y, w, h) => {
+    if (![x, y, w, h].every(Number.isFinite)) return;
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
+  };
+  for (const { b } of S.boardsOnPage) add(b.x, b.y, b.w, b.h);
+  for (const { el } of S.notes.values()) {
+    if (el instanceof SVGElement) {
+      add(parseFloat(el.style.left), parseFloat(el.style.top), parseFloat(el.getAttribute("width")) || 0, parseFloat(el.getAttribute("height")) || 0);
+    } else add(el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight);
+  }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: 1000, y1: 1000 };
+}
+
+// Show a box (canvas pixels) whole, centred, at most at 100% (more when asked).
+function zoomToBox(b, pad = 80, max = 1) {
+  if (!b || !(b.w > 0) || !(b.h > 0)) return;
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const z = Math.min(pad ? max : MAX_Z, (vw - 2 * pad) / b.w, (vh - 2 * pad) / b.h);
+  setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z, true);
+}
+
+// ⇧2: the selection, or the element selected inside a board.
+function zoomToSelection() {
+  const I = api.inside;
+  if (I?.active) {
+    const b = S.shown.boards[I.state.file], r = I.state.info?.rect;
+    if (b && r) return zoomToBox({ x: b.x + r.x, y: b.y + r.y, w: r.w, h: r.h }, 80, 4);
+  }
+  const keys = E?.selection() || [];
+  if (!keys.length) { fit(); return; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const k of keys) { const b = E.boundsOf(k); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+  if (Number.isFinite(x0)) zoomToBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, 80, 4);
+}
+
+// N and ⇧N (Page Down and Page Up): the next or the previous board on the page, in reading order.
+function stepBoard(d) {
+  const list = S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean)
+    .sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+  if (!list.length) return;
+  const sel = (E?.selection() || []).find((k) => k.startsWith("b:"))?.slice(2) || (api.inside?.active ? api.inside.state.file : null);
+  let i = list.findIndex((x) => x.file === sel);
+  if (i < 0) {
+    // None selected: the one nearest the middle of the view counts as the current one.
+    const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
+    let best = 0, bd = Infinity;
+    list.forEach((x, j) => { const dd = Math.hypot(x.b.x + x.b.w / 2 - cx, x.b.y + x.b.h / 2 - cy); if (dd < bd) { bd = dd; best = j; } });
+    i = best - (d > 0 ? 1 : -1);
+  }
+  const next = list[(i + d + list.length) % list.length];
+  api.inside?.exit();
+  E?.select(["b:" + next.file]);
+  showBoard(next.file);
+}
+
+function fit() {
+  if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
+  const { x0, y0, x1, y1 } = pageBounds();
+  const pad = EXPORTING ? 40 : 80, vw = stage.clientWidth, vh = stage.clientHeight;
+  const z = Math.min(1, (vw - 2 * pad) / Math.max(1, x1 - x0), (vh - 2 * pad) / Math.max(1, y1 - y0));
+  setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
+}
+
+// ---------- play mode (play.js): openFocus is its old name, kept for edit.js
+
+export function openFocus(file) { P?.open(file); }
+
+window.addEventListener("message", (ev) => {
+  const m = ev.data;
+  if (!m || m.source !== "oa-board") return;
+  // The board's background after the tweaks changed it.
+  if (m.type === "bg") {
+    const it = S.frames.get(ev.source);
+    if (it && typeof m.bg === "string" && m.bg) { S.bg[it.file] = m.bg; it.el.style.background = m.bg; }
+    return;
+  }
+  if (m.type === "ready") {
+    const it = S.frames.get(ev.source);
+    if (!it) return;
+    if (typeof m.bg === "string" && m.bg && S.bg[it.file] !== m.bg) {
+      S.bg[it.file] = m.bg;
+      it.el.style.background = m.bg;
+    }
+    if (m.scripts > 0 && !S.scripted[it.file]) {
+      S.scripted[it.file] = true;
+      if (it.label && !it.b.is_interactive) {
+        const label = makeLabel(it.file, it.b);
+        it.label.replaceWith(label);
+        it.label = label;
+        S.lz = null;
+        frame();
+      }
+    }
+    it.finish?.();
+    fire("frame", it.file);
+    if (EXPORTING && S.boardsOnPage.every((x) => x.frame && !x.loading)) document.body.dataset.exported = "ready";
+  }
+  if (m.type === "navigate") {
+    if (P?.navigate(ev.source, String(m.href))) return;
+    let target = String(m.href);
+    try { target = decodeURIComponent(target.split("/").pop()); } catch {}
+    target = boardNamed(target, S.shown.boards) || target;
+    if (S.frames.get(ev.source)?.playing && S.items.has(target)) {
+      playOnCanvas(target);
+      showBoard(target);
+    }
+  }
+});
+
+// Play on canvas: the board takes clicks right where it is, until Escape or a click outside it.
+function playOnCanvas(file) {
+  stopPlay();
+  const it = S.items.get(file);
+  if (!it) return;
+  it.playing = true;
+  it.el.classList.add("playing");
+  it.label?.classList.add("playing");
+  if (!it.frame) load(it, S.loadToken);
+}
+
+function stopPlay() {
+  for (const it of S.items.values()) {
+    if (!it.playing) continue;
+    it.playing = false;
+    it.el.classList.remove("playing");
+    it.label?.classList.remove("playing");
+  }
+  scheduleLive();
+}
+const playing = () => [...S.items.values()].find((it) => it.playing)?.file || null;
+
+// Play: the first interactive board on this page, else on any page, else the first board on this page.
+function playTarget() {
+  const here = boardsFor(S.pageId);
+  const hit = here.find(({ b }) => b.is_interactive)
+    || S.shown.pages.flatMap((p) => boardsFor(p.id)).find(({ b }) => b.is_interactive)
+    || here[0];
+  return hit ? hit.file : Object.keys(S.shown.boards)[0] || null;
+}
+
+function syncPlay() {
+  const b = $("#play-btn");
+  const t = playTarget();
+  b.setAttribute("aria-disabled", String(!t));
+  b.dataset.tip = t ? `Play  ${K("⌘↵")}` : "Nothing to play yet";
+}
+
+// Every board, page by page in order, for Play ▾.
+const allBoards = () => S.shown.pages.flatMap((p) => boardsFor(p.id));
+
+// ---------- the page list (page-list.js): switch, add, rename, duplicate, move and delete pages
+
+let PL = null;
+function pageList() {
+  PL ||= initPageList({
+    kind: "design", id: S.a.id, nested: false,
+    pages: () => S.shown.pages, current: () => S.pageId, readOnly: () => S.readOnly,
+    counts() {
+      const counts = {};
+      for (const b of Object.values(S.shown.boards)) counts[pageOf(b)] = (counts[pageOf(b)] || 0) + 1;
+      return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, `${n} board${n === 1 ? "" : "s"}`]));
+    },
+    held(ids) {
+      const set = new Set(ids);
+      return {
+        boards: Object.values(S.shown.boards).filter((b) => set.has(pageOf(b))).length,
+        notes: Object.values(S.shown.notes).filter((n) => n && set.has(pageOf(n))).length,
+      };
+    },
+    commit: (ops, opts) => commit(ops, opts),
+    go: (id) => go(id),
+    // The copy's boards are copies of the files, read now.
+    async duplicate(id) {
+      const html = await boardHtmls(boardsFor(id).map(({ file }) => file));
+      return duplicatePageOps(S.data, id, html);
+    },
+    async removeOpts(ids) {
+      return { html: await boardHtmls(ids.flatMap((pid) => boardsFor(pid).map(({ file }) => file))) };
+    },
+  });
+  return PL;
+}
+function renderPageList() { pageList().render(); }
+function togglePages(open) { pageList().toggle(open); }
+
+// The board files, for undoing their removal.
+async function boardHtmls(files) {
+  const out = {};
+  await Promise.all(files.map(async (f) => {
+    try { const r = await fetch(boardUrl(f)); if (r.ok) out[f] = await r.text(); } catch {}
+  }));
+  return out;
+}
+
+function toggleZoomMenu(open) {
+  const m = $("#zoom-menu");
+  open = open ?? m.hidden;
+  m.hidden = !open;
+  $("#zoom-button").setAttribute("aria-expanded", String(open));
+}
+
+function bindUi() {
+  $("#page-button").addEventListener("click", (e) => { e.stopPropagation(); togglePages(); });
+  $("#zoom-button").addEventListener("click", (e) => { e.stopPropagation(); toggleZoomMenu(); });
+  $("#zoom-menu").addEventListener("click", (e) => {
+    const v = e.target.closest("button")?.dataset.zoom;
+    if (!v) return;
+    toggleZoomMenu(false);
+    if (v === "in") zoomTo(S.z * 1.25);
+    else if (v === "out") zoomTo(S.z / 1.25);
+    else if (v === "fit") fit();
+    else zoomTo(Number(v));
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("#page-list, .menu, dialog")) togglePages(false);
+    if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
+  });
+  // Play ▷ and its ▾: the prototypes and the static artboards.
+  const play = $("#play-btn");
+  const playMore = document.createElement("button");
+  playMore.type = "button";
+  playMore.className = "icon-btn caret";
+  playMore.id = "play-more";
+  playMore.setAttribute("aria-label", "Play options");
+  playMore.setAttribute("aria-haspopup", "menu");
+  playMore.innerHTML = icon("down", 12);
+  const split = document.createElement("span");
+  split.className = "split";
+  split.id = "play-split";
+  play.replaceWith(split);
+  split.append(play, playMore);
+  play.addEventListener("click", () => {
+    const t = playTarget();
+    if (t) P.open(t);
+  });
+  playMore.addEventListener("click", () => openMenu(playMore, playMenuItems(allBoards(), (f) => P.open(f)), { align: "right" }));
+
+  window.addEventListener("resize", () => { S.lz = null; frame(); });
+
+  // Wheel: scroll pans; pinch, or ctrl or cmd with the wheel, zooms around the pointer.
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1;
+    const r = stage.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
+    else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
+  }, { passive: false });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (P?.file) return;
+      togglePages(false); toggleZoomMenu(false);
+    }
+    if (P?.file && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return; }
+    if (P?.file || e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey) {
+      if (e.key === "0" || e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
+      else if (e.key === "=" || e.key === "+") { e.preventDefault(); zoomTo(S.z * 1.25); }
+      else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomTo(S.z / 1.25); }
+      else if (e.key === "Enter") { e.preventDefault(); const t = playTarget(); if (t) P.open(t); }
+      else if (e.key === "\\") { e.preventDefault(); document.body.classList.toggle("panels-hidden"); S.lz = null; frame(); }
+      return;
+    }
+    if (mod || e.altKey) return;
+    if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
+    else if (e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); }
+    else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
+    else if (e.key === "+" || e.key === "=") zoomTo(S.z * 1.25);
+    else if (e.key === "-") zoomTo(S.z / 1.25);
+    else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); stepBoard(e.key === "PageDown" ? 1 : -1); }
+    else if ((e.key === "n" || e.key === "N") && singleKeys() && !api.inside?.active) { e.preventDefault(); stepBoard(e.shiftKey ? -1 : 1); }
+    else if (e.shiftKey && e.code === "KeyG" && singleKeys()) { e.preventDefault(); setGuides(!guidesOn()); toast(guidesOn() ? "Layout guides on" : "Layout guides off"); fire("view"); }
+  });
+}
+
+// ---------- ?perf: frames per second, live board frames, notes drawn
+
+function startPerf() {
+  const box = document.createElement("div");
+  box.id = "perf";
+  document.body.append(box);
+  let frames = 0, t0 = performance.now();
+  const tick = (t) => {
+    frames++;
+    if (t - t0 >= 500) {
+      const fps = Math.round(frames * 1000 / (t - t0));
+      frames = 0; t0 = t;
+      const st = stats();
+      box.textContent = `${fps} fps · ${st.live} live frame${st.live === 1 ? "" : "s"} (${st.loading} loading) of ${st.boards} boards · ${st.notes} notes drawn · ${Math.round(S.z * 1000) / 10}%`;
+      box.classList.toggle("slow", fps < 50);
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function stats() {
+  let live = 0, loading = 0;
+  for (const it of S.boardsOnPage) { if (it.frame) live++; if (it.loading) loading++; }
+  return { boards: S.boardsOnPage.length, live, loading, notes: S.notes.size, z: S.z };
+}
+
+// ---------- what the editor works with
+
+const api = {
+  S, stage, world, labelsEl, CLIENT, hooks,
+  get readOnly() { return S.readOnly; },
+  toWorld(cx, cy) {
+    const r = stage.getBoundingClientRect();
+    return { x: (cx - r.left - S.tx) / S.z, y: (cy - r.top - S.ty) / S.z };
+  },
+  toScreen(x, y) { return { x: x * S.z + S.tx, y: y * S.z + S.ty }; },
+  setView, zoomAt, zoomTo, zoomToBox, zoomToSelection, stepBoard, fit, render, commit, preview, undo, redo, boardsFor, pageOf, boardUrl, boardHtmls,
+  openFocus, showBoard, go, playOnCanvas, stopPlay, playing,
+  get play() { return P; },
+  noteEl: (id) => S.notes.get(id)?.el || null,
+  item: (file) => S.items.get(file) || null,
+  hideNote(id) { S.hideNote = id; syncNotes(); },
+  record, on, fire,
+  // Keep a board's frame loaded (true) while something inside it is selected; load it now if it has none.
+  pinFrame(file, pin) {
+    const it = S.items.get(file);
+    for (const x of S.items.values()) if (x.pinned && x !== it) { x.pinned = false; }
+    if (!it) { scheduleLive(); return null; }
+    it.pinned = !!pin;
+    if (pin && !it.frame) load(it, S.loadToken);
+    scheduleLive();
+    return it;
+  },
+  frameWindow: (file) => S.items.get(file)?.frame?.contentWindow || null,
+  frameReady: (file) => { const it = S.items.get(file); return !!(it?.frame && !it.loading); },
+  reloadFrame: (file) => { const it = S.items.get(file); if (it) reloadFrame(it); },
+  get z() { return S.z; },
+  get pageId() { return S.pageId; },
+  get canvas() { return S.shown; },
+  get id() { return S.a.id; },
+  get boardDir() { return S.boardDir; },
+  exporting: EXPORTING,
+};
+export const editorApi = api;
+
+// ---------- what comments.js works with
+
+export function commentHost() {
+  const r = () => stage.getBoundingClientRect();
+  return {
+    kind: "design", stage, get readOnly() { return S.readOnly; },
+    toWorld: (cx, cy) => api.toWorld(cx, cy),
+    toScreen: (x, y) => api.toScreen(x, y),
+    z: () => S.z,
+    pageId: () => S.pageId,
+    pages: () => S.shown.pages,
+    go: (pageId) => go(pageId, true, true),
+    centerOn(x, y, z = S.z) { setView(z, r().width / 2 - x * z, r().height / 2 - y * z, true); },
+    board(file) {
+      const b = S.shown.boards[file];
+      return b ? { x: b.x, y: b.y, w: b.w, h: b.h, title: b.title || file.replace(/\.dc\.html$/, ""), page: pageOf(b) } : null;
+    },
+    note(id) {
+      const n = S.shown.notes[id];
+      if (!n) return null;
+      return { x: n.x, y: n.y, box: noteBox(n, S.notes.get(id)?.el || null), kind: kindOf(n), text: n.text || "", page: pageOf(n) };
+    },
+    hit: (w) => E?.hit(w) ?? null,
+    onView: (fn) => on("view", fn),
+    onRender: (fn) => on("render", fn),
+    focusOpen: () => !!P?.file,
+  };
+}
+
+// For checks from the console or a test: the view and the page.
+window.openRender = {
+  get view() { return { z: S.z, tx: S.tx, ty: S.ty, page: S.pageId }; },
+  setView: (z, tx, ty) => setView(z, tx, ty, true), fit, zoomTo, bounds: pageBounds, refresh, stats,
+  centerOn(x, y, z = S.z) { setView(z, stage.clientWidth / 2 - x * z, stage.clientHeight / 2 - y * z, true); },
+  get canvas() { return S.shown; },
+  get selection() { return E ? E.selection() : []; },
+};
+
+export { editHistory as history };

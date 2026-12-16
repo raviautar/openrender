@@ -1,0 +1,141 @@
+// One server per data folder: the lock file start() keeps in <data>/.server.json, and the MCP server using the
+// server a lock names instead of starting a second one over the same folder.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { tempDirs, ROOT } from "./helpers.mjs";
+import { start, readLock, lockPath, processAlive } from "../server.mjs";
+
+const quiet = { watch: false, log: () => {} };
+
+test("start() takes the data folder's lock, says where it runs, and lets go on close", async () => {
+  const dirs = tempDirs();
+  try {
+    const s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    const l = readLock(dirs.dataDir);
+    assert.equal(l.pid, process.pid);
+    assert.equal(l.port, s.port);
+    assert.equal(l.url, s.url);
+    assert.ok(Date.parse(l.started));
+    await s.close();
+    assert.equal(fs.existsSync(lockPath(dirs.dataDir)), false);
+    // Started again after a close: fine.
+    const t = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    await t.close();
+  } finally { dirs.cleanup(); }
+});
+
+test("a second server for the same data folder is refused and names the running one", async () => {
+  const dirs = tempDirs();
+  try {
+    const s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    try {
+      await assert.rejects(start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet }), (e) => {
+        assert.equal(e.code, "EOWNED");
+        assert.equal(e.url, s.url);
+        assert.equal(e.pid, process.pid);
+        assert.match(e.message, new RegExp(`already runs for this data folder at ${s.url.replace(/\./g, "\\.")}`));
+        return true;
+      });
+      // The refused one left the lock as it was.
+      assert.equal(readLock(dirs.dataDir).url, s.url);
+    } finally { await s.close(); }
+  } finally { dirs.cleanup(); }
+});
+
+test("a lock left by a process that is gone is taken over", async () => {
+  const dirs = tempDirs();
+  try {
+    // A pid that is surely not running: a child that has exited.
+    const child = spawn(process.execPath, ["-e", ""]);
+    const dead = await new Promise((r) => child.on("exit", () => r(child.pid)));
+    assert.equal(processAlive(dead), false);
+    fs.mkdirSync(dirs.dataDir, { recursive: true });
+    fs.writeFileSync(lockPath(dirs.dataDir), JSON.stringify({ pid: dead, port: 1, url: "http://127.0.0.1:1", started: "2026-01-01T00:00:00Z" }));
+    const s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    assert.equal(readLock(dirs.dataDir).pid, process.pid);
+    await s.close();
+  } finally { dirs.cleanup(); }
+});
+
+test("node server.mjs refuses a data folder another server holds, and says where", async () => {
+  const dirs = tempDirs();
+  try {
+    const s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    try {
+      const p = spawn(process.execPath, [path.join(ROOT, "server.mjs"), "0"], { env: { ...process.env, OPENRENDER_DATA: dirs.dataDir, OPENRENDER_CANVASES: dirs.canvasesDir, OPENRENDER_BROWSER: "none" } });
+      let err = "";
+      p.stderr.on("data", (d) => (err += d));
+      const code = await new Promise((r) => p.on("exit", r));
+      assert.equal(code, 1);
+      assert.match(err, new RegExp(`already runs for this data folder at ${s.url.replace(/\./g, "\\.")}`));
+    } finally { await s.close(); }
+  } finally { dirs.cleanup(); }
+});
+
+function freePort() {
+  return new Promise((resolve) => {
+    const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+
+test("the MCP server uses the server the data folder's lock names, rather than start a second one", async () => {
+  const dirs = tempDirs();
+  try {
+    const s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    try {
+      const dead = await freePort();
+      const p = spawn(process.execPath, [path.join(ROOT, "mcp", "server.mjs")], {
+        env: { ...process.env, OPENRENDER_URL: `http://127.0.0.1:${dead}`, OPENRENDER_DATA: dirs.dataDir, OPENRENDER_CANVASES: dirs.canvasesDir, OPENRENDER_PUBLIC_URL: "", OPENRENDER_BROWSER: "none" },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let out = "", err = "";
+      p.stdout.on("data", (d) => (out += d));
+      p.stderr.on("data", (d) => (err += d));
+      p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_artifact", arguments: { type: "design", title: "Via the lock" } } }) + "\n");
+      const deadline = Date.now() + 15000;
+      while (!out.includes("\n") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+      p.stdin.end();
+      await new Promise((r) => p.on("exit", r));
+      const msg = JSON.parse(out.split("\n")[0]);
+      assert.equal(msg.result.isError, false, msg.result.content[0].text + "\n" + err);
+      const made = JSON.parse(msg.result.content[0].text);
+      // Made on the running server (it lists it), and its link names that server's port.
+      const list = await (await fetch(s.url + "/api/artifacts")).json();
+      assert.ok(list.some((a) => a.id === made.id));
+      assert.equal(made.url, `http://localhost:${s.port}/a/${made.id}`);
+      assert.doesNotMatch(err, /OpenRender on /);      // it never started one of its own
+      assert.equal(readLock(dirs.dataDir).url, s.url);
+    } finally { await s.close(); }
+  } finally { dirs.cleanup(); }
+});
+
+test("the MCP server waits for a slow server rather than start a second one", async () => {
+  const dirs = tempDirs();
+  const http = await import("node:http");
+  const slow = http.createServer((req, res) => setTimeout(() => { res.writeHead(200, { "content-type": "application/json" }); res.end("[]"); }, 2600));
+  await new Promise((r) => slow.listen(0, "127.0.0.1", r));
+  try {
+    const p = spawn(process.execPath, [path.join(ROOT, "mcp", "server.mjs")], {
+      env: { ...process.env, OPENRENDER_URL: `http://127.0.0.1:${slow.address().port}`, OPENRENDER_DATA: dirs.dataDir, OPENRENDER_CANVASES: dirs.canvasesDir, OPENRENDER_PUBLIC_URL: "", OPENRENDER_BROWSER: "none" },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "", err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_artifacts", arguments: {} } }) + "\n");
+    const deadline = Date.now() + 20000;
+    while (!out.includes("\n") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    p.stdin.end();
+    await new Promise((r) => p.on("exit", r));
+    const msg = JSON.parse(out.split("\n")[0]);
+    assert.equal(msg.result.isError, false, msg.result.content[0].text + "\n" + err);
+    assert.equal(msg.result.content[0].text, "[]");
+    assert.doesNotMatch(err, /OpenRender on /);
+    assert.equal(fs.existsSync(lockPath(dirs.dataDir)), false);
+  } finally { slow.closeAllConnections?.(); slow.close(); dirs.cleanup(); }
+});

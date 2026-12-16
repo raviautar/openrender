@@ -1,0 +1,22 @@
+{
+  "name": "openrender",
+  "owner": {
+    "name": "OpenRender"
+  },
+  "metadata": {
+    "description": "OpenRender as a Claude Code plugin: the MCP server and its skills."
+  },
+  "plugins": [
+    {
+      "name": "openrender",
+      "source": "./",
+      "description": "A free, open-source alternative to Claude Artifacts. Your designs, whiteboards, docs, slides, sheets, dashboards and design systems live on your machine; your agent builds them while you watch in the browser.",
+      "version": "0.16.0",
+      "author": {
+        "name": "OpenRender"
+      },
+      "license": "MIT",
+      "keywords": ["artifacts", "design", "whiteboard", "mcp"]
+    }
+  ]
+}

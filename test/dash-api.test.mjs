@@ -1,0 +1,256 @@
+// Dashboards over HTTP: create (dashboard as an alias of data), writes all or none with deep merges and deletes,
+// files uploaded and run as sources, saved rows (each viewer's own under users/me), the pencil keeping an agent's
+// change to other words, versions and restore, the report an open page sends and the wait for it, events.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { startServer, collectEvents } from "./helpers.mjs";
+import { preparePage, pencilEdits, outerOf, sourceRight, plainError } from "../viewer/dash-html.js";
+import { noteChanged } from "../viewer/ui.js";
+
+let S, id;
+const api = async (method, p, body, type) => {
+  const res = await fetch(S.url + p, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : type ? body : JSON.stringify(body) });
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+};
+const write = (writes, extra = {}) => api("POST", `/api/artifacts/${id}/dash/write`, { writes, ...extra });
+
+before(async () => {
+  S = await startServer({ watch: false, browser: null });
+  const r = await api("POST", "/api/artifacts", { type: "dashboard" });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.type, "data");
+  assert.equal(r.data.title, "Untitled dashboard");
+  id = r.data.id;
+});
+after(() => S.stop());
+
+test("a new dashboard has its starter page and no datasets", async () => {
+  const d = (await api("GET", `/api/artifacts/${id}/dash`)).data;
+  assert.equal(d.meta.title, "Untitled dashboard");
+  assert.deepEqual(d.datasets, {});
+  assert.match(d.files["index.html"], /dash-one-writer/);
+  assert.equal(d.user, "you");
+  const a2 = await api("POST", "/api/artifacts", { type: "data", title: "Second" });
+  assert.equal(a2.data.type, "data");
+});
+
+test("writes are all or none; update merges at every depth; __delete__ removes a key; set replaces; delete removes", async () => {
+  const bad = await write([
+    { op: "set", path: "dash/params", data: { region: "EMEA" } },
+    { op: "set", path: "datasets/bad id!", data: { title: "x", source: { kind: "file" } } },
+  ]);
+  assert.equal(bad.status, 400);
+  assert.equal((await api("GET", `/api/artifacts/${id}/dash`)).data.params.region, undefined, "nothing of a refused batch is written");
+  assert.equal((await write([{ op: "set", path: "datasets/x", data: { title: "x", source: { kind: "carrier-pigeon" } } }])).status, 400);
+  assert.equal((await write([{ op: "set", path: "nowhere/x", data: {} }])).status, 400);
+
+  const ok = await write([
+    { op: "set", path: "dash/meta", data: { title: "Sales", lang: "en" } },
+    { op: "set", path: "dash/params", data: { region: "EMEA", n: 5 } },
+    { op: "set", path: "dash/look", data: { system: { name: "Iris" }, tweaks: { font: "System", corners: 4 } } },
+  ], { as: "agent", name: "Test agent" });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data.paths, ["dash/meta", "dash/params", "dash/look"]);
+  assert.equal((await api("GET", `/api/artifacts/${id}`)).data.title, "Sales", "dash/meta's title is the artifact's title");
+
+  await write([{ op: "update", path: "dash/look", data: { tweaks: { corners: 12, font: { __delete__: true } } } }]);
+  const look = (await api("GET", `/api/artifacts/${id}/dash`)).data.look;
+  assert.deepEqual(look, { system: { name: "Iris" }, tweaks: { corners: 12 } });
+  await write([{ op: "set", path: "dash/look", data: { system: { name: "Sky" } } }]);
+  assert.deepEqual((await api("GET", `/api/artifacts/${id}/dash`)).data.look, { system: { name: "Sky" } });
+  await write([{ op: "delete", path: "dash/look" }]);
+  assert.equal((await api("GET", `/api/artifacts/${id}/dash`)).data.look, null);
+  assert.equal((await write([{ op: "set", path: "dash/params", data: { region: { nested: true } } }])).status, 400, "a filter default is a plain value");
+});
+
+test("a file uploaded, a dataset naming it, its rows; a draft source or text tested; CSV download", async () => {
+  const up = await api("POST", `/api/artifacts/${id}/dash/upload?name=sales.csv`, "region;amount\nEMEA;10\nAPAC;5\n", "application/octet-stream");
+  assert.equal(up.status, 201);
+  assert.match(up.data.url, /^\/_blob\/[0-9a-f]{32}$/);
+  assert.equal(up.data.format, "csv");
+  const w = await write([{ op: "set", path: "datasets/sales", data: { title: "Sales", source: { kind: "file", url: up.data.url, name: "sales.csv", format: "csv" } } }], { as: "agent", name: "Test agent" });
+  assert.equal(w.status, 200);
+  const ds = (await api("GET", `/api/artifacts/${id}/dash`)).data.datasets.sales;
+  assert.equal(ds.updated.by, "Test agent");
+  const r = (await api("GET", `/api/artifacts/${id}/dash/source/sales`)).data;
+  assert.equal(r.status, "ok");
+  assert.deepEqual(r.rows, [{ region: "EMEA", amount: "10" }, { region: "APAC", amount: "5" }]);
+  const t = (await api("POST", `/api/artifacts/${id}/dash/source/sales`, { text: "region,amount\nX,1\n" })).data;
+  assert.deepEqual(t.rows, [{ region: "X", amount: "1" }]);
+  const csv = await fetch(`${S.url}/api/artifacts/${id}/dash/source/sales?format=csv`);
+  assert.match(csv.headers.get("content-type"), /text\/csv/);
+  assert.equal(await csv.text(), "region,amount\nEMEA,10\nAPAC,5\n");
+  const blob = await fetch(`${S.url}/a/${id}${up.data.url}`);
+  assert.equal(blob.status, 200);
+  assert.equal((await api("GET", `/api/artifacts/${id}/dash/source/nope`)).data.status, "missing");
+});
+
+test("a live source saved over by hand keeps the earlier one for Restore; filters are checked before it runs", async () => {
+  await write([{ op: "set", path: "datasets/live", data: { title: "Live", source: { kind: "url", url: "http://127.0.0.1:9/a?r={{region}}", rules: { region: { enum: ["EMEA", "APAC"] } } } } }], { as: "agent", name: "Test agent" });
+  const r = (await api("POST", `/api/artifacts/${id}/dash/source/live`, { params: { region: "Mars" } })).data;
+  assert.equal(r.status, "error");
+  assert.match(r.message, /refused: region: "Mars" is not one of/);
+  await write([{ op: "update", path: "datasets/live", data: { source: { url: "http://127.0.0.1:9/b?r={{region}}" } } }]);
+  const ds = (await api("GET", `/api/artifacts/${id}/dash`)).data.datasets.live;
+  assert.equal(ds.updated.by, "You");
+  assert.equal(ds.earlier.length, 1);
+  assert.match(ds.earlier[0].source.url, /\/a\?/);
+});
+
+test("saved rows: add to a collection, set a document, each viewer's own under users/me, others' refused", async () => {
+  const add = await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "add", path: "notes", data: { text: "first" } });
+  assert.equal(add.status, 200, JSON.stringify(add.data));
+  assert.match(add.data.path, /^data\/notes\/[\w-]+$/);
+  await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "set", path: "data/notes/fixed", data: { text: "second" } });
+  await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "set", path: "users/me/prefs/theme", data: { dark: true } });
+  const other = await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "set", path: "users/someone/prefs/theme", data: { dark: false } });
+  assert.equal(other.status, 403);
+  assert.equal((await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "add", path: "notes/fixed", data: {} })).status, 400, "add takes a collection");
+  await write([{ op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } }, { op: "set", path: "datasets/mine", data: { title: "Mine", source: { kind: "store", path: "users/me/prefs" } } }]);
+  const notes = (await api("GET", `/api/artifacts/${id}/dash/source/notes`)).data;
+  assert.deepEqual(notes.rows.map((r) => r.text).sort(), ["first", "second"]);
+  const mine = (await api("GET", `/api/artifacts/${id}/dash/source/mine`)).data;
+  assert.deepEqual(mine.rows, [{ id: "theme", dark: true }]);
+  assert.ok(fs.existsSync(path.join(S.dataDir, "artifacts", id, "project", "rows", "data", "users", "you", "prefs", "theme.json")));
+});
+
+test("the pencil: a hand edit placed by the words it replaced, an agent's edit elsewhere kept, drawings refused", async () => {
+  const html = `<h1 id="t">Sales</h1>\n<p id="l">Up this week.</p>\n<div data-draw="chart"><p>drawn</p></div>`;
+  await write([{ op: "set", path: "files/index.html", data: { text: html } }], { as: "agent", name: "Test agent" });
+  const prep = preparePage(html, { "index.html": html });
+  assert.match(prep.html, /<h1 id="t" data-oa-n="0">/);
+  const h1old = outerOf(html, 0);
+  // the agent changes the lede after the page showed it
+  await write([{ op: "set", path: "files/index.html", data: { text: html.replace("Up this week.", "Up 4% this week.") } }], { as: "agent", name: "Test agent" });
+  const r = await api("POST", `/api/artifacts/${id}/dash/pencil`, { edits: [{ n: 0, old: h1old, inner: "Sales <b>2026</b>" }] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const text = (await api("GET", `/api/artifacts/${id}/dash`)).data.files["index.html"];
+  assert.match(text, /<h1 id="t">Sales <b>2026<\/b><\/h1>/);
+  assert.match(text, /Up 4% this week\./, "the agent's edit is kept");
+  const drawn = outerOf(text, 4);
+  const no = await api("POST", `/api/artifacts/${id}/dash/pencil`, { edits: [{ n: 4, old: drawn, inner: "mine" }] });
+  assert.equal(no.status, 409);
+  assert.match(no.data.error, /drawing/);
+  const gone = await api("POST", `/api/artifacts/${id}/dash/pencil`, { edits: [{ n: 0, old: "<h1 id=\"t\">Not there</h1>", inner: "x" }] });
+  assert.equal(gone.status, 409);
+  assert.throws(() => pencilEdits(text, [{ n: 1, old: outerOf(text, 1), inner: "<script>x</script>" }]));
+});
+
+test("what the page drops and keeps: own files inlined, foreign scripts, modules, on-attributes and iframes dropped", () => {
+  const html = `<script src="app.js"></script><link rel="stylesheet" href="style.css"><script src="https://cdn.example/x.js"></script><script type="module">x()</script><iframe src="x"></iframe><button onclick="steal()">Go</button><a href="javascript:alert(1)">x</a>`;
+  const p = preparePage(html, { "index.html": html, "app.js": "dash.draw('x', () => {});", "style.css": "h1{color:red}" });
+  assert.match(p.html, /<script data-oa-n="0" data-oa-file="app.js">\ndash\.draw/);
+  assert.match(p.html, /<style data-oa-n="1" data-oa-file="style.css">\nh1\{color:red\}/);
+  assert.doesNotMatch(p.html, /cdn\.example|type="module"|<iframe|onclick|javascript:/);
+  assert.ok(p.dropped.length >= 3, JSON.stringify(p.dropped));
+});
+
+test("versions: one a minute with every author named; an older one read whole; restore keeps the one before", async () => {
+  const before = (await api("GET", `/api/artifacts/${id}/dash/versions`)).data;
+  assert.ok(before.length >= 1);
+  assert.ok(before[0].authors.some((a) => a.name === "Test agent") && before[0].authors.some((a) => a.name === "You"));
+  // make the newest look older than a minute so the next write starts a new version
+  const idx = path.join(S.dataDir, "artifacts", id, ".dash-history", "index.json");
+  const list = JSON.parse(fs.readFileSync(idx, "utf8"));
+  list.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  fs.writeFileSync(idx, JSON.stringify(list));
+  await write([{ op: "set", path: "dash/meta", data: { title: "Sales v2" } }], { as: "agent", name: "Test agent" });
+  const vs = (await api("GET", `/api/artifacts/${id}/dash/versions`)).data;
+  assert.equal(vs.length, before.length + 1);
+  const old = (await api("GET", `/api/artifacts/${id}/dash/versions/${vs[1].id}`)).data;
+  assert.equal(old.docs.meta.title, "Sales");
+  const r = await api("POST", `/api/artifacts/${id}/dash/versions/${vs[1].id}/restore`, {});
+  assert.equal(r.status, 200);
+  assert.equal((await api("GET", `/api/artifacts/${id}/dash`)).data.meta.title, "Sales");
+  const after = (await api("GET", `/api/artifacts/${id}/dash/versions`)).data;
+  assert.equal(after[0].restoredFrom, vs[1].id);
+});
+
+test("the report: nobody open, then a page says hello and reports after the agent's write; the wait returns it", async () => {
+  const none = (await api("GET", `/api/artifacts/${id}/dash/report?wait=0`)).data;
+  assert.equal(none.open, false);
+  const w = await write([{ op: "set", path: "dash/meta", data: { title: "Sales" } }], { as: "agent", name: "Test agent" });
+  await api("POST", `/api/artifacts/${id}/dash/report`, { hello: true });
+  const waiting = api("GET", `/api/artifacts/${id}/dash/report?wait=5`);
+  await new Promise((r) => setTimeout(r, 150));
+  await api("POST", `/api/artifacts/${id}/dash/report`, { check: { state: "checking", page: [] }, seq: w.data.seq });
+  await api("POST", `/api/artifacts/${id}/dash/report`, { check: { state: "failed", page: [{ what: "boom", where: "#chart" }] }, runs: { sources: {} }, page: { html: "<h1>Sales</h1>" }, seq: w.data.seq });
+  const r = (await waiting).data;
+  assert.equal(r.fresh, true);
+  assert.equal(r.open, true);
+  assert.equal(r.check.state, "failed");
+  assert.equal(r.check.page[0].where, "#chart");
+  assert.equal(r.page.html, "<h1>Sales</h1>");
+});
+
+test("a write reaches every open page as a changed event with the paths and the writer's client", async () => {
+  const { events } = await collectEvents(S.url, (ev) => ev.some((e) => e.type === "changed" && e.id === id), 3000);
+  await new Promise((r) => setTimeout(r, 100));
+  await write([{ op: "update", path: "dash/meta", data: { lang: "nl" } }], { client: "page-abc" });
+  const ev = (await events).find((e) => e.type === "changed" && e.id === id);
+  assert.equal(ev.path, "project/dash");
+  assert.deepEqual(ev.paths, ["dash/meta"]);
+  assert.equal(ev.client, "page-abc");
+});
+
+test("a pulled canvas or another type isn't a dashboard", async () => {
+  const sheet = (await api("POST", "/api/artifacts", { type: "sheet" })).data;
+  const r = await api("GET", `/api/artifacts/${sheet.id}/dash`);
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /dashboards/);
+});
+
+test("sources the page never reads still load when asked, and a refused one says why", async () => {
+  await write([
+    { op: "set", path: "datasets/local", data: { title: "Local", source: { kind: "url", url: "http://127.0.0.1:4321/api/artifacts" } } },
+    { op: "set", path: "datasets/wipe", data: { title: "Wipe", source: { kind: "sqlite", file: "races.db", query: "DELETE FROM races" } } },
+    { op: "set", path: "datasets/escape", data: { title: "Escape", source: { kind: "sqlite", file: "../../data/x.db", query: "SELECT 1" } } },
+  ]);
+  const got = {};
+  for (const ds of ["local", "wipe", "escape"]) got[ds] = (await api("GET", `/api/artifacts/${id}/dash/source/${ds}`)).data;
+  for (const [k, v] of Object.entries(got)) { assert.equal(v.status, "error", k); assert.ok(v.message, k); }
+  assert.match(got.local.message, /private or local/);
+  assert.match(got.wipe.message, /refused/);
+  assert.match(plainError(got.local.message), /^Not allowed: 127\.0\.0\.1 is a private or local address .*\.$/);
+  assert.match(plainError(got.wipe.message), /^Not allowed: /);
+});
+
+test("the Sources list: Failed for a source that didn't load, loading before it has, else age or rows", () => {
+  const ago = (iso) => (iso ? "5m ago" : "");
+  const file = { source: { kind: "file" }, updated: { at: "2026-12-11T10:00:00Z" } };
+  const live = { source: { kind: "url" }, updated: { at: "2026-12-11T10:00:00Z" } };
+  assert.deepEqual(sourceRight(live, undefined, ago), { loading: true, text: "…" }, "never read: not shown as healthy");
+  assert.deepEqual(sourceRight(live, { status: "loading" }, ago), { loading: true, text: "…" });
+  assert.deepEqual(sourceRight(live, { status: "error", message: "refused: x" }, ago), { failed: true, text: "Failed" });
+  assert.deepEqual(sourceRight(file, { status: "error", message: "gone" }, ago), { failed: true, text: "Failed" });
+  assert.deepEqual(sourceRight(file, { status: "missing" }, ago), { failed: true, text: "Failed" });
+  assert.deepEqual(sourceRight(file, { status: "ok", rows: [{}] }, ago), { text: "5m ago" });
+  assert.deepEqual(sourceRight(live, { status: "ok", rows: [{}, {}] }, ago), { text: "2 rows" });
+  assert.deepEqual(sourceRight(live, { status: "ok", rows: [{}] }, ago), { text: "1 row" });
+  assert.equal(plainError("couldn't reach x.example: ENOTFOUND"), "Didn't load: couldn't reach x.example: ENOTFOUND.");
+  assert.equal(plainError(""), "Didn't load.");
+  assert.equal(plainError("refused: only SELECT and WITH queries, not DELETE"), "Not allowed: only SELECT and WITH queries, not DELETE.");
+});
+
+test("Updated follows live changes: a write bumps the artifact, and the page's copy moves on every change event", async () => {
+  const before = (await api("GET", `/api/artifacts/${id}`)).data.updatedAt;
+  await new Promise((res) => setTimeout(res, 15));
+  await write([{ op: "update", path: "dash/meta", data: { lang: "en" } }]);
+  const after = (await api("GET", `/api/artifacts/${id}`)).data.updatedAt;
+  assert.ok(after > before, `${after} > ${before}`);
+  const A = { id: "x", updatedAt: "2026-12-11T10:00:00.000Z" };
+  const same = A;
+  const now = new Date("2026-12-11T10:06:00.000Z");
+  assert.equal(noteChanged(A, { type: "changed", id: "x", path: "project/dash" }, now), true);
+  assert.equal(same.updatedAt, "2026-12-11T10:06:00.000Z", "changed in place, so every module holding A sees it");
+  assert.equal(noteChanged(A, { type: "changed", id: "y", path: "project/dash" }, new Date("2026-12-11T11:00:00Z")), false, "another artifact");
+  assert.equal(noteChanged(A, { type: "changed", id: "x", path: "artifact.json" }, new Date("2026-12-11T11:00:00Z")), false, "artifact.json brings its own time");
+  assert.equal(noteChanged(A, { type: "comments", id: "x" }, new Date("2026-12-11T11:00:00Z")), false);
+  assert.equal(noteChanged(A, { type: "changed", id: "x", path: "doc/t1.md" }, new Date("2026-12-11T10:01:00Z")), false, "never moves back");
+  assert.equal(A.updatedAt, "2026-12-11T10:06:00.000Z");
+});

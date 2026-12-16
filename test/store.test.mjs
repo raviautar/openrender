@@ -1,0 +1,139 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { openStore, newId, safeRel, computePreview, StoreError } from "../lib/store.mjs";
+import { tempDirs } from "./helpers.mjs";
+
+function setup(t) {
+  const dirs = tempDirs();
+  t.after(dirs.cleanup);
+  return { ...dirs, store: openStore({ dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir }) };
+}
+
+const code = (fn) => { try { fn(); } catch (e) { assert.ok(e instanceof StoreError, e.message); return e.status; } return 0; };
+
+test("ids are 12 base58 characters", () => {
+  for (let i = 0; i < 200; i++) assert.match(newId(), /^[1-9A-HJ-NP-Za-km-z]{12}$/);
+});
+
+test("create a design and a whiteboard; a dashboard; other types are refused", (t) => {
+  const { store, dataDir } = setup(t);
+  const d = store.create({ type: "design" });
+  assert.equal(d.title, "Untitled design");
+  assert.equal(d.readOnly, false);
+  assert.equal(d.index, "project/canvas.json");
+  const c = JSON.parse(fs.readFileSync(path.join(dataDir, "artifacts", d.id, "project", "canvas.json"), "utf8"));
+  assert.equal(c.pages.length, 1);
+  const meta = JSON.parse(fs.readFileSync(path.join(dataDir, "artifacts", d.id, "artifact.json"), "utf8"));
+  assert.deepEqual(Object.keys(meta).sort(), ["createdAt", "id", "openedAt", "pinned", "title", "type", "updatedAt"]);
+  const w = store.create({ type: "whiteboard", title: "  Retro   board " });
+  assert.equal(w.title, "Retro board");
+  assert.ok(fs.existsSync(path.join(dataDir, "artifacts", w.id, "whiteboard.json")));
+  assert.equal(store.create({ type: "data" }).type, "data");
+  assert.equal(code(() => store.create({ type: "nope" })), 400);
+  assert.equal(code(() => store.create({ type: "design", title: "" })), 400);
+});
+
+test("list holds own artifacts and pulled canvases, with previews", (t) => {
+  const { store } = setup(t);
+  const d = store.create({ type: "design", title: "Mine" });
+  const list = store.list();
+  assert.deepEqual(list.map((a) => a.id).sort(), [d.id, "demo"].sort());
+  const demo = list.find((a) => a.id === "demo");
+  assert.equal(demo.readOnly, true);
+  assert.equal(demo.title, "Demo canvas");
+  assert.equal(demo.source.url, "https://example.invalid/demo");
+  // The first page only: one board, one sticky, one title, one arrow
+  assert.deepEqual(demo.preview.boxes.map((b) => b.kind).sort(), ["arrow", "board", "sticky", "title"]);
+  for (const b of demo.preview.boxes) for (const k of ["x", "y"]) assert.ok(b[k] >= 0 && b[k] <= 1, `${k} in 0..1`);
+  assert.deepEqual(list.find((a) => a.id === d.id).preview.boxes, []);
+});
+
+test("rename and pin; read-only canvases pin but do not rename", async (t) => {
+  const { store, canvasesDir, dataDir } = setup(t);
+  const d = store.create({ type: "design" });
+  await new Promise((r) => setTimeout(r, 5));
+  const r = store.update(d.id, { title: "Renamed" });
+  assert.equal(r.title, "Renamed");
+  assert.ok(r.updatedAt > d.updatedAt, "rename bumps updatedAt");
+  assert.equal(store.update(d.id, { pinned: true }).pinned, true);
+  assert.equal(store.get(d.id).pinned, true);
+  assert.equal(code(() => store.update(d.id, { pinned: "yes" })), 400);
+  assert.equal(code(() => store.update(d.id, { type: "whiteboard" })), 400);
+
+  const before = fs.readFileSync(path.join(canvasesDir, "demo", "project", "canvas.json"), "utf8");
+  assert.equal(code(() => store.update("demo", { title: "x" })), 403);
+  assert.equal(store.update("demo", { pinned: true }).pinned, true);
+  assert.equal(store.markOpened("demo").readOnly, true);
+  assert.ok(store.get("demo").openedAt);
+  assert.equal(fs.readFileSync(path.join(canvasesDir, "demo", "project", "canvas.json"), "utf8"), before, "pulled canvas untouched");
+  assert.ok(fs.existsSync(path.join(dataDir, "overlay", "demo.json")));
+  assert.deepEqual(fs.readdirSync(path.join(canvasesDir, "demo")).sort(), ["assets", "project", "source.json"]);
+});
+
+test("duplicate copies the folder; a read-only copy becomes editable", (t) => {
+  const { store } = setup(t);
+  const d = store.create({ type: "design", title: "Original" });
+  store.writeFile(d.id, "project/a.dc.html", Buffer.from("<x-dc>A</x-dc>"));
+  const c = store.duplicate(d.id);
+  assert.notEqual(c.id, d.id);
+  assert.equal(c.title, "Original (copy)");
+  assert.equal(c.pinned, false);
+  assert.equal(fs.readFileSync(store.readFile(c.id, "project/a.dc.html").file, "utf8"), "<x-dc>A</x-dc>");
+
+  const p = store.duplicate("demo");
+  assert.equal(p.readOnly, false);
+  assert.equal(p.title, "Demo canvas (copy)");
+  assert.equal(p.index, "project/canvas.json");
+  assert.equal(p.origin.duplicatedFrom, "demo");
+  assert.ok(store.listFiles(p.id).some((f) => f.path === "assets/abc123.png"));
+  assert.ok(!store.listFiles(p.id).some((f) => f.path === "source.json"));
+  store.writeFile(p.id, "project/one.dc.html", Buffer.from("changed"));
+  assert.equal(code(() => store.writeFile("demo", "project/one.dc.html", Buffer.from("no"))), 403);
+});
+
+test("delete moves the folder to the trash; read-only canvases cannot be deleted", (t) => {
+  const { store, dataDir } = setup(t);
+  const d = store.create({ type: "whiteboard" });
+  const r = store.remove(d.id);
+  assert.ok(r.trash.startsWith(path.join(dataDir, "trash")));
+  assert.ok(fs.existsSync(path.join(r.trash, "artifact.json")));
+  assert.equal(code(() => store.get(d.id)), 404);
+  assert.ok(!store.list().some((a) => a.id === d.id));
+  assert.equal(code(() => store.remove("demo")), 403);
+});
+
+test("file paths stay inside the artifact", (t) => {
+  const { store, base } = setup(t);
+  const d = store.create({ type: "design" });
+  for (const bad of ["../x", "a/../../x", "/etc/passwd", "a\\b", ".hidden", "a/./b", "a//b", "", "x\0y"]) {
+    assert.equal(safeRel(bad), null, bad);
+    assert.equal(code(() => store.writeFile(d.id, bad, Buffer.from("x"))), 400, bad);
+    assert.equal(code(() => store.readFile(d.id, bad)), 400, bad);
+  }
+  assert.equal(code(() => store.writeFile(d.id, "artifact.json", Buffer.from("{}"))), 400);
+  assert.equal(code(() => store.get("../demo")), 404);
+  assert.equal(code(() => store.readFile("..", "x")), 404);
+  assert.ok(!fs.existsSync(path.join(base, "x")));
+  assert.equal(code(() => store.readFile(d.id, "missing.txt")), 404);
+  store.writeFile(d.id, "deep/er/file.txt", Buffer.from("ok"));
+  assert.equal(fs.readFileSync(store.readFile(d.id, "deep/er/file.txt").file, "utf8"), "ok");
+});
+
+test("a write bumps updatedAt and finds blobs of any artifact", async (t) => {
+  const { store } = setup(t);
+  const d = store.create({ type: "design" });
+  await new Promise((r) => setTimeout(r, 5));
+  store.writeFile(d.id, "assets/ffee00.png", Buffer.from("png"));
+  assert.ok(store.get(d.id).updatedAt > d.updatedAt);
+  assert.ok(store.findBlob("ffee00").endsWith("ffee00.png"));
+  assert.ok(store.findBlob("abc123").endsWith("abc123.png"));
+  assert.equal(store.findBlob("nothing"), null);
+});
+
+test("preview keeps the shape of a page", () => {
+  const p = computePreview({ pages: [{ id: "p" }], boards: { "a.dc.html": { x: 0, y: 0, w: 200, h: 100 } }, notes: {} });
+  assert.equal(p.aspect, 2);
+  assert.deepEqual(p.boxes, [{ kind: "board", x: 0, y: 0, w: 1, h: 0.5 }]);
+});

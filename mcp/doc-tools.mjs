@@ -1,0 +1,154 @@
+// OpenRender MCP tools for docs: read a tab as Markdown, write or edit it, suggest changes the person accepts or
+// rejects, and the version history. Every call goes through the server's HTTP API (lib/http.mjs), as the agent,
+// so the person's open page shows each change at once and keeps their own words.
+
+const enc = encodeURIComponent;
+const str = (description) => ({ type: "string", description });
+const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+const id = { type: "string", description: "The doc's id, as list_artifacts or create_artifact gives it." };
+const tab = str("The tab: its id (t1) or its title. Leave it out for the first tab.");
+
+const edit = {
+  type: "object",
+  description: "One edit. {find, replace}: exact text of the Markdown (copy it from get_doc), replaced; it must be there once unless all is true. {after_heading, insert}: Markdown put right under that heading. {replace_section, markdown}: the section under that heading (up to the next heading of its level or above) replaced; start markdown with the same heading to replace the heading too. {append}: Markdown added at the end.",
+  properties: {
+    find: str("Exact text to find in the tab's Markdown."), replace: str("What it becomes (\"\" removes it)."),
+    all: { type: "boolean", description: "With find: replace every place it is." },
+    after_heading: str("A heading's words, e.g. Risks."), insert: str("Markdown to put under that heading."),
+    replace_section: str("A heading's words: the section to replace."), markdown: str("The section's new Markdown."),
+    append: str("Markdown to add at the end of the tab."),
+  },
+  additionalProperties: false,
+};
+const edits = { type: "array", description: "The edits, applied in order, all or none.", items: edit };
+
+export const DOC_TOOLS = [
+  {
+    name: "get_doc",
+    description: "A doc's tab as Markdown, with the list of tabs. Read it before you change it: the user writes in it too. The format is CommonMark with GitHub task lists and tables, plus callouts (> [!note] text), toggles (<details><summary>…</summary> … </details>), footnotes ([^1]), [[toc]], dates (@2026-12-10), dropdowns ([[select: A | *B]]), images (![alt](assets/x.png)) and {align=center} at the end of a block; see the docs skill. suggestions: true also lists the open suggestions.",
+    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." } }, ["id"]),
+  },
+  {
+    name: "write_doc",
+    description: "Replace a whole tab with your Markdown. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab.",
+    inputSchema: obj({ id, tab: str("The tab (id or title), or \"new\" to add one. Leave it out for the first tab."), title: str("With tab: \"new\": the new tab's title."), markdown: str("The tab's whole Markdown.") }, ["id", "markdown"]),
+  },
+  {
+    name: "edit_doc",
+    description: "Change part of a tab: find and replace exact text, insert under a heading, replace a section, or append. Applied to the latest text on the server, so the user's edits elsewhere stay.",
+    inputSchema: obj({ id, tab, edits }, ["id", "edits"]),
+  },
+  {
+    name: "suggest_doc",
+    description: "The same edits as edit_doc, but they land as suggestions the user accepts or rejects (insertions outlined in green, deletions struck through, each with a card), signed with your name. Each edit is one suggestion, made on the tab as it is now: a {find, replace} inside a paragraph shows in place, an {after_heading, insert} right under the heading. Use it when the user asked for suggestions, or for changes to words they wrote themselves.",
+    inputSchema: obj({ id, tab, edits }, ["id", "edits"]),
+  },
+  {
+    name: "list_versions",
+    description: "An artifact's versions, newest first, for every type (designs, whiteboards, docs, slides, sheets, dashboards, design systems): when, who (the user or an agent) and whether it is the current one. A version holds up to a minute of edits and names everyone who edited in it. Old ones are thinned: all of the last day, then one an hour for a week, then one a day.",
+    inputSchema: obj({ id }, ["id"]),
+  },
+  {
+    name: "restore_version",
+    description: "Bring an artifact of any type back to a version from list_versions. It becomes a new version, so nothing is lost. Only when the user asks for it.",
+    inputSchema: obj({ id, version: str("The version id from list_versions.") }, ["id", "version"]),
+  },
+];
+
+export function makeDocTools({ client, artifactLink, agent, ToolError }) {
+  const as = () => ({ as: "agent", name: agent() || "Agent" });
+  const pretty = (v) => JSON.stringify(v, null, 2);
+  const base = (aid) => `/api/artifacts/${enc(aid)}/doc`;
+
+  // Every type keeps versions, all at /api/artifacts/<id>/versions.
+  async function versionsBase(aid) {
+    if (aid == null || aid === "") throw new ToolError("id is needed");
+    const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
+    if (a.readOnly) throw new ToolError(`${aid} is a pulled canvas and keeps no versions; duplicate_artifact makes an editable copy`);
+    return { base: `/api/artifacts/${enc(aid)}`, type: a.type };
+  }
+
+  async function docOf(aid) {
+    if (aid == null || aid === "") throw new ToolError("id is needed");
+    const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
+    if (a.type !== "doc") throw new ToolError(`${aid} is a ${a.type}; this tool works on docs (get_canvas and get_whiteboard read the others)`);
+    return a;
+  }
+
+  async function tabId(aid, t) {
+    if (t == null || t === "") return null;
+    const info = await client.call("GET", base(aid));
+    const hit = info.tabs.find((x) => x.id === t) || info.tabs.find((x) => x.title.toLowerCase() === String(t).toLowerCase());
+    if (!hit) throw new ToolError(`no tab ${JSON.stringify(t)}; the tabs are ${info.tabs.map((x) => `${x.id} (${x.title})`).join(", ")}`);
+    return hit.id;
+  }
+
+  function checkEdits(list) {
+    if (!Array.isArray(list) || !list.length) throw new ToolError("edits is a list with at least one edit, e.g. [{\"find\": \"old words\", \"replace\": \"new words\"}]");
+  }
+
+  const handlers = {
+    async get_doc({ id: aid, tab: t, suggestions }) {
+      const a = await docOf(aid);
+      const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
+      const r = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
+      const tabs = r.tabs.map((x) => `${x.id} “${x.title}”${x.id === r.tab ? " (this one)" : ""}`).join(", ");
+      const sg = await client.call("GET", `${base(aid)}/suggestions?describe=1&tab=${enc(r.tab)}`);
+      const head = [
+        `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
+        `Tab ${r.tab} “${r.title}”; tabs: ${tabs}`,
+        sg.length ? `${sg.length} suggestion${sg.length === 1 ? "" : "s"} waiting for the user${suggestions ? " (listed after the text)" : " (get_doc with suggestions: true lists them)"}` : null,
+        "---",
+      ].filter(Boolean).join("\n");
+      let out = `${head}\n${r.markdown || "(this tab is empty)\n"}`;
+      if (suggestions && sg.length) {
+        out += "\n--- suggestions\n" + sg.map((s) => `${s.id} by ${s.by}${s.section ? ` in “${s.section}”` : ""}${s.gone ? " (its words are gone)" : ""}: ${s.what}${s.replies.length ? `\n  replies: ${s.replies.map((x) => `${x.from}: ${x.text}`).join(" | ")}` : ""}`).join("\n");
+      }
+      return out;
+    },
+
+    async write_doc({ id: aid, tab: t, title, markdown }) {
+      await docOf(aid);
+      if (typeof markdown !== "string") throw new ToolError("markdown is needed: the tab's whole text");
+      let tid;
+      if (t === "new") {
+        const n = await client.call("POST", `${base(aid)}/tabs`, { title: title || undefined, ...as() });
+        tid = n.tab;
+      } else tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
+      const r = await client.call("PUT", `${base(aid)}/tabs/${enc(tid)}`, { markdown, client: "mcp", ...as() });
+      return pretty({ tab: tid, written: !r.unchanged, version: r.version, url: artifactLink(aid) });
+    },
+
+    async edit_doc({ id: aid, tab: t, edits: list }) {
+      await docOf(aid);
+      checkEdits(list);
+      const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
+      const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, client: "mcp", ...as() });
+      return pretty({ tab: tid, changed: r.changed, version: r.version, url: artifactLink(aid) });
+    },
+
+    async suggest_doc({ id: aid, tab: t, edits: list }) {
+      await docOf(aid);
+      checkEdits(list);
+      const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
+      const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, suggest: true, client: "mcp", ...as() });
+      return pretty({ tab: tid, suggestions: r.suggestions, ...(r.note ? { note: r.note } : {}), tell: "The user sees each one with Accept and Reject; get_doc with suggestions: true shows which are still open.", url: artifactLink(aid) });
+    },
+
+    async list_versions({ id: aid }) {
+      const { base: b } = await versionsBase(aid);
+      const list = await client.call("GET", `${b}/versions`);
+      return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}) })));
+    },
+
+    async restore_version({ id: aid, version }) {
+      const { base: b, type } = await versionsBase(aid);
+      if (!version) throw new ToolError("version is needed: an id from list_versions");
+      const r = await client.call("POST", `${b}/versions/${enc(version)}/restore`, as());
+      if (type === "doc") return pretty({ restored: r.restored, newVersion: r.version, tabs: r.tabs.map((x) => x.id), url: artifactLink(aid) });
+      return pretty({ restored: r.restored ?? version, newVersion: r.version, ...(r.unchanged ? { note: "that is the current version already" } : {}), url: artifactLink(aid) });
+    },
+  };
+
+  return { handlers };
+}

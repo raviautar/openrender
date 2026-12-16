@@ -1,0 +1,1293 @@
+// OpenRender sheet page: the workbook in a grid, kept in step with the server.
+//
+// Every change is a sheet op (viewer/sheet-ops.js): applied here at once (the engine recalculates what depends on it,
+// the grid redraws), then sent to the server, which applies the same ops to the latest files. Ops name only the cells
+// they change, so the person and an agent writing other cells never clash. When another writer's change arrives (the
+// event stream's `changed`), the page reads the sheets it names and takes in what differs, keeping the cell being
+// typed. Undo and redo are ops too: each change keeps the ops that put back what it changed.
+//
+// The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
+// the grid, comments on cells, version history, import and export.
+
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
+import { K } from "./keys.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { editText, displayGeneral } from "./sheet-format.js";
+import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
+import { createEngine } from "./sheet-engine.js";
+import { applySheetOps, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { createGrid, REF_COLORS } from "./sheet-grid.js";
+import { createMenus, SI } from "./sheet-menus.js";
+import { createSide } from "./sheet-side.js";
+import { createPivotPanel } from "./sheet-pivot-panel.js";
+
+const enc = encodeURIComponent;
+const $ = (s, el = document) => el.querySelector(s);
+const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
+const rid = (p) => p + Math.random().toString(36).slice(2, 9);
+const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+async function req(method, url, body) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+export const hooks = {};
+
+export async function startSheet(A, ctx) {
+  const base = `/api/artifacts/${enc(A.id)}/sheet`;
+  document.body.classList.add("is-sheet");
+  for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
+
+  // ---------- the page's parts
+  const left = $(".subbar .left"), right = $(".subbar .right");
+  left.innerHTML = `
+    <div class="sx-namebox"><input class="sx-name" spellcheck="false" aria-label="Name box: go to a cell or range" value="A1"><button type="button" class="sx-name-more" aria-label="Named ranges and tables" aria-haspopup="menu">${icon("down", 12)}</button></div>
+    <span class="sx-fx" aria-hidden="true">ƒx</span>
+    <div class="sx-field"><div class="sx-hl" aria-hidden="true"></div><input class="sx-input" spellcheck="false" autocomplete="off" aria-label="Cell contents" placeholder="Type a value, = for a formula, or @ to insert a person, date, or dropdown"></div>`;
+  right.insertAdjacentHTML("afterbegin", `<span class="sx-saving" aria-live="polite"></span><button type="button" class="icon-btn" id="sx-comments" aria-label="Comments" data-tip="Comments" data-tip-pos="left">${icon("comment", 16)}</button>`);
+  $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="sx-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
+  const stage = document.createElement("main");
+  stage.id = "sheet-stage";
+  stage.innerHTML = `<div class="sx-grid"></div><div class="sx-version" hidden></div>`;
+  document.body.insertBefore(stage, $("#toolbar"));
+  const foot = document.createElement("footer");
+  foot.className = "sx-tabs";
+  foot.innerHTML = `<button type="button" class="icon-btn sx-add" aria-label="Add sheet" data-tip="Add sheet" data-tip-pos="top">${icon("plus", 16)}</button>
+    <button type="button" class="icon-btn wide sx-list" aria-label="All sheets" aria-haspopup="menu" data-tip="All sheets" data-tip-pos="top">${icon("list", 16)}${icon("down", 12)}</button>
+    <div class="sx-tablist" role="tablist" aria-label="Sheets"></div><span class="grow"></span>
+    <button type="button" class="text-btn sx-sum" aria-haspopup="menu" hidden></button>`;
+  document.body.append(foot);
+  const sink = document.createElement("textarea");
+  sink.className = "sx-sink";
+  sink.setAttribute("aria-label", "Sheet");
+  sink.tabIndex = 0;
+  stage.append(sink);
+
+  const nameEl = $(".sx-name"), inputEl = $(".sx-input"), hlEl = $(".sx-hl"), savingEl = $(".sx-saving");
+
+  // ---------- state
+  const first = await req("GET", base);
+  const G = {
+    A, model: { book: first.book, sheets: first.sheets }, engine: null, sid: null,
+    sel: { r: 0, c: 0, ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }], end: { r: 0, c: 0 } },
+    editing: null, hiddenRows: new Set(), copied: null, fillTo: null, viewing: null,
+    sheet: () => G.model.sheets[G.sid],
+    get readOnly() { return !!A.readOnly || !!G.viewing; },
+  };
+  G.engine = createEngine(G.model);
+  const SY = { queue: [], inflight: false, seq: first.seq || 0, stale: null };
+  const U = { undo: [], redo: [] };
+
+  const h0 = new URLSearchParams(location.hash.slice(1));
+  let startSid = h0.get("sheet");
+  if (!startSid) try { startSid = localStorage.getItem(`oa-sheet-tab-${A.id}`); } catch {}
+  G.sid = G.model.book.sheets.find((s) => s.id === startSid && !s.hidden)?.id || G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
+
+  const grid = createGrid(G, stage.querySelector(".sx-grid"));
+  G.hiddenRows = hiddenNow();
+  grid.layout();
+
+  // the controller the menus and side parts use
+  const X = {
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid,
+    shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
+    copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
+    focus: () => focusSink(),
+  };
+  const menus = createMenus(X);
+  const side = createSide(X);
+  const pivot = createPivotPanel(X);
+  X.menus = menus; X.side = side; X.pivot = pivot;
+
+  // ---------- the sheets as tabs
+
+  function sheetName(sid = G.sid) { return G.model.book.sheets.find((s) => s.id === sid)?.name || sid; }
+  function renderTabs() {
+    const box = foot.querySelector(".sx-tablist");
+    box.innerHTML = "";
+    for (const s of G.model.book.sheets) {
+      if (s.hidden) continue;
+      const b = document.createElement("div");
+      b.className = "sx-tab" + (s.id === G.sid ? " on" : "");
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(s.id === G.sid));
+      b.dataset.sid = s.id;
+      b.innerHTML = `<span class="nm">${esc(s.name)}</span>${s.protected ? icon("lock", 12) : ""}<button type="button" class="caret" aria-label="Sheet menu" aria-haspopup="menu">${icon("down", 12)}</button>`;
+      box.append(b);
+    }
+  }
+  foot.querySelector(".sx-tablist").addEventListener("pointerdown", (e) => {
+    const tab = e.target.closest(".sx-tab");
+    if (!tab || e.button !== 0) return;
+    if (e.target.closest(".caret")) return;
+    if (tab.querySelector("input")) return;
+    const sid = tab.dataset.sid;
+    if (sid !== G.sid) { commitEdit(); switchSheet(sid); }
+    // drag to reorder
+    const x0 = e.clientX;
+    let moving = false;
+    const tabs = [...foot.querySelectorAll(".sx-tab")];
+    const move = (ev) => {
+      if (!moving && Math.abs(ev.clientX - x0) < 6) return;
+      moving = true;
+      const t2 = foot.querySelector(`.sx-tab[data-sid="${sid}"]`);
+      t2?.classList.add("dragging");
+      foot.querySelectorAll(".sx-tab").forEach((t) => t.classList.remove("drop-before", "drop-after"));
+      const over = tabs.find((t) => { const r = t.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX < r.right; });
+      if (over && over.dataset.sid !== sid) { const r = over.getBoundingClientRect(); over.classList.add(ev.clientX < r.left + r.width / 2 ? "drop-before" : "drop-after"); }
+    };
+    const up = (ev) => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+      foot.querySelectorAll(".sx-tab").forEach((t) => t.classList.remove("drop-before", "drop-after", "dragging"));
+      if (!moving) return;
+      const visible = G.model.book.sheets.filter((s) => !s.hidden).map((s) => s.id);
+      let to = visible.length - 1;
+      for (let i = 0; i < tabs.length; i++) { const r = tabs[i].getBoundingClientRect(); if (ev.clientX < r.left + r.width / 2) { to = i; break; } }
+      const from = visible.indexOf(sid);
+      if (to > from) to--;
+      const targetId = visible.filter((x) => x !== sid)[to];
+      const all = G.model.book.sheets.map((s) => s.id);
+      const at = targetId ? all.filter((x) => x !== sid).indexOf(targetId) + (to >= visible.length - 1 ? 1 : 0) : all.length - 1;
+      if (all.indexOf(sid) !== at) apply([{ op: "sheet.move", sheet: sid, to: at }]);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  });
+  foot.querySelector(".sx-tablist").addEventListener("click", (e) => {
+    const c = e.target.closest(".caret");
+    if (c) { const tab = c.closest(".sx-tab"); if (tab.dataset.sid !== G.sid) switchSheet(tab.dataset.sid); menus.tabMenu(c, tab.dataset.sid); }
+  });
+  foot.querySelector(".sx-tablist").addEventListener("dblclick", (e) => { const tab = e.target.closest(".sx-tab"); if (tab && !G.readOnly) renameTab(tab.dataset.sid); });
+  foot.querySelector(".sx-tablist").addEventListener("contextmenu", (e) => { const tab = e.target.closest(".sx-tab"); if (!tab) return; e.preventDefault(); if (tab.dataset.sid !== G.sid) switchSheet(tab.dataset.sid); menus.tabMenu(tab.querySelector(".caret"), tab.dataset.sid); });
+  function renameTab(sid) {
+    const tab = foot.querySelector(`.sx-tab[data-sid="${sid}"]`);
+    if (!tab) return;
+    const nm = tab.querySelector(".nm");
+    const input = document.createElement("input");
+    input.className = "sx-tab-input";
+    input.value = sheetName(sid);
+    nm.replaceWith(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return; done = true;
+      const v = input.value.trim();
+      if (save && v && v !== sheetName(sid)) apply([{ op: "sheet.rename", sheet: sid, name: v }]);
+      renderTabs(); focusSink();
+    };
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
+    input.addEventListener("blur", () => finish(true));
+  }
+  X.renameTab = renameTab;
+  foot.querySelector(".sx-add").addEventListener("click", () => {
+    if (G.readOnly) return;
+    const id = nextSheetId();
+    if (apply([{ op: "sheet.add", id }])) switchSheet(id);
+  });
+  foot.querySelector(".sx-list").addEventListener("click", (e) => menus.sheetList(e.currentTarget));
+  function nextSheetId() { let n = G.model.book.sheets.length + 1, id; do id = `s${n++}`; while (G.model.book.sheets.some((s) => s.id === id) || G.model.sheets[id]); return id + Math.random().toString(36).slice(2, 5); }
+  X.nextSheetId = nextSheetId;
+
+  function switchSheet(sid, { keepSel = false } = {}) {
+    if (!G.model.sheets[sid]) return;
+    if (G.editing && !G.editing.formula) commitEdit();
+    G.sid = sid;
+    try { localStorage.setItem(`oa-sheet-tab-${A.id}`, sid); } catch {}
+    history.replaceState(null, "", `#sheet=${enc(sid)}`);
+    if (!keepSel) G.sel = { r: 0, c: 0, ranges: [{ r1: 0, c1: 0, r2: 0, c2: 0 }], end: { r: 0, c: 0 } };
+    G.copied = G.copied?.sid === sid ? G.copied : G.copied;
+    G.hiddenRows = hiddenNow();
+    grid.scroller.scrollTop = 0; grid.scroller.scrollLeft = 0;
+    grid.layout();
+    renderTabs();
+    updateBars();
+    side.sheetShown();
+    pivot.sheetShown(sid);
+  }
+
+  // ---------- applying changes: here at once, then on the server
+
+  function withIds(ops) {
+    return ops.map((o) => {
+      if ((o.op === "chart.add" || o.op === "table.add" || o.op === "cf.add") && !o.id) return { ...o, id: rid(o.op[0]) };
+      if ((o.op === "sheet.add" || o.op === "sheet.duplicate" || (o.op === "pivot.add" && !o.at)) && !o.id) return { ...o, id: nextSheetId() };
+      return o;
+    });
+  }
+
+  // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
+  function apply(ops, { record = true, sel = null } = {}) {
+    if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
+    ops = withIds(ops);
+    let out;
+    try { out = applySheetOps(G.model, ops, { values: () => G.engine.value }); } catch (e) { toast(e.message, { error: true }); return null; }
+    afterLocal(out.changed);
+    if (record && out.undo.length) { U.undo.push({ ops, undo: out.undo, sid: G.sid, sel: sel || snapSel() }); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
+    send(ops);
+    return out;
+  }
+  // more ops that belong to the last undo step (a table made from what was just typed, say)
+  function applyMore(ops) {
+    ops = withIds(ops);
+    let out;
+    try { out = applySheetOps(G.model, ops, { values: () => G.engine.value }); } catch (e) { toast(e.message, { error: true }); return null; }
+    afterLocal(out.changed);
+    const last = U.undo.at(-1);
+    if (last) { last.ops = [...last.ops, ...ops]; last.undo = [...out.undo, ...last.undo]; }
+    send(ops);
+    return out;
+  }
+  function afterLocal(changed) {
+    if (changed.book || changed.structure.size) G.engine.rebuild();
+    else for (const [sid, set] of changed.cells) G.engine.touch(sid, [...set]);
+    if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) {
+      G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
+      G.hiddenRows = hiddenNow();
+      grid.layout();
+    } else {
+      const before = [...G.hiddenRows].join(",");
+      G.hiddenRows = hiddenNow();
+      if (changed.structure.has(G.sid) || changed.layout?.has(G.sid) || [...G.hiddenRows].join(",") !== before) grid.layout();
+      else grid.schedule();
+    }
+    if (changed.book) renderTabs();
+    updateBars();
+    side.changed(changed);
+    pivot.changed();
+  }
+  function hiddenNow() { const S = G.sheet(); return S ? filteredRows(S, G.sid, (sid, r, c) => G.engine.show(sid, r, c)) : new Set(); }
+
+  function send(ops) {
+    if (!ops.length) return;
+    SY.queue.push(...ops);
+    setSaving(true);
+    queueMicrotask(flush);
+  }
+  async function flush() {
+    if (SY.inflight) return;
+    if (!SY.queue.length) { if (SY.stale) await refetch(); setSaving(false); return; }
+    const ops = SY.queue.splice(0);
+    SY.inflight = true;
+    try {
+      const r = await req("POST", `${base}/ops`, { ops, client: CLIENT });
+      if (!r.unchanged) {
+        if (r.seq !== SY.seq + 1) SY.stale = SY.stale || { all: true };
+        SY.seq = Math.max(SY.seq, r.seq);
+      }
+    } catch (e) {
+      toast(`Not saved: ${e.message}`, { error: true });
+      SY.stale = { all: true };
+    }
+    SY.inflight = false;
+    flush();
+  }
+  let savingTimer = null;
+  function setSaving(on) {
+    clearTimeout(savingTimer);
+    if (on) savingEl.textContent = "Saving…";
+    else savingTimer = setTimeout(() => { savingEl.textContent = ""; }, 400);
+  }
+
+  // Another writer's change: read what it touched and take it in, once our own sends are done.
+  function onChange(path, evt = {}) {
+    if (evt.client === CLIENT) return;
+    if (evt.seq && evt.seq <= SY.seq) return;
+    const st = SY.stale || {};
+    SY.stale = evt.book || !evt.sheets || st.all ? { all: true } : { sheets: [...new Set([...(st.sheets || []), ...evt.sheets])] };
+    if (!SY.inflight && !SY.queue.length) refetch();
+  }
+  async function refetch(force = false) {
+    const want = force ? { all: true } : SY.stale;
+    if (!want) return;
+    SY.stale = null;
+    let d;
+    try { d = await req("GET", want.all ? base : `${base}?sheets=${want.sheets.map(enc).join(",")}`); } catch (e) { toast(e.message, { error: true }); return; }
+    if (SY.inflight || SY.queue.length) { SY.stale = want; return; }   // we wrote meanwhile: read again after
+    if (G.viewing) { G.live = null; }
+    takeIn(d, want);
+    SY.seq = Math.max(SY.seq, d.seq || 0);
+  }
+  function takeIn(d, want) {
+    const model = G.viewing ? G.viewing.liveModel : G.model;
+    const bookChanged = JSON.stringify(d.book) !== JSON.stringify(model.book);
+    let rebuild = bookChanged || want.all;
+    const touched = new Map();
+    let structure = false;
+    for (const [sid, S] of Object.entries(d.sheets)) {
+      const old = model.sheets[sid];
+      if (!old) { rebuild = true; model.sheets[sid] = S; continue; }
+      const metaOld = JSON.stringify({ ...old, cells: 0 }), metaNew = JSON.stringify({ ...S, cells: 0 });
+      if (metaOld !== metaNew) structure = true;
+      const set = new Set();
+      for (const a of new Set([...Object.keys(old.cells), ...Object.keys(S.cells)])) if (JSON.stringify(old.cells[a]) !== JSON.stringify(S.cells[a])) set.add(a);
+      if (set.size > 3000) rebuild = true;
+      touched.set(sid, set);
+      model.sheets[sid] = S;
+    }
+    if (want.all) for (const sid of Object.keys(model.sheets)) if (!d.sheets[sid]) delete model.sheets[sid];
+    model.book = d.book;
+    if (G.viewing) return;
+    if (rebuild) G.engine.rebuild();
+    else for (const [sid, set] of touched) if (set.size) G.engine.touch(sid, [...set]);
+    if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
+    G.hiddenRows = hiddenNow();
+    grid.layout();
+    renderTabs();
+    updateBars({ keepField: true });
+    side.changed({ cells: touched, sheets: new Set(Object.keys(d.sheets)), structure: new Set(), layout: new Set(structure ? Object.keys(d.sheets) : []), book: bookChanged });
+    pivot.changed();
+  }
+
+  // ---------- undo and redo
+
+  function snapSel() { return { sid: G.sid, sel: JSON.parse(JSON.stringify(G.sel)) }; }
+  function undo() {
+    if (G.editing) return cancelEdit();
+    const e = U.undo.pop();
+    if (!e) return;
+    const out = apply(e.undo, { record: false });
+    if (!out) return;
+    U.redo.push({ ops: e.ops, undo: out.undo, sid: e.sid, sel: e.sel });
+    restoreSel(e.sel);
+  }
+  function redo() {
+    const e = U.redo.pop();
+    if (!e) return;
+    const out = apply(e.ops, { record: false });
+    if (!out) return;
+    U.undo.push({ ops: e.ops, undo: out.undo, sid: e.sid, sel: e.sel });
+    restoreSel(e.sel);
+  }
+  function restoreSel(s) {
+    if (!s) return;
+    if (s.sid !== G.sid && G.model.sheets[s.sid]) switchSheet(s.sid, { keepSel: true });
+    G.sel = s.sel;
+    grid.reveal(G.sel.r, G.sel.c);
+    updateBars();
+  }
+
+  // ---------- selection
+
+  const norm = (a, b) => ({ r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) });
+  // a range grown to take in whole merged cells
+  function growMerges(g) {
+    const S = G.sheet();
+    if (!S.merges?.length) return g;
+    let out = { ...g }, grew = true;
+    while (grew) {
+      grew = false;
+      for (const m of S.merges) { const x = parseRange(m); if (!x) continue; if (x.r2 >= out.r1 && x.r1 <= out.r2 && x.c2 >= out.c1 && x.c1 <= out.c2 && (x.r1 < out.r1 || x.r2 > out.r2 || x.c1 < out.c1 || x.c2 > out.c2)) { out = { r1: Math.min(out.r1, x.r1), c1: Math.min(out.c1, x.c1), r2: Math.max(out.r2, x.r2), c2: Math.max(out.c2, x.c2) }; grew = true; } }
+    }
+    return out;
+  }
+  function setSel(r, c, { extend = false, add = false, end = null, range = null, keepRun = false } = {}) {
+    r = Math.max(0, Math.min(FULL_R, r)); c = Math.max(0, Math.min(FULL_C, c));
+    if (range) {
+      G.sel = add ? { ...G.sel, r, c, ranges: [...G.sel.ranges, range], end: { r: range.r2, c: range.c2 } } : { r, c, ranges: [range], end: { r: range.r2, c: range.c2 } };
+    } else if (extend) {
+      const e = end || { r, c };
+      const ranges = G.sel.ranges.slice(0, -1);
+      ranges.push(growMerges(norm({ r: G.sel.r, c: G.sel.c }, e)));
+      G.sel = { ...G.sel, ranges, end: e };
+    } else if (add) {
+      G.sel = { r, c, ranges: [...G.sel.ranges, growMerges({ r1: r, c1: c, r2: r, c2: c })], end: { r, c } };
+    } else {
+      const m = mergeAt(G.sheet(), r, c);
+      G.sel = { r: m ? m.r1 : r, c: m ? m.c1 : c, ranges: [m || { r1: r, c1: c, r2: r, c2: c }], end: { r, c } };
+    }
+    if (!keepRun) G.run = null;
+    updateBars();
+    grid.schedule();
+  }
+  function selRange() { return G.sel.ranges[G.sel.ranges.length - 1]; }
+  function selRanges() { return G.sel.ranges; }
+  // a range as far as the data goes (whole columns and rows are cut to the used part)
+  X.clip = (g) => { const b = G.engine.bounds(G.sid); return { r1: g.r1, c1: g.c1, r2: g.r2 >= FULL_R ? Math.max(g.r1, b.rows - 1) : g.r2, c2: g.c2 >= FULL_C ? Math.max(g.c1, b.cols - 1) : g.c2 }; };
+
+  function move(dr, dc, { extend = false } = {}) {
+    const from = extend ? G.sel.end : { r: G.sel.r, c: G.sel.c };
+    let r = from.r, c = from.c;
+    // skip hidden rows and columns, and the rest of a merged cell
+    const m = !extend && mergeAt(G.sheet(), r, c);
+    if (m) { if (dr > 0) r = m.r2; if (dc > 0) c = m.c2; }
+    do { r += dr; } while (dr && r > 0 && r < FULL_R && grid.rowH(r) === 0);
+    do { c += dc; } while (dc && c > 0 && c < FULL_C && grid.colW(c) === 0);
+    r = Math.max(0, Math.min(FULL_R, r)); c = Math.max(0, Math.min(FULL_C, c));
+    if (extend) setSel(r, c, { extend: true, end: { r, c } });
+    else setSel(r, c);
+    grid.reveal(r, c);
+  }
+  // ⌘ arrow: to the edge of the data run
+  function jump(dr, dc, { extend = false } = {}) {
+    const from = extend ? G.sel.end : { r: G.sel.r, c: G.sel.c };
+    const has = (r, c) => { const v = G.engine.value(G.sid, r, c); return v != null && v !== ""; };
+    let r = from.r, c = from.c;
+    const b = G.engine.bounds(G.sid);
+    const limR = Math.max(b.rows, r + 1), limC = Math.max(b.cols, c + 1);
+    const inside = (rr, cc) => rr >= 0 && cc >= 0 && rr < limR + 1 && cc < limC + 1;
+    const nr = r + dr, nc = c + dc;
+    if (has(r, c) && inside(nr, nc) && has(nr, nc)) { while (inside(r + dr, c + dc) && has(r + dr, c + dc)) { r += dr; c += dc; } }
+    else {
+      r = nr; c = nc;
+      while (inside(r, c) && !has(r, c)) { r += dr; c += dc; }
+      if (!inside(r, c)) { r = dr > 0 ? Math.max(0, limR - 1) : dr < 0 ? 0 : r; c = dc > 0 ? Math.max(0, limC - 1) : dc < 0 ? 0 : c; if (dr > 0 && !has(r, from.c)) r = Math.max(from.r, b.rows - 1); if (dc > 0 && !has(from.r, c)) c = Math.max(from.c, b.cols - 1); }
+    }
+    r = Math.max(0, r); c = Math.max(0, c);
+    if (extend) setSel(r, c, { extend: true, end: { r, c } }); else setSel(r, c);
+    grid.reveal(r, c);
+  }
+
+  // ---------- protection: a protected cell asks before it changes
+
+  function isProtected(r, c, sid = G.sid) {
+    const S = G.model.sheets[sid];
+    if (G.model.book.sheets.find((s) => s.id === sid)?.protected) return true;
+    if (S.cells[addr(r, c)]?.protected) return true;
+    return (S.protectedRanges || []).some((p) => { const g = parseRange(p); return g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2; });
+  }
+  async function guard(ranges = selRanges(), sid = G.sid) {
+    let hit = false;
+    const S = G.model.sheets[sid];
+    if (G.model.book.sheets.find((s) => s.id === sid)?.protected) hit = true;
+    else for (const g0 of ranges) {
+      const g = X.clip(g0);
+      for (const p of S.protectedRanges || []) { const x = parseRange(p); if (x && x.r2 >= g.r1 && x.r1 <= g.r2 && x.c2 >= g.c1 && x.c1 <= g.c2) hit = true; }
+      if (!hit) for (const [a, cell] of Object.entries(S.cells)) { if (!cell.protected) continue; const p = parseAddr(a); if (p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2) { hit = true; break; } }
+      if (hit) break;
+    }
+    if (!hit) return true;
+    return confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they are not changed by mistake.", confirm: "Change them" });
+  }
+  X.isProtected = isProtected;
+
+  // ---------- the editor: in the cell and in the formula bar at once
+
+  const ed = document.createElement("div");
+  ed.className = "sx-editor";
+  ed.hidden = true;
+  ed.innerHTML = `<div class="sx-hl" aria-hidden="true"></div><textarea spellcheck="false" autocomplete="off" aria-label="Edit cell" rows="1"></textarea>`;
+  grid.over.append(ed);
+  const edText = ed.querySelector("textarea"), edHl = ed.querySelector(".sx-hl");
+  const sugg = document.createElement("div");
+  sugg.className = "menu sx-suggest";
+  sugg.hidden = true;
+  document.body.append(sugg);
+
+  function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
+    if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
+    const r = G.sel.r, c = G.sel.c;
+    const cell = X.cell(r, c);
+    if (cell?.type === "checkbox" && text == null) { toggleCheck(r, c); return; }
+    const start = text ?? editText(cell, G.model.book.locale);
+    G.editing = { r, c, sid: G.sid, origin, formula: start.startsWith("="), inCell: true, point: null, from, orig: editText(cell, G.model.book.locale) };
+    edText.value = start;
+    inputEl.value = start;
+    ed.hidden = false;
+    placeEditor();
+    const target = from === "bar" ? inputEl : edText;
+    target.focus();
+    const n = caretEnd ? start.length : 0;
+    target.setSelectionRange(n, n);
+    paintEdit();
+    grid.schedule();
+  }
+  function placeEditor() {
+    const E = G.editing;
+    if (!E || E.sid !== G.sid) { ed.style.display = "none"; return; }
+    ed.style.display = "";
+    const b = grid.cellBox(E.r, E.c);
+    const cell = X.cell(E.r, E.c);
+    ed.style.left = b.x + "px";
+    ed.style.top = b.y + "px";
+    ed.style.minWidth = Math.max(b.w, 40) + "px";
+    ed.style.minHeight = b.h + "px";
+    ed.style.maxWidth = Math.max(b.w, grid.viewSize().w - b.x - 20) + "px";
+    const st = cell?.s || {};
+    ed.style.fontWeight = st.b ? "600" : "";
+    ed.style.fontStyle = st.i ? "italic" : "";
+    ed.style.fontSize = ((Number(st.size) || 10) * 4 / 3) + "px";
+    ed.style.textAlign = st.al || (!E.formula && typeof G.engine.value(G.sid, E.r, E.c) === "number" && edText.value === E.orig ? "right" : "left");
+    // grow with the text
+    edText.style.height = "0px";
+    edText.style.width = "0px";
+    const w = Math.min(Math.max(b.w - 2, edText.scrollWidth + 8), Math.max(b.w, grid.viewSize().w - b.x - 20));
+    edText.style.width = w + "px";
+    edText.style.height = Math.max(b.h - 2, edText.scrollHeight) + "px";
+  }
+  // the references being typed: coloured in the text and outlined on the grid
+  function refsOf(text) {
+    if (!text.startsWith("=")) return [];
+    let toks;
+    try { toks = tokenize(text); } catch { return []; }
+    const seen = new Map(), out = [];
+    for (const t of toks) {
+      if (t.type !== "ref" && t.type !== "name") continue;
+      let g = null, sid = G.editing?.sid || G.sid;
+      if (t.type === "ref") { try { g = refRange(t); } catch {} if (t.sheet) sid = G.engine.sheetId(t.sheet); }
+      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref) continue; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
+      if (!g) continue;
+      const key = t.text.toUpperCase().replace(/\$/g, "");
+      if (!seen.has(key)) seen.set(key, REF_COLORS[seen.size % REF_COLORS.length]);
+      if (g.r2 > FULL_R) g.r2 = FULL_R;
+      if (g.c2 > FULL_C) g.c2 = FULL_C;
+      out.push({ start: t.start, end: t.end, color: seen.get(key), g, sid });
+    }
+    return out;
+  }
+  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : []);
+  function paintHl(el, text, refs) {
+    let html = "", at = 0;
+    for (const r of refs) { html += esc(text.slice(at, r.start)) + `<span style="color:${r.color}">${esc(text.slice(r.start, r.end))}</span>`; at = r.end; }
+    el.innerHTML = html + esc(text.slice(at)) + "​";
+  }
+  function paintEdit() {
+    const E = G.editing;
+    if (!E) return;
+    const text = edText.value;
+    E.formula = text.startsWith("=");
+    const refs = E.formula ? refsOf(text) : [];
+    paintHl(edHl, text, refs);
+    paintHl(hlEl, text, refs);
+    ed.classList.toggle("formula", E.formula);
+    $(".sx-field").classList.toggle("formula", E.formula);
+    hlEl.scrollLeft = inputEl.scrollLeft;
+    placeEditor();
+    suggest();
+    grid.schedule();
+  }
+  function onEditInput(src) {
+    const E = G.editing;
+    if (!E) return;
+    if (src === inputEl) edText.value = inputEl.value; else inputEl.value = edText.value;
+    E.point = null;
+    // "@" typed into an empty cell opens the insert menu
+    if (edText.value === "@" && E.origin !== "edit") { cancelEdit(); menus.atMenu(); return; }
+    paintEdit();
+  }
+  edText.addEventListener("input", () => onEditInput(edText));
+  inputEl.addEventListener("input", () => onEditInput(inputEl));
+  inputEl.addEventListener("scroll", () => { hlEl.scrollLeft = inputEl.scrollLeft; });
+  inputEl.addEventListener("focus", () => {
+    if (G.editing) { G.editing.from = "bar"; return; }
+    if (G.readOnly) return;
+    startEdit({ from: "bar" });
+  });
+  for (const el of [edText, inputEl]) {
+    el.addEventListener("keydown", (e) => editKey(e, el));
+    el.addEventListener("keyup", () => suggest());
+    el.addEventListener("click", () => suggest());
+  }
+
+  // which function the caret is in, and which argument
+  function callAt(text, pos) {
+    let depth = 0, arg = 0;
+    const toks = (() => { try { return tokenize(text.slice(0, pos)); } catch { return []; } })();
+    const stack = [];
+    for (const t of toks) {
+      if (t.type === "fn") stack.push({ name: t.name, arg: 0, pending: true });
+      else if (t.type === "lp") { const top = stack.at(-1); if (top?.pending) top.pending = false; else stack.push({ name: null, arg: 0 }); }
+      else if (t.type === "rp") stack.pop();
+      else if ((t.type === "comma" || t.type === "semi") && stack.length) stack.at(-1).arg++;
+    }
+    void depth; void arg;
+    const top = [...stack].reverse().find((s) => s.name && !s.pending);
+    return top || null;
+  }
+  let suggestIndex = 0;
+  function suggest() {
+    const E = G.editing;
+    const el = E?.from === "bar" ? inputEl : edText;
+    if (!E || !E.formula) { sugg.hidden = true; return; }
+    const pos = el.selectionStart, text = el.value;
+    const word = /[A-Za-z][A-Za-z0-9_.]*$/.exec(text.slice(0, pos));
+    const before = word ? text.slice(0, pos - word[0].length) : "";
+    const fnPos = word && /[=(,;+\-*/^&<>:\s]$/.test(before);
+    let html = "";
+    if (fnPos && word[0].length >= 1) {
+      const w = word[0].toUpperCase();
+      const list = FUNC_NAMES.filter((n) => n.startsWith(w)).slice(0, 8);
+      if (list.length && !(list.length === 1 && list[0] === w && text[pos] === "(")) {
+        suggestIndex = Math.min(suggestIndex, list.length - 1);
+        sugg.dataset.word = word[0];
+        html = list.map((n, i) => `<button type="button" class="${i === suggestIndex ? "key" : ""}" data-fn="${n}"><span class="label two"><span><b>${n}</b>(${esc(FUNCS[n].args)})</span><span class="desc">${esc(FUNCS[n].desc)}</span></span></button>`).join("");
+        sugg.classList.add("list");
+      }
+    }
+    if (!html) {
+      sugg.classList.remove("list");
+      const call = callAt(text, pos);
+      if (call && FUNCS[call.name]) {
+        const args = FUNCS[call.name].args.split(/,\s*/);
+        const k = Math.min(call.arg, args.length - 1);
+        const shown = args.map((a, i) => (i === k || (i === args.length - 1 && call.arg >= args.length && /…/.test(a)) ? `<b>${esc(a)}</b>` : esc(a))).join(", ");
+        html = `<div class="sx-sig"><div><span class="fn">${call.name}</span>(${shown})</div><div class="desc">${esc(FUNCS[call.name].desc)}</div></div>`;
+      }
+    }
+    if (!html) { sugg.hidden = true; return; }
+    sugg.innerHTML = html;
+    sugg.hidden = false;
+    const r = (E.from === "bar" ? $(".sx-field") : ed).getBoundingClientRect();
+    sugg.style.left = Math.min(r.left, innerWidth - 340) + "px";
+    sugg.style.top = (r.bottom + 4) + "px";
+  }
+  sugg.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("[data-fn]"); if (b) pickFn(b.dataset.fn); });
+  function pickFn(name) {
+    const el = G.editing?.from === "bar" ? inputEl : edText;
+    const pos = el.selectionStart, w = sugg.dataset.word || "";
+    const text = el.value.slice(0, pos - w.length) + name + "(" + el.value.slice(pos);
+    el.value = text;
+    const n = pos - w.length + name.length + 1;
+    el.setSelectionRange(n, n);
+    onEditInput(el);
+    suggestIndex = 0;
+  }
+
+  function editKey(e, el) {
+    const E = G.editing;
+    if (!E) return;
+    e.stopPropagation();
+    const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn]")] : null;
+    if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
+    if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickFn(list[suggestIndex].dataset.fn); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (!sugg.hidden) { sugg.hidden = true; return; } cancelEdit(); return; }
+    if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {
+      e.preventDefault();
+      const p = el.selectionStart;
+      el.value = el.value.slice(0, p) + "\n" + el.value.slice(el.selectionEnd);
+      el.setSelectionRange(p + 1, p + 1);
+      onEditInput(el);
+      return;
+    }
+    if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
+    if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    // arrows leave a cell whose typing replaced it (not a formula, not opened to edit)
+    if (E.origin === "type" && !E.formula && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && el === edText) {
+      e.preventDefault();
+      if (commitEdit()) move(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0);
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { /* the field's own undo */ return; }
+  }
+
+  // Store what was typed. false when it was refused.
+  function commitEdit() {
+    const E = G.editing;
+    if (!E) return true;
+    const text = edText.value;
+    G.editing = null;
+    ed.hidden = true;
+    sugg.hidden = true;
+    $(".sx-field").classList.remove("formula");
+    let ok = true;
+    if (text !== E.orig) {
+      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)];
+      let val = text;
+      if (cell?.fmt === "@" && !text.startsWith("=")) val = { v: text };
+      if (isProtected(E.r, E.c, E.sid)) {
+        guard([{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], E.sid).then((yes) => { if (yes) { apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }]); afterTyped(E.sid, E.r, E.c); } });
+      } else {
+        ok = !!apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }], { sel: { sid: E.sid, sel: { r: E.r, c: E.c, ranges: [{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], end: { r: E.r, c: E.c } } } });
+        if (ok) afterTyped(E.sid, E.r, E.c);
+      }
+    }
+    if (E.sid !== G.sid) switchSheet(E.sid, { keepSel: true });
+    updateBars();
+    focusSink();
+    return ok;
+  }
+  function cancelEdit() {
+    if (!G.editing) return;
+    const E = G.editing;
+    G.editing = null;
+    ed.hidden = true;
+    sugg.hidden = true;
+    $(".sx-field").classList.remove("formula");
+    if (E.sid !== G.sid) switchSheet(E.sid, { keepSel: true });
+    updateBars();
+    grid.schedule();
+    focusSink();
+  }
+
+  // What was typed or pasted may make a table: a block with a text first row, or a row typed under a table.
+  function afterTyped(sid, r, c, g = null) {
+    if (sid !== G.sid) return;
+    const S = G.sheet();
+    const t = tableAt(S, r, c);
+    if (t && !g) return;
+    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
+    if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, range: rangeText({ ...tg, r2: r }) }]); return; }
+    const region = g || regionAround(S, r, c);
+    if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
+    if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
+  }
+  X.afterTyped = afterTyped;
+
+  function toggleCheck(r, c) {
+    if (G.readOnly) return;
+    const v = G.engine.value(G.sid, r, c) === true;
+    const cell = X.cell(r, c);
+    if (cell?.f) { toast("This box is set by a formula"); return; }
+    const go = () => apply([{ op: "cells.set", at: addr(r, c), values: [[{ v: !v }]] }]);
+    if (isProtected(r, c)) guard([{ r1: r, c1: c, r2: r, c2: c }]).then((y) => y && go()); else go();
+  }
+  X.toggleCheck = toggleCheck;
+
+  // ---------- the bars: name box, formula bar, Sum
+
+  function updateBars({ keepField = false } = {}) {
+    const g = selRange();
+    const one = G.sel.ranges.length === 1 && g.r1 === g.r2 && g.c1 === g.c2 || (mergeAt(G.sheet(), G.sel.r, G.sel.c) && G.sel.ranges.length === 1 && JSON.stringify(mergeAt(G.sheet(), G.sel.r, G.sel.c)) === JSON.stringify(g));
+    if (document.activeElement !== nameEl) nameEl.value = one ? addr(G.sel.r, G.sel.c) : rangeName(g);
+    if (!G.editing && !(keepField && document.activeElement === inputEl)) {
+      const cell = X.cell(G.sel.r, G.sel.c);
+      const sp = !cell && G.engine.spillAt(G.sid, G.sel.r, G.sel.c);
+      const text = sp ? X.cell(sp.r, sp.c)?.f || "" : editText(cell, G.model.book.locale);
+      inputEl.value = text;
+      const refs = text.startsWith("=") ? refsOfStatic(text) : [];
+      paintHl(hlEl, text, refs);
+      $(".sx-field").classList.toggle("formula", text.startsWith("="));
+      $(".sx-field").classList.toggle("spill", !!sp);
+      inputEl.readOnly = G.readOnly;
+    }
+    updateSum();
+    menus.updateDock();
+    side.selChanged();
+    updateEmpty();
+  }
+  function refsOfStatic(text) {
+    const keep = G.editing;
+    G.editing = { sid: G.sid };
+    try { return refsOf(text); } finally { G.editing = keep; }
+  }
+  function rangeName(g) {
+    if (g.r1 === 0 && g.r2 >= FULL_R) return g.c1 === g.c2 ? `${colName(g.c1)}:${colName(g.c2)}` : `${colName(g.c1)}:${colName(g.c2)}`;
+    if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
+    return rangeText(g);
+  }
+  nameEl.addEventListener("focus", () => nameEl.select());
+  nameEl.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") { updateBars(); focusSink(); return; }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    goTo(nameEl.value.trim());
+  });
+  nameEl.addEventListener("blur", () => setTimeout(() => updateBars(), 0));
+  function goTo(text) {
+    let t = text, sid = G.sid;
+    const named = Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.toLowerCase());
+    if (named) t = G.model.book.names[named];
+    const table = (G.model.sheets[G.sid].tables || []).find((x) => x.name && x.name.toLowerCase() === text.toLowerCase());
+    if (table) t = table.range;
+    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(t);
+    if (m) { sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); t = m[3]; }
+    const g = parseRange(t.replace(/\$/g, ""));
+    if (!g || !sid) { toast(`No cell or range called “${text}”`, { error: true }); return; }
+    if (sid !== G.sid) switchSheet(sid);
+    const r2 = Math.min(g.r2, FULL_R), c2 = Math.min(g.c2, FULL_C);
+    setSel(g.r1, g.c1, { range: { r1: g.r1, c1: g.c1, r2, c2 } });
+    grid.reveal(g.r1, g.c1);
+    focusSink();
+  }
+  X.goTo = goTo;
+  $(".sx-name-more").addEventListener("click", (e) => menus.nameMenu(e.currentTarget));
+
+  const sumEl = foot.querySelector(".sx-sum");
+  let sumKind = "sum";
+  try { sumKind = localStorage.getItem("oa-sheet-sum") || "sum"; } catch {}
+  function stats() {
+    let sum = 0, count = 0, n = 0, min = Infinity, max = -Infinity, seen = 0;
+    for (const g0 of G.sel.ranges) {
+      const g = X.clip(g0);
+      for (let r = g.r1; r <= g.r2; r++) {
+        if (G.hiddenRows.has(r)) continue;
+        for (let c = g.c1; c <= g.c2; c++) {
+          if (++seen > 300000) break;
+          const v = G.engine.value(G.sid, r, c);
+          if (v == null || v === "") continue;
+          count++;
+          if (typeof v === "number") { n++; sum += v; if (v < min) min = v; if (v > max) max = v; }
+        }
+      }
+    }
+    return { sum, count, n, min, max, average: n ? sum / n : 0 };
+  }
+  function updateSum() {
+    const g = selRange();
+    const many = G.sel.ranges.length > 1 || g.r1 !== g.r2 || g.c1 !== g.c2;
+    if (!many) { sumEl.hidden = true; return; }
+    const s = stats();
+    if (!s.count) { sumEl.hidden = true; return; }
+    const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[sumKind];
+    const val = sumKind === "count" ? s.count : !s.n ? null : s[sumKind];
+    sumEl.hidden = false;
+    sumEl.innerHTML = `${label} ${val == null ? "–" : esc(fmtThousands(val))}${icon("down", 12)}`;
+    sumEl._stats = s;
+  }
+  // The readout: at most two decimals, thousands grouped, in the sheet's locale (78.33, 470, 1,591.5).
+  function fmtThousands(v) {
+    const n = Number(v);
+    if (Math.abs(n) >= 1e15) return displayGeneral(n, G.model.book.locale);
+    try { return new Intl.NumberFormat(G.model.book.locale || "en-US", { maximumFractionDigits: 2 }).format(n); } catch { return String(Math.round(n * 100) / 100); }
+  }
+  sumEl.addEventListener("click", () => {
+    const s = sumEl._stats || stats();
+    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : fmtThousands(v), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
+    openMenu(sumEl, [it("sum", "Sum", s.n ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
+  });
+
+  // An empty sheet's strip: ask the agent, or import.
+  function updateEmpty() {
+    const S = G.sheet();
+    const empty = !G.readOnly && S && !Object.keys(S.cells).length && !(S.charts || []).length && !G.editing;
+    menus.showStrip(empty);
+  }
+
+  // ---------- the pointer on the grid
+
+  const sc = grid.scroller;
+  let drag = null;
+  let lastClick = { t: 0, r: -1, c: -1 };
+  sc.addEventListener("pointerdown", (e) => {
+    if (e.button === 2) return;
+    if (e.button !== 0) return;
+    closeMenu();
+    const h = grid.hit(e.clientX, e.clientY);
+    // the scroll bars
+    if (e.offsetX > sc.clientWidth || e.offsetY > sc.clientHeight) return;
+    e.preventDefault();
+    const E = G.editing;
+    if (E && E.formula && (h.area === "cell") && pointable()) { startPoint(h, e); return; }
+    if (E) { if (!commitEdit()) return; }
+    sc.setPointerCapture(e.pointerId);
+    const add = e.metaKey || e.ctrlKey;
+    if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }
+    if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
+    if (h.area === "fill" && !G.readOnly) { drag = { kind: "fill", src: selRange() }; focusSink(); return; }
+    if (h.area === "colhead") {
+      if (e.shiftKey) setSel(0, G.sel.c, { extend: true, end: { r: FULL_R, c: h.c } });
+      else setSel(0, h.c, { range: { r1: 0, c1: h.c, r2: FULL_R, c2: h.c }, add });
+      drag = { kind: "cols", c0: e.shiftKey ? G.sel.c : h.c };
+      focusSink();
+      return;
+    }
+    if (h.area === "rowhead") {
+      if (e.shiftKey) setSel(G.sel.r, 0, { extend: true, end: { r: h.r, c: FULL_C } });
+      else setSel(h.r, 0, { range: { r1: h.r, c1: 0, r2: h.r, c2: FULL_C }, add });
+      drag = { kind: "rows", r0: e.shiftKey ? G.sel.r : h.r };
+      focusSink();
+      return;
+    }
+    // a cell: its checkbox, its dropdown chip
+    const now = Date.now();
+    const dbl = now - lastClick.t < 400 && lastClick.r === h.r && lastClick.c === h.c;
+    lastClick = { t: now, r: h.r, c: h.c };
+    if (e.shiftKey) setSel(h.r, h.c, { extend: true, end: { r: h.r, c: h.c } });
+    else setSel(h.r, h.c, { add });
+    focusSink();
+    const cell = X.cell(h.r, h.c);
+    if (!e.shiftKey && !add && cell?.type === "checkbox" && onCheckbox(h)) { toggleCheck(h.r, h.c); return; }
+    if (!e.shiftKey && !add && (cell?.type === "dropdown" || cell?.type === "person") && !dbl && G.sel.r === h.r) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22 || cell.type === "dropdown") { /* open on the second click: one click selects */ } }
+    if (dbl) {
+      if (cell?.type === "dropdown" || cell?.type === "person") { menus.pickOption(h.r, h.c); return; }
+      if (cell?.type === "date") { menus.datePicker(h.r, h.c); return; }
+      startEdit();
+      return;
+    }
+    side.cellClicked(h.r, h.c);
+    if (!e.shiftKey && !add) pivot.clicked(h.r, h.c);
+    drag = { kind: "cells", add };
+  });
+  function onCheckbox(h) { const b = grid.cellBox(h.r, h.c); const st = X.cell(h.r, h.c)?.s || {}; const x0 = st.al === "left" ? b.x + 5 : st.al === "right" ? b.x + b.w - 18 : b.x + (b.w - 13) / 2; return h.vx >= x0 - 4 && h.vx <= x0 + 17; }
+  let autoScroll = null;
+  sc.addEventListener("pointermove", (e) => {
+    const h = grid.hit(e.clientX, e.clientY);
+    if (!drag) {
+      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
+      side.hover(h);
+      return;
+    }
+    dragTo(e.clientX, e.clientY);
+    // scroll when the pointer leaves the grid
+    const b = sc.getBoundingClientRect();
+    const dx = e.clientX < b.left + 50 ? -1 : e.clientX > b.right - 20 ? 1 : 0, dy = e.clientY < b.top + 30 ? -1 : e.clientY > b.bottom - 20 ? 1 : 0;
+    clearInterval(autoScroll);
+    if (dx || dy) autoScroll = setInterval(() => { sc.scrollLeft += dx * 24; sc.scrollTop += dy * 24; dragTo(e.clientX, e.clientY); }, 30);
+  });
+  function dragTo(x, y) {
+    const h = grid.hit(x, y);
+    if (!drag) return;
+    const r = Math.max(0, h.r ?? 0), c = Math.max(0, h.c ?? 0);
+    if (drag.kind === "cells" && h.r != null) { if (G.sel.end.r !== r || G.sel.end.c !== c) setSel(r, c, { extend: true, end: { r, c } }); }
+    else if (drag.kind === "cols" && h.c != null) setSel(0, drag.c0, { extend: true, end: { r: FULL_R, c } });
+    else if (drag.kind === "rows" && h.r != null) setSel(drag.r0, 0, { extend: true, end: { r, c: FULL_C } });
+    else if (drag.kind === "fill" && h.r != null) {
+      const s = drag.src;
+      const dDown = r - s.r2, dUp = s.r1 - r, dRight = c - s.c2, dLeft = s.c1 - c;
+      const best = Math.max(dDown, dUp, dRight, dLeft);
+      let t = null;
+      if (best > 0) {
+        if (best === dDown) t = { ...s, r2: r }; else if (best === dUp) t = { ...s, r1: r };
+        else if (best === dRight) t = { ...s, c2: c }; else t = { ...s, c1: c };
+      }
+      G.fillTo = t;
+      grid.schedule();
+    } else if (drag.kind === "point" && h.r != null) pointTo(r, c);
+  }
+  addEventListener("pointerup", () => {
+    clearInterval(autoScroll);
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (d.kind === "fill") {
+      const t = G.fillTo;
+      G.fillTo = null;
+      if (t) guard([t]).then((y) => { if (y && apply([{ op: "cells.fill", from: rangeText(d.src), to: rangeText(t) }])) setSel(t.r1, t.c1, { range: t }); });
+      grid.schedule();
+    }
+    if (d.kind === "point") { (G.editing?.from === "bar" ? inputEl : edText).focus(); }
+  });
+
+  // column and row edges: drag to resize, double-click to fit
+  let lastEdge = { t: 0, k: "" };
+  function startResize(h, e) {
+    const isCol = h.area === "colEdge";
+    const idx = isCol ? h.c : h.r;
+    const k = `${h.area}:${idx}`;
+    const sel = selRange();
+    const whole = isCol ? (sel.r1 === 0 && sel.r2 >= FULL_R && idx >= sel.c1 && idx <= sel.c2) : (sel.c1 === 0 && sel.c2 >= FULL_C && idx >= sel.r1 && idx <= sel.r2);
+    const span = whole ? (isCol ? [sel.c1, sel.c2] : [sel.r1, sel.r2]) : [idx, idx];
+    if (Date.now() - lastEdge.t < 400 && lastEdge.k === k) {
+      const ops = [];
+      for (let i = span[0]; i <= span[1]; i++) ops.push(isCol ? { op: "cols.resize", at: colName(i), size: grid.fitWidth(i) } : { op: "rows.resize", at: i + 1, size: grid.fitHeight(i) });
+      apply(ops);
+      lastEdge = { t: 0, k: "" };
+      return;
+    }
+    lastEdge = { t: Date.now(), k };
+    const start = isCol ? e.clientX : e.clientY;
+    const size0 = isCol ? grid.colW(idx) : grid.rowH(idx);
+    const line = document.createElement("div");
+    line.className = "sx-resize " + (isCol ? "col" : "row");
+    grid.over.append(line);
+    const place = (v) => { const b = grid.cellBox(isCol ? 0 : idx, isCol ? idx : 0); if (isCol) { line.style.left = (b.x + v) + "px"; } else line.style.top = (b.y + v) + "px"; };
+    let size = size0;
+    place(size);
+    const mv = (ev) => { size = Math.max(isCol ? 20 : 12, size0 + ((isCol ? ev.clientX : ev.clientY) - start)); place(size); };
+    const up = () => {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+      line.remove();
+      if (Math.round(size) === size0) return;
+      apply([isCol ? { op: "cols.resize", at: colName(span[0]), count: span[1] - span[0] + 1, size: Math.round(size) } : { op: "rows.resize", at: span[0] + 1, count: span[1] - span[0] + 1, size: Math.round(size) }]);
+    };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", up);
+  }
+
+  // right-click: the cell menu, or a header's
+  sc.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const h = grid.hit(e.clientX, e.clientY);
+    if (G.editing) commitEdit();
+    const inSel = (r, c) => G.sel.ranges.some((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
+    if (h.area === "colhead") { if (!inSel(0, h.c) || selRange().r2 < FULL_R) setSel(0, h.c, { range: { r1: 0, c1: h.c, r2: FULL_R, c2: h.c } }); menus.headerMenu("col", e.clientX, e.clientY); return; }
+    if (h.area === "rowhead") { if (!inSel(h.r, 0) || selRange().c2 < FULL_C) setSel(h.r, 0, { range: { r1: h.r, c1: 0, r2: h.r, c2: FULL_C } }); menus.headerMenu("row", e.clientX, e.clientY); return; }
+    if (h.area === "cell") { if (!inSel(h.r, h.c)) setSel(h.r, h.c); menus.cellMenu(e.clientX, e.clientY); }
+  });
+
+  // pointing at cells while typing a formula puts in their reference
+  function pointable() {
+    const el = G.editing.from === "bar" ? inputEl : edText;
+    const before = el.value.slice(0, el.selectionStart).replace(/\s+$/, "");
+    if (G.editing.point && el.selectionStart === G.editing.point.end) return true;
+    return /[=(,;+\-*/^&<>:]$/.test(before);
+  }
+  function startPoint(h, e) {
+    const E = G.editing;
+    const el = E.from === "bar" ? inputEl : edText;
+    if (!(E.point && el.selectionStart === E.point.end)) E.point = { start: el.selectionStart, end: el.selectionEnd, r0: h.r, c0: h.c };
+    else { E.point.r0 = h.r; E.point.c0 = h.c; }
+    drag = { kind: "point" };
+    pointTo(h.r, h.c);
+    e.preventDefault();
+  }
+  function pointTo(r, c) {
+    const E = G.editing;
+    if (!E?.point) return;
+    const el = E.from === "bar" ? inputEl : edText;
+    const g = norm({ r: E.point.r0, c: E.point.c0 }, { r, c });
+    let ref = g.r1 === g.r2 && g.c1 === g.c2 ? addr(g.r1, g.c1) : rangeText(g);
+    if (G.sid !== E.sid) ref = `${sheetRef(sheetName(G.sid))}!${ref}`;
+    el.value = el.value.slice(0, E.point.start) + ref + el.value.slice(E.point.end);
+    E.point.end = E.point.start + ref.length;
+    el.setSelectionRange(E.point.end, E.point.end);
+    const keep = E.point;
+    onEditInput(el);
+    E.point = keep;
+  }
+
+  // ---------- the keyboard on the grid (the focus sits in a hidden field, which also takes copy and paste)
+
+  function focusSink() { if (document.activeElement !== sink) sink.focus({ preventScroll: true }); }
+  X.focusSink = focusSink;
+  let pasteValues = false;
+  addEventListener("keydown", () => { lastClick.t = 0; }, true);
+  sink.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey, k = e.key;
+    if (G.editing) return;
+    if (k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight") {
+      e.preventDefault();
+      const dr = k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, dc = k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0;
+      if (mod) jump(dr, dc, { extend: e.shiftKey }); else move(dr, dc, { extend: e.shiftKey });
+      return;
+    }
+    if (k === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; return; }
+    if (k === "Enter" && !mod) {
+      e.preventDefault();
+      if (e.shiftKey) { move(-1, 0); return; }
+      startEdit();
+      return;
+    }
+    if (k === "F2") { e.preventDefault(); startEdit(); return; }
+    if (k === "Escape") { if (G.copied) { G.copied = null; grid.schedule(); } side.escape(); return; }
+    if (k === "Home") { e.preventDefault(); if (mod) setSel(0, 0); else setSel(G.sel.r, 0); grid.reveal(G.sel.r, G.sel.c); return; }
+    if (k === "End") { e.preventDefault(); const b = G.engine.bounds(G.sid); if (mod) setSel(Math.max(0, b.rows - 1), Math.max(0, b.cols - 1)); else setSel(G.sel.r, Math.max(0, b.cols - 1)); grid.reveal(G.sel.r, G.sel.c); return; }
+    if (k === "PageDown" || k === "PageUp") { e.preventDefault(); const n = grid.visibleRows().count; move(k === "PageDown" ? n : -n, 0, { extend: e.shiftKey }); return; }
+    if (k === "Backspace" || k === "Delete") { e.preventDefault(); clearSel(); return; }
+    if (mod && !e.altKey) {
+      const key = k.toLowerCase();
+      if (key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+      if (key === "y") { e.preventDefault(); redo(); return; }
+      if (key === "a") { e.preventDefault(); setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); return; }
+      if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
+      if (key === "v" && e.shiftKey) { pasteValues = true; return; }   // the paste event follows
+    }
+    if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.commentOn(G.sel.r, G.sel.c); return; }
+    if (k === " " && X.cell(G.sel.r, G.sel.c)?.type === "checkbox") { e.preventDefault(); toggleCheck(G.sel.r, G.sel.c); return; }
+    if (!mod && !e.altKey && k.length === 1) {
+      e.preventDefault();
+      if (k === "@") { menus.atMenu(); return; }
+      const cell = X.cell(G.sel.r, G.sel.c);
+      if (cell?.type === "checkbox") return;
+      if (isProtected(G.sel.r, G.sel.c)) { guard([{ r1: G.sel.r, c1: G.sel.c, r2: G.sel.r, c2: G.sel.c }]).then((y) => y && startEdit({ text: k, origin: "type" })); return; }
+      startEdit({ text: k, origin: "type" });
+    }
+  });
+  // composed text (accents, IME) starts an edit too
+  sink.addEventListener("input", () => { const v = sink.value; sink.value = ""; if (v && !G.editing && !G.readOnly) startEdit({ text: v, origin: "type" }); });
+
+  async function clearSel() {
+    if (G.readOnly) return;
+    if (!(await guard())) return;
+    const ops = G.sel.ranges.map((g) => ({ op: "cells.clear", range: rangeText(X.clip(g)), what: "contents" }));
+    apply(ops);
+  }
+  X.clearSel = clearSel;
+
+  // ---------- copy, cut and paste: tab-separated text and an HTML table for other apps; formulas move within the sheet
+
+  function blockOf(g) {
+    const rows = [], vals = [];
+    for (let r = g.r1; r <= g.r2; r++) {
+      if (G.hiddenRows.has(r)) continue;
+      const row = [], vrow = [];
+      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(G.sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); }
+      rows.push(row); vals.push(vrow);
+    }
+    return { rows, vals };
+  }
+  let clip = null;
+  function copySelection(cut, ev = null) {
+    const g = X.clip(selRange());
+    const { rows, vals } = blockOf(g);
+    const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
+    const S = G.sheet();
+    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(g.r1 + i, g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${css}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+    clip = { sid: G.sid, g, cut, tsv, vals };
+    G.copied = { sid: G.sid, g };
+    if (ev) { ev.clipboardData.setData("text/plain", tsv); ev.clipboardData.setData("text/html", html); }
+    else {
+      try { navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([tsv], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]); } catch { navigator.clipboard?.writeText(tsv); }
+    }
+    grid.schedule();
+    tickCopy();
+  }
+  function tickCopy() { if (!G.copied) return; grid.schedule(); setTimeout(tickCopy, 120); }
+  document.addEventListener("copy", (e) => { if (document.activeElement !== sink || G.editing) return; e.preventDefault(); if (side.copySelected?.(e)) return; copySelection(false, e); });
+  document.addEventListener("cut", (e) => { if (document.activeElement !== sink || G.editing || G.readOnly) return; e.preventDefault(); copySelection(true, e); });
+  document.addEventListener("paste", (e) => {
+    if (document.activeElement !== sink || G.editing) return;
+    e.preventDefault();
+    const text = e.clipboardData.getData("text/plain"), html = e.clipboardData.getData("text/html");
+    paste(text, html, pasteValues);
+    pasteValues = false;
+  });
+  async function pasteFromClipboard(values = false) {
+    const read = async () => {
+      let text = "", html = "";
+      try {
+        const items = await navigator.clipboard.read();
+        for (const it of items) {
+          if (it.types.includes("text/html")) html = await (await it.getType("text/html")).text();
+          if (it.types.includes("text/plain")) text = await (await it.getType("text/plain")).text();
+        }
+      } catch { try { text = await navigator.clipboard.readText(); } catch { return null; } }
+      return { text, html };
+    };
+    // a browser may refuse, or keep the page waiting on a permission: give it a moment
+    const got = await Promise.race([read(), new Promise((r) => setTimeout(() => r(null), 1500))]);
+    if (got && (got.text || got.html)) { paste(got.text, got.html, values); return; }
+    // what was copied on this page still pastes
+    if (clip) { paste(clip.tsv, "", values); return; }
+    toast(`Paste with ${K("⌘V")}`);
+  }
+  async function paste(text, html, values) {
+    if (G.readOnly) return;
+    const at = { r: selRange().r1, c: selRange().c1 };
+    // from this page: the block itself, formulas moving
+    if (clip && text.replace(/\r/g, "") === clip.tsv && G.model.sheets[clip.sid]) {
+      const h = clip.g.r2 - clip.g.r1, w = clip.g.c2 - clip.g.c1;
+      const to = { r1: at.r, c1: at.c, r2: at.r + h, c2: at.c + w };
+      if (!(await guard([to]))) return;
+      if (values) apply([{ op: "cells.set", at: addr(at.r, at.c), values: clip.vals, raw: true }]);
+      else apply([{ op: "cells.copy", fromSheet: clip.sid, from: rangeText(clip.g), to: addr(at.r, at.c), ...(clip.cut ? { cut: true } : {}) }]);
+      if (clip.cut) { clip = null; G.copied = null; }
+      setSel(at.r, at.c, { range: to });
+      return;
+    }
+    let rows = null;
+    if (html && /<table/i.test(html)) {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const t = doc.querySelector("table");
+      if (t) {
+        rows = [];
+        const taken = new Map();
+        [...t.rows].forEach((tr, i) => {
+          const row = rows[i] = rows[i] || [];
+          let j = 0;
+          for (const td of tr.cells) {
+            while (taken.has(`${i},${j}`)) j++;
+            row[j] = td.innerText != null && td.innerText !== "" ? td.innerText.trim() : td.textContent.replace(/\s+/g, " ").trim();
+            const rs = Number(td.rowSpan) || 1, cs = Number(td.colSpan) || 1;
+            for (let a = 0; a < rs; a++) for (let b = 0; b < cs; b++) if (a || b) { taken.set(`${i + a},${j + b}`, 1); (rows[i + a] = rows[i + a] || [])[j + b] = ""; }
+            j += cs;
+          }
+        });
+        rows = rows.map((r) => Array.from(r, (x) => x ?? ""));
+      }
+    }
+    if (!rows) {
+      const t = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+      if (!t) return;
+      rows = parseTsv(t);
+    }
+    if (!rows.length) return;
+    const w = Math.max(...rows.map((r) => r.length));
+    const to = { r1: at.r, c1: at.c, r2: at.r + rows.length - 1, c2: at.c + w - 1 };
+    if (!(await guard([to]))) return;
+    const vals = rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null ? "" : r[j])).map((x) => (x === "" ? null : x)));
+    if (apply([{ op: "cells.set", at: addr(at.r, at.c), values: vals }])) {
+      setSel(at.r, at.c, { range: to });
+      afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
+    }
+  }
+  function parseTsv(t) {
+    const rows = [];
+    let row = [], cur = "", q = false;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (q) { if (ch === '"' && t[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; continue; }
+      if (ch === '"' && cur === "") { q = true; continue; }
+      if (ch === "\t") { row.push(cur); cur = ""; continue; }
+      if (ch === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; continue; }
+      cur += ch;
+    }
+    row.push(cur); rows.push(row);
+    return rows;
+  }
+
+  // ---------- grid hooks
+
+  G.fillHandle = () => {
+    if (G.editing || G.readOnly || G.sel.ranges.length !== 1) return null;
+    const g = selRange();
+    if (g.r2 >= FULL_R || g.c2 >= FULL_C) return null;
+    const b = grid.boxOf(g);
+    return { x: b.x + b.w - 1, y: b.y + b.h - 1 };
+  };
+  G.filteredTables = () => (G.sheet().tables || []).filter((t) => t.filters || t.query).map((t) => parseRange(t.range)).filter(Boolean);
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); menus.place(); };
+  G.onScroll = () => { closeMenu(); };
+
+  // ---------- versions: an older one shown read-only
+
+  async function showVersion(v, data) {
+    if (G.editing) commitEdit();
+    if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine };
+    G.viewing.v = v;
+    G.model = { book: data.book, sheets: data.sheets };
+    G.engine = createEngine(G.model);
+    if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
+    document.body.classList.add("sx-viewing");
+    const bar = stage.querySelector(".sx-version");
+    bar.hidden = false;
+    const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(v.author?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
+    bar.querySelector(".sx-restore").addEventListener("click", async () => {
+      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
+    });
+    G.hiddenRows = hiddenNow();
+    grid.layout(); renderTabs(); updateBars();
+    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+  }
+  function closeVersion() {
+    if (!G.viewing) return;
+    G.model = G.viewing.liveModel;
+    G.engine = G.viewing.liveEngine;
+    G.viewing = null;
+    G.engine.rebuild();
+    document.body.classList.remove("sx-viewing");
+    stage.querySelector(".sx-version").hidden = true;
+    if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
+    G.hiddenRows = hiddenNow();
+    grid.layout(); renderTabs(); updateBars();
+    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+    side.versionClosed?.();
+  }
+  X.showVersion = showVersion;
+  X.closeVersion = closeVersion;
+
+  // ---------- the top bar's +, and the title menu
+
+  $("#sx-new-btn").addEventListener("click", (e) => menus.newMenu(e.currentTarget));
+  $("#sx-comments").addEventListener("click", () => side.openPanel());
+
+  // volatile formulas (TODAY, NOW) once a minute
+  setInterval(() => { if (!G.viewing && G.engine.formulaCount()) { G.engine.tick(); grid.schedule(); } }, 60000);
+  addEventListener("beforeunload", (e) => { if (SY.queue.length || SY.inflight) { flush(); e.preventDefault(); } });
+
+  renderTabs();
+  updateBars();
+  // a comment linked from elsewhere
+  const cm = /^#comment-(.+)$/.exec(location.hash);
+  ctx.threads.load().then(() => { side.threadsLoaded(); if (cm) side.openThread(cm[1]); });
+  if (!A.readOnly) focusSink();
+
+  return {
+    onChange,
+    refresh: () => refetch(true),
+    history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
+    closePanels() { side.closePanel(); },
+    renamed: () => {},
+    findIn: (q) => side.findIn(q),
+    exportItems: () => side.exportItems(),
+    moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
+  };
+}

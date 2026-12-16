@@ -1,0 +1,9 @@
+# Pulled canvases are the owner's designs, not this tool's code: they stay out of the repo.
+/canvases/
+node_modules/
+.DS_Store
+/shots/
+# Artifacts made in OpenRender live here by default (OPENRENDER_DATA moves them).
+/data/
+# Worktrees and local Claude Code state.
+/.claude/
