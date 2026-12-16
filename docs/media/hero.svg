@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="OpenRender: designs, whiteboards, docs, slides, sheets and dashboards that your agent builds while you watch, on your own machine.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3730A3"/>
+      <stop offset=".5" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".78" cy=".2" r=".6">
+      <stop offset="0" stop-color="#BAE6FD" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#BAE6FD" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.3" fill="#fff" fill-opacity=".13"/>
+    </pattern>
+    <linearGradient id="phone" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#1E1B4B" flood-opacity=".35"/>
+    </filter>
+    <clipPath id="card"><rect x="0" y="0" width="1280" height="420" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1280" height="420" fill="url(#bg)"/>
+    <rect width="1280" height="420" fill="url(#glow)"/>
+    <rect width="1280" height="420" fill="url(#dots)"/>
+    <path d="M-20 360 C 220 300, 420 400, 660 330 S 1080 250, 1300 300" fill="none" stroke="#E0E7FF" stroke-opacity=".35" stroke-width="3" stroke-dasharray="2 14" stroke-linecap="round"/>
+  </g>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <rect x="64" y="64" width="196" height="32" rx="16" fill="#fff" fill-opacity=".16"/>
+    <text x="162" y="85" text-anchor="middle" font-size="13" font-weight="700" letter-spacing="1.6" fill="#E0E7FF">OPEN SOURCE · MIT</text>
+
+    <text x="62" y="178" font-size="84" font-weight="800" letter-spacing="-2.5" fill="#fff">OpenRender</text>
+    <text x="64" y="226" font-size="23" fill="#E0E7FF">Designs, whiteboards, docs, slides, sheets and dashboards</text>
+    <text x="64" y="258" font-size="23" fill="#E0E7FF">that your agent builds while you watch. On your machine.</text>
+
+    <g font-size="14" font-weight="600" fill="#fff">
+      <rect x="64" y="300" width="78" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="103" y="321" text-anchor="middle">Design</text>
+      <rect x="150" y="300" width="112" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="206" y="321" text-anchor="middle">Whiteboard</text>
+      <rect x="270" y="300" width="64" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="302" y="321" text-anchor="middle">Docs</text>
+      <rect x="342" y="300" width="70" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="377" y="321" text-anchor="middle">Slides</text>
+      <rect x="420" y="300" width="72" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="456" y="321" text-anchor="middle">Sheets</text>
+      <rect x="500" y="300" width="60" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="530" y="321" text-anchor="middle">Data</text>
+      <rect x="568" y="300" width="132" height="32" rx="10" fill="#fff" fill-opacity=".16"/><text x="634" y="321" text-anchor="middle">Design system</text>
+    </g>
+  </g>
+
+  <!-- the app window -->
+  <g filter="url(#shadow)">
+    <rect x="770" y="60" width="450" height="300" rx="18" fill="#F5F7FF"/>
+  </g>
+  <rect x="770" y="60" width="450" height="38" rx="18" fill="#fff"/>
+  <rect x="770" y="80" width="450" height="18" fill="#fff"/>
+  <line x1="770" y1="98" x2="1220" y2="98" stroke="#E2E8F0"/>
+  <circle cx="792" cy="79" r="5" fill="#C7D2FE"/><circle cx="808" cy="79" r="5" fill="#DDD6FE"/><circle cx="824" cy="79" r="5" fill="#BAE6FD"/>
+  <rect x="846" y="73" width="110" height="12" rx="6" fill="#E0E7FF"/>
+
+  <!-- three boards -->
+  <rect x="796" y="120" width="92" height="170" rx="12" fill="url(#phone)"/>
+  <rect x="808" y="146" width="56" height="9" rx="4" fill="#fff" fill-opacity=".9"/>
+  <rect x="808" y="161" width="40" height="9" rx="4" fill="#fff" fill-opacity=".9"/>
+  <path d="M796 236 C 820 226, 840 248, 888 226" fill="none" stroke="#BAE6FD" stroke-width="3"/>
+  <rect x="806" y="262" width="72" height="16" rx="8" fill="#fff"/>
+
+  <path d="M894 205 L 914 205" stroke="#94A3B8" stroke-width="2"/><path d="M912 200 L 919 205 L 912 210 Z" fill="#94A3B8"/>
+
+  <rect x="924" y="120" width="92" height="170" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="936" y="138" width="60" height="9" rx="4" fill="#1E1B4B"/>
+  <rect x="936" y="160" width="68" height="22" rx="7" fill="#EEF2FF"/>
+  <rect x="936" y="188" width="68" height="22" rx="7" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/>
+  <rect x="936" y="216" width="68" height="22" rx="7" fill="#EEF2FF"/>
+  <rect x="934" y="262" width="72" height="16" rx="8" fill="#6366F1"/>
+
+  <path d="M1022 205 L 1042 205" stroke="#94A3B8" stroke-width="2"/><path d="M1040 200 L 1047 205 L 1040 210 Z" fill="#94A3B8"/>
+
+  <rect x="1052" y="120" width="92" height="170" rx="12" fill="#fff" stroke="#E2E8F0"/>
+  <rect x="1052" y="120" width="92" height="64" rx="12" fill="url(#phone)"/>
+  <rect x="1052" y="166" width="92" height="18" fill="url(#phone)"/>
+  <circle cx="1074" cy="152" r="12" fill="none" stroke="#C7D2FE" stroke-width="4"/>
+  <rect x="1094" y="146" width="38" height="8" rx="4" fill="#fff"/>
+  <rect x="1062" y="196" width="72" height="18" rx="6" fill="#F1F5F9"/>
+  <rect x="1062" y="220" width="72" height="18" rx="6" fill="#F1F5F9"/>
+  <rect x="1062" y="262" width="72" height="16" rx="8" fill="#6366F1"/>
+
+  <!-- sticky -->
+  <rect x="1150" y="230" width="56" height="52" rx="3" fill="#FDE68A" transform="rotate(4 1178 256)"/>
+  <rect x="1158" y="242" width="36" height="5" rx="2" fill="#92400E" fill-opacity=".45" transform="rotate(4 1178 256)"/>
+  <rect x="1158" y="252" width="28" height="5" rx="2" fill="#92400E" fill-opacity=".45" transform="rotate(4 1178 256)"/>
+
+  <!-- comment thread -->
+  <g filter="url(#shadow)">
+    <rect x="930" y="300" width="268" height="88" rx="14" fill="#fff"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5">
+    <circle cx="952" cy="322" r="10" fill="#38BDF8"/><text x="952" y="326.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">Y</text>
+    <text x="970" y="326.5" fill="#1E293B">Make the headline bolder?</text>
+    <circle cx="952" cy="360" r="10" fill="#7C3AED"/><path d="M952 353 L 954 358 L 959 360 L 954 362 L 952 367 L 950 362 L 945 360 L 950 358 Z" fill="#fff"/>
+    <text x="970" y="356" font-weight="700" fill="#1E293B">Agent</text>
+    <text x="970" y="372" fill="#475569">Done: bigger, heavier, tighter lines.</text>
+  </g>
+</svg>
