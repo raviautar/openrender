@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The signed-in viewer routes run OpenRender's own server code from the repo root.
   outputFileTracingRoot: path.join(__dirname, ".."),
-  outputFileTracingIncludes: { "/**": ["../package.json", "../lib/**", "../viewer/**"] },
+  outputFileTracingIncludes: { "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**"] },
   images: { formats: ["image/avif", "image/webp"] },
 };
 
