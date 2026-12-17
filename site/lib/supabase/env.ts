@@ -19,6 +19,25 @@ export function isConfigured(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 }
 
+// Hosts a sign-in may come back to, each also on the Supabase project's redirect allow list. A sign-in started on
+// one of them returns to it, so its own cookies (the PKCE code verifier, the session) are the ones used.
+const AUTH_HOSTS = new Set([
+  "openrender-site.vercel.app",
+  "openrender-staging.vercel.app",
+  "openrender-staging-critic.vercel.app",
+  "openrender-staging-first.vercel.app",
+]);
+
+// Where Google, GitHub and the email link send people back: the request's host when it's on the list (or a local
+// dev server), else NEXT_PUBLIC_SITE_URL.
+export function authOrigin(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = (forwarded || new URL(request.url).host).toLowerCase();
+  if (AUTH_HOSTS.has(host)) return `https://${host}`;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return `http://${host}`;
+  return siteUrl(request);
+}
+
 // The origin links point back to: the env var when set, else the request's own.
 export function siteUrl(request?: Request): string {
   const v = (process.env.NEXT_PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");

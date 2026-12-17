@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { isConfigured, siteUrl } from "@/lib/supabase/env";
+import { isConfigured, authOrigin } from "@/lib/supabase/env";
 import { codeOf, form, go, notConfigured, safeNext } from "@/lib/supabase/auth";
 
 // A sign-in link by email (makes the account if there isn't one). Form fields: email, next?
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: `${siteUrl(request)}/api/auth/callback?next=${encodeURIComponent(next)}`, shouldCreateUser: true },
+    options: { emailRedirectTo: `${authOrigin(request)}/api/auth/callback?next=${encodeURIComponent(next)}`, shouldCreateUser: true },
   });
   if (error) return go(request, "/signin", { error: codeOf(error.message), next: f.next });
   return go(request, "/signin", { sent: "1" });
