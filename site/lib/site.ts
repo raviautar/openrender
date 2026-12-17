@@ -19,7 +19,7 @@ export const footer: { title: string; links: Link[] }[] = [
     ],
   },
   {
-    title: "Docs",
+    title: "Learn",
     links: [
       { label: "Docs", href: "/docs" },
       { label: "Agent guide", href: "/agent-guide" },
