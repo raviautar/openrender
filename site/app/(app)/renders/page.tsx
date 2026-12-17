@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { io } from "next/cache";
 import { personAndClient, theHost } from "@/lib/supabase/hosted";
 import { Banner } from "../banner";
-import { CountUp } from "../count-up";
 import { RendersList, type Render } from "./renders-list";
 
 export const metadata: Metadata = { title: "Your renders" };
@@ -39,16 +38,10 @@ async function List({ searchParams }: { searchParams: Query }) {
     : q.error === "delete_failed" ? "Couldn't delete it just now. Try again."
     : q.error ? "That didn't work. Try again." : null;
   const renders = (await theHost().list(supabase, user)) as Render[];
-  const count = (k: string) => renders.filter((r) => r.type === k).length;
   return (
     <>
       {error && <p className="app-error" role="alert">{error}</p>}
       {q.deleted && <p className="app-note" role="status">Moved to the trash.</p>}
-      <div className="app-stats">
-        <div><strong><CountUp value={renders.length} /></strong><span>Renders</span></div>
-        <div><strong><CountUp value={count("design")} /></strong><span>Designs</span></div>
-        <div><strong><CountUp value={count("doc")} /></strong><span>Docs</span></div>
-      </div>
       <RendersList initial={renders} now={Date.now()} />
     </>
   );

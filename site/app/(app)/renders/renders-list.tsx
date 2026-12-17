@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CountUp } from "../count-up";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; updatedAt: string };
@@ -27,6 +28,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
 
+  const count = (k: string) => items.filter((r) => r.type === k).length;
   const kinds = useMemo(() => [...new Set(items.map((r) => r.type))], [items]);
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -68,6 +70,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   return (
     <>
+      <div className="app-stats">
+        <div><strong><CountUp value={items.length} /></strong><span>Renders</span></div>
+        <div><strong><CountUp value={count("design")} /></strong><span>Designs</span></div>
+        <div><strong><CountUp value={count("doc")} /></strong><span>Docs</span></div>
+      </div>
       <div className="app-tools">
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
