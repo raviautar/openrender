@@ -21,8 +21,8 @@
   .app-name { grid-area: name; padding: 0 4px; }
   .app-name .app-title { font-size: 16px; }
   .app-del { position: absolute; top: 20px; right: 20px; }
-  .app-del summary { background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); opacity: 0; transition: opacity 0.15s; }
-  .app-row:hover .app-del summary, .app-del[open] summary, .app-del summary:focus-visible { opacity: 1; }
+  .app-del .app-link { background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); opacity: 0; transition: opacity 0.15s; }
+  .app-row:hover .app-del .app-link, .app-row:focus-within .app-del .app-link { opacity: 1; }
 
   /* A design: boards on a blue-to-purple ground. */
   .app-thumb[data-kind="design"] { background: linear-gradient(140deg, #3d6df2, #7b61ff 70%, #4fb3f6 120%); }

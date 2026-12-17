@@ -4,7 +4,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CountUp } from "../count-up";
 import "./list.css";
 
-export type Render = { id: string; type: string; title: string; summary?: string; updatedAt: string };
+export type Render = { id: string; type: string; title: string; summary?: string; updatedAt: string; createdAt?: string };
+
+// A render without a title of its own goes by its kind and when it was made ("Doc, 17 Dec 17:34").
+function name(r: Render) {
+  if (r.title?.trim() && !/^Untitled( \w+)?$/.test(r.title.trim())) return r.title;
+  const d = new Date(r.createdAt || r.updatedAt);
+  const at = d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+  return `${KIND_LABEL[r.type] || "Render"}, ${at}`;
+}
 
 const KIND_LABEL: Record<string, string> = {
   design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
@@ -47,7 +55,6 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   async function remove(r: Render, e: React.FormEvent) {
     e.preventDefault();
-    (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
     const at = items.findIndex((x) => x.id === r.id);
     setItems((list) => list.filter((x) => x.id !== r.id));
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
@@ -103,18 +110,14 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>
                 <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
-                  <span className="app-title" title={r.title || "Untitled"}>{r.title || "Untitled"}</span>
+                  <span className="app-title" title={name(r)} suppressHydrationWarning>{name(r)}</span>
                   {r.summary ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 <time className="app-when" dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString("en")}>{when(r.updatedAt, now)}</time>
               </a>
-              <details className="app-del">
-                <summary className="app-link" aria-label={`Delete ${r.title || "Untitled"}`}>Delete</summary>
-                <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-pop" onSubmit={(e) => remove(r, e)}>
-                  <span>Move it to the trash?</span>
-                  <button type="submit" className="btn btn-sm btn-dark">Delete</button>
-                </form>
-              </details>
+              <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
+                <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
+              </form>
             </li>
           ))}
         </ul>
@@ -122,7 +125,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
-            <span>{toast.error || <>Deleted <strong>{toast.r.title || "Untitled"}</strong>.</>}</span>
+            <span>{toast.error || <>Deleted <strong>{name(toast.r)}</strong>.</>}</span>
             {!toast.error && <button type="button" onClick={undo}>Undo</button>}
           </div>
         )}

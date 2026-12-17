@@ -3,13 +3,15 @@
 const NAME: Record<string, string> = { design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet" };
 
 // A button that makes a render, named by its kind and the person's own local time ("Design, 17 Dec 16:52") rather
-// than Untitled. Without script the form still posts and the server names it.
+// than Untitled; a doc stays untitled and Your renders names it the same way. Without script the form still posts and the server names it.
 export function NewRender({ kind, className, children }: { kind: string; className: string; children: React.ReactNode }) {
   return (
     <form
       action="/api/renders"
       method="post"
       onSubmit={(e) => {
+        // A doc keeps its own empty Title (the doc page shows a placeholder); the list names it by date instead.
+        if (kind === "doc") return;
         const when = new Date().toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
         (e.currentTarget.elements.namedItem("title") as HTMLInputElement).value = `${NAME[kind] || "Render"}, ${when}`;
       }}
