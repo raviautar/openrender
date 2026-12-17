@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Mark } from "./Logo";
 import { Wave } from "./Wave";
+import { Swap } from "./Swap";
 import { mainNav, productToggle } from "@/lib/site";
 
 const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -131,8 +132,14 @@ export function Nav() {
             ))}
           </div>
           <div className="nav-cta">
-            {session ? (
-              <>
+            <Swap out={<>
+                <Link href="/signin" className="nav-signin">
+                  <Wave>Sign in</Wave>
+                </Link>
+                <Link href="/signup" className="btn btn-primary btn-sm">
+                  <Wave>Start free</Wave>
+                </Link>
+              </>} in={<>
                 <Link href="/renders" className="btn btn-primary btn-sm">
                   <Wave>Your renders</Wave>
                 </Link>
@@ -144,7 +151,7 @@ export function Nav() {
                     <div className="acct-menu" role="menu">
                       <div className="acct-head">
                         <span className="avatar static">{initial}</span>
-                        <span className="acct-email">{session.email || "Signed in"}</span>
+                        <span className="acct-email">{session?.email || "Signed in"}</span>
                       </div>
                       <Link role="menuitem" href="/renders">
                         Your renders
@@ -160,21 +167,20 @@ export function Nav() {
                     </div>
                   )}
                 </div>
-              </>
-            ) : (
-              <>
-                <Link href="/signin" className="nav-signin">
-                  <Wave>Sign in</Wave>
-                </Link>
-                <Link href="/signup" className="btn btn-primary btn-sm">
-                  <Wave>Start free</Wave>
-                </Link>
-              </>
-            )}
+              </>} />
           </div>
-          <Link href={session ? "/renders" : "/signup"} className="btn btn-primary btn-sm nav-mobile-cta">
-            {session ? "Your renders" : "Start free"}
-          </Link>
+          <Swap
+            out={
+              <Link href="/signup" className="btn btn-primary btn-sm nav-mobile-cta">
+                Start free
+              </Link>
+            }
+            in={
+              <Link href="/renders" className="btn btn-primary btn-sm nav-mobile-cta">
+                Your renders
+              </Link>
+            }
+          />
           <button className="menu-btn" aria-label={open ? "Close menu" : "Menu"} aria-expanded={open} onClick={() => {
               if (navRef.current) setSheetTop(navRef.current.getBoundingClientRect().bottom + 8);
               setOpen((o) => !o);
@@ -192,8 +198,14 @@ export function Nav() {
           </Link>
         ))}
         <div className="sheet-cta">
-          {session ? (
-            <>
+          <Swap out={<>
+              <Link href="/signup" className="btn btn-primary btn-block" tabIndex={open ? 0 : -1}>
+                Start free
+              </Link>
+              <Link href="/signin" className="btn btn-ghost btn-block" tabIndex={open ? 0 : -1}>
+                Sign in
+              </Link>
+            </>} in={<>
               <Link href="/renders" className="btn btn-primary btn-block" tabIndex={open ? 0 : -1}>
                 Your renders
               </Link>
@@ -202,17 +214,7 @@ export function Nav() {
                   Sign out
                 </button>
               </form>
-            </>
-          ) : (
-            <>
-              <Link href="/signup" className="btn btn-primary btn-block" tabIndex={open ? 0 : -1}>
-                Start free
-              </Link>
-              <Link href="/signin" className="btn btn-ghost btn-block" tabIndex={open ? 0 : -1}>
-                Sign in
-              </Link>
-            </>
-          )}
+            </>} />
         </div>
       </div>
     </>

@@ -3,6 +3,7 @@ import Link from "next/link";
 export function NotFoundBody() {
   return (
     <section className="hero" style={{ minHeight: "62vh" }}>
+      <title>Page not found · OpenRender</title>
       <div className="wrap">
         <div className="eyebrow">404</div>
         <h1 className="display" style={{ marginTop: 20 }}>

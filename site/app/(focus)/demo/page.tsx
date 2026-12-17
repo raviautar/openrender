@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Mark } from "@/components/Logo";
 import { DemoPlayer } from "@/components/DemoPlayer";
+import { CtaLink } from "@/components/Swap";
 
 export const metadata: Metadata = { title: "Demo", description: "Watch an agent build a design, a whiteboard and a doc in OpenRender, then fix a comment." };
 
@@ -29,9 +30,9 @@ export default function Demo() {
         </div>
         <DemoPlayer />
         <div className="hero-ctas reveal" style={{ ["--d" as string]: "0.2s" }}>
-          <Link className="btn btn-primary" href="/signup">
+          <CtaLink className="btn btn-primary" href="/signup">
             Try it yourself <span className="arrow">→</span>
-          </Link>
+          </CtaLink>
           <Link className="btn btn-ghost" href="/install">
             Connect your agent
           </Link>

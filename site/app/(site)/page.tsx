@@ -3,6 +3,7 @@ import { Rotator, Steps, TypeTabs, Faq } from "@/components/Widgets";
 import { AskScene, BuildScene, CommentScene } from "@/components/Visuals";
 import { FinalCta, PostCard } from "@/components/Blocks";
 import { HeroLoop } from "@/components/HeroLoop";
+import { CtaLink } from "@/components/Swap";
 import { FeatureList } from "@/components/FeatureList";
 import { Sweep, type SweepCard } from "@/components/Sweep";
 import { Icon } from "@/components/Icon";
@@ -70,12 +71,12 @@ export default function Home() {
             Your agent builds it while you watch, you edit along, and it&apos;s kept online, only for you. The free, open-source alternative to Claude Artifacts.
           </p>
           <div className="hero-ctas reveal" style={{ ["--d" as string]: "0.18s" }}>
-            <Link className="btn btn-primary" href="/signup">
+            <CtaLink className="btn btn-primary" href="/signup">
               Start free <span className="arrow">→</span>
-            </Link>
-            <Link className="btn btn-ghost" href="/signin">
+            </CtaLink>
+            <CtaLink className="btn btn-ghost" href="/signin" signedIn={{ href: "/demo", label: "Watch a demo" }}>
               Sign in to your renders
-            </Link>
+            </CtaLink>
           </div>
           <p className="hero-note reveal">Works with Claude Code, Cursor, Codex and any MCP agent · MIT licensed</p>
         </div>

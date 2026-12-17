@@ -54,7 +54,7 @@ function Peeker() {
 
 export function AuthForm({ initial }: { initial: Mode }) {
   const [mode, setMode] = useState<Mode>(initial);
-  const [notice, setNotice] = useState<{ kind: "err" | "ok"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: "err" | "ok"; text: string; code?: string } | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [last, setLast] = useState<Method | null>(null);
   const [magic, setMagic] = useState(false);
@@ -74,7 +74,7 @@ export function AuthForm({ initial }: { initial: Mode }) {
       pending = JSON.parse(sessionStorage.getItem(PENDING) || "{}");
     } catch {}
     if (err) {
-      setNotice({ kind: "err", text: errorText(err) });
+      setNotice({ kind: "err", text: errorText(err).replace(/ Sign in instead\.$/, ""), code: err });
       // Put back what they typed and the way they were signing in.
       if (pending.email) setEmail(pending.email);
       if (pending.mode) setMode(pending.mode);
@@ -96,6 +96,7 @@ export function AuthForm({ initial }: { initial: Mode }) {
 
   function switchMode(m: Mode) {
     setMode(m);
+    if (notice?.code === "exists") setNotice(null);
     setMagic(false);
     const url = m === "signup" ? "/signup" : "/signin";
     const q = next ? `?next=${encodeURIComponent(next)}` : "";
@@ -125,6 +126,14 @@ export function AuthForm({ initial }: { initial: Mode }) {
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
           {notice.text}
+          {notice.code === "exists" && mode === "signup" && (
+            <>
+              {" "}
+              <button type="button" className="notice-action" onClick={() => switchMode("signin")}>
+                Sign in instead
+              </button>
+            </>
+          )}
         </div>
       )}
 

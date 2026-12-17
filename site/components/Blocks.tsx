@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Icon } from "./Icon";
 import { Faq } from "./Widgets";
 import { Cover } from "./Visuals";
+import { CtaLink } from "./Swap";
+import { CodeBlock } from "./CodeBlock";
 
 export type Cta = { label: string; href: string };
 
@@ -58,14 +60,14 @@ export function PageHero({ hero }: { hero: Hero }) {
         {(hero.primary || hero.secondary) && (
           <div className="hero-ctas reveal" style={{ ["--d" as string]: "0.18s" }}>
             {hero.primary && (
-              <Link className="btn btn-primary" href={hero.primary.href}>
+              <CtaLink className="btn btn-primary" href={hero.primary.href}>
                 {hero.primary.label} <span className="arrow">→</span>
-              </Link>
+              </CtaLink>
             )}
             {hero.secondary && (
-              <Link className="btn btn-ghost" href={hero.secondary.href}>
+              <CtaLink className="btn btn-ghost" href={hero.secondary.href} signedIn={null}>
                 {hero.secondary.label}
-              </Link>
+              </CtaLink>
             )}
           </div>
         )}
@@ -132,9 +134,9 @@ function BlockView({ b, i }: { b: Block; i: number }) {
               )}
               {b.cta && (
                 <div style={{ marginTop: 24 }}>
-                  <Link className="btn btn-ghost" href={b.cta.href}>
+                  <CtaLink className="btn btn-ghost" href={b.cta.href}>
                     {b.cta.label} <span className="arrow">→</span>
-                  </Link>
+                  </CtaLink>
                 </div>
               )}
             </div>
@@ -249,7 +251,7 @@ function BlockView({ b, i }: { b: Block; i: number }) {
             {b.eyebrow && <div className="eyebrow">{b.eyebrow}</div>}
             <h2 className="h3">{b.title}</h2>
             {b.body && <p className="muted">{b.body}</p>}
-            <pre className="code">{b.code}</pre>
+            <CodeBlock code={b.code} label={b.title} />
           </div>
         </section>
       );
@@ -314,12 +316,12 @@ export function FinalCta({
           </p>
         )}
         <div className="hero-ctas" data-seed={seed}>
-          <Link className="btn btn-light" href={primary.href}>
+          <CtaLink className="btn btn-light" href={primary.href}>
             {primary.label} <span className="arrow">→</span>
-          </Link>
-          <Link className="btn btn-outline-light" href={secondary.href}>
+          </CtaLink>
+          <CtaLink className="btn btn-outline-light" href={secondary.href} signedIn={primary.href === "/signup" ? null : undefined}>
             {secondary.label}
-          </Link>
+          </CtaLink>
         </div>
       </div>
     </section>

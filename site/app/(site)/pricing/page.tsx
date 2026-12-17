@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Blocks, PageHero } from "@/components/Blocks";
+import { CtaLink } from "@/components/Swap";
 import { GITHUB } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Pricing", description: "OpenRender is free. Local forever, hosted while in beta." };
@@ -94,9 +95,9 @@ export default function Pricing() {
                   <li key={i}>{i}</li>
                 ))}
               </ul>
-              <Link href={p.cta.href} className={`btn btn-block ${p.featured ? "btn-light" : "btn-primary"}`}>
+              <CtaLink href={p.cta.href} className={`btn btn-block ${p.featured ? "btn-light" : "btn-primary"}`}>
                 {p.cta.label}
-              </Link>
+              </CtaLink>
               {p.featured && <div className="plan-tab">Where most people start</div>}
             </div>
           ))}
@@ -115,9 +116,9 @@ export default function Pricing() {
                 <span>
                   Start rendering <em>today</em>
                 </span>
-                <Link href="/signup" className="btn btn-primary btn-sm">
+                <CtaLink href="/signup" className="btn btn-primary btn-sm">
                   Start free
-                </Link>
+                </CtaLink>
               </div>
               {plans.map((p) => (
                 <span key={p.name} className="sticker" style={{ background: p.sticker.bg, transform: `rotate(${p.sticker.rot}deg)` }}>

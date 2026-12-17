@@ -7,9 +7,11 @@ import { usePathname } from "next/navigation";
 export function Announce() {
   if (usePathname() !== "/") return null;
   return (
-    <div className="announce">
-      Hosted renders are here: sign in and your agent&apos;s work lives online, visible only to you.
-      <Link href="/signup">Start free ›</Link>
-    </div>
+    <span className="when-out">
+      <div className="announce">
+        Hosted renders are here: sign in and your agent&apos;s work lives online, visible only to you.
+        <Link href="/signup">Start free ›</Link>
+      </div>
+    </span>
   );
 }
