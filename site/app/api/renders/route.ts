@@ -19,6 +19,7 @@ export async function POST(request: Request) {
     const made = await theHost().create(supabase, user, { kind, title: (f.title || "").trim() || undefined });
     return go(request, `/a/${encodeURIComponent(made.id)}`);
   } catch (e) {
+    console.error("renders: create", e instanceof Error ? e.message : e);
     return go(request, "/renders", { error: "create_failed" });
   }
 }
