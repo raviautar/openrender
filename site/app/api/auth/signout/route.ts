@@ -8,5 +8,8 @@ export async function POST(request: Request) {
     const supabase = await createClient();
     await supabase.auth.signOut({ scope: "local" });
   }
-  return go(request, "/signin", { signedout: "1" });
+  // Back after signing out must not show a private page from the browser's cache.
+  const res = go(request, "/signin", { signedout: "1" });
+  res.headers.set("Clear-Site-Data", '"cache"');
+  return res;
 }

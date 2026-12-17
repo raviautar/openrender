@@ -4,6 +4,7 @@ import { Mark } from "@/components/Logo";
 import { Account } from "./account";
 import { SideLink } from "./side-link";
 import { NewRender } from "./new-render";
+import { FreshOnBack } from "./fresh-on-back";
 import "./app.css";
 import "./wide.css";
 
@@ -46,6 +47,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
         </div>
       </aside>
       <div className="app-sheet">{children}</div>
+      <FreshOnBack />
     </div>
   );
 }
