@@ -57,15 +57,21 @@ export default function ConnectPage() {
         italic="agent."
         body="Give Claude Code, Cursor or any MCP client a token, and it makes and edits your renders here. Only yours."
       />
+      <div className="app-steps">
+      <section>
       <h2 className="app-h2">1. Make a token</h2>
       <MakeToken mcpUrl={mcpUrl} />
-      <h2 className="app-h2 app-gap">2. Add OpenRender to your agent</h2>
+      </section>
+      <section>
+      <h2 className="app-h2">2. Add OpenRender to your agent</h2>
       <p className="app-sub app-sub-tight">The server is <code>{mcpUrl}</code>. Your new token is filled in above; this is the shape:</p>
       <p className="app-step-label">Claude Code</p>
       <Snippet text={example.claude} />
       <p className="app-step-label">Cursor, Windsurf and other MCP clients (mcp.json)</p>
       <Snippet text={example.json} />
       <p className="app-sub app-sub-tight">Then ask it to make a design or a doc. It hands you the link; open it here.</p>
+      </section>
+      </div>
       <h2 className="app-h2 app-gap">Your tokens</h2>
       <Suspense fallback={<div className="app-list"><span className="app-skel app-skel-row" /></div>}>
         <Tokens />

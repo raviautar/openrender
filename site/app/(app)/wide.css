@@ -1,0 +1,45 @@
+/* The signed-in area on wide screens: content fills the sheet (up to 1280px), the renders list becomes a grid of
+   cards with a small picture of each kind, and /connect puts its two steps side by side. */
+
+.app-thumb { display: none; }
+.app-steps > section + section { margin-top: 40px; }
+
+@media (min-width: 1100px) {
+  .app-banner { min-height: 240px; padding: 40px 44px; }
+  .app-banner-h { font-size: 46px; }
+  .app-banner-text { max-width: 560px; }
+  .app-banner-art { width: 440px; right: 32px; top: 30px; transform: scale(1.15); transform-origin: top right; }
+
+  .app-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; border: 0; border-radius: 0; }
+  .app-row, .app-row + .app-row { position: relative; display: block; padding: 0; border: 1px solid var(--hair); border-radius: 16px; background: var(--paper); transition: border-color 0.15s, transform 0.2s var(--ease); }
+  .app-row:hover { border-color: var(--line-2); transform: translateY(-2px); }
+  .app-open { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "thumb thumb" "kind when" "name name"; align-items: center; gap: 10px 8px; padding: 12px 12px 16px; border-radius: 15px; }
+  .app-open:hover { background: none; }
+  .app-thumb { grid-area: thumb; display: block; position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 10px; background: var(--soft); }
+  .app-open .app-kind { grid-area: kind; justify-self: start; }
+  .app-open .app-when { grid-area: when; justify-self: end; }
+  .app-name { grid-area: name; padding: 0 4px; }
+  .app-name .app-title { font-size: 16px; }
+  .app-del { position: absolute; top: 20px; right: 20px; }
+  .app-del summary { background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); opacity: 0; transition: opacity 0.15s; }
+  .app-row:hover .app-del summary, .app-del[open] summary, .app-del summary:focus-visible { opacity: 1; }
+
+  /* A design: boards on a blue-to-purple ground. */
+  .app-thumb[data-kind="design"] { background: linear-gradient(140deg, #3d6df2, #7b61ff 70%, #4fb3f6 120%); }
+  .app-thumb[data-kind="design"] i { position: absolute; display: block; background: #fff; border-radius: 6px; box-shadow: 0 8px 20px rgba(14, 17, 48, 0.25); }
+  .app-thumb[data-kind="design"] i:nth-child(1) { left: 12%; top: 18%; width: 30%; height: 64%; }
+  .app-thumb[data-kind="design"] i:nth-child(2) { left: 46%; top: 12%; width: 26%; height: 44%; }
+  .app-thumb[data-kind="design"] i:nth-child(3) { left: 46%; top: 62%; width: 40%; height: 26%; opacity: 0.85; }
+  /* A doc: a page of lines. */
+  .app-thumb[data-kind="doc"] { background: var(--baby); }
+  .app-thumb[data-kind="doc"]::before { content: ""; position: absolute; left: 22%; right: 22%; top: 14%; bottom: -10%; background: #fff; border-radius: 6px; box-shadow: 0 8px 20px rgba(14, 17, 48, 0.12); }
+  .app-thumb[data-kind="doc"] i { position: absolute; left: 30%; height: 6px; border-radius: 3px; background: #dbe4f3; }
+  .app-thumb[data-kind="doc"] i:nth-child(1) { top: 26%; width: 30%; height: 9px; background: #121a33; }
+  .app-thumb[data-kind="doc"] i:nth-child(2) { top: 44%; width: 40%; }
+  .app-thumb[data-kind="doc"] i:nth-child(3) { top: 58%; width: 32%; }
+
+  .app-steps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 48px; align-items: start; }
+  .app-steps > section + section { margin-top: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) { .app-row { transition: none; } .app-row:hover { transform: none; } }

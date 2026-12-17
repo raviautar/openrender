@@ -91,6 +91,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {shown.map((r) => (
             <li key={r.id} className="app-row">
               <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
+                <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>
                 <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
                   <span className="app-title" title={r.title || "Untitled"}>{r.title || "Untitled"}</span>

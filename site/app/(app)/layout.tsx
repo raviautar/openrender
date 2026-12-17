@@ -5,6 +5,7 @@ import { Account } from "./account";
 import { SideLink } from "./side-link";
 import { NewRender } from "./new-render";
 import "./app.css";
+import "./wide.css";
 
 // The signed-in area: a sidebar on a soft canvas, the page in one white sheet that scrolls on its own.
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
