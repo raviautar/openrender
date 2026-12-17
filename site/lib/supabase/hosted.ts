@@ -3,8 +3,10 @@
 
 import "server-only";
 import path from "node:path";
-import { createHost } from "./host.mjs";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHost, type HostUser } from "./host.mjs";
 import { createClient } from "./server";
+import { isConfigured } from "./env";
 
 type Host = ReturnType<typeof createHost>;
 let host: Host | null = null;
@@ -18,30 +20,59 @@ export function theHost(): Host {
   return (host ||= createHost({ repoRoot: repoRoot() }));
 }
 
-export async function personAndClient() {
+type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };
+
+// The signed-in person and a client acting as them; nobody when Supabase isn't set up or the session is gone.
+export async function personAndClient(): Promise<Person> {
+  if (!isConfigured()) return { supabase: null, user: null };
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const u = data.user;
-  return { supabase, user: u ? { id: u.id, email: u.email ?? null, name: (u.user_metadata?.name as string) || u.email || "You" } : null };
+  if (!u) return { supabase: null, user: null };
+  return { supabase, user: { id: u.id, email: u.email ?? null, name: (u.user_metadata?.name as string) || u.email || "You" } };
 }
 
 const DROP = new Set(["content-length", "connection", "transfer-encoding", "keep-alive"]);
 
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+// A plain page for a render that isn't there (or isn't yours) and for errors, in the site's colours.
+function page(status: number, title: string, line: string): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} · OpenRender</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f6fd;color:#121a33;font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:440px;margin:24px;padding:40px 36px;background:#fff;border:1px solid #e3e9f5;border-radius:18px;text-align:center}
+h1{font:400 38px/1.05 "Iowan Old Style",Georgia,serif;letter-spacing:-.03em;margin:0 0 10px}h1 em{color:#3d6df2}
+p{margin:0 0 24px;color:#55617d}a{display:inline-block;padding:10px 18px;border-radius:999px;background:#121a33;color:#fff;text-decoration:none;font-weight:600}
+a:focus-visible{outline:2px solid #3d6df2;outline-offset:2px}</style></head>
+<body><main><h1>${title}</h1><p>${esc(line)}</p><a href="/renders">Go to your renders</a></main></body></html>`;
+  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
 // A web Request, answered by OpenRender's own server code for the signed-in person.
 export async function serve(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const isViewer = url.pathname.startsWith("/viewer/");
-  const ctx = isViewer ? { supabase: null, user: null } : await personAndClient();
-  const method = request.method;
-  const body = method === "GET" || method === "HEAD" ? null : Buffer.from(await request.arrayBuffer());
-  const headers: Record<string, string> = {};
-  request.headers.forEach((v, k) => { headers[k] = v; });
-  const r = await theHost().handle({ method, url: request.url, headers, body }, ctx);
-  if (r.status === 401 && !url.pathname.startsWith("/api/")) {
-    return Response.redirect(new URL(`/signin?next=${encodeURIComponent(url.pathname + url.search)}`, url), 303);
+  const isApi = url.pathname.startsWith("/api/");
+  try {
+    const isViewer = url.pathname.startsWith("/viewer/");
+    const ctx = isViewer ? { supabase: null, user: null } : await personAndClient();
+    const method = request.method;
+    const body = method === "GET" || method === "HEAD" ? null : Buffer.from(await request.arrayBuffer());
+    const headers: Record<string, string> = {};
+    request.headers.forEach((v, k) => { headers[k] = v; });
+    const r = await theHost().handle({ method, url: request.url, headers, body }, ctx);
+    if (!isApi && !isViewer) {
+      if (r.status === 401) return Response.redirect(new URL(`/signin?next=${encodeURIComponent(url.pathname + url.search)}`, url), 303);
+      if (r.status === 404 && /^\/a\/[^/]+\/?$/.test(url.pathname)) return page(404, "Not <em>here</em>", "There's no render at this link, or it belongs to someone else.");
+      if (r.status >= 500) return page(r.status, "Something <em>broke</em>", "This render couldn't open just now. Try again in a moment.");
+    }
+    const out = new Headers();
+    for (const [k, v] of Object.entries(r.headers)) if (v != null && !DROP.has(k.toLowerCase())) out.set(k, String(v));
+    const empty = method === "HEAD" || r.status === 204 || r.status === 304;
+    return new Response(empty ? null : new Uint8Array(r.body), { status: r.status, headers: out });
+  } catch (e) {
+    console.error(e);
+    if (isApi) return Response.json({ error: "something went wrong" }, { status: 500 });
+    return page(500, "Something <em>broke</em>", "This render couldn't open just now. Try again in a moment.");
   }
-  const out = new Headers();
-  for (const [k, v] of Object.entries(r.headers)) if (v != null && !DROP.has(k.toLowerCase())) out.set(k, String(v));
-  const empty = method === "HEAD" || r.status === 204 || r.status === 304;
-  return new Response(empty ? null : new Uint8Array(r.body), { status: r.status, headers: out });
 }

@@ -16,6 +16,6 @@ export async function GET(request: Request) {
   if (code) ({ error } = await supabase.auth.exchangeCodeForSession(code));
   else if (tokenHash && type) ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
   else error = { message: q.get("error_description") || "missing code" };
-  if (error) return go(request, "/signin", { error: "That link didn't work or has expired. Get a new one below." });
+  if (error) return go(request, "/signin", { error: "link_expired" });
   return go(request, next);
 }

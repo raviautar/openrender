@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { io } from "next/cache";
 import { personAndClient, theHost } from "@/lib/supabase/hosted";
 import { Banner } from "../banner";
@@ -38,9 +37,20 @@ function Skeleton() {
 async function List({ searchParams }: { searchParams: Query }) {
   await io();   // request time: the session check and the times below read the clock
   const { supabase, user } = await personAndClient();
-  if (!user) redirect("/signin?next=/renders");
+  // The proxy sends signed-out people to /signin before they get here; this is the fallback, never a throw.
+  if (!user) {
+    return (
+      <div className="app-empty">
+        <p className="app-empty-title">You&apos;re signed out</p>
+        <p className="app-empty-help"><a href="/signin?next=/renders" className="app-side-link">Sign in</a> to see your renders.</p>
+      </div>
+    );
+  }
   const q = await searchParams;
-  const error = typeof q.error === "string" ? q.error : null;
+  // Fixed words per code, never text from the URL.
+  const error = q.error === "create_failed" ? "Couldn't make it just now. Try again."
+    : q.error === "delete_failed" ? "Couldn't delete it just now. Try again."
+    : q.error ? "That didn't work. Try again." : null;
   const renders = (await theHost().list(supabase)) as Render[];
   const count = (k: string) => renders.filter((r) => r.type === k).length;
   return (

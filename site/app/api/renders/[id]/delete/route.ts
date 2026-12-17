@@ -10,6 +10,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await theHost().remove(supabase, user, id);
     return go(request, "/renders", { deleted: "1" });
   } catch (e) {
-    return go(request, "/renders", { error: e instanceof Error ? e.message : "Couldn't delete it." });
+    return go(request, "/renders", { error: "delete_failed" });
   }
 }

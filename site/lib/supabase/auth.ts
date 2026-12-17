@@ -31,17 +31,20 @@ export async function form(request: Request): Promise<Record<string, string>> {
   return out;
 }
 
-// Supabase's messages, in the site's words where they're unclear.
-export function plain(message: string): string {
+// Supabase's message as one of the codes the sign-in card knows (it shows fixed words per code, never text from the
+// URL): bad_credentials, exists, weak_password, rate_limited, unconfirmed, missing_fields, link_expired, google_soon,
+// google_failed, not_configured, session_ended. Anything else is "failed", which the card shows as a generic try again.
+export function codeOf(message: string): string {
   const m = message.toLowerCase();
-  if (m.includes("invalid login credentials")) return "That email and password don't match. Try again, or get a sign-in link by email.";
-  if (m.includes("already registered")) return "There's already an account with that email. Sign in instead.";
-  if (m.includes("password should be")) return "Pick a password of at least 8 characters.";
-  if (m.includes("rate limit")) return "Too many tries just now. Wait a minute and try again.";
-  if (m.includes("email not confirmed")) return "Confirm your email first: the link is in your inbox.";
-  return message;
+  if (m.includes("invalid login credentials")) return "bad_credentials";
+  if (m.includes("already registered") || m.includes("already been registered")) return "exists";
+  if (m.includes("password should") || m.includes("weak password") || m.includes("password is known")) return "weak_password";
+  if (m.includes("rate limit") || m.includes("too many")) return "rate_limited";
+  if (m.includes("email not confirmed")) return "unconfirmed";
+  if (m.includes("missing email") || m.includes("missing password")) return "missing_fields";
+  return "failed";
 }
 
 export function notConfigured(request: Request, page: string) {
-  return go(request, page, { error: "Sign-in isn't switched on yet. Try again soon." });
+  return go(request, page, { error: "not_configured" });
 }

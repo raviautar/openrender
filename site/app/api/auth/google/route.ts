@@ -8,13 +8,13 @@ export async function GET(request: Request) {
   if (!isConfigured()) return notConfigured(request, "/signin");
   const next = safeNext(new URL(request.url).searchParams.get("next"));
   if (process.env.GOOGLE_SIGNIN !== "on") {
-    return go(request, "/signin", { error: "Sign in with Google is coming soon. Use your email for now." });
+    return go(request, "/signin", { error: "google_soon" });
   }
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo: `${siteUrl(request)}/api/auth/callback?next=${encodeURIComponent(next)}` },
   });
-  if (error || !data.url) return go(request, "/signin", { error: "Google sign-in didn't start. Try again, or use your email." });
+  if (error || !data.url) return go(request, "/signin", { error: "google_failed" });
   return go(request, data.url);
 }

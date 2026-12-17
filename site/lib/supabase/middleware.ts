@@ -33,7 +33,7 @@ export async function updateSession(request: NextRequest) {
     to.search = `?next=${encodeURIComponent(p + request.nextUrl.search)}`;
     // Had a session that ran out (or was signed out elsewhere): say so instead of a silent bounce.
     if (request.cookies.getAll().some((c) => /^sb-.+-auth-token/.test(c.name))) {
-      to.searchParams.set("error", "Your session ended. Sign in again to pick up where you left off.");
+      to.searchParams.set("error", "session_ended");
     }
     const r = NextResponse.redirect(to);
     for (const c of response.cookies.getAll()) r.cookies.set(c);
