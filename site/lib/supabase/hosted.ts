@@ -6,7 +6,8 @@ import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHost, type HostUser } from "./host.mjs";
 import { createClient } from "./server";
-import { isConfigured } from "./env";
+import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
+import { personForToken, tokenOf } from "./agent.mjs";
 
 type Host = ReturnType<typeof createHost>;
 let host: Host | null = null;
@@ -22,9 +23,12 @@ export function theHost(): Host {
 
 type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };
 
-// The signed-in person and a client acting as them; nobody when Supabase isn't set up or the session is gone.
-export async function personAndClient(): Promise<Person> {
+// The signed-in person and a client acting as them; nobody when Supabase isn't set up or the session is gone. A
+// request with an agent token (Authorization: Bearer ort_...) acts as the token's person instead.
+export async function personAndClient(request?: Request): Promise<Person> {
   if (!isConfigured()) return { supabase: null, user: null };
+  const token = request ? tokenOf(request.headers) : null;
+  if (token) return (await personForToken(supabaseUrl(), supabaseAnonKey(), token)) as Person;
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const u = data.user;
@@ -39,7 +43,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 // A plain page for a render that isn't there (or isn't yours) and for errors, in the site's colours.
 function page(status: number, title: string, line: string): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · OpenRender</title><style>
+<title>${esc(title.replace(/<[^>]+>/g, ""))} · OpenRender</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f6fd;color:#121a33;font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:440px;margin:24px;padding:40px 36px;background:#fff;border:1px solid #e3e9f5;border-radius:18px;text-align:center}
 h1{font:400 38px/1.05 "Iowan Old Style",Georgia,serif;letter-spacing:-.03em;margin:0 0 10px}h1 em{color:#3d6df2}
@@ -55,7 +59,7 @@ export async function serve(request: Request): Promise<Response> {
   const isApi = url.pathname.startsWith("/api/");
   try {
     const isViewer = url.pathname.startsWith("/viewer/");
-    const ctx = isViewer ? { supabase: null, user: null } : await personAndClient();
+    const ctx = isViewer ? { supabase: null, user: null } : await personAndClient(request);
     const method = request.method;
     const body = method === "GET" || method === "HEAD" ? null : Buffer.from(await request.arrayBuffer());
     const headers: Record<string, string> = {};
@@ -68,6 +72,8 @@ export async function serve(request: Request): Promise<Response> {
     }
     const out = new Headers();
     for (const [k, v] of Object.entries(r.headers)) if (v != null && !DROP.has(k.toLowerCase())) out.set(k, String(v));
+    // Someone's renders are private: never kept by a shared cache, never shown again from the back button after sign-out.
+    if (!isViewer) out.set("cache-control", "private, no-store");
     const empty = method === "HEAD" || r.status === 204 || r.status === 304;
     return new Response(empty ? null : new Uint8Array(r.body), { status: r.status, headers: out });
   } catch (e) {

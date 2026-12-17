@@ -1,10 +1,12 @@
 // The signed-in area's banner: one card at the top of every page, a serif headline with one italic word, a line of
 // body, one solid action and frosted chips. Pages change only the words and the actions.
 
+import { NewRender } from "./new-render";
+
 export type BannerAction = { label: string; kind: string };
 
 export function Banner({ before, italic, after = "", body, primary, chips = [] }: {
-  before: string; italic: string; after?: string; body: string; primary: BannerAction; chips?: BannerAction[];
+  before: string; italic: string; after?: string; body: string; primary?: BannerAction; chips?: BannerAction[];
 }) {
   return (
     <section className="app-banner">
@@ -12,18 +14,12 @@ export function Banner({ before, italic, after = "", body, primary, chips = [] }
       <div className="app-banner-text">
         <h1 className="app-banner-h">{before} <em>{italic}</em>{after}</h1>
         <p className="app-banner-body">{body}</p>
-        <div className="app-banner-actions">
-          <form action="/api/renders" method="post">
-            <input type="hidden" name="kind" value={primary.kind} />
-            <button type="submit" className="app-banner-primary">{primary.label}</button>
-          </form>
+        {primary && <div className="app-banner-actions">
+          <NewRender kind={primary.kind} className="app-banner-primary">{primary.label}</NewRender>
           {chips.map((c) => (
-            <form key={c.kind} action="/api/renders" method="post">
-              <input type="hidden" name="kind" value={c.kind} />
-              <button type="submit" className="app-banner-chip">{c.label}</button>
-            </form>
+            <NewRender key={c.kind} kind={c.kind} className="app-banner-chip">{c.label}</NewRender>
           ))}
-        </div>
+        </div>}
       </div>
       {/* Show, don't describe: a design's boards and a doc, bleeding off the card's edge. */}
       <div className="app-banner-art" aria-hidden="true">

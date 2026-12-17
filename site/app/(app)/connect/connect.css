@@ -1,0 +1,31 @@
+/* Connect your agent: steps, copyable snippets, the token shown once. */
+
+.app-gap { margin-top: 40px; }
+.app-sub-tight { margin: 0 0 12px; font-size: 14px; }
+.app-sub code, .app-prefix { font-family: var(--mono); font-size: 13px; background: var(--soft); border-radius: 6px; padding: 1px 6px; }
+.app-step-label { margin: 16px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+
+.app-snippet { position: relative; border: 1px solid var(--hair); border-radius: 12px; background: #f8faff; }
+.app-snippet pre { margin: 0; padding: 14px 86px 14px 16px; overflow-x: auto; font: 13px/1.55 var(--mono); color: var(--ink-2); white-space: pre; }
+.app-copy {
+  position: absolute; top: 8px; right: 8px; height: 30px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--paper); border: 1px solid var(--line-2);
+  transition: transform 0.2s var(--ease);
+}
+.app-copy:hover { border-color: var(--ink); }
+.app-copy:active { transform: scale(0.96); }
+
+.app-token-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.app-field { display: grid; gap: 6px; flex: 1; min-width: 240px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.app-field input {
+  height: 42px; padding: 0 12px; border-radius: 10px; border: 2px solid var(--line-2); background: var(--paper);
+  font: inherit; font-size: 15px; font-weight: 400; color: var(--ink);
+}
+.app-field input:focus { border-color: var(--ink); outline: none; }
+.app-field input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.app-token-form .app-error { flex-basis: 100%; margin: 0; }
+.app-token-made { padding: 18px; border-radius: 14px; background: #f4f1ff; border: 1px solid var(--lilac-2); }
+.app-token-note { margin: 0 0 10px; font-size: 14px; color: var(--ink-2); }
+
+.app-open-static { cursor: default; }
+.app-open-static:hover { background: none; }

@@ -7,7 +7,7 @@ import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 
 // Pages that need a signed-in person. The API checks for itself and answers 401.
-const SIGNED_IN = [/^\/renders(\/|$)/, /^\/a\//];
+const SIGNED_IN = [/^\/renders(\/|$)/, /^\/connect(\/|$)/, /^\/a\//];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -39,6 +39,8 @@ export async function updateSession(request: NextRequest) {
     for (const c of response.cookies.getAll()) r.cookies.set(c);
     return r;
   }
+  // Signed-in pages are never cached: Back after sign-out must not show them.
+  if (SIGNED_IN.some((re) => re.test(p))) response.headers.set("cache-control", "private, no-store");
   return response;
 }
 

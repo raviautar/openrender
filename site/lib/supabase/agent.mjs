@@ -1,0 +1,131 @@
+// Agent tokens and the hosted MCP. Plain JavaScript, so the tests run it in Node.
+//
+// A token is "ort_" and 40 letters and digits. The site keeps only its SHA-256 (public.agent_tokens). A request that
+// brings one (Authorization: Bearer ort_...) gets a Supabase client that passes it on as x-openrender-token, and
+// Postgres works out its person (private.current_owner()), so row level security decides what it reaches.
+
+import crypto from "node:crypto";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { createClient } from "@supabase/supabase-js";
+
+export const TOKEN_RE = /^ort_[A-Za-z0-9]{40}$/;
+const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+export function newToken() {
+  let out = "";
+  while (out.length < 40) for (const b of crypto.randomBytes(48)) if (b < 228 && out.length < 40) out += ALPHA[b % 57];   // 228 = 4 * 57
+  const token = `ort_${out}`;
+  return { token, hash: hashToken(token), prefix: token.slice(0, 8) };
+}
+
+export const hashToken = (token) => crypto.createHash("sha256").update(token, "utf8").digest("hex");
+
+// The token in a request's Authorization header, or null.
+export function tokenOf(headers) {
+  const h = typeof headers?.get === "function" ? headers.get("authorization") : headers?.authorization;
+  const m = /^Bearer\s+(\S+)$/i.exec(String(h || "").trim());
+  return m && TOKEN_RE.test(m[1]) ? m[1] : null;
+}
+
+// A client acting as the token's person, and who that is (null when the token isn't valid).
+export async function personForToken(url, anonKey, token) {
+  if (!TOKEN_RE.test(token || "")) return { supabase: null, user: null };
+  const supabase = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { "x-openrender-token": token } },
+  });
+  const { data, error } = await supabase.rpc("agent_whoami");
+  const me = !error && Array.isArray(data) ? data[0] : null;
+  if (!me) return { supabase: null, user: null };
+  return { supabase, user: { id: me.id, email: me.email ?? null, name: "Agent" } };
+}
+
+// ---------- the hosted MCP: MCP over Streamable HTTP, one JSON-RPC message (or a batch) per POST, answered as JSON.
+// The tools are OpenRender's own (mcp/tools.mjs); each one's API call is answered in-process by the host for the
+// token's person.
+
+const PROTOCOL = "2025-06-18";
+const KNOWN = [PROTOCOL, "2025-03-26", "2024-11-05"];
+const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other renders on the hosted OpenRender site and shows them in their browser. "
+  + "Make or find a render, give the user its link (create_artifact returns it), then build; they see it when they open or reload the page. "
+  + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
+  + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
+  + "Exports to PNG or PDF need the local OpenRender; here, give the user the link.";
+
+export function createMcp({ host, repoRoot, siteUrl }) {
+  let toolsMod = null;
+  const loadTools = async () => (toolsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "mcp", "tools.mjs")).href));
+
+  async function toolsFor(ctx, agentName) {
+    const { makeTools, ToolError } = await loadTools();
+    const client = {
+      async call(method, p, body, { raw = false, type } = {}) {
+        const headers = body == null ? {} : { "content-type": type || "application/json" };
+        const payload = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(type ? body : JSON.stringify(body));
+        const r = await host.handle({ method, url: `${siteUrl}${p}`, headers, body: payload }, ctx);
+        if (r.status >= 400) {
+          let msg = `${r.status}`;
+          try { const j = JSON.parse(r.body.toString("utf8")); if (j.error) msg = j.error; } catch {}
+          throw new ToolError(msg);
+        }
+        return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
+      },
+    };
+    const tools = makeTools({ client, link: (p) => siteUrl + p, agent: () => agentName || "Agent", platform: "hosted", opener: () => {} });
+    return { tools, ToolError };
+  }
+
+  const result = (id, r) => ({ jsonrpc: "2.0", id, result: r });
+  const error = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+
+  async function one(msg, ctx) {
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+      return msg && "id" in msg && !("result" in msg || "error" in msg) ? error(msg.id ?? null, -32600, "invalid request") : null;
+    }
+    const { id, method, params = {} } = msg;
+    const isCall = id !== undefined && id !== null;
+    switch (method) {
+      case "initialize":
+        return result(id, {
+          protocolVersion: KNOWN.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOL,
+          capabilities: { tools: {} },
+          serverInfo: { name: "openrender", title: "OpenRender (hosted)", version: "0.16.0" },
+          instructions: INSTRUCTIONS,
+        });
+      case "ping":
+        return isCall ? result(id, {}) : null;
+      case "tools/list": {
+        const { tools } = await toolsFor(ctx);
+        return result(id, { tools: tools.list.filter((t) => t.name !== "open_url") });
+      }
+      case "tools/call": {
+        const { tools, ToolError } = await toolsFor(ctx, params?._meta?.agent);
+        const name = params?.name;
+        if (!tools.has(name) || name === "open_url") return error(id, -32602, `unknown tool: ${name}`);
+        try {
+          const text = await tools.call(name, params.arguments ?? {});
+          return result(id, { content: [{ type: "text", text }], isError: false });
+        } catch (e) {
+          if (!(e instanceof ToolError)) console.error(e);
+          return result(id, { content: [{ type: "text", text: e instanceof ToolError ? e.message : `failed: ${e.message}` }], isError: true });
+        }
+      }
+      default:
+        if (method.startsWith("notifications/")) return null;
+        return isCall ? error(id, -32601, `method not found: ${method}`) : null;
+    }
+  }
+
+  // body: the parsed POST body. Answers {status, json} (json null: 202, nothing to say).
+  async function handle(body, ctx) {
+    if (Array.isArray(body)) {
+      const out = (await Promise.all(body.map((m) => one(m, ctx).catch((e) => error(m?.id ?? null, -32603, e.message))))).filter(Boolean);
+      return out.length ? { status: 200, json: out } : { status: 202, json: null };
+    }
+    const r = await one(body, ctx).catch((e) => error(body?.id ?? null, -32603, e.message));
+    return r ? { status: 200, json: r } : { status: 202, json: null };
+  }
+
+  return { handle };
+}
