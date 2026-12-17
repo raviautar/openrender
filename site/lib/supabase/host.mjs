@@ -1,0 +1,368 @@
+// Hosted OpenRender: the local server's own code (lib/http.mjs) answering for a signed-in person's renders, with
+// each render's folder kept in Supabase instead of on their machine. Plain JavaScript, so the tests run it in Node.
+//
+// Every person gets an OpenRender app of their own over a folder in the temp dir (<tmp>/<user id>/), so one
+// person's request never sees another's files. For a request about a render:
+//   1. its row is read as that person (row level security: someone else's render is simply not there, 404)
+//   2. its folder is written from the row (text files from content.files, the rest from the render-assets
+//      bucket), unless this instance already holds that rev
+//   3. the OpenRender app answers it, as it would on the laptop
+//   4. what the request changed goes back to the row, rev + 1, only if the row is still at the rev it was read at;
+//      when someone else wrote in between, the folder is read again and the request runs once more
+// A folder the app made (a new artifact, a duplicate, a turn-into) becomes a new row.
+//
+// Not here (yet): live events across machines (/api/events answers at once and the page reads again every few
+// seconds), exports that need a browser, and design systems shared between renders.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { Readable, Writable } from "node:stream";
+import { pathToFileURL } from "node:url";
+
+export const BUCKET = "render-assets";
+export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
+const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
+const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
+// artifact.json fields the row's columns own.
+const META_FROM_ROW = (row) => ({
+  id: row.id, type: row.kind, title: row.title, pinned: !!row.pinned,
+  createdAt: row.created_at, updatedAt: row.updated_at, openedAt: row.opened_at ?? null,
+});
+
+export class HostError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// A path inside a render, as stored: relative, forward slashes, nothing that climbs out.
+export function safePath(rel) {
+  if (typeof rel !== "string" || !rel || rel.length > 400 || rel.includes("\0") || rel.includes("\\") || rel.startsWith("/")) return null;
+  const parts = rel.split("/");
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
+  return rel;
+}
+
+const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+
+function isText(buf) {
+  if (buf.length > TEXT_MAX || buf.includes(0)) return false;
+  return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
+}
+
+// Every file under dir as rel -> bytes, skipping the store's half-written temp files.
+export function readFolder(dir) {
+  const out = new Map();
+  const walk = (d, pre) => {
+    let list;
+    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      if (e.name.startsWith(".oa-tmp-")) continue;
+      const rel = pre ? `${pre}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path.join(d, e.name), rel);
+      else if (e.isFile()) out.set(rel, fs.readFileSync(path.join(d, e.name)));
+    }
+  };
+  walk(dir, "");
+  return out;
+}
+
+// ---------- Node's req and res, for a web Request, so lib/http.mjs can answer it
+
+function nodeRequest(method, url, headers, body) {
+  const req = Readable.from(body && body.length ? [body] : []);
+  req.method = method;
+  req.url = url;
+  req.headers = headers;
+  req.socket = { remoteAddress: "127.0.0.1", setTimeout() {} };
+  return req;
+}
+
+class CapturedResponse extends Writable {
+  constructor() {
+    super();
+    this.statusCode = 200;
+    this.headers = {};
+    this.chunks = [];
+    this.headersSent = false;
+    this.done = new Promise((resolve) => { this.on("finish", resolve); this.on("close", resolve); });
+  }
+  setHeader(k, v) { this.headers[k.toLowerCase()] = v; }
+  getHeader(k) { return this.headers[k.toLowerCase()]; }
+  removeHeader(k) { delete this.headers[k.toLowerCase()]; }
+  writeHead(status, a, b) {
+    this.statusCode = status;
+    const h = typeof a === "object" && a ? a : b;
+    if (h) for (const [k, v] of Object.entries(h)) if (v != null) this.headers[k.toLowerCase()] = v;
+    this.headersSent = true;
+    return this;
+  }
+  _write(chunk, enc, cb) { this.headersSent = true; this.chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, enc)); cb(); }
+  body() { return Buffer.concat(this.chunks); }
+}
+
+async function runApp(app, method, url, headers, body) {
+  const req = nodeRequest(method, url, headers, body);
+  const res = new CapturedResponse();
+  app.server.emit("request", req, res);
+  await res.done;
+  return { status: res.statusCode, headers: res.headers, body: res.body() };
+}
+
+const jsonOut = (status, obj, extra = {}) => ({ status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra }, body: Buffer.from(JSON.stringify(obj)) });
+
+// ---------- the host
+
+export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host") } = {}) {
+  if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
+  let httpMod = null;
+  const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
+  const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
+  const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
+
+  async function personOf(user) {
+    let p = people.get(user.id);
+    if (p) return p;
+    const dataDir = path.join(tmpRoot, user.id.replace(/[^A-Za-z0-9-]/g, ""));
+    fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
+    fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
+    const { createApp } = await loadHttp();
+    const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null, user: user.name || user.email || "You" });
+    p = { app, dataDir, loaded: new Map() };
+    people.set(user.id, p);
+    return p;
+  }
+
+  // One request at a time per render in this instance.
+  function serial(key, fn) {
+    const prev = chains.get(key) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => {});
+    chains.set(key, tail);
+    tail.then(() => { if (chains.get(key) === tail) chains.delete(key); });
+    return run;
+  }
+
+  async function fetchRow(supabase, id) {
+    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).maybeSingle();
+    if (error) throw new HostError(502, `could not read the render: ${error.message}`);
+    return data;
+  }
+
+  async function hydrate(supabase, user, p, row) {
+    const dir = path.join(p.dataDir, "artifacts", row.id);
+    const have = p.loaded.get(row.id);
+    if (have && have.rev === row.rev && fs.existsSync(dir)) return;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    const content = row.content || {};
+    for (const [rel, text] of Object.entries(content.files || {})) {
+      if (!safePath(rel) || typeof text !== "string") continue;
+      const f = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, text);
+    }
+    for (const rel of Object.keys(content.blobs || {})) {
+      if (!safePath(rel)) continue;
+      const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${row.id}/${rel}`);
+      if (error || !data) continue;   // a missing asset shows as missing, the render still opens
+      const f = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
+    }
+    let meta = {};
+    try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
+    fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir) });
+  }
+
+  function snapshot(dir) {
+    const out = new Map();
+    for (const [rel, buf] of readFolder(dir)) out.set(rel, sha(buf));
+    return out;
+  }
+
+  // The folder as a row's content; binary and big files uploaded to the bucket.
+  async function pack(supabase, user, id, dir, prevSnap) {
+    const files = {}, blobs = {}, snap = new Map();
+    for (const [rel, buf] of readFolder(dir)) {
+      const h = sha(buf);
+      snap.set(rel, h);
+      if (isText(buf)) { files[rel] = buf.toString("utf8"); continue; }
+      blobs[rel] = { size: buf.length, hash: h };
+      if (prevSnap?.get(rel) === h) continue;
+      const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/${id}/${rel}`, buf, { upsert: true, contentType: "application/octet-stream" });
+      if (error) throw new HostError(502, `could not store ${rel}: ${error.message}`);
+    }
+    let meta = {};
+    try { meta = JSON.parse(files["artifact.json"] || "{}") || {}; } catch {}
+    return { content: { files, blobs }, meta, snap };
+  }
+
+  const changed = (a, b) => {
+    if (!a || a.size !== b.size) return true;
+    for (const [k, v] of b) if (a.get(k) !== v) return true;
+    return false;
+  };
+
+  // Writes what the request changed back to the row. false: the row moved on meanwhile (nothing written).
+  async function flush(supabase, user, p, id) {
+    const have = p.loaded.get(id);
+    const dir = path.join(p.dataDir, "artifacts", id);
+    if (!have || !fs.existsSync(dir)) return true;
+    if (!changed(have.snap, snapshot(dir))) return true;
+    const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap);
+    const patch = { content, rev: have.rev + 1 };
+    if (typeof meta.title === "string") patch.title = meta.title.slice(0, 300);
+    if (typeof meta.pinned === "boolean") patch.pinned = meta.pinned;
+    if (meta.openedAt) patch.opened_at = meta.openedAt;
+    const { data, error } = await supabase.from("renders").update(patch).eq("id", id).eq("rev", have.rev).select("rev");
+    if (error) throw new HostError(502, `could not save the render: ${error.message}`);
+    if (!data?.length) return false;
+    // Blobs no longer in the folder leave the bucket.
+    const gone = [...have.snap.keys()].filter((rel) => !snap.has(rel) && !(rel in content.files)).map((rel) => `${user.id}/${id}/${rel}`);
+    if (gone.length) await supabase.storage.from(BUCKET).remove(gone);
+    p.loaded.set(id, { rev: have.rev + 1, snap });
+    return true;
+  }
+
+  // Folders the app made during a request (create, duplicate, turn-into) become rows of their own.
+  async function adoptNew(supabase, user, p) {
+    const root = path.join(p.dataDir, "artifacts");
+    const made = [];
+    for (const id of fs.readdirSync(root)) {
+      if (p.loaded.has(id) || !ID_RE.test(id)) continue;
+      const dir = path.join(root, id);
+      if (!fs.existsSync(path.join(dir, "artifact.json"))) continue;
+      const { content, meta, snap } = await pack(supabase, user, id, dir, null);
+      const kind = KINDS.includes(meta.type) ? meta.type : null;
+      if (!kind) { fs.rmSync(dir, { recursive: true, force: true }); continue; }
+      const { data, error } = await supabase.from("renders")
+        .insert({ id, kind, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
+        .select("rev").single();
+      if (error) { fs.rmSync(dir, { recursive: true, force: true }); throw new HostError(502, `could not save the new render: ${error.message}`); }
+      p.loaded.set(id, { rev: data.rev, snap });
+      made.push(id);
+    }
+    return made;
+  }
+
+  // The renders list in the shape the viewer's /api/artifacts gives.
+  async function list(supabase) {
+    const { data, error } = await supabase.from("renders").select("id, kind, title, pinned, created_at, updated_at, opened_at").order("updated_at", { ascending: false });
+    if (error) throw new HostError(502, error.message);
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}` }));
+  }
+
+  async function remove(supabase, user, p, id) {
+    const { data, error } = await supabase.from("renders").delete().eq("id", id).select("id, content");
+    if (error) throw new HostError(502, error.message);
+    if (!data?.length) throw new HostError(404, `no artifact ${id}`);
+    const blobs = Object.keys(data[0].content?.blobs || {}).map((rel) => `${user.id}/${id}/${rel}`);
+    if (blobs.length) await supabase.storage.from(BUCKET).remove(blobs);
+    if (p) {
+      fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
+      p.loaded.delete(id);
+    }
+  }
+
+  // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
+  async function create(supabase, user, { kind, title } = {}) {
+    const p = await personOf(user);
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost" }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}) })));
+    if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "could not make it");
+    await adoptNew(supabase, user, p);
+    return JSON.parse(r.body.toString());
+  }
+
+  // A request about one render: load, answer, save; once more if someone else saved in between.
+  async function forRender(supabase, user, id, method, url, headers, body) {
+    const p = await personOf(user);
+    return serial(`${user.id}/${id}`, async () => {
+      for (let attempt = 0; ; attempt++) {
+        const row = await fetchRow(supabase, id);
+        if (!row) {
+          fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
+          p.loaded.delete(id);
+          throw new HostError(404, `no artifact ${id}`);
+        }
+        await hydrate(supabase, user, p, row);
+        const r = await runApp(p.app, method, url, headers, body);
+        const ok = await flush(supabase, user, p, id);
+        await adoptNew(supabase, user, p);
+        if (ok) return r;
+        p.loaded.delete(id);   // stale: read the row again
+        if (method === "GET" || method === "HEAD") return r;
+        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it." });
+      }
+    });
+  }
+
+  // The site's way in. request: a web Request; supabase: a client acting as the person; user: {id, email, name?}
+  // or null. Answers {status, headers, body}.
+  async function handle({ method, url, headers = {}, body = null }, { supabase, user }) {
+    const u = new URL(url, "http://localhost");
+    const p = u.pathname, pathAndQuery = p + u.search;
+    const h = { host: u.host, ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
+    try {
+      if (p.startsWith("/viewer/")) {
+        const app = user ? (await personOf(user)).app : await anonApp();
+        return await runApp(app, method, pathAndQuery, h, body);
+      }
+      if (!user) return jsonOut(401, { error: "sign in first" });
+      if (p === "/api/events") {
+        // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
+        return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
+      }
+      if (p === "/api/info") {
+        const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: false, local: false, hosted: true }); } catch { return r; }
+      }
+      if (p === "/api/artifacts") {
+        if (method === "GET") return jsonOut(200, await list(supabase));
+        if (method === "POST") {
+          let b = {};
+          try { b = JSON.parse(body?.toString() || "{}"); } catch {}
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title }));
+        }
+        return jsonOut(405, { error: "use GET or POST" });
+      }
+      let m = p.match(/^\/api\/artifacts\/([^/]+)(\/.*)?$/) || p.match(/^\/a\/([^/]+)(\/.*)?$/);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        if (!ID_RE.test(id)) return jsonOut(404, { error: `no artifact ${id}` });
+        if (p.startsWith("/api/") && !m[2] && method === "DELETE") {
+          await remove(supabase, user, people.get(user.id), id);
+          return jsonOut(200, { ok: true, id });
+        }
+        return await forRender(supabase, user, id, method, pathAndQuery, h, body);
+      }
+      if (p === "/api/comments") return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+      return jsonOut(404, { error: "not on the hosted site" });
+    } catch (e) {
+      const status = e instanceof HostError ? e.status : 500;
+      if (status === 500) console.error(e);
+      return jsonOut(status, { error: e.message });
+    }
+  }
+
+  let anon = null;
+  async function anonApp() {
+    if (anon) return anon;
+    const dataDir = path.join(tmpRoot, "_anon");
+    fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
+    const { createApp } = await loadHttp();
+    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    return anon;
+  }
+
+  async function close() {
+    for (const p of people.values()) await p.app.close?.();
+    if (anon) await anon.close?.();
+    people.clear();
+  }
+
+  return { handle, list, create, remove: (supabase, user, id) => remove(supabase, user, people.get(user.id), id), close, people };
+}

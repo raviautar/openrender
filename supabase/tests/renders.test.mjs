@@ -1,0 +1,236 @@
+// Renders on Supabase: the access rules (one person never reads or changes another's render or files) and the
+// hosted OpenRender (site/lib/supabase/host.mjs) loading, answering and saving renders through them.
+//
+// Runs against the local Supabase: `supabase start`, then `node --test supabase/tests/`. The URL and keys come
+// from `supabase status` (or SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY); nothing is printed.
+
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, "..", "..");
+const require = createRequire(path.join(REPO, "site", "package.json"));
+const { createClient } = require("@supabase/supabase-js");
+const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
+
+function localEnv() {
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY, service: process.env.SUPABASE_SERVICE_ROLE_KEY };
+  }
+  const out = execFileSync("supabase", ["status", "-o", "json"], { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const j = JSON.parse(out.slice(out.indexOf("{")));
+  return { url: j.API_URL, anon: j.ANON_KEY, service: j.SERVICE_ROLE_KEY };
+}
+
+const env = localEnv();
+const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+const admin = createClient(env.url, env.service, opts);
+const anon = createClient(env.url, env.anon, opts);
+const run = crypto.randomBytes(4).toString("hex");
+const made = [];
+let A, B, tmp;
+
+async function person(tag) {
+  const email = `${tag}-${run}@test.openrender.local`;
+  const password = crypto.randomBytes(12).toString("hex");
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error) throw error;
+  made.push(data.user.id);
+  const client = createClient(env.url, env.anon, opts);
+  const s = await client.auth.signInWithPassword({ email, password });
+  if (s.error) throw s.error;
+  return { client, user: { id: data.user.id, email } };
+}
+
+const req = (method, url, body) => ({
+  method, url: `http://localhost:3000${url}`,
+  headers: body ? { "content-type": "application/json" } : {},
+  body: body ? Buffer.from(JSON.stringify(body)) : null,
+});
+const asJson = (r) => JSON.parse(r.body.toString("utf8"));
+
+before(async () => {
+  A = await person("a");
+  B = await person("b");
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "or-host-test-"));
+});
+
+after(async () => {
+  for (const id of made) await admin.auth.admin.deleteUser(id);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// ---------- the table's rules
+
+test("a person reads, changes and deletes only their own renders", async () => {
+  const { data: mine, error } = await A.client.from("renders").insert({ kind: "doc", title: "A's secret plan", content: { files: { "doc/t1.md": "# secret" }, blobs: {} } }).select().single();
+  assert.ifError(error);
+  assert.equal(mine.owner_id, A.user.id, "owner is the person who made it");
+  assert.match(mine.id, /^[1-9A-HJ-NP-Za-km-z]{12}$/, "id like OpenRender's own");
+
+  const seen = await B.client.from("renders").select("id").eq("id", mine.id);
+  assert.deepEqual(seen.data, [], "B can't see A's render by id");
+  const all = await B.client.from("renders").select("id");
+  assert.ok(!all.data.some((r) => r.id === mine.id), "nor in B's list");
+
+  const upd = await B.client.from("renders").update({ title: "pwned" }).eq("id", mine.id).select();
+  assert.deepEqual(upd.data, [], "B's update touches nothing");
+  const del = await B.client.from("renders").delete().eq("id", mine.id).select();
+  assert.deepEqual(del.data, [], "B's delete touches nothing");
+
+  const still = await A.client.from("renders").select("title").eq("id", mine.id).single();
+  assert.equal(still.data.title, "A's secret plan");
+
+  const signedOut = await anon.from("renders").select("id");
+  assert.ok(signedOut.error || signedOut.data.length === 0, "signed out sees nothing");
+
+  const gone = await A.client.from("renders").delete().eq("id", mine.id).select("id");
+  assert.equal(gone.data.length, 1, "A deletes their own");
+});
+
+test("nobody makes a render in someone else's name or hands one over", async () => {
+  const forged = await B.client.from("renders").insert({ kind: "doc", title: "x", owner_id: A.user.id }).select();
+  assert.ok(forged.error, "owner_id can't be set by the caller");
+
+  const { data: mine } = await A.client.from("renders").insert({ kind: "design", title: "mine" }).select().single();
+  const moved = await A.client.from("renders").update({ owner_id: B.user.id }).eq("id", mine.id).select();
+  assert.ok(moved.error, "owner_id can't be changed");
+  const bad = await A.client.from("renders").insert({ kind: "nonsense" }).select();
+  assert.ok(bad.error, "only OpenRender's kinds");
+  await A.client.from("renders").delete().eq("id", mine.id);
+});
+
+test("assets: only the owner's folder in the bucket", async () => {
+  const file = `${A.user.id}/r1/assets/pic.png`;
+  const up = await A.client.storage.from(BUCKET).upload(file, Buffer.from([137, 80, 78, 71]), { contentType: "image/png" });
+  assert.ifError(up.error);
+  const got = await A.client.storage.from(BUCKET).download(file);
+  assert.ifError(got.error);
+
+  const peek = await B.client.storage.from(BUCKET).download(file);
+  assert.ok(peek.error, "B can't read A's file");
+  const listed = await B.client.storage.from(BUCKET).list(`${A.user.id}/r1/assets`);
+  assert.deepEqual(listed.data || [], [], "nor list A's folder");
+  const plant = await B.client.storage.from(BUCKET).upload(`${A.user.id}/r1/assets/evil.png`, Buffer.from("x"));
+  assert.ok(plant.error, "nor write into it");
+  const signedOut = await anon.storage.from(BUCKET).download(file);
+  assert.ok(signedOut.error, "signed out can't read it");
+
+  await A.client.storage.from(BUCKET).remove([file]);
+});
+
+// ---------- the hosted OpenRender
+
+test("hosted: a design is made, opened and edited through OpenRender's own API, and saved to the row", async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h1") });
+  const ctxA = { supabase: A.client, user: A.user };
+  const made = await host.create(A.client, A.user, { kind: "design", title: "Landing" });
+  assert.ok(made.id);
+
+  const row = (await A.client.from("renders").select("kind, title, content, rev").eq("id", made.id).single()).data;
+  assert.equal(row.kind, "design");
+  assert.equal(row.title, "Landing");
+  assert.ok(row.content.files["project/canvas.json"], "the design's canvas.json is in the row");
+
+  const page = await host.handle(req("GET", `/a/${made.id}`), ctxA);
+  assert.equal(page.status, 200);
+  assert.match(page.headers["content-type"], /html/);
+
+  const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 844, title: "Home" }, html: "<!doctype html><p>Hello hosted</p>\n" }];
+  const w = await host.handle(req("POST", `/api/artifacts/${made.id}/canvas/ops`, { ops, as: "agent", name: "test" }), ctxA);
+  assert.equal(w.status, 200, w.body.toString());
+
+  const after = (await A.client.from("renders").select("content, rev").eq("id", made.id).single()).data;
+  assert.equal(after.rev, row.rev + 1, "one write, one rev");
+  assert.equal(after.content.files["project/Home.dc.html"], "<!doctype html><p>Hello hosted</p>\n");
+  assert.ok(JSON.parse(after.content.files["project/canvas.json"]).boards["Home.dc.html"]);
+
+  const file = await host.handle(req("GET", `/a/${made.id}/files/project/Home.dc.html`), ctxA);
+  assert.equal(file.status, 200);
+  assert.match(file.body.toString(), /Hello hosted/);
+
+  const list = asJson(await host.handle(req("GET", "/api/artifacts"), ctxA));
+  assert.ok(list.some((a) => a.id === made.id && a.type === "design"));
+  await host.close();
+});
+
+test("hosted: someone else's render is not there for them, not even through the viewer", async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h2") });
+  const made = await host.create(A.client, A.user, { kind: "doc", title: "A's doc" });
+  const ctxB = { supabase: B.client, user: B.user };
+  for (const [m, u, b] of [
+    ["GET", `/a/${made.id}`], ["GET", `/api/artifacts/${made.id}`], ["GET", `/api/artifacts/${made.id}/doc/tabs/t1`],
+    ["PUT", `/api/artifacts/${made.id}/doc/tabs/t1`, { markdown: "hijacked" }], ["DELETE", `/api/artifacts/${made.id}`],
+  ]) {
+    const r = await host.handle(req(m, u, b), ctxB);
+    assert.equal(r.status, 404, `${m} ${u} as B`);
+  }
+  const listB = asJson(await host.handle(req("GET", "/api/artifacts"), ctxB));
+  assert.ok(!listB.some((a) => a.id === made.id));
+  const signedOut = await host.handle(req("GET", `/api/artifacts/${made.id}`), { supabase: anon, user: null });
+  assert.equal(signedOut.status, 401);
+  await host.close();
+});
+
+test("hosted: a doc's text saves to the row, and a second instance sees it and writes on top", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h3a") });
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h3b") });
+  const ctx = { supabase: A.client, user: A.user };
+  const made = await one.create(A.client, A.user, { kind: "doc", title: "Notes" });
+
+  const t1 = asJson(await one.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx));
+  const put = await one.handle(req("PUT", `/api/artifacts/${made.id}/doc/tabs/t1`, { markdown: "# Plan\n\nFirst line.\n", base: t1.hash }), ctx);
+  assert.equal(put.status, 200, put.body.toString());
+
+  // The other instance loads the latest from the row.
+  const seen = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx));
+  assert.equal(seen.markdown, "# Plan\n\nFirst line.\n");
+  const put2 = await two.handle(req("PUT", `/api/artifacts/${made.id}/doc/tabs/t1`, { markdown: "# Plan\n\nFirst line.\n\nSecond line.\n", base: seen.hash }), ctx);
+  assert.equal(put2.status, 200);
+
+  // The first instance is now behind: its next write reads the row again before it applies.
+  const rename = await one.handle(req("PATCH", `/api/artifacts/${made.id}`, { title: "Notes, renamed" }), ctx);
+  assert.equal(rename.status, 200, rename.body.toString());
+  const row = (await A.client.from("renders").select("title, content").eq("id", made.id).single()).data;
+  assert.equal(row.title, "Notes, renamed");
+  assert.equal(row.content.files["doc/t1.md"], "# Plan\n\nFirst line.\n\nSecond line.\n", "the other instance's text survived");
+
+  const del = await one.handle(req("DELETE", `/api/artifacts/${made.id}`), ctx);
+  assert.equal(del.status, 200);
+  const gone = await A.client.from("renders").select("id").eq("id", made.id);
+  assert.deepEqual(gone.data, []);
+  await one.close();
+  await two.close();
+});
+
+test("hosted: binary files go to the owner's folder in the bucket and come back", async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h4") });
+  const ctx = { supabase: A.client, user: A.user };
+  const made = await host.create(A.client, A.user, { kind: "doc", title: "With a picture" });
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 255, 1, 2, 3]);
+  const put = await host.handle({ method: "PUT", url: `http://localhost:3000/api/artifacts/${made.id}/files/assets/pic.png`, headers: { "content-type": "image/png" }, body: png }, ctx);
+  assert.ok(put.status < 300, put.body.toString());
+  const row = (await A.client.from("renders").select("content").eq("id", made.id).single()).data;
+  assert.ok(row.content.blobs["assets/pic.png"], "listed as a blob");
+  assert.ok(!row.content.files["assets/pic.png"]);
+  const { data } = await A.client.storage.from(BUCKET).download(`${A.user.id}/${made.id}/assets/pic.png`);
+  assert.ok(Buffer.from(await data.arrayBuffer()).equals(png));
+
+  const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h4b") });
+  const back = await fresh.handle(req("GET", `/a/${made.id}/files/assets/pic.png`), ctx);
+  assert.equal(back.status, 200);
+  assert.ok(back.body.equals(png), "a fresh instance serves it from the bucket");
+
+  await host.handle(req("DELETE", `/api/artifacts/${made.id}`), ctx);
+  const left = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}/assets`);
+  assert.deepEqual(left.data, [], "deleting the render empties its folder");
+  await host.close();
+  await fresh.close();
+});
