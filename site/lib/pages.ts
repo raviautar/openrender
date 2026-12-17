@@ -55,17 +55,6 @@ export const pages: Record<string, Page> = {
       cta("Private renders,", "free to start."),
     ],
   },
-  demo: {
-    title: "Live demo",
-    description: "See an agent build a design, a whiteboard and a doc in OpenRender.",
-    hero: { eyebrow: "Live demo", title: "Watch an agent", italic: "build it.", sub: "Three short runs: a sign-up flow, a launch plan and a one-pager. Each one is a real OpenRender artifact, made by an agent while the page was open.", primary: start, secondary: local, image: img.design },
-    blocks: [
-      { type: "split", eyebrow: "Run 1 · Design", title: "A sign-up flow,", italic: "four screens", body: "Asked for a running app's sign-up. The agent laid out four artboards with real HTML inside, then took two comments: a bolder headline and a softer button.", bullets: ["Clickable as a prototype", "Variations side by side", "Comments answered in thread"], image: img.design },
-      { type: "split", eyebrow: "Run 2 · Whiteboard", title: "A launch plan in", italic: "Now, Next, Later", body: "Asked to lay out a launch. The agent made three sections, signed its stickies and joined them with connectors that follow when you drag.", bullets: ["Stickies the agent signs", "Connectors that follow", "Pages and subpages"], image: img.whiteboard, flip: true },
-      { type: "split", eyebrow: "Run 3 · Doc", title: "A one-pager you", italic: "edit together", body: "Asked for a project brief. The agent wrote it, then suggested changes to the parts you'd written instead of overwriting them.", bullets: ["Suggestions, not overwrites", "Tabs", "Word, PDF and Markdown out"], image: img.doc },
-      cta("Your turn.", "Ask for something."),
-    ],
-  },
   "why-openrender": {
     title: "Why OpenRender",
     description: "Keep the way of working, drop the lock-in.",

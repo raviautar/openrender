@@ -63,7 +63,7 @@ export function CommentScene() {
   );
 }
 
-/** Abstract cover art for posts and cards, from a seed. */
+/** Cover art for posts: each seed gets its own scene (screens, a doc, a comment thread, a folder of files). */
 export function Cover({ seed = 0 }: { seed?: number }) {
   const palettes = [
     ["#23207a", "#3d6df2", "#4fb3f6"],
@@ -72,21 +72,65 @@ export function Cover({ seed = 0 }: { seed?: number }) {
     ["#1d1b5e", "#4fb3f6", "#e7e1ff"],
   ];
   const [a, b, c] = palettes[seed % palettes.length];
+  const id = `cv${seed}`;
+  const scene = seed % 4;
   return (
     <svg className="art" viewBox="0 0 400 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
-        <linearGradient id={`g${seed}`} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={a} />
           <stop offset="1" stopColor={b} />
         </linearGradient>
       </defs>
-      <rect width="400" height="250" fill={`url(#g${seed})`} />
-      <circle cx={120 + (seed * 70) % 200} cy={150 - (seed * 30) % 80} r="90" fill={c} opacity="0.35" />
-      <rect x={210 - (seed * 40) % 120} y="60" width="140" height="100" rx="16" fill="#fff" opacity="0.92" />
-      <rect x={226 - (seed * 40) % 120} y="78" width="80" height="10" rx="5" fill={a} opacity="0.8" />
-      <rect x={226 - (seed * 40) % 120} y="98" width="108" height="8" rx="4" fill={b} opacity="0.35" />
-      <rect x={226 - (seed * 40) % 120} y="114" width="94" height="8" rx="4" fill={b} opacity="0.35" />
-      <rect x={226 - (seed * 40) % 120} y="134" width="40" height="14" rx="7" fill={b} />
+      <rect width="400" height="250" fill={`url(#${id})`} />
+      <circle cx="320" cy="40" r="110" fill={c} opacity="0.22" />
+      {scene === 0 && (
+        <g>
+          {[0, 1, 2, 3].map((n) => (
+            <g key={n} transform={`translate(${58 + n * 74} ${n % 2 ? 62 : 48})`}>
+              <rect width="60" height="124" rx="12" fill="#fff" />
+              <rect x="8" y="12" width="44" height="40" rx="7" fill={n === 3 ? "#7b61ff" : b} opacity={n === 3 ? 1 : 0.75} />
+              <rect x="8" y="60" width="36" height="6" rx="3" fill={a} opacity="0.5" />
+              <rect x="8" y="72" width="44" height="6" rx="3" fill={a} opacity="0.25" />
+              <rect x="8" y="102" width="44" height="12" rx="6" fill={b} />
+            </g>
+          ))}
+        </g>
+      )}
+      {scene === 1 && (
+        <g>
+          <rect x="86" y="34" width="228" height="190" rx="14" fill="#fff" />
+          <text x="110" y="88" fontFamily="Georgia, serif" fontSize="34" fill={a}>Rebuilt</text>
+          <text x="110" y="122" fontFamily="Georgia, serif" fontStyle="italic" fontSize="34" fill={b}>by Claude</text>
+          {[0, 1, 2].map((n) => (
+            <rect key={n} x="110" y={146 + n * 16} width={170 - n * 30} height="7" rx="3.5" fill={a} opacity="0.22" />
+          ))}
+        </g>
+      )}
+      {scene === 2 && (
+        <g>
+          <rect x="60" y="56" width="180" height="52" rx="16" fill="#fff" />
+          <rect x="78" y="74" width="130" height="8" rx="4" fill={a} opacity="0.5" />
+          <rect x="78" y="88" width="90" height="8" rx="4" fill={a} opacity="0.25" />
+          <rect x="150" y="126" width="190" height="56" rx="16" fill="#e7e1ff" />
+          <rect x="168" y="144" width="120" height="8" rx="4" fill="#7b61ff" opacity="0.7" />
+          <rect x="168" y="158" width="80" height="8" rx="4" fill="#7b61ff" opacity="0.35" />
+          <circle cx="52" cy="48" r="16" fill="#4fb3f6" />
+          <text x="46" y="54" fontSize="16" fontWeight="700" fill="#fff" fontFamily="sans-serif">1</text>
+          <rect x="262" y="196" width="78" height="22" rx="11" fill="#0f5d4a" />
+          <text x="274" y="211" fontSize="11" fontWeight="700" fill="#fff" fontFamily="sans-serif">✓ Resolved</text>
+        </g>
+      )}
+      {scene === 3 && (
+        <g fontFamily="ui-monospace, monospace" fontSize="13" fill="#fff">
+          <rect x="70" y="40" width="260" height="174" rx="14" fill="#0e1130" opacity="0.85" />
+          {["data/", "  artifacts/5fKq2/", "    artifact.json", "    board.html", "    doc.md", "    versions/"].map((t, n) => (
+            <text key={n} x="92" y={74 + n * 24} opacity={n === 0 ? 1 : 0.85} fill={n > 1 && n < 5 ? c : "#fff"}>
+              {t}
+            </text>
+          ))}
+        </g>
+      )}
     </svg>
   );
 }

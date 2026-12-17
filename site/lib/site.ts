@@ -20,7 +20,7 @@ export const footer: { title: string; links: Link[] }[] = [
     links: [
       { label: "Pricing", href: "/pricing" },
       { label: "Privacy & security", href: "/privacy" },
-      { label: "Live demo", href: "/demo" },
+      { label: "Watch a demo", href: "/demo" },
       { label: "Why OpenRender", href: "/why-openrender" },
       { label: "Install guide", href: "/install" },
     ],
