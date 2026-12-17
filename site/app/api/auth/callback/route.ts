@@ -23,7 +23,10 @@ export async function GET(request: Request) {
   else error = { message: "missing code" };
   if (error) {
     console.error("auth: callback", error.message);
-    // A link opened twice (or fetched ahead by a mail app) while this browser is already signed in: just go on.
+    // Google or GitHub that didn't finish (a lost code verifier, a code used twice) isn't an expired email link,
+    // and it never falls back to whatever session this browser already has.
+    if (q.get("via") === "oauth") return go(request, "/signin", { error: "failed", next });
+    // An email link opened twice (or fetched ahead by a mail app) while this browser is already signed in: go on.
     const { data } = await supabase.auth.getUser();
     if (data.user) return go(request, next);
     return go(request, "/signin", { error: "link_expired", next });

@@ -31,7 +31,7 @@ export async function startOAuth(request: Request, provider: Provider) {
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
-      redirectTo: `${authOrigin(request)}/api/auth/callback?next=${encodeURIComponent(next)}`,
+      redirectTo: `${authOrigin(request)}/api/auth/callback?via=oauth&next=${encodeURIComponent(next)}`,
       // Name and email only: returning people see no consent screen.
       scopes: provider === "github" ? "read:user user:email" : "openid email profile",
     },
