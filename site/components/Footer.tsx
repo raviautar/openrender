@@ -1,0 +1,45 @@
+import Link from "next/link";
+import { BigMark } from "./Logo";
+import { Icon } from "./Icon";
+import { footer, legal, GITHUB } from "@/lib/site";
+
+export function Footer() {
+  return (
+    <footer className="footer">
+      <div className="wrap">
+        <div className="footer-cols">
+          {footer.map((col) => (
+            <div key={col.title}>
+              <h4>{col.title}</h4>
+              <ul>
+                {col.links.map((l) => (
+                  <li key={l.href + l.label}>
+                    <Link href={l.href}>{l.label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="wordmark" aria-hidden="true">
+          <BigMark />
+          <span>OpenRender</span>
+        </div>
+        <div className="footer-base">
+          <nav aria-label="Legal">
+            <span>© 2026 OpenRender · MIT licensed</span>
+            {legal.map((l) => (
+              <Link key={l.href} href={l.href}>
+                {l.label}
+              </Link>
+            ))}
+          </nav>
+          <a href={GITHUB} aria-label="OpenRender on GitHub" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+            <Icon name="github" className="" />
+            GitHub
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}

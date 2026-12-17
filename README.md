@@ -27,6 +27,7 @@
 - **Comments reach the agent.** Pin a comment, send it, and the agent makes the change and answers in the thread.
 - **Versions.** Every type keeps its history, with who changed what. A restore becomes a new version, so nothing is lost.
 - **Small and local.** One Node process on 127.0.0.1. Node 20 or later, no npm packages, no account, no API key.
+- **Or hosted.** The public website and its signed-in renders area live in [site/](site/), a Next.js app.
 
 ## Quick start
 

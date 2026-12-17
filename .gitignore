@@ -7,3 +7,5 @@ node_modules/
 /data/
 # Worktrees and local Claude Code state.
 /.claude/
+# Vercel project link for the site.
+/.vercel/
