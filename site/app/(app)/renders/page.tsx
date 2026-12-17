@@ -27,6 +27,8 @@ async function List({ searchParams }: { searchParams: Query }) {
   if (!user) {
     return (
       <div className="app-empty">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="app-empty-art" src="/art/empty/empty-signed-out.svg" alt="" width={160} height={107} />
         <p className="app-empty-title">You&apos;re signed out</p>
         <p className="app-empty-help"><a href="/signin?next=/renders" className="app-side-link">Sign in</a> to see your renders.</p>
       </div>

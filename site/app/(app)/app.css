@@ -126,7 +126,8 @@
   box-shadow: 0 20px 25px -5px rgba(16, 24, 40, 0.1), 0 8px 10px -6px rgba(16, 24, 40, 0.1);
 }
 
-.app-empty { text-align: center; padding: 56px 16px; border: 1px dashed var(--line-2); border-radius: 12px; }
+.app-empty { text-align: center; padding: 40px 16px 56px; }
+.app-empty-art { display: block; width: 160px; height: auto; margin: 0 auto 16px; }
 .app-empty-title { margin: 0; font-size: 18px; font-weight: 600; color: var(--ink-2); }
 .app-empty-help { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 

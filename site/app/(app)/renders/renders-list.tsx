@@ -90,6 +90,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       </div>
       {shown.length === 0 ? (
         <div className="app-empty">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
           <p className="app-empty-title">{items.length ? "Nothing matches" : "No renders yet"}</p>
           <p className="app-empty-help">{items.length ? "Try other words, or show all kinds." : "Start a design or a doc above, or have your agent make one."}</p>
         </div>
