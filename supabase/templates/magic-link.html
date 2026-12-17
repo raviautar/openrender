@@ -1,0 +1,13 @@
+<!-- OpenRender sign-in email (magic link and confirm sign-up). The link goes straight to the site's
+     /api/auth/callback with a token_hash, so it works in any browser or device, not only the one that asked.
+     {{ .RedirectTo }} is the site's callback URL with ?next= already in it. -->
+<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#121a33">
+  <p style="font-size:15px;font-weight:600;margin:0 0 24px">OpenRender</p>
+  <h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:30px;line-height:1.1;margin:0 0 12px">Your sign-in link</h1>
+  <p style="font-size:15px;line-height:1.5;color:#55617d;margin:0 0 24px">Click below to sign in to OpenRender. If you don't have an account yet, this makes one.</p>
+  <p style="margin:0 0 28px">
+    <a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=email"
+       style="display:inline-block;padding:12px 20px;border-radius:10px;background:#121a33;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px">Sign in to OpenRender</a>
+  </p>
+  <p style="font-size:13px;line-height:1.5;color:#8a96b0;margin:0">The link works once and runs out in an hour. If you didn't ask for it, you can ignore this email.</p>
+</div>
