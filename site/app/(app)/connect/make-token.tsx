@@ -1,10 +1,13 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { makeToken, type MadeToken } from "./actions";
+import { useState } from "react";
 import { commands } from "./commands";
 
-function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
+export type Token = { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null };
+
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" }) : "never");
+
+function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -12,44 +15,116 @@ function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
       className="app-copy"
       onClick={() => { navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1400); }); }}
     >
-      {done ? "Copied" : label}
+      {done ? "Copied" : "Copy"}
     </button>
   );
 }
 
-export function Snippet({ text }: { text: string }) {
+// A block of code with its Copy button beside it, never over the text.
+function Snippet({ label, text }: { label?: React.ReactNode; text: string }) {
   return (
-    <div className="app-snippet">
-      <pre><code>{text}</code></pre>
-      <Copy text={text} />
+    <div className="app-snippet-block">
+      {label && <p className="app-step-label">{label}</p>}
+      <div className="app-snippet-row">
+        <div className="app-snippet"><pre><code>{text}</code></pre></div>
+        <Copy text={text} />
+      </div>
     </div>
   );
 }
 
-// Makes a token and shows it once, already filled into the commands.
-export function MakeToken({ mcpUrl }: { mcpUrl: string }) {
-  const [state, action, pending] = useActionState<MadeToken, FormData>(makeToken, {});
-  if (state.token) {
-    const c = commands(mcpUrl, state.token);
-    return (
-      <div className="app-token-made" role="status">
-        <p className="app-token-note"><strong>Here&apos;s your token.</strong> Copy it now: it won&apos;t be shown again.</p>
-        <Snippet text={state.token} />
-        <p className="app-step-label">Claude Code</p>
-        <Snippet text={c.claude} />
-        <p className="app-step-label">Cursor, Windsurf and other MCP clients (mcp.json)</p>
-        <Snippet text={c.json} />
-      </div>
-    );
+// The two steps and the token list as one piece: a new token is shown once and filled into every snippet, and
+// revoking it takes it back out. Plain fetches to /api/tokens, so a page left open across a deploy still works.
+export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] }) {
+  const [tokens, setTokens] = useState(initial);
+  const [made, setMade] = useState<{ token: string; id: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);   // the token whose Revoke is waiting for a yes
+  const c = commands(mcpUrl, made?.token || "ort_YOUR_TOKEN");
+
+  async function make(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    const name = String(new FormData(e.currentTarget).get("name") || "");
+    const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
+    const body = await res?.json().catch(() => null);
+    setBusy(false);
+    if (!res?.ok || !body?.token) { setError(body?.error || "Couldn't make a token just now. Try again."); return; }
+    setMade({ token: body.token, id: body.row.id });
+    setTokens((list) => [body.row, ...list]);
   }
+
+  async function revoke(t: Token) {
+    setAsking(null);
+    const res = await fetch(`/api/tokens/${encodeURIComponent(t.id)}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok && res?.status !== 404) { setError("Couldn't revoke it just now. Try again."); return; }
+    setTokens((list) => list.filter((x) => x.id !== t.id));
+    if (made?.id === t.id) setMade(null);
+  }
+
   return (
-    <form action={action} className="app-token-form">
-      <label className="app-field">
-        <span>Name it after the agent or machine</span>
-        <input name="name" placeholder="Claude Code on my laptop" maxLength={80} autoComplete="off" />
-      </label>
-      <button type="submit" className="btn btn-dark" disabled={pending}>{pending ? "Making it…" : "Make a token"}</button>
-      {state.error && <p className="app-error" role="alert">{state.error}</p>}
-    </form>
+    <>
+      <div className="app-steps">
+        <section>
+          <h2 className="app-h2">1. Make a token</h2>
+          {made ? (
+            <div className="app-token-made" role="status">
+              <p className="app-token-note"><strong>Here&apos;s your token.</strong> Copy it now: it won&apos;t be shown again. It&apos;s already filled in under step 2.</p>
+              <Snippet text={made.token} />
+              <button type="button" className="app-link" onClick={() => setMade(null)}>Make another</button>
+            </div>
+          ) : (
+            <form onSubmit={make} className="app-token-form">
+              <label className="app-field">
+                <span>Name it after the agent or machine</span>
+                <input name="name" placeholder="Claude Code on my laptop" maxLength={80} autoComplete="off" />
+              </label>
+              <button type="submit" className="btn btn-dark" disabled={busy}>{busy ? "Making it…" : "Make a token"}</button>
+            </form>
+          )}
+          {error && <p className="app-error" role="alert">{error}</p>}
+        </section>
+        <section>
+          <h2 className="app-h2">2. Add OpenRender to your agent</h2>
+          <p className="app-sub app-sub-tight">
+            The server is <code>{mcpUrl}</code>. {made ? "Your new token is filled in below." : "Make a token first and it's filled in below."}
+          </p>
+          <Snippet label="Claude Code" text={c.claude} />
+          <Snippet label="Cursor, Windsurf and other MCP clients (mcp.json)" text={c.json} />
+          <Snippet
+            label={<>Claude Desktop (claude_desktop_config.json: on a Mac in ~/Library/Application Support/Claude, on Windows in %APPDATA%\Claude)</>}
+            text={c.desktop}
+          />
+          <p className="app-sub app-sub-tight">Then ask it to make a design or a doc. It hands you the link; open it here.</p>
+        </section>
+      </div>
+
+      <h2 className="app-h2 app-gap">Your tokens</h2>
+      {tokens.length === 0 ? <p className="app-empty-help">No tokens yet.</p> : (
+        <ul className="app-list app-tokens">
+          {tokens.map((t) => (
+            <li key={t.id} className="app-row">
+              <div className="app-open app-open-static">
+                <span className="app-title">{t.name}</span>
+                <code className="app-prefix">{t.prefix}…</code>
+                <span className="app-when" suppressHydrationWarning>Made {day(t.created_at)} · used {day(t.last_used_at)}</span>
+              </div>
+              <div className="app-del">
+                {asking === t.id ? (
+                  <span className="app-ask">
+                    <span>The agent loses access at once.</span>
+                    <button type="button" className="btn btn-sm btn-dark" onClick={() => revoke(t)}>Revoke</button>
+                    <button type="button" className="app-link" onClick={() => setAsking(null)}>Keep</button>
+                  </span>
+                ) : (
+                  <button type="button" className="app-link" aria-label={`Revoke ${t.name}`} onClick={() => setAsking(t.id)}>Revoke</button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
