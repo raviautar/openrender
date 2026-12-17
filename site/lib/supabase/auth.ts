@@ -42,6 +42,8 @@ export function codeOf(message: string): string {
   if (m.includes("rate limit") || m.includes("too many")) return "rate_limited";
   if (m.includes("email not confirmed")) return "unconfirmed";
   if (m.includes("missing email") || m.includes("missing password")) return "missing_fields";
+  // Supabase's built-in mailer only reaches the project team; until a mail sender is set up, links can't go out.
+  if (m.includes("not authorized") || m.includes("error sending") || m.includes("smtp")) return "email_unavailable";
   return "failed";
 }
 
