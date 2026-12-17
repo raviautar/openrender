@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 type Mode = "signin" | "signup";
 type Method = "google" | "email";
 const LAST = "or-last-method";
+// Google stays hidden until its OAuth client exists. Set NEXT_PUBLIC_GOOGLE_SIGNIN=on at build time to show it.
+const GOOGLE = process.env.NEXT_PUBLIC_GOOGLE_SIGNIN === "on";
 
 function GoogleG() {
   return (
@@ -90,23 +92,18 @@ export function AuthForm({ initial }: { initial: Mode }) {
         </div>
       )}
 
-      <a className={`gs-provider${last === "google" ? " last" : ""}`} href={`/api/auth/google${q}`} onClick={() => localStorage.setItem(LAST, "google")}>
-        <GoogleG /> Continue with Google
-        {last === "google" && <span className="gs-last">Last used</span>}
-      </a>
 
-      <div className="or">or</div>
 
       <form
         method="post"
         action={action}
-        className={`gs-form${last === "email" ? " last" : ""}`}
+        className={`gs-form${GOOGLE && last === "email" ? " last" : ""}`}
         onSubmit={() => {
           setBusy(true);
           localStorage.setItem(LAST, "email");
         }}
       >
-        {last === "email" && <span className="gs-last">Last used</span>}
+        {GOOGLE && last === "email" && <span className="gs-last">Last used</span>}
         {next && <input type="hidden" name="next" value={next} />}
         <label className="field">
           Email
@@ -125,6 +122,16 @@ export function AuthForm({ initial }: { initial: Mode }) {
           {busy ? "One moment…" : mode === "signup" ? "Create account" : magic ? "Email me a link" : "Continue"}
         </button>
       </form>
+
+      {GOOGLE && (
+        <>
+          <div className="or">or</div>
+          <a className={`gs-provider${last === "google" ? " last" : ""}`} href={`/api/auth/google${q}`} onClick={() => localStorage.setItem(LAST, "google")}>
+            <GoogleG /> Continue with Google
+            {last === "google" && <span className="gs-last">Last used</span>}
+          </a>
+        </>
+      )}
 
       {mode === "signin" ? (
         <button type="button" className="linkish gs-alt" onClick={() => setMagic((m) => !m)}>
