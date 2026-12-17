@@ -15,6 +15,7 @@ const NEW = [
 ];
 
 type Render = { id: string; type: string; title: string; updatedAt: string };
+type Query = Promise<Record<string, string | string[] | undefined>>;
 
 function when(iso: string) {
   const d = new Date(iso);
@@ -25,31 +26,39 @@ function when(iso: string) {
   return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
 
-async function List({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+function Skeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading your renders">
+      <div className="app-stats app-skel" />
+      <ul className="app-list">
+        {[0, 1, 2].map((i) => <li key={i} className="app-row"><span className="app-skel app-skel-row" /></li>)}
+      </ul>
+    </div>
+  );
+}
+
+async function List({ searchParams }: { searchParams: Query }) {
   await io();   // request time: the session check and the times below read the clock
   const { supabase, user } = await personAndClient();
   if (!user) redirect("/signin?next=/renders");
   const q = await searchParams;
   const error = typeof q.error === "string" ? q.error : null;
   const renders = (await theHost().list(supabase)) as Render[];
+  const count = (k: string) => renders.filter((r) => r.type === k).length;
   return (
     <>
-      <p className="muted small">Signed in as {user.email}</p>
       {error && <p className="app-error" role="alert">{error}</p>}
       {q.deleted && <p className="app-note" role="status">Deleted.</p>}
-      <div className="app-new">
-        {NEW.map((n) => (
-          <form key={n.kind} action="/api/renders" method="post">
-            <input type="hidden" name="kind" value={n.kind} />
-            <button type="submit" className="app-new-card">
-              <strong>{n.label}</strong>
-              <span className="muted small">{n.hint}</span>
-            </button>
-          </form>
-        ))}
+      <div className="app-stats">
+        <div><strong>{renders.length}</strong><span>Renders</span></div>
+        <div><strong>{count("design")}</strong><span>Designs</span></div>
+        <div><strong>{count("doc")}</strong><span>Docs</span></div>
       </div>
       {renders.length === 0 ? (
-        <p className="muted app-empty">Nothing here yet. Start a design or a doc, or point your agent at this site.</p>
+        <div className="app-empty">
+          <p className="app-empty-title">No renders yet</p>
+          <p className="app-empty-help">Start a design or a doc above, or have your agent make one.</p>
+        </div>
       ) : (
         <ul className="app-list">
           {renders.map((r) => (
@@ -57,12 +66,13 @@ async function List({ searchParams }: { searchParams: Promise<Record<string, str
               <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
                 <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-title">{r.title || "Untitled"}</span>
-                <span className="muted small">{when(r.updatedAt)}</span>
+                <span className="app-when">{when(r.updatedAt)}</span>
               </a>
               <details className="app-del">
-                <summary className="app-link">Delete</summary>
-                <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post">
-                  <button type="submit" className="btn btn-sm btn-dark">Delete for good</button>
+                <summary className="app-link" aria-label={`Delete ${r.title || "Untitled"}`}>Delete</summary>
+                <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-pop">
+                  <span>Delete it for good?</span>
+                  <button type="submit" className="btn btn-sm btn-dark">Delete</button>
                 </form>
               </details>
             </li>
@@ -73,11 +83,23 @@ async function List({ searchParams }: { searchParams: Promise<Record<string, str
   );
 }
 
-export default function RendersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default function RendersPage({ searchParams }: { searchParams: Query }) {
   return (
     <main className="app-main">
-      <h1 className="h2">Your renders</h1>
-      <Suspense fallback={<p className="muted">Loading your renders…</p>}>
+      <h1 className="app-h1">Your renders</h1>
+      <p className="app-sub">Only you can see these. Open one to edit it in the OpenRender viewer.</p>
+      <div className="app-new">
+        {NEW.map((n) => (
+          <form key={n.kind} action="/api/renders" method="post">
+            <input type="hidden" name="kind" value={n.kind} />
+            <button type="submit" className="app-new-card">
+              <strong>{n.label}</strong>
+              <span>{n.hint}</span>
+            </button>
+          </form>
+        ))}
+      </div>
+      <Suspense fallback={<Skeleton />}>
         <List searchParams={searchParams} />
       </Suspense>
     </main>

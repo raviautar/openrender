@@ -1,0 +1,26 @@
+import { io } from "next/cache";
+import { getUser } from "@/lib/supabase/server";
+
+// The avatar and its menu: who's signed in, and Sign out. No script: a <details> opens it.
+export async function Account() {
+  await io();
+  const user = await getUser();
+  if (!user) return <a href="/signin" className="btn btn-sm btn-ghost">Sign in</a>;
+  const email = user.email || "";
+  const initial = (email[0] || "?").toUpperCase();
+  return (
+    <details className="app-account">
+      <summary className="app-avatar" aria-label={`Account: ${email}`}>{initial}</summary>
+      <div className="app-menu" role="menu">
+        <div className="app-menu-head">
+          <span className="app-avatar app-avatar-lg" aria-hidden="true">{initial}</span>
+          <span className="app-menu-email">{email}</span>
+        </div>
+        <a href="/renders" className="app-menu-item" role="menuitem">Your renders</a>
+        <form action="/api/auth/signout" method="post">
+          <button type="submit" className="app-menu-item" role="menuitem">Sign out</button>
+        </form>
+      </div>
+    </details>
+  );
+}
