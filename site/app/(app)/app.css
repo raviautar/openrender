@@ -1,0 +1,42 @@
+/* The signed-in area (Your renders). Uses the site's tokens from app/globals.css. */
+
+.app-shell { min-height: 100vh; background: var(--bg); }
+.app-top {
+  display: flex; align-items: center; gap: 16px;
+  width: min(var(--wrap), calc(100% - 40px)); margin-inline: auto; padding: 18px 0;
+}
+.app-nav { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 14px; }
+.app-nav a, .app-link {
+  padding: 7px 10px; border-radius: 9px; color: var(--ink-2); background: none; border: 0; font: inherit; cursor: pointer;
+}
+.app-nav a:hover, .app-link:hover { background: rgba(61, 109, 242, 0.08); }
+.app-main { width: min(960px, calc(100% - 40px)); margin-inline: auto; padding: 32px 0 96px; }
+.app-main > .h2 { margin: 0 0 6px; }
+
+.app-error, .app-note { padding: 12px 16px; border-radius: 14px; margin: 16px 0; font-size: 14px; }
+.app-error { background: #fff1f1; color: #8a1f1f; border: 1px solid #f4cccc; }
+.app-note { background: var(--baby); color: var(--ink-2); }
+
+.app-new { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin: 28px 0 36px; }
+.app-new-card {
+  width: 100%; text-align: left; display: grid; gap: 6px; padding: 20px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 20px; background: var(--paper); font: inherit; color: var(--ink);
+  transition: transform 0.25s var(--ease), border-color 0.2s, box-shadow 0.25s var(--ease);
+}
+.app-new-card strong { font-size: 17px; font-weight: 600; }
+.app-new-card:hover { transform: translateY(-2px); border-color: var(--blue); box-shadow: 0 10px 30px rgba(61, 109, 242, 0.12); }
+
+.app-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.app-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
+.app-open { flex: 1; display: flex; align-items: baseline; gap: 14px; padding: 16px 8px; min-width: 0; border-radius: 12px; }
+.app-open:hover { background: rgba(61, 109, 242, 0.05); }
+.app-kind {
+  flex: none; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--blue-2);
+  background: var(--baby); border-radius: 999px; padding: 3px 9px;
+}
+.app-title { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-del { position: relative; font-size: 14px; }
+.app-del summary { list-style: none; }
+.app-del summary::-webkit-details-marker { display: none; }
+.app-del form { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; }
+.app-empty { margin: 24px 0; }

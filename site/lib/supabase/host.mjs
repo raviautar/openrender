@@ -339,7 +339,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         return await forRender(supabase, user, id, method, pathAndQuery, h, body);
       }
-      if (p === "/api/comments") return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+      if (p === "/api/comments" || p.startsWith("/_blob/")) return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
       return jsonOut(404, { error: "not on the hosted site" });
     } catch (e) {
       const status = e instanceof HostError ? e.status : 500;

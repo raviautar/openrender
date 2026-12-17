@@ -1,0 +1,24 @@
+import { personAndClient, theHost } from "@/lib/supabase/hosted";
+import { form, go } from "@/lib/supabase/auth";
+
+const KINDS = ["design", "doc", "whiteboard", "slides", "sheet", "data", "design-system"];
+
+// GET: your renders as JSON. POST (form: kind, title?): a new render, then its page.
+export async function GET() {
+  const { supabase, user } = await personAndClient();
+  if (!user) return Response.json({ error: "sign in first" }, { status: 401 });
+  return Response.json(await theHost().list(supabase));
+}
+
+export async function POST(request: Request) {
+  const { supabase, user } = await personAndClient();
+  if (!user) return go(request, "/signin", { next: "/renders" });
+  const f = await form(request);
+  const kind = KINDS.includes(f.kind) ? f.kind : "design";
+  try {
+    const made = await theHost().create(supabase, user, { kind, title: (f.title || "").trim() || undefined });
+    return go(request, `/a/${encodeURIComponent(made.id)}`);
+  } catch (e) {
+    return go(request, "/renders", { error: e instanceof Error ? e.message : "Couldn't make it. Try again." });
+  }
+}
