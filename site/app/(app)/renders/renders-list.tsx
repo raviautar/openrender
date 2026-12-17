@@ -7,11 +7,16 @@ import "./list.css";
 export type Render = { id: string; type: string; title: string; summary?: string; updatedAt: string; createdAt?: string };
 
 // A render without a title of its own goes by its kind and when it was made ("Doc, 17 Dec 17:34").
-function name(r: Render) {
+// Times are the person's own local time, the same as the name New design gives ("Design, 17 Dec 16:52"). They're
+// filled in once the page runs in the browser: the server only knows UTC.
+const stamp = (iso: string, year = false) => new Date(iso)
+  .toLocaleString("en-GB", { day: "numeric", month: "short", year: year ? "numeric" : undefined, hour: "2-digit", minute: "2-digit" })
+  .replace(",", "");
+
+function name(r: Render, local = true) {
   if (r.title?.trim() && !/^Untitled( \w+)?$/.test(r.title.trim())) return r.title;
-  const d = new Date(r.createdAt || r.updatedAt);
-  const at = d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
-  return `${KIND_LABEL[r.type] || "Render"}, ${at}`;
+  const kind = KIND_LABEL[r.type] || "Render";
+  return local ? `${kind}, ${stamp(r.createdAt || r.updatedAt)}` : kind;
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -30,6 +35,8 @@ function when(iso: string, now: number) {
 // The list: find by name or text, filter by kind, delete at once with Undo (it goes to the trash for 30 days).
 export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
   const [items, setItems] = useState(initial);
+  const [local, setLocal] = useState(false);   // in the browser now, so local times can show
+  useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
   const [toast, setToast] = useState<{ r: Render; at: number; error?: string } | null>(null);
@@ -40,9 +47,10 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const kinds = useMemo(() => [...new Set(items.map((r) => r.type))], [items]);
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter((r) => (kind === "all" || r.type === kind)
+    const k = kinds.includes(kind) ? kind : "all";   // a kind that's no longer there shows everything
+    return items.filter((r) => (k === "all" || r.type === k)
       && words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)));
-  }, [items, q, kind]);
+  }, [items, q, kind, kinds]);
 
   const flash = (t: typeof toast) => {
     if (timer.current) clearTimeout(timer.current);
@@ -82,19 +90,20 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <div><strong><CountUp value={count("design")} /></strong><span>Designs</span></div>
         <div><strong><CountUp value={count("doc")} /></strong><span>Docs</span></div>
       </div>
-      <div className="app-tools">
+      {/* Nothing to find or filter until there are renders; kinds to pick from once there are two. */}
+      {items.length > 0 && <div className="app-tools">
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
           <input type="search" placeholder="Find a render" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a render" />
         </label>
-        <div className="app-filter" role="group" aria-label="Show">
+        {kinds.length > 1 && <div className="app-filter" role="group" aria-label="Show">
           {["all", ...kinds].map((k) => (
-            <button key={k} type="button" className="app-chip" aria-pressed={kind === k} onClick={() => setKind(k)}>
+            <button key={k} type="button" className="app-chip" aria-pressed={(kinds.includes(kind) ? kind : "all") === k} onClick={() => setKind(k)}>
               {k === "all" ? "All" : KIND_LABEL[k] || k}
             </button>
           ))}
-        </div>
-      </div>
+        </div>}
+      </div>}
       {shown.length === 0 ? (
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -103,17 +112,17 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <p className="app-empty-help">{items.length ? "Try other words, or show all kinds." : "Start a design or a doc above, or have your agent make one."}</p>
         </div>
       ) : (
-        <ul className="app-list">
+        <ul className="app-list app-cards">
           {shown.map((r) => (
             <li key={r.id} className="app-row">
               <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
                 <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>
                 <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
-                  <span className="app-title" title={name(r)} suppressHydrationWarning>{name(r)}</span>
+                  <span className="app-title" title={name(r, local)}>{name(r, local)}</span>
                   {r.summary ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
-                <time className="app-when" dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString("en")}>{when(r.updatedAt, now)}</time>
+                <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>
               </a>
               <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
                 <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
