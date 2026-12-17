@@ -3,16 +3,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { io } from "next/cache";
 import { personAndClient, theHost } from "@/lib/supabase/hosted";
+import { Banner } from "../banner";
+import { CountUp } from "../count-up";
 
 export const metadata: Metadata = { title: "Your renders" };
 
 const KIND_LABEL: Record<string, string> = {
   design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
 };
-const NEW = [
-  { kind: "design", label: "New design", hint: "Boards your agent draws, side by side" },
-  { kind: "doc", label: "New doc", hint: "Writing you and your agent edit together" },
-];
 
 type Render = { id: string; type: string; title: string; updatedAt: string };
 type Query = Promise<Record<string, string | string[] | undefined>>;
@@ -50,9 +48,9 @@ async function List({ searchParams }: { searchParams: Query }) {
       {error && <p className="app-error" role="alert">{error}</p>}
       {q.deleted && <p className="app-note" role="status">Deleted.</p>}
       <div className="app-stats">
-        <div><strong>{renders.length}</strong><span>Renders</span></div>
-        <div><strong>{count("design")}</strong><span>Designs</span></div>
-        <div><strong>{count("doc")}</strong><span>Docs</span></div>
+        <div><strong><CountUp value={renders.length} /></strong><span>Renders</span></div>
+        <div><strong><CountUp value={count("design")} /></strong><span>Designs</span></div>
+        <div><strong><CountUp value={count("doc")} /></strong><span>Docs</span></div>
       </div>
       {renders.length === 0 ? (
         <div className="app-empty">
@@ -86,19 +84,14 @@ async function List({ searchParams }: { searchParams: Query }) {
 export default function RendersPage({ searchParams }: { searchParams: Query }) {
   return (
     <main className="app-main">
-      <h1 className="app-h1">Your renders</h1>
-      <p className="app-sub">Only you can see these. Open one to edit it in the OpenRender viewer.</p>
-      <div className="app-new">
-        {NEW.map((n) => (
-          <form key={n.kind} action="/api/renders" method="post">
-            <input type="hidden" name="kind" value={n.kind} />
-            <button type="submit" className="app-new-card">
-              <strong>{n.label}</strong>
-              <span>{n.hint}</span>
-            </button>
-          </form>
-        ))}
-      </div>
+      <Banner
+        before="Everything you and your agent"
+        italic="made."
+        body="Only you can see these. Open one to edit it in the OpenRender viewer, or start something new."
+        primary={{ label: "New design", kind: "design" }}
+        chips={[{ label: "New doc", kind: "doc" }]}
+      />
+      <h2 className="app-h2">Your renders</h2>
       <Suspense fallback={<Skeleton />}>
         <List searchParams={searchParams} />
       </Suspense>

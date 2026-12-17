@@ -60,11 +60,50 @@
 .app-new-card:hover { background: #f4f1ff; transform: scale(0.98); }
 .app-new-card:active { transform: scale(0.96); }
 
+/* The banner: the same card at the top of every signed-in page. Serif headline with one italic word, one solid
+   action (ink, the only action colour), frosted chips, and a glimpse of renders bleeding off the edge. */
+.app-banner {
+  position: relative; overflow: hidden; isolation: isolate; border-radius: 18px; margin-bottom: 36px;
+  min-height: 200px; padding: 30px 32px; color: #fff;
+  background: linear-gradient(135deg, #1d1b5e 0%, #3b2ba8 45%, #3d6df2 80%, #4fb3f6 110%);
+}
+.app-banner-glow {
+  position: absolute; inset: -30%; z-index: -1; filter: blur(40px); opacity: 0.75;
+  background: radial-gradient(40% 50% at 20% 30%, rgba(123, 97, 255, 0.9), transparent 70%),
+              radial-gradient(35% 45% at 75% 80%, rgba(79, 179, 246, 0.8), transparent 70%);
+}
+.app-banner-text { position: relative; max-width: 470px; }
+.app-banner-h { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.4vw, 40px); line-height: 1.04; letter-spacing: -0.03em; }
+.app-banner-h em { font-style: italic; color: #d9e8ff; }
+.app-banner-body { margin: 10px 0 0; font-size: 15px; line-height: 1.5; color: rgba(255, 255, 255, 0.85); }
+.app-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.app-banner-primary, .app-banner-chip {
+  height: 38px; padding: 0 16px; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: transform 0.2s var(--ease), background-color 0.2s;
+}
+.app-banner-primary { background: #fff; color: var(--ink); border: 0; }
+.app-banner-chip { color: #fff; background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.app-banner-primary:hover, .app-banner-chip:hover { transform: scale(0.98); }
+.app-banner-chip:hover { background: rgba(255, 255, 255, 0.28); }
+.app-banner-primary:active, .app-banner-chip:active { transform: scale(0.95); }
+.app-banner :focus-visible { outline-color: #fff; }
+.app-banner-art { position: absolute; right: -24px; top: 26px; bottom: -40px; width: 330px; pointer-events: none; }
+.mock { position: absolute; display: grid; align-content: start; gap: 7px; padding: 12px; border-radius: 10px; background: #fff; box-shadow: 0 18px 40px rgba(14, 17, 48, 0.35); }
+.mock i { display: block; height: 7px; border-radius: 4px; background: #dbe4f3; }
+.mock i.short { width: 60%; }
+.mock i.h { height: 11px; width: 70%; background: #121a33; }
+.mock b { display: block; height: 46px; border-radius: 7px; background: linear-gradient(140deg, #3d6df2, #7b61ff); }
+.mock b.tall { height: 70px; background: linear-gradient(160deg, #4fb3f6, #3d6df2); }
+.mock-board { width: 120px; left: 0; top: 18px; transform: rotate(-4deg); }
+.mock-b2 { left: 112px; top: 0; width: 110px; transform: rotate(3deg); }
+.mock-doc { left: 200px; top: 44px; width: 140px; height: 190px; transform: rotate(-2deg); }
+.app-h2 { margin: 0 0 14px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+
 /* Stat strip */
 .app-stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--hair); border-radius: 12px; margin-bottom: 20px; min-height: 76px; }
 .app-stats > div { display: grid; gap: 2px; padding: 14px 18px; }
 .app-stats > div + div { border-left: 1px solid var(--hair); }
-.app-stats strong { font-size: 20px; font-weight: 700; }
+.app-stats strong { font-family: var(--serif); font-weight: 400; font-size: 34px; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .app-stats span { font-size: 13px; color: var(--muted); font-weight: 600; }
 
 /* The list */
@@ -127,4 +166,6 @@
   .app-sheet { margin: 0 6px 6px; }
   .app-main { width: calc(100% - 32px); padding-top: 28px; }
   .app-when { display: none; }
+  .app-banner { padding: 24px 22px; min-height: 0; }
+  .app-banner-art { display: none; }
 }
