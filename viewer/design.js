@@ -353,7 +353,7 @@ function updateEmpty() {
   el.innerHTML = anything
     ? `<div class="card"><p>Nothing on this page yet.</p></div>`
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
-        <p>Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>oa help</code>.</p>
+        <p>Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p>
         <p>This page shows each change as it lands.</p></div>`;
 }
 

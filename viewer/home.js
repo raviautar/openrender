@@ -118,7 +118,7 @@ function emptyText() {
   if (S.type) return `<h3>No ${esc(TYPES[S.type].label.toLowerCase())} yet</h3><p>Pick another type in the filter, or make one above.</p>`;
   return `<span class="big">${icon("logo", 28)}</span><h3>Nothing here yet</h3>
     <p>Make something new above, or connect an agent: add the OpenRender plugin to Claude Code, or the MCP server to any MCP client.</p>
-    <p>From a shell: <code>oa help</code></p>`;
+    <p>From a shell: <code>openrender help</code></p>`;
 }
 
 function timeOf(a) {
