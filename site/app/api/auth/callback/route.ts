@@ -12,10 +12,18 @@ export async function GET(request: Request) {
   const code = q.get("code");
   const tokenHash = q.get("token_hash");
   const type = q.get("type") as EmailOtpType | null;
+  // Google or GitHub said no (the person cancelled, say): back to the card, not "link expired".
+  if (q.get("error") && !code && !tokenHash) {
+    console.error("auth: provider came back with", q.get("error"));
+    return go(request, "/signin", { error: "failed", next });
+  }
   let error: { message: string } | null = null;
   if (code) ({ error } = await supabase.auth.exchangeCodeForSession(code));
   else if (tokenHash && type) ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
-  else error = { message: q.get("error_description") || "missing code" };
-  if (error) return go(request, "/signin", { error: "link_expired" });
+  else error = { message: "missing code" };
+  if (error) {
+    console.error("auth: callback", error.message);
+    return go(request, "/signin", { error: "link_expired", next });
+  }
   return go(request, next);
 }

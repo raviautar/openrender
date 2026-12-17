@@ -39,7 +39,7 @@ export function codeOf(message: string): string {
   if (m.includes("invalid login credentials")) return "bad_credentials";
   if (m.includes("already registered") || m.includes("already been registered")) return "exists";
   if (m.includes("password should") || m.includes("weak password") || m.includes("password is known")) return "weak_password";
-  if (m.includes("rate limit") || m.includes("too many")) return "rate_limited";
+  if (m.includes("rate limit") || m.includes("too many") || m.includes("only request this after")) return "rate_limited";
   if (m.includes("email not confirmed")) return "unconfirmed";
   if (m.includes("missing email") || m.includes("missing password")) return "missing_fields";
   // Supabase's built-in mailer only reaches the project team; until a mail sender is set up, links can't go out.

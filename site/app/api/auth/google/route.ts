@@ -1,20 +1,6 @@
-import { createClient } from "@/lib/supabase/server";
-import { isConfigured, siteUrl } from "@/lib/supabase/env";
-import { go, notConfigured, safeNext } from "@/lib/supabase/auth";
+import { startOAuth } from "@/lib/supabase/oauth";
 
-// Sign in with Google, through Supabase. Off until a Google OAuth client is set up in the Supabase project and
-// GOOGLE_SIGNIN=on is set here.
+// Sign in with Google (GET, ?next=). Back through /api/auth/callback.
 export async function GET(request: Request) {
-  if (!isConfigured()) return notConfigured(request, "/signin");
-  const next = safeNext(new URL(request.url).searchParams.get("next"));
-  if (process.env.GOOGLE_SIGNIN !== "on") {
-    return go(request, "/signin", { error: "google_soon" });
-  }
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: `${siteUrl(request)}/api/auth/callback?next=${encodeURIComponent(next)}` },
-  });
-  if (error || !data.url) return go(request, "/signin", { error: "google_failed" });
-  return go(request, data.url);
+  return startOAuth(request, "google");
 }
