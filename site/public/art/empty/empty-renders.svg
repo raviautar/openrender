@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160" fill="none"><defs><linearGradient id="erc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f5f8ff"/></linearGradient></defs>
+    <ellipse cx="120" cy="146" rx="72" ry="6" fill="#1d1b5e" opacity=".06"/>
+    <rect x="62" y="30" width="116" height="110" rx="14" fill="url(#erc)" stroke="#c6d3ea" stroke-dasharray="5 5"/>
+     <rect x="80" y="52" width="52" height="7" rx="3.5" fill="#dbe4f3"/><rect x="80" y="66" width="80" height="6" rx="3" fill="#e8eef9"/>
+     <rect x="80" y="86" width="80" height="36" rx="8" fill="none" stroke="#dbe4f3" stroke-dasharray="4 4"/>
+     <g transform="translate(150 6) scale(0.8125)"><defs>
+<linearGradient id="erma" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3d6df2"/><stop offset=".6" stop-color="#6564fb"/><stop offset="1" stop-color="#7b61ff"/></linearGradient>
+<linearGradient id="erms" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4fb3f6"/><stop offset="1" stop-color="#a8dcff"/></linearGradient>
+<linearGradient id="ermh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="ermb" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8"/></filter>
+</defs>
+<path d="M47.38 27.67A18.5 18.5 0 1 1 36.33 16.62" fill="none" stroke="url(#erma)" stroke-width="11.5" stroke-linecap="round"/>
+<path d="M47.38 27.67A18.5 18.5 0 1 1 36.33 16.62" fill="none" stroke="url(#ermh)" stroke-width="11.5" stroke-linecap="round"/>
+<rect x="40" y="7.6" width="15" height="15" rx="4.5" fill="#1d1b5e" opacity=".22" filter="url(#ermb)"/>
+<rect x="40" y="6" width="15" height="15" rx="4.5" fill="url(#erms)"/>
+<rect x="40.5" y="6.5" width="14" height="14" rx="4" fill="none" stroke="#fff" stroke-opacity=".6"/></g></svg>

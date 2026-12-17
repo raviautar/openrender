@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="250" viewBox="0 0 400 250" fill="none" preserveAspectRatio="xMidYMid slice"><defs></defs>
+<linearGradient id="cv1g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2290"/><stop offset=".45" stop-color="#4b3bd0"/><stop offset=".85" stop-color="#7b61ff"/><stop offset="1.1" stop-color="#b9a8ff"/></linearGradient>
+<radialGradient id="cv1l" cx="1" cy="0" r="1"><stop offset="0" stop-color="#4fb3f6" stop-opacity=".45"/><stop offset=".6" stop-color="#4fb3f6" stop-opacity="0"/></radialGradient>
+<rect width="400" height="250" fill="url(#cv1g)"/><rect width="400" height="250" fill="url(#cv1l)"/><path d="M438.4517211123036 38.53414681403848A92 92 0 1 1 383.4658531859615 -16.45172111230356" fill="none" stroke="#fff" stroke-opacity="0.09" stroke-width="30" stroke-linecap="round"/>
+  <rect x="401.68" y="-70.75999999999999" width="39" height="39" rx="11.7" fill="#fff" opacity="0.144"/><defs><radialGradient id="cv1gl" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4fb3f6" stop-opacity=".5"/><stop offset="1" stop-color="#4fb3f6" stop-opacity="0"/></radialGradient></defs>
+      <circle cx="232" cy="78" r="110" fill="url(#cv1gl)"/>
+      <g transform="translate(128 53) scale(2.34375)"><defs>
+<linearGradient id="cv1ma" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#6f95ff"/><stop offset=".6" stop-color="#8b84ff"/><stop offset="1" stop-color="#a58fff"/></linearGradient>
+<linearGradient id="cv1ms" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7fd0ff"/><stop offset="1" stop-color="#e3f4ff"/></linearGradient>
+<linearGradient id="cv1mh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="cv1mb" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8"/></filter>
+</defs>
+<path d="M47.38 27.67A18.5 18.5 0 1 1 36.33 16.62" fill="none" stroke="url(#cv1ma)" stroke-width="11.5" stroke-linecap="round"/>
+<path d="M47.38 27.67A18.5 18.5 0 1 1 36.33 16.62" fill="none" stroke="url(#cv1mh)" stroke-width="11.5" stroke-linecap="round"/>
+<rect x="40" y="7.6" width="15" height="15" rx="4.5" fill="#000" opacity=".22" filter="url(#cv1mb)"/>
+<rect x="40" y="6" width="15" height="15" rx="4.5" fill="url(#cv1ms)"/>
+<rect x="40.5" y="6.5" width="14" height="14" rx="4" fill="none" stroke="#fff" stroke-opacity=".6"/></g></svg>

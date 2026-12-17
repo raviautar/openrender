@@ -54,7 +54,7 @@ export const runs: Run[] = [
  */
 export function HeroLoop({ run = runs[0], priority = true }: { run?: Run; priority?: boolean }) {
   return (
-    <div className="window hero-loop reveal" style={{ ["--d" as string]: "0.3s" }}>
+    <div className="window hero-loop">
       <div className="window-bar">
         <span className="dots">
           <i />

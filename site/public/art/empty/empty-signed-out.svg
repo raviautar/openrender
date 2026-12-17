@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160" fill="none"><defs><linearGradient id="eoc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f5f8ff"/></linearGradient></defs>
+    <ellipse cx="120" cy="146" rx="72" ry="6" fill="#1d1b5e" opacity=".06"/>
+    <rect x="58" y="34" width="124" height="104" rx="14" fill="#fff" stroke="#dbe4f3"/>
+     <rect x="72" y="48" width="96" height="40" rx="8" fill="#d9e8ff"/><rect x="72" y="98" width="60" height="7" rx="3.5" fill="#c6d3ea"/><rect x="72" y="112" width="84" height="6" rx="3" fill="#dbe4f3"/>
+     <filter id="eos" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter><rect x="98" y="58" width="44" height="44" rx="22" fill="#1d1b5e" opacity="0.2" filter="url(#eos)"/>
+     <circle cx="120" cy="74" r="24" fill="url(#eog)"/>
+     <rect x="109" y="72" width="22" height="16" rx="4" fill="#fff"/><path d="M113.5 72v-4a6.5 6.5 0 0 1 13 0v4" stroke="#fff" stroke-width="3" fill="none"/>
+     <defs><linearGradient id="eog" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3d6df2"/><stop offset="1" stop-color="#7b61ff"/></linearGradient></defs></svg>

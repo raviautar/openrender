@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="2" width="28" height="28" rx="8" fill="#3d6df2"/><circle cx="12.5" cy="12.5" r="3.6" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M18 21.5h5.5M20.75 18.75v5.5" stroke="#d9e8ff" stroke-width="2.4" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none"><defs>
+<linearGradient id="fia" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3d6df2"/><stop offset=".6" stop-color="#6564fb"/><stop offset="1" stop-color="#7b61ff"/></linearGradient>
+<linearGradient id="fis" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2f9ff0"/><stop offset="1" stop-color="#62c2fb"/></linearGradient>
+<linearGradient id="fih" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="fib" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8"/></filter>
+</defs>
+<path d="M46.12 31.36A17.5 17.5 0 1 1 32.64 17.88" fill="none" stroke="url(#fia)" stroke-width="13.5" stroke-linecap="round"/>
+
+
+<rect x="42.5" y="4" width="17.5" height="17.5" rx="5" fill="url(#fis)"/>
+</svg>
