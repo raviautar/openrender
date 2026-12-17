@@ -104,7 +104,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
       {tokens.length === 0 ? <p className="app-empty-help">No tokens yet.</p> : (
         <ul className="app-list app-tokens">
           {tokens.map((t) => (
-            <li key={t.id} className="app-row">
+            <li key={t.id} className={asking === t.id ? "app-row app-row-asking" : "app-row"}>
               <div className="app-open app-open-static">
                 <span className="app-title">{t.name}</span>
                 <code className="app-prefix">{t.prefix}…</code>

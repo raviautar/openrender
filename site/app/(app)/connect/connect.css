@@ -33,3 +33,10 @@
 .app-open-static:hover { background: none; }
 .app-token-made .app-link { margin-top: 8px; padding-left: 0; }
 .app-ask { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+/* Revoke's question gets its own line under the token, never over its name or dates. */
+.app-tokens .app-row-asking { flex-wrap: wrap; }
+.app-tokens .app-row-asking .app-del { flex-basis: 100%; padding: 0 16px 14px; }
+@media (max-width: 800px) {
+  .app-tokens .app-open { flex-wrap: wrap; row-gap: 4px; }
+  .app-tokens .app-open .app-when { flex-basis: 100%; font-size: 12px; }
+}
