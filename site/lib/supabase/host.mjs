@@ -348,7 +348,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p === "/api/info") {
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
-        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: false, local: false, hosted: true }); } catch { return r; }
+        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: false, local: false, hosted: true, home: "/renders" }); } catch { return r; }
       }
       if (p === "/api/artifacts") {
         if (method === "GET") return jsonOut(200, await list(supabase, user));

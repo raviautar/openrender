@@ -21,6 +21,13 @@ const EXPORTING = new URLSearchParams(location.search).has("export");
 // ?embed=1: a dashboard's page alone, for its gallery picture (lib/thumbs.mjs).
 const BARE = new URLSearchParams(location.search).get("embed") === "1";
 let A = null;            // the artifact
+// Where Home goes: "/" here, Your renders on the hosted site (its /api/info says so with home).
+let HOME = "/", HOSTED = false;
+fetch("/api/info").then((r) => r.json()).then((i) => {
+  HOSTED = !!i.hosted;
+  if (typeof i.home === "string" && i.home.startsWith("/")) HOME = i.home;
+  for (const a of document.querySelectorAll("[data-home]")) a.setAttribute("href", HOME);
+}).catch(() => {});
 let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
@@ -466,14 +473,14 @@ async function togglePin() {
 async function remove() {
   const ok = await confirmDialog({
     title: `Delete “${A.title}”?`,
-    body: "It moves to the trash folder in OpenRender' data on this computer.",
+    body: HOSTED ? "It moves to the trash for 30 days." : "It moves to the trash folder in OpenRender' data on this computer.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;
   try {
     deleting = true;
     await api.remove(A.id);
-    location.href = "/";
+    location.href = HOME;
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
 
@@ -545,6 +552,6 @@ function showStageMessage(title, body, type = A.type) {
 function showGone(title, body) {
   const el = $("#gone");
   el.hidden = false;
-  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p><a class="btn primary" href="/">Back to artifacts</a></div>`;
+  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p><a class="btn primary" href="${HOME}" data-home>${HOME === "/" ? "Back to artifacts" : "Back to your renders"}</a></div>`;
   document.title = "OpenRender";
 }
