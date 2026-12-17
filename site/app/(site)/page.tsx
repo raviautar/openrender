@@ -3,11 +3,21 @@ import { Rotator, Steps, TypeTabs, Faq } from "@/components/Widgets";
 import { AskScene, BuildScene, CommentScene } from "@/components/Visuals";
 import { FinalCta, PostCard } from "@/components/Blocks";
 import { HeroLoop } from "@/components/HeroLoop";
+import { FeatureList } from "@/components/FeatureList";
+import { Sweep, type SweepCard } from "@/components/Sweep";
 import { Icon } from "@/components/Icon";
 import { posts } from "@/lib/posts";
 import { GITHUB } from "@/lib/site";
 
 const agents = ["Claude Code", "Claude Desktop", "Cursor", "Codex", "Windsurf", "Zed", "Any MCP client", "A shell script", "Plain HTTP"];
+
+const sweep: SweepCard[] = [
+  { kind: "Design", title: "Stride sign-up", prompt: "Make a sign-up flow for a running app. Four screens.", facts: [["4", "screens"], ["2", "comments fixed"]], color: "#d9e8ff", href: "/designers" },
+  { kind: "Slides", title: "Seed deck", prompt: "Make a 10-slide seed deck from this one-pager.", facts: [["10", "slides"], ["1", "presenter view"]], color: "#7b61ff", ink: "#fff", href: "/founders" },
+  { kind: "Whiteboard", title: "Q1 launch plan", prompt: "Lay out the launch as Now, Next and Later.", facts: [["3", "sections"], ["18", "stickies"]], color: "#e7e1ff", href: "/product-managers" },
+  { kind: "Dashboard", title: "Weekly KPIs", prompt: "One tile per KPI from this CSV, with sources.", facts: [["5", "tiles"], ["1", "source each"]], color: "#4fb3f6", href: "/analysts" },
+  { kind: "Doc", title: "Sessions RFC", prompt: "Draft an RFC for moving sessions to the edge, with a risks tab.", facts: [["3", "tabs"], ["6", "suggestions"]], color: "#121a33", ink: "#e8ecff", href: "/developers" },
+];
 
 const features = [
   { icon: "comment", title: "Comments reach the agent", body: "Pin a comment on the screen, the element or the sticky. Send a few. The agent fixes each one and answers in its thread." },
@@ -21,6 +31,7 @@ const features = [
 const faq = [
   { q: "What is OpenRender?", a: "A free, open-source alternative to Claude Artifacts. Your agent builds designs, whiteboards, docs, slides, sheets, dashboards and design systems while you watch in the browser, and you edit along." },
   { q: "What's the difference between hosted and local?", a: "Hosted keeps your renders in your private account so you can open them anywhere. Local runs one Node process on your machine and keeps everything as files on your disk. Same app, same formats." },
+  { q: "I'm not a developer. Can I use it?", a: "Yes. Sign up, start a design or a doc from Your renders and work on it yourself. When you want an agent to build for you, Claude Desktop works without any coding; the install guide walks you through it." },
   { q: "Who can see my renders?", a: "Only you. Hosted renders are locked to your account at the database level, so even a link to someone else's render shows nothing." },
   { q: "Which agents work with it?", a: "Anything that speaks MCP: Claude Code, Claude Desktop, Cursor, Codex and more. Scripts can use the CLI or the HTTP API." },
   { q: "Does it cost anything?", a: "Local OpenRender is free forever under the MIT licence. Hosted renders are free while in beta." },
@@ -113,7 +124,7 @@ export default function Home() {
           </div>
           <Steps
             items={[
-              { title: "Ask your agent", body: "Say what you want in your own words, in Claude Code, Cursor or any MCP agent. It hands you a link before it starts building.", visual: <AskScene /> },
+              { title: "Ask your agent", body: "Say what you want in your own words, in Claude Desktop, Claude Code, Cursor or any MCP agent, and it hands you a link before it builds. Not a developer? Start a design or a doc yourself from Your renders.", visual: <AskScene /> },
               { title: "Watch it render", body: "Open the link and the page fills in as the agent writes. Edit alongside it: your changes and its changes never collide.", visual: <BuildScene /> },
               { title: "Comment, it fixes", body: "Pin a comment where something's off. The agent reads it in place, makes the change, answers and resolves the thread.", visual: <CommentScene /> },
             ]}
@@ -124,23 +135,13 @@ export default function Home() {
       {/* ---------- features ---------- */}
       <section className="pad sky band">
         <div className="wrap">
-          <div className="center stack reveal" style={{ marginBottom: 48 }}>
+          <div className="center stack" style={{ marginBottom: 24 }}>
             <div className="eyebrow">Made for the loop</div>
             <h2 className="h2">
               Built around how <em>you and your agent</em> work.
             </h2>
           </div>
-          <div className="grid grid-3">
-            {features.map((f, n) => (
-              <div key={f.title} className="card lift reveal" style={{ ["--d" as string]: `${(n % 3) * 0.07}s` }}>
-                <div className="icon">
-                  <Icon name={f.icon} />
-                </div>
-                <h3>{f.title}</h3>
-                <p>{f.body}</p>
-              </div>
-            ))}
-          </div>
+          <FeatureList />
         </div>
       </section>
 
@@ -221,6 +222,18 @@ export default function Home() {
             </a>
           </div>
         </div>
+      </section>
+
+      {/* ---------- example renders ---------- */}
+      <section className="violet band" style={{ marginTop: -40, paddingTop: "clamp(72px, 10vw, 140px)" }}>
+        <div className="wrap center stack">
+          <div className="eyebrow">Made with OpenRender</div>
+          <h2 className="h2">
+            One prompt each, <em>no pixel pushing.</em>
+          </h2>
+          <p className="lead">Example renders, each from a single ask and a comment or two.</p>
+        </div>
+        <Sweep cards={sweep} />
       </section>
 
       {/* ---------- faq ---------- */}

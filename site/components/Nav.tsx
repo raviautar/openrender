@@ -46,7 +46,18 @@ export function Nav() {
 
   const activeToggle = path === "/local" ? "/local" : path === "/" ? "/" : null;
 
-  useEffect(() => setSession(readSession()), [path]);
+  useEffect(() => {
+    const s = readSession();
+    setSession(s);
+    // A sign-in that worked: mark its method Last used for next time.
+    if (s) {
+      try {
+        const p = JSON.parse(sessionStorage.getItem("or-pending") || "null");
+        if (p?.method) localStorage.setItem("or-last-method", p.method);
+        sessionStorage.removeItem("or-pending");
+      } catch {}
+    }
+  }, [path]);
 
   useEffect(() => {
     let last = window.scrollY;
@@ -161,10 +172,10 @@ export function Nav() {
               </>
             )}
           </div>
-          <Link href={session ? "/renders" : "/signin"} className="btn btn-primary btn-sm nav-mobile-cta">
-            {session ? "Your renders" : "Sign in"}
+          <Link href={session ? "/renders" : "/signup"} className="btn btn-primary btn-sm nav-mobile-cta">
+            {session ? "Your renders" : "Start free"}
           </Link>
-          <button className="menu-btn" aria-label="Menu" aria-expanded={open} onClick={() => {
+          <button className="menu-btn" aria-label={open ? "Close menu" : "Menu"} aria-expanded={open} onClick={() => {
               if (navRef.current) setSheetTop(navRef.current.getBoundingClientRect().bottom + 8);
               setOpen((o) => !o);
             }}>

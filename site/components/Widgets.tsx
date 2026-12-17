@@ -68,7 +68,7 @@ export function TypeTabs() {
           </button>
         ))}
       </div>
-      <div className="tab-stage">
+      <div className="tab-stage carry-out">
         {types.map((t, n) => (
           <Image
             key={t.key}
@@ -114,7 +114,7 @@ export function Steps({ items }: { items: { title: string; body: string; visual:
           </button>
         ))}
       </div>
-      <div className="steps-media" aria-hidden="true">
+      <div className="steps-media carry-in" aria-hidden="true">
         {items.map((s, n) => (
           <div key={s.title} className={n === on ? "on" : ""}>
             {s.visual}

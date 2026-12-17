@@ -8,6 +8,10 @@ export function SignOut() {
   useEffect(() => {
     const done = new URLSearchParams(location.search).has("done");
     const has = /(?:^|;\s*)sb-[^=]+-auth-token(?:\.0)?=/.test(document.cookie);
+    if (!has && !done) {
+      location.replace("/signin");
+      return;
+    }
     setState(done || !has ? "out" : "in");
   }, []);
 

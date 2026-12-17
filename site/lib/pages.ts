@@ -236,7 +236,7 @@ export const pages: Record<string, Page> = {
         ["Where renders live", "Your private account", "A folder on your disk"],
         ["Open from anywhere", "Yes", "Only where the server runs"],
         ["Works offline", "No", "Yes"],
-        ["Account", "Email and password", "None"],
+        ["Account", "Email and password, or a sign-in link", "None"],
         ["Price", "Free in beta", "Free forever"],
       ] },
       cta("Start hosted,", "go local any time."),

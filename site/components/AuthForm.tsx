@@ -6,6 +6,23 @@ import { useEffect, useState } from "react";
 type Mode = "signin" | "signup";
 type Method = "google" | "email";
 const LAST = "or-last-method";
+const PENDING = "or-pending";
+
+// Only our own words ever show on the card: the URL carries a code, never text, so a link can't put words in our mouth.
+const ERRORS: Record<string, string> = {
+  bad_credentials: "That email and password don't match. Try again, or get a sign-in link by email.",
+  exists: "There's already an account with that email. Sign in instead.",
+  weak_password: "Pick a password of at least 8 characters.",
+  rate_limited: "Too many tries just now. Wait a minute and try again.",
+  unconfirmed: "Confirm your email first: the link is in your inbox.",
+  missing_fields: "Fill in your email and password.",
+  link_expired: "That link didn't work or has expired. Get a new one below.",
+  google_soon: "Sign in with Google is coming soon. Use your email for now.",
+  google_failed: "Google sign-in didn't start. Try again, or use your email.",
+  not_configured: "Sign-in isn't switched on yet. Try again soon.",
+  session_ended: "Your session ended. Sign in again to pick up where you left off.",
+};
+const errorText = (code: string) => ERRORS[code] ?? "That didn't work. Try again.";
 // Google stays hidden until its OAuth client exists. Set NEXT_PUBLIC_GOOGLE_SIGNIN=on at build time to show it.
 const GOOGLE = process.env.NEXT_PUBLIC_GOOGLE_SIGNIN === "on";
 
@@ -43,16 +60,35 @@ export function AuthForm({ initial }: { initial: Mode }) {
   const [magic, setMagic] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [email, setEmail] = useState("");
+  const [showPw, setShowPw] = useState(false);
+
   useEffect(() => {
     const sp = new URLSearchParams(location.search);
     const n = sp.get("next");
-    if (n && n.startsWith("/") && !n.startsWith("//")) setNext(n);
-    if (sp.get("error")) setNotice({ kind: "err", text: sp.get("error")! });
-    else if (sp.has("sent")) setNotice({ kind: "ok", text: "Check your email: the sign-in link is on its way." });
-    else if (sp.has("signedout")) setNotice({ kind: "ok", text: "You're signed out. Your renders are safe until you're back." });
+    const nextOk = n && n.startsWith("/") && !n.startsWith("//") ? n : null;
+    if (nextOk) setNext(nextOk);
+    const err = sp.get("error");
+    let pending: { email?: string; mode?: Mode; magic?: boolean } = {};
+    try {
+      pending = JSON.parse(sessionStorage.getItem(PENDING) || "{}");
+    } catch {}
+    if (err) {
+      setNotice({ kind: "err", text: errorText(err) });
+      // Put back what they typed and the way they were signing in.
+      if (pending.email) setEmail(pending.email);
+      if (pending.mode) setMode(pending.mode);
+      if (pending.magic) setMagic(true);
+      sessionStorage.removeItem(PENDING);
+    } else if (sp.has("sent")) {
+      setNotice({ kind: "ok", text: "Check your email: the sign-in link is on its way." });
+      if (pending.email) setEmail(pending.email);
+    } else if (sp.has("signedout")) setNotice({ kind: "ok", text: "You're signed out. Your renders are safe until you're back." });
+    // Shown once: a refresh gives a clean card.
+    if (err || sp.has("sent") || sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
     const l = localStorage.getItem(LAST);
     if (l === "google" || l === "email") setLast(l);
-    // Back/forward cache can restore a "busy" button; reset it.
+    // Back/forward cache can restore a busy button; reset it.
     const show = () => setBusy(false);
     window.addEventListener("pageshow", show);
     return () => window.removeEventListener("pageshow", show);
@@ -100,23 +136,39 @@ export function AuthForm({ initial }: { initial: Mode }) {
         className={`gs-form${GOOGLE && last === "email" ? " last" : ""}`}
         onSubmit={() => {
           setBusy(true);
-          localStorage.setItem(LAST, "email");
+          // Marked Last used only once a session shows up (the nav does that), never after a failed try.
+          sessionStorage.setItem(PENDING, JSON.stringify({ email, mode, magic, method: "email" }));
         }}
       >
         {GOOGLE && last === "email" && <span className="gs-last">Last used</span>}
         {next && <input type="hidden" name="next" value={next} />}
         <label className="field">
           Email
-          <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" />
+          <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         {!magic && (
-          <label className="field">
-            <span style={{ display: "flex", justifyContent: "space-between" }}>
-              Password
-              {mode === "signup" && <span className="muted small">8 characters or more</span>}
-            </span>
-            <input type="password" name="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 8 : undefined} />
-          </label>
+          <div className="field">
+            <label htmlFor="pw">Password</label>
+            <div className="pw">
+              <input
+                id="pw"
+                type={showPw ? "text" : "password"}
+                name="password"
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                required
+                minLength={mode === "signup" ? 8 : undefined}
+                aria-describedby={mode === "signup" ? "pw-hint" : undefined}
+              />
+              <button type="button" className="pw-toggle" onClick={() => setShowPw((v) => !v)} aria-pressed={showPw} aria-label={showPw ? "Hide password" : "Show password"}>
+                {showPw ? "Hide" : "Show"}
+              </button>
+            </div>
+            {mode === "signup" && (
+              <span id="pw-hint" className="muted small" style={{ fontWeight: 400 }}>
+                8 characters or more
+              </span>
+            )}
+          </div>
         )}
         <button className="btn btn-primary btn-block gs-submit" disabled={busy}>
           {busy ? "One moment…" : mode === "signup" ? "Create account" : magic ? "Email me a link" : "Continue"}
@@ -126,7 +178,7 @@ export function AuthForm({ initial }: { initial: Mode }) {
       {GOOGLE && (
         <>
           <div className="or">or</div>
-          <a className={`gs-provider${last === "google" ? " last" : ""}`} href={`/api/auth/google${q}`} onClick={() => localStorage.setItem(LAST, "google")}>
+          <a className={`gs-provider${last === "google" ? " last" : ""}`} href={`/api/auth/google${q}`} onClick={() => sessionStorage.setItem(PENDING, JSON.stringify({ mode, method: "google" }))}>
             <GoogleG /> Continue with Google
             {last === "google" && <span className="gs-last">Last used</span>}
           </a>
