@@ -17,7 +17,9 @@ export async function Account() {
           <span className="app-menu-email">{email}</span>
         </div>
         <a href="/renders" className="app-menu-item" role="menuitem">Your renders</a>
-        <form action="/api/auth/signout" method="post">
+        <p className="app-menu-label">Your data</p>
+        <a href="/account/delete" className="app-menu-item" role="menuitem">Delete account</a>
+        <form action="/api/auth/signout" method="post" className="app-menu-foot">
           <button type="submit" className="app-menu-item" role="menuitem">Sign out</button>
         </form>
       </div>

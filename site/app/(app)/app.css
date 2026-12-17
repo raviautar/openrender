@@ -150,6 +150,8 @@
 .app-menu-email { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 7px; font: inherit; font-size: 14px; color: var(--ink); background: none; border: 0; cursor: pointer; }
 .app-menu-item:hover { background: var(--soft); }
+.app-menu-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--hair); }
+.app-menu-label { margin: 8px 0 2px; padding: 8px 10px 0; border-top: 1px solid var(--hair); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
 
 /* Loading: a skeleton, never a blank page */
 .app-skel { background: linear-gradient(90deg, var(--soft) 0%, #f7f9fe 50%, var(--soft) 100%); background-size: 200% 100%; animation: app-shimmer 1.2s linear infinite; }

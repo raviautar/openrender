@@ -21,5 +21,6 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string }): {
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
   purge(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // for good
+  forget(userId: string): Promise<void>;   // a deleted account
   close(): Promise<void>;
 };

@@ -1,0 +1,10 @@
+/* Delete your account: what goes, and one red button. */
+
+.acct .app-h1 { margin-bottom: 24px; }
+.acct-box { max-width: 560px; min-height: 120px; padding: 24px; border: 1px solid var(--hair); border-radius: 14px; background: var(--paper); }
+.acct-lead { margin: 0 0 12px; font-size: 15px; color: var(--ink-2); }
+.acct-list { margin: 0 0 16px; padding-left: 20px; font-size: 14px; line-height: 1.7; color: var(--ink-2); }
+.acct-warn { margin: 0 0 20px; font-size: 14px; color: var(--muted); }
+.acct-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.acct-danger { background: #b42318; color: #fff; }
+.acct-danger:hover { background: #912018; }

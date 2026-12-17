@@ -394,8 +394,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     people.clear();
   }
 
+  // A deleted account: drop the person's app and the copy of their renders in the temp dir.
+  async function forget(userId) {
+    const p = people.get(userId);
+    people.delete(userId);
+    for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
+    if (p) { await p.app.close?.(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
+  }
+
   return {
-    handle, list, create, close, people, restore,
+    handle, list, create, close, people, restore, forget,
     remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
     purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
   };

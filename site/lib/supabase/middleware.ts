@@ -7,7 +7,7 @@ import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 
 // Pages that need a signed-in person. The API checks for itself and answers 401.
-const SIGNED_IN = [/^\/renders(\/|$)/, /^\/connect(\/|$)/, /^\/a\//];
+const SIGNED_IN = [/^\/renders(\/|$)/, /^\/connect(\/|$)/, /^\/account(\/|$)/, /^\/a\//];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
