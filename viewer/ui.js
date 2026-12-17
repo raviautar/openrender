@@ -431,6 +431,11 @@ export function promptDialog({ title, label = "", placeholder = "", confirm = "O
 // ---------- toasts
 
 export function toast(text, { error = false, ms = 2600, action = null } = {}) {
+  // Signed out on the hosted site (the server says "signed out"): offer to sign in, in a new tab, back to this page.
+  if (error && !action && /signed out/i.test(text)) {
+    action = { label: "Sign in", onClick: () => window.open(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, "_blank") };
+    ms = Math.max(ms, 15000);
+  }
   let box = document.querySelector(".toasts");
   if (!box) { box = document.createElement("div"); box.className = "toasts"; box.setAttribute("role", "status"); document.body.append(box); }
   const t = document.createElement("div");

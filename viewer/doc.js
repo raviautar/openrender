@@ -189,6 +189,7 @@ export async function startDoc(A, ctx) {
     D.timer = setTimeout(save, 600);
     setSaved("Saving…");
   }
+  addEventListener("focus", () => { if (D.unsaved && !D.saving) save(); });
   async function flush() {
     clearTimeout(D.timer);
     await save();
@@ -205,9 +206,10 @@ export async function startDoc(A, ctx) {
         const r = await req("PUT", `${base}/tabs/${enc(tab)}`, { markdown: md, base: sentBase, client: CLIENT });
         if (D.tab === tab && D.baseHash === sentBase) { D.baseMd = md; D.baseHash = r.hash; }
         setSaved("Saved");
+        D.unsaved = false;
       } catch (e) {
         if (e.status === 409 && e.data?.markdown != null && D.tab === tab) { mergeIn(e.data.markdown, e.data.hash); D.again = true; }
-        else { setSaved("Not saved"); toast(`Not saved: ${e.message}`, { error: true }); }
+        else { setSaved("Not saved"); D.unsaved = true; toast(`Not saved: ${e.message}`, { error: true }); }
       }
     })();
     await D.saving;
