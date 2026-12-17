@@ -5,12 +5,14 @@ import { useEffect, useState } from "react";
 
 type Mode = "signin" | "signup";
 type Method = "google" | "email";
+// Sign-in links by email stay hidden until the hosted project has a mail sender. NEXT_PUBLIC_EMAIL_LINKS=on shows them.
+const EMAIL_LINKS = process.env.NEXT_PUBLIC_EMAIL_LINKS === "on";
 const LAST = "or-last-method";
 const PENDING = "or-pending";
 
 // Only our own words ever show on the card: the URL carries a code, never text, so a link can't put words in our mouth.
 const ERRORS: Record<string, string> = {
-  bad_credentials: "That email and password don't match. Try again, or get a sign-in link by email.",
+  bad_credentials: EMAIL_LINKS ? "That email and password don't match. Try again, or get a sign-in link by email." : "That email and password don't match. Try again.",
   exists: "There's already an account with that email. Sign in instead.",
   weak_password: "Pick a password of at least 8 characters.",
   rate_limited: "Too many tries just now. Wait a minute and try again.",
@@ -79,7 +81,7 @@ export function AuthForm({ initial }: { initial: Mode }) {
       // Put back what they typed and the way they were signing in.
       if (pending.email) setEmail(pending.email);
       if (pending.mode) setMode(pending.mode);
-      if (pending.magic && err !== "email_unavailable") setMagic(true);
+      if (EMAIL_LINKS && pending.magic && err !== "email_unavailable") setMagic(true);
       sessionStorage.removeItem(PENDING);
     } else if (sp.has("sent")) {
       setNotice({ kind: "ok", text: "Check your email: the sign-in link is on its way." });
@@ -196,9 +198,11 @@ export function AuthForm({ initial }: { initial: Mode }) {
       )}
 
       {mode === "signin" ? (
-        <button type="button" className="linkish gs-alt" onClick={() => setMagic((m) => !m)}>
-          {magic ? "Use a password instead" : "Forgot it? Email me a sign-in link"}
-        </button>
+        EMAIL_LINKS && (
+          <button type="button" className="linkish gs-alt" onClick={() => setMagic((m) => !m)}>
+            {magic ? "Use a password instead" : "Forgot it? Email me a sign-in link"}
+          </button>
+        )
       ) : (
         <p className="muted small" style={{ margin: 0 }}>
           By creating an account you agree to the{" "}

@@ -176,9 +176,11 @@ export const pages: Record<string, Page> = {
   "agent-guide": {
     title: "Agent guide",
     description: "How to ask your agent for great artifacts in OpenRender.",
-    hero: { eyebrow: "Agent guide", title: "Ask better,", italic: "get better.", sub: "A few habits that turn a vague request into a render you keep.", primary: start, secondary: { label: "Workflows", href: "/workflows" } },
+    hero: { eyebrow: "Agent guide", title: "Ask better,", italic: "get better.", sub: "Connect your agent once, then a few habits turn a vague request into a render you keep.", primary: connect, secondary: { label: "Workflows", href: "/workflows" } },
     blocks: [
-      { type: "steps", title: "Five", italic: "habits", items: [
+      { type: "code", eyebrow: "First · connect your agent", title: "One token, one line", body: "Sign in and open Connect your agent: it makes a personal token and shows the exact line for Claude Code, Cursor or any MCP client. Your agent then builds in your hosted renders, and sees only yours.", code: `claude mcp add --transport http openrender https://openrender-site.vercel.app/api/mcp \\
+  --header "Authorization: Bearer ort_your_token"` },
+      { type: "steps", title: "Four", italic: "habits", items: [
         { title: "Name the type", body: "Say design, whiteboard, doc, slides, sheet or dashboard. The agent picks the right tools." },
         { title: "Say who it's for", body: "\"For a 10th-grade class\" or \"for the board\" changes everything." },
         { title: "Open the link first", body: "Watch it build. Stopping early beats fixing late." },
@@ -231,7 +233,7 @@ export const pages: Record<string, Page> = {
         ["Where renders live", "Your private account", "A folder on your disk"],
         ["Open from anywhere", "Yes", "Only where the server runs"],
         ["Works offline", "No", "Yes"],
-        ["Account", "Email and password, or a sign-in link", "None"],
+        ["Account", "Email and password", "None"],
         ["Connect your agent", "A personal token and one line", "The plugin or a local MCP server"],
         ["Price", "Free in beta", "Free forever"],
       ] },
