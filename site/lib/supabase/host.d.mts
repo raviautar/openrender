@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const BUCKET: string;
 export const KINDS: string[];
+export const TRASH_DAYS: number;
 export class HostError extends Error { status: number; constructor(status: number, message: string); }
 export function safePath(rel: string): string | null;
 export function readFolder(dir: string): Map<string, Buffer>;
@@ -11,12 +12,14 @@ export function readFolder(dir: string): Map<string, Buffer>;
 export type HostUser = { id: string; email?: string | null; name?: string | null };
 export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null };
 export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer };
-export type HostArtifact = { id: string; type: string; title: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string };
+export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string };
 
 export function createHost(opts: { repoRoot: string; tmpRoot?: string }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
-  list(supabase: SupabaseClient): Promise<HostArtifact[]>;
+  list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
-  remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
+  remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash
+  restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
+  purge(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // for good
   close(): Promise<void>;
 };

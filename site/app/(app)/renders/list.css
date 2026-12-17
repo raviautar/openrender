@@ -1,0 +1,41 @@
+/* Your renders: find, filter, and the Undo toast. */
+
+.app-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.app-search {
+  flex: 1; min-width: 200px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px;
+  border: 1px solid var(--hair); border-radius: 10px; background: var(--paper); transition: border-color 0.15s;
+}
+.app-search:focus-within { border-color: var(--ink); }
+.app-search svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+.app-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--ink); }
+.app-search:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.app-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-chip {
+  height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--paper);
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; transition: background-color 0.15s;
+}
+.app-chip:hover { background: var(--soft); }
+.app-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.app-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.app-name .app-title { flex: none; }
+.app-summary { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.app-toast-wrap { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; pointer-events: none; }
+.app-toast {
+  pointer-events: auto; display: flex; align-items: center; gap: 16px; padding: 10px 10px 10px 18px; border-radius: 12px;
+  background: var(--ink); color: #fff; font-size: 14px; box-shadow: 0 20px 25px -5px rgba(16, 24, 40, 0.18), 0 8px 10px -6px rgba(16, 24, 40, 0.14);
+  animation: app-toast-in 0.25s var(--ease);
+}
+.app-toast strong { font-weight: 600; }
+.app-toast button { height: 32px; padding: 0 14px; border-radius: 8px; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.app-toast button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.app-toast-error { background: #8a1f1f; }
+@keyframes app-toast-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .app-toast { animation: none; } }
+
+/* Phone: the date moves under the name rather than disappearing. */
+@media (max-width: 800px) {
+  .app-open { flex-wrap: wrap; row-gap: 4px; }
+  .app-open .app-when { display: block; order: 3; flex-basis: 100%; padding-left: 0; font-size: 12px; }
+}

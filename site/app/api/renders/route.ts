@@ -7,7 +7,7 @@ const KINDS = ["design", "doc", "whiteboard", "slides", "sheet", "data", "design
 export async function GET() {
   const { supabase, user } = await personAndClient();
   if (!user) return Response.json({ error: "sign in first" }, { status: 401 });
-  return Response.json(await theHost().list(supabase));
+  return Response.json(await theHost().list(supabase, user));
 }
 
 export async function POST(request: Request) {

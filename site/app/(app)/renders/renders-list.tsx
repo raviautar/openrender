@@ -1,0 +1,122 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import "./list.css";
+
+export type Render = { id: string; type: string; title: string; summary?: string; updatedAt: string };
+
+const KIND_LABEL: Record<string, string> = {
+  design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
+};
+
+function when(iso: string, now: number) {
+  const d = new Date(iso);
+  const s = (now - d.getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+}
+
+// The list: find by name or text, filter by kind, delete at once with Undo (it goes to the trash for 30 days).
+export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
+  const [items, setItems] = useState(initial);
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState("all");
+  const [toast, setToast] = useState<{ r: Render; at: number; error?: string } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => setItems(initial), [initial]);
+
+  const kinds = useMemo(() => [...new Set(items.map((r) => r.type))], [items]);
+  const shown = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return items.filter((r) => (kind === "all" || r.type === kind)
+      && words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)));
+  }, [items, q, kind]);
+
+  const flash = (t: typeof toast) => {
+    if (timer.current) clearTimeout(timer.current);
+    setToast(t);
+    timer.current = setTimeout(() => setToast(null), t?.error ? 6000 : 10000);
+  };
+  // The toast stays while the pointer or focus is on it, and gives a few more seconds after.
+  const hold = () => { if (timer.current) clearTimeout(timer.current); };
+  const release = () => { hold(); timer.current = setTimeout(() => setToast(null), 4000); };
+
+  async function remove(r: Render, e: React.FormEvent) {
+    e.preventDefault();
+    (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
+    const at = items.findIndex((x) => x.id === r.id);
+    setItems((list) => list.filter((x) => x.id !== r.id));
+    const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
+    if (!res?.ok) {
+      setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
+      flash({ r, at, error: "Couldn't delete it just now. Try again." });
+      return;
+    }
+    flash({ r, at });
+  }
+
+  async function undo() {
+    if (!toast) return;
+    const { r, at } = toast;
+    setToast(null);
+    const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
+    if (!res?.ok) { flash({ r, at, error: "Couldn't bring it back. Try again in a moment." }); return; }
+    setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
+  }
+
+  return (
+    <>
+      <div className="app-tools">
+        <label className="app-search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+          <input type="search" placeholder="Find a render" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a render" />
+        </label>
+        <div className="app-filter" role="group" aria-label="Show">
+          {["all", ...kinds].map((k) => (
+            <button key={k} type="button" className="app-chip" aria-pressed={kind === k} onClick={() => setKind(k)}>
+              {k === "all" ? "All" : KIND_LABEL[k] || k}
+            </button>
+          ))}
+        </div>
+      </div>
+      {shown.length === 0 ? (
+        <div className="app-empty">
+          <p className="app-empty-title">{items.length ? "Nothing matches" : "No renders yet"}</p>
+          <p className="app-empty-help">{items.length ? "Try other words, or show all kinds." : "Start a design or a doc above, or have your agent make one."}</p>
+        </div>
+      ) : (
+        <ul className="app-list">
+          {shown.map((r) => (
+            <li key={r.id} className="app-row">
+              <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
+                <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
+                <span className="app-name">
+                  <span className="app-title" title={r.title || "Untitled"}>{r.title || "Untitled"}</span>
+                  {r.summary ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
+                </span>
+                <time className="app-when" dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString("en")}>{when(r.updatedAt, now)}</time>
+              </a>
+              <details className="app-del">
+                <summary className="app-link" aria-label={`Delete ${r.title || "Untitled"}`}>Delete</summary>
+                <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-pop" onSubmit={(e) => remove(r, e)}>
+                  <span>Move it to the trash?</span>
+                  <button type="submit" className="btn btn-sm btn-dark">Delete</button>
+                </form>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="app-toast-wrap" aria-live="polite">
+        {toast && (
+          <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
+            <span>{toast.error || <>Deleted <strong>{toast.r.title || "Untitled"}</strong>.</>}</span>
+            {!toast.error && <button type="button" onClick={undo}>Undo</button>}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

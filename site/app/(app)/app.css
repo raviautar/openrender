@@ -165,7 +165,6 @@
   .app-side-item { white-space: nowrap; }
   .app-sheet { margin: 0 6px 6px; }
   .app-main { width: calc(100% - 32px); padding-top: 28px; }
-  .app-when { display: none; }
   .app-banner { padding: 24px 22px; min-height: 0; }
   .app-banner-art { display: none; }
 }

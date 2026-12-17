@@ -24,7 +24,8 @@ import { pathToFileURL } from "node:url";
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
-const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const RECONNECT_MS = 5000;
+export const TRASH_DAYS = 30;          // a deleted render can be brought back this long             // how soon a page asks again for changes made elsewhere
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
@@ -146,7 +147,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   async function fetchRow(supabase, id) {
-    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).maybeSingle();
+    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
@@ -250,13 +251,42 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // The renders list in the shape the viewer's /api/artifacts gives.
-  async function list(supabase) {
-    const { data, error } = await supabase.from("renders").select("id, kind, title, pinned, created_at, updated_at, opened_at").order("updated_at", { ascending: false });
+  // The live renders, newest first. Renders in the trash for more than TRASH_DAYS go for good on the way.
+  async function list(supabase, user) {
+    if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
+    const { data, error } = await supabase.from("renders")
+      .select("id, kind, title, summary, pinned, created_at, updated_at, opened_at")
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false });
     if (error) throw new HostError(502, error.message);
-    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}` }));
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}` }));
   }
 
-  async function remove(supabase, user, p, id) {
+  async function purgeOld(supabase, user) {
+    const before = new Date(Date.now() - TRASH_DAYS * 86400000).toISOString();
+    const { data } = await supabase.from("renders").select("id").not("deleted_at", "is", null).lt("deleted_at", before);
+    for (const r of data || []) await purge(supabase, user, people.get(user.id), r.id);
+  }
+
+  // Into the trash: out of the list and not found at once, back with restore() for TRASH_DAYS.
+  async function trash(supabase, user, p, id) {
+    const { data, error } = await supabase.from("renders").update({ deleted_at: new Date().toISOString() }).eq("id", id).is("deleted_at", null).select("id");
+    if (error) throw new HostError(502, error.message);
+    if (!data?.length) throw new HostError(404, `no artifact ${id}`);
+    if (p) {
+      fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
+      p.loaded.delete(id);
+    }
+  }
+
+  async function restore(supabase, user, id) {
+    const { data, error } = await supabase.from("renders").update({ deleted_at: null }).eq("id", id).not("deleted_at", "is", null).select("id");
+    if (error) throw new HostError(502, error.message);
+    if (!data?.length) throw new HostError(404, `no artifact ${id} in the trash`);
+  }
+
+  // For good: the row and its files.
+  async function purge(supabase, user, p, id) {
     const { data, error } = await supabase.from("renders").delete().eq("id", id).select("id, content");
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id}`);
@@ -311,7 +341,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const app = user ? (await personOf(user)).app : await anonApp();
         return await runApp(app, method, pathAndQuery, h, body);
       }
-      if (!user) return jsonOut(401, { error: "sign in first" });
+      if (!user) return jsonOut(401, { error: "You're signed out. Sign in again to save your changes.", signedOut: true });
       if (p === "/api/events") {
         // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
         return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
@@ -321,7 +351,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: false, local: false, hosted: true }); } catch { return r; }
       }
       if (p === "/api/artifacts") {
-        if (method === "GET") return jsonOut(200, await list(supabase));
+        if (method === "GET") return jsonOut(200, await list(supabase, user));
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
@@ -334,7 +364,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const id = decodeURIComponent(m[1]);
         if (!ID_RE.test(id)) return jsonOut(404, { error: `no artifact ${id}` });
         if (p.startsWith("/api/") && !m[2] && method === "DELETE") {
-          await remove(supabase, user, people.get(user.id), id);
+          await trash(supabase, user, people.get(user.id), id);
           return jsonOut(200, { ok: true, id });
         }
         return await forRender(supabase, user, id, method, pathAndQuery, h, body);
@@ -364,5 +394,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     people.clear();
   }
 
-  return { handle, list, create, remove: (supabase, user, id) => remove(supabase, user, people.get(user.id), id), close, people };
+  return {
+    handle, list, create, close, people, restore,
+    remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
+    purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
+  };
 }
