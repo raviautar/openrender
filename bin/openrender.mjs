@@ -55,10 +55,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null} (or {"files": {...}})
   openrender ds-upload <id> <file> <path>  store a font (fonts/...) or an asset (assets/<Group>/...) in a design system
 
-  openrender comments [id] [--status open|sent|resolved|all]   comment threads and chat, on one artifact or all
-  openrender wait [--timeout <s>]          wait for comments sent to the agent (300 s by default); prints them
-  openrender reply <id> <thread> <text> [--resolve]            answer a thread (and resolve it)
-  openrender resolve <id> <thread>         resolve a thread that was sent to the agent
+  openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
+  openrender reply <id> <thread> <text> [--resolve]       answer a thread (and resolve it)
+  openrender resolve <id> <thread>         resolve a thread
                                            Replies are signed OPENRENDER_AGENT, or "Agent".
 
 Add --json to any command for machine output. An open page updates live after every change.
@@ -535,17 +534,6 @@ async function main(argv) {
       if (args[0]) q.set("id", args[0]);
       const list = await call("GET", `/api/comments?${q}`);
       return show(list.map((t) => ({ ...t, link: LINK + t.link })), threadLines(list));
-    }
-
-    case "wait": {
-      const timeout = Number(option(args, "--timeout") ?? 300);
-      if (!Number.isFinite(timeout) || timeout < 0) throw new CliError("--timeout is a number of seconds");
-      const end = Date.now() + Math.min(1800, timeout) * 1000;
-      for (;;) {
-        const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-        const got = await call("GET", `/api/comments/wait?timeout=${Math.min(60, left)}&name=${enc(AGENT)}`);
-        if (got.length || Date.now() >= end) return show(got.map((t) => ({ ...t, link: LINK + t.link })), got.length ? threadLines(got) : "nothing sent to the agent");
-      }
     }
 
     case "reply": {

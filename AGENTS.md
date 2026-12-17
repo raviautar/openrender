@@ -23,7 +23,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and 
 - Don't write `artifact.json`; rename and pin through the tools or the API.
 - Pulled canvases are read-only; `duplicate_artifact` makes a copy you can edit.
 - Delete, or restore a version, only when the user asks.
-- Comments and chat reach you only when the user sends them (`wait_for_comments`, or `openrender wait`). Answer each in its thread in a line or two, and resolve only threads sent to you.
+- Comments and chat reach you only when the user asks you to read them (`list_comments`, or `openrender comments`). Answer each in its thread in a line or two, and resolve a thread once its change is made.
 
 ## Working on this repo
 

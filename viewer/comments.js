@@ -13,7 +13,7 @@
 // }
 
 import { icon, esc, toast, openMenu } from "./ui.js";
-import { statusOf, hasUnsent, avatarColor, initial, shortTime } from "./threads.js";
+import { avatarColor, initial, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 
 const PIN = 28;
@@ -89,15 +89,13 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       }
       const first = t.messages[0];
       const agentSpoke = t.messages.some((m) => m.author?.kind === "agent");
-      const st = statusOf(t);
-      const sig = [first?.author?.name, agentSpoke, st, C.open === t.id].join("|");
+      const sig = [first?.author?.name, agentSpoke, !!t.resolved, C.open === t.id].join("|");
       if (el.dataset.sig !== sig) {
         el.dataset.sig = sig;
         el.style.setProperty("--pin", avatarColor(first?.author));
         el.innerHTML = `<span class="pin-face">${esc(initial(first?.author))}</span>${agentSpoke ? `<span class="pin-agent" title="The agent replied">${icon("sparkle", 10)}</span>` : ""}`;
         el.classList.toggle("open", C.open === t.id);
         el.classList.toggle("resolved", !!t.resolved);
-        el.classList.toggle("waiting", st === "sent");
         el.setAttribute("aria-label", `Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
       }
     }
@@ -223,9 +221,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     card.className = "c-card c-composer";
     const box = composer({
       placeholder: "Add a comment",
-      onPost: async (text, check, sendAll) => {
-        const t = await threads.create({ text, anchor, page, queued: check });
-        if (sendAll) await sendQueued();
+      onPost: async (text) => {
+        const t = await threads.create({ text, anchor, page });
         cancelDraft();
         return t;
       },
@@ -264,33 +261,16 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     }
   }
 
-  // ---------- the composer: a text box, "Queue for agent", and a send arrow
-  //
-  // With nothing queued, ticking "Queue for agent" queues the comment. With N queued, the box reads
-  // "Send N+1 to agent": ticked, the comment goes out together with the queued ones. Its ▾ switches between
-  // the two and can send the queued ones at once.
+  // ---------- the composer: a text box and a post arrow
 
-  // A reply's thread (tid) counts once, queued or not: the box sends distinct threads.
-  function composer({ placeholder, onPost, onCancel, reply = false, tid = null }) {
+  function composer({ placeholder, onPost, onCancel, reply = false }) {
     const el = document.createElement("div");
     el.className = "c-compose" + (reply ? " reply" : "");
     el.innerHTML = `<textarea rows="1" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></textarea>
-      <div class="c-row"><label class="c-check"><input type="checkbox"><span class="lbl"></span></label>
-      <button type="button" class="icon-btn c-caret" aria-label="More ways to send" aria-haspopup="menu" hidden>${icon("down", 14)}</button>
-      <span class="grow"></span>
+      <div class="c-row"><span class="grow"></span>
       <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 15)}</button></div>`;
-    const ta = el.querySelector("textarea"), cb = el.querySelector("input"), send = el.querySelector(".c-send"), caret = el.querySelector(".c-caret");
-    let mode = "send";           // with comments queued: "send" them all with this one, or "queue" this one too
-    const sendsAll = () => threads.queuedCount() > 0 && mode === "send";
-    const withThis = () => threads.queuedCount() + (tid && threads.thread(tid)?.queued ? 0 : 1);
-    const sync = () => {
-      const n = threads.queuedCount();
-      el.querySelector(".lbl").textContent = sendsAll() ? `Send ${withThis()} to agent` : "Queue for agent";
-      caret.hidden = !n;
-      send.disabled = !ta.value.trim();
-    };
-    sync();
-    const unsub = threads.subscribe(sync);
+    const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
+    const sync = () => { send.disabled = !ta.value.trim(); };
     const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
     let busy = false;
     const post = async () => {
@@ -299,10 +279,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       busy = true;
       send.disabled = true;
       try {
-        await onPost(text, cb.checked, cb.checked && sendsAll());
+        await onPost(text);
         ta.value = "";
-        cb.checked = false;
-        mode = "send";
         grow();
       } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sync(); }
     };
@@ -313,27 +291,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       else if (e.key === "Escape") { e.preventDefault(); onCancel?.(); }
     });
     send.addEventListener("click", post);
-    cb.addEventListener("change", () => ta.focus({ preventScroll: true }));   // keep typing; Enter still posts
-    caret.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const n = threads.queuedCount();
-      const pick = (m) => { mode = m; cb.checked = true; sync(); ta.focus(); };
-      openMenu(caret, [
-        { label: `Send ${withThis()} to agent`, checked: mode === "send", onSelect: () => pick("send") },
-        { label: "Queue for agent", checked: mode === "queue", onSelect: () => pick("queue") },
-        "-",
-        { label: `Send the ${n} queued now`, icon: "send", onSelect: sendQueued },
-      ]);
-    });
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
-    return { el, ta, destroy: unsub };
-  }
-
-  async function sendQueued() {
-    try {
-      const r = await threads.send();
-      if (r.sent.length) toast(`Sent ${r.sent.length} to the agent${threads.state.listening ? "" : ". No agent is listening yet"}`);
-    } catch (e) { toast(e.message, { error: true }); }
+    return { el, ta, destroy: () => {} };
   }
 
   // ---------- a thread's popover
@@ -350,11 +309,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     card.setAttribute("aria-label", "Comment thread");
     card.innerHTML = '<div class="c-msgs"></div><div class="c-status"></div>';
     const box = composer({
-      placeholder: "Reply", reply: true, tid,
-      onPost: async (text, check, sendAll) => {
-        await threads.reply(tid, text, check);
-        if (sendAll) await sendQueued();
-      },
+      placeholder: "Reply", reply: true,
+      onPost: (text) => threads.reply(tid, text),
       onCancel: closePop,
     });
     card.append(box.el);
@@ -402,12 +358,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const keepScroll = msgs.scrollTop;
     msgs.innerHTML = t.messages.map((m, i) => msgHtml(t, m, i)).join("");
     msgs.scrollTop = keepScroll;
-    const st = statusOf(t);
     const status = card.querySelector(".c-status");
-    let html = "";
-    if (t.resolved) html = `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`;
-    else if (st === "sent") html = `<span class="c-note sent">${icon("send", 13)}Sent to agent · waiting${threads.state.listening ? "" : " · no agent is listening"}</span>`;
-    else if (hasUnsent(t)) html = `${t.queued ? '<span class="c-note">Queued</span>' : ""}<button type="button" class="c-btn c-send-one">${icon("send", 13)}Send to agent</button>`;
+    const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>` : "";
     status.innerHTML = html;
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
@@ -438,9 +390,6 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     else if (b.classList.contains("c-resolve")) {
       const was = !!t.resolved;
       threads.resolve(t.id, !was).then(() => { if (!was) { toast("Resolved"); closePop(); } }).catch((er) => toast(er.message, { error: true }));
-    } else if (b.classList.contains("c-send-one")) {
-      threads.sendOne(t.id).then(() => { if (!threads.state.listening) toast("Sent. No agent is listening yet: ask yours to run the comments loop."); })
-        .catch((er) => toast(er.message, { error: true }));
     } else if (b.classList.contains("c-more")) {
       const m = t.messages.find((x) => x.id === b.dataset.m);
       if (!m) return;
@@ -503,19 +452,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       openMenu(e.currentTarget, [
         { label: "Open", checked: C.filter === "open", onSelect: () => set("open") },
         { label: "Resolved", checked: C.filter === "resolved", onSelect: () => set("resolved") },
-        { label: "Sent to agent", checked: C.filter === "sent", onSelect: () => set("sent") },
       ], { align: "right" });
     });
     el.querySelector(".c-panel-body").addEventListener("click", (e) => {
       const item = e.target.closest("[data-thread]");
-      if (!item) return;
-      const tid = item.dataset.thread;
-      if (e.target.closest(".c-send-one")) {
-        e.stopPropagation();
-        threads.sendOne(tid).catch((er) => toast(er.message, { error: true }));
-        return;
-      }
-      focusThread(tid);
+      if (item) focusThread(item.dataset.thread);
     });
     renderPanel();
   }
@@ -523,7 +464,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   function renderPanel() {
     if (!C.panel) return;
     const body = C.panel.querySelector(".c-panel-body");
-    const keep = (t) => (C.filter === "resolved" ? t.resolved : C.filter === "sent" ? !t.resolved && !!t.sentAt : !t.resolved);
+    const keep = (t) => (C.filter === "resolved" ? t.resolved : !t.resolved);
     const list = threads.comments().filter(keep).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const pages = host.pages();
     const groups = new Map(pages.map((p) => [p.id, []]));
@@ -540,19 +481,17 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       html += `<section><div class="c-group"><span>${esc(name(pid))}</span>${pid === cur ? '<span class="viewing">Viewing</span>' : ""}</div>`;
       for (const t of ts) {
         const m = t.messages[0];
-        const st = statusOf(t);
         const replies = t.messages.length - 1;
         html += `<div class="c-item${C.open === t.id ? " open" : ""}" data-thread="${t.id}" role="button" tabindex="0">
           <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${esc(initial(m.author))}</span>
           <span class="name">${esc(m.author?.name || "")}</span><span class="time">${esc(shortTime(m.at))}</span><span class="where">· ${esc(anchorLabel(t))}</span></div>
           <div class="c-text">${esc(m.text)}</div>
-          <div class="c-foot">${replies ? `<span class="c-replies">${replies} repl${replies === 1 ? "y" : "ies"}${t.messages.some((x) => x.author?.kind === "agent") ? " · agent answered" : ""}</span>` : ""}
-          ${t.resolved ? "" : st === "sent" ? '<span class="c-note sent">Sent to agent · waiting</span>' : hasUnsent(t) ? '<button type="button" class="c-btn c-send-one">Send to agent</button>' : ""}</div>
+          <div class="c-foot">${replies ? `<span class="c-replies">${replies} repl${replies === 1 ? "y" : "ies"}${t.messages.some((x) => x.author?.kind === "agent") ? " · agent answered" : ""}</span>` : ""}</div>
         </div>`;
       }
       html += "</section>";
     }
-    const empty = { open: "No open comments. Turn on the comment tool (C) and click the canvas to add one.", resolved: "No resolved comments.", sent: "Nothing sent to the agent." }[C.filter];
+    const empty = { open: "No open comments. Turn on the comment tool (C) and click the canvas to add one.", resolved: "No resolved comments." }[C.filter];
     body.innerHTML = html || `<p class="c-empty">${esc(empty)}</p>`;
     C.panel.querySelector(".c-resolve-all").disabled = !threads.comments().some((t) => !t.resolved);
   }
@@ -561,10 +500,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   btn?.addEventListener("click", () => setMode(!C.on));
   more?.addEventListener("click", (e) => {
-    const n = threads.queuedCount();
-    const items = [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }];
-    if (n) items.push("-", { label: `Send ${n} queued to agent`, icon: "send", onSelect: sendQueued });
-    openMenu(e.currentTarget, items, { align: "right" });
+    openMenu(e.currentTarget, [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }], { align: "right" });
   });
 
   document.addEventListener("keydown", (e) => {

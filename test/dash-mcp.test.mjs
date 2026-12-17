@@ -131,12 +131,11 @@ test("the report: nobody open, then what the page reported, with where", async (
 
 test("a comment on a figure reaches the agent with its source, field and value", async () => {
   const t = await api("POST", `/api/artifacts/${id}/comments`, {
-    text: "Is this right?", queued: true,
+    text: "Is this right?",
     anchor: { el: "#km", what: "figure", source: "rides", field: "km", value: "10" },
   });
   assert.ok(t.id, JSON.stringify(t));
-  await api("POST", `/api/artifacts/${id}/comments/send`, {});
-  const got = await C.ok("wait_for_comments", { timeout_s: 2 });
+  const got = await C.ok("list_comments", { id });
   const text = typeof got === "string" ? got : JSON.stringify(got);
   assert.match(text, /Is this right\?/);
   assert.match(text, /rides/);

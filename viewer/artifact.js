@@ -58,8 +58,7 @@ async function start() {
   loadStorage(id);
   if (A.type !== "design-system") initToolbarToggle(A.type);
   threads = createThreads(id);
-  onEvents(onEvent, () => { reloadMeta().then(() => design?.refresh()); threads.load(); threads.agents(); timer?.load(); });
-  threads.agents();
+  onEvents(onEvent, () => { reloadMeta().then(() => design?.refresh()); threads.load(); timer?.load(); });
 
   if (A.type === "design") {
     design = await import("./design.js");
@@ -507,7 +506,6 @@ async function pushSystem() {
 }
 
 function onEvent(evt) {
-  if (evt.type === "agents") { threads?.onEvent(evt); return; }
   if (evt.id !== id) {
     if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/)/.test(x)))) systemSoon();
     design?.onOther?.(evt);

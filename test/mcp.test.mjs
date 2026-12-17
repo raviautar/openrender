@@ -94,8 +94,9 @@ test("initialize, ping, tools/list", async () => {
   for (const n of ["list_artifacts", "create_artifact", "get_artifact", "rename_artifact", "duplicate_artifact", "delete_artifact",
     "open_url", "list_files", "read_file", "write_file", "get_canvas", "add_board", "update_board", "remove_board",
     "add_note", "update_note", "remove_note", "add_page", "rename_page", "remove_page",
-    "list_comments", "wait_for_comments", "reply_to_comment", "resolve_comment",
+    "list_comments", "reply_to_comment", "resolve_comment",
     "get_whiteboard", "add_items", "update_items", "remove_items", "connect", "whiteboard_ops", "get_tweaks", "set_tweaks"]) assert.ok(names.includes(n), n);
+  assert.ok(!names.includes("wait_for_comments"), "comments are read when asked, not waited for");
   for (const t of tools) {
     assert.ok(t.description.length > 20, t.name);
     assert.equal(t.inputSchema.type, "object", t.name);
@@ -325,37 +326,32 @@ test("with no server running, it starts one; OPENRENDER_PUBLIC_URL sets the link
   await assert.rejects(fetch(`http://127.0.0.1:${port}/api/artifacts`), "the server stops with the MCP server");
 });
 
-test("comments: wait_for_comments gets what the user sent; reply, resolve, and no resolving what was not sent", async () => {
+test("comments: list_comments reads them when asked; reply and resolve", async () => {
   const made = await C.ok("create_artifact", { type: "design", title: "Commented" });
   const id = made.id;
   await C.ok("add_board", { id, name: "Home", w: 390, h: 844, html: "<h1>Home</h1>" });
   const post = (body) => fetch(`${S.url}/api/artifacts/${id}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
-  const a = await post({ text: "Heading blue", anchor: { board: "Home.dc.html", x: 20, y: 30 }, page: "p1", queued: true });
-  const b = await post({ text: "Unsent", anchor: { x: 0, y: 0 }, page: "p1" });
+  const a = await post({ text: "Heading blue", anchor: { board: "Home.dc.html", x: 20, y: 30 }, page: "p1" });
+  const b = await post({ text: "Later", anchor: { x: 0, y: 0 }, page: "p1" });
 
-  const waiting = C.ok("wait_for_comments", { timeout_s: 10 });
-  await new Promise((r) => setTimeout(r, 300));
-  await fetch(`${S.url}/api/artifacts/${id}/comments/send`, { method: "POST" });
-  const got = await waiting;
-  const t = got.threads.find((x) => x.thread === a.id);
+  const got = await C.ok("list_comments", { id });
+  const t = got.find((x) => x.thread === a.id);
   assert.ok(t, JSON.stringify(got));
   assert.equal(t.anchor.title, "Home");
+  assert.equal(t.status, "open");
   assert.equal(t.link, `http://localhost:${new URL(S.url).port}/a/${id}#comment-${a.id}`);
-  assert.match(got.next, /reply_to_comment/);
 
   const r = await C.ok("reply_to_comment", { id, thread: a.id, text: "Made the heading blue." });
   assert.equal(r.resolved, false);
   const list = await (await fetch(`${S.url}/api/artifacts/${id}/comments`)).json();
   assert.deepEqual(list.threads.find((x) => x.id === a.id).messages[1].author, { name: "test", kind: "agent" }, "signed with the MCP client name");
+  assert.equal((await C.ok("list_comments", { id })).find((x) => x.thread === a.id).status, "answered");
   assert.match(await C.ok("resolve_comment", { id, thread: a.id }), /Resolved/);
-  const no = await C.tool("resolve_comment", { id, thread: b.id });
-  assert.equal(no.isError, true);
-  assert.match(no.text, /was not sent to the agent/);
 
   const open = await C.ok("list_comments", { id });
   assert.deepEqual(open.map((x) => x.thread), [b.id]);
   assert.equal((await C.ok("list_comments", { id, status: "resolved" }))[0].thread, a.id);
-  assert.deepEqual(await C.ok("wait_for_comments", { timeout_s: 0.2 }), []);
+  assert.match(await C.ok("resolve_comment", { id, thread: b.id }), /Resolved/, "any thread can be resolved once its change is made");
 });
 
 test("tweaks: set_tweaks defines them, get_tweaks reads them with the user's values; bad ones are plain errors", async () => {

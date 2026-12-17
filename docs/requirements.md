@@ -20,7 +20,7 @@ What must stay true, one line each. The design ("OpenRender journeys") is drawn 
 
 ## Open
 
-- `which-changes` Which changes does a listener hear: only comments sent to the agent, or also my edits, drawings and new versions? Ravi decides.
+- `which-changes` Which changes does a listener hear: only my comments and chat, or also my edits, drawings and new versions? Ravi decides.
 - `listen-only-meaning` Does listen-only mean Claude still answers in the thread and changes the artifact after it hears something, or only takes things in? Ravi decides.
 - `spot-per-artifact` Is the one spot per artifact, now that the webhook is per artifact? Ravi decides.
 - `heard-for-sure` Claude Code only hears a push when it was started with OpenRender as a channel, and OpenRender can't tell whether it was. How do I see that Claude really hears? Design proposes, Ravi decides.

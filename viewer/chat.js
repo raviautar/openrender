@@ -1,6 +1,6 @@
 // OpenRender chat beside an artifact: the person and the agent talk about this artifact in a panel on the
-// right. Each message the person writes is a thread of kind "chat", sent to the agent at once; the agent answers
-// in it (wait_for_comments, reply_to_comment). When no agent has listened lately, the panel says so.
+// right. Each message the person writes is a thread of kind "chat"; the agent reads it when asked (list_comments)
+// and answers in it (reply_to_comment).
 
 import { icon, esc, toast } from "./ui.js";
 import { avatarColor, initial, shortTime } from "./threads.js";
@@ -32,10 +32,10 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     panel = document.createElement("aside");
     panel.id = "chat-panel";
     panel.setAttribute("aria-label", "Chat with the agent");
-    panel.innerHTML = `<div class="chat-head"><span class="title">${icon("chat", 16)}Chat</span><span class="chat-agent"></span><span class="grow"></span>
+    panel.innerHTML = `<div class="chat-head"><span class="title">${icon("chat", 16)}Chat</span><span class="grow"></span>
         <button type="button" class="icon-btn chat-close" aria-label="Close chat">${icon("x", 16)}</button></div>
       <div class="chat-log" role="log" aria-live="polite"></div>
-      <div class="chat-foot"><p class="chat-idle" hidden>No agent is listening. Ask yours to run the comments loop.</p>
+      <div class="chat-foot">
         <div class="chat-box"><textarea rows="1" placeholder="Message the agent about this artifact" aria-label="Message the agent"></textarea>
         <button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 15)}</button></div></div>`;
     document.body.append(panel);
@@ -62,14 +62,12 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     });
     send.addEventListener("click", post);
     render();
-    threads.agents();
   }
 
   function grow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(180, ta.scrollHeight) + "px"; }
 
   function render() {
     if (!panel) return;
-    const T = threads.state;
     const log = panel.querySelector(".chat-log");
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const msgs = [];
@@ -80,21 +78,14 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     let html = "";
     for (const { t, m } of msgs) {
       const agent = m.author?.kind === "agent";
-      const last = t.messages[t.messages.length - 1] === m;
-      const waiting = !agent && last && !t.messages.some((x) => x.author?.kind === "agent" && x.at >= (t.sentAt || ""));
       html += `<div class="chat-msg ${agent ? "agent" : "person"}">
         <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : esc(initial(m.author))}</span>
           <span class="name">${esc(m.author?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${esc(shortTime(m.at))}</span></div>
         <div class="bubble">${esc(m.text)}</div>
-        ${waiting ? `<div class="chat-wait">Sent to agent · waiting</div>` : ""}
       </div>`;
     }
-    log.innerHTML = html || `<p class="chat-empty">Ask the agent for a change or a question about this artifact. It reads the messages here and answers in this panel.</p>`;
+    log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this artifact. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
     if (atBottom || !html) log.scrollTop = log.scrollHeight;
-    panel.querySelector(".chat-idle").hidden = T.listening;
-    const who = panel.querySelector(".chat-agent");
-    who.textContent = T.listening ? "Agent listening" : "";
-    who.classList.toggle("on", T.listening);
   }
 
   btn?.addEventListener("click", () => (panel ? close() : open()));

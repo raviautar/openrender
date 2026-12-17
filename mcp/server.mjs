@@ -32,7 +32,7 @@ const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheet
   + "A dashboard is datasets (a file you upload, a sheet, a url, a sqlite query or saved rows) and an HTML page that draws them with dash and d3, every number marked with data-source: edit_dashboard writes them all or none, get_dashboard_report says how the page ran. "
   + "A design system is a brand's files (README.md, tokens.json, components with previews, fonts, assets): get_design_system reads it (README first), write_design_system writes many files at once and lists every value it skipped; a design, a deck or a dashboard can use one. "
   + "On a whiteboard, add_items places stickies, shapes, sections and connectors for you when you leave out x, y; layout flow draws a process left to right. "
-  + "The user can pin comments on an artifact and chat beside it and send them to you: wait_for_comments gets them, reply_to_comment answers.";
+  + "The user can pin comments on an artifact and chat beside it: when they ask you to, list_comments reads them and reply_to_comment answers.";
 
 // ---------- the server we talk to
 

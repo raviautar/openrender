@@ -122,25 +122,26 @@ test("OPENRENDER_PUBLIC_URL sets the base of every link", async () => {
   assert.equal(JSON.parse((await cli(["show", id, "--json"], { pub })).out).url, `${pub}/a/${id}`);
 });
 
-test("comments from a shell: list, wait, reply, resolve", async () => {
+test("comments from a shell: list, reply, resolve", async () => {
   const id = (await cli(["new", "design"])).out.trim().split("\n")[0];
   const post = (p, body) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }).then((r) => r.json());
-  const t = await post(`/api/artifacts/${id}/comments`, { text: "Bigger title", anchor: { x: 10, y: 10 }, page: "p1", queued: true });
+  const t = await post(`/api/artifacts/${id}/comments`, { text: "Bigger title", anchor: { x: 10, y: 10 }, page: "p1" });
   assert.match((await cli(["comments", id])).out, /Bigger title/);
-  await post(`/api/artifacts/${id}/comments/send`);
-  const w = await cli(["wait", "--timeout", "5", "--json"]);
-  assert.equal(w.code, 0, w.err);
-  assert.equal(JSON.parse(w.out)[0].thread, t.id);
+  const listed = await cli(["comments", id, "--json"]);
+  assert.equal(listed.code, 0, listed.err);
+  assert.equal(JSON.parse(listed.out)[0].thread, t.id);
+  const gone = await cli(["wait"]);
+  assert.notEqual(gone.code, 0, "there is no wait any more");
   const r = await cli(["reply", id, t.id, "Made", "it", "bigger.", "--resolve"]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /replied and resolved/);
   const all = JSON.parse((await cli(["comments", id, "--status", "all", "--json"])).out);
   assert.equal(all[0].messages[1].text, "Made it bigger.");
   assert.equal(all[0].messages[1].from, "Agent");
-  const u = await post(`/api/artifacts/${id}/comments`, { text: "Not sent", anchor: { x: 0, y: 0 } });
-  const no = await cli(["resolve", id, u.id]);
-  assert.notEqual(no.code, 0);
-  assert.match(no.err, /not sent to the agent/);
+  const u = await post(`/api/artifacts/${id}/comments`, { text: "Another", anchor: { x: 0, y: 0 } });
+  const res = await cli(["resolve", id, u.id]);
+  assert.equal(res.code, 0, res.err);
+  assert.match(res.out, /resolved/);
 });
 
 test("dash, dash-write, dash-upload: a dashboard from a shell", async () => {

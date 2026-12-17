@@ -218,22 +218,17 @@ export const TOOLS = [
   ...DS_TOOLS,
   {
     name: "list_comments",
-    description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages and a link. Without id, across every artifact. status: open (default: not resolved), sent (sent to you and not answered yet), resolved, or all.",
-    inputSchema: obj({ id: { ...id, description: "Only this artifact. Optional." }, status: { type: "string", enum: ["open", "sent", "resolved", "all"], description: "open (default), sent, resolved or all." } }),
-  },
-  {
-    name: "wait_for_comments",
-    description: "Wait until the user sends comments or chat messages to the agent, then get them (each sent thread is handed out once). Returns [] when the time runs out. This is the comments loop: wait, make each change, reply_to_comment, then wait again. While you wait, the user's page shows that an agent is listening.",
-    inputSchema: obj({ timeout_s: num("How long to wait, in seconds: 300 by default, at most 1800.") }),
+    description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
+    inputSchema: obj({ id: { ...id, description: "Only this artifact. Optional." }, status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default), resolved or all." } }),
   },
   {
     name: "reply_to_comment",
-    description: "Answer a comment thread or a chat message. Say in one or two plain lines what you changed. resolve: true also resolves the thread, which you may do only for threads sent to you.",
-    inputSchema: obj({ id, thread: str("The thread id, from wait_for_comments or list_comments."), text: str("The reply."), resolve: { type: "boolean", description: "Also resolve the thread (only threads sent to you)." } }, ["id", "thread", "text"]),
+    description: "Answer a comment thread or a chat message. Say in one or two plain lines what you changed. resolve: true also resolves the thread, once its change is made.",
+    inputSchema: obj({ id, thread: str("The thread id, from list_comments."), text: str("The reply."), resolve: { type: "boolean", description: "Also resolve the thread." } }, ["id", "thread", "text"]),
   },
   {
     name: "resolve_comment",
-    description: "Resolve a comment thread that was sent to you, once its change is made. Threads the user did not send to you are theirs to resolve.",
+    description: "Resolve a comment thread once its change is made.",
     inputSchema: obj({ id, thread: str("The thread id.") }, ["id", "thread"]),
   },
 ];
@@ -659,23 +654,6 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (aid) q.set("id", aid);
       const list = await client.call("GET", `/api/comments?${q}`);
       return pretty(list.map(withLink));
-    },
-
-    async wait_for_comments({ timeout_s = 300 }) {
-      if (!isNum(timeout_s) || timeout_s < 0) throw new ToolError("timeout_s must be a number of seconds");
-      const end = Date.now() + Math.min(1800, timeout_s) * 1000;
-      // The server holds one wait for at most a minute; ask again until something comes or the time is up.
-      for (;;) {
-        const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-        const got = await client.call("GET", `/api/comments/wait?timeout=${Math.min(60, left)}&name=${enc(agent() || "Agent")}`);
-        if (got.length) {
-          return pretty({
-            threads: got.map(withLink),
-            next: "For each: read where it sits (get_canvas and read_file the board for a design, get_whiteboard for a whiteboard, get_doc for a doc, get_deck for slides, where anchor.slide is the slide's number; anchor.element names the element of the board it is about, e.g. Heading \"Welcome\"; in a doc anchor.quote is the words, in anchor.tab under anchor.section; in a sheet anchor.cell is the cell on anchor.sheetName with its shown value and formula, get_sheet reads it; in a dashboard anchor.element is the id of the part, with the figure's anchor.source (a dataset or calc), anchor.field and the anchor.value it showed, get_dashboard reads the page; in a design system anchor.section is the part of the system (colors, type, spacing, radius, shadow, components, assets, overview or a section file) and anchor.name the token, style, component or file, get_design_system reads it), make the change (in a doc, edit_doc or suggest_doc on those words), then reply_to_comment in one or two plain lines saying what changed, with resolve: true when it is done. The user sees each change land. Then wait_for_comments again.",
-          });
-        }
-        if (Date.now() >= end) return "[]";
-      }
     },
 
     async reply_to_comment({ id: aid, thread, text, resolve }) {

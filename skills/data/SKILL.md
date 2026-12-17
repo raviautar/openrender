@@ -96,7 +96,7 @@ A failed check names what threw and where: the nearest `data-draw` or `id`; for 
 
 ## Formats and drafts
 
-When the person picks a format in Properties, or remixes an earlier version, the app makes a draft (a copy of that version) and sends you a chat message like "Remix this dashboard as a Visual short (request: remix, format: visual-short, draft: drafts/dX1y2Z3)". They see the draft in place of the page, with Save and Discard.
+When the person picks a format in Properties, or remixes an earlier version, the app makes a draft (a copy of that version) and leaves you a chat message like "Remix this dashboard as a Visual short (request: remix, format: visual-short, draft: drafts/dX1y2Z3)". They see the draft in place of the page, with Save and Discard.
 
 - `get_dashboard {id}` lists the drafts; `get_dashboard {id, draft}` shows one with its files.
 - Write under its paths with `edit_dashboard`: `drafts/<draft>/files/index.html` (and other files), `drafts/<draft>/datasets/<id>` only for a new or changed source, and `drafts/<draft>/dash/params`. These writes make no version, and nobody else sees them.

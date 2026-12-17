@@ -275,7 +275,7 @@ export function createSide(X) {
       const [sid, a] = [k.slice(0, k.indexOf("!")), k.slice(k.indexOf("!") + 1)];
       if (sid !== G.sid) continue;
       const p = parseAddr(a);
-      if (p) out.set([p.r, p.c], statusOf(t) === "sent" ? "agent" : "person");
+      if (p) out.set([p.r, p.c], statusOf(t) === "answered" ? "agent" : "person");
     }
     return out;
   };
@@ -307,7 +307,7 @@ export function createSide(X) {
       const shown = X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
       card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
         <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
-        <div class="mc-foot"><label class="mc-send"><input type="checkbox" class="sendit" ${threads.state.listening ? "checked" : ""}>Send to agent</label><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
+        <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       card.hidden = false;
       placeCard();
       card.querySelector("textarea").focus();
@@ -315,13 +315,10 @@ export function createSide(X) {
     }
     const t = threads.thread(cardFor.thread);
     if (!t) { closeCard(); return; }
-    const st = statusOf(t);
     card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="more" aria-label="More">${icon("more", 15)}</button><button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
       <div class="mc-quote">${esc(t.anchor.cell)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
-      ${st === "sent" ? `<div class="mc-status">${icon("sparkle", 13)}Waiting for the agent</div>` : ""}
-      ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
-      <div class="mc-foot">${st !== "sent" ? `<button type="button" class="text-btn" data-k="send">${icon("sparkle", 14)}Send to agent</button>` : ""}</div>`}`;
+      ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>`}`;
     card.hidden = false;
     placeCard();
   }
@@ -341,7 +338,6 @@ export function createSide(X) {
         if (!text) return;
         const { sid, a } = cardFor.new;
         const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
-        if (card.querySelector(".sendit")?.checked) await threads.sendOne(t.id);
         cardFor = { thread: t.id };
         rebuildMarks(); renderCard();
         return;
@@ -349,7 +345,6 @@ export function createSide(X) {
       const t = threads.thread(cardFor.thread);
       if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
-      if (k === "send") { await threads.sendOne(t.id); renderCard(); toast(threads.state.listening ? "Sent to the agent" : "Sent. The agent gets it when it next checks for comments."); }
       if (k === "more") openMenu(b, [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(X.A.id)}#comment-${t.id}`).then(() => toast("Link copied")) },
         { label: "Delete thread", icon: "trash", danger: true, onSelect: async () => { if (await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); } } },
@@ -415,7 +410,7 @@ export function createSide(X) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${esc(t.anchor.cell)}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
-        <div class="mc-head">${who(m?.author, m?.at)}${statusOf(t) === "sent" ? `<span class="dp-st">waiting</span>` : ""}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+        <div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } openThread(t.id); });
       box.append(it);
     }

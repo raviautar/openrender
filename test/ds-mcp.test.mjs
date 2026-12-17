@@ -1,6 +1,6 @@
 // Design systems over MCP (stdio) and the CLI: create one, write a small complete system in one call, read it README
 // first, read a card, upload a font, the drops listed in the answer, a refused write that leaves it as it was, a
-// design that uses it named in get_canvas, a comment on a row reaching wait_for_comments, and openrender ds / ds-write /
+// design that uses it named in get_canvas, a comment on a row reaching list_comments, and openrender ds / ds-write /
 // ds-upload.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -152,11 +152,9 @@ test("use_design_system: get_canvas and get_deck name the system; a dashboard's 
 
 test("a comment on a row reaches the agent with the system, the section and the row", async () => {
   const t = await api("POST", `/api/artifacts/${id}/comments`, { text: "A deeper blue", anchor: { ds: "colors", name: "harbor", what: "Color" } });
-  await api("POST", `/api/artifacts/${id}/comments/${t.id}/send`, {});
-  const got = await C.ok("wait_for_comments", { timeout_s: 5 });
-  const th = got.threads.find((x) => x.thread === t.id);
+  const got = await C.ok("list_comments", { id });
+  const th = got.find((x) => x.thread === t.id);
   assert.deepEqual(th.anchor, { system: "Harbor", section: "colors", name: "harbor", what: "Color" });
-  assert.match(got.next, /in a design system anchor\.section/);
 });
 
 test("the CLI: openrender ds, openrender ds-write, openrender ds-upload", async () => {

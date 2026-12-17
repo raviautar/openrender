@@ -187,20 +187,17 @@ export function initDocSide(ctx) {
   function threadCard(t) {
     const el = document.createElement("div");
     el.className = "mcard thread" + (S.active?.id === t.id ? " on" : "");
-    const st = statusOf(t);
     const quote = t.anchor?.quote || "";
     el.innerHTML = `<div class="mc-head">${who(t.messages[0]?.author, t.messages[0]?.at)}<span class="grow"></span>
         <button type="button" class="icon-btn mc-resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       ${S.active?.id === t.id ? `<div class="mc-quote">“${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}”</div>` : ""}
       ${t.messages.map((m, k) => `<div class="mc-msg${k ? " reply" : ""}">${k ? `<div class="mc-who">${who(m.author, m.at)}</div>` : ""}<div class="mc-text">${esc(m.text)}</div></div>`).join("")}
-      ${st === "sent" ? `<div class="mc-status">${icon("sparkle", 12)}Sent to agent · waiting</div>` : ""}
       ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 14)}</button></div>` : ""}`;
     el.addEventListener("click", (e) => {
       if (e.target.closest(".mc-resolve")) { threads.resolve(t.id, true).then(() => toast("Resolved")).catch((er) => toast(er.message, { error: true })); return; }
       if (e.target.closest(".mc-more")) {
         openMenu(e.target.closest(".mc-more"), [
-          { label: "Send to agent", icon: "sparkle", onSelect: () => threads.sendOne(t.id).then(() => toast("Sent to your agent")) },
           { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
           ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => threads.removeThread(t.id) }] : []),
         ], { align: "right" });
@@ -217,7 +214,7 @@ export function initDocSide(ctx) {
         const v = ta.value.trim();
         if (!v) return;
         ta.value = "";
-        try { await threads.reply(t.id, v); if (t.sentAt) await threads.sendOne(t.id); } catch (er) { toast(er.message, { error: true }); }
+        try { await threads.reply(t.id, v); } catch (er) { toast(er.message, { error: true }); }
       };
       ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } if (e.key === "Escape") activate(null); });
       send.addEventListener("click", post);
@@ -228,11 +225,10 @@ export function initDocSide(ctx) {
   function draftCard() {
     const el = document.createElement("div");
     el.className = "mcard draft on";
-    el.innerHTML = `<div class="mc-compose"><span class="mention">@agent</span><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
-      <div class="mc-foot"><label class="mc-send"><input type="checkbox" checked> Send to agent</label><span class="grow"></span>
+    el.innerHTML = `<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
+      <div class="mc-foot"><span class="grow"></span>
       <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 14)}</button></div>`;
-    const ta = el.querySelector("textarea"), send = el.querySelector(".c-send"), box = el.querySelector("input"), chip = el.querySelector(".mention");
-    box.addEventListener("change", () => { chip.hidden = !box.checked; });
+    const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
     ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
     const post = async () => {
       const text = ta.value.trim();
@@ -241,9 +237,8 @@ export function initDocSide(ctx) {
       S.draft = null;
       try {
         const t = await threads.create({ text, anchor: { tab: ctx.tab(), ...d.anchor }, page: ctx.tab() });
-        if (box.checked) await threads.sendOne(t.id);
         S.active = { kind: "thread", id: t.id };
-        toast(box.checked ? "Sent to your agent" : "Comment added");
+        toast("Comment added");
       } catch (er) { S.draft = d; toast(er.message, { error: true }); }
       refresh();
     };
@@ -538,7 +533,7 @@ export function initDocSide(ctx) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · “${esc(t.anchor.quote.slice(0, 60))}”</div>
-        <div class="mc-head">${who(m?.author, m?.at)}${statusOf(t) === "sent" ? `<span class="dp-st">waiting</span>` : ""}</div>
+        <div class="mc-head">${who(m?.author, m?.at)}</div>
         <div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (t.anchor.tab !== ctx.tab()) await ctx.goTab(t.anchor.tab);

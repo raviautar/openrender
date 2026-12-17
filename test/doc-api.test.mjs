@@ -280,15 +280,14 @@ test("a comment on words carries its tab, quote and section to the agent", async
   await j("PUT", `${base}/tabs/t1`, { markdown: "# Goals\n\nShip docs this week.\n", base: h });
   const cm = await j("POST", `/api/artifacts/${a.id}/comments`, { text: "Too vague", anchor: { tab: "t1", quote: "this week", before: "Ship docs ", after: "." }, page: "t1" });
   assert.equal(cm.status, 201, JSON.stringify(cm.v));
-  await j("POST", `/api/artifacts/${a.id}/comments/${cm.v.id}/send`);
-  const sent = (await j("GET", "/api/comments?status=sent&as=agent")).v.find((t) => t.thread === cm.v.id || t.id === cm.v.id);
-  assert.equal(sent.anchor.tab, "t1");
-  assert.equal(sent.anchor.quote, "this week");
-  assert.equal(sent.anchor.section, "Goals");
-  assert.deepEqual(sent.page, { id: "t1", name: "Tab 1" }, "the page is the tab, by its title");
-  // As wait_for_comments gets it, and after the tab is renamed.
+  const read = (await j("GET", "/api/comments?as=agent")).v.find((t) => t.thread === cm.v.id || t.id === cm.v.id);
+  assert.equal(read.anchor.tab, "t1");
+  assert.equal(read.anchor.quote, "this week");
+  assert.equal(read.anchor.section, "Goals");
+  assert.deepEqual(read.page, { id: "t1", name: "Tab 1" }, "the page is the tab, by its title");
+  // After the tab is renamed.
   await j("PATCH", `${base}/tabs/t1`, { title: "Training" });
-  const got = (await j("GET", "/api/comments/wait?timeout=2&name=Agent")).v.find((t) => t.thread === cm.v.id);
+  const got = (await j("GET", `/api/comments?id=${a.id}&as=agent`)).v.find((t) => t.thread === cm.v.id);
   assert.deepEqual(got.page, { id: "t1", name: "Training" });
   assert.equal(got.anchor.tabTitle, "Training");
 });

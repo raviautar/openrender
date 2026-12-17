@@ -1,15 +1,15 @@
 ---
 name: comments
-description: 'Work through the comments and chat messages the user sends you in OpenRender. Use when the user says "I sent you comments", "answer my comments" or "the comments loop", or pastes a link with #comment- or #chat in it.'
+description: 'Work through the comments and chat messages the user left in OpenRender. Use when the user says "check my comments", "answer my comments" or "read the chat", or pastes a link with #comment- or #chat in it.'
 ---
 
 # Comments and chat in OpenRender
 
-The user pins comments on designs, whiteboards and slides, comments on words in a doc, and writes in the Chat panel. A comment reaches you only when they send it ("Send to agent", or the queued ones together); a chat message is sent at once.
+The user pins comments on designs, whiteboards and slides, comments on words in a doc, and writes in the Chat panel. Nothing sends them to you: you read them when the user asks you to.
 
-## The loop
+## Working through them
 
-1. `wait_for_comments {timeout_s}` (300 by default, up to 1800). It returns each sent thread once, or `[]` on time out: then wait again unless the user has moved on.
+1. `list_comments {id?}`: the open threads, oldest first. Without `id`, across every artifact. `status` on each is `open` (the user spoke last) or `answered` (you did); skip the answered ones unless the user points at one.
 2. For each thread, read where it sits:
    - `artifact` is the artifact; `page` the page id and name.
    - `anchor.board` is a design's board file (`anchor.file` its path, `anchor.title` its name); `x`, `y` the spot from its top left, in board pixels. `anchor.element`, when there, names the element as the layers show it (`Heading "Welcome"`, `Button "Create account"`). `read_file` the board.
@@ -24,14 +24,13 @@ The user pins comments on designs, whiteboards and slides, comments on words in 
 3. Read the artifact again, then make the change with its type's tools.
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Add `resolve: true` when it's fully handled.
 5. When you can't do it, or it needs a decision, reply with the question and leave it open.
-6. `wait_for_comments` again.
 
 ## Rules
 
-- Resolve only threads sent to you, with `resolve: true` or `resolve_comment {id, thread}`. A thread they didn't send is theirs: reply if you must, don't resolve it.
+- Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question.
 - One reply per thread per round. Don't reply only to say you read it.
 - Chat messages are answered with `reply_to_comment` too; there is nothing to resolve.
-- `list_comments {id?, status}` shows threads at any time: `open` (default), `sent` (sent to you, not answered yet), `resolved` or `all`. Use it to catch up after a break.
+- `list_comments {id?, status}`: `open` (default: comments not resolved, and chat messages you haven't answered), `resolved` or `all`.
 - Pulled canvases take comments too, but are read-only. To change one, `duplicate_artifact` first and say so in the reply.
 - A thread's link opens the comment on the user's page: give it when you point them at one.
 - Without MCP, `OPENRENDER_AGENT` sets the name your replies are signed with.

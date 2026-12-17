@@ -242,11 +242,7 @@ ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
 }
 .mc-compose { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .mc-compose textarea { flex-basis: 100%; }
-.mention { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 13px; }
-.mention[hidden] { display: none; }
 .mc-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.mc-send { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); cursor: pointer; }
-.mc-send input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
 
 /* ---------- bars */
 
@@ -392,7 +388,6 @@ body.doc-outline-on .doc-outline-mark { display: none; }
 .dp-where { color: var(--faint); font-size: 12px; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-item .mc-text { margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .dp-n { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.dp-st { margin-left: auto; color: var(--agent); font-size: 12px; }
 .ver-when { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-bottom: 6px; }
 .ver-when .cur { padding: 1px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 500; }
 .dp-item.file { display: flex; align-items: center; gap: 10px; }

@@ -107,7 +107,7 @@ flowchart LR
   S -->|"live updates"| P["The page<br/>in your browser"]
   P -->|"your edits, as small ops"| S
   P -.->|"comments and chat"| S
-  S -.->|"wait_for_comments"| A
+  A -.->|"list_comments"| S
 
   classDef agent fill:#EDE9FE,stroke:#7C3AED,color:#2E1065
   classDef server fill:#E0E7FF,stroke:#4F46E5,color:#1E1B4B
@@ -122,18 +122,18 @@ flowchart LR
 1. The agent makes an artifact and gives you its link.
 2. You open it and watch boards, slides, cells or sections appear as they are written.
 3. You edit too. Both sides send small changes that the server applies to the latest files, so nothing gets overwritten.
-4. You pin comments and send them. The agent, waiting with `wait_for_comments`, makes each change and answers in its thread.
+4. You pin comments and ask your agent to read them. It reads them with `list_comments`, makes each change and answers in its thread.
 
 ## For agents
 
-- **MCP:** `node mcp/server.mjs`. Tools to make, read and change every type, plus `wait_for_comments` and `reply_to_comment` for the comments loop.
-- **Skills:** [`skills/`](skills) holds the loop, one skill per type, and the comments loop. The plugin installs them.
+- **MCP:** `node mcp/server.mjs`. Tools to make, read and change every type, plus `list_comments` and `reply_to_comment` for comments and chat.
+- **Skills:** [`skills/`](skills) holds the loop, one skill per type, and one for comments and chat. The plugin installs them.
 - **CLI:** `node bin/openrender.mjs help`, or `npm link` once for `openrender`, `openrender-server` and `openrender-mcp`.
 
   ```sh
   openrender new design "Sign-up"     # prints its id and link
   openrender list                     # every artifact
-  openrender wait                     # waits for comments sent to the agent
+  openrender comments                 # open comments and chat, on every artifact
   ```
 
 - **HTTP:** JSON under `/api/artifacts`, live events at `/api/events`. Every route is listed at the top of [`lib/http.mjs`](lib/http.mjs).

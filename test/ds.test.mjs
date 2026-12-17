@@ -607,7 +607,6 @@ test("a comment on a row of a design system says where it sits", async () => {
   const id = await newSystem("Commented");
   const t = await call("POST", `/api/artifacts/${id}/comments`, { text: "Darker please", anchor: { ds: "colors", name: "harbor", theme: "dark", what: "Color" } });
   assert.equal(t.status, 201);
-  await call("POST", `/api/artifacts/${id}/comments/${t.id}/send`, {});
-  const list = (await call("GET", `/api/comments?id=${id}&status=sent&as=agent`)).list;
+  const list = (await call("GET", `/api/comments?id=${id}&as=agent`)).list;
   assert.deepEqual(list[0].anchor, { system: "Commented", section: "colors", name: "harbor", what: "Color", theme: "dark" });
 });

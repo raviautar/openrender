@@ -1,4 +1,4 @@
-// Comments and chat: the store and its API, sending to the agent and waiting for it, read-only canvases,
+// Comments and chat: the store and its API, the agent reading and answering them, read-only canvases,
 // and board thumbnails taken by a (stand-in) headless browser.
 
 import { test, before, after } from "node:test";
@@ -46,8 +46,7 @@ test("threads: create, reply, edit and delete own messages, resolve and reopen; 
   assert.deepEqual(t.anchor, { board: "Home.dc.html", x: 40, y: 60, cx: 40, cy: 60 });
   assert.deepEqual(t.messages[0].author, { name: "Ravi", kind: "person" });
   assert.equal(t.kind, "comment");
-  assert.equal(t.queued, false);
-  assert.equal(t.sentAt, null);
+  assert.ok(!("queued" in t) && !("sentAt" in t), "a thread is not sent anywhere");
 
   const r = await ok("POST", `/api/artifacts/${id}/comments/${t.id}/messages`, { text: "And bigger" });
   assert.equal(r.messages.length, 2);
@@ -85,23 +84,16 @@ test("threads: create, reply, edit and delete own messages, resolve and reopen; 
   assert.equal((await ok("GET", `/api/artifacts/${id}/comments`)).threads.length, 0);
 });
 
-test("queue, send together, wait, answer: the agent gets each sent thread once and may resolve only those", async () => {
+test("the agent reads comments when asked: where each sits, open or answered, and it may resolve any of them", async () => {
   const id = await design();
-  const mk = (text, anchor, queued = true) => ok("POST", `/api/artifacts/${id}/comments`, { text, anchor, page: "p1", queued });
+  const mk = (text, anchor) => ok("POST", `/api/artifacts/${id}/comments`, { text, anchor, page: "p1" });
   const a = await mk("On the board", { board: "Home.dc.html", x: 10, y: 10 });
   const b = await mk("On the sticky", { note: "s1", x: 5, y: 5 });
   const c = await mk("On the canvas", { x: 900, y: 100 });
-  const lone = await mk("Not queued", { x: 0, y: 0 }, false);
-  assert.equal(a.queued, true);
+  const d = await mk("Later", { x: 0, y: 0 });
 
-  // An agent waits; nothing is sent yet, so it is still waiting when the person sends.
-  const waiting = fetch(`${S.url}/api/comments/wait?timeout=5&name=Test%20agent`).then((r) => r.json());
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal((await ok("GET", "/api/agents")).listening, true);
-  const sent = await ok("POST", `/api/artifacts/${id}/comments/send`);
-  assert.deepEqual(new Set(sent.sent), new Set([a.id, b.id, c.id]));
-  const got = await waiting;
-  assert.equal(got.length, 3);
+  const got = await ok("GET", `/api/comments?id=${id}&as=agent`);
+  assert.deepEqual(got.map((t) => t.thread), [a.id, b.id, c.id, d.id], "oldest first");
   const byId = Object.fromEntries(got.map((t) => [t.thread, t]));
   assert.deepEqual(byId[a.id].anchor, { board: "Home.dc.html", title: "Home", file: "project/Home.dc.html", x: 10, y: 10 });
   assert.equal(byId[b.id].anchor.kind, "sticky");
@@ -109,39 +101,33 @@ test("queue, send together, wait, answer: the agent gets each sent thread once a
   assert.equal(byId[c.id].anchor.canvas, true);
   assert.equal(byId[a.id].page.name, "Page 1");
   assert.equal(byId[a.id].link, `/a/${id}#comment-${a.id}`);
-  assert.equal(byId[a.id].status, "sent");
+  assert.equal(byId[a.id].status, "open");
   assert.equal(byId[a.id].messages[0].text, "On the board");
+  assert.ok(!("sentAt" in byId[a.id]));
 
-  // Handed out once: a second wait gets nothing new.
-  assert.deepEqual(await ok("GET", "/api/comments/wait?timeout=0.3"), []);
-  // ...but they are still listed as sent until answered.
-  const sentList = await ok("GET", `/api/comments?status=sent&id=${id}`);
-  assert.equal(sentList.length, 3);
+  // Nothing sends comments to an agent or waits for them any more.
+  assert.ok((await call("POST", `/api/artifacts/${id}/comments/send`)).status >= 400);
+  assert.ok((await call("POST", `/api/artifacts/${id}/comments/${a.id}/send`)).status >= 400);
+  assert.equal((await call("GET", "/api/comments/wait?timeout=0.1")).status, 404);
+  assert.equal((await call("GET", "/api/agents")).status, 404);
+  assert.equal((await call("GET", `/api/comments?id=${id}&status=sent`)).status, 400);
+  assert.equal((await call("PATCH", `/api/artifacts/${id}/comments/${d.id}`, { queued: true })).status, 400);
 
-  // Answer one, resolve one; an unsent thread can't be resolved by an agent.
+  // Answer one, resolve two: the agent may resolve any thread once its change is made.
   const rep = await ok("POST", `/api/artifacts/${id}/comments/${a.id}/messages`, { text: "Made it blue.", ...agent });
   assert.deepEqual(rep.messages[1].author, { name: "Test agent", kind: "agent" });
   const res = await ok("PATCH", `/api/artifacts/${id}/comments/${b.id}`, { resolved: true, ...agent });
   assert.equal(res.resolvedBy.name, "Test agent");
-  const no = await call("PATCH", `/api/artifacts/${id}/comments/${lone.id}`, { resolved: true, ...agent });
-  assert.equal(no.status, 403);
-  assert.match(no.json.error, /was not sent to the agent/);
-  const no2 = await call("POST", `/api/artifacts/${id}/comments/${lone.id}/messages`, { text: "Done", resolve: true, ...agent });
-  assert.equal(no2.status, 403);
-  assert.equal((await ok("GET", `/api/artifacts/${id}/comments`)).threads.find((t) => t.id === lone.id).messages.length, 1, "a refused reply leaves nothing behind");
   const both = await ok("POST", `/api/artifacts/${id}/comments/${c.id}/messages`, { text: "Moved it.", resolve: true, ...agent });
   assert.equal(both.resolved, true);
 
-  const left = await ok("GET", `/api/comments?status=sent&id=${id}`);
-  assert.deepEqual(left.map((t) => t.thread), [], "answered and resolved threads no longer wait");
-  const open = await ok("GET", `/api/comments?id=${id}`);
-  assert.deepEqual(new Set(open.map((t) => t.thread)), new Set([a.id, lone.id]));
-  assert.equal(open.find((t) => t.thread === a.id).status, "answered");
-
-  // Sending a single thread, and sending again after a new reply.
-  await ok("POST", `/api/artifacts/${id}/comments/${lone.id}/send`);
-  const again = await ok("GET", "/api/comments/wait?timeout=2");
-  assert.deepEqual(again.map((t) => t.thread), [lone.id]);
+  let open = await ok("GET", `/api/comments?id=${id}`);
+  assert.deepEqual(open.map((t) => t.thread), [a.id, d.id]);
+  assert.equal(open[0].status, "answered", "the agent spoke last");
+  // The person answers back: it's open again.
+  await ok("POST", `/api/artifacts/${id}/comments/${a.id}/messages`, { text: "Bigger too" });
+  open = await ok("GET", `/api/comments?id=${id}`);
+  assert.equal(open[0].status, "open");
 
   // Resolve all: the person resolves every open one.
   const all = await ok("POST", `/api/artifacts/${id}/comments/resolve-all`);
@@ -149,32 +135,46 @@ test("queue, send together, wait, answer: the agent gets each sent thread once a
   assert.equal((await ok("GET", `/api/comments?id=${id}&status=resolved`)).length, 4);
 });
 
-test("chat: a message is a thread sent at once; the agent's answer comes back in it", async () => {
+test("a thread from before sending was taken out still reads: its old send fields are ignored", async () => {
   const id = await design();
-  const waiting = fetch(`${S.url}/api/comments/wait?timeout=5`).then((r) => r.json());
-  await new Promise((r) => setTimeout(r, 100));
+  const at = new Date().toISOString();
+  const old = { id: "cOld", kind: "comment", anchor: { x: 1, y: 2 }, page: "p1", createdAt: at, resolved: false, resolvedAt: null, resolvedBy: null,
+    queued: true, sentAt: at, deliveredAt: at, messages: [{ id: "m1", author: { name: "Ravi", kind: "person" }, text: "Old one", at }] };
+  fs.writeFileSync(path.join(S.dataDir, "artifacts", id, "comments.json"), JSON.stringify({ v: 1, threads: [old] }));
+  const [t] = await ok("GET", `/api/comments?id=${id}`);
+  assert.equal(t.thread, "cOld");
+  assert.equal(t.status, "open");
+  assert.ok(!("sentAt" in t));
+  assert.equal((await ok("PATCH", `/api/artifacts/${id}/comments/cOld`, { resolved: true, ...agent })).resolved, true);
+});
+
+test("chat: a message is a thread; the agent reads it with the open ones until it answers", async () => {
+  const id = await design();
   const m = await ok("POST", `/api/artifacts/${id}/comments`, { kind: "chat", text: "About Home: add a footer" });
   assert.equal(m.kind, "chat");
   assert.equal(m.anchor, null);
-  assert.ok(m.sentAt);
-  const got = await waiting;
-  assert.equal(got.length, 1);
-  assert.equal(got[0].kind, "chat");
-  assert.equal(got[0].link, `/a/${id}#chat`);
+  assert.ok(!("sentAt" in m));
+  const open = await ok("GET", `/api/comments?id=${id}`);
+  assert.equal(open.length, 1);
+  assert.equal(open[0].kind, "chat");
+  assert.equal(open[0].status, "open");
+  assert.equal(open[0].link, `/a/${id}#chat`);
   const r = await ok("POST", `/api/artifacts/${id}/comments/${m.id}/messages`, { text: "Added a footer to Home.", ...agent });
   assert.equal(r.messages.length, 2);
-  assert.equal((await ok("GET", `/api/comments?id=${id}&status=sent`)).length, 0);
-  assert.equal((await ok("GET", `/api/comments?id=${id}`)).length, 0, "chat is not listed with open comments");
-  assert.equal((await ok("GET", `/api/comments?id=${id}&status=all`)).length, 1);
+  assert.equal((await ok("GET", `/api/comments?id=${id}`)).length, 0, "an answered chat message is not open");
+  const all = await ok("GET", `/api/comments?id=${id}&status=all`);
+  assert.equal(all.length, 1);
+  assert.equal(all[0].status, "answered");
+  await ok("POST", `/api/artifacts/${id}/comments/${m.id}/messages`, { text: "And a link to Contact" });
+  assert.equal((await ok("GET", `/api/comments?id=${id}`)).length, 1, "the person wrote again");
 });
 
 test("a pulled canvas takes comments in the overlay folder and stays untouched", async () => {
   const before = fs.readdirSync(path.join(S.canvasesDir, "demo"), { recursive: true }).sort();
-  const t = await ok("POST", "/api/artifacts/demo/comments", { text: "Nice", anchor: { board: "one.dc.html", x: 1, y: 2 }, page: "a", queued: true });
-  await ok("POST", "/api/artifacts/demo/comments/send");
+  const t = await ok("POST", "/api/artifacts/demo/comments", { text: "Nice", anchor: { board: "one.dc.html", x: 1, y: 2 }, page: "a" });
   assert.ok(fs.existsSync(path.join(S.dataDir, "overlay", "demo", "comments.json")));
   assert.deepEqual(fs.readdirSync(path.join(S.canvasesDir, "demo"), { recursive: true }).sort(), before);
-  const got = await ok("GET", "/api/comments/wait?timeout=2");
+  const got = await ok("GET", "/api/comments?id=demo&as=agent");
   const mine = got.find((x) => x.thread === t.id);
   assert.equal(mine.artifact.readOnly, true);
   assert.equal(mine.anchor.title, "One");
@@ -201,10 +201,9 @@ test("a whiteboard takes comments too", async () => {
     { op: "item.add", id: "sec", item: { kind: "section", x: 0, y: 0, w: 600, h: 400, title: "Ideas" } },
     { op: "item.add", id: "st", item: { kind: "sticky", x: 40, y: 40, w: 180, h: 180, text: "Ship on Friday", parent: "sec" } },
   ] });
-  const on = await ok("POST", `/api/artifacts/${wb.id}/comments`, { text: "Which Friday?", anchor: { item: "st", x: 170, y: 8, cx: 210, cy: 48 }, page: "p1", queued: true });
+  const on = await ok("POST", `/api/artifacts/${wb.id}/comments`, { text: "Which Friday?", anchor: { item: "st", x: 170, y: 8, cx: 210, cy: 48 }, page: "p1" });
   assert.deepEqual(on.anchor, { item: "st", x: 170, y: 8, cx: 210, cy: 48 });
-  await ok("POST", `/api/artifacts/${wb.id}/comments/send`);
-  const got = await ok("GET", "/api/comments/wait?timeout=1");
+  const got = await ok("GET", `/api/comments?id=${wb.id}&as=agent`);
   const mine = got.find((t) => t.thread === on.id);
   assert.deepEqual(mine.anchor, { item: "st", kind: "sticky", text: "Ship on Friday", section: "Ideas", x: 170, y: 8 });
   assert.equal(mine.page.name, "Page 1");
@@ -265,7 +264,5 @@ fs.writeFileSync(shot, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   try {
     const r = await (await fetch(`${none.url}/api/artifacts/demo/thumbs?page=a`)).json();
     assert.deepEqual(r, { available: false, thumbs: {}, pending: 0 });
-    // No agent has waited on this server: the pages say nobody is listening.
-    assert.deepEqual(await (await fetch(`${none.url}/api/agents`)).json(), { listening: false, waiting: 0, lastSeenAt: null });
   } finally { await none.stop(); }
 });

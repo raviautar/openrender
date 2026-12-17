@@ -141,9 +141,8 @@ test("a comment on a cell reaches the agent with its value and formula; the agen
   await C.ok("set_cells", { id: a.id, at: "A1", values: [[2], [3], ["=SUM(A1:A2)"]] });
   const cm = await api("POST", `/api/artifacts/${a.id}/comments`, { text: "Is this right?", anchor: { sheet: "s1", cell: "A3" }, page: "s1" });
   assert.equal(cm.status, 201, JSON.stringify(cm.data));
-  await api("POST", `/api/artifacts/${a.id}/comments/${cm.data.id}/send`);
-  const w = await C.ok("wait_for_comments", { timeout_s: 5 });
-  const t = w.threads.find((x) => x.thread === cm.data.id);
+  const w = await C.ok("list_comments", { id: a.id });
+  const t = w.find((x) => x.thread === cm.data.id);
   assert.deepEqual([t.anchor.cell, t.anchor.sheetName, t.anchor.value, t.anchor.formula], ["A3", "Sheet1", "5", "=SUM(A1:A2)"]);
   await C.ok("reply_to_comment", { id: a.id, thread: t.thread, text: "Yes: 2 + 3.", resolve: true });
   const list = (await api("GET", `/api/artifacts/${a.id}/comments`)).data;

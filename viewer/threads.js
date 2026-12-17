@@ -1,5 +1,5 @@
 // OpenRender threads on an artifact page: the comments and chat messages of one artifact, kept live from
-// /api/events, and whether an agent is listening. comments.js and chat.js draw them.
+// /api/events. comments.js and chat.js draw them.
 
 const enc = encodeURIComponent;
 
@@ -13,27 +13,16 @@ async function req(method, url, body) {
   return data;
 }
 
-// A thread's state for the person: resolved, sent (waiting for the agent), answered, queued or open.
+// A thread's state for the person: resolved, answered (the agent spoke last) or open.
 export function statusOf(t) {
   if (t.resolved) return "resolved";
-  const agentAt = t.messages.filter((m) => m.author?.kind === "agent").map((m) => m.at).sort().pop() || "";
-  if (t.sentAt && agentAt < t.sentAt) return "sent";
-  if (t.queued) return "queued";
-  if (t.sentAt) return "answered";
-  return "open";
-}
-
-// Person messages written after the agent last saw the thread: worth sending again.
-export function hasUnsent(t) {
-  if (!t.sentAt) return true;
-  const last = t.messages[t.messages.length - 1];
-  return last?.author?.kind === "person" && last.at > t.sentAt;
+  return t.messages[t.messages.length - 1]?.author?.kind === "agent" ? "answered" : "open";
 }
 
 export function createThreads(artifactId) {
   const base = `/api/artifacts/${enc(artifactId)}/comments`;
   const T = {
-    id: artifactId, user: { name: "You", kind: "person" }, threads: [], listening: false, loaded: false,
+    id: artifactId, user: { name: "You", kind: "person" }, threads: [], loaded: false,
   };
   const subs = new Set();
   const notify = () => { for (const fn of subs) { try { fn(T); } catch (e) { console.error(e); } } };
@@ -57,10 +46,6 @@ export function createThreads(artifactId) {
     return loading;
   }
 
-  async function agents() {
-    try { T.listening = !!(await req("GET", "/api/agents")).listening; notify(); } catch {}
-  }
-
   // A thread the server sent back: in place at once, before its event arrives.
   function upsert(t) {
     if (!t?.id) return t;
@@ -75,7 +60,6 @@ export function createThreads(artifactId) {
 
   let timer = null;
   function onEvent(evt) {
-    if (evt.type === "agents") { T.listening = !!evt.listening; notify(); return; }
     if (evt.type === "comments" && evt.id === artifactId) {
       clearTimeout(timer);
       timer = setTimeout(load, 30);
@@ -85,25 +69,19 @@ export function createThreads(artifactId) {
   const tUrl = (tid) => `${base}/${enc(tid)}`;
   const api = {
     get state() { return T; },
-    load, agents, onEvent,
+    load, onEvent,
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     comments: () => T.threads.filter((t) => t.kind !== "chat"),
     chats: () => T.threads.filter((t) => t.kind === "chat"),
     thread: (tid) => T.threads.find((t) => t.id === tid) || null,
-    queuedCount: () => T.threads.filter((t) => t.kind !== "chat" && t.queued && !t.resolved).length,
     create: (body) => req("POST", base, body).then(upsert),
-    reply: (tid, text, queued = false) => req("POST", `${tUrl(tid)}/messages`, { text, ...(queued ? { queued: true } : {}) }).then(upsert),
+    reply: (tid, text) => req("POST", `${tUrl(tid)}/messages`, { text }).then(upsert),
     edit: (tid, mid, text) => req("PATCH", `${tUrl(tid)}/messages/${enc(mid)}`, { text }).then(upsert),
     removeMessage: (tid, mid) => req("DELETE", `${tUrl(tid)}/messages/${enc(mid)}`).then((r) => upsert(r.deleted ? { id: tid, deleted: true } : r)),
     removeThread: (tid) => req("DELETE", tUrl(tid)).then(() => upsert({ id: tid, deleted: true })),
     resolve: (tid, resolved = true) => req("PATCH", tUrl(tid), { resolved }).then(upsert),
-    queue: (tid, queued = true) => req("PATCH", tUrl(tid), { queued }).then(upsert),
-    send: (threads) => req("POST", `${base}/send`, threads ? { threads } : {}).then((r) => { load(); return r; }),
-    sendOne: (tid) => req("POST", `${tUrl(tid)}/send`).then((r) => { load(); return r; }),
     resolveAll: () => req("POST", `${base}/resolve-all`).then((r) => { load(); return r; }),
   };
-  // Whether an agent is listening changes with time too, not only with events.
-  setInterval(agents, 30000);
   return api;
 }
 

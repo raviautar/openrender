@@ -11,7 +11,7 @@
 import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER, api } from "./ui.js";
 import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
-import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
+import { avatarColor, initial, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
@@ -589,20 +589,18 @@ export async function startDash(A, ctx = {}) {
     if (cardFor.new) {
       card.innerHTML = `<div class="mc-quote">${esc(quoteOf(cardFor.new))}</div>
         <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
-        <div class="mc-foot"><label class="mc-send"><input type="checkbox" class="sendit" ${threads.state.listening ? "checked" : ""}>Send to agent</label><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
+        <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       placeCard(cardFor.rect);
       card.querySelector("textarea").focus();
       return;
     }
     const t = threads.thread(cardFor.thread);
     if (!t) { closeCard(); return; }
-    const st = statusOf(t);
     card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
       <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
-      ${st === "sent" ? `<div class="mc-status">${icon("sparkle", 13)}Waiting for the agent</div>` : ""}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
-      <div class="mc-foot">${st !== "sent" ? `<button type="button" class="text-btn" data-k="send">${icon("sparkle", 14)}Send to agent</button>` : ""}<span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
     placeCard(cardFor.rect);
   }
   card.addEventListener("keydown", (e) => {
@@ -620,7 +618,6 @@ export async function startDash(A, ctx = {}) {
         const text = card.querySelector("textarea").value.trim();
         if (!text) return;
         const t = await threads.create({ text, anchor: cardFor.new, page: null });
-        if (card.querySelector(".sendit")?.checked) await threads.sendOne(t.id);
         cardFor = { thread: t.id, rect: cardFor.rect };
         renderCard();
         return;
@@ -628,7 +625,6 @@ export async function startDash(A, ctx = {}) {
       const t = threads.thread(cardFor.thread);
       if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
-      if (k === "send") { await threads.sendOne(t.id); renderCard(); toast(threads.state.listening ? "Sent to the agent" : "Sent. The agent gets it when it next checks for comments."); }
       if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
   });
@@ -1124,7 +1120,7 @@ export async function startDash(A, ctx = {}) {
       it.type = "button";
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
-      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}${statusOf(t) === "sent" ? `<span class="dp-st">waiting</span>` : ""}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => openThread(t.id));
       box.append(it);
     }

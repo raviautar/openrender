@@ -80,4 +80,4 @@ Status: ✅ done · 🟡 partly · ⬜ not yet
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Comments and chat that reach the agent | ✅ wait_for_comments, reply, resolve |
+| Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies and resolves; nothing sends them to it yet |
