@@ -52,9 +52,9 @@ export const runs: Run[] = [
  * One agent run as a 12s loop, CSS only: a prompt goes to the agent, the render wipes in,
  * a comment gets pinned, the agent fixes it and answers. Every piece shares one clock (--loop).
  */
-export function HeroLoop({ run = runs[0], priority = true }: { run?: Run; priority?: boolean }) {
+export function HeroLoop({ run = runs[0], priority = true, start = 0 }: { run?: Run; priority?: boolean; start?: number }) {
   return (
-    <div className="window hero-loop">
+    <div className="window hero-loop" style={start ? { ["--start" as string]: `-${start}s` } : undefined}>
       <div className="window-bar">
         <span className="dots">
           <i />

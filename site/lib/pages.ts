@@ -67,10 +67,11 @@ export const pages: Record<string, Page> = {
         { icon: "terminal", title: "CLI", body: "node bin/openrender.mjs help. OPENRENDER_URL points it elsewhere.", href: `${GITHUB}/blob/main/bin/openrender.mjs` },
         { icon: "code", title: "HTTP", body: "One route per type for edits, applied in order, all or none.", href: `${GITHUB}/blob/main/lib/http.mjs` },
       ] },
-      { type: "grid", cols: 3, items: [
+      { type: "grid", cols: 4, items: [
         { icon: "spark", title: "Agent guide", body: "Connect once, then four habits for better renders.", href: "/agent-guide" },
         { icon: "book", title: "Install", body: "Hosted with a token, or local with one command.", href: "/install" },
-        { icon: "history", title: "What's new", body: "Every release, newest first.", href: "/whats-new" },
+        { icon: "layers", title: "Agent skill", body: "What your agent reads first: the loop and the tools for each type.", href: `${GITHUB}/blob/main/skills/openrender/SKILL.md` },
+        { icon: "history", title: "What's new", body: "What changed, newest first.", href: "/whats-new" },
       ] },
     ],
   },

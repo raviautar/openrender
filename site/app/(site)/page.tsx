@@ -33,7 +33,8 @@ export default function Home() {
               Watch the demo
             </Link>
           </div>
-          <HeroLoop />
+          {/* Starts with the render already in (48% of the run): a first glance never lands on grey cards. */}
+          <HeroLoop start={5.8} />
         </div>
       </section>
 
