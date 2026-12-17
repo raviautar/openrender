@@ -81,6 +81,8 @@ export function Nav() {
 
   const initial = (session?.email || "?").slice(0, 1).toUpperCase();
   const tab = open ? 0 : -1;
+  // On the sign-in card the card is the call to action, so the nav offers neither Sign in nor Start free there.
+  const onCard = path === "/signin" || path === "/signup";
 
   return (
     <>
@@ -100,14 +102,16 @@ export function Nav() {
           <div className="nav-cta">
             <Swap
               out={
-                <>
-                  <Link href="/signin" className="nav-signin hide-sm">
-                    Sign in
-                  </Link>
-                  <Link href="/signup" className="btn btn-primary btn-sm">
-                    Start free
-                  </Link>
-                </>
+                !onCard && (
+                  <>
+                    <Link href="/signin" className="nav-signin hide-sm">
+                      Sign in
+                    </Link>
+                    <Link href="/signup" className="btn btn-primary btn-sm">
+                      Start free
+                    </Link>
+                  </>
+                )
               }
               in={
                 <>
@@ -153,9 +157,11 @@ export function Nav() {
         ))}
         <Swap
           out={
-            <Link href="/signin" tabIndex={tab}>
-              Sign in
-            </Link>
+            !onCard && (
+              <Link href="/signin" tabIndex={tab}>
+                Sign in
+              </Link>
+            )
           }
           in={
             <>
