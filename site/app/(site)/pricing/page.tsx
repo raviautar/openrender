@@ -63,7 +63,7 @@ const compare: { group: string; rows: [string, ...(string | boolean)[]][] }[] = 
   {
     group: "Agents",
     rows: [
-      ["Any MCP agent", true, "Soon", "Soon"],
+      ["Any MCP agent", true, true, "Soon"],
       ["CLI and HTTP API", true, "Soon", "Soon"],
       ["Start a design or doc by hand", true, true, true],
     ],

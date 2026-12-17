@@ -15,6 +15,8 @@ const img = {
 };
 
 const start = { label: "Start free", href: "/signup" };
+// Signed in, this goes straight to /connect (CtaLink follows next=).
+const connect = { label: "Get your agent token", href: "/signup?next=/connect" };
 const local = { label: "Run it locally", href: "/local" };
 const cta = (title: string, italic?: string, body?: string): Block => ({ type: "cta", title, italic, body });
 
@@ -73,13 +75,17 @@ export const pages: Record<string, Page> = {
   install: {
     title: "Install guide",
     description: "Set up OpenRender as a Claude Code plugin, a standalone server, or in any MCP client.",
-    hero: { eyebrow: "Install guide", title: "Up and running", italic: "in a minute.", sub: "Three ways in. Pick the one that matches your agent. All you need is Node 20 or later.", primary: start, secondary: { label: "Hosted vs local", href: "/hosted-vs-local" } },
+    hero: { eyebrow: "Install guide", title: "Up and running", italic: "in a minute.", sub: "Hosted: get a token and add one line to your agent, nothing to install. Local: Node 20 or later and one command.", primary: connect, secondary: { label: "Hosted vs local", href: "/hosted-vs-local" } },
     blocks: [
-      { type: "code", eyebrow: "Claude Code", title: "As a plugin", body: "The plugin's MCP server uses the OpenRender server on port 4321, and starts one when none is running.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
-      { type: "code", eyebrow: "Standalone", title: "Run the server", body: "Then open localhost:4321.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs          # http://localhost:4321" },
-      { type: "code", eyebrow: "Any MCP client", title: "Claude Desktop, Cursor, Codex", body: "Point the client at the MCP server.", code: '{\n  "mcpServers": {\n    "openrender": { "command": "node", "args": ["/path/to/openrender/mcp/server.mjs"] }\n  }\n}' },
+      { type: "code", eyebrow: "Hosted · step 1", title: "Get your token", body: "Sign in and open Connect your agent. It makes a token that acts as you, so your agent only ever sees your own renders.", code: "openrender-site.vercel.app/connect" },
+      { type: "code", eyebrow: "Hosted · step 2", title: "Add it to Claude Code", body: "Paste your token in place of ort_your_token.", code: `claude mcp add --transport http openrender https://openrender-site.vercel.app/api/mcp \\
+  --header "Authorization: Bearer ort_your_token"` },
+      { type: "code", eyebrow: "Hosted · or", title: "Any MCP client that speaks HTTP", body: "Cursor, Claude Desktop and others: add this to the client's MCP config.", code: '{\n  "mcpServers": {\n    "openrender": {\n      "type": "http",\n      "url": "https://openrender-site.vercel.app/api/mcp",\n      "headers": { "Authorization": "Bearer ort_your_token" }\n    }\n  }\n}' },
+      { type: "code", eyebrow: "Local · Claude Code", title: "As a plugin", body: "The plugin's MCP server uses the OpenRender server on port 4321, and starts one when none is running.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
+      { type: "code", eyebrow: "Local · standalone", title: "Run the server", body: "Then open localhost:4321.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs          # http://localhost:4321" },
+      { type: "code", eyebrow: "Local · any MCP client", title: "Claude Desktop, Cursor, Codex", body: "Point the client at the local MCP server.", code: '{\n  "mcpServers": {\n    "openrender": { "command": "node", "args": ["/path/to/openrender/mcp/server.mjs"] }\n  }\n}' },
       { type: "code", eyebrow: "Then", title: "Ask for something", code: "Make a sign-up flow for a running app in OpenRender." },
-      cta("Rather not install?", "Use it hosted."),
+      cta("Your agent,", "your renders."),
     ],
   },
 
@@ -226,6 +232,7 @@ export const pages: Record<string, Page> = {
         ["Open from anywhere", "Yes", "Only where the server runs"],
         ["Works offline", "No", "Yes"],
         ["Account", "Email and password, or a sign-in link", "None"],
+        ["Connect your agent", "A personal token and one line", "The plugin or a local MCP server"],
         ["Price", "Free in beta", "Free forever"],
       ] },
       cta("Start hosted,", "go local any time."),
@@ -275,8 +282,9 @@ export const pages: Record<string, Page> = {
     description: "OpenRender documentation.",
     hero: { eyebrow: "Docs", title: "The", italic: "docs.", sub: "OpenRender's docs live with the code on GitHub: setup, the MCP tools, the CLI, the HTTP API and every file format.", primary: { label: "Open on GitHub", href: GITHUB }, secondary: { label: "Install guide", href: "/install" } },
     blocks: [
-      { type: "grid", cols: 3, title: "Start", italic: "here", items: [
-        { icon: "plug", title: "MCP", body: "node mcp/server.mjs, or the Claude Code plugin. Finds the server on port 4321 or starts one." },
+      { type: "grid", cols: 4, title: "Start", italic: "here", items: [
+        { icon: "cloud", title: "Hosted MCP", body: "Your agent talks to /api/mcp with a personal token from Connect your agent. It sees only your renders.", href: "/install" },
+        { icon: "plug", title: "Local MCP", body: "node mcp/server.mjs, or the Claude Code plugin. Finds the server on port 4321 or starts one." },
         { icon: "terminal", title: "CLI", body: "node bin/openrender.mjs help. OPENRENDER_URL points it at another server." },
         { icon: "code", title: "HTTP", body: "Each type has a route for edits, applied in order, all or none." },
       ] },

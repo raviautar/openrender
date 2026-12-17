@@ -21,6 +21,7 @@ const ERRORS: Record<string, string> = {
   google_failed: "Google sign-in didn't start. Try again, or use your email.",
   not_configured: "Sign-in isn't switched on yet. Try again soon.",
   session_ended: "Your session ended. Sign in again to pick up where you left off.",
+  email_unavailable: "Email links aren't switched on yet. Sign in with your password for now.",
 };
 const errorText = (code: string) => ERRORS[code] ?? "That didn't work. Try again.";
 // Google stays hidden until its OAuth client exists. Set NEXT_PUBLIC_GOOGLE_SIGNIN=on at build time to show it.
@@ -78,7 +79,7 @@ export function AuthForm({ initial }: { initial: Mode }) {
       // Put back what they typed and the way they were signing in.
       if (pending.email) setEmail(pending.email);
       if (pending.mode) setMode(pending.mode);
-      if (pending.magic) setMagic(true);
+      if (pending.magic && err !== "email_unavailable") setMagic(true);
       sessionStorage.removeItem(PENDING);
     } else if (sp.has("sent")) {
       setNotice({ kind: "ok", text: "Check your email: the sign-in link is on its way." });

@@ -34,8 +34,13 @@ export function CtaLink({
       {children}
     </Link>
   );
-  if (href !== "/signup" && href !== "/signin") return link;
-  const alt = signedIn === undefined ? (href === "/signup" ? { href: "/renders", label: "Your renders" } : null) : signedIn;
+  const [path, query = ""] = href.split("?");
+  if (path !== "/signup" && path !== "/signin") return link;
+  // /signup?next=/connect: signed in, go straight to /connect under the same label.
+  const next = new URLSearchParams(query).get("next");
+  const nextOk = next && /^\/(?![\/\\])/.test(next) ? next : null;
+  const alt =
+    signedIn !== undefined ? signedIn : nextOk ? { href: nextOk, label: children } : path === "/signup" ? { href: "/renders", label: "Your renders" } : null;
   return (
     <Swap
       out={link}
@@ -43,7 +48,7 @@ export function CtaLink({
         alt && (
           <Link href={alt.href} className={className}>
             {alt.label}
-            {href === "/signup" && <span className="arrow"> →</span>}
+            {path === "/signup" && !nextOk && <span className="arrow"> →</span>}
           </Link>
         )
       }
