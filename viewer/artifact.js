@@ -65,7 +65,7 @@ async function start() {
   loadStorage(id);
   if (A.type !== "design-system") initToolbarToggle(A.type);
   threads = createThreads(id);
-  onEvents(onEvent, () => { reloadMeta().then(() => design?.refresh()); threads.load(); timer?.load(); });
+  onEvents(onEvent, () => { reloadMeta().then(() => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh())); threads.load(); timer?.load(); });
 
   if (A.type === "design") {
     design = await import("./design.js");

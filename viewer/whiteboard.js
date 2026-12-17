@@ -339,6 +339,17 @@ async function reloadData() {
   } finally { reloading = false; }
 }
 
+// The hosted site reconnects every few seconds to catch edits made elsewhere. Redraw only when the server's copy has
+// moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
+const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+export async function refreshIfChanged() {
+  if (S.pending.length || S.sending || S.previewOps || typing()) return;
+  let j;
+  try { j = await fetchBoard(); } catch { return; }
+  if (j.rev === S.rev || S.pending.length || S.sending || typing()) return;
+  return refresh();
+}
+
 export async function refresh() {
   S.ackSeq = 0;
   await loadData();
@@ -737,7 +748,7 @@ export function showFound(id) {
 
 window.openRender = {
   get view() { return { z: S.z, tx: S.tx, ty: S.ty, page: S.pageId }; },
-  setView: (z, tx, ty) => setView(z, tx, ty, true), fit, zoomTo, bounds: pageBounds, refresh,
+  setView: (z, tx, ty) => setView(z, tx, ty, true), fit, zoomTo, bounds: pageBounds, refresh, refreshIfChanged,
   centerOn(x, y, z = S.z) { setView(z, stage.clientWidth / 2 - x * z, stage.clientHeight / 2 - y * z, true); },
   get board() { return S.shown; },
   get selection() { return E ? E.selection() : []; },

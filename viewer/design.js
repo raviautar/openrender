@@ -670,6 +670,17 @@ function afterData() {
 }
 
 // Refresh: read everything again and reload every board on the page.
+// The hosted site reconnects every few seconds to catch edits made elsewhere. Redraw only when the server's copy has
+// moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
+const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+export async function refreshIfChanged() {
+  if (S.pending.length || S.sending || S.previewOps || typing()) return;
+  let j;
+  try { j = await fetchCanvas(); } catch { return; }
+  if (j.rev === S.rev || S.pending.length || S.sending || typing()) return;
+  return refresh();
+}
+
 export async function refresh() {
   S.ackSeq = 0;
   S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
@@ -1258,7 +1269,7 @@ export function commentHost() {
 // For checks from the console or a test: the view and the page.
 window.openRender = {
   get view() { return { z: S.z, tx: S.tx, ty: S.ty, page: S.pageId }; },
-  setView: (z, tx, ty) => setView(z, tx, ty, true), fit, zoomTo, bounds: pageBounds, refresh, stats,
+  setView: (z, tx, ty) => setView(z, tx, ty, true), fit, zoomTo, bounds: pageBounds, refresh, refreshIfChanged, stats,
   centerOn(x, y, z = S.z) { setView(z, stage.clientWidth / 2 - x * z, stage.clientHeight / 2 - y * z, true); },
   get canvas() { return S.shown; },
   get selection() { return E ? E.selection() : []; },
