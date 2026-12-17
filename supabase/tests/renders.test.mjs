@@ -202,10 +202,25 @@ test("hosted: a doc's text saves to the row, and a second instance sees it and w
   assert.equal(row.title, "Notes, renamed");
   assert.equal(row.content.files["doc/t1.md"], "# Plan\n\nFirst line.\n\nSecond line.\n", "the other instance's text survived");
 
+  // Delete moves it to the trash: out of the list and not found at once, back with restore.
   const del = await one.handle(req("DELETE", `/api/artifacts/${made.id}`), ctx);
   assert.equal(del.status, 200);
-  const gone = await A.client.from("renders").select("id").eq("id", made.id);
-  assert.deepEqual(gone.data, []);
+  const trashed = (await A.client.from("renders").select("deleted_at").eq("id", made.id).single()).data;
+  assert.ok(trashed.deleted_at, "in the trash");
+  assert.ok(!(await one.list(A.client, A.user)).some((r) => r.id === made.id), "not in the list");
+  assert.equal((await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx)).status, 404, "not found from another instance");
+  await one.restore(A.client, A.user, made.id);
+  const back = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx));
+  assert.equal(back.markdown, "# Plan\n\nFirst line.\n\nSecond line.\n", "Undo brings it back whole");
+  const listed = (await one.list(A.client, A.user)).find((r) => r.id === made.id);
+  assert.equal(listed.summary, "Plan", "the list shows a doc's first line");
+
+  // Older than the trash keeps: gone for good the next time the list is read.
+  await one.remove(A.client, A.user, made.id);
+  await admin.from("renders").update({ deleted_at: new Date(Date.now() - 31 * 86400000).toISOString() }).eq("id", made.id);
+  await one.list(A.client, A.user);
+  const gone = await admin.from("renders").select("id").eq("id", made.id);
+  assert.deepEqual(gone.data, [], "purged after 30 days");
   await one.close();
   await two.close();
 });
@@ -229,8 +244,11 @@ test("hosted: binary files go to the owner's folder in the bucket and come back"
   assert.ok(back.body.equals(png), "a fresh instance serves it from the bucket");
 
   await host.handle(req("DELETE", `/api/artifacts/${made.id}`), ctx);
+  const kept = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}/assets`);
+  assert.equal(kept.data.length, 1, "in the trash, its files stay for Undo");
+  await host.purge(A.client, A.user, made.id);
   const left = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}/assets`);
-  assert.deepEqual(left.data, [], "deleting the render empties its folder");
+  assert.deepEqual(left.data, [], "deleting it for good empties its folder");
   await host.close();
   await fresh.close();
 });
