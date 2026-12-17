@@ -23,6 +23,9 @@ export async function GET(request: Request) {
   else error = { message: "missing code" };
   if (error) {
     console.error("auth: callback", error.message);
+    // A link opened twice (or fetched ahead by a mail app) while this browser is already signed in: just go on.
+    const { data } = await supabase.auth.getUser();
+    if (data.user) return go(request, next);
     return go(request, "/signin", { error: "link_expired", next });
   }
   return go(request, next);
