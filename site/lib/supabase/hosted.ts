@@ -24,11 +24,15 @@ export function theHost(): Host {
 type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };
 
 // The signed-in person and a client acting as them; nobody when Supabase isn't set up or the session is gone. A
-// request with an agent token (Authorization: Bearer ort_...) acts as the token's person instead.
+// request with an Authorization header acts as its agent token's person (Bearer ort_...) or as nobody.
 export async function personAndClient(request?: Request): Promise<Person> {
   if (!isConfigured()) return { supabase: null, user: null };
-  const token = request ? tokenOf(request.headers) : null;
-  if (token) return (await personForToken(supabaseUrl(), supabaseAnonKey(), token)) as Person;
+  // With an Authorization header only the bearer counts, never the cookie: a bad or revoked token is nobody.
+  if (request?.headers.has("authorization")) {
+    const token = tokenOf(request.headers);
+    if (!token) return { supabase: null, user: null };
+    return (await personForToken(supabaseUrl(), supabaseAnonKey(), token)) as Person;
+  }
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const u = data.user;
