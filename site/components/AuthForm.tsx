@@ -177,9 +177,11 @@ export function AuthForm() {
             {next && <input type="hidden" name="next" value={next} />}
             <label className="field">
               Email
-              <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <span className="line-field">
+                <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </span>
             </label>
-            <button className={`btn btn-block ${GOOGLE || GITHUB ? "btn-dark" : "btn-primary"}`} disabled={busy}>
+            <button className={`btn btn-block ${email.trim() ? "btn-dark" : "btn-soft"}`} disabled={busy}>
               {busy ? "One moment…" : "Email me a sign-in link"}
             </button>
           </form>

@@ -4,6 +4,7 @@ import { HeroLoop } from "@/components/HeroLoop";
 import { CtaLink } from "@/components/Swap";
 import { CodeBlock } from "@/components/CodeBlock";
 import { Types } from "@/components/Types";
+import { HeroField } from "@/components/HeroField";
 
 const claudeAdd = `claude mcp add --transport http openrender \\
   https://openrender-site.vercel.app/api/mcp \\
@@ -13,12 +14,13 @@ export default function Home() {
   return (
     <>
       {/* 1. The loop: ask, watch it render, comment, it's fixed. */}
-      <section className="hero">
+      <section className="hero hero-home">
+        <HeroField />
         <div className="wrap">
           <h1 className="display fade">
             Your agent makes it.
             <br />
-            <em>You watch it render.</em>
+            You watch it <em>render.</em>
           </h1>
           <p className="lead fade" style={{ ["--d" as string]: "0.08s" }}>
             Designs, docs, slides and more, built live on a page you both edit. Pin a comment and your agent fixes it.

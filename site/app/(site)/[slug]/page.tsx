@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Blocks, PageHero } from "@/components/Blocks";
 import { pages, pageSlugs } from "@/lib/pages";
+import { AgentBar } from "@/components/AgentBar";
+import { agentPrompt, pageMarkdown } from "@/lib/markdown";
 
 
 export function generateStaticParams() {
@@ -21,6 +23,11 @@ export default async function Page({ params }: PageProps<"/[slug]">) {
   return (
     <>
       <PageHero hero={p.hero} />
+      {p.agent && (
+        <div className="wrap" style={{ marginBottom: 48 }}>
+          <AgentBar prompt={agentPrompt} md={pageMarkdown(slug)} />
+        </div>
+      )}
       <Blocks blocks={p.blocks} />
     </>
   );

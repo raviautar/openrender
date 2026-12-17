@@ -13,7 +13,8 @@ export type Row = { eyebrow?: string; title: string; body?: string; code?: strin
 export type Block =
   | { type: "rows"; rows: Row[] }
   | { type: "grid"; cols?: 2 | 3 | 4; items: { icon?: string; title: string; body: string; href?: string }[] }
-  | { type: "prose"; html: string };
+  | { type: "prose"; html: string }
+  | { type: "legal"; short: string; clauses: { title: string; html: string; means: string }[] };
 
 export function Title({ title, italic, as = "h2", className = "h2" }: { title: string; italic?: string; as?: "h1" | "h2"; className?: string }) {
   const T = as;
@@ -125,6 +126,8 @@ function BlockView({ b }: { b: Block }) {
       );
     case "prose":
       return <Doc html={b.html} />;
+    case "legal":
+      return <Legal short={b.short} clauses={b.clauses} />;
   }
 }
 
@@ -159,6 +162,40 @@ export function Doc({ html, contents = "On this page" }: { html: string; content
         )}
       </nav>
       <div className="prose" dangerouslySetInnerHTML={{ __html: withIds }} />
+    </div>
+  );
+}
+
+/** Privacy and terms: the short version first, then each clause with a plain What it means note beside it. */
+function Legal({ short, clauses }: { short: string; clauses: { title: string; html: string; means: string }[] }) {
+  return (
+    <div className="doc doc-legal">
+      <nav className="doc-aside" aria-label="On this page">
+        <p className="eyebrow">On this page</p>
+        {clauses.map((c) => (
+          <a key={c.title} href={`#${slug(c.title)}`}>
+            {c.title}
+          </a>
+        ))}
+      </nav>
+      <div>
+        <div className="short-box">
+          <p className="eyebrow">The short version</p>
+          <p>{short}</p>
+        </div>
+        {clauses.map((c) => (
+          <section key={c.title} className="clause" id={slug(c.title)}>
+            <div className="prose">
+              <h2>{c.title}</h2>
+              <div dangerouslySetInnerHTML={{ __html: c.html }} />
+            </div>
+            <aside className="means">
+              <p className="means-label">What it means</p>
+              <p>{c.means}</p>
+            </aside>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
