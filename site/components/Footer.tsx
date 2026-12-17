@@ -7,6 +7,30 @@ export function Footer() {
   return (
     <footer className="footer">
       <div className="wrap">
+        <div className="footer-cols-head eyebrow">Products</div>
+        <div className="products">
+          <Link href="/signup" className="product">
+            <span className="tile" style={{ background: "linear-gradient(135deg, #3d6df2, #7b61ff)" }}>
+              <Icon name="cloud" className="tile-icon" />
+            </span>
+            <span>
+              <strong>OpenRender Hosted</strong>
+              <span className="desc">Your renders online, open from anywhere, visible only to you.</span>
+              <span className="go">Start free ›</span>
+            </span>
+            <span className="badge">New</span>
+          </Link>
+          <Link href="/local" className="product">
+            <span className="tile" style={{ background: "linear-gradient(135deg, #0e1130, #2d58d6)" }}>
+              <Icon name="terminal" className="tile-icon" />
+            </span>
+            <span>
+              <strong>OpenRender Local</strong>
+              <span className="desc">One Node process on your own machine. Plain files, no account.</span>
+              <span className="go">Install free ›</span>
+            </span>
+          </Link>
+        </div>
         <div className="footer-cols">
           {footer.map((col) => (
             <div key={col.title}>
@@ -35,7 +59,7 @@ export function Footer() {
             ))}
           </nav>
           <a href={GITHUB} aria-label="OpenRender on GitHub" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-            <Icon name="github" className="" />
+            <Icon name="github" />
             GitHub
           </a>
         </div>

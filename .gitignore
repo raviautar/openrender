@@ -9,3 +9,5 @@ node_modules/
 /.claude/
 # Vercel project link for the site.
 /.vercel/
+.vercel
+.env*

@@ -1,8 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import { Rotator, Steps, TypeTabs, Faq } from "@/components/Widgets";
 import { AskScene, BuildScene, CommentScene } from "@/components/Visuals";
 import { FinalCta, PostCard } from "@/components/Blocks";
+import { HeroLoop } from "@/components/HeroLoop";
 import { Icon } from "@/components/Icon";
 import { posts } from "@/lib/posts";
 import { GITHUB } from "@/lib/site";
@@ -68,20 +68,7 @@ export default function Home() {
           </div>
           <p className="hero-note reveal">Works with Claude Code, Cursor, Codex and any MCP agent · MIT licensed</p>
         </div>
-        <div className="window reveal" style={{ ["--d" as string]: "0.26s" }}>
-          <div className="window-bar">
-            <span className="dots">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="url">your renders / Stride sign-up flow</span>
-            <span className="live">Agent editing</span>
-          </div>
-          <div className="window-body">
-            <Image src="/media/design.webp" width={1600} height={857} alt="A design in OpenRender: four phone screens of a running app, with a comment thread where the agent answers" priority sizes="(max-width: 1100px) 100vw, 1100px" />
-          </div>
-        </div>
+        <HeroLoop />
       </section>
 
       {/* ---------- agents marquee ---------- */}

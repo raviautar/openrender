@@ -304,8 +304,9 @@ export function FinalCta({
   seed?: number;
 }) {
   return (
-    <section className="final violet band" style={{ marginTop: 40 }}>
-      <div className="wrap stack reveal">
+    <section className="final violet" style={{ marginTop: 40 }}>
+      <span className="final-glow" aria-hidden="true" />
+      <div className="wrap stack" style={{ position: "relative" }}>
         <Title title={title} italic={italic} />
         {body && (
           <p className="lead" style={{ margin: "18px auto 0" }}>
@@ -316,7 +317,7 @@ export function FinalCta({
           <Link className="btn btn-light" href={primary.href}>
             {primary.label} <span className="arrow">→</span>
           </Link>
-          <Link className="btn" style={{ color: "#fff", borderColor: "rgba(255,255,255,.4)" }} href={secondary.href}>
+          <Link className="btn btn-outline-light" href={secondary.href}>
             {secondary.label}
           </Link>
         </div>

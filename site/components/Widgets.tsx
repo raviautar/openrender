@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { types } from "@/lib/site";
+import { Mark } from "./Logo";
 
 export function Rotator({ words, every = 2200 }: { words: string[]; every?: number }) {
   const [i, setI] = useState(0);
@@ -135,10 +136,12 @@ export function Steps({ items }: { items: { title: string; body: string; visual:
 
 export function Faq({ items }: { items: { q: string; a: string }[] }) {
   const [i, setI] = useState(0);
+  const shown = i >= 0 ? i : 0;
   return (
     <div className="faq-list-wrap">
       <div className="faq">
         <div className="faq-list">
+          <div className="faq-label">Questions</div>
           {items.map((it, n) => (
             <div key={it.q}>
               <button className="faq-q" aria-expanded={n === i} onClick={() => setI(n === i ? -1 : n)}>
@@ -152,12 +155,14 @@ export function Faq({ items }: { items: { q: string; a: string }[] }) {
           ))}
         </div>
         <div className="faq-panel" aria-live="polite">
-          {i >= 0 && (
-            <div className="fade" key={i}>
-              <h3>{items[i].q}</h3>
-              <p>{items[i].a}</p>
+          <div className="faq-label">Answer</div>
+          <div className="fade" key={shown}>
+            <div className="faq-sent">{items[shown].q}</div>
+            <div className="faq-reply">{items[shown].a}</div>
+            <div className="faq-who">
+              <Mark /> OpenRender
             </div>
-          )}
+          </div>
         </div>
       </div>
     </div>

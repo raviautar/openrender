@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+type Mode = "signin" | "signup";
+type Method = "google" | "email";
+const LAST = "or-last-method";
 
 function GoogleG() {
   return (
@@ -15,43 +18,95 @@ function GoogleG() {
   );
 }
 
-export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
-  const sp = useSearchParams();
-  const error = sp.get("error");
-  const sent = sp.get("sent");
-  const nextRaw = sp.get("next");
-  const next = nextRaw && nextRaw.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : null;
+/** The mark, peeking over the card's corner. */
+function Peeker() {
+  return (
+    <svg className="peeker" viewBox="0 0 120 90" aria-hidden="true">
+      <rect x="14" y="8" width="92" height="92" rx="26" fill="#3d6df2" />
+      <circle cx="46" cy="40" r="11" fill="#fff" />
+      <circle cx="78" cy="40" r="11" fill="#fff" />
+      <circle className="pupil" cx="49" cy="43" r="5" fill="#121a33" />
+      <circle className="pupil" cx="81" cy="43" r="5" fill="#121a33" />
+      <rect x="2" y="64" width="34" height="18" rx="9" fill="#3d6df2" stroke="#121a33" strokeWidth="2" />
+      <rect x="84" y="64" width="34" height="18" rx="9" fill="#3d6df2" stroke="#121a33" strokeWidth="2" />
+    </svg>
+  );
+}
+
+export function AuthForm({ initial }: { initial: Mode }) {
+  const [mode, setMode] = useState<Mode>(initial);
+  const [notice, setNotice] = useState<{ kind: "err" | "ok"; text: string } | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [last, setLast] = useState<Method | null>(null);
   const [magic, setMagic] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    const sp = new URLSearchParams(location.search);
+    const n = sp.get("next");
+    if (n && n.startsWith("/") && !n.startsWith("//")) setNext(n);
+    if (sp.get("error")) setNotice({ kind: "err", text: sp.get("error")! });
+    else if (sp.has("sent")) setNotice({ kind: "ok", text: "Check your email: the sign-in link is on its way." });
+    else if (sp.has("signedout")) setNotice({ kind: "ok", text: "You're signed out. Your renders are safe until you're back." });
+    const l = localStorage.getItem(LAST);
+    if (l === "google" || l === "email") setLast(l);
+    // Back/forward cache can restore a "busy" button; reset it.
+    const show = () => setBusy(false);
+    window.addEventListener("pageshow", show);
+    return () => window.removeEventListener("pageshow", show);
+  }, []);
+
+  function switchMode(m: Mode) {
+    setMode(m);
+    setMagic(false);
+    const url = m === "signup" ? "/signup" : "/signin";
+    const q = next ? `?next=${encodeURIComponent(next)}` : "";
+    history.replaceState(null, "", url + q);
+    document.title = `${m === "signup" ? "Create your account" : "Sign in"} · OpenRender`;
+  }
+
   const action = mode === "signup" ? "/api/auth/signup" : magic ? "/api/auth/magic" : "/api/auth/signin";
+  const q = next ? `?next=${encodeURIComponent(next)}` : "";
 
   return (
-    <div className="auth-card">
-      <div className="stack">
-        <h1 className="h3">{mode === "signup" ? "Make your account" : "Welcome back"}</h1>
-        <p className="muted" style={{ margin: "8px 0 0" }}>
-          {mode === "signup" ? "Free while in beta. Your renders stay visible only to you." : "Sign in to open your renders."}
-        </p>
+    <div className="gs-card">
+      <Peeker />
+      <h1 className="gs-title">Get started</h1>
+      <p className="gs-sub">{mode === "signup" ? "Make a free account. Your renders stay visible only to you." : "Welcome back. Sign in to open your renders."}</p>
+
+      <div className="gs-tabs" role="tablist" aria-label="Sign in or create an account">
+        <button role="tab" aria-selected={mode === "signin"} onClick={() => switchMode("signin")}>
+          Sign in
+        </button>
+        <button role="tab" aria-selected={mode === "signup"} onClick={() => switchMode("signup")}>
+          Create account
+        </button>
+        <span className="gs-tab-pill" style={{ transform: mode === "signup" ? "translateX(100%)" : "none" }} />
       </div>
 
-      {error && (
-        <div className="notice err" role="alert">
-          {error}
-        </div>
-      )}
-      {sent && (
-        <div className="notice ok" role="status">
-          Check your email for a sign-in link.
+      {notice && (
+        <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
+          {notice.text}
         </div>
       )}
 
-      <a className="google" href={`/api/auth/google${next ? `?next=${encodeURIComponent(next)}` : ""}`}>
+      <a className={`gs-provider${last === "google" ? " last" : ""}`} href={`/api/auth/google${q}`} onClick={() => localStorage.setItem(LAST, "google")}>
         <GoogleG /> Continue with Google
+        {last === "google" && <span className="gs-last">Last used</span>}
       </a>
-      <div className="or">or with email</div>
 
-      <form method="post" action={action} className="auth-card" style={{ gap: 14 }} onSubmit={() => setBusy(true)}>
+      <div className="or">or</div>
+
+      <form
+        method="post"
+        action={action}
+        className={`gs-form${last === "email" ? " last" : ""}`}
+        onSubmit={() => {
+          setBusy(true);
+          localStorage.setItem(LAST, "email");
+        }}
+      >
+        {last === "email" && <span className="gs-last">Last used</span>}
         {next && <input type="hidden" name="next" value={next} />}
         <label className="field">
           Email
@@ -63,46 +118,21 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
               Password
               {mode === "signup" && <span className="muted small">8 characters or more</span>}
             </span>
-            <input
-              type="password"
-              name="password"
-              autoComplete={mode === "signup" ? "new-password" : "current-password"}
-              required
-              minLength={mode === "signup" ? 8 : undefined}
-            />
+            <input type="password" name="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 8 : undefined} />
           </label>
         )}
-        <button className="btn btn-dark btn-block" style={{ height: 48 }} disabled={busy}>
-          {busy ? "One moment…" : mode === "signup" ? "Create account" : magic ? "Email me a link" : "Sign in"}
+        <button className="btn btn-primary btn-block gs-submit" disabled={busy}>
+          {busy ? "One moment…" : mode === "signup" ? "Create account" : magic ? "Email me a link" : "Continue"}
         </button>
       </form>
 
-      {mode === "signin" && (
-        <button type="button" className="linkish" style={{ background: "none", border: 0, padding: 0, justifySelf: "start", fontSize: 14 }} onClick={() => setMagic((m) => !m)}>
-          {magic ? "Use a password instead" : "Email me a sign-in link instead"}
+      {mode === "signin" ? (
+        <button type="button" className="linkish gs-alt" onClick={() => setMagic((m) => !m)}>
+          {magic ? "Use a password instead" : "Forgot it? Email me a sign-in link"}
         </button>
-      )}
-
-      <p className="muted small" style={{ margin: 0 }}>
-        {mode === "signup" ? (
-          <>
-            Already have an account?{" "}
-            <Link className="linkish" href={`/signin${next ? `?next=${encodeURIComponent(next)}` : ""}`}>
-              Sign in
-            </Link>
-          </>
-        ) : (
-          <>
-            New here?{" "}
-            <Link className="linkish" href={`/signup${next ? `?next=${encodeURIComponent(next)}` : ""}`}>
-              Make an account
-            </Link>
-          </>
-        )}
-      </p>
-      {mode === "signup" && (
+      ) : (
         <p className="muted small" style={{ margin: 0 }}>
-          By signing up you agree to the{" "}
+          By creating an account you agree to the{" "}
           <Link className="linkish" href="/terms">
             terms
           </Link>{" "}
