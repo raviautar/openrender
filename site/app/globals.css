@@ -242,7 +242,12 @@ a:hover > .arrow { transform: translateX(3px); }
   .window-bar .url { display: none; }
   .window-bar .live { margin-left: auto; }
 }
+/* A phone: the brand keeps its name and the Hosted / Local switch goes (the menu has "Hosted renders" and "Run it
+   locally"), so the bar reads OpenRender, Start free, menu. */
 @media (max-width: 480px) {
+  .nav .toggle { display: none; }
+}
+@media (max-width: 340px) {
   .brand span { display: none; }
 }
 @media (max-width: 860px) {
