@@ -435,3 +435,12 @@ test("a short anchor whose own words were rewritten doesn't land on the same wor
   assert.equal(locate(parseDoc("Intro.\n\nCut the cord now.\n\nKeep the line here.\n"), an)?.bi, 1);
   assert.equal(locate(parseDoc("Intro.\n\nSnip it now.\n\nKeep the line here.\n"), an), null);
 });
+
+test("a short anchor stays found when Return splits its paragraph right before it", async () => {
+  const { locate } = await import("../viewer/doc-edits.js");
+  const { parseDoc } = await import("../viewer/doc-md.js");
+  const an = { quote: "The plan", before: "We agreed on this. ", after: " works for now.", hint: 0, blockText: "We agreed on this. The plan works for now." };
+  const at = locate(parseDoc("We agreed on this.\n\nThe plan works for now.\n"), an);
+  assert.equal(at?.bi, 1);
+  assert.equal(at?.start, 0);
+});

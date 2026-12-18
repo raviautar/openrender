@@ -386,7 +386,8 @@ export function locate(blocks, an) {
         // differently, they are the same words only as whole words with the words on both sides of them matching too.
         const need = (s) => Math.min(4, s.length);
         const far = near > 0 && sameBlock < 8;
-        if (far && quote.trim().length < 16 && (sb < need(before) || pa < need(after))) return;
+        // (Words that now start their block, after Enter split it there, count as matching what came before.)
+        if (far && quote.trim().length < 16 && ((sb < need(before) && sb !== start) || pa < need(after))) return;
       } else {
         if (bi === an.hint) score += 0.5;
         if (an.blockText && p.startsWith(an.blockText.slice(0, 40))) score += 2;

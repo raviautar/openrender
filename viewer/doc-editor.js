@@ -1045,7 +1045,6 @@ export function createEditor(root, opts = {}) {
         : mod && k === "enter" ? "tick or open it"
         : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
       if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
-      if (e.key === "Tab") { e.preventDefault(); return; }
     }
     if (mod && !e.altKey && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (mod && !e.altKey && k === "y") { e.preventDefault(); redo(); return; }
@@ -1081,7 +1080,7 @@ export function createEditor(root, opts = {}) {
     if (nc >= n) { nc = 0; nr++; }
     if (nc < 0) { nc = n - 1; nr--; }
     if (nr < 0) return;
-    if (nr >= b.rows.length) { remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
+    if (nr >= b.rows.length) { if (opts.suggesting?.()) return; remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
     const el = E.els.get(b.id);
     const cell = txOf(el, [nr, nc]);
     const s = getSelection(), rg = document.createRange();
@@ -1634,7 +1633,7 @@ export function createEditor(root, opts = {}) {
     }
     reconcile(); applyVisibility();
     // A toggle opened to show words stays open, as if clicked, and is saved like a click (no "unsaved changes").
-    if (opened) changed("shape");
+    if (opened && !E.readOnly) changed("shape");
   }
 
   // Select words from block bi to block bi2 (the same block when bi2 is left out).

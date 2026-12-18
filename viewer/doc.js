@@ -82,7 +82,7 @@ export async function startDoc(A, ctx) {
     onKey: (e) => {
       if (bars.slashKey(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); bars.bar.querySelector('[data-a="link"]').click(); return true; }
+      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
       if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.startComment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
@@ -125,7 +125,7 @@ export async function startDoc(A, ctx) {
   });
 
   const side = initDocSide({
-    E, threads: ctx.threads, id: A.id, margin, stage, origin,
+    E, threads: ctx.threads, id: A.id, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
     flush: () => flush(), ask: (text) => ctx.chat()?.open(text),

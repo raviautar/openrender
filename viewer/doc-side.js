@@ -47,7 +47,8 @@ export function initDocSide(ctx) {
       // Local ones still being sent stay as they are.
       const pending = S.items.filter((s) => s.id.startsWith("tmp-") || S.sync.has(s.id));
       // A server copy of one still on its way (the change event came before the answer to sending it) isn't shown twice.
-      const echo = (s) => mine(s) && pending.some((p) => p.id.startsWith("tmp-") && p.tab === s.tab && p.before === s.before && p.quote === s.quote && p.after === s.after);
+      const known = new Set(S.items.map((x) => x.id));
+      const echo = (s) => !known.has(s.id) && mine(s) && pending.some((p) => p.id.startsWith("tmp-") && p.tab === s.tab && p.before === s.before && p.quote === s.quote && p.after === s.after);
       S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id) && !echo(s)).concat(pending);
       refresh();
     } catch {}
@@ -361,7 +362,7 @@ export function initDocSide(ctx) {
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }
   // The spaces around suggested words don't show inside the quote marks; a suggestion of only a space or a line says so.
-  const blank = (v) => (v.includes("\n") ? "a line break" : "a space");
+  const blank = (v) => (!v ? "an empty line" : v.includes("\n") ? "a line break" : "a space");
   // A reply that didn't send goes back in its box (the box empties at once on send, so a failure would lose it).
   function giveBack(ta, id, v) {
     S.replies.set(id, v);
@@ -546,6 +547,30 @@ export function initDocSide(ctx) {
     } catch (er) { toast(er.message, { error: true }); }
   }
 
+  // Every suggestion on this tab at once, one after the other; those whose words are gone are left for a look.
+  async function decideAll(what) {
+    await flushSuggestions();
+    await ctx.flush?.();
+    // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
+    const rank = (x) => (x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
+    let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-")).sort((x, y) => rank(x) - rank(y));
+    let done = 0;
+    // A second pass for those that couldn't go yet: another one's change may have made their place again.
+    for (let pass = 0; pass < 2 && list.length; pass++) {
+      const failed = [];
+      for (const x of list) {
+        try { await req("POST", `${base}/suggestions/${enc(x.id)}/${what}`, {}); S.items = S.items.filter((y) => y.id !== x.id); done++; } catch { failed.push(x); }
+      }
+      if (failed.length === list.length) { list = failed; break; }
+      list = failed;
+    }
+    const left = list.length;
+    if (S.active && !S.items.some((y) => y.id === S.active.id)) S.active = null;
+    refresh(); renderPanel();
+    const verb = what === "accept" ? "Accepted" : "Rejected";
+    toast(left ? `${verb} ${done}. ${left} couldn't be (their words changed): open them to look` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
+  }
+
   // On a phone the open comment is a sheet over the bottom of the screen: its words move up above it, not under it.
   const narrow = matchMedia("(max-width: 900px)");
   function showAboveSheet(key) {
@@ -723,7 +748,7 @@ export function initDocSide(ctx) {
       }
       // Option/Ctrl+Backspace takes a word, Cmd+Backspace the line up to the caret: one deletion over all of it
       // (joined to the person's deletion right next to it), not one letter.
-      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins) {
+      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins && !(back && mineAt(b.id, sel)?.off > 0)) {
         const p = plainOf(b), off = sel.a.off;
         let a0 = off, a1 = off;
         if (/Line/.test(t)) { if (back) a0 = 0; else a1 = p.length; }
@@ -738,6 +763,17 @@ export function initDocSide(ctx) {
         }
       }
       const hit = mineAt(b.id, sel);
+      // Option/Ctrl+Backspace inside or right after your own suggested words takes the word out of them.
+      if (hit && back && /Word/.test(t) && hit.off > 0) {
+        let w = hit.off;
+        while (w > 0 && /\s/.test(hit.s.text[w - 1])) w--;
+        while (w > 0 && !/\s/.test(hit.s.text[w - 1])) w--;
+        hit.s.text = hit.s.text.slice(0, w) + hit.s.text.slice(hit.off);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+        queue(hit.s);
+        afterChange(hit.s, b.id, w);
+        return;
+      }
       // Forward Delete inside your own suggested words takes the letter after the caret out of them.
       if (hit && !back && sel.a.ins && hit.off < hit.s.text.length) {
         hit.s.text = hit.s.text.slice(0, hit.off) + hit.s.text.slice(hit.off + 1);
@@ -866,6 +902,16 @@ export function initDocSide(ctx) {
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
       <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
+    // Two or more suggestions on this tab: accept or reject them all from here.
+    const here = sgs.filter((x) => x.tab === ctx.tab());
+    if (here.length > 1 && !ctx.readOnly?.()) {
+      const bar = document.createElement("div");
+      bar.className = "dp-bulk";
+      bar.innerHTML = `<span>${here.length} suggestions on this tab</span><span class="grow"></span><button type="button" class="btn dp-acc">Accept all</button><button type="button" class="btn dp-rej">Reject all</button>`;
+      bar.querySelector(".dp-acc").addEventListener("click", () => decideAll("accept"));
+      bar.querySelector(".dp-rej").addEventListener("click", async () => { if (await confirmDialog({ title: `Reject all ${here.length} suggestions?`, body: "Their words go; the doc stays as it is.", confirm: "Reject all", danger: true })) decideAll("reject"); });
+      box.before(bar);
+    }
     const gone = (t) => t.anchor.tab === ctx.tab() && !places.some((x) => x.kind === "thread" && x.id === t.id && x.bid);
     for (const t of list) {
       const it = document.createElement("div");
