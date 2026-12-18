@@ -168,6 +168,31 @@ test("an edit with changes is kept on a click away, and the thread opens on it a
   fire(document.querySelector("#select"), "pointerdown");
 });
 
+test("an edit that fails to save keeps its words in the box, and in this browser", async () => {
+  const pin = document.querySelector('.pin[data-thread="t1"]');
+  const was = threads.edit;
+  threads.edit = async () => { throw new Error("Couldn't save. Your words are kept, try again."); };
+  fire(pin, "click");
+  fire(document.querySelector(".c-thread .c-more"), "click");
+  fire(document.querySelectorAll(".menu [role=menuitem], .menu button").find((b) => /Edit/.test(b.textContent)), "click");
+  const ed = () => document.querySelector(".c-thread .c-edit");
+  type(ed(), "Lost words?");
+  fire(ed(), "keydown", { key: "Enter", bubbles: false });
+  await new Promise((r) => realTimeout(r, 0));
+  assert.equal(ed()?.value, "Lost words?", "the box is back with the words");
+  assert.ok(toasts().some((t) => /kept/.test(t)));
+  fire(document.querySelector("#select"), "pointerdown");
+  threads.edit = was;
+  fire(pin, "click");
+  assert.equal(ed()?.value, "Lost words?", "they come back when the thread opens again");
+  fire(ed(), "keydown", { key: "Enter", bubbles: false });
+  await new Promise((r) => realTimeout(r, 0));
+  assert.deepEqual(edited.at(-1), ["t1", "m1", "Lost words?"]);
+  fire(pin, "click"); fire(pin, "click");
+  assert.equal(ed(), null, "saved, so it opens as it is");
+  fire(document.querySelector("#select"), "pointerdown");
+});
+
 test("an unchanged edit just closes", () => {
   const pin = document.querySelector('.pin[data-thread="t1"]');
   fire(pin, "click");

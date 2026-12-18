@@ -598,12 +598,17 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       ed.setSelectionRange(ed.value.length, ed.value.length);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        if (sendsOnEnter(e)) {
           e.preventDefault();
           const v = ed.value.trim(), mid = C.pop.editing;
           C.pop.editing = null;
-          edits.delete(t.id);
-          if (v) threads.edit(t.id, mid, v).catch((er) => toast(er.message, { error: true }));
+          // The edit stays kept until it is saved: a failed save puts the words back in the box, not just a toast.
+          if (!v) edits.delete(t.id);
+          else threads.edit(t.id, mid, v).then(() => edits.delete(t.id), (er) => {
+            edits.set(t.id, { mid, text: v });
+            if (C.pop?.tid === t.id && !C.pop.editing) { C.pop.editing = mid; renderPop(); }
+            toast(er.message, { error: true });
+          });
           renderPop();
         } else if (e.key === "Escape") { e.preventDefault(); C.pop.editing = null; edits.delete(t.id); renderPop(); }
       });
