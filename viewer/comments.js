@@ -32,7 +32,7 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
   if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
-  if (below + h <= H - GAP) return { x, y: below };
+  if (below + h <= H - GAP) return { x, y: Math.max(below, Y0 + GAP) };
   if (above >= Y0 + GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
   // room, covering as little of the pin as it can.
@@ -56,8 +56,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   document.addEventListener("pointermove", (e) => {
     const p = pinPress;
     // A finger wobbles: a tap stays a tap up to 10 px.
+    if (!p) return;
     const slop = p.e.pointerType === "touch" ? 10 : 4;
-    if (!p || e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
+    if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
     pinPress = null;
     handed = e.pointerId;
     p.pin.dataset.dragged = "1";

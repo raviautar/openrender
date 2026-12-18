@@ -179,6 +179,9 @@ export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start
 // double-tap zoom. Touches still scroll whatever scrolls.
 export function noPageZoom(doc = document) {
   doc.documentElement.classList.add("no-page-zoom");
+  // iOS zooms in on a field under 16px and, with page zoom off, never back: no zooming in at all on these views.
+  const m = doc.querySelector('meta[name="viewport"]');
+  if (m && !/maximum-scale/.test(m.content)) m.content += ", maximum-scale=1";
   for (const t of ["gesturestart", "gesturechange"]) doc.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 }
 

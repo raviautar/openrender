@@ -109,11 +109,14 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     frame.addEventListener("load", () => {
       try {
         frame.focus();
-        // An Escape the version used itself (its page list, a menu, a field) stays there.
-        frame.contentWindow.addEventListener("keydown", (e) => {
-          if (e.key !== "Escape" || e.defaultPrevented || S.view !== view) return;
+        // An Escape the version used itself (its page list, zoom menu, a menu, a field) stays there. What was open is
+        // read first, in the capture phase: the version's own handlers close it before this listener runs.
+        const win = frame.contentWindow, doc = frame.contentDocument;
+        let wasOpen = false;
+        win.addEventListener("keydown", (e) => { if (e.key === "Escape") wasOpen = !!doc?.querySelector("#page-list:not([hidden]), #zoom-menu:not([hidden]), .menu"); }, true);
+        win.addEventListener("keydown", (e) => {
+          if (e.key !== "Escape" || e.defaultPrevented || S.view !== view || wasOpen) return;
           if (e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
-          if (frame.contentDocument?.querySelector("#page-list:not([hidden]), .menu")) return;
           closeVersion(); render();
           S.el?.querySelector(".dp-item.on, .dp-close")?.focus();
         });

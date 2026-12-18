@@ -775,6 +775,7 @@ function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
     if (record) inverse = invertOps(S.data, ops, (f) => html[f]);
   } catch (e) {
     toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
+    if (S.previewOps) { S.previewOps = null; afterData(); }     // a drag that can't land: back to how it was, drawn whole
     return false;
   }
   S.data = out.canvas;
