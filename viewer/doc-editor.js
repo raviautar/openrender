@@ -239,7 +239,7 @@ export function createEditor(root, opts = {}) {
     for (const b of E.blocks) {
       const lvl = b.indent || 0;
       // A paragraph under an item (indented) doesn't end the list above it; anything else does.
-      if (b.type === "p" && lvl > 0 && count.length >= lvl) { count.length = lvl; prevType.length = lvl; continue; }
+      if (b.type === "p" && !b.loose && lvl > 0 && count.length >= lvl && LIST_TYPES.includes(prevType[lvl - 1])) { count.length = lvl; prevType.length = lvl; continue; }
       if (!LIST_TYPES.includes(b.type) && b.type !== "toggle") { count.length = 0; prevType.length = 0; continue; }
       count.length = lvl + 1; prevType.length = lvl + 1;
       if (b.type === "number") {

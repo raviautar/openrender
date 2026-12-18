@@ -139,7 +139,9 @@ export function initDocBars(ctx) {
     el.className = "menu doc-slash";
     el.setAttribute("role", "listbox");
     document.body.append(el);
-    slash = { el, bid, off, q: "", i: 0, items: [] };
+    // The line's length when the menu opened: the caret stays at the end of what's typed after the "/" only while the
+    // line grew by exactly that (a click or Ctrl+B inside the words closes the menu).
+    slash = { el, bid, off, q: "", i: 0, items: [], len: plainOf(E.byId(bid)).length };
     renderSlash();
     placeAtCaret(el);
   }
@@ -178,6 +180,7 @@ export function initDocBars(ctx) {
     if (!slash) return;
     if (!sel || sel.a.bid !== slash.bid || sel.a.off < slash.off) return closeSlash();
     const b = E.byId(slash.bid);
+    if (!sel.collapsed || sel.a.off !== slash.off + plainOf(b).length - slash.len) return closeSlash();
     const q = plainOf(b).slice(slash.off, sel.a.off);
     if (/\s\s|^\s/.test(q) || q.length > 24) return closeSlash();
     slash.q = q;

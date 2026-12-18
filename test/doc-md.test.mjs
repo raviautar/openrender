@@ -202,3 +202,17 @@ test("a picture made smaller is written as an <img> with its width and read back
   assert.equal(canon("text\n<img src=\"x.png\" width=\"300\">\nmore\n"), "text\n\n![](x.png)\n\nmore\n");
   assert.match(docHtml(parseDoc(md)), /style="width:50%/);
 });
+
+test("paragraphs under items: wide markers keep them inside; an older {indent} paragraph stays outside the list", () => {
+  const shape = (md) => parseDoc(md).map((b) => `${b.type}@${b.indent}${b.start ? " s" + b.start : ""}`).join(", ");
+  const wide = "1.  a\n\n    x\n\n2.  b\n";
+  // The items are kept as written; the paragraph, edited, is written under their words.
+  const edited = serializeDoc(parseDoc(wide).map((b) => (b.type === "p" ? { ...b, raw: null, dirty: true, inl: [{ text: "y" }] } : b)));
+  assert.equal(edited, "1.  a\n\n    y\n\n2.  b\n");
+  assert.equal(shape(edited), "number@0, p@1, number@0");
+  assert.equal(shape("-   a\n    -   n\n"), "bullet@0, bullet@1");
+  assert.equal(canon("-   a\n    -   n\n"), "- a\n  - n\n");
+  const old = "1. a\n\nx {indent=1}\n\n5. b\n";
+  assert.equal(shape(old), "number@0, p@1, number@0 s5");
+  assert.equal(canon(old), old);
+});

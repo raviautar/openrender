@@ -544,6 +544,7 @@ export function parseDoc(md) {
 function parseLines(lines, from, to, base, top) {
   const blocks = [];
   let i = from;
+  const inItem = new Set();         // paragraphs read as inside a list item (by their indentation)
   let levels = [];                  // content columns of the open list items, for nesting
   const add = (b, a, z) => {
     if (top) b.raw = lines.slice(a, z).join("\n");
@@ -693,7 +694,7 @@ function parseLines(lines, from, to, base, top) {
       if (type === "check") b.checked = checked;
       // (A paragraph under the item before doesn't end the list: the numbers go on after it.)
       let pk = blocks.length - 1;
-      while (pk >= 0 && blocks[pk].type === "p" && (blocks[pk].indent || 0) > base) pk--;
+      while (pk >= 0 && inItem.has(blocks[pk])) pk--;
       if (ordered && depth === 0 && blocks[pk]?.type !== "number") { const n = parseInt(m[2], 10); if (n !== 1) b.start = n; }
       add(b, start, i);
       continue;
@@ -710,6 +711,9 @@ function parseLines(lines, from, to, base, top) {
     while (i < to && !isBlank(lines[i]) && !startsBlock(lines[i]) && !LIST_RE.test(lines[i])) body.push(lines[i++]);
     const ta = takeAttrs(body.map((l) => l.replace(/^ +/, "")).join("\n").replace(/\s+$/, ""));
     const b = { type: "p", inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs), indent: base + depth + (Number(ta.attrs.indent) || 0) };
+    if (depth) inItem.add(b);
+    // Indented only by its {indent=N} (how a doc saved before wrote it): it stays outside the list above it.
+    else if (b.indent > base) b.loose = true;
     add(b, start, i);
   }
   return blocks;
@@ -893,13 +897,14 @@ function serBlocks(blocks, from, to, base, parts, top) {
       const text = reuse ? b.raw : serializeBlock(b, { rel, number: n, lead });
       if (b.type === "number") num[lvl] = n + 1;
       const lm = LIST_RE.exec(text.split("\n")[0]);
-      stack.push(lm ? lm[1].length + lm[2].length + 1 : lead.length + 2);
+      // The item's words start where the parser reads them: after the marker and its spaces (Pandoc writes "1.  a").
+      stack.push(lm ? lm[1].length + lm[2].length + Math.max(1, lm[3].length) : lead.length + 2);
       parts.push({ text, tight: true, brk });
       continue;
     }
     // A paragraph under a list item is written indented under the item's words, so the list goes on after it
     // (2. after 1., here and in any other Markdown reader).
-    if (b.type === "p" && rel > 0 && stack.length >= rel) {
+    if (b.type === "p" && !b.loose && rel > 0 && stack.length >= rel) {
       const t = guardEnd(guardStart(inlineText(b.inl)));
       stack = stack.slice(0, rel); num = num.slice(0, rel); kinds = kinds.slice(0, rel); renum = renum.slice(0, rel);
       if (!t) continue;
@@ -1036,7 +1041,8 @@ function htmlRange(blocks, from, to, base, ctx) {
         lists.push(tag);
         // A numbered list picks up its count again after a paragraph under one of its items.
         const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl && b.start || 1) : 1;
-        counts[at] = { tag, n: from - 1 };
+        // A level opened only to hold a deeper item keeps the count it had (a numbered list goes on after it).
+        if (at === lvl - 1 || !counts[at]) counts[at] = { tag, n: from - 1 };
         out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${from !== 1 ? ` start="${from}"` : ""}>`);
       }
       counts.length = lvl; counts[lvl - 1].n++;
@@ -1044,7 +1050,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       out.push(`<li${b.checked ? ' class="done"' : ""}${style(b, ind)}>${box}${inlineHtml(b.inl, opt)}</li>`);
       continue;
     }
-    if (b.type === "p" && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
+    if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
     closeLists(); counts.length = 0;
     switch (b.type) {
       case "h1": case "h2": case "h3": {
