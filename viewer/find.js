@@ -60,6 +60,7 @@ export function initFind(source) {
         e.stopPropagation();
         if (e.key === "Enter") { e.preventDefault(); replace(e.metaKey || e.ctrlKey); }
         if (e.key === "Escape") { e.preventDefault(); close(); }
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); F.el.querySelector("input").select(); F.el.querySelector("input").focus(); }
       });
     }
     if (row) row.hidden = !show;
@@ -77,9 +78,23 @@ export function initFind(source) {
     try { n = await source.replace(q, w, all, hit); } catch (e) { console.error(e); }
     // Refused (read-only, suggesting): the matches stay as they were.
     if (n == null) return;
-    const at = F.i;
-    await run(q, false, Math.max(0, at));
-    if (all) count(n ? `Replaced ${n}` : "No matches here");
+    if (all) {
+      // Every match on screen changed: stay here (the ones left are in other tabs), say how many.
+      await run(q, false, 0, true);
+      count(n ? `Replaced ${n}` : "No matches here");
+    } else if (!n) {
+      // Can't be replaced where it is (a table, a picture's words): on to the next one.
+      step(1);
+    } else {
+      // On to the next match after the new words, in the same place in the doc (not the same number in the list:
+      // the new words may match too, and another tab's matches come first once it's open).
+      await run(q, false, 0, true);
+      const end = hit.at + w.length;
+      let k = F.hits.findIndex((h) => h.tab === hit.tab && (h.bi > hit.bi || (h.bi === hit.bi && h.at >= end)));
+      if (k < 0) k = F.hits.findIndex((h) => h.tab !== hit.tab);
+      if (k < 0) k = F.hits.length ? 0 : -1;
+      if (k >= 0) { F.i = k - 1; step(1); }
+    }
     F.el?.querySelector(".rrow input")?.focus({ preventScroll: true });
   }
 
@@ -94,7 +109,7 @@ export function initFind(source) {
     F.q = "";
   }
 
-  async function run(q, go = false, from = 0) {
+  async function run(q, go = false, from = 0, quiet = false) {
     F.q = q;
     F.hits[F.i]?.clear?.();
     const seq = ++F.seq;
@@ -106,7 +121,7 @@ export function initFind(source) {
     F.hits = hits;
     F.i = -1;
     count();
-    if (hits.length) { F.i = Math.min(from, hits.length) - 1; step(1); }
+    if (hits.length && !quiet) { F.i = Math.min(from, hits.length) - 1; step(1); }
   }
 
   function step(d) {

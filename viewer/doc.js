@@ -8,7 +8,7 @@
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
 import { parseDoc, serializeDoc, headings, readText, plainOf, slug } from "./doc-md.js";
-import { merge3, mapOffset, spliceRuns } from "./doc-edits.js";
+import { merge3, mapOffset, spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide } from "./doc-side.js";
@@ -694,11 +694,13 @@ export async function startDoc(A, ctx) {
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
     async replaceIn(q, w, all, hit) {
-      if (E.readOnly) return null;
+      if (E.readOnly) { if (D.version) toast("Back to the current version to replace words"); return null; }
       if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return null; }
       if (!q) return 0;
       const swap = (b, at, n) => {
-        if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, w);
+        // The new words take the style of the first one they replace (bold, a link, code).
+        const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
+        if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, !w ? [] : first && !first.atom ? [{ ...first, text: w }] : w);
         else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
         b.raw = null; b.dirty = true;
       };
