@@ -19,7 +19,7 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
+import { icon, typeMark, esc, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
@@ -1375,6 +1375,11 @@ function bindUi() {
     if (P?.file && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return; }
     if (P?.file || e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version over the design: hands off it
+    // A right-click menu open: keys that move the view or the selection would leave it acting on something else.
+    if (menuOpen()) return;
+    // A letter typed on a selected text of an artboard goes into it (edit.js), and is no shortcut here as well.
+    // (edit.js may have taken it already: it is editing by now, and said so with preventDefault.)
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && (e.defaultPrevented || (api.inside?.typable && !api.inside.shape))) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey) {
       if (e.key === "0" || e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
@@ -1491,6 +1496,7 @@ export function commentHost() {
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,
     leaveFocus: () => P?.back(),
+    typingInto: () => !!(api.inside?.typable && !api.inside.shape),
     panTap: (e, onTap) => E?.panTap(e, onTap),
     clearSelection: () => { api.inside?.exit(); E?.select([]); },
   };

@@ -1608,7 +1608,8 @@ export function initEdit(D) {
     }
     // Typing on a selected text of a board: the words go in it, the first key replacing them. On a drawn shape the
     // letters stay the tools' keys (R, T, P ...); Enter or a double-click labels it.
-    if (D.inside?.typable && !D.inside.shape && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1) {
+    // [ and ] stay the element's front and back keys (no one starts a text with a bracket).
+    if (D.inside?.typable && !D.inside.shape && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1 && key !== "[" && key !== "]") {
       e.preventDefault();
       D.inside.editText(key, performance.timeOrigin + e.timeStamp);
       return;
@@ -1645,8 +1646,9 @@ export function initEdit(D) {
         if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one artboard to copy it as PNG");
         return;
       }
-      if (k === "c") { e.preventDefault(); copy(); return; }
-      if (k === "v") { e.preventDefault(); pasteWhenCopied(); return; }
+      // With Option, C and V are Copy and Paste properties inside an artboard; on the design they are nothing, not a copy.
+      if (k === "c" && !e.altKey) { e.preventDefault(); copy(); return; }
+      if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
       if (k === "l" && e.altKey || e.code === "KeyL" && e.altKey) {
