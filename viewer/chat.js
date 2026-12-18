@@ -3,7 +3,7 @@
 // and answers in it (reply_to_comment).
 
 import { icon, esc, toast } from "./ui.js";
-import { avatarColor, initial, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 
 export function initChat(threads, { onPanel = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
@@ -79,8 +79,8 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     for (const { t, m } of msgs) {
       const agent = m.author?.kind === "agent";
       html += `<div class="chat-msg ${agent ? "agent" : "person"}">
-        <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : esc(initial(m.author))}</span>
-          <span class="name">${esc(m.author?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${esc(shortTime(m.at))}</span></div>
+        <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
+          <span class="name">${esc(shown(m.author)?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${esc(shortTime(m.at))}</span></div>
         <div class="bubble">${esc(m.text)}</div>
       </div>`;
     }

@@ -36,6 +36,7 @@ export function createThreads(artifactId) {
         try {
           const j = await req("GET", base);
           T.user = j.user || T.user;
+          setMe(T.user);
           T.threads = j.threads || [];
           T.loaded = true;
         } catch {}
@@ -90,11 +91,44 @@ export function createThreads(artifactId) {
 const AVATAR_COLORS = ["var(--accent)", "var(--purple)", "#2f8fd8", "#5b5fe0", "#8a4fd8"];
 export function avatarColor(author) {
   if (author?.kind === "agent") return "var(--agent)";
+  author = shown(author);
   let h = 0;
   for (const ch of String(author?.name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return AVATAR_COLORS[h % AVATAR_COLORS.length];
 }
 export const initial = (author) => (String(author?.name || "?").trim()[0] || "?").toUpperCase();
+
+// The person on this page ({name, avatar?}: the signed-in account, or the server's configured user), from the
+// comments read. Their own messages and versions show their photo, else the first letter of their name.
+let ME = null;
+export function setMe(u) { ME = u && typeof u.name === "string" ? { name: u.name, avatar: photoUrl(u.avatar) } : null; }
+export const me = () => ME;
+const photoUrl = (v) => (typeof v === "string" && /^https:\/\/[^\s"'<>]+$/.test(v) ? v : null);
+// An author as shown: the person on this page when it is them, by name or by "You" (what a person was called
+// before the server knew their name; one person writes on a server, so it is them).
+export function shown(author) {
+  if (!author || author.kind === "agent" || !ME) return author;
+  if (author.name !== ME.name && author.name !== "You" && author.name) return author;
+  return { ...author, name: ME.name, avatar: photoUrl(author.avatar) || ME.avatar };
+}
+// What goes inside an avatar circle: the person's photo, else the first letter of their name. A photo that won't
+// load falls back to the letter, and isn't tried again on this page.
+const broken = new Set();
+export function face(author) {
+  const a = shown(author);
+  const letter = initial(a).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const src = a?.kind !== "agent" ? photoUrl(a?.avatar) : null;
+  if (!src || broken.has(src)) return letter;
+  return `<img class="av-img" src="${src.replace(/&/g, "&amp;")}" alt="" referrerpolicy="no-referrer" draggable="false" data-letter="${letter}">`;
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("error", (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.classList.contains("av-img")) return;
+    broken.add(img.getAttribute("src"));
+    img.replaceWith(document.createTextNode(img.dataset.letter || "?"));
+  }, true);
+}
 
 // "now", "5m", "3h", "Dec 9"
 export function shortTime(iso) {

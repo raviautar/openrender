@@ -13,7 +13,7 @@ import {
 } from "./ds-compile.js";
 import { parseDoc, serializeDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
-import { avatarColor, initial, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { detailsItems, handoffItem } from "./details.js";
 
@@ -510,7 +510,7 @@ export async function startDs(A, ctx = {}) {
   }
   const secTitle = (id) => navItems().find((s) => s.id === id)?.label || id;
   const quoteOf = (a) => [secTitle(a.ds), a.name, a.theme ? S.model.themes.find((t) => t.id === a.theme)?.name || a.theme : null].filter(Boolean).join(" · ");
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
   const cardEl = document.createElement("div");
   cardEl.className = "dx-card sx-card ds-tcard";
   cardEl.hidden = true;
@@ -661,7 +661,7 @@ export async function startDs(A, ctx = {}) {
       it.type = "button";
       it.className = "dp-item ver" + ((S.viewing?.id === v.id) || (!S.viewing && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
-        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : [v.author]).map((a) => (a?.name || "") + (a?.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : [v.author]).map(shown).map((a) => (a?.name || "") + (a?.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { closeVersion(); loadHistory(); return; }

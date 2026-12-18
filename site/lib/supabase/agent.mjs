@@ -38,7 +38,7 @@ export async function personForToken(url, anonKey, token) {
   const { data, error } = await supabase.rpc("agent_whoami");
   const me = !error && Array.isArray(data) ? data[0] : null;
   if (!me) return { supabase: null, user: null };
-  return { supabase, user: { id: me.id, email: me.email ?? null, name: "Agent" } };
+  return { supabase, user: { id: me.id, email: me.email ?? null, name: null } };   // the person's name: what their session said
 }
 
 // ---------- the hosted MCP: MCP over Streamable HTTP, one JSON-RPC message (or a batch) per POST, answered as JSON.

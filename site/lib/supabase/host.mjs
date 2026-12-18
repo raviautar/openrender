@@ -130,7 +130,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
 
   const starting = new Map();   // user id -> the person's app being made
+  // The person's own name and photo (user.name, user.avatar) when the request knows them: a session does; a file pass
+  // or an agent token doesn't (name null), and leaves what an earlier request set. Comments, chat and versions written
+  // from then on carry them.
+  const knows = (user) => typeof user?.name === "string" && !!user.name.trim();
   async function personOf(user) {
+    const p = await personApp(user);
+    if (knows(user)) p.app.comments.setUser({ name: user.name, avatar: user.avatar ?? null });
+    return p;
+  }
+  async function personApp(user) {
     const p = people.get(user.id);
     if (p) return p;
     if (!starting.has(user.id)) starting.set(user.id, (async () => {
@@ -138,7 +147,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
-      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: user.name || user.email || "You" });
+      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
@@ -591,7 +600,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (method !== "POST") return jsonOut(405, { error: "use POST" });
     let b = {};
     try { b = JSON.parse(body?.toString() || "{}") || {}; } catch {}
-    const viewer = typeof b.viewer === "string" && b.viewer.trim() ? b.viewer : user.name || "You";
+    const viewer = typeof b.viewer === "string" && b.viewer.trim() ? b.viewer : (knows(user) && user.name) || people.get(user.id)?.app.comments.user.name || "You";
     const { data, error } = await supabase.rpc("record_view", { render_id: id, viewer });
     if (error) {
       // Views aren't counted where the database doesn't keep them yet (migration 20261218150000); the page opens anyway.

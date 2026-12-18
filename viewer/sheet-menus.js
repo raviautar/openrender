@@ -9,7 +9,7 @@ import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
 import { tableAt, mergeAt, regionAround } from "./sheet-ops.js";
-import { avatarColor, initial } from "./threads.js";
+import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
 const svg = (p, size = 16) => `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
@@ -496,7 +496,7 @@ export function createMenus(X) {
     const at = { x: rect.left + b.x, y: rect.top + b.y + b.h };
     const set = (v) => { X.guard([{ r1: r, c1: c, r2: r, c2: c }]).then((y) => y && apply([{ op: "cells.set", at: addr(r, c), values: [[v == null ? null : { v }]] }])); };
     if (cell?.type === "person") {
-      openMenu(null, [{ head: "People" }, ...people().map((p) => ({ label: p.name + (p.kind === "agent" ? " (agent)" : ""), iconHtml: `<span class="avatar sm" style="background:${avatarColor(p)}">${esc(initial(p))}</span>`, onSelect: () => set(p.name) })), "-", { label: "Clear", onSelect: () => set(null) }], { x: at.x, y: at.y });
+      openMenu(null, [{ head: "People" }, ...people().map((p) => ({ label: p.name + (p.kind === "agent" ? " (agent)" : ""), iconHtml: `<span class="avatar sm" style="background:${avatarColor(p)}">${face(p)}</span>`, onSelect: () => set(p.name) })), "-", { label: "Clear", onSelect: () => set(null) }], { x: at.x, y: at.y });
       return;
     }
     const opts = cell?.options || [];
@@ -557,7 +557,7 @@ export function createMenus(X) {
     };
     openMenu(null, [
       { head: "People" },
-      ...people().slice(0, 6).map((p) => ({ label: p.name + (p.kind === "agent" ? " (agent)" : ""), iconHtml: `<span class="avatar sm" style="background:${avatarColor(p)}">${esc(initial(p))}</span>`, onSelect: () => put({ v: p.name }, { type: "person" }) })),
+      ...people().slice(0, 6).map((p) => ({ label: p.name + (p.kind === "agent" ? " (agent)" : ""), iconHtml: `<span class="avatar sm" style="background:${avatarColor(p)}">${face(p)}</span>`, onSelect: () => put({ v: p.name }, { type: "person" }) })),
       { head: "Dates" },
       { label: "Date", iconHtml: si("calendar"), onSelect: () => { apply([{ op: "cells.format", range: addr(r, c), type: "date", fmt: "mmm d, yyyy" }]); datePicker(r, c); } },
       { label: "Today's date", iconHtml: si("calendar"), hint: formatValue(today, "mmm d", "en-US").text, onSelect: () => put({ v: today, fmt: "mmm d, yyyy" }, { type: "date" }) },

@@ -6,7 +6,7 @@ import { icon, esc, openMenu, closeMenu, toast, confirmDialog } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
-import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES } from "./sheet-ops.js";
 import { draftStore } from "./comment-drafts.js";
 
@@ -312,7 +312,7 @@ export function createSide(X) {
     card.style.visibility = "";
     card.style.left = x + "px"; card.style.top = y + "px";
   }
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
   function renderCard() {
     if (!cardFor) return;
     if (cardFor.new) {
@@ -477,7 +477,7 @@ export function createSide(X) {
       it.type = "button";
       it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
-        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { panel.open = null; X.closeVersion(); renderHistory(); return; }

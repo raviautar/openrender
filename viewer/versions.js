@@ -4,6 +4,7 @@
 // its files read from the version: ui.js artifactFileUrl). Restoring makes a new version, so nothing is lost.
 
 import { icon, esc, toast } from "./ui.js";
+import { face, shown } from "./threads.js";
 
 const enc = encodeURIComponent;
 const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day.";
@@ -27,10 +28,9 @@ export function whenText(iso, n = new Date()) {
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
 }
 const authorsOf = (v) => (v.authors?.length ? v.authors : v.author ? [v.author] : []);
-const whoText = (v) => authorsOf(v).map((a) => (a.name || "someone") + (a.kind === "agent" ? " (agent)" : "")).join(", ") || "someone";
+const whoText = (v) => authorsOf(v).map(shown).map((a) => (a.name || "someone") + (a.kind === "agent" ? " (agent)" : "")).join(", ") || "someone";
 const COLORS = ["#3d6df2", "#7b61ff", "#d0405a", "#0e8a6a", "#c26a12", "#1d8fcf", "#a03fb5"];
-const avatarColor = (a) => (a?.kind === "agent" ? "var(--agent)" : COLORS[[...String(a?.name || "?")].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length]);
-const initial = (a) => (String(a?.name || "?").trim()[0] || "?").toUpperCase();
+const avatarColor = (a) => (a?.kind === "agent" ? "var(--agent)" : COLORS[[...String(shown(a)?.name || "?")].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length]);
 
 // A: the artifact; onPanel(which): the page closes its other panels; where(): the hash the version opens at
 // (the page or slide shown now); readOnly: no Restore.
@@ -81,7 +81,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
       it.className = "dp-item ver" + (S.open === v.id || (!S.open && v.current) ? " on" : "");
       const first = authorsOf(v)[0];
       it.innerHTML = `<div class="ver-when">${esc(whenText(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
-        <div class="mc-head"><span class="avatar" style="background:${avatarColor(first)}">${esc(initial(first))}</span><span class="name">${esc(whoText(v))}</span></div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(first)}">${face(first)}</span><span class="name">${esc(whoText(v))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
       it.addEventListener("click", () => show(v));
       box.append(it);

@@ -13,7 +13,7 @@
 // }
 
 import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
-import { avatarColor, initial, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
@@ -95,11 +95,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       }
       const first = t.messages[0];
       const agentSpoke = t.messages.some((m) => m.author?.kind === "agent");
-      const sig = [first?.author?.name, agentSpoke, !!t.resolved, C.open === t.id].join("|");
+      const sig = [shown(first?.author)?.name, shown(first?.author)?.avatar, agentSpoke, !!t.resolved, C.open === t.id].join("|");
       if (el.dataset.sig !== sig) {
         el.dataset.sig = sig;
         el.style.setProperty("--pin", avatarColor(first?.author));
-        el.innerHTML = `<span class="pin-face">${esc(initial(first?.author))}</span>${agentSpoke ? `<span class="pin-agent" title="The agent replied">${icon("sparkle", 10)}</span>` : ""}`;
+        el.innerHTML = `<span class="pin-face">${face(first?.author)}</span>${agentSpoke ? `<span class="pin-agent" title="The agent replied">${icon("sparkle", 10)}</span>` : ""}`;
         el.classList.toggle("open", C.open === t.id);
         el.classList.toggle("resolved", !!t.resolved);
         el.setAttribute("aria-label", `Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
@@ -241,7 +241,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     pin.addEventListener("pointerdown", (e) => e.stopPropagation());
     pin.addEventListener("click", (e) => { e.stopPropagation(); if (C.draft?.pin === pin) reopenDraft(); });
     pin.style.setProperty("--pin", avatarColor(threads.state.user));
-    pin.innerHTML = `<span class="pin-face">${esc(initial(threads.state.user))}</span>`;
+    pin.innerHTML = `<span class="pin-face">${face(threads.state.user)}</span>`;
     const card = document.createElement("div");
     card.className = "c-card c-composer";
     const box = composer({
@@ -425,7 +425,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
          <button type="button" class="icon-btn c-close" aria-label="Close">${icon("x", 15)}</button>`
       : `<button type="button" class="icon-btn c-more small" data-m="${m.id}" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>`;
     return `<div class="c-msg${agent ? " agent" : ""}" data-m="${m.id}">
-      <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : esc(initial(m.author))}</span>
+      <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
         <span class="name">${esc(m.author?.name || "Someone")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}
         <span class="time" title="${esc(new Date(m.at).toLocaleString())}">${esc(shortTime(m.at))}${m.editedAt ? " · edited" : ""}</span>
         <span class="acts">${actions}</span></div>
@@ -571,8 +571,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         const m = t.messages[0];
         const replies = t.messages.length - 1;
         html += `<div class="c-item${C.open === t.id ? " open" : ""}" data-thread="${t.id}" role="button" tabindex="0">
-          <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${esc(initial(m.author))}</span>
-          <span class="name">${esc(m.author?.name || "")}</span><span class="time">${esc(shortTime(m.at))}</span><span class="where">· ${esc(anchorLabel(t))}</span></div>
+          <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${face(m.author)}</span>
+          <span class="name">${esc(shown(m.author)?.name || "")}</span><span class="time">${esc(shortTime(m.at))}</span><span class="where">· ${esc(anchorLabel(t))}</span></div>
           <div class="c-text">${esc(m.text)}</div>
           <div class="c-foot">${replies ? `<span class="c-replies">${replies} repl${replies === 1 ? "y" : "ies"}${t.messages.some((x) => x.author?.kind === "agent") ? " · agent answered" : ""}</span>` : ""}</div>
         </div>`;

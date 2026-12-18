@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, tab(), user(), stage, margin, toast, onPanel(which), showVersion}
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
-import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
@@ -197,7 +197,7 @@ export function initDocSide(ctx) {
     items.forEach((x, k) => { x.el.style.transform = `translateY(${Math.round(tops[k])}px)`; });
   }
 
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
   const grow = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
 
   function threadCard(t) {
@@ -697,7 +697,7 @@ export function initDocSide(ctx) {
         it.type = "button";
         it.className = "dp-item ver" + (P.open === v.id ? " on" : "");
         it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
-          <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+          <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
           ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
         it.addEventListener("click", () => showVersion(v));
         box.append(it);

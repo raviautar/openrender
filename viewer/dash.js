@@ -11,7 +11,7 @@
 import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER, api } from "./ui.js";
 import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
-import { avatarColor, initial, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
@@ -572,7 +572,7 @@ export async function startDash(A, ctx = {}) {
   // ---------- comments: on any part with an id, with the figure's source, field and value
 
   let cardFor = null;
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${esc(initial(a))}</span><span class="name">${esc(a?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
   const dashThreads = () => (threads ? threads.comments().filter((t) => t.anchor && typeof t.anchor.el === "string") : []);
   const quoteOf = (a) => [a.what && a.what !== "element" ? a.what : null, a.source ? titleOf(a.source) : null, a.field, a.row, a.value].filter(Boolean).join(" · ") || (a.el && a.el !== "page" ? `#${a.el}` : "The page");
   function placeCard(rect) {
@@ -1195,7 +1195,7 @@ export async function startDash(A, ctx = {}) {
       it.type = "button";
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
-        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${esc(initial(v.author))}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+        <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }

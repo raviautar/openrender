@@ -155,3 +155,9 @@ body.chat-open .c-panel { right: 370px; }
   #chat-panel { width: 100%; }
   .c-panel { left: 10px; width: auto; }
 }
+
+/* A person's photo in an avatar circle or a pin (threads.js face()); the letter shows when there is none. */
+.avatar { overflow: hidden; }
+.avatar img.av-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
+.pin .pin-face:has(img.av-img) { display: block; width: 24px; height: 24px; }
+.pin img.av-img { width: 24px; height: 24px; object-fit: cover; display: block; border-radius: 50% 50% 50% 0; }

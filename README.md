@@ -148,7 +148,8 @@ flowchart LR
 | `OPENRENDER_DATA` | `./data` in a clone, `~/.openrender/data` in the plugin | Where artifacts live. |
 | `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. |
 | `OPENRENDER_PUBLIC_URL` | | The base of every link handed out, when people open OpenRender through a proxy. |
-| `OPENRENDER_USER` | `You` | Your name on comments and chat. |
+| `OPENRENDER_USER` | `You` | Your name on comments, chat and versions; its first letter is your avatar. |
+| `OPENRENDER_USER_AVATAR` | none | An `https` address of your photo, shown instead of the letter. |
 | `OPENRENDER_AGENT` | the MCP client's name, else `Agent` | The name on the agent's replies. |
 | `OPENRENDER_BROWSER` | found by itself | The browser for thumbnails and exports, or `none`. |
 | `OPENRENDER_DATA_HOSTS`, `OPENRENDER_DATA_SQL_DIR` | | Private hosts and the SQLite folder dashboard sources may read. Anything else is refused. |

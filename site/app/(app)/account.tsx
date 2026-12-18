@@ -7,14 +7,19 @@ export async function Account() {
   const user = await getUser();
   if (!user) return <a href="/signin" className="btn btn-sm btn-ghost">Sign in</a>;
   const email = user.email || "";
-  const initial = (email[0] || "?").toUpperCase();
+  // Their photo from Google or GitHub, else the first letter of their name.
+  const initial = ([...(user.name || email).trim()][0] || "?").toUpperCase();
+  const face = user.avatar ? <img src={user.avatar} alt="" referrerPolicy="no-referrer" /> : initial;
   return (
     <details className="app-account">
-      <summary className="app-avatar" aria-label={`Account: ${email}`}>{initial}</summary>
+      <summary className="app-avatar" aria-label={`Account: ${user.name !== email ? `${user.name}, ` : ""}${email}`}>{face}</summary>
       <div className="app-menu" role="menu">
         <div className="app-menu-head">
-          <span className="app-avatar app-avatar-lg" aria-hidden="true">{initial}</span>
-          <span className="app-menu-email">{email}</span>
+          <span className="app-avatar app-avatar-lg" aria-hidden="true">{face}</span>
+          <span className="app-menu-who">
+            {user.name !== email && <span className="app-menu-name">{user.name}</span>}
+            <span className="app-menu-email">{email}</span>
+          </span>
         </div>
         <a href="/renders" className="app-menu-item" role="menuitem">Your renders</a>
         <p className="app-menu-label">Your data</p>

@@ -9,6 +9,7 @@ import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
 import { createClient } from "./server";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { personForToken, tokenOf } from "./agent.mjs";
+import { nameAndPhoto } from "./person";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { FILE_PASS, PASS_PATH, readPass } from "./file-pass.mjs";
 
@@ -82,7 +83,7 @@ export async function personAndClient(request?: Request): Promise<Person> {
   if (!c?.sub) return { supabase: null, user: null };
   const email = typeof c.email === "string" ? c.email : null;
   const meta = (c.user_metadata || {}) as Record<string, unknown>;
-  return { supabase, user: { id: c.sub, email, name: (typeof meta.name === "string" && meta.name) || email || "You" } };
+  return { supabase, user: { id: c.sub, email, ...nameAndPhoto(meta, email) } };
 }
 
 const DROP = new Set(["content-length", "connection", "transfer-encoding", "keep-alive"]);
@@ -117,7 +118,7 @@ async function personForPass(request: Request, url: URL): Promise<Person> {
   service ||= createServiceClient(supabaseUrl(), secret, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data } = await service.from("renders").select("owner_id").eq("id", decodeURIComponent(m[1])).is("deleted_at", null).maybeSingle();
   if (!data || data.owner_id !== pass.userId) return nobody;
-  return { supabase: service, user: { id: pass.userId, email: null, name: "You" } };
+  return { supabase: service, user: { id: pass.userId, email: null, name: null } };   // name: what their session said
 }
 // A web Request, answered by OpenRender's own server code for the signed-in person.
 export async function serve(request: Request): Promise<Response> {

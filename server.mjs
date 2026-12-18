@@ -9,6 +9,8 @@
 //                            (default ./data in a clone, ~/.openrender/data in an installed plugin)
 //   OPENRENDER_CANVASES      the pulled canvases (default ./canvases), shown read-only
 //   OPENRENDER_PUBLIC_URL    the address people open, when it is not http://localhost:<port> (a proxy, say)
+//   OPENRENDER_USER          your name on comments, chat and versions (default You); its first letter is your avatar
+//   OPENRENDER_USER_AVATAR   an https address of your photo, shown instead of the letter
 //
 // The server always listens on 127.0.0.1. The routes are listed in lib/http.mjs. Agents drive it with
 // the MCP server (mcp/server.mjs) or the CLI (bin/openrender.mjs).

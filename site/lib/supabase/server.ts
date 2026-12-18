@@ -5,8 +5,9 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
+import { nameAndPhoto } from "./person";
 
-export type SiteUser = { id: string; email: string | null };
+export type SiteUser = { id: string; email: string | null; name: string; avatar: string | null };
 
 export async function createClient() {
   const jar = await cookies();
@@ -27,5 +28,6 @@ export async function getUser(): Promise<SiteUser | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) return null;
-  return { id: data.user.id, email: data.user.email ?? null };
+  const email = data.user.email ?? null;
+  return { id: data.user.id, email, ...nameAndPhoto(data.user.user_metadata || {}, email) };
 }
