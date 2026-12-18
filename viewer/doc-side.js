@@ -56,7 +56,7 @@ export function initDocSide(ctx) {
   // Where each comment sat at the last redraw: its blocks (by id) and their words then. An edit inside a comment's words
   // (a typo fixed, a word changed, a sentence added) carries the comment along, and its anchor is saved with the words
   // as they are now, so it is found again after a reload. Words gone entirely let it go.
-  const lastAt = new Map(), moveTimers = new Map();
+  const lastAt = new Map(), moving = new Map();
   const common = (a, b) => {
     let p = 0;
     while (p < a.length && p < b.length && a[p] === b[p]) p++;
@@ -64,9 +64,11 @@ export function initDocSide(ctx) {
     while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
     return { p, s };
   };
-  // An offset in the old words, in the new: before the change it stays, after it moves with it, inside it goes to its edge.
+  // An offset in the old words, in the new: before the change it stays, after it moves with it, inside it goes to its
+  // edge. Words typed right before a comment's start or right after its end stay outside it.
   function moveOff(x, a, b, isEnd) {
     const { p, s } = common(a, b);
+    if (!isEnd && x === p && p + s === a.length) return x + b.length - a.length;
     if (x <= p) return x;
     if (x >= a.length - s) return x + b.length - a.length;
     return isEnd ? b.length - s : p;
@@ -75,6 +77,7 @@ export function initDocSide(ctx) {
     const { p, s } = common(a, b);
     return Math.max(0, Math.min(x1, p) - x0) + Math.max(0, x1 - Math.max(x0, a.length - s));
   }
+  // A comment goes along only while most of its words are still there; words rewritten or deleted let it go.
   function carried(id, blocks) {
     const L = lastAt.get(id);
     if (!L) return null;
@@ -82,18 +85,32 @@ export function initDocSide(ctx) {
     if (bi < 0 || bi2 < bi) return null;
     const t1 = plainOf(blocks[bi]), t2 = plainOf(blocks[bi2]);
     if (t1 === L.t1 && t2 === L.t2) return { bi, start: L.start, bi2, end: L.end };
-    const left = bi === bi2 && L.bid === L.bid2 ? kept(L.start, L.end, L.t1, t1) : kept(L.start, L.t1.length, L.t1, t1) + kept(0, L.end, L.t2, t2);
-    if (!left) return null;
-    const start = moveOff(L.start, L.t1, t1, false), end = moveOff(L.end, L.t2, t2, true);
-    if (bi === bi2 && end <= start) return null;
-    return { bi, start, bi2, end, moved: true };
+    const one = L.bid === L.bid2;
+    const span = one ? L.end - L.start : L.t1.length - L.start + L.end;
+    const left = one ? kept(L.start, L.end, L.t1, t1) : kept(L.start, L.t1.length, L.t1, t1) + kept(0, L.end, L.t2, t2);
+    if (left < Math.min(span, Math.max(4, Math.ceil(span / 2)))) return null;
+    let at = { bi, start: moveOff(L.start, L.t1, t1, false), bi2, end: moveOff(L.end, L.t2, t2, true) };
+    // An edge left at the very end of the first block or the very start of the last moves to the words beside it.
+    const txt = (k) => TEXT_TYPES.includes(blocks[k]?.type);
+    while (at.bi < at.bi2 && (at.start >= plainOf(blocks[at.bi]).length || !txt(at.bi))) at = { ...at, bi: at.bi + 1, start: 0 };
+    while (at.bi2 > at.bi && (at.end <= 0 || !txt(at.bi2))) at = { ...at, bi2: at.bi2 - 1, end: plainOf(blocks[at.bi2 - 1]).length };
+    const now = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
+    if (now < Math.min(L.orig, Math.max(4, Math.ceil(L.orig / 3)))) return null;
+    return { ...at, moved: true };
   }
+  // The comment's anchor as its words are now: used here at once, saved after a pause in the typing.
   function moveAnchor(t, blocks, at) {
     const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end);
-    if (!an.quote.trim()) return;
-    t.anchor = { tab: t.anchor.tab, ...an };
-    clearTimeout(moveTimers.get(t.id));
-    moveTimers.set(t.id, setTimeout(() => { moveTimers.delete(t.id); threads.moveAnchor?.(t.id, t.anchor).catch(() => {}); }, 1200));
+    if (!an.quote.trim()) return false;
+    const next = { tab: t.anchor.tab, ...an };
+    const m = moving.get(t.id) || {};
+    clearTimeout(m.timer);
+    m.anchor = next;
+    m.timer = setTimeout(() => {
+      threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, () => moving.delete(t.id));
+    }, 1200);
+    moving.set(t.id, m);
+    return true;
   }
 
   let places = [];
@@ -114,12 +131,18 @@ export function initDocSide(ctx) {
     };
     for (const t of threads.comments()) {
       const an = t.anchor || {};
-      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") continue;
+      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") { lastAt.delete(t.id); continue; }
+      // The anchor this page last gave it (still being saved), else the stored one; an anchor changed elsewhere (an agent,
+      // another window) is taken as it is.
+      const mine = moving.get(t.id)?.anchor;
+      const want = mine || an;
+      if (lastAt.get(t.id)?.quote !== want.quote) lastAt.delete(t.id);
       const near = carried(t.id, blocks);
-      const at = near || locateSpan(blocks, an);
+      const at = near || locateSpan(blocks, want);
       if (!at) { lastAt.delete(t.id); places.push({ kind: "thread", id: t.id, bid: null }); continue; }
-      if (near?.moved) moveAnchor(t, blocks, at);
-      lastAt.set(t.id, { bid: blocks[at.bi].id, bid2: blocks[at.bi2].id, start: at.start, end: at.end, t1: plainOf(blocks[at.bi]), t2: plainOf(blocks[at.bi2]) });
+      const quote = near?.moved && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
+      lastAt.set(t.id, { bid: blocks[at.bi].id, bid2: blocks[at.bi2].id, start: at.start, end: at.end, t1: plainOf(blocks[at.bi]), t2: plainOf(blocks[at.bi2]), quote, orig: near ? lastAt.get(t.id)?.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
@@ -175,6 +198,11 @@ export function initDocSide(ctx) {
 
   let marginTimer = null;
   function renderMargin() {
+    // The open comment was deleted or resolved (here, by the agent or in another window): nothing is open any more.
+    if (S.active && (S.active.kind === "thread" ? !threads.thread(S.active.id) || threads.thread(S.active.id).resolved : !S.items.some((x) => x.id === S.active.id))) {
+      if (location.hash === `#comment-${S.active.id}`) history.replaceState(null, "", `#tab=${encodeURIComponent(ctx.tab())}`);
+      S.active = null;
+    }
     margin.hidden = S.hideMargin && !S.draft && !S.active;
     const tab = ctx.tab();
     const want = [];
@@ -282,7 +310,7 @@ export function initDocSide(ctx) {
       if (e.target.closest(".mc-more")) {
         openMenu(e.target.closest(".mc-more"), [
           { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
-          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => threads.removeThread(t.id) }] : []),
+          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
         ], { align: "right" });
         return;
       }
@@ -316,6 +344,15 @@ export function initDocSide(ctx) {
   function closeCard(tid) {
     activate(null);
     backToDoc(tid);
+  }
+  // A thread and its replies go for good: it asks first.
+  async function deleteThread(t) {
+    const n = t.messages.length - 1;
+    const ok = await confirmDialog({ title: "Delete this comment?", body: n ? `The comment and its ${n} repl${n === 1 ? "y" : "ies"} go for good.` : "It goes for good.", confirm: "Delete", danger: true });
+    if (!ok) return;
+    try { await threads.removeThread(t.id); } catch (er) { toast(er.message, { error: true }); return; }
+    if (S.active?.id === t.id) closeCard(t.id); else refresh();
+    renderPanel();
   }
   function resolveThread(tid, { back = true } = {}) {
     threads.resolve(tid, true).then(() => {
