@@ -184,11 +184,16 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   // The layer's visible part: the visual viewport shrinks when a phone keyboard opens, the layer doesn't.
+  // A comment box also stays above the bottom tool bar and the zoom control, which sit over the layer.
   function shownArea() {
-    const W = layer.clientWidth, H = layer.clientHeight;
+    const W = layer.clientWidth, top = layer.getBoundingClientRect().top;
+    let H = layer.clientHeight;
+    for (const el of document.querySelectorAll("#toolbar:not([hidden]), #zoom:not([hidden])")) {
+      const r = el.getBoundingClientRect?.();
+      if (r && r.height && r.top - top > H / 2) H = Math.min(H, r.top - top);
+    }
     const vv = window.visualViewport;
     if (!vv) return { W, H };
-    const top = layer.getBoundingClientRect().top;
     // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
     const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
     return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)) };

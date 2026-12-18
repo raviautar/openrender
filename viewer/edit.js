@@ -443,12 +443,17 @@ export function initEdit(D) {
   }
 
   // A finger with the Select tool: a drag pans the design (as on any phone map), a tap selects what is under it, and
-  // a drag that starts on what is already selected moves it.
+  // a drag that starts on a selected note, shape or arrow moves it. A board, often as wide as a phone, pans: it moves
+  // by its name.
   const TOUCH_SLOP = 6;
   function touchDown(e, w) {
     const hit = hitTest(w);
+    if (D.inside?.active) {
+      if (hit?.content && D.inside.down(e, hit.content, w)) return;
+      D.inside.exit();
+    }
     const key = hit?.key || (hit?.content ? "b:" + hit.content : null);
-    if ((key && E.sel.has(key)) || D.inside?.active) { selectDown(e, w); return; }
+    if (key && keyType(key) !== "board" && E.sel.has(key) && !D.readOnly && !isLocked(key)) { selectDown(e, w); return; }
     const pan = panner.act(e), x0 = e.clientX, y0 = e.clientY;
     let moved = false;
     begin(e, {
