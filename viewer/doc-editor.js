@@ -1043,15 +1043,48 @@ export function createEditor(root, opts = {}) {
     }
   });
 
-  root.addEventListener("compositionstart", () => { E.composing = true; E.compStart = getSel(); });
+  root.addEventListener("compositionstart", () => {
+    E.composing = true; E.compStart = getSel();
+    const el = E.compStart && E.els.get(E.compStart.a.bid), tx = el && txOf(el, E.compStart.a.cell);
+    E.compText = tx ? tx.textContent : null;
+  });
+  // The text node and offset at a character count into a line's words as drawn (suggested words included); at the
+  // seam of two nodes, the end of the first.
+  function drawnAt(tx, n) {
+    const w = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    let last = null;
+    for (let t = w.nextNode(); t; t = w.nextNode()) { if (n <= t.data.length) return { node: t, offset: n }; n -= t.data.length; last = t; }
+    return last ? { node: last, offset: last.data.length } : { node: tx, offset: tx.childNodes.length };
+  }
   root.addEventListener("compositionend", (e) => {
     E.composing = false;
     // While suggesting, what an input method composed (an accent, a phone keyboard's word, CJK) becomes a suggestion
-    // like typed letters: the line is drawn again from the doc and the composed text goes in as suggested words.
+    // like typed letters: the line is drawn again from the doc and only what the composing changed goes in. An
+    // Android keyboard composes the whole word the caret touches ("hello" becomes "hellox" for one x), so the line
+    // before and after is compared: taking e.data whole would write the word a second time.
     if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
       const at = E.compStart, b = byId(at.a.bid);
-      E.compStart = null;
+      const before = E.compText, el = b && E.els.get(b.id), tx = el && txOf(el, at.a.cell);
+      const now = tx ? tx.textContent : null;
+      E.compStart = null; E.compText = null;
       if (b) { draw(b); setSel(at.a, at.f); }
+      const tx2 = b && txOf(E.els.get(b.id), at.a.cell);
+      if (b && tx2 && before != null && now != null && tx2.textContent === before) {
+        const max = Math.min(before.length, now.length);
+        let p = 0, s = 0;
+        while (p < max && before[p] === now[p]) p++;
+        while (s < max - p && before[before.length - 1 - s] === now[now.length - 1 - s]) s++;
+        const end = before.length - s, text = now.slice(p, now.length - s);
+        if (end === p && !text) return;
+        const pa = drawnAt(tx2, p), pf = drawnAt(tx2, end);
+        try { getSelection().setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
+        const sel = getSel();
+        if (sel) {
+          if (text) opts.onSuggestCompose(sel, text);
+          else opts.onSuggestInput?.({ inputType: "deleteContentBackward", preventDefault() {} }, sel, api);
+          return;
+        }
+      }
       if (e.data) opts.onSuggestCompose(getSel() || at, e.data);
       return;
     }
