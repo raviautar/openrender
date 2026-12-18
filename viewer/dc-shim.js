@@ -424,6 +424,8 @@
       if (cp) { unTab(cp); edit(cp); tabbed.push(String(cp)); } else document.body.focus();
       return;
     }
+    // A design's board: Tab is the browser's (its fields and scripts may want it).
+    if (!document.body.classList.contains("slide")) return;
     var texts = textStops(), i = texts.indexOf(cur);
     next = i >= 0 ? texts[i + (back ? -1 : 1)] : null;
     var np = next && pathOf(next);

@@ -380,6 +380,13 @@ test("a dark background takes light text; a light one changes nothing", () => {
   assert.deepEqual(L.groundVars("#ffffff"), {});
   const v = L.groundVars("#0f1b3d");
   assert.ok(!L.isDarkColour(v.ink) && !L.isDarkColour(v["ink-2"]) && !L.isDarkColour(v.accent));
+  assert.equal(L.isDarkColour("navy"), true);
+  assert.equal(L.isDarkColour("hsl(220, 60%, 15%)"), true);
+  assert.equal(L.isDarkColour("rgba(0, 0, 0, 0)"), false);
+  // a colour the deck chose itself stays
+  const own = L.groundVars("#0f1b3d", L.themeCss().replace("--accent: #3d6df2", "--accent: #ff5500"));
+  assert.equal(own.accent, undefined);
+  assert.ok(own.ink);
 });
 
 test("an untitled deck takes its first slide's heading as its name; a name given by hand stays", async () => {

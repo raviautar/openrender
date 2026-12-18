@@ -482,7 +482,8 @@ export function createEngine(model, opts = {}) {
     for (const d of rec.deps) { const f = fmtAtDep(d, depth); if (f) return f; }
     return null;
   }
-  // A cell it reads: its own format, else (a formula, a few steps deep at most) the one that formula takes, so
+  // A cell it reads: its own format, else (one cell that is a formula, a few steps deep at most) the one that formula
+  // takes, so
   // =Budget!C5 on another sheet shows $ when C5 is the $ total of $ cells.
   function fmtAtDep(d, depth = 0) {
     const S = sheets.get(d.sid);
@@ -491,7 +492,7 @@ export function createEngine(model, opts = {}) {
     for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
       const p = S.cells.get(KEY(r, c));
       if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") return p.raw.fmt;
-      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4) { const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
+      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4 && d.r1 === d.r2 && d.c1 === d.c2) { const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
     }
     return null;
   }

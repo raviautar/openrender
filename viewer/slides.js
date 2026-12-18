@@ -147,7 +147,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
     addPicture: () => pickFile("image"),
-    barY: (y) => Math.min(y, Math.max(8, S.ty + 6)),
+    // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
+    barY: (y, r, h) => {
+      if (y <= S.ty + 6) return y;
+      if (6 + h <= 104 * S.z + 6) return Math.max(8, S.ty + 6);
+      if (S.ty - h - 6 >= 8) return S.ty - h - 6;
+      return y;
+    },
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },

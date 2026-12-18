@@ -60,6 +60,16 @@ export function withStyleClass(cls, id) {
 export function colourLuma(c) {
   const s = String(c || "").trim().toLowerCase();
   let r, g, b, m;
+  const NAMED = { black: "#000000", navy: "#000080", midnightblue: "#191970", darkblue: "#00008b", darkslategray: "#2f4f4f", darkslategrey: "#2f4f4f", darkgreen: "#006400", maroon: "#800000", indigo: "#4b0082", purple: "#800080", darkred: "#8b0000", dimgray: "#696969", dimgrey: "#696969", white: "#ffffff" };
+  if (NAMED[s]) return colourLuma(NAMED[s]);
+  if (/^rgba\([^)]*,\s*0(\.0*)?\s*\)$/.test(s) || s === "transparent") return null;
+  if ((m = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/))) {
+    const h = Number(m[1]) / 360, sa = Number(m[2]) / 100, l = Number(m[3]) / 100;
+    const f = (n) => { const k = (n + h * 12) % 12, a = sa * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    [r, g, b] = [f(0), f(8), f(4)];
+    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
   if ((m = s.match(/^#([0-9a-f]{3})$/))) [r, g, b] = [...m[1]].map((h) => parseInt(h + h, 16));
   else if ((m = s.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/))) [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
   else if ((m = s.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/))) [r, g, b] = [m[1], m[2], m[3]].map(Number);
@@ -68,12 +78,23 @@ export function colourLuma(c) {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 export const isDarkColour = (c) => { const l = colourLuma(c); return l != null && l < 0.18; };
-export function groundVars(bg) {
+// theme: the deck's theme.css text, so a colour the deck chose itself (a brand accent, its own light ink) is kept:
+// only the ones still as a new deck has them turn light.
+export const THEME_DEFAULTS = { ink: "#141a2e", "ink-2": "#4a5470", accent: "#3d6df2", line: "#dfe4ee", soft: "#f2f4f9", placeholder: "#a3aab9" };
+export function groundVars(bg, theme = null) {
   if (!isDarkColour(bg)) return {};
-  return {
+  const light = {
     ink: "#f4f6fb", "ink-2": "#c5cce0", accent: "#9db8ff", line: "rgba(255, 255, 255, 0.24)",
     soft: "rgba(255, 255, 255, 0.10)", placeholder: "rgba(255, 255, 255, 0.45)",
   };
+  if (theme == null) return light;
+  const out = {};
+  for (const k of Object.keys(light)) {
+    const m = new RegExp(`--${k.replace("-", "\\-")}\\s*:\\s*([^;]+);`).exec(String(theme));
+    const own = m ? m[1].trim().toLowerCase() : null;
+    if (!own || own === THEME_DEFAULTS[k]) out[k] = light[k];
+  }
+  return out;
 }
 
 export function themeCss() {
