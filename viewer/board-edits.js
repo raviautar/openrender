@@ -91,6 +91,17 @@ function blankLike(text, path, header) {
   return `<${tag}${attrs}${style.length ? ` style="${attrEsc(B.styleText(style))}"` : ""}>${header ? "Column" : ""}</${tag}>`;
 }
 
+// Enter at the end of a bullet: a new empty bullet after it, the same tag, class and style (no id), with a grey
+// "Point" hint while it is empty. A bullet placed by hand (absolute) gets none: there is no room to know.
+export function bulletAfter(text, at) {
+  const o = cellOpen(text, at);
+  if (/position\s*:\s*(absolute|fixed)/i.test(o.style)) return { edits: [], select: at };
+  const attrs = o.attrs.replace(/\s(id|data-oa-placeholder|data-oa-locked|contenteditable)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?/gi, "").replace(/\s*\/$/, "");
+  const idx = at[at.length - 1] + 1;
+  const parent = at.slice(0, -1);
+  return { edits: [{ op: "insert", parent, index: idx, html: `<${o.tag}${attrs} data-oa-placeholder="Point"></${o.tag}>` }], select: parent.concat(idx) };
+}
+
 const isHeaderRow = (row) => !!row && row.cells.length > 0 && row.cells.every((c) => c.tag === "th");
 
 // Whether the table the element at `at` is in has a header row (its first row all <th>): the ✓ on the cell

@@ -177,6 +177,8 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color
 [data-tip][data-tip-pos="top"]:hover::after, [data-tip][data-tip-pos="top"]:focus-visible::after { top: auto; bottom: calc(100% + 8px); }
 [data-tip][data-tip-pos="left"]:hover::after { left: auto; right: 0; transform: none; }
 [data-tip][data-tip-pos="right"]:hover::after { left: 0; transform: none; }
+/* Above, starting at the button's left edge (a button at the window's left edge). */
+[data-tip][data-tip-pos="top-start"]:hover::after, [data-tip][data-tip-pos="top-start"]:focus-visible::after { top: auto; bottom: calc(100% + 8px); left: 0; transform: none; }
 
 /* ---------- menus (ui.js openMenu) */
 
