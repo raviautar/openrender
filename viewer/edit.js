@@ -1789,6 +1789,10 @@ export function initEdit(D) {
     setTool("select");
   }
 
+  // A phone turned back upright hides the drawing tools (artifact.css): one picked while it lay on its side goes too,
+  // or a finger would draw with a tool that can't be seen.
+  const phoneTools = window.matchMedia?.("(max-width: 640px) and (hover: none)");
+  phoneTools?.addEventListener?.("change", (m) => { if (m.matches && E.tool !== "select" && E.tool !== "hand") setTool("select"); });
   function setTool(t, held = false) {
     const draws = t !== "select" && t !== "hand";
     if (D.readOnly && draws) { toast(RO_TIP); return; }
