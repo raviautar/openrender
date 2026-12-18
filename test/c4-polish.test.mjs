@@ -12,3 +12,13 @@ test("whiteboards match designs: Cmd+0 is 100%, Shift+1 fits", () => {
   assert.match(read("whiteboard.js"), /e\.code === "Digit0"\)\) \{ e\.preventDefault\(\); zoomTo\(1\); return; \}/);
   assert.match(read("whiteboard.js"), /100% <kbd>⌘0<\/kbd>/);
 });
+
+test("a slide's <aside> is speaker notes: lifted out of the html an agent writes, and hidden on the slide", async () => {
+  const { liftAside } = await import("../mcp/slide-tools.mjs");
+  const r = liftAside('<section><h2>Key points</h2>\n  <aside>Say the long run is on <b>Sunday</b>.</aside>\n<p>x</p></section>');
+  assert.equal(r.notes, "Say the long run is on Sunday.");
+  assert.doesNotMatch(r.html, /aside|Say the long/);
+  assert.match(r.html, /<h2>Key points<\/h2>/);
+  assert.deepEqual(liftAside("<p>no notes</p>"), { html: "<p>no notes</p>", notes: "" });
+  assert.match(read("dc-shim.js"), /body\.slide aside\{display:none!important\}/);
+});
