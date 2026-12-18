@@ -201,6 +201,9 @@ export function initDocBars(ctx) {
       return true;
     }
     if (e.key === "Escape") { e.preventDefault(); closeSlash(); return true; }
+    // Moving the caret sideways leaves the menu: the "/" and the words after it stay as typed (choosing with the
+    // caret inside them used to take away only part of them).
+    if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) closeSlash();
     return false;
   }
 
