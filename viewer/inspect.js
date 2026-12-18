@@ -33,10 +33,27 @@ export function initInspect(D, { readOnly = false } = {}) {
   };
   let more = null;                   // the element menu, tables, moving and sizing (inspect-more.js)
   const models = new Map();          // file -> Promise of {text, root, runTree, nodes, byRun, bySrc}
+  const modelNow = new Map();        // file -> the last of those that arrived (for leaving the page: no waiting)
   const listeners = new Set();
   const emit = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } };
 
   // ---------- talking to the shim
+
+  let draft = null;
+  // While typing, the outline follows the words: an empty table cell grows a line taller with the first letter.
+  let reframeT = null;
+  function reframe() {
+    if (reframeT) return;
+    reframeT = setTimeout(async () => {
+      reframeT = null;
+      if (!I.active || !I.editing) return;
+      const file = I.file, run = I.run;
+      const [r] = (await ask(file, "rects", { paths: [run] })) || [];
+      if (!r || !I.active || I.file !== file || pathKey(I.run) !== pathKey(run) || !I.info) return;
+      I.info = { ...I.info, rect: r };
+      draw();
+    }, 60);
+  }
 
   let reqN = 0;
   const waits = new Map();
@@ -45,6 +62,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (!m || m.source !== "oa-board") return;
     if (m.type === "reply" && waits.has(m.req)) { waits.get(m.req)(m.data); waits.delete(m.req); }
     if (m.type === "edited") onEdited(m);
+    // The words of the element being typed in, as they are now: saved at once if the page is left meanwhile.
+    if (m.type === "typing" && m.board === I.file) { draft = { file: m.board, path: m.path, text: String(m.text) }; reframe(); }
     // A shortcut pressed while typing in the board (bold, a list, bigger text...).
     if (m.type === "key" && I.editing && m.board === I.file) more?.typingKey(m);
   });
@@ -63,6 +82,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   const readyWaits = new Map();       // file -> [resolve]
   D.on("frame", (file) => {
     models.delete(file);
+    // The board loaded again (someone else's change, a new theme): words kept from before it are not this file's.
+    if (draft?.file === file) draft = null;
     for (const r of readyWaits.get(file) || []) r(true);
     readyWaits.delete(file);
     // After a change that reloaded the board: the element it says to select, else the same one again.
@@ -92,7 +113,7 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   function model(file) {
     if (!models.has(file)) {
-      const p = buildModel(file).catch((e) => { models.delete(file); throw e; });
+      const p = buildModel(file).then((m) => { modelNow.set(file, m); return m; }).catch((e) => { models.delete(file); throw e; });
       models.set(file, p);
     }
     return models.get(file);
@@ -335,7 +356,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (I.editing) { I.bar?.remove(); I.bar = null; return; }
     const shapey = !!I.info?.attrs && "data-oa-shape" in I.info.attrs;
     const cellish = I.info?.tag === "td" || I.info?.tag === "th" || shapey;
-    const sig = JSON.stringify([I.file, I.run, I.info?.style, I.info?.attrs?.class, I.info?.text, I.node?.locked, textual(), I.tableSel, readOnly]);
+    const sig = JSON.stringify([I.file, I.run, I.info?.tag, I.info?.style, I.info?.attrs?.class, I.info?.text, I.node?.locked, textual(), I.tableSel, readOnly]);
     if (!I.bar || I.bar.dataset.sig !== sig) {
       I.bar?.remove();
       const el = document.createElement("div");
@@ -364,6 +385,12 @@ export function initInspect(D, { readOnly = false } = {}) {
           '<span class="sep"></span>',
         );
       }
+      // A layout's empty picture: fill it from the computer.
+      // A picture: another in its place.
+      const pic = I.info?.attrs && "data-oa-image" in I.info.attrs ? "Add picture" : I.info?.tag === "img" && I.src ? "Replace picture" : null;
+      if (D.addPicture && pic && !readOnly) {
+        parts.push(`<button type="button" class="text-btn" data-b="addpic" aria-label="${pic}">${icon("image", 16)}<span>${pic}</span></button>`, '<span class="sep"></span>');
+      }
       const locked = !!I.node?.locked;
       parts.push(
         btn("lock", icon(locked ? "lock" : "unlock", 16), locked ? "Unlock" : "Lock", ` aria-pressed="${locked}"`),
@@ -383,6 +410,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     const el = I.bar, w = el.offsetWidth, h = el.offsetHeight;
     const stage = D.stage;
     let x = r.x + r.w / 2 - w / 2, y = r.y - h - 10;
+    // A slide: the bar keeps to the slide's top margin, so it never covers the line above the text.
+    if (D.barY) y = D.barY(y, r, h);
     if (y < 8) y = r.y + r.h + 10;
     x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -429,6 +458,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         break;
       }
       case "panel": D.hooks.openPanel?.("properties"); break;
+      case "addpic": D.addPicture?.(); break;
     }
   }
 
@@ -673,6 +703,33 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // ---------- words typed in place
 
+  // Leaving the page (Home, another render, closing the tab) while typing in an element: its words are written
+  // now, in a request that outlives the page. Switching away (another app, another tab): typing stops, so the words
+  // are written the usual way.
+  function saveDraftNow() {
+    const d = draft;
+    draft = null;
+    if (!d || readOnly) return;
+    const mm = modelNow.get(d.file);
+    const node = mm?.byRun.get(pathKey(d.path));
+    if (!mm || !node?.src || node.made) return;
+    let next;
+    try { next = B.applyEdits(mm.text, [{ path: node.src, tag: node.tag, text: d.text }]).text; } catch { return; }
+    if (next === mm.text) return;
+    const base = B.textHash(mm.text);
+    try {
+      if (D.writeBoard) D.writeBoard(d.file, next, base, { keepalive: true });
+      else fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+        method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ ops: [{ op: "board.html", file: d.file, html: next, base }], client: D.CLIENT }),
+      });
+    } catch {}
+  }
+  globalThis.addEventListener?.("pagehide", saveDraftNow);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && I.editing) ask(I.file, "stop-edit", { keep: true });
+  });
+
   // initial: a key typed on the element (it replaces the words), or {at: {x, y}}: the caret at that point of the
   // board (a double-click). since: when the key or the click was (performance.timeOrigin + event.timeStamp).
   function editText(initial, since) {
@@ -706,6 +763,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     let k = null;
     if (mod && !e.altKey && e.key.toLowerCase() === "a") k = "SelectAll";
     else if (mod || (e.altKey && e.key.length !== 1)) return false;
+    else if (e.key === "Tab") k = e.shiftKey ? "BackTab" : "Tab";
     else if (e.key.length === 1 || ["Backspace", "Delete", "Enter", "Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) k = e.key;
     if (!k) return false;
     e.preventDefault();
@@ -743,6 +801,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       // Tab in a cell: the board keeps the keyboard, typing on in the next cell.
       if (!m.nav) D.stage.focus({ preventScroll: true });
     }
+    if (!m.changed && draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
     if (m.changed) {
       const mdl = await model(file).catch(() => null);
       const node = mdl?.byRun.get(pathKey(m.path));
@@ -750,6 +809,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         node.words = String(m.text).slice(0, 48);
         const res = await write(file, [{ path: node.src, tag: node.tag, text: m.text }]);
         if (res && !res.same) record(file, res.before, res.edits, "Edit text");
+        if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
     }
@@ -782,7 +842,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (I.active && I.file === file && pathKey(I.run) === pathKey(m.to)) {
         I.editing = true;
         D.item(file)?.el.classList.add("inspect-editing");
-        ask(file, "edit", { path: m.to });
+        ask(file, "edit", { path: m.to, end: m.nav === "tab" });
         draw();
       }
     } else if (m.nav === "next") {
@@ -832,6 +892,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
     get typable() { return I.active && !I.editing && !!textual(); },
+    align: (which) => more?.align(which),
+    addPicture: D.addPicture ? () => D.addPicture() : null,
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).

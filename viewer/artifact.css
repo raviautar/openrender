@@ -391,7 +391,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .subbar #page-button .ic { display: inline-flex; }
   /* the bottom toolbar stays inside the window (scrolling sideways when it must), Ask agent as its icon, and the zoom
      control stands above it instead of on its end */
-  .toolbar { max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+  .toolbar { max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; gap: 0; }
+  .toolbar .sep { margin: 0 2px; }
   .toolbar::-webkit-scrollbar { display: none; }
   .toolbar .icon-btn { flex: none; width: 28px; }
   .toolbar .ask { flex: none; font-size: 0; gap: 0; padding: 0 7px; }

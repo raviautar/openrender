@@ -12,7 +12,7 @@
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral } from "./sheet-format.js";
+import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
@@ -96,7 +96,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
@@ -130,7 +130,22 @@ export async function startSheet(A, ctx) {
     if (e.target.closest(".caret")) return;
     if (tab.querySelector("input")) return;
     const sid = tab.dataset.sid;
-    if (sid !== G.sid) { commitEdit(); switchSheet(sid); }
+    // Typing a formula with a reference due (after = ( , or an operator): the other sheet opens to point at its
+    // cells, and the formula stays open (Sheet2!A1 goes in); else what was typed is kept first.
+    if (sid !== G.sid) {
+      if (G.editing?.formula && pointable()) {
+        e.preventDefault();
+        // The cell being typed in is on the other sheet: the formula bar holds the typing meanwhile.
+        const at = (G.editing.from === "bar" ? inputEl : edText).selectionStart;
+        inputEl.value = edText.value;
+        G.editing.from = "bar";
+        switchSheet(sid);
+        inputEl.focus();
+        inputEl.setSelectionRange(at, at);
+        return;
+      }
+      commitEdit(); switchSheet(sid);
+    }
     // drag to reorder
     const x0 = e.clientX;
     let moving = false;
@@ -219,8 +234,11 @@ export async function startSheet(A, ctx) {
 
   // ---------- applying changes: here at once, then on the server
 
+  // An op with no sheet lands on the first one, so every op from this page names the sheet on screen; an op
+  // that names its own sheet, or works on the book, a sheet or a name, keeps what it says.
+  const BOOK_OPS = /^(sheet|book|name)\./;
   function withIds(ops) {
-    return ops.map((o) => {
+    return ops.map((o) => (o.sheet == null && !BOOK_OPS.test(o.op) ? { ...o, sheet: G.sid } : o)).map((o) => {
       if ((o.op === "chart.add" || o.op === "table.add" || o.op === "cf.add") && !o.id) return { ...o, id: rid(o.op[0]) };
       if ((o.op === "sheet.add" || o.op === "sheet.duplicate" || (o.op === "pivot.add" && !o.at)) && !o.id) return { ...o, id: nextSheetId() };
       return o;
@@ -357,10 +375,17 @@ export async function startSheet(A, ctx) {
     if (G.editing) return cancelEdit();
     const e = U.undo.pop();
     if (!e) return;
+    e.toast?.remove();
     const out = apply(e.undo, { record: false });
     if (!out) return;
     U.redo.push({ ops: e.ops, undo: out.undo, sid: e.sid, sel: e.sel });
     restoreSel(e.sel);
+  }
+  // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone.
+  function undoToast(text) {
+    const entry = U.undo.at(-1);
+    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); } } });
+    if (entry) entry.toast = t;
   }
   function redo() {
     const e = U.redo.pop();
@@ -673,6 +698,43 @@ export async function startSheet(A, ctx) {
     }
     if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
+    if (e.key === "F4" && E.formula) {
+      e.preventDefault();
+      const v = el.value, p = el.selectionStart;
+      const re = /(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(])/gi;
+      let m;
+      while ((m = re.exec(v))) {
+        if (p < m.index || p > m.index + m[0].length) continue;
+        if (m.index > 0 && /[\w.]/.test(v[m.index - 1]) && v[m.index - 1] !== "$") continue;
+        const st = (m[1] ? 2 : 0) + (m[3] ? 1 : 0);   // 0 A1, 3 $A$1, 1 A$1, 2 $A1
+        const next = { 0: 3, 3: 1, 1: 2, 2: 0 }[st];
+        const ref = `${next & 2 ? "$" : ""}${m[2]}${next & 1 ? "$" : ""}${m[4]}`;
+        el.value = v.slice(0, m.index) + ref + v.slice(m.index + m[0].length);
+        const at = m.index + ref.length;
+        el.setSelectionRange(at, at);
+        onEditInput(el);
+        break;
+      }
+      return;
+    }
+    // In a formula, after = ( , or an operator: the arrows point at a cell and put in its reference, from the cell
+    // being typed in; again moves it, Shift+arrow stretches it to a range (as in Excel and Google Sheets).
+    const AR = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+    // Arrows point at cells while a new entry is typed, or after a click pointed at one; editing a formula already
+    // there (F2, a double-click) they move the caret, as in Excel.
+    if (AR && E.formula && (E.origin === "type" || E.point) && !e.metaKey && !e.ctrlKey && !e.altKey && el.selectionStart === el.selectionEnd && pointable()) {
+      e.preventDefault();
+      const live = !!(E.point && el.selectionStart === E.point.end && E.point.cur);
+      const cur = live ? E.point.cur : { r: E.r, c: E.c };
+      const r = Math.max(0, Math.min(MAX_ROWS - 1, cur.r + AR[0])), c = Math.max(0, Math.min(MAX_COLS - 1, cur.c + AR[1]));
+      if (!live) E.point = { start: el.selectionStart, end: el.selectionEnd, r0: r, c0: c };
+      else if (!e.shiftKey) { E.point.r0 = r; E.point.c0 = c; }
+      E.point.cur = { r, c };
+      pointTo(r, c);
+      X.reveal?.(r, c);
+      return;
+    }
     // arrows leave a cell whose typing replaced it (not a formula, not opened to edit)
     if (E.origin === "type" && !E.formula && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && el === edText) {
       e.preventDefault();
@@ -703,7 +765,7 @@ export async function startSheet(A, ctx) {
         if (ok) afterTyped(E.sid, E.r, E.c);
       }
     }
-    if (E.sid !== G.sid) switchSheet(E.sid, { keepSel: true });
+    if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     focusSink();
     return ok;
@@ -728,7 +790,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
-    if (E.sid !== G.sid) switchSheet(E.sid, { keepSel: true });
+    if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     grid.schedule();
     focusSink();
@@ -738,15 +800,26 @@ export async function startSheet(A, ctx) {
   function afterTyped(sid, r, c, g = null) {
     if (sid !== G.sid) return;
     const S = G.sheet();
+    widen(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
     const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
     if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, range: rangeText({ ...tg, r2: r }) }]); return; }
+    // A header typed just right of a table's header row: a new column of that table, as in Excel.
+    const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
+    if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, range: rangeText({ ...tg, c2: c }) }]); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
     if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
   }
   X.afterTyped = afterTyped;
+
+  // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
+  function widen(S, r, c) {
+    if (S.cols?.[colName(c)]?.w != null || typeof G.engine.value(G.sid, r, c) !== "number") return;
+    const need = grid.fitWidth(c, true);
+    if (need > grid.colW(c)) applyMore([{ op: "cols.resize", at: colName(c), size: need }]);
+  }
 
   function toggleCheck(r, c) {
     if (G.readOnly) return;
@@ -822,7 +895,7 @@ export async function startSheet(A, ctx) {
   let sumKind = "sum";
   try { sumKind = localStorage.getItem("oa-sheet-sum") || "sum"; } catch {}
   function stats() {
-    let sum = 0, count = 0, n = 0, min = Infinity, max = -Infinity, seen = 0;
+    let sum = 0, count = 0, n = 0, min = Infinity, max = -Infinity, seen = 0, fmt;
     for (const g0 of G.sel.ranges) {
       const g = X.clip(g0);
       for (let r = g.r1; r <= g.r2; r++) {
@@ -832,11 +905,16 @@ export async function startSheet(A, ctx) {
           const v = G.engine.value(G.sid, r, c);
           if (v == null || v === "") continue;
           count++;
-          if (typeof v === "number") { n++; sum += v; if (v < min) min = v; if (v > max) max = v; }
+          if (typeof v === "number") {
+            n++; sum += v; if (v < min) min = v; if (v > max) max = v;
+            // the numbers' own format ($, %), when they share one
+            const f = G.engine.fmtOf(G.sid, r, c);
+            if (f && f !== "General" && f !== "@") fmt = fmt === undefined || fmt === f ? f : null;
+          }
         }
       }
     }
-    return { sum, count, n, min, max, average: n ? sum / n : 0 };
+    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null };
   }
   function updateSum() {
     const g = selRange();
@@ -847,8 +925,14 @@ export async function startSheet(A, ctx) {
     const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[sumKind];
     const val = sumKind === "count" ? s.count : !s.n ? null : s[sumKind];
     sumEl.hidden = false;
-    sumEl.innerHTML = `${label} ${val == null ? "–" : esc(fmtThousands(val))}${icon("down", 12)}`;
+    sumEl.innerHTML = `${label} ${val == null ? "–" : esc(sumKind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt))}${icon("down", 12)}`;
     sumEl._stats = s;
+  }
+  // A sum, average, min or max in the cells' own format ($129,200.00, 100%) when they share one.
+  function fmtStat(v, fmt) {
+    if (!fmt) return fmtThousands(v);
+    try { const t = formatValue(v, fmt, G.model.book.locale)?.text; if (t) return t; } catch {}
+    return fmtThousands(v);
   }
   // The readout: at most two decimals, thousands grouped, in the sheet's locale (78.33, 470, 1,591.5).
   function fmtThousands(v) {
@@ -858,7 +942,7 @@ export async function startSheet(A, ctx) {
   }
   sumEl.addEventListener("click", () => {
     const s = sumEl._stats || stats();
-    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : fmtThousands(v), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
+    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : k === "count" ? fmtThousands(v) : fmtStat(v, s.fmt), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
     openMenu(sumEl, [it("sum", "Sum", s.n ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
   });
 
@@ -1081,6 +1165,7 @@ export async function startSheet(A, ctx) {
     if (G.sid !== E.sid) ref = `${sheetRef(sheetName(G.sid))}!${ref}`;
     el.value = el.value.slice(0, E.point.start) + ref + el.value.slice(E.point.end);
     E.point.end = E.point.start + ref.length;
+    E.point.cur = { r, c };
     el.setSelectionRange(E.point.end, E.point.end);
     const keep = E.point;
     onEditInput(el);
@@ -1093,6 +1178,24 @@ export async function startSheet(A, ctx) {
   X.focusSink = focusSink;
   let pasteValues = false;
   addEventListener("keydown", () => { lastClick.t = 0; }, true);
+  // The focus fell to the page after a click on the grid's own things (a menu went away with the item clicked in it,
+  // a chart was added from the dock): the grid takes the key, as if it had kept the focus. Not after a click in a
+  // panel, the chat or a comment, nor with words selected there. Letters and copy or paste follow the focus by
+  // themselves.
+  let lastDown = null;
+  addEventListener("pointerdown", (e) => { lastDown = e.target; }, true);
+  addEventListener("keydown", (e) => {
+    if (document.activeElement !== document.body || G.editing || e.isComposing || e.key === "Tab" || e.key === "Process" || e.key === "Dead") return;
+    if (!lastDown || !(stage.contains(lastDown) || lastDown.closest?.(".sx-dock, .sx-tabs, .menu"))) return;
+    if (document.querySelector(".menu:not([hidden]), dialog[open]") || !getSelection()?.isCollapsed) return;
+    focusSink();
+    if (document.activeElement !== sink) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key.length === 1 && !(e.key === " " && (e.shiftKey || e.ctrlKey)) && (!mod || /^[cvx]$/i.test(e.key))) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    sink.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }));
+  }, true);
   sink.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key;
     if (G.editing) return;
@@ -1122,8 +1225,23 @@ export async function startSheet(A, ctx) {
       if (key === "a") { e.preventDefault(); setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); return; }
       if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
       if (key === "v" && e.shiftKey) { pasteValues = true; return; }   // the paste event follows
+      // Fill down and right: the first row (column) of the selection over the rest; one cell takes the one above
+      // (left of) it. Formulas move with it, as the fill handle does.
+      if ((key === "d" || key === "r") && !e.shiftKey && !G.readOnly) {
+        e.preventDefault();
+        const g = X.clip(selRange()), down = key === "d";
+        let from, to;
+        if (down) { from = g.r1 === g.r2 ? { ...g, r1: g.r1 - 1, r2: g.r1 - 1 } : { ...g, r2: g.r1 }; to = { ...g, r1: from.r1 }; }
+        else { from = g.c1 === g.c2 ? { ...g, c1: g.c1 - 1, c2: g.c1 - 1 } : { ...g, c2: g.c1 }; to = { ...g, c1: from.c1 }; }
+        if (from.r1 < 0 || from.c1 < 0) return;
+        guard([to]).then((y) => { if (y) apply([{ op: "cells.fill", from: rangeText(from), to: rangeText(to) }]); });
+        return;
+      }
     }
     if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.commentOn(G.sel.r, G.sel.c); return; }
+    // Shift+Space: the whole row; Ctrl+Space: the whole column (as in Excel and Google Sheets).
+    if (k === " " && e.shiftKey && !mod && !e.altKey) { e.preventDefault(); const g = selRange(); setSel(g.r1, 0, { range: { r1: g.r1, c1: 0, r2: g.r2, c2: FULL_C } }); return; }
+    if (k === " " && e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); const g = selRange(); setSel(0, g.c1, { range: { r1: 0, c1: g.c1, r2: FULL_R, c2: g.c2 } }); return; }
     if (k === " " && X.cell(G.sel.r, G.sel.c)?.type === "checkbox") { e.preventDefault(); toggleCheck(G.sel.r, G.sel.c); return; }
     if (!mod && !e.altKey && k.length === 1) {
       e.preventDefault();

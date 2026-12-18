@@ -466,7 +466,7 @@ export function createEngine(model, opts = {}) {
     return S?.spills.get(KEY(r, c)) || null;
   }
   // A formula with no format of its own takes a date, currency or percent format from what it adds up.
-  function autoFmt(rec) {
+  function autoFmt(rec, depth = 0) {
     if (rec.raw?.fmt) return rec.raw.fmt;
     const n = rec.ast;
     if (!n) return null;
@@ -475,20 +475,24 @@ export function createEngine(model, opts = {}) {
     let ok = n.t === "ref" || n.t === "range" || (n.t === "fn" && KEEP_FMT_FNS.has(n.name)) || (n.t === "bin" && (n.op === "+" || n.op === "-"));
     if (n.t === "bin" && n.op === "-" && rec.deps.length >= 2) {
       // a date minus a date is a number of days
-      const f0 = fmtAtDep(rec.deps[0]), f1 = fmtAtDep(rec.deps[1]);
+      const f0 = fmtAtDep(rec.deps[0], depth), f1 = fmtAtDep(rec.deps[1], depth);
       if (f0 && f1 && isDateFormat(f0) && isDateFormat(f1)) return null;
     }
     if (!ok) return null;
-    for (const d of rec.deps) { const f = fmtAtDep(d); if (f) return f; }
+    for (const d of rec.deps) { const f = fmtAtDep(d, depth); if (f) return f; }
     return null;
   }
-  function fmtAtDep(d) {
+  // A cell it reads: its own format, else (one cell that is a formula, a few steps deep at most) the one that formula
+  // takes, so
+  // =Budget!C5 on another sheet shows $ when C5 is the $ total of $ cells.
+  function fmtAtDep(d, depth = 0) {
     const S = sheets.get(d.sid);
     if (!S) return null;
     const r2 = Math.min(d.r2, d.r1 + 50, S.maxR), c2 = Math.min(d.c2, d.c1 + 10, S.maxC);
     for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
       const p = S.cells.get(KEY(r, c));
       if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") return p.raw.fmt;
+      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4 && d.r1 === d.r2 && d.c1 === d.c2) { const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
     }
     return null;
   }

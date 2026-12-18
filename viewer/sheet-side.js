@@ -145,7 +145,7 @@ export function createSide(X) {
     for (const [cid, o] of els) o.el.classList.toggle("on", cid === id);
     X.focusSink();
   }
-  function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; toast("Chart deleted", { action: { label: "Undo", onClick: () => X.undo() } }); } }
+  function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; X.undoToast("Chart deleted"); } }
   function askChart(id) { const ch = chartsOf().find((c) => c.id === id); if (ch) ctx.chat()?.open(`About the ${CHART_LABELS[ch.type].toLowerCase()} chart${ch.title ? ` “${ch.title}”` : ""} (${ch.id}) of ${ch.range} on the sheet “${X.sheetName()}”: `); }
   async function copyChart(id) {
     const o = els.get(id);
@@ -167,7 +167,12 @@ export function createSide(X) {
     } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
   }
   function addChart(type, g) {
-    const d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
+    let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
+    // Rows of a table picked without its header: the header comes along, for the series' names.
+    if (!d.head) {
+      const t = (G.sheet().tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === g.r1 - 1 && g.c1 >= tg.c1 && g.c2 <= tg.c2; });
+      if (t) { g = { ...g, r1: g.r1 - 1 }; d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet()); }
+    }
     if (!type) {
       // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
       const n = d.labels.length;
@@ -181,7 +186,7 @@ export function createSide(X) {
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
-    toast("Chart added", { action: { label: "Undo", onClick: () => X.undo() } });
+    X.undoToast("Chart added");
   }
   // the chart's settings: type, range, title, legend, stacked
   function chartSettings(id) {
@@ -191,7 +196,7 @@ export function createSide(X) {
     const p = document.createElement("div");
     p.className = "sx-chartset";
     p.innerHTML = `<div class="dp-head"><span class="title">Chart</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div>
-      <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${CHART_LABELS[t]}</option>`).join("")}</select></label>
+      <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${{ bar: "Column", stacked: "Stacked column", column: "Bar" }[t] || CHART_LABELS[t]}</option>`).join("")}</select></label>
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
@@ -227,7 +232,11 @@ export function createSide(X) {
       const g = parseRange(t.range);
       if (!g) { b.hidden = true; return; }
       const box = grid.boxOf({ r1: g.r1, c1: g.c2, r2: g.r1, c2: g.c2 });
-      b.hidden = box.y < 22 || box.x + box.w < 46;
+      // It sits on the cell beside the header: gone while that cell has words, is selected or is typed in, so it
+      // never hides a header written there.
+      const r = g.r1, c = g.c2 + 1, cell = X.cell(r, c);
+      const busy = (cell && (cell.v != null && cell.v !== "" || cell.f)) || (G.sel.r === r && G.sel.c === c) || (G.editing && G.editing.r === r && G.editing.c === c);
+      b.hidden = box.y < 22 || box.x + box.w < 46 || !!busy;
       b.classList.toggle("on", !!(t.filters || t.query));
       b.style.transform = `translate(${box.x + box.w + 6}px, ${box.y + (box.h - 22) / 2}px)`;
     });

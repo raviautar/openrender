@@ -70,10 +70,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     { head: "Present" },
     { label: "Full screen", icon: "fullscreen", hint: K("⌘↵"), onSelect: () => present({ mode: "full" }) },
     { label: "This window", icon: "play", onSelect: () => present({ mode: "window" }) },
-    { label: "New window", icon: "open", onSelect: () => present({ mode: "presenter" }) },
-    { label: "From the beginning", icon: "back", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
+    // The presenter view: this slide, the next, the notes and the time, in a window of its own that drives the slides.
+    { label: "Presenter view", icon: "monitor", hint: "Notes, next slide", onSelect: () => present({ mode: "presenter" }) },
+    { label: "From the beginning", icon: "reset", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
     "-",
-    { label: "Speaker notes", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
+    // Notes printed under the slide for the audience too (a rehearsal on one screen).
+    { label: "Show notes to the room", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
   ], { align: "right" }));
 
   // ---------- the strip, the notes, the grid
@@ -146,13 +148,21 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     frameReady: (file) => !!S.frames.get(file)?.ready,
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
+    addPicture: () => pickFile("image"),
+    // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
+    barY: (y, r, h) => {
+      if (y <= S.ty + 6) return y;
+      if (6 + h <= 104 * S.z + 6) return Math.max(8, S.ty + 6);
+      if (S.ty - h - 6 >= 8) return S.ty - h - 6;
+      return y;
+    },
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from.
-    async writeBoard(file, html, base) {
+    async writeBoard(file, html, base, { keepalive = false } = {}) {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/deck/ops`, {
-        method: "POST", headers: { "content-type": "application/json" },
+        method: "POST", headers: { "content-type": "application/json" }, keepalive,
         body: JSON.stringify({ ops: [{ op: "slide.html", slide: file, html, base }], client: CLIENT }),
       });
       if (res.ok) {
@@ -562,13 +572,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   async function renderLayoutBar() {
     const s = current();
-    if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (S.toolbarPad !== 56) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
+    if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (s?.id !== S.padFor) S.padFor = null; if (S.toolbarPad !== 56 && !S.padFor) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
     const t = await textOf(s.file);
     if (current() !== s) return;
     const show = untouched(t, s.layout);
     layoutBar.hidden = !show;
-    // Room under the slide for the layouts and the toolbar.
-    const pad = show ? 150 : 56;
+    // Room under the slide for the layouts and the toolbar. Once typing starts the layouts go, but the slide keeps
+    // its size until another slide is shown: it doesn't jump under the pointer while it's being filled in.
+    if (show) S.padFor = s.id;
+    else if (S.padFor !== s.id) S.padFor = null;
+    const pad = show || S.padFor === s.id ? 150 : 56;
     if (S.toolbarPad !== pad) { S.toolbarPad = pad; if (S.fit) fit(); }
     if (!show) return;
     if (layoutBar.dataset.for !== s.id + s.layout) {
@@ -742,7 +755,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   function took(j) {
     const id = current()?.id;
+    const bg = S.deck?.background;
     S.deck = normalizeDeck(j.deck);
+    // A new background (here, by undo, or from someone else): every slide loads again with it, and the light or
+    // dark text that goes with it; the thumbnails follow.
+    if (bg && bg !== S.deck.background) {
+      for (const f of S.frames.values()) loadFrame(f);
+      for (const s of slides()) markDirty(s.file);
+    }
     if (j.hashes) S.hashes = j.hashes;
     const i = id ? indexOf(id) : -1;
     if (i >= 0) S.cur = i;
@@ -802,8 +822,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function deleteSlide(i) {
     const s = slides()[i];
     if (!s) return;
-    await run([{ op: "slide.remove", slide: s.id }], "Delete slide");
-    toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: undo } });
+    if (!(await run([{ op: "slide.remove", slide: s.id }], "Delete slide"))) return;
+    // The toast's Undo undoes this delete only, and goes once it is undone (⌘Z); the slide back is the one shown.
+    const entry = S.undo.at(-1);
+    const t = toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: () => { if (S.undo.at(-1) === entry) undo(); } } });
+    if (entry) {
+      const back = entry.undo;
+      entry.undo = async () => { t.remove(); await back(); const k = indexOf(s.id); if (k >= 0) go(k); };
+    }
   }
   function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }
   async function copySlide(i) {
@@ -863,7 +889,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (e.target.closest("#el-bar, .pop, #layout-bar")) return;
     await S.entering;
     if (inside.state.editing) return;
-    inside.editAt(curFile(), w);
+    const typing = await inside.editAt(curFile(), w);
+    // A layout's empty picture: pick one from the computer to fill it.
+    const st = inside.state;
+    if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-image"] != null) pickFile("image");
   });
   stage.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -973,7 +1002,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // An empty picture of a layout selected (or the only one on the slide): the picture goes there.
     const st = inside.state;
     const ph = inside.active && st.file === file && st.info?.attrs?.["data-oa-image"] != null ? st.src : null;
+    // A picture selected (Replace picture): the new one in its place, with its class and its place on the slide.
+    const was = inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
     if (kind === "image") {
+      if (was) {
+        const keep = ["class", "style", "alt"].filter((k) => was[k] != null && was[k] !== "").map((k) => ` ${k}="${esc(was[k])}"`).join("");
+        addToSlide(file, `<img src="${esc(src)}"${keep.includes(" alt=") ? keep : keep + ' alt=""'}>`, "Replace picture", { replace: st.src });
+        return;
+      }
       const dims = await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => resolve({ w: 800, h: 600 }); im.src = URL.createObjectURL(f); });
       if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add image", { replace: ph }); return; }
       const sc = Math.min(1, (S.w * 0.5) / dims.w, (S.h * 0.6) / dims.h);
@@ -1011,6 +1047,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     e.preventDefault();
     if (/^image\//.test(f.type)) addMedia(f, "image"); else if (/^video\//.test(f.type)) addMedia(f, "video");
   });
+
+  // A picture pasted (a screenshot, a chart copied from a sheet): onto the slide, as one dropped. Before the board's
+  // own paste, which takes markup and words.
+  document.addEventListener("paste", (e) => {
+    if (readOnly || S.presenting || !current() || e.target.closest?.("input, textarea, [contenteditable]")) return;
+    const d = e.clipboardData;
+    const f = [...(d?.files || [])].find((x) => /^(image|video)\//.test(x.type));
+    if (!f) return;
+    // Excel, Word or Keynote put a picture next to the words copied: the words win, unless all there is is a picture.
+    const html = d.getData("text/html") || "", plain = (d.getData("text/plain") || "").trim();
+    const onlyImg = !html || /^\s*(<meta[^>]*>\s*)?<img\b[^>]*>\s*$/i.test(html.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/gi, ""));
+    if (!onlyImg || (plain && !html)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    addMedia(f, f.type.startsWith("video/") ? "video" : "image");
+  }, true);
 
   // ---------- keys
 
@@ -1054,6 +1106,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (mod && k === "\\") { e.preventDefault(); S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); return; }
     // A text element selected: a key typed goes into its words (the first one replaces them), before any shortcut.
     if (inside.typable && !mod && !e.altKey && k.length === 1 && !readOnly) { e.preventDefault(); inside.editText(k, performance.timeOrigin + e.timeStamp); return; }
+    // By keyboard: Enter on the page or the strip takes the slide's first part; Tab and Shift+Tab step through its
+    // parts in reading order (Enter then edits one, Escape lets go).
+    if (!mod && !e.altKey && current() && !inside.state.editing) {
+      const onPage = document.activeElement === document.body || document.activeElement?.closest?.("#slide-strip");
+      if (k === "Tab" && inside.active) { e.preventDefault(); stepPart(e.shiftKey ? -1 : 1); return; }
+      if (k === "Enter" && !inside.active && onPage && S.view === "one") {
+        e.preventDefault();
+        const li = document.activeElement?.closest?.(".strip-item"), n = li ? slides().findIndex((x) => x.file === li.dataset.file) : -1;
+        if (n >= 0 && n !== S.cur) go(n);
+        stepPart(1);
+        return;
+      }
+    }
     // An element selected: its own keys (inspect-more.js).
     if (inside.active) {
       if (inside.onKey(e)) return;
@@ -1080,6 +1145,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (t) { e.preventDefault(); setTool(S.tool === t ? null : t); }
   });
   document.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; stage.classList.remove("space"); } });
+  // A slide's parts in reading order: its words, pictures, shapes and tables (a table as one).
+  const PART = new Set(["Heading", "Text", "Image", "Shape", "Table", "Link", "Button"]);
+  async function stepPart(dir) {
+    const file = curFile();
+    if (!file) return;
+    const parts = [];
+    const walk = (list) => { for (const n of list) { if (n.run && PART.has(n.role)) parts.push(n.run); else walk(n.kids || []); } };
+    walk(await inside.layers(file));
+    if (!parts.length || curFile() !== file) return;
+    const cur = inside.active && inside.state.file === file ? String(inside.state.run) : null;
+    const i = parts.findIndex((r) => String(r) === cur);
+    const j = i < 0 ? (dir > 0 ? 0 : parts.length - 1) : (i + dir + parts.length) % parts.length;
+    await inside.select(file, parts[j]);
+  }
   // Focus stays on the page after a click on the strip (so ⌫ deletes the slide there).
   strip.addEventListener("pointerdown", () => { if (inside.active) inside.exit(); });
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { chartData } from "../viewer/sheet-chart.js";
+import { chartData, chartSvg, withUnit } from "../viewer/sheet-chart.js";
 
 function book(values) {
   const model = { book: emptyBook(), sheets: { s1: emptySheet() } };
@@ -181,4 +181,43 @@ test("charts leave out total rows, for every chart type; a running total stays i
   // a running total is data: each row adds one cell to the one above
   const r = book([["Day", "km", "So far"], ["Mon", 3, "=B2"], ["Tue", 8, "=C2+B3"], ["Wed", 5, "=C3+B4"]]);
   assert.deepEqual(chartData(createEngine(r), "s1", "A1:C4", null, r.sheets.s1).series[1].values, [3, 11, 16]);
+});
+
+test("a chart of data rows has no header; a word over years is one", () => {
+  const m = book([["Item", "Q1"], ["Salaries", 120000], ["Rent", 9200], ["Region", 2025], ["North", 4]]);
+  const e = createEngine(m);
+  const d = chartData(e, "s1", "A2:B3");
+  assert.equal(d.head, false);
+  assert.deepEqual(d.labels, ["Salaries", "Rent"]);
+  assert.deepEqual(d.series[0].values, [120000, 9200]);
+  assert.equal(chartData(e, "s1", "A1:B3").head, true);
+  const y = chartData(e, "s1", "A4:B5");
+  assert.equal(y.head, true);
+  assert.equal(y.series[0].name, "2025");
+});
+
+test("a chart's axis and tips show the cells' money sign or percent", () => {
+  const m = book([["Item", "Budget", "Share"], ["Salaries", "$120,000", "60%"], ["Rent", "$9,200", "5%"], ["Ads", "-$4,000", "35%"]]);
+  const e = createEngine(m);
+  assert.equal(chartData(e, "s1", "A1:B4").unit, "$");
+  assert.equal(chartData(e, "s1", "A1:A4").unit, "");
+  const both = chartData(e, "s1", "A1:C4");
+  assert.equal(both.unit, "", "money and percent together: no unit on the axis");
+  assert.deepEqual(both.series.map((s) => s.unit), ["$", "%"], "each series keeps its own");
+  assert.match(chartSvg({ type: "bar" }, both, { w: 400, h: 240 }), /Share · Ads: 35%/);
+  assert.equal(chartData(e, "s1", "C1:C4").unit, "%");
+  assert.match(chartSvg({ type: "bar" }, chartData(e, "s1", "A1:B4"), { w: 400, h: 240 }), />\$100K<\/text>/); assert.match(chartSvg({ type: "bar" }, chartData(e, "s1", "A1:B4"), { w: 400, h: 240 }), /Salaries: \$120K</);
+  assert.equal(chartData(createEngine(book([["Item", "Q1"], ["Salaries", 120000], ["Rent", "$9,200"]])), "s1", "A1:B3").unit, "$", "a bare number among $ ones");
+  assert.equal(withUnit(-4000, "$"), "-$4,000");
+  assert.equal(withUnit(0.35, "%"), "35%");
+  assert.equal(withUnit(0.07, "%"), "7%");
+});
+
+test("a second chart of the same data goes under the first, not on it", () => {
+  const m = book([["Item", "Q1"], ["Salaries", 120000], ["Rent", 9200]]);
+  const a = applySheetOps(m, [{ op: "chart.add", type: "bar", range: "A1:B3" }]).results[0];
+  const b = applySheetOps(m, [{ op: "chart.add", type: "column", range: "A1:B3" }]).results[0];
+  const at = (id) => m.sheets.s1.charts.find((c) => c.id === id).at;
+  assert.equal(at(a.id), "D1");
+  assert.equal(at(b.id), "D13");
 });

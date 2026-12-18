@@ -54,6 +54,49 @@ export function withStyleClass(cls, id) {
 
 // The deck's theme.css as a new deck gets it. --slide-bg is set by the deck's background (deck.json), through the
 // board shim, so the theme only gives its fallback.
+// A dark slide background takes light text: the deck's ink, lines, table fill, placeholders and accent turn
+// light, so every slide stays readable without recolouring each text. A light background (or one that can't be
+// read) changes nothing.
+export function colourLuma(c) {
+  const s = String(c || "").trim().toLowerCase();
+  let r, g, b, m;
+  const NAMED = { black: "#000000", navy: "#000080", midnightblue: "#191970", darkblue: "#00008b", darkslategray: "#2f4f4f", darkslategrey: "#2f4f4f", darkgreen: "#006400", maroon: "#800000", indigo: "#4b0082", purple: "#800080", darkred: "#8b0000", dimgray: "#696969", dimgrey: "#696969", white: "#ffffff" };
+  if (NAMED[s]) return colourLuma(NAMED[s]);
+  if (/^rgba\([^)]*,\s*0(\.0*)?\s*\)$/.test(s) || s === "transparent") return null;
+  if ((m = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/))) {
+    const h = Number(m[1]) / 360, sa = Number(m[2]) / 100, l = Number(m[3]) / 100;
+    const f = (n) => { const k = (n + h * 12) % 12, a = sa * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    [r, g, b] = [f(0), f(8), f(4)];
+    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+  if ((m = s.match(/^#([0-9a-f]{3})$/))) [r, g, b] = [...m[1]].map((h) => parseInt(h + h, 16));
+  else if ((m = s.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/))) [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  else if ((m = s.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/))) [r, g, b] = [m[1], m[2], m[3]].map(Number);
+  else return null;
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+export const isDarkColour = (c) => { const l = colourLuma(c); return l != null && l < 0.18; };
+// theme: the deck's theme.css text, so a colour the deck chose itself (a brand accent, its own light ink) is kept:
+// only the ones still as a new deck has them turn light.
+export const THEME_DEFAULTS = { ink: "#141a2e", "ink-2": "#4a5470", accent: "#3d6df2", line: "#dfe4ee", soft: "#f2f4f9", placeholder: "#a3aab9" };
+export function groundVars(bg, theme = null) {
+  if (!isDarkColour(bg)) return {};
+  const light = {
+    ink: "#f4f6fb", "ink-2": "#c5cce0", accent: "#9db8ff", line: "rgba(255, 255, 255, 0.24)",
+    soft: "rgba(255, 255, 255, 0.10)", placeholder: "rgba(255, 255, 255, 0.45)",
+  };
+  if (theme == null) return light;
+  const out = {};
+  for (const k of Object.keys(light)) {
+    const m = new RegExp(`--${k.replace("-", "\\-")}\\s*:\\s*([^;]+);`).exec(String(theme));
+    const own = m ? m[1].trim().toLowerCase() : null;
+    if (!own || own === THEME_DEFAULTS[k]) out[k] = light[k];
+  }
+  return out;
+}
+
 export function themeCss() {
   const styles = TEXT_STYLES.map((s) => `.${s.cls} { font-size: ${s.size}px; font-weight: ${s.weight}; line-height: ${s.lh}; letter-spacing: ${s.ls};${s.upper ? " text-transform: uppercase; color: var(--accent);" : ""}${s.id === "caption" ? " color: var(--ink-2);" : ""}${s.id === "lead" ? " color: var(--ink-2);" : ""} }`).join("\n");
   return `/* The deck's theme: its fonts, its colours and its eight text styles. Every slide loads this file, so a change
@@ -90,7 +133,7 @@ ${styles}
 body.layout-title, body.layout-section, body.layout-closing { justify-content: center; }
 body.layout-section { gap: 20px; }
 body.layout-bullets { gap: 22px; }
-body.layout-bullets > .t-h2 { margin-bottom: 26px; }
+body.layout-bullets > .t-h2, body.layout-two-columns > .t-h2, body.layout-table > .t-h2 { margin-bottom: 26px; }
 body.layout-quote { justify-content: center; gap: 36px; }
 .oa-quote { font-weight: 600; }
 .oa-bullet { display: list-item; list-style: disc outside; margin-left: 1.2em; padding-left: 0.2em; }
@@ -98,7 +141,7 @@ body.layout-quote { justify-content: center; gap: 36px; }
 .oa-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .oa-image { flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 12px; background: var(--soft); object-fit: cover; display: block; }
 div.oa-image { display: grid; place-items: center; }
-.oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; }
+.oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .oa-table th, .oa-table td { padding: 18px 24px; border-bottom: 2px solid var(--line); text-align: left; vertical-align: top; }
 .oa-table th { background: var(--soft); font-weight: 600; }
 
