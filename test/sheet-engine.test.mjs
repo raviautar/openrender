@@ -245,3 +245,17 @@ test("TODAY and NOW follow the clock the engine is given", () => {
   e.tick();
   assert.equal(at(e, "A1"), 46367);
 });
+
+test("a reference to a formula on another sheet shows the format that formula takes", () => {
+  const model = book([["Item", "Q1"], ["Salaries", 120000], ["Rent", 9200], ["Total", "=SUM(B2:B3)"]]);
+  applySheetOps(model, [
+    { op: "cells.format", range: "B3", fmt: "$#,##0.00" },
+    { op: "sheet.add", name: "Summary", id: "s2" },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B4", "=A1*2", "=Sheet1!A4"]] },
+  ]);
+  const e = engineOf(model);
+  assert.equal(e.fmtOf("s1", 3, 1), "$#,##0.00");
+  assert.equal(e.fmtOf("s2", 0, 0), "$#,##0.00");
+  assert.equal(e.fmtOf("s2", 0, 1), null);
+  assert.equal(e.fmtOf("s2", 0, 2), null);
+});
