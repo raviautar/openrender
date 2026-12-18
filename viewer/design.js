@@ -845,7 +845,9 @@ async function send() {
 
 // An entry is canvas ops and their inverse, or an edit inside a board (inspect.js), which brings its own
 // undo() and redo().
-function undo() {
+async function undo() {
+  // An edit inside an artboard still being written joins the list in a moment: it is the step to take back.
+  if (api.inside?.settled) await api.inside.settled();
   const e = S.undo.pop();
   if (!e) return;
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
@@ -860,7 +862,8 @@ function undo() {
   revealChange(e.inverse, before, "Undid", e.label);
 }
 
-function redo() {
+async function redo() {
+  if (api.inside?.settled) await api.inside.settled();
   const e = S.redo.pop();
   if (!e) return;
   if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); e.custom.redo(); fire("undo"); keepHistory(); return; }

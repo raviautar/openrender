@@ -561,7 +561,15 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // Show it, write it, and put it on the undo list. With a table's row or column selected, it goes to every
   // cell in it.
-  async function commit(patch, label = "Edit", { lockToggle = false } = {}) {
+  // Writes on their way: an undo waits for them, so it takes back the step being written, not the one before it
+  // (the step joins the undo list only once the server has it).
+  const inflight = new Set();
+  function track(p) { inflight.add(p); const done = () => inflight.delete(p); p.then(done, done); return p; }
+  async function settled() { while (inflight.size) await Promise.allSettled([...inflight]); }
+  function commit(...a) { return track(commitNow(...a)); }
+  function commitEdits(...a) { return track(commitEditsNow(...a)); }
+
+  async function commitNow(patch, label = "Edit", { lockToggle = false } = {}) {
     if (!I.active || refuse()) return false;
     if (I.node?.locked && !lockToggle) { toast("Locked: unlock it to change it"); return false; }
     const file = I.file, run = I.run;
@@ -589,7 +597,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Edits to the tree (board-edits.js): written, shown on the live board, one undo step, and the element they say
   // selected afterwards. build: edits, {edits, select}, or text -> either (made again on the file as it is when
   // it is written).
-  async function commitEdits(file, build, label = "Edit", { edit = false } = {}) {
+  async function commitEditsNow(file, build, label = "Edit", { edit = false } = {}) {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return null; }
     const res = await write(file, build);
     if (!res) { D.reloadFrame(file); return null; }
@@ -790,7 +798,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // page may still be a step behind: Tab moves on in the board at once).
   let editedChain = Promise.resolve();
   function onEdited(m) {
-    editedChain = editedChain.then(() => edited(m)).catch((e) => console.error(e));
+    editedChain = track(editedChain.then(() => edited(m)).catch((e) => console.error(e)));
   }
   async function edited(m) {
     const file = m.board;
@@ -896,7 +904,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     get shape() { return I.active && I.node?.role === "Shape"; },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
-    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
+    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore, settled,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).
     down: (e, file, w) => more.down(e, file, w),
