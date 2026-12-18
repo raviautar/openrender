@@ -289,6 +289,7 @@ function exportCtx() {
       const sel = D.E.selection().filter((k) => k.startsWith("b:"));
       return sel.length === 1 ? sel[0].slice(2) : null;
     },
+    playing: () => !!D?.play?.file,
     boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
     html: (file) => downloadBoardHtml(D.boardUrl(file), file),

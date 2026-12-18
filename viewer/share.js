@@ -98,7 +98,7 @@ export async function exportItems(ctx) {
       const boards = ctx.boards?.() || [];
       if (boards.length > 60) items.push({ label: `${boards.length} selected boards as PNGs (.zip)`, icon: "image", disabled: true, tip: "At most 60 boards at once" });
       else if (boards.length > 1) items.push({ label: `${boards.length} selected boards as PNGs (.zip)`, icon: "image", onSelect: () => ctx.png({ boards }, "boards.zip") });
-      else items.push({ label: "Selected board as PNG", icon: "image", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.png({ board }, `${board}.png`) });
+      else items.push({ label: ctx.playing?.() ? "This screen as PNG" : "Selected board as PNG", icon: "image", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.png({ board }, `${board}.png`) });
       items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
       items.push({ label: "Whole design as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => ctx.png({ pdf: true }, "design.pdf") });
     }
