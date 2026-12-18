@@ -12,6 +12,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import * as B from "./board-source.js";
+import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 
@@ -746,13 +747,26 @@ export function initInspect(D, { readOnly = false } = {}) {
     // The board gets the keyboard at once. Keys typed before it is typing in the element are kept there and typed
     // in after the first one (since: when that key was pressed, a time both sides read the same), so a word typed
     // quickly arrives whole.
-    try { it.frame.focus(); } catch {}
+    // A phone's keyboard raised for this by a tap (pinch.js) stays with the page's catcher until the board's words
+    // take the focus: focusing the frame itself first would drop it.
+    const touch = touchKeyboard.holding();
+    if (!touch) try { it.frame.focus(); } catch {}
     draw();
     const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
     // since false: the page opened it itself (a new bullet, a new row); the board types in what was pressed while it
     // was being made.
-    ask(I.file, "edit", { path: I.run, ...how, since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
+    ask(I.file, "edit", { path: I.run, ...how, ...(touch ? { keepFocus: true } : {}), since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
       if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); }
+      if (!ok) { touchKeyboard.drop(); return; }
+      // The phone's keyboard stays with the page's catcher: what is typed there goes on into the words, and the
+      // keyboard's Done ends the typing.
+      if (touch && touchKeyboard.holding()) {
+        const file = I.file;
+        touchKeyboard.forward(
+          (keys) => D.frameWindow(file)?.postMessage({ source: "oa-host", type: "type", keys, t: performance.timeOrigin + performance.now() }, "*"),
+          () => { if (I.editing && I.file === file) ask(file, "stop-edit", { keep: true }); },
+        );
+      }
     });
   }
 
@@ -893,6 +907,10 @@ export function initInspect(D, { readOnly = false } = {}) {
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
     get typable() { return I.active && !I.editing && !!textual(); },
+    // Where the selected element is on screen (null: none).
+    screenRect: () => (I.active ? screenRect() : null),
+    // Type in the selected element with the caret at w (world), as a double-click does.
+    typeAt(w) { const b = I.active && D.canvas.boards[I.file]; if (b) editText({ at: { x: w.x - b.x, y: w.y - b.y } }); },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,

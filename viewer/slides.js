@@ -15,7 +15,7 @@ import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfC
 import { randomId } from "./canvas-ops.js";
 import { singleKeys, K } from "./keys.js";
 import { openPlayer } from "./present.js";
-import { pinchGesture, noPageZoom } from "./pinch.js";
+import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -868,6 +868,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (inside.down(e, file, w)) { if (inside.state.picking) holdKeysFor(inside.state.picking); return; }
     }
     holdKeysFor(inside.enter(file, w));
+  });
+  // A finger's tap on the selected words types in them: the phone's keyboard is raised in the tap itself (pinch.js),
+  // since the slide's frame only starts typing after it.
+  let touchAt = null;
+  stage.addEventListener("pointerdown", (e) => { touchAt = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null; }, true);
+  stage.addEventListener("pointerup", (e) => {
+    const t = touchAt;
+    touchAt = null;
+    if (!t || e.pointerType !== "touch" || readOnly || S.tool || S.presenting || !inside.typable) return;
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || inside.state.file !== curFile()) return;
+    const r = inside.screenRect(), b = stage.getBoundingClientRect();
+    if (!r) return;
+    const x = e.clientX - b.left, y = e.clientY - b.top;
+    if (x < r.x - 4 || y < r.y - 4 || x > r.x + r.w + 4 || y > r.y + r.h + 4) return;
+    touchKeyboard.raise(e.clientX, e.clientY);
+    inside.typeAt(D.toWorld(e.clientX, e.clientY));
   });
   function holdKeysFor(entering) {
     // Keys still held for an earlier click stay: they are pressed again once this one's selection is there.
