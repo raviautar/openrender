@@ -742,6 +742,8 @@ function afterData() {
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
     S.pageId = null;
     const left = S.shown.pages;
+    // The board being played went with its page: Play closes (no hash change would tell it).
+    if (P?.file && !S.shown.boards[P.file]) P.close();
     go(left[Math.min(Math.max(S.pageAt ?? 0, 0), left.length - 1)]?.id ?? null, false);
     return;
   }

@@ -157,6 +157,7 @@ export function initPlay(D) {
     if (!b) { close(); return; }
     const was = P.file;
     P.file = file;
+    P.page = D.pageOf(b);      // where back goes, also once the board is gone (an agent deleted it)
     document.body.classList.add("play-open");
     document.body.classList.toggle("play-fill", P.fill);
     stageEl.hidden = false;
@@ -225,8 +226,8 @@ export function initPlay(D) {
   // ← : back to the canvas, on the board's page.
   function back() {
     const b = P.file && D.canvas.boards[P.file];
-    const page = b ? D.pageOf(b) : null;
-    const file = P.file;
+    const page = b ? D.pageOf(b) : P.page ?? null;
+    const file = b ? P.file : null;
     close();
     D.go(page, true);
     if (file) D.showBoard(file);
