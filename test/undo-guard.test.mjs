@@ -83,3 +83,11 @@ test("two steps on the same element undo in order with nothing changed outside (
     assert.equal(s, done.at(-1).text, JSON.stringify(steps));
   }
 });
+
+test("look-alike elements are told apart by what is in them (a picture in a figure)", () => {
+  const fig = (n) => `  <figure><img src="${n}.jpg"></figure>\n`;
+  const S = page(fig("a") + fig("b") + fig("c"));
+  const out = B.applyEdits(S, [{ op: "move", path: [0, 2], index: 0 }]);
+  const changed = B.applyEdits(out.text, [{ op: "insert", parent: [0], index: 0, html: '<figure><img src="new.jpg"></figure>' }]).text;
+  assert.throws(() => B.applyEdits(changed, out.inverse), /not in the board any more/);
+});

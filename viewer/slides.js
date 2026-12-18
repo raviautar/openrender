@@ -780,14 +780,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const e = S.undo.pop();
     if (!e) { toast("Nothing to undo"); return; }
     undoing = true;
-    try { if ((await e.undo()) !== false) S.redo.push(e); } finally { undoing = false; }
+    try { const ok = await e.undo(); if (ok !== false && ok !== null) S.redo.push(e); fire("undid"); } finally { undoing = false; }
   }
   async function redo() {
     if (undoing) return;
     const e = S.redo.pop();
     if (!e) { toast("Nothing to redo"); return; }
     undoing = true;
-    try { if ((await e.redo()) !== false) S.undo.push(e); } finally { undoing = false; }
+    try { const ok = await e.redo(); if (ok !== false && ok !== null) S.undo.push(e); fire("undid"); } finally { undoing = false; }
   }
 
   // ---------- slides

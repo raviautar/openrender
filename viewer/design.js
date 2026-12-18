@@ -860,6 +860,7 @@ async function undo() {
   if (api.inside?.settled) await api.inside.settled();
   const e = S.undo.pop();
   if (!e) return;
+  fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
   if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
@@ -876,6 +877,7 @@ async function redo() {
   if (api.inside?.settled) await api.inside.settled();
   const e = S.redo.pop();
   if (!e) return;
+  fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
   if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }

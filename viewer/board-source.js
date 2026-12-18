@@ -416,10 +416,12 @@ function insertAt(s, root, parentPath, index, html, lead) {
 const GONE = "that element is not in the board any more";
 const words = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 const styleSig = (css) => parseStyle(css || "").map(([p, v]) => p + ":" + v).sort().join(";");
-function sigOf(s, k) {
+// The element and everything in it (a picture in a figure counts), so a look-alike neighbour isn't taken for it.
+function shapeOf(k) {
   const attrs = k.attrs.filter((a) => a.name !== "style").map((a) => a.name + "=" + (a.value ?? "")).sort().join(",");
-  return k.tag + "|" + attrs + "|" + styleSig(attrOf(k, "style")) + "|" + words(textOf(k, s));
+  return k.tag + "|" + attrs + "|" + styleSig(attrOf(k, "style")) + "[" + kids(k).map(shapeOf).join(",") + "]";
 }
+const sigOf = (s, k) => shapeOf(k) + "|" + words(textOf(k, s));
 function spanAt(s, path, count = 1) {
   if (!Array.isArray(path) || !path.length) return null;
   const p = path.length > 1 ? nodeAt(parse(s), path.slice(0, -1)) : bodyOf(parse(s));

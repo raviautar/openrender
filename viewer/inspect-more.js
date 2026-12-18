@@ -21,7 +21,7 @@ export function initInspectMore(X) {
   const M = { table: null, srcOf: new Map(), sib: null, guides: [], line: null, ghost: null, menuAt: null, drag: null };
 
   // An undo or redo moves it back: the next nudge goes on from where the board says it is.
-  D.on?.("undo", () => { M.nudged = null; });
+  D.on?.("undid", () => { M.nudged = null; });
   const board = () => D.canvas.boards[I.file];
   const toScreen = (x, y) => { const b = board(); return D.toScreen(b.x + x, b.y + y); };
   const can = () => !X.readOnly && !!I.src;
