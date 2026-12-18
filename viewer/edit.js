@@ -1651,7 +1651,12 @@ export function initEdit(D) {
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
-      b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), false); });
+      b.addEventListener("click", () => {
+        if (b.getAttribute("aria-disabled") === "true") return;
+        // On a phone the bar has no Select button (a finger pans and taps anyway): a tool tapped again puts it down.
+        if (E.tool === t() && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
+        setTool(t(), false);
+      });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), true); });
     }
     bar.querySelector(".ask").addEventListener("click", () => D.hooks.ask?.([...E.sel]));

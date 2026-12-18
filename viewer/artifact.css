@@ -405,6 +405,12 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .play-left { min-width: 0; }
   .play-right [data-p="full"], .play-right [data-p="reload"] { display: none; }
 }
+/* A phone: one finger already pans and taps select, so the bar drops Select and Hand and starts at the making tools
+   (tap one, use it, it puts itself down; tap it again to put it down sooner). */
+@media (max-width: 640px) and (hover: none) and (pointer: coarse) {
+  .toolbar [data-tool="select"], .toolbar [data-tool="hand"], .toolbar [data-tool="hand"] + .sep { display: none; }
+  .toolbar .icon-btn { width: 40px; height: 40px; }
+}
 /* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* A toast sits above the bottom tool bar, not over its tools ("Locked: unlock it to move it", "Moved to …"). */
