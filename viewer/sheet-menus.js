@@ -1019,8 +1019,6 @@ export function createMenus(X) {
       { label: "Version history", iconHtml: si("history"), onSelect: () => X.side.openHistory() },
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
-      { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(A.id)}`).then(() => toast("Link copied")) },
-      { label: "Open chat", icon: "chat", onSelect: () => X.ctx.chat()?.open("") },
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), onSelect: () => X.undo() },
@@ -1036,6 +1034,9 @@ export function createMenus(X) {
       { label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() },
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
+        // Copy link and Open chat sit here, as in a doc's, a dashboard's and a design system's ···
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(A.id)}`).then(() => toast("Link copied")) },
+        { label: "Open chat", icon: "chat", onSelect: () => X.ctx.chat()?.open("") },
         { label: "Import CSV", iconHtml: si("csv"), disabled: G.readOnly, onSelect: () => X.side.importFile("csv") },
         { label: "Import from Excel", iconHtml: si("excel"), disabled: G.readOnly, onSelect: () => X.side.importFile("xlsx") },
         { label: "Refresh", icon: "refresh", onSelect: () => H.refresh() },
