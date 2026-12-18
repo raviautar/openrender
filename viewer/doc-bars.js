@@ -257,7 +257,7 @@ export function initDocBars(ctx) {
       { label: "Strikethrough", iconHtml: DI.strike, hint: K("⇧⌘X"), onSelect: () => { E.toggleMark("s"); syncBar(); } },
     ]);
     if (a === "color" || a === "bg") return colorCard(b, a);
-    if (a === "list") return openMenu(b, listItems());
+    if (a === "list") return page.suggesting?.() ? toast("Switch to Editing to make a list") : openMenu(b, listItems());
     if (a === "spacing") return openMenu(b, [1, 1.15, 1.5, 2].map((v) => ({ label: String(v), checked: (E.state()?.spacing || 1) === v, onSelect: () => E.setAttr("spacing", v) })));
     if (a === "align") return openMenu(b, [["left", "Align left", DI.alignLeft], ["center", "Align center", DI.alignCenter], ["right", "Align right", DI.alignRight], ["justify", "Justify", DI.alignJustify]].map(([v, l, ic]) => ({ label: l, iconHtml: ic, checked: (E.state()?.align || "left") === v, onSelect: () => E.setAttr("align", v) })));
     if (a === "link") return linkMenu(b);
@@ -600,7 +600,7 @@ export function initDocBars(ctx) {
       { label: "Image…", iconHtml: DI.media, onSelect: () => run("image") },
       { label: "Video…", iconHtml: DI.video, onSelect: () => run("video") },
     ]);
-    if (d === "list") openMenu(b, listItems());
+    if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, listItems()); }
     if (d === "plus") openMenu(b, [
       { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
       { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
