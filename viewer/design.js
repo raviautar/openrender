@@ -19,7 +19,7 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, toast, confirmDialog, openMenu, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
@@ -115,7 +115,8 @@ async function fetchCanvas() {
 }
 
 async function loadData() {
-  const j = await fetchCanvas();
+  const pre = SHOWN_VERSION ? null : takePrefetch("canvas");
+  const j = await (pre ? pre.catch(() => fetchCanvas()) : fetchCanvas());
   S.server = normalize(j.canvas);
   S.rev = j.rev;
   rebuildData();
@@ -133,9 +134,14 @@ function boardUrl(file) {
 async function loadBackgrounds() {
   if (SHOWN_VERSION) return;
   try {
-    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/backgrounds`);
-    if (!res.ok) return;
-    Object.assign(S.bg, await res.json());
+    const pre = takePrefetch("backgrounds");
+    let bg = pre ? await pre.catch(() => null) : null;
+    if (!bg) {
+      const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/backgrounds`);
+      if (!res.ok) return;
+      bg = await res.json();
+    }
+    Object.assign(S.bg, bg);
     for (const f of Object.keys(S.shown?.boards || {})) if (!(f in S.bg)) S.bg[f] = "#fff";
     for (const it of S.items.values()) it.el.style.background = S.bg[it.file] || "#fff";
   } catch {}

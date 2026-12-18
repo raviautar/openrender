@@ -2,7 +2,7 @@
 // whiteboard), with comments pinned on it and a chat with the agent beside it.
 // Live from /api/events.
 
-import { api, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -41,7 +41,8 @@ start().catch((e) => showGone("Could not open this artifact", e.message));
 
 async function start() {
   try {
-    A = await api.get(id);
+    const pre = takePrefetch("meta");
+    A = await (pre ? pre.catch(() => api.get(id)) : api.get(id));
   } catch (e) {
     showGone("No artifact here", `There is no artifact with the id “${id}”. It may have been deleted.`);
     return;

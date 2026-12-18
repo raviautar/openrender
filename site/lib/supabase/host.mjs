@@ -237,7 +237,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
   async function fetchHead(supabase, id) {
-    const { data, error } = await supabase.from("renders").select("id, rev").eq("id", id).is("deleted_at", null).maybeSingle();
+    const { data, error } = await supabase.from("renders").select("id, rev, kind").eq("id", id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
@@ -545,6 +545,44 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     });
   }
 
+  // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
+  // one import after another) and its first reads already on their way (window.__orPre, taken by the viewer).
+
+  const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
+  function moduleGraph(entry) {
+    if (graphs.has(entry)) return graphs.get(entry);
+    const seen = new Set();
+    const walk = (f) => {
+      if (seen.has(f) || !/^[\w-]+\.js$/.test(f)) return;
+      let src;
+      try { src = fs.readFileSync(path.join(repoRoot, "viewer", f), "utf8"); } catch { return; }
+      seen.add(f);
+      // Static imports only: what loads before the page can do anything.
+      for (const m of src.matchAll(/^\s*(?:import|export)\b[^"'`;]*?from\s*["']\.\/([\w-]+\.js)["']|^\s*import\s*["']\.\/([\w-]+\.js)["']/gm)) walk(m[1] || m[2]);
+    };
+    walk(entry);
+    const out = [...seen].map((f) => `/viewer/${f}`);
+    graphs.set(entry, out);
+    return out;
+  }
+  const KIND_MODULE = { design: "design.js", whiteboard: "whiteboard.js", slides: "slides.js", doc: "doc.js", sheet: "sheet.js", data: "dash.js", "design-system": "ds.js" };
+
+  function withHeadStart(r, id, kind, q) {
+    if (q.has("version") || q.has("export") || q.has("embed")) return r;
+    const mods = [...new Set([...moduleGraph("artifact.js"), ...(KIND_MODULE[kind] ? moduleGraph(KIND_MODULE[kind]) : [])])];
+    const base = `/api/artifacts/${encodeURIComponent(id)}`;
+    const reads = { meta: base, ...(kind === "design" ? { canvas: `${base}/canvas`, backgrounds: `${base}/canvas/backgrounds` } : {}) };
+    const start = `<script>window.__orPre=(function(u){var o={},k;for(k in u){o[k]=fetch(u[k]).then(function(r){if(!r.ok)throw new Error(String(r.status));return r.json()});o[k].catch(function(){})}return o})(${JSON.stringify(reads).replace(/</g, "\\u003c")})</script>`;
+    const links = mods.map((m) => `<link rel="modulepreload" href="${m}">`).join("");
+    const html = r.body.toString("utf8");
+    const at = html.indexOf("</head>");
+    if (at < 0) return r;
+    const body = Buffer.from(html.slice(0, at) + start + links + html.slice(at));
+    const headers = { ...r.headers, "content-length": body.length };
+    delete headers.etag;
+    return { ...r, headers, body };
+  }
+
   // One open of a render's page: a view in its activity and opened_at, in one statement (public.record_view), without
   // touching its content, so other instances keep their copy.
   async function opened(supabase, user, id, method, body) {
@@ -620,8 +658,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          if (!(await fetchHead(supabase, id))) return jsonOut(404, { error: `no artifact ${id}` });
-          return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+          const head = await fetchHead(supabase, id);
+          if (!head) return jsonOut(404, { error: `no artifact ${id}` });
+          const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+          return method === "GET" && r.status === 200 ? withHeadStart(r, id, head.kind, u.searchParams) : r;
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {
