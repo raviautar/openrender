@@ -150,9 +150,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from.
-    async writeBoard(file, html, base) {
+    async writeBoard(file, html, base, { keepalive = false } = {}) {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/deck/ops`, {
-        method: "POST", headers: { "content-type": "application/json" },
+        method: "POST", headers: { "content-type": "application/json" }, keepalive,
         body: JSON.stringify({ ops: [{ op: "slide.html", slide: file, html, base }], client: CLIENT }),
       });
       if (res.ok) {

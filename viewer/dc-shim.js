@@ -372,6 +372,7 @@
     if (typeof initial === "string" && initial) { try { document.execCommand("insertText", false, initial); } catch (e) {} }
     el.addEventListener("keydown", onEditKey);
     el.addEventListener("blur", onEditBlur);
+    el.addEventListener("input", onEditInput);
     // The keys pressed here since the page asked for this (since), in order with the ones still on their way. With
     // no since (the page opened the element itself, after a new bullet or a new table row): the ones pressed in the
     // last moment, while it was being made.
@@ -434,15 +435,15 @@
   function unTab(p) { tabbed = tabbed.filter(function (x) { return x !== String(p); }); }
   var TEXT_TAGS = { H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, P: 1, LI: 1, SPAN: 1, DIV: 1, BLOCKQUOTE: 1, FIGCAPTION: 1, LABEL: 1, SMALL: 1, STRONG: 1, EM: 1, A: 1 };
   // The texts on a slide one can type in, in reading order: leaves that show, not a picture, a shape or a locked
-  // one, nor a table's cells (Tab moves inside a table on its own).
+  // one. A table's cells are among them, so Tab from a heading goes into its table (inside, Tab goes cell by cell).
   function textStops() {
     var out = [];
     var all = document.body ? document.body.querySelectorAll("*") : [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
-      if (!TEXT_TAGS[el.tagName] || !isLeaf(el) || el.closest("table, svg, [data-oa-locked], [data-oa-image], [data-oa-shape]")) continue;
+      if (!(TEXT_TAGS[el.tagName] || el.tagName === "TD" || el.tagName === "TH") || !isLeaf(el) || el.closest("svg, [data-oa-locked], [data-oa-image], [data-oa-shape]")) continue;
       if (!el.getClientRects().length) continue;
-      if (!el.innerText.trim() && !el.hasAttribute("data-oa-placeholder") && el !== (editing && editing.el)) continue;
+      if (!el.innerText.trim() && !el.hasAttribute("data-oa-placeholder") && !/^T[DH]$/.test(el.tagName) && el !== (editing && editing.el)) continue;
       out.push(el);
     }
     return out;
@@ -479,6 +480,8 @@
     return true;
   }
   function onEditBlur() { stopEdit(true); }
+  // Each change of the words goes to the page as it is typed, so leaving the page keeps them.
+  function onEditInput() { if (editing) post({ type: "typing", path: editing.path, text: editing.el.innerText.replace(/\n$/, "") }); }
   function stopEdit(keep, nav, to) {
     if (!editing) return;
     // Keys still held go in first (one of them may end the words itself).
@@ -487,6 +490,7 @@
     editing = null;
     ed.el.removeEventListener("keydown", onEditKey);
     ed.el.removeEventListener("blur", onEditBlur);
+    ed.el.removeEventListener("input", onEditInput);
     ed.el.removeAttribute("contenteditable");
     ed.el.removeAttribute("data-oa-editing");
     var text = ed.el.innerText.replace(/\n$/, "");

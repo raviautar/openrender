@@ -33,10 +33,13 @@ export function initInspect(D, { readOnly = false } = {}) {
   };
   let more = null;                   // the element menu, tables, moving and sizing (inspect-more.js)
   const models = new Map();          // file -> Promise of {text, root, runTree, nodes, byRun, bySrc}
+  const modelNow = new Map();        // file -> the last of those that arrived (for leaving the page: no waiting)
   const listeners = new Set();
   const emit = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } };
 
   // ---------- talking to the shim
+
+  let draft = null;
 
   let reqN = 0;
   const waits = new Map();
@@ -45,6 +48,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (!m || m.source !== "oa-board") return;
     if (m.type === "reply" && waits.has(m.req)) { waits.get(m.req)(m.data); waits.delete(m.req); }
     if (m.type === "edited") onEdited(m);
+    // The words of the element being typed in, as they are now: saved at once if the page is left meanwhile.
+    if (m.type === "typing" && m.board === I.file) draft = { file: m.board, path: m.path, text: String(m.text) };
     // A shortcut pressed while typing in the board (bold, a list, bigger text...).
     if (m.type === "key" && I.editing && m.board === I.file) more?.typingKey(m);
   });
@@ -92,7 +97,7 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   function model(file) {
     if (!models.has(file)) {
-      const p = buildModel(file).catch((e) => { models.delete(file); throw e; });
+      const p = buildModel(file).then((m) => { modelNow.set(file, m); return m; }).catch((e) => { models.delete(file); throw e; });
       models.set(file, p);
     }
     return models.get(file);
@@ -673,6 +678,33 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // ---------- words typed in place
 
+  // Leaving the page (Home, another render, closing the tab) while typing in an element: its words are written
+  // now, in a request that outlives the page. Switching away (another app, another tab): typing stops, so the words
+  // are written the usual way.
+  function saveDraftNow() {
+    const d = draft;
+    draft = null;
+    if (!d || readOnly) return;
+    const mm = modelNow.get(d.file);
+    const node = mm?.byRun.get(pathKey(d.path));
+    if (!mm || !node?.src || node.made) return;
+    let next;
+    try { next = B.applyEdits(mm.text, [{ path: node.src, tag: node.tag, text: d.text }]).text; } catch { return; }
+    if (next === mm.text) return;
+    const base = B.textHash(mm.text);
+    try {
+      if (D.writeBoard) D.writeBoard(d.file, next, base, { keepalive: true });
+      else fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+        method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ ops: [{ op: "board.html", file: d.file, html: next, base }], client: D.CLIENT }),
+      });
+    } catch {}
+  }
+  addEventListener("pagehide", saveDraftNow);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && I.editing) ask(I.file, "stop-edit", { keep: true });
+  });
+
   // initial: a key typed on the element (it replaces the words), or {at: {x, y}}: the caret at that point of the
   // board (a double-click). since: when the key or the click was (performance.timeOrigin + event.timeStamp).
   function editText(initial, since) {
@@ -744,6 +776,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       // Tab in a cell: the board keeps the keyboard, typing on in the next cell.
       if (!m.nav) D.stage.focus({ preventScroll: true });
     }
+    if (!m.changed && draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
     if (m.changed) {
       const mdl = await model(file).catch(() => null);
       const node = mdl?.byRun.get(pathKey(m.path));
@@ -751,6 +784,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         node.words = String(m.text).slice(0, 48);
         const res = await write(file, [{ path: node.src, tag: node.tag, text: m.text }]);
         if (res && !res.same) record(file, res.before, res.edits, "Edit text");
+        if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
     }
