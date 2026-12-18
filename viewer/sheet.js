@@ -745,6 +745,9 @@ export async function startSheet(A, ctx) {
     if (t && !g) return;
     const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
     if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, range: rangeText({ ...tg, r2: r }) }]); return; }
+    // A header typed just right of a table's header row: a new column of that table, as in Excel.
+    const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
+    if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, range: rangeText({ ...tg, c2: c }) }]); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
     if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);

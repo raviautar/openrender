@@ -227,7 +227,11 @@ export function createSide(X) {
       const g = parseRange(t.range);
       if (!g) { b.hidden = true; return; }
       const box = grid.boxOf({ r1: g.r1, c1: g.c2, r2: g.r1, c2: g.c2 });
-      b.hidden = box.y < 22 || box.x + box.w < 46;
+      // It sits on the cell beside the header: gone while that cell has words, is selected or is typed in, so it
+      // never hides a header written there.
+      const r = g.r1, c = g.c2 + 1, cell = X.cell(r, c);
+      const busy = (cell && (cell.v != null && cell.v !== "" || cell.f)) || (G.sel.r === r && G.sel.c === c) || (G.editing && G.editing.r === r && G.editing.c === c);
+      b.hidden = box.y < 22 || box.x + box.w < 46 || !!busy;
       b.classList.toggle("on", !!(t.filters || t.query));
       b.style.transform = `translate(${box.x + box.w + 6}px, ${box.y + (box.h - 22) / 2}px)`;
     });
