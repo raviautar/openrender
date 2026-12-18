@@ -706,6 +706,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     let k = null;
     if (mod && !e.altKey && e.key.toLowerCase() === "a") k = "SelectAll";
     else if (mod || (e.altKey && e.key.length !== 1)) return false;
+    else if (e.key === "Tab") k = e.shiftKey ? "BackTab" : "Tab";
     else if (e.key.length === 1 || ["Backspace", "Delete", "Enter", "Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) k = e.key;
     if (!k) return false;
     e.preventDefault();
@@ -782,7 +783,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (I.active && I.file === file && pathKey(I.run) === pathKey(m.to)) {
         I.editing = true;
         D.item(file)?.el.classList.add("inspect-editing");
-        ask(file, "edit", { path: m.to });
+        ask(file, "edit", { path: m.to, end: m.nav === "tab" });
         draw();
       }
     } else if (m.nav === "next") {

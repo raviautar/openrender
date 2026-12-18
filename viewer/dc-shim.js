@@ -298,7 +298,7 @@
   // it to type in an element; the ask is on its way): kept a moment, and typed in that element once it is ready.
   // A design's board is left alone (its own fields and scripts take keys).
   var early = [];
-  var TYPED = { Backspace: 1, Delete: 1, Enter: 1, Escape: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };
+  var TYPED = { Tab: 1, Backspace: 1, Delete: 1, Enter: 1, Escape: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };
   // Just after typing starts, keys reach this element two ways: the ones the page caught before the slide had the
   // keyboard come as messages (type), the rest are pressed here. The browser runs a key pressed here before a
   // message that is already waiting, so for a moment both are held, put in the order they were pressed (each has
@@ -327,7 +327,7 @@
     if (editing) {
       // Typing has just started (or keys are still held): this key waits its turn with the others.
       if (!held.length && nowAbs() > settleUntil) return;
-      if (isTypedKey(e)) { e.preventDefault(); e.stopPropagation(); hold(e.key, performance.timeOrigin + e.timeStamp); }
+      if (isTypedKey(e)) { e.preventDefault(); e.stopPropagation(); hold(e.key === "Tab" && e.shiftKey ? "BackTab" : e.key, performance.timeOrigin + e.timeStamp); }
       else flushHeld();
       return;
     }
@@ -335,10 +335,10 @@
     if (!isTypedKey(e)) return;
     var t = performance.timeOrigin + e.timeStamp;
     early = early.filter(function (x) { return x.t > t - 3000; });
-    early.push({ k: e.key, t: t });
+    early.push({ k: e.key === "Tab" && e.shiftKey ? "BackTab" : e.key, t: t });
     e.preventDefault();
   }, true);
-  function edit(path, initial, point, since) {
+  function edit(path, initial, point, since, end) {
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
     var at = tabbed.indexOf(String(path));
@@ -362,6 +362,8 @@
         var c = document.caretRangeFromPoint(point.x, point.y);
         if (c && el.contains(c.startContainer)) { c.collapse(true); r = c; }
       }
+      // Tab to a text on a slide: its words stay, the caret after them.
+      if (end) r.collapse(false);
       var s = getSelection();
       s.removeAllRanges();
       s.addRange(r);
@@ -396,6 +398,7 @@
       // Without a path, "next" would make the page add a table row: just stop typing then.
       if (!np) { stopEdit(true, null); return; }
       stopEdit(true, "next", np);
+      unTab(np);
       edit(np);
       tabbed.push(String(np));
       return;
@@ -403,20 +406,51 @@
     // An empty bullet ends the list only at its end: one between others just stops typing.
     stopEdit(true, !isBullet ? null : !empty ? "bullet" : afterBullet && !nextBullet ? "bullet-end" : null);
   }
+  // Tab and Shift-Tab: in a table cell, the next and the previous cell. Elsewhere on a slide, the next and the
+  // previous text on it (the heading, then each bullet), as the slide reads; at either end Tab stays where it is.
+  // The next one takes the typing at once, so what is typed next lands there and not on the page; the page writes
+  // the one left and asks for this one too (edit() above keeps it as it is).
+  function tabKey(back) {
+    if (!editing) return;
+    var cur = editing.el, t = /^T[DH]$/.test(cur.tagName) && cur.closest("table"), next;
+    if (t) {
+      var cells = [].slice.call(t.querySelectorAll("th, td")).filter(function (c) { return c.closest("table") === t; });
+      next = cells[cells.indexOf(cur) + (back ? -1 : 1)];
+      var cp = next && pathOf(next);
+      stopEdit(true, back ? "prev" : "next", cp || null);
+      if (cp) { unTab(cp); edit(cp); tabbed.push(String(cp)); } else document.body.focus();
+      return;
+    }
+    var texts = textStops(), i = texts.indexOf(cur);
+    next = i >= 0 ? texts[i + (back ? -1 : 1)] : null;
+    var np = next && pathOf(next);
+    if (!np) return;
+    stopEdit(true, "tab", np);
+    unTab(np);
+    edit(np, null, null, null, true);
+    tabbed.push(String(np));
+  }
+  // Going back to one the page has not asked for yet (it is behind): that old ask must not keep this one shut.
+  function unTab(p) { tabbed = tabbed.filter(function (x) { return x !== String(p); }); }
+  var TEXT_TAGS = { H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, P: 1, LI: 1, SPAN: 1, DIV: 1, BLOCKQUOTE: 1, FIGCAPTION: 1, LABEL: 1, SMALL: 1, STRONG: 1, EM: 1, A: 1 };
+  // The texts on a slide one can type in, in reading order: leaves that show, not a picture, a shape or a locked
+  // one, nor a table's cells (Tab moves inside a table on its own).
+  function textStops() {
+    var out = [];
+    var all = document.body ? document.body.querySelectorAll("*") : [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!TEXT_TAGS[el.tagName] || !isLeaf(el) || el.closest("table, svg, [data-oa-locked], [data-oa-image], [data-oa-shape]")) continue;
+      if (!el.getClientRects().length) continue;
+      if (!el.innerText.trim() && !el.hasAttribute("data-oa-placeholder") && el !== (editing && editing.el)) continue;
+      out.push(el);
+    }
+    return out;
+  }
   function onEditKey(e) {
     if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
-    // In a table cell, Tab and Shift-Tab go to the next and the previous cell.
-    else if (e.key === "Tab" && /^T[DH]$/.test(editing && editing.el.tagName)) {
-      e.preventDefault();
-      // The next cell takes the typing at once, so what is typed next lands there and not on the page; the page
-      // writes the cell left and asks for this one too (edit() above keeps it as it is).
-      var cell = editing.el, t = cell.closest("table"), cells = t ? [].slice.call(t.querySelectorAll("th, td")).filter(function (c) { return c.closest("table") === t; }) : [];
-      var next = cells[cells.indexOf(cell) + (e.shiftKey ? -1 : 1)];
-      var np = next && pathOf(next);
-      stopEdit(true, e.shiftKey ? "prev" : "next", np || null);
-      if (np) { edit(np); tabbed.push(String(np)); } else document.body.focus();
-    }
+    else if (e.key === "Tab") { e.preventDefault(); tabKey(e.shiftKey); }
     // The text shortcuts belong to the page (bold, lists, bigger text...): pass them up.
     else if ((e.metaKey || e.ctrlKey) && !/^[acvxz]$/i.test(e.key)) {
       post({ type: "key", key: e.key, code: e.code, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey });
@@ -432,6 +466,7 @@
       try {
         if (k === "Escape") { stopEdit(true); continue; }
         if (k === "Enter") { enterKey(); continue; }
+        if (k === "Tab" || k === "BackTab") { tabKey(k === "BackTab"); continue; }
         if (k === "Backspace") document.execCommand("delete");
         else if (k === "Delete") document.execCommand("forwardDelete");
         else if (k === "SelectAll") document.execCommand("selectAll");
@@ -597,7 +632,7 @@
         case "info": out = info(m.path); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
-        case "edit": out = edit(m.path, m.initial, m.at, m.since); break;
+        case "edit": out = edit(m.path, m.initial, m.at, m.since, m.end); break;
         case "type": {
           var keys = m.keys || [], t = m.t != null ? m.t : nowAbs();
           if (editing) for (var ki = 0; ki < keys.length; ki++) hold(keys[ki], t);
