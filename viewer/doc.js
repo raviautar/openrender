@@ -113,6 +113,7 @@ export async function startDoc(A, ctx) {
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
       canComment: () => !D.version,
+      docPath: `/a/${enc(A.id)}`,
       headingName: (slug) => headings(E.blocks).find((x) => x.slug === slug)?.text || "",
     },
   });
@@ -186,7 +187,8 @@ export async function startDoc(A, ctx) {
 
   // ---------- tabs
 
-  async function openTab(tid, { keepScroll = false, restore = true } = {}) {
+  // restore: go back to where the reader was in that tab (opening the doc, picking a tab); a jump to a match or a comment doesn't.
+  async function openTab(tid, { keepScroll = false, restore = false } = {}) {
     savePos();
     await flush();
     const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
@@ -364,9 +366,9 @@ export async function startDoc(A, ctx) {
       const t = e.target;
       const tabEl = t.closest("[data-tab]");
       if (t.closest(".ol-exp")) { const id = tabEl.dataset.tab; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderOutline(); return; }
-      if (t.closest(".ol-name")) { closeOutline(); if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab); return; }
+      if (t.closest(".ol-name")) { closeOutline(); if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab, { restore: true }); return; }
       if (t.closest(".ol-more")) { tabMenu(t.closest(".ol-more"), tabEl.dataset.tab); return; }
-      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); closeOutline(); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab, { restore: false }); jumpTo(b.dataset.slug); return; }
+      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); closeOutline(); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab); jumpTo(b.dataset.slug); return; }
       if (t.closest(".ol-new")) { newTab(); return; }
     });
     el.querySelector(".ol-pin input")?.addEventListener("change", (e) => { setPinned(e.target.checked); });
@@ -491,7 +493,8 @@ export async function startDoc(A, ctx) {
     const b = p && E.blocks[Math.min(p.i, E.blocks.length - 1)];
     const el = b && E.els.get(b.id);
     if (!el) return false;
-    const go = () => { if (holding && D.tab === tab && el.isConnected) stage.scrollTop += el.getBoundingClientRect().top - stage.getBoundingClientRect().top + p.dy; };
+    // The block is looked up each time: comments and suggestions redraw it right after the tab opens.
+    const go = () => { const e2 = E.els.get(b.id); if (holding && D.tab === tab && e2?.isConnected) stage.scrollTop += e2.getBoundingClientRect().top - stage.getBoundingClientRect().top + p.dy; };
     holding = true;
     go();
     // Images and fonts that arrive late move the words: the place holds until they're in or the reader scrolls.
@@ -505,11 +508,12 @@ export async function startDoc(A, ctx) {
   addEventListener("pagehide", savePos);
 
   // A link to a heading or a tab (pasted, Back and Forward, or a link in the doc) goes there in the open doc.
+  // Hashes other parts of the page own (#comment-..., #chat) are theirs.
   function follow(hash) {
-    if (!hash || hash.startsWith("#comment-")) return false;
+    if (!hash || hash.startsWith("#comment-") || hash === "#chat") return false;
     const p = new URLSearchParams(hash.slice(1));
     const tab = p.get("tab"), hh = p.get("h");
-    if (!tab && !hh) return jumpTo(decodeURIComponent(hash.slice(1)));
+    if (!tab && !hh) { try { return jumpTo(decodeURIComponent(hash.slice(1))); } catch { return false; } }
     const go = async () => {
       if (tab && tab !== D.tab && D.info.tabs.some((t) => t.id === tab)) await openTab(tab, { restore: !hh });
       if (hh) jumpTo(hh);

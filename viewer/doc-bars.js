@@ -353,15 +353,26 @@ export function initDocBars(ctx) {
   function openLink(href) {
     if (!href) return;
     if (href.startsWith("#")) { page.follow?.(href); return; }
+    // A link to a heading or tab of this same doc (a heading's Copy link) stays in this page.
+    try { const u = new URL(href, location.href); if (u.origin === location.origin && u.pathname === page.docPath && u.hash && page.follow?.(u.hash)) return; } catch {}
     window.open(href, "_blank", "noopener");
   }
   // A click on a link while writing: where it goes, with Open, Copy, Edit and Remove. The caret stays where it was put.
   function linkPeek(linkEl, href) {
     const tx = linkEl.closest(".tx"), blk = linkEl.closest(".blk");
     if (!tx || !blk || ro()) return;
-    const r = document.createRange();
-    r.setStart(tx, 0); r.setEndBefore(linkEl);
-    const start = E.plainLen(r.cloneContents()), end = start + E.plainLen(linkEl);
+    // A link with a bold word or a comment on part of it is several <a>s in a row: the card works on all of them.
+    const spans = [...tx.querySelectorAll("a[data-href]")].filter((a) => a.dataset.href === href).map((a) => {
+      const r = document.createRange();
+      r.setStart(tx, 0); r.setEndBefore(a);
+      const s0 = E.plainLen(r.cloneContents());
+      return { a, s: s0, e: s0 + E.plainLen(a) };
+    });
+    const k = spans.findIndex((x) => x.a === linkEl);
+    let i0 = k, i1 = k;
+    while (i0 > 0 && spans[i0 - 1].e === spans[i0].s) i0--;
+    while (i1 < spans.length - 1 && spans[i1].e === spans[i1 + 1].s) i1++;
+    const start = spans[i0].s, end = spans[i1].e;
     const cell = linkEl.closest(".cell");
     const pt = (off) => ({ bid: blk.dataset.bid, off, ...(cell ? { cell: [Number(cell.dataset.r), Number(cell.dataset.c)] } : {}) });
     let shown = href;
