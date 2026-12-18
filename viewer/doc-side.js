@@ -234,6 +234,8 @@ export function initDocSide(ctx) {
       if (panelOpen && !open) continue;
       // A comment whose words are gone has no place on the page: it shows only when opened (from the panel).
       if (p.kind === "thread" && !p.bid && !open) continue;
+      // A suggestion whose words are gone can't be accepted: it shows only when opened from the panel (to reject it).
+      if (p.kind === "sg" && !p.bid && !p.ghost && !open) continue;
       if (p.kind === "thread") { const t = threads.thread(p.id); if (t) want.push({ ...p, t }); }
       else if (p.kind === "sg") { const s = S.items.find((x) => x.id === p.id); if (s) want.push({ ...p, s }); }
       else want.push(p);
@@ -356,6 +358,8 @@ export function initDocSide(ctx) {
     E.root.focus({ preventScroll: true });
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }
+  // The spaces around suggested words don't show inside the quote marks; a suggestion of only a space or a line says so.
+  const blank = (v) => (v.includes("\n") ? "a line break" : "a space");
   // A reply that didn't send goes back in its box (the box empties at once on send, so a failure would lose it).
   function giveBack(ta, id, v) {
     S.replies.set(id, v);
@@ -491,7 +495,7 @@ export function initDocSide(ctx) {
   function sgCard(s) {
     const el = document.createElement("div");
     el.className = "mcard sg" + (S.active?.id === s.id ? " on" : "");
-    const q = (v) => `<em>“${esc(v.length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>`;
+    const q = (v) => (v.trim() ? `<em>“${esc((v = v.trim()).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>` : blank(v));
     const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
     el.innerHTML = `<div class="mc-head">${who(s.author, s.at)}<span class="grow"></span>
         <button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>
@@ -862,8 +866,9 @@ export function initDocSide(ctx) {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item sgi";
+      const sgGone = s.tab === ctx.tab() && !places.some((x) => x.kind === "sg" && x.id === s.id && (x.bid || x.ghost));
       it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
-        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => `${k} “${v.replace(/\s*\n\s*/g, " ")}”`).join(" · "))}</div>`;
+        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
       it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); activate("sg", s.id, true); });
       box.append(it);
     }
