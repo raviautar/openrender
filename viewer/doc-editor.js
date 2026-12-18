@@ -1555,8 +1555,11 @@ export function htmlToMarkdown(html) {
         const k = { ...mk };
         const tag = c.nodeName;
         const st = c.getAttribute("style") || "";
-        if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
-        if (tag === "I" || tag === "EM" || /font-style:\s*italic/.test(st)) k.i = true;
+        // Google Docs wraps what it copies in <b style="font-weight:normal">, and marks plain words weight 400.
+        if (/font-weight:\s*(normal|[1-5]00)\b/.test(st)) delete k.b;
+        else if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
+        if (/font-style:\s*normal/.test(st)) delete k.i;
+        else if (tag === "I" || tag === "EM" || /font-style:\s*italic/.test(st)) k.i = true;
         if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
         if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
         if (tag === "CODE") k.code = true;
@@ -1579,6 +1582,7 @@ export function htmlToMarkdown(html) {
       if (c.nodeType === 3) { if (c.data.trim()) blocks.push({ type: "p", inl: [{ text: c.data.trim() }], indent, attrs: {} }); continue; }
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
+      if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
       if (/^H[1-6]$/.test(tag)) blocks.push({ type: "h" + Math.min(3, Number(tag[1])), inl: inline(c), indent: 0, attrs: {} });
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
@@ -1597,7 +1601,9 @@ export function htmlToMarkdown(html) {
         const rows = [...c.querySelectorAll("tr")].map((tr) => [...tr.children].map((td) => inline(td)));
         if (rows.length) { const n = Math.max(...rows.map((r) => r.length)); blocks.push({ type: "table", rows: rows.map((r) => Array.from({ length: n }, (_, k) => r[k] || [])), aligns: Array(n).fill(""), header: true, borders: "all", width: "" }); }
       } else if (tag === "IMG") { /* pictures from elsewhere are not fetched */ }
-      else if (["DIV", "SECTION", "ARTICLE", "MAIN", "BODY", "SPAN", "FIGURE", "LI"].includes(tag) && [...c.children].some((k) => /^(P|DIV|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE|HR|SECTION)$/.test(k.nodeName))) block(c, indent);
+      // Any wrapper around blocks is opened: a div, Google Docs' <b> around everything it copies, Google Sheets'
+      // <google-sheets-html-origin> around its table.
+      else if ([...c.children].some((k) => /^(P|DIV|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE|HR|SECTION|ARTICLE)$/.test(k.nodeName))) block(c, indent);
       else { const inl = inline(c); if (inl.length) blocks.push({ type: "p", inl, indent, attrs: {} }); }
     }
   };
