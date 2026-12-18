@@ -57,7 +57,9 @@ export function createEditor(root, opts = {}) {
   const byId = (id) => E.blocks.find((b) => b.id === id) || null;
   const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
   const dirty = (b) => { b.raw = null; b.dirty = true; };
-  const changed = (what = "edit") => opts.onChange?.(what);
+  // After a command (a paste, a style, a new block) its result is where the next Undo step starts, so words typed
+  // next undo on their own and the command undoes as a step of its own.
+  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !histPending) E.before = snapshot(); opts.onChange?.(what); };
 
   // ---------- drawing
 
@@ -1268,9 +1270,10 @@ export function createEditor(root, opts = {}) {
       const rest = list.slice(k);
       const lastB = rest[rest.length - 1] || b;
       const caretAt = isText(lastB) ? textOf(lastB).length : 0;
+      let after = null;          // where typing goes on after a paste that ends in a code block, a table, a picture
       if (tail.length) {
         if (isText(lastB)) lastB.inl = concatRuns(lastB.inl, tail);
-        else rest.push({ type: "p", inl: tail, indent: 0, attrs: {} });
+        else rest.push(after = { type: "p", inl: tail, indent: 0, attrs: {} });
       }
       const empty = !textOf(b).length && b.type === "p";
       withIds(rest);
@@ -1278,7 +1281,12 @@ export function createEditor(root, opts = {}) {
       if (empty && !rest.length) E.blocks.splice(i, 0, b);
       reconcile();
       if (isText(lastB) && byId(lastB.id)) caret(lastB.id, caretAt);
-      else if (rest.length) { const j = indexOf(rest[rest.length - 1].id); const nx = E.blocks[j + 1] || E.blocks[j]; caret(nx.id, 0); }
+      else if (rest.length) {
+        // After the pasted blocks: the words that were after the caret, the next block, or a new empty paragraph.
+        if (!after) after = E.blocks[indexOf(lastB.id) + 1];
+        if (!after) { after = { type: "p", inl: [], indent: 0, attrs: {} }; withIds([after]); E.blocks.splice(indexOf(lastB.id) + 1, 0, after); reconcile(); }
+        caret(after.id, 0);
+      }
     } else {
       withIds(list);
       E.blocks.splice(i + 1, 0, ...list);
