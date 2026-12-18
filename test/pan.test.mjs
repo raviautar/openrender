@@ -507,3 +507,18 @@ test("whiteboard: a right press that scrolls opens no menu", async () => {
   const wsrc = (await import("node:fs")).readFileSync(new URL("../viewer/wb-edit.js", import.meta.url), "utf8");
   assert.match(wsrc, /scrolled: \(\) => panner\.scrolled\(\)/);
 });
+
+test("design: a still right-click on a board's name opens the board's menu, though the browser sends contextmenu to the canvas", () => {
+  // The press captures the pointer, so Chrome retargets the contextmenu to the stage (seen in Chrome, c1).
+  const { S, E, labels } = designCanvas();
+  S.tx = 0; S.ty = 0;
+  closeMenus();
+  const name = labels["detail.dc.html"].querySelector(".name");
+  down(name, 520, -10, 2);
+  ctx(stage, 520, -10);
+  up(520, -10, 2);
+  assert.equal(menus().length, 1);
+  assert.match(menus()[0].textContent, /Rename/, "the board's menu, not the canvas's");
+  assert.deepEqual(E.selection(), ["b:detail.dc.html"]);
+  closeMenus();
+});

@@ -343,7 +343,9 @@ export function initEdit(D) {
     stage, view: () => ({ tx: S.tx, ty: S.ty }), setView: (tx, ty) => D.setView(S.z, tx, ty),
     openMenu: (e, opts) => contextMenu(e, opts),
   });
-  function startPan(e) { begin(e, panner.act(e)); }
+  // menu: what a right-click from there opens ({board} from a board's name). The press captures the pointer, so the
+  // browser sends its contextmenu to the canvas, not to the name it was pressed on.
+  function startPan(e, menu = null) { const a = panner.act(e); a.menu = menu; begin(e, a); }
 
   // A right press inside a board that takes the pointer (one being edited, or played): the board's shim passes it on
   // (dc-shim.js), in this page's coordinates. kind: down, move, up, cancel or menu.
@@ -407,7 +409,7 @@ export function initEdit(D) {
     if ((e.button === 1 || rightPress(e)) && !E.act) {
       if (E.editing) finishEdit();
       closePop();
-      startPan(e);
+      startPan(e, { board: file });
       return;
     }
     if (e.button !== 0 || E.tool !== "select" && E.tool !== "hand") return;
@@ -1100,9 +1102,13 @@ export function initEdit(D) {
     const keys = [...E.sel];
     const movable = keys.filter((k) => !isLocked(k));
     if (!movable.length) { toast("Locked: unlock it to move it"); return; }
-    const ops = movable.map((k) => keyType(k) === "board"
-      ? { op: "board.update", file: keyName(k), set: { page: pageId } }
-      : { op: "note.update", id: keyName(k), set: { page: pageId } });
+    // On the new page, in free space when its place there is taken.
+    const u = union(movable);
+    const { dx, dy } = u && movable.some((k) => keyType(k) === "board") ? roomOn(pageId, u) : { dx: 0, dy: 0 };
+    const ops = (dx || dy ? moveOps(movable, dx, dy) : movable.map((k) => keyType(k) === "board"
+      ? { op: "board.update", file: keyName(k), set: {} }
+      : { op: "note.update", id: keyName(k), set: {} }));
+    for (const op of ops) op.set.page = pageId;
     if (D.commit(ops, { label: "Move to page" })) {
       const name = cur().pages.find((p) => p.id === pageId)?.name || pageId;
       toast(`Moved to ${name}`);
@@ -1159,7 +1165,23 @@ export function initEdit(D) {
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
-  function paste(clip = readClip(), offset = null) {
+  // Where a group u of boards may land on a page without covering what is there: where it is when that is clear,
+  // else the nearest clear spot to its right or below (board-edits.js, duplicateSpot). skip: keys not counted.
+  function roomOn(pageId, u, skip = new Set()) {
+    const c = S.data, others = [];
+    for (const [f, b] of Object.entries(c.boards)) if (D.pageOf(b) === pageId && !skip.has("b:" + f)) others.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    for (const [id, n] of Object.entries(c.notes)) {
+      if (D.pageOf(n) !== pageId || skip.has("n:" + id)) continue;
+      const b = noteBox(n, D.pageOf(n) === S.pageId ? D.noteEl(id) : null);
+      if (b && b.w > 0 && b.h > 0) others.push(b);
+    }
+    const gap = 40;
+    const clear = others.every((o) => u.x + u.w + gap <= o.x || o.x + o.w + gap <= u.x || u.y + u.h + gap <= o.y || o.y + o.h + gap <= u.y);
+    return clear ? { dx: 0, dy: 0 } : duplicateSpot(u, others, 80);
+  }
+
+  // at: a canvas point to paste at (the canvas menu's place), else the view's middle or beside the original.
+  function paste(clip = readClip(), offset = null, at = null) {
     if (D.readOnly || !clip || (!clip.boards.length && !clip.notes.length)) return;
     const u = clipBounds(clip);
     let dx, dy;
@@ -1167,7 +1189,11 @@ export function initEdit(D) {
     else {
       const vw = stage.clientWidth, vh = stage.clientHeight;
       const view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
-      if (clip.from === S.a.id && clip.page === S.pageId && intersects(u, view)) {
+      if (at) {
+        E.pasteN = 0;
+        dx = round(at.x - u.x);
+        dy = round(at.y - u.y);
+      } else if (clip.from === S.a.id && clip.page === S.pageId && intersects(u, view)) {
         E.pasteN = E.pasteAt === clip.at ? E.pasteN + 1 : 1;
         dx = dy = 24 * E.pasteN;
       } else {
@@ -1176,6 +1202,11 @@ export function initEdit(D) {
         dy = round(view.y + view.h / 2 - (u.y + u.h / 2));
       }
       E.pasteAt = clip.at;
+      // Boards land in free space, not on top of what is there.
+      if (clip.boards.length) {
+        const r = roomOn(S.pageId, { x: u.x + dx, y: u.y + dy, w: u.w, h: u.h });
+        dx += r.dx; dy += r.dy;
+      }
     }
     const used = new Set(Object.keys(S.data.boards));
     const ops = [], keys = [];
@@ -1204,7 +1235,14 @@ export function initEdit(D) {
       ops.push({ op: "note.add", id, note: n });
       keys.push("n:" + id);
     }
-    if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) setSel(keys);
+    if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) {
+      setSel(keys);
+      // Moved into free space out of sight: the view follows, at the same zoom.
+      const nb = { x: u.x + dx, y: u.y + dy, w: u.w, h: u.h }, vw = stage.clientWidth, vh = stage.clientHeight;
+      const view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
+      const inView = nb.x >= view.x && nb.y >= view.y && nb.x + nb.w <= view.x + view.w && nb.y + nb.h <= view.y + view.h;
+      if (!inView) D.setView(S.z, vw / 2 - (nb.x + nb.w / 2) * S.z, vh / 2 - (nb.y + nb.h / 2) * S.z);
+    }
   }
 
   async function duplicate() {
@@ -1343,15 +1381,16 @@ export function initEdit(D) {
     ];
   }
 
-  function canvasItems() {
+  // at: where the menu was opened, in canvas pixels (Paste puts things there).
+  function canvasItems(at = null) {
     return [
-      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: D.readOnly || !hasClip(), onSelect: () => paste() },
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: D.readOnly || !hasClip(), onSelect: () => paste(readClip(), null, at) },
       { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(allKeysOnPage()) },
     ];
   }
 
-  function menuFor(k) {
-    if (!k) return canvasItems();
+  function menuFor(k, at = null) {
+    if (!k) return canvasItems(at);
     return keyType(k) === "board" && [...E.sel].every((s) => keyType(s) === "board") ? boardItems(keyName(k)) : noteItems();
   }
 
@@ -1367,12 +1406,12 @@ export function initEdit(D) {
     if (!k) { const hit = hitTest(D.toWorld(e.clientX, e.clientY)); k = hit?.key || (hit?.content ? "b:" + hit.content : null); }
     if (k && !E.sel.has(k)) setSel(withGroups([k]));
     if (!k && E.sel.size) setSel([]);
-    openMenu(null, menuFor(k), { x: e.clientX, y: e.clientY });
+    openMenu(null, menuFor(k, D.toWorld(e.clientX, e.clientY)), { x: e.clientX, y: e.clientY });
   }
   stage.addEventListener("contextmenu", (e) => {
     if (e.target.closest("#float-bar, .note-edit, .label-input, .board-label")) return;
     e.preventDefault();
-    panner.menu(e);
+    panner.menu(e, E.act?.menu || undefined);
   });
 
   function boardMenu(file, anchor) {
