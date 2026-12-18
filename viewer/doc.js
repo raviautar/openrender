@@ -694,8 +694,8 @@ export async function startDoc(A, ctx) {
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
     async replaceIn(q, w, all, hit) {
-      if (E.readOnly) return 0;
-      if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return 0; }
+      if (E.readOnly) return null;
+      if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return null; }
       const needle = q.toLowerCase(), n = needle.length;
       if (!n) return 0;
       const swap = (b, at) => {

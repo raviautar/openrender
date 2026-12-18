@@ -75,6 +75,8 @@ export function initFind(source) {
     if (!all && !hit) return;
     let n = 0;
     try { n = await source.replace(q, w, all, hit); } catch (e) { console.error(e); }
+    // Refused (read-only, suggesting): the matches stay as they were.
+    if (n == null) return;
     const at = F.i;
     await run(q, false, Math.max(0, at));
     if (all) count(n ? `Replaced ${n}` : "No matches here");
