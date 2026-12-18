@@ -456,3 +456,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 
 .doc-blocks:focus, .doc-blocks:focus-visible, .doc-title:focus, .doc-title:focus-visible, .doc-blocks .cell:focus-visible { outline: 0; box-shadow: none; }
 .mcard textarea:focus, .mcard textarea:focus-visible { outline: 0; box-shadow: none; border-radius: 0; }
+
+/* ---------- find: the match being shown, while the find box has the focus */
+::highlight(or-find) { background: #fde68a; color: inherit; }
+@media (prefers-color-scheme: dark) { ::highlight(or-find) { background: #8a6d1a; } }

@@ -587,7 +587,17 @@ export async function startDoc(A, ctx) {
             const at = k;
             out.push({
               label: p.slice(Math.max(0, at - 24), at + needle.length + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
-              go: async () => { if (D.tab !== t.id) await openTab(t.id); if (TEXT_OK(E.blocks[bi])) E.selectText(bi, at, at + needle.length); else E.els.get(E.blocks[bi]?.id)?.scrollIntoView({ block: "center" }); },
+              go: async () => {
+                if (D.tab !== t.id) await openTab(t.id);
+                if (!TEXT_OK(E.blocks[bi])) { E.els.get(E.blocks[bi]?.id)?.scrollIntoView({ block: "center" }); return; }
+                E.selectText(bi, at, at + needle.length);
+                // The find box takes the focus back, and the selection with it: the match stays marked on the page.
+                const gs = getSelection();
+                if (gs.rangeCount && window.Highlight && CSS.highlights) CSS.highlights.set("or-find", new Highlight(gs.getRangeAt(0).cloneRange()));
+              },
+              clear: () => CSS.highlights?.delete("or-find"),
+              // Closing find: the caret goes to the match, selected, to write over it or carry on from it.
+              land: () => { CSS.highlights?.delete("or-find"); if (D.tab === t.id && TEXT_OK(E.blocks[bi])) { E.root.focus({ preventScroll: true }); E.selectText(bi, at, at + needle.length); } },
             });
           }
         });

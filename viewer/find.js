@@ -41,6 +41,9 @@ export function initFind(source) {
   }
 
   function close() {
+    // A doc puts its caret on the match it was showing, so writing goes on there.
+    const hit = F.hits[F.i];
+    if (hit?.land) hit.land(); else hit?.clear?.();
     F.el?.remove();
     F.el = null;
     F.hits = [];
@@ -50,6 +53,7 @@ export function initFind(source) {
 
   async function run(q, go = false) {
     F.q = q;
+    F.hits[F.i]?.clear?.();
     const seq = ++F.seq;
     if (!q.trim()) { F.hits = []; F.i = -1; count(); return; }
     count("…");
