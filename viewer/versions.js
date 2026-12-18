@@ -82,7 +82,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
       const first = authorsOf(v)[0];
       it.innerHTML = `<div class="ver-when">${esc(whenText(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(first)}">${face(first)}</span><span class="name">${esc(whoText(v))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
       it.addEventListener("click", () => show(v));
       box.append(it);
     }

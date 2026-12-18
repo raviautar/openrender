@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Version history on a design says what changed in each version, under who made it: "2 boards moved · 1 note added, on Home", "page \"Power test\" added", "1 board edited".
 - Properties > Board: size and position are fields you can type in (W, H, X, Y), and Size has the common screens a pick away: phone 390 × 844, small phone, tablet, laptop, desktop and wide.
 - Previewing an earlier version shows one page bar, the version's own, instead of the live page's stacked above it. When the page you were on wasn't in that version yet, it says so instead of quietly showing the first page.
 - Opening a comment on another page of a design (from All comments or a pin) moves the address to that page, so a reload or a copied link lands there. A #comment- link keeps its own address.
