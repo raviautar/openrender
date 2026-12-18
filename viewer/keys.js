@@ -17,12 +17,15 @@ const DESIGN = [
     ["Find", "⌘F"], ["Comment", "C"], ["Copy link", "⌥⌘L"], ["Copy as PNG", "⇧⌘C"], ["Keyboard shortcuts", "⌘/"]]],
   ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Artboard", "A"], ["Sticky note", "S"], ["Pen", "P"], ["Rectangle", "R"],
     ["Ellipse", "O"], ["Line", "L"], ["Arrow", "⇧L"], ["Table", "⇧T"]]],
-  ["Text", [["Edit or open what is selected", "↵"], ["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"],
-    ["Link", "⇧⌘U"], ["Bulleted list", "⇧⌘8"], ["Numbered list", "⇧⌘7"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"], ["Next table cell", "⇥"]]],
+  ["Text", [["Edit or open what is selected", "↵"], ["Bold", "⌘B"], ["Italic", "⌘I"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"],
+    ["Next table cell", "⇥"]]],
+  // These work on what is selected in an artboard, not on stickies and shapes.
+  ["Inside an artboard", [["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"], ["Link", "⇧⌘U"], ["Bulleted list", "⇧⌘8"], ["Numbered list", "⇧⌘7"],
+    ["Copy properties", "⌥⌘C"], ["Paste properties", "⌥⌘V"], ["Scale", "K"], ["Wrap in flex", "⇧A"], ["Flip horizontal", "⇧H"],
+    ["Flip vertical", "⇧V"], ["Swap fill and border", "⇧X"], ["Remove fill", "X"]]],
   ["Objects", [["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⌘L"], ["Bring to front", "]", "⌥⌘]"],
-    ["Send to back", "[", "⌥⌘["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Copy properties", "⌥⌘C"], ["Paste properties", "⌥⌘V"],
-    ["Scale", "K"], ["Move a little", "→"], ["Move more", "⇧→"], ["Wrap in flex", "⇧A"], ["Flip horizontal", "⇧H"], ["Flip vertical", "⇧V"],
-    ["Swap fill and border", "⇧X"], ["Remove fill", "X"], ["Align left", "⌥A"], ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"],
+    ["Send to back", "[", "⌥⌘["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Move a little", "→"], ["Move more", "⇧→"],
+    ["Align left", "⌥A"], ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"],
     ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"],
     ["Space out across", "⇧⌥H"], ["Space out down", "⇧⌥V"]]],
   ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit artboards", "⇧1"], ["Zoom to selection", "⇧2"], ["Zoom to 100%", "⌘0", "⇧0"],
@@ -73,7 +76,7 @@ export function openShortcuts(kind = "design") {
   d.setAttribute("aria-labelledby", "keys-title");
   const col = (gs) => gs.map(([g, rows]) => `<section><h3>${esc(g)}</h3>${rows.map(([name, ...keys]) =>
     `<div class="krow"><span>${esc(name)}</span><span class="kk">${keys.map(caps).join('<span class="or">or</span>')}</span></div>`).join("")}</section>`).join("");
-  const half = kind === "whiteboard" ? 2 : 2;
+  const half = kind === "design" ? 4 : 2;
   d.innerHTML = `<div class="sh-head"><h2 id="keys-title">Keyboard shortcuts</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     <div class="kcols"><div>${col(groups.slice(0, half))}</div><div>${col(groups.slice(half))}</div></div>
     <label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">Tools and actions on one key, like V, T or [. Turn them off when they get in the way.</span></span>
