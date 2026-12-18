@@ -168,7 +168,7 @@
    Connect your agent) sit as tabs under it; the banner shrinks to its headline and actions. minmax(0, 1fr) keeps a
    wide child from stretching the column past the screen (it used to make the page 549 px on a 390 px phone). */
 @media (max-width: 800px) {
-  .app-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px auto minmax(0, 1fr); }
+  .app-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(56px + env(safe-area-inset-top)) auto minmax(0, 1fr); }
   .app-top { padding: 0 12px 0 16px; padding-top: env(safe-area-inset-top); }
   .app-avatar { width: 36px; height: 36px; }
   .app-side { padding: 0 12px 8px; min-width: 0; }
