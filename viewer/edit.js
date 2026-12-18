@@ -798,6 +798,27 @@ export function initEdit(D) {
     if (file) D.openFocus(file);
   });
 
+  // A phone keyboard coming up over the note being typed: the design moves up once so it shows above the keyboard.
+  function keepNoteInSight(ta, note) {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const check = () => {
+      if (E.editing?.ta !== ta) { vv.removeEventListener("resize", check); return; }
+      if (vv.height >= innerHeight - 120) return;
+      vv.removeEventListener("resize", check);
+      const top = stage.getBoundingClientRect().top;
+      // iPhone Safari counts its keyboard's ^ v Done bar as visible.
+      const shown = vv.offsetTop + vv.height - top - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+      const r = ta.getBoundingClientRect();
+      if (r.top - top >= 8 && r.bottom - top <= shown - 8) return;
+      // Moved up by what puts the note's top a third down the part above the keyboard.
+      const want = Math.max(16, Math.min(shown / 3, shown - r.height - 16));
+      D.setView(S.z, S.tx, S.ty - (r.top - top - want), true);
+    };
+    vv.addEventListener("resize", check);
+    setTimeout(check, 600);
+  }
+
   function startEdit({ id = null, note, isNew = false }) {
     finishEdit();
     const kind = kindOf(note);
@@ -816,7 +837,7 @@ export function initEdit(D) {
     renderOverlay();
     ta.focus({ preventScroll: true });
     // From a finger: the phone's own mouse press after the tap would take the focus back to the design.
-    if (lastPointer === "touch") keepTouchFocus(ta);
+    if (lastPointer === "touch") { keepTouchFocus(ta); keepNoteInSight(ta, note); }
     ta.setSelectionRange(ta.value.length, ta.value.length);
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
