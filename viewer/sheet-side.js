@@ -167,7 +167,12 @@ export function createSide(X) {
     } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
   }
   function addChart(type, g) {
-    const d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
+    let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
+    // Rows of a table picked without its header: the header comes along, for the series' names.
+    if (!d.head) {
+      const t = (G.sheet().tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === g.r1 - 1 && g.c1 >= tg.c1 && g.c2 <= tg.c2; });
+      if (t) { g = { ...g, r1: g.r1 - 1 }; d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet()); }
+    }
     if (!type) {
       // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
       const n = d.labels.length;

@@ -22,8 +22,16 @@ export function chartData(engine, sid, range, hidden = null, sheet = null) {
   const val = (r, c) => engine.value(sid, r, c);
   const txt = (r, c) => engine.show(sid, r, c).text;
   const isText = (v) => typeof v === "string" && v !== "";
+  // A header: text over the value columns. A first column of words alone is labels, not a header ("Salaries,
+  // 120000" is a row of data).
   let head = false;
-  for (let c = g.c1; c <= c2; c++) if (isText(val(g.r1, c))) head = true;
+  for (let c = c2 > g.c1 ? g.c1 + 1 : g.c1; c <= c2; c++) if (isText(val(g.r1, c))) head = true;
+  // ...or years over the value columns ("Region, 2025, 2026") under a word in the first.
+  if (!head && c2 > g.c1 && g.r2 > g.r1 && isText(val(g.r1, g.c1))) {
+    let years = true;
+    for (let c = g.c1 + 1; c <= c2; c++) { const v = val(g.r1, c); if (!(Number.isInteger(v) && v >= 1900 && v <= 2100)) years = false; }
+    head = years;
+  }
   const r0 = head ? g.r1 + 1 : g.r1;
   if (sheet) r2 = lastDataRow(sheet, { ...g, r2, c2 }, r0);
   // a first column of labels: text, or dates (numbers shown as dates), when there is more than one column

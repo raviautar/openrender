@@ -182,3 +182,16 @@ test("charts leave out total rows, for every chart type; a running total stays i
   const r = book([["Day", "km", "So far"], ["Mon", 3, "=B2"], ["Tue", 8, "=C2+B3"], ["Wed", 5, "=C3+B4"]]);
   assert.deepEqual(chartData(createEngine(r), "s1", "A1:C4", null, r.sheets.s1).series[1].values, [3, 11, 16]);
 });
+
+test("a chart of data rows has no header; a word over years is one", () => {
+  const m = book([["Item", "Q1"], ["Salaries", 120000], ["Rent", 9200], ["Region", 2025], ["North", 4]]);
+  const e = createEngine(m);
+  const d = chartData(e, "s1", "A2:B3");
+  assert.equal(d.head, false);
+  assert.deepEqual(d.labels, ["Salaries", "Rent"]);
+  assert.deepEqual(d.series[0].values, [120000, 9200]);
+  assert.equal(chartData(e, "s1", "A1:B3").head, true);
+  const y = chartData(e, "s1", "A4:B5");
+  assert.equal(y.head, true);
+  assert.equal(y.series[0].name, "2025");
+});
