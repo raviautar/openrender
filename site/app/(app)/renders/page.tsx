@@ -43,7 +43,7 @@ async function List({ searchParams }: { searchParams: Query }) {
   return (
     <>
       {error && <p className="app-error" role="alert">{error}</p>}
-      {q.deleted && <p className="app-note" role="status">In the trash. It waits there 30 days, just in case.</p>}
+      {q.deleted && <p className="app-note" role="status">In the Trash. It waits there 30 days, just in case: <a href="/trash" className="app-side-link">open the Trash</a>.</p>}
       <RendersList initial={renders} now={Date.now()} />
     </>
   );

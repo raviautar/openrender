@@ -213,7 +213,12 @@ test("hosted: a doc's text saves to the row, and a second instance sees it and w
   assert.ok(trashed.deleted_at, "in the trash");
   assert.ok(!(await one.list(A.client, A.user)).some((r) => r.id === made.id), "not in the list");
   assert.equal((await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx)).status, 404, "not found from another instance");
+  const inTrash = (await one.trashed(A.client, A.user)).find((r) => r.id === made.id);
+  assert.equal(inTrash?.title, "Notes, renamed", "the Trash page lists it");
+  assert.equal(new Date(inTrash.goesAt).getTime() - new Date(inTrash.deletedAt).getTime(), 30 * 86400000, "with the day it goes for good");
+  assert.ok(!(await one.trashed(B.client, B.user)).some((r) => r.id === made.id), "never in someone else's Trash");
   await one.restore(A.client, A.user, made.id);
+  assert.ok(!(await one.trashed(A.client, A.user)).some((r) => r.id === made.id), "out of the Trash once it's back");
   const back = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx));
   assert.equal(back.markdown, "# Plan\n\nFirst line.\n\nSecond line.\n", "Undo brings it back whole");
   const listed = (await one.list(A.client, A.user)).find((r) => r.id === made.id);
@@ -404,6 +409,18 @@ test("hosted: Your renders shows each render's card, worked out when it changes 
   assert.ok(d.card.preview.lines.some((l) => l.t === "Ship it."), JSON.stringify(d.card.preview));
   const saved = (await A.client.from("renders").select("card, rev").eq("id", doc.id).single()).data;
   assert.ok(saved.card?.preview?.doc, "and keeps it");
+  // Search looks inside: the doc's text finds it, for its owner only, and a word it doesn't hold finds nothing.
+  assert.deepEqual(await fresh.search(A.client, "ship it"), [doc.id], "every word, in any of its files");
+  assert.deepEqual(await fresh.search(B.client, "ship"), [], "never someone else's");
+  assert.deepEqual(await fresh.search(A.client, "nowhere_100%"), [], "% and _ are just characters");
+  assert.deepEqual(await fresh.search(A.client, "artifact"), [], "a file's name isn't a word in it");
+  assert.deepEqual(await fresh.search(A.client, "createdAt"), [], "nor a key in its JSON");
+  assert.deepEqual(await fresh.search(A.client, "sh*t"), [], "* is just a character");
+  // A design's card from before pen strokes were drawn on cards (no v) is worked out again, once.
+  await admin.from("renders").update({ card: { preview: { boxes: [] }, thumbnail: null } }).eq("id", design.id);
+  const again = (await fresh.list(A.client, A.user)).find((r) => r.id === design.id);
+  assert.equal(again.card?.v, 2, JSON.stringify(again.card));
+  assert.ok(again.card.preview.boxes.length, "its boxes are back");
   for (const id of [design.id, doc.id]) await one.purge(A.client, A.user, id);
   await one.close();
   await fresh.close();

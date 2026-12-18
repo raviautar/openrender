@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { openStore, newId, safeRel, computePreview, StoreError } from "../lib/store.mjs";
+import { openStore, newId, safeRel, computePreview, boardAsCanvas, StoreError } from "../lib/store.mjs";
 import { tempDirs } from "./helpers.mjs";
 
 function setup(t) {
@@ -194,4 +194,34 @@ test("a new artifact's files are the store's own writes, so its first version is
       .filter((f) => fs.statSync(path.join(store.artifactsDir, a.id, f)).isFile());
     for (const f of files) assert.equal(store.wroteRecently(a.id, f.split(path.sep).join("/")), true, `${type}: ${f}`);
   }
+});
+
+test("a page drawn with the pen has a card picture: its strokes, a few points each", () => {
+  const long = "M 0 0 " + Array.from({ length: 200 }, (_, i) => `L ${i} ${i % 7}`).join(" ");
+  const board = { v: 2, pages: [{ id: "p1" }], items: {
+    a: { kind: "stroke", page: "p1", x: 100, y: 100, w: 200, h: 10, d: long, tool: "pen", color: "blue" },
+    b: { kind: "stroke", page: "p1", x: 400, y: 300, w: 20, h: 20, d: "M 0 0 L 20 20", tool: "pen" },
+  }, order: ["a", "b"] };
+  const p = computePreview(boardAsCanvas(board));
+  assert.equal(p.boxes.length, 2, "a whiteboard of only strokes is not a blank card");
+  const [a, b] = p.boxes;
+  assert.equal(a.kind, "stroke");
+  assert.equal(a.fill, "blue");
+  assert.ok(a.d.split(" L").length <= 24, "at most 24 points a stroke");
+  assert.match(a.d, /^M[\d. L-]+$/);
+  assert.ok(b.d.endsWith(" L1 0.688"), `in the page's 0..1 frame: ${b.d}`);
+  // A design's pen note counts the same way.
+  const d = computePreview({ pages: [{ id: "p" }], notes: { n: { kind: "pen", x: 0, y: 0, w: 50, h: 50, d: "M0 0 L50 50", css: { stroke: "#c93535" } } } });
+  assert.equal(d.boxes[0].fill, "#c93535");
+});
+
+test("a page drawn all over keeps a small card, and odd colours don't break it", () => {
+  const items = {};
+  for (let i = 0; i < 300; i++) items["s" + i] = { kind: "stroke", page: "p1", x: i, y: i, w: 100, h: 100, d: "M0 0 " + Array.from({ length: 100 }, (_, j) => `L${j} ${j}`).join(" "), color: i ? "blue" : "constructor" };
+  const p = computePreview(boardAsCanvas({ v: 2, pages: [{ id: "p1" }], items, order: Object.keys(items) }));
+  const points = p.boxes.reduce((n, b) => n + b.d.split(" L").length, 0);
+  assert.ok(points <= 2400 + 300, `about 2400 points in all, not ${points}`);
+  assert.ok(JSON.stringify(p).length < 60000, "the card stays small");
+  const d = computePreview({ pages: [{ id: "p" }], notes: { n: { kind: "pen", x: 0, y: 0, w: 5, h: 5, d: "M0 0 L5 5", css: { stroke: 42 } } } });
+  assert.equal(d.boxes[0].fill, undefined, "a colour that isn't text is left out");
 });

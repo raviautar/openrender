@@ -365,6 +365,14 @@ function updateEmpty() {
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
         <p>Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p>
         <p>This page shows each change as it lands.</p></div>`;
+  if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
+}
+
+// On the hosted site there's no shell or plugin to point at: the agent connects with a token from Connect your agent.
+const onHosted = fetch("/api/info").then((r) => r.json()).then((i) => !!i.hosted).catch(() => false);
+function connectHere(el) {
+  const how = el.querySelector(".card code")?.closest("p");
+  if (how) how.innerHTML = `Give your agent a token on <a href="/connect">Connect your agent</a> and it builds right here.`;
 }
 
 // ---------- board names: the board's title above it, at a size that does not change with the zoom

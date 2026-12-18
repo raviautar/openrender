@@ -15,5 +15,6 @@ export async function POST(request: Request) {
     options: { emailRedirectTo: `${authOrigin(request)}/api/auth/callback?next=${encodeURIComponent(next)}`, shouldCreateUser: true },
   });
   if (error) return go(request, "/signin", { error: codeOf(error.message), next: f.next });
-  return go(request, "/signin", { sent: "1" });
+  // The card keeps where the person was going, so "Send another" sends a link back there too.
+  return go(request, "/signin", { sent: "1", next: f.next ? next : undefined });
 }

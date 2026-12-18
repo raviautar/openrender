@@ -482,14 +482,14 @@ async function duplicate() {
 async function togglePin() {
   try {
     Object.assign(A, (await api.patch(A.id, { pinned: !A.pinned })));
-    toast(A.pinned ? "Pinned to the sidebar" : "Unpinned");
+    toast(A.pinned ? (HOSTED ? "Pinned: it shows first in Your renders" : "Pinned to the sidebar") : "Unpinned");
   } catch (e) { toast(e.message, { error: true }); }
 }
 
 async function remove() {
   const ok = await confirmDialog({
     title: `Delete “${A.title}”?`,
-    body: HOSTED ? "It hangs out in the trash for 30 days, in case you change your mind." : "It moves to the Trash, where you can restore it.",
+    body: HOSTED ? "It waits in the Trash for 30 days, in case you change your mind." : "It moves to the Trash, where you can restore it.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;
@@ -497,13 +497,17 @@ async function remove() {
     deleting = true;
     const r = await api.remove(A.id);
     // Home says it went, with an Undo.
-    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null })); } catch {}
+    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null, id: A.id, type: A.type, createdAt: A.createdAt || null })); } catch {}
     location.href = HOME;
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
 
 async function reloadMeta() {
-  try { Object.assign(A, await api.get(id)); renderBar(); } catch {}
+  try { Object.assign(A, await api.get(id)); renderBar(); }
+  catch (e) {
+    // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same.
+    if (HOSTED && !deleting && $("#gone").hidden && /^no artifact /.test(e?.message || "")) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", true);
+  }
 }
 
 // ---------- live
@@ -540,7 +544,7 @@ function onEvent(evt) {
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
-    if (!deleting) showGone("This render was deleted", HOSTED ? "It is in the trash now." : "It is in the Trash now, where you can restore it.");
+    if (!deleting) showGone("This render was deleted", HOSTED ? "It's in the Trash now, where you can restore it." : "It is in the Trash now, where you can restore it.", HOSTED);
     return;
   }
   if (evt.type === "renamed" && evt.title) {
@@ -567,9 +571,17 @@ function showStageMessage(title, body, type = A.type) {
   el.innerHTML = `<div class="card">${typeMark(type, 40, 22)}<h2>${esc(title)}</h2><p>${esc(body)}</p></div>`;
 }
 
-function showGone(title, body) {
+// restorable: deleted on the hosted site, where it can come straight back from here.
+function showGone(title, body, restorable = false) {
   const el = $("#gone");
   el.hidden = false;
-  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p><a class="btn primary" href="${HOME}" data-home>${HOME === "/" ? "Back to renders" : "Back to your renders"}</a></div>`;
+  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p>${restorable ? `<button type="button" class="btn primary" data-restore>Bring it back</button> ` : ""}<a class="btn${restorable ? "" : " primary"}" href="${HOME}" data-home>${HOME === "/" ? "Back to renders" : "Back to your renders"}</a></div>`;
+  const back = el.querySelector("[data-restore]");
+  back?.addEventListener("click", async () => {
+    back.disabled = true;
+    const r = await fetch(`/api/renders/${encodeURIComponent(id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
+    if (r?.ok) location.reload();
+    else { back.disabled = false; toast("Couldn't bring it back just now. Try again?", { error: true }); }
+  });
   document.title = "OpenRender";
 }

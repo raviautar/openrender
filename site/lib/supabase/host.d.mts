@@ -15,17 +15,19 @@ export function isText(buf: Buffer): boolean;
 export type HostUser = { id: string; email?: string | null; name?: string | null; avatar?: string | null };
 export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null };
 export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer };
-export type HostCard = { preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
+export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
 export type HostBrowser = { path: string; ready(): Promise<unknown> };
 export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
+  search(supabase: SupabaseClient, q: string): Promise<string[]>;   // ids of your renders whose text holds every word
+  trashed(supabase: SupabaseClient, user?: HostUser): Promise<{ id: string; type: string; title: string; deletedAt: string; goesAt: string }[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
-  purge(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // for good
+  purge(supabase: SupabaseClient, user: HostUser, id: string, opts?: { trashedOnly?: boolean }): Promise<void>;   // for good
   forget(userId: string): Promise<void>;   // a deleted account
   settle(supabase: SupabaseClient | null, user: HostUser | null, waitMs?: number): Promise<void>;   // after a response: board pictures taken and kept
   close(): Promise<void>;

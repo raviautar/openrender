@@ -2,6 +2,7 @@
 // body, one solid action and frosted chips. Pages change only the words and the actions.
 
 import { NewRender } from "./new-render";
+import { MoreKinds } from "./more-kinds";
 
 export type BannerAction = { label: string; kind: string };
 
@@ -19,6 +20,7 @@ export function Banner({ before, italic, after = "", body, primary, chips = [] }
           {chips.map((c) => (
             <NewRender key={c.kind} kind={c.kind} className="app-banner-chip">{c.label}</NewRender>
           ))}
+          <MoreKinds skip={[primary.kind, ...chips.map((c) => c.kind)]} />
         </div>}
       </div>
       {/* Show, don't describe: a design's boards and a doc, bleeding off the card's edge. */}

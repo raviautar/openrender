@@ -113,7 +113,7 @@ export async function openShare({ title, link, exportCtx }) {
   d.className = "oa-dialog share-dialog";
   d.setAttribute("aria-labelledby", "share-title");
   const where = i.hosted
-    ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> Only you can open this link, after signing in. Sharing with others isn't here yet.</span>`
+    ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> Anyone else who opens this link is told it isn't theirs. Sharing with teammates isn't here yet: to show someone, send them an export.</span>`
     : i.local
     ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The server listens on 127.0.0.1, so the link opens here. Set OPENRENDER_PUBLIC_URL to reach it from elsewhere.</span>`
     : `<span class="sh-ic">${icon("globe", 16)}</span><span><strong>Through ${esc(i.publicUrl)}.</strong> Whoever can reach that address can open the link.</span>`;

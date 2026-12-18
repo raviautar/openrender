@@ -90,7 +90,9 @@ export function AuthForm() {
     } else if (sp.has("sent")) {
       setSent(pending.email || "");
       if (pending.email) setEmail(pending.email);
-    } else if (sp.has("signedout")) setNotice({ kind: "ok", text: "You're signed out. Your renders will wait right here for you." });
+    } else if (sp.has("signedout")) setNotice({ kind: "ok", text: nextOk?.startsWith("/a/")
+      ? "Signed out. Now sign in with the account that render belongs to."
+      : "You're signed out. Your renders will wait right here for you." });
     // Shown once: a refresh gives a clean card (the sent state stays while this tab is open).
     if (err || sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
     const l = localStorage.getItem(LAST);
@@ -155,7 +157,10 @@ export function AuthForm() {
     <div className="gs-card">
       <Peeker />
       <h1 className="gs-title">Hey there</h1>
-      <p className="gs-sub">Sign in or make a free account in one go. No passwords, and your renders are for your eyes only.</p>
+      {/* Here from a render's link: say up front that it opens only for the account that made it. */}
+      <p className="gs-sub">{next?.startsWith("/a/")
+        ? "Sign in to open that render. Renders are private, so it opens only for the account that made it."
+        : "Sign in or make a free account in one go. No passwords, and your renders are for your eyes only."}</p>
 
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>

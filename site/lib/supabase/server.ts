@@ -22,12 +22,15 @@ export async function createClient() {
   });
 }
 
-// The signed-in person, checked with Supabase Auth, or null.
+// The signed-in person, or null: the session's token checked against the project's signing keys, as every other
+// signed-in page does (hosted.ts personAndClient). No trip to Supabase Auth, so a slow moment there can't show a
+// signed-in person "Sign in" at the top of their own page.
 export async function getUser(): Promise<SiteUser | null> {
   if (!isConfigured()) return null;
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-  const email = data.user.email ?? null;
-  return { id: data.user.id, email, ...nameAndPhoto(data.user.user_metadata || {}, email) };
+  const { data, error } = await supabase.auth.getClaims();
+  const c = data?.claims;
+  if (error || !c?.sub) return null;
+  const email = typeof c.email === "string" ? c.email : null;
+  return { id: c.sub, email, ...nameAndPhoto((c.user_metadata || {}) as Record<string, unknown>, email) };
 }

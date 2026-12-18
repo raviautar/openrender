@@ -27,6 +27,7 @@ const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 
 const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
+const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
 export const TRASH_DAYS = 30;          // a deleted render can be brought back this long
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
@@ -53,6 +54,25 @@ const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 export function isText(buf) {
   if (buf.length > TEXT_MAX || buf.includes(0)) return false;
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
+}
+
+// The words a person wrote in a render's text files: a file's text, or a JSON file's string values (not its keys, ids,
+// colours, kinds or dates); old versions left out. For search.
+const SEARCH_ROWS = 40;
+const NOT_WORDS = /^(id|v|type|kind|shape|ink|color|colour|fill|stroke|font\w*|src|href|url|style|align|.*Id|.*At|.*Ids)$/;
+function wordsOf(files) {
+  const out = [];
+  const walk = (v, key) => {
+    if (typeof v === "string") { if (!NOT_WORDS.test(key)) out.push(v); }
+    else if (Array.isArray(v)) for (const x of v) walk(x, key);
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  for (const [rel, text] of Object.entries(files || {})) {
+    if (typeof text !== "string" || rel.startsWith(".versions/")) continue;
+    if (!rel.endsWith(".json")) { out.push(rel.endsWith(".html") ? text.replace(/<[^>]*>/g, " ") : text); continue; }
+    try { walk(JSON.parse(text), ""); } catch { out.push(text); }
+  }
+  return out.join("\n");
 }
 
 // Every file under dir as rel -> bytes, skipping the store's half-written temp files.
@@ -402,8 +422,31 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let { data, error } = await read(cardsOff ? cols : `${cols}, card`);
     if (error && !cardsOff && /card/.test(error.message)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
-    if (user && !cardsOff) await fillCards(supabase, user, data.filter((r) => r.card == null));
+    if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
+  }
+
+  // Your live renders whose text holds the words (every file a render keeps as text: a doc's tabs, a design's notes,
+  // a sheet's cells), for Your renders' search beyond names. Row level security keeps it to your own.
+  async function search(supabase, q) {
+    const words = String(q || "").slice(0, 100).trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 5);
+    if (!words.length) return [];
+    // The database narrows it down on the raw files (names, keys and all), newest first; then only the words a person
+    // wrote count, so "art" or "title" doesn't find every render by its artifact.json.
+    let query = supabase.from("renders").select("id, files:content->files").is("deleted_at", null);
+    for (const w of words) query = query.ilike("content->>files", `%${w.replace(/[\\%_*]/g, (c) => c === "*" ? "" : "\\" + c)}%`);
+    const { data, error } = await query.order("updated_at", { ascending: false }).limit(SEARCH_ROWS);
+    if (error) throw new HostError(502, error.message);
+    const want = words.map((w) => w.toLowerCase());
+    return data.filter((r) => { const t = wordsOf(r.files).toLowerCase(); return want.every((w) => t.includes(w)); }).map((r) => r.id);
+  }
+
+  // The trash, last deleted first: what can still come back, and the day it goes for good.
+  async function trashed(supabase, user) {
+    if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
+    const { data, error } = await supabase.from("renders").select("id, kind, title, deleted_at").not("deleted_at", "is", null).order("deleted_at", { ascending: false });
+    if (error) throw new HostError(502, error.message);
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
   }
 
   // Cards not worked out yet (renders made before cards, or brought in by the import): a few at a time, within a few
@@ -449,8 +492,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // For good: the row and its files.
-  async function purge(supabase, user, p, id) {
-    const { data, error } = await supabase.from("renders").delete().eq("id", id).select("id, content");
+  async function purge(supabase, user, p, id, { trashedOnly = false } = {}) {
+    let q = supabase.from("renders").delete().eq("id", id);
+    if (trashedOnly) q = q.not("deleted_at", "is", null);   // in one step: a render restored meanwhile stays
+    const { data, error } = await q.select("id, content");
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id}`);
     const blobs = Object.keys(data[0].content?.blobs || {}).map((rel) => `${user.id}/${id}/${rel}`);
@@ -478,12 +523,19 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A render's card for Your renders: what the laptop's home shows for it (lib/store.mjs list: preview and thumbnail),
   // worked out by the person's own app from the folder this instance holds.
+  // A card to work out again: none yet, or a design's or whiteboard's from before pen strokes were drawn on cards
+  // (CARD_V 2), so a drawing made earlier stops being a blank card. Each is redone once, a few a visit.
+  function staleCard(r) {
+    if (r.card == null) return true;
+    return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && r.card.v !== CARD_V;
+  }
+
   async function cardOf(p, id) {
     const r = await runApp(p.app, "GET", "/api/artifacts", { host: "localhost" }, null);
     let a = null;
     try { a = JSON.parse(r.body.toString()).find((x) => x.id === id); } catch {}
     if (!a) return null;
-    const card = { preview: a.preview ?? null, thumbnail: null };
+    const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
     return card;
   }
@@ -741,8 +793,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   return {
-    handle, list, create, close, people, restore, forget, settle,
+    handle, list, trashed, search, create, close, people, restore, forget, settle,
     remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
-    purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
+    purge: (supabase, user, id, opts) => purge(supabase, user, people.get(user.id), id, opts),
   };
 }

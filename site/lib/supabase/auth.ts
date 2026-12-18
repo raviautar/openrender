@@ -3,10 +3,12 @@
 import "server-only";
 import { NextResponse } from "next/server";
 
-// Only a path on this site, never another origin ("//evil.com", "/\\evil.com").
+// Only a path on this site, never another origin ("//evil.com", "/\\evil.com", "/\t/evil.com": URL parsing drops tabs
+// and newlines, so any control character or backslash is refused, and the path must still resolve to this site).
 export function safeNext(v: unknown, fallback = "/renders"): string {
   const s = typeof v === "string" ? v.trim() : "";
-  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\") || s.length > 500) return fallback;
+  if (!s.startsWith("/") || s.startsWith("//") || s.length > 500 || /[\u0000-\u001f\u007f\\]/.test(s)) return fallback;
+  try { if (new URL(s, "http://x.invalid").origin !== "http://x.invalid") return fallback; } catch { return fallback; }
   return s;
 }
 
@@ -14,7 +16,7 @@ export function safeNext(v: unknown, fallback = "/renders"): string {
 // 127.0.0.1 would finish on localhost, where its cookies aren't. A local host keeps the host the person is on.
 function base(request: Request): string {
   const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").split(",")[0].trim().toLowerCase();
-  return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? `http://${host}/` : request.url;
+  return /^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)(:\d+)?$/.test(host) ? `http://${host}/` : request.url;
 }
 
 export function go(request: Request, to: string, params: Record<string, string | undefined> = {}) {
