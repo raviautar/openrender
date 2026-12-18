@@ -52,7 +52,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   // click (a double-click, an impatient one) can't take that one too.
   const [settling, setSettling] = useState(false);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [toast, setToast] = useState<{ r: Render; at: number; error?: string } | null>(null);
+  const [toast, setToast] = useState<{ r: Render; at: number; error?: string; busy?: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
 
@@ -110,16 +110,21 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   async function undo() {
     if (!toast) return;
     const { r, at } = toast;
-    setToast(null);
+    if (toast.busy) return;
+    hold();
+    setToast({ r, at, busy: true });   // a restore takes a moment: say it's on its way
+    const done = () => setToast((t) => (t?.busy && t.r.id === r.id ? null : t));   // a newer toast stays
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) { flash({ r, at, error: "Couldn't fish it back out just now. Give it a sec and try again." }); return; }
     // One deleted from its own page isn't in this list: the list comes again, with it.
     if (at < 0) {
       const fresh = await fetch("/api/renders").then((x) => x.ok ? x.json() : null).catch(() => null);
       if (Array.isArray(fresh)) setItems(fresh); else location.reload();
+      done();
       return;
     }
     setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
+    done();
   }
 
   return (
@@ -185,8 +190,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
-            <span>{toast.error || <>Moved <strong>{name(toast.r)}</strong> to the <a href="/trash">Trash</a>.</>}</span>
-            {!toast.error && <button type="button" onClick={undo}>Undo</button>}
+            <span>{toast.error || (toast.busy ? <>Bringing back <strong>{name(toast.r)}</strong>…</> : <>Moved <strong>{name(toast.r)}</strong> to the <a href="/trash">Trash</a>.</>)}</span>
+            {!toast.error && !toast.busy && <button type="button" onClick={undo}>Undo</button>}
           </div>
         )}
       </div>
