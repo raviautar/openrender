@@ -232,8 +232,19 @@ ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
 .mc-draft-label { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 12px; font-weight: 600; }
 .mc-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .mc-head .avatar { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; flex: none; }
-.mc-head .name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mc-head .when { color: var(--faint); font-size: 12px; white-space: nowrap; }
+.mc-head .name { flex: 0 1 auto; min-width: 2.2em; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-head .when { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.mc-who { min-height: 24px; margin-bottom: 2px; }
+.mc-gone, .dp-gone { margin-top: 6px; color: var(--muted); font-size: 12px; font-style: italic; }
+.dp-state { color: var(--muted); }
+.dp-reopen {
+  height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink);
+  font: 500 12px var(--sans); cursor: pointer;
+}
+.dp-reopen:hover { background: var(--hover); }
+.dp-item.resolved .dp-reopen { opacity: 1; }
+/* Beside the comments panel the margin is narrow: its one open card takes all of it. */
+.doc-margin.beside-panel .mcard { left: 8px; right: 8px; width: auto; max-width: none; padding: 10px; }
 .mc-head .grow, .dp-head .grow, .doc-version-bar .grow, .mc-foot .grow { flex: 1; }
 .mc-head .icon-btn { width: 26px; height: 26px; }
 .mc-quote { margin: 6px 0 2px; padding-left: 8px; border-left: 2px solid var(--doc-comment-line); color: var(--muted); font-size: 12.5px; }
@@ -260,6 +271,10 @@ ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
   background: var(--surface); box-shadow: var(--shadow-pill); user-select: none;
 }
 .doc-textbar[hidden] { display: none; }
+/* On a narrow screen the bar wraps onto two rows rather than running off the edge. */
+.doc-textbar { max-width: calc(100vw - 16px); flex-wrap: wrap; }
+/* Toasts sit above the bottom tool bar, not on it. */
+body.is-doc .toasts { bottom: 78px; }
 .doc-textbar .icon-btn { width: 30px; height: 30px; border-radius: 7px; }
 .doc-textbar .icon-btn.wide { width: auto; padding: 0 3px 0 5px; gap: 0; display: inline-flex; align-items: center; }
 .doc-textbar .icon-btn.caret-btn { width: 16px; margin-left: -2px; }
@@ -448,6 +463,22 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-margin { grid-column: 2; grid-row: 2; }
   .mcard { position: relative; left: 0; transform: none !important; margin-bottom: 10px; max-width: none; width: auto; }
   .doc-outline-mark { display: none; }
+  /* No margin beside the words: a comment opens from its highlighted words or the comments panel, and the one being
+     read or written is a sheet at the bottom of the screen, not a card after the end of the doc. */
+  .doc-margin .mcard { display: none; }
+  .doc-margin .mcard.on, .doc-margin .mcard.draft {
+    display: block; position: fixed; z-index: 60; left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-width: 560px;
+    max-height: 55vh; margin: 0 auto; overflow: auto; box-shadow: var(--shadow-menu), 0 0 0 1.5px var(--accent);
+  }
+  .doc-margin .mcard.draft.kept { max-height: none; }
+  body.doc-card-open .doc-dock { display: none; }
+  body.doc-card-open .toasts { bottom: auto; top: calc(var(--bars-h, 88px) + 12px); }
+}
+@media (max-width: 640px) {
+  /* On a phone the words start near the top: less space above the title, a smaller title, Chat as its icon. */
+  body.is-doc .doc-page { padding-top: 20px; }
+  body.is-doc .doc-title { font-size: 28px; }
+  body.is-doc .topbar #chat-btn { font-size: 0; gap: 0; }
 }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }

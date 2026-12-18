@@ -366,12 +366,31 @@ export function locate(blocks, an) {
   blocks.forEach((b, bi) => {
     if (!isText(b)) return;
     const p = plainOf(b);
+    const near = Number.isInteger(an.hint) ? Math.abs(bi - an.hint) : Infinity;
+    const sameBlock = an.blockText ? Math.min(12, prefixMatch(p, an.blockText)) : 0;
     const consider = (start) => {
       const end = start + quote.length;
-      let score = suffixMatch(p.slice(0, start), before) + prefixMatch(p.slice(end), after);
-      if (start - before.length <= 0 && suffixMatch(p.slice(0, start), before) === start) score += 1;       // the block starts there too
-      if (bi === an.hint) score += 0.5;
-      if (an.blockText && p.startsWith(an.blockText.slice(0, 40))) score += 2;
+      const sb = suffixMatch(p.slice(0, start), before), pa = prefixMatch(p.slice(end), after);
+      let score = sb + pa;
+      if (start - before.length <= 0 && sb === start) score += 1;       // the block starts there too
+      if (quote) {
+        // Where the words were weighs more than words around them that happen to match somewhere else.
+        score += near === 0 ? 3 : near <= 2 ? 1.5 : 0;
+        score += sameBlock / 2;
+        // Whole words stay whole words: "the" in "other" is a poor match (typing on after the words keeps them, though).
+        const partial = (isWordCh(quote[0]) && !isWordCh(before.slice(-1)) && isWordCh(p[start - 1])) ||
+          (isWordCh(quote.slice(-1)) && !isWordCh(after[0]) && isWordCh(p[end]));
+        if (partial && near !== 0 && sameBlock < 8) return;       // only in its own block, where someone typed on
+        if (partial) score -= 2;
+        // A few words ("the", "phone") are all over a doc: far from where they were, in a block that starts
+        // differently, they are the same words only as whole words with the words on both sides of them matching too.
+        const need = (s) => Math.min(4, s.length);
+        const far = near > 3 && sameBlock < 8;
+        if (far && quote.trim().length < 16 && (sb < need(before) || pa < need(after))) return;
+      } else {
+        if (bi === an.hint) score += 0.5;
+        if (an.blockText && p.startsWith(an.blockText.slice(0, 40))) score += 2;
+      }
       if (!best || score > best.score) best = { bi, start, end, score };
     };
     if (quote) {

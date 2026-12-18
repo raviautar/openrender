@@ -131,8 +131,17 @@ export function initDocSide(ctx) {
     margin.hidden = S.hideMargin && !S.draft && !S.active;
     const tab = ctx.tab();
     const want = [];
+    const panelOpen = S.panel?.kind === "comments";
+    margin.classList.toggle("beside-panel", panelOpen);
+    // A comment being read or written: on a narrow screen it is a sheet over the bottom tool bar.
+    document.body.classList.toggle("doc-card-open", !!((S.draft && !S.draft.kept) || S.active));
     for (const p of places) {
-      if (S.hideMargin && !(S.active?.id === p.id) && p.kind !== "draft") continue;
+      const open = S.active?.id === p.id || p.kind === "draft";
+      if (S.hideMargin && !open) continue;
+      // With the comments panel open the panel lists them: the margin keeps only the one being read or written.
+      if (panelOpen && !open) continue;
+      // A comment whose words are gone has no place on the page: it shows only when opened (from the panel).
+      if (p.kind === "thread" && !p.bid && !open) continue;
       if (p.kind === "thread") { const t = threads.thread(p.id); if (t) want.push({ ...p, t }); }
       else if (p.kind === "sg") { const s = S.items.find((x) => x.id === p.id); if (s) want.push({ ...p, s }); }
       else want.push(p);
@@ -174,6 +183,8 @@ export function initDocSide(ctx) {
       const blkHidden = target?.closest(".blk")?.classList.contains("hidden");
       let y = target && !blkHidden ? target.getBoundingClientRect().top - page.top - 8 : null;
       el.classList.toggle("orphan", y == null);
+      // The open card of a comment whose words are gone sits at the top of what is on screen, below the bars.
+      if (y == null && S.active && el.dataset.key.endsWith(":" + S.active.id)) y = Math.max(0, ctx.stage.getBoundingClientRect().top - page.top + 16);
       if (y == null) y = 1e9;
       items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" });
     }
@@ -208,10 +219,11 @@ export function initDocSide(ctx) {
         <button type="button" class="icon-btn mc-resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       ${S.active?.id === t.id ? `<div class="mc-quote">“${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}”</div>` : ""}
-      ${t.messages.map((m, k) => `<div class="mc-msg${k ? " reply" : ""}">${k ? `<div class="mc-who">${who(m.author, m.at)}</div>` : ""}<div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${S.active?.id === t.id && !places.some((p) => p.kind === "thread" && p.id === t.id && p.bid) ? `<div class="mc-gone">The words this comment was on are no longer in the doc.</div>` : ""}
+      ${t.messages.map((m, k) => `<div class="mc-msg${k ? " reply" : ""}">${k ? `<div class="mc-head mc-who">${who(m.author, m.at)}</div>` : ""}<div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 14)}</button></div>` : ""}`;
     el.addEventListener("click", (e) => {
-      if (e.target.closest(".mc-resolve")) { threads.resolve(t.id, true).then(() => toast("Resolved")).catch((er) => toast(er.message, { error: true })); return; }
+      if (e.target.closest(".mc-resolve")) { resolveThread(t.id); return; }
       if (e.target.closest(".mc-more")) {
         openMenu(e.target.closest(".mc-more"), [
           { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
@@ -233,10 +245,31 @@ export function initDocSide(ctx) {
         S.replies.delete(t.id);
         try { await threads.reply(t.id, v); } catch (er) { S.replies.set(t.id, v); toast(er.message, { error: true }); }
       };
-      ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } if (e.key === "Escape") activate(null); });
+      ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(t.id); } });
       send.addEventListener("click", post);
     }
     return el;
+  }
+
+  // Back to writing: the caret right after a comment's words (or where it was), in the doc.
+  function backToDoc(tid) {
+    const t = tid && threads.thread(tid);
+    const at = t && t.anchor?.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
+    E.root.focus({ preventScroll: true });
+    if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
+  }
+  function closeCard(tid) {
+    activate(null);
+    backToDoc(tid);
+  }
+  function resolveThread(tid, { back = true } = {}) {
+    threads.resolve(tid, true).then(() => {
+      if (S.active?.id === tid) S.active = null;
+      refresh();
+      renderPanel();
+      if (back) backToDoc(tid);
+      toast("Resolved", { ms: 6000, action: { label: "Undo", onClick: () => threads.resolve(tid, false).then(() => { refresh(); renderPanel(); }).catch((er) => toast(er.message, { error: true })) } });
+    }).catch((er) => toast(er.message, { error: true }));
   }
 
   // A reply box keeps what was typed in it when its card closes or redraws.
@@ -281,14 +314,25 @@ export function initDocSide(ctx) {
         const tab = d.tab || ctx.tab();
         const t = await threads.create({ text, anchor: { tab, ...d.anchor }, page: tab });
         S.active = { kind: "thread", id: t.id };
+        refresh();
+        // The card stays open to show it is posted; the typing goes back to the doc, right after the words.
+        backToDoc(t.id);
         toast("Comment added");
+        return;
       } catch (er) { S.draft = d; toast(er.message, { error: true }); }
       refresh();
     };
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); }
-      if (e.key === "Escape") { e.preventDefault(); keepDraft(); E.restoreSel(); }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        keepDraft();
+        // Back in the doc with the caret after the words, not on them: the next key must not type over them.
+        E.root.focus({ preventScroll: true });
+        const sel = E.restoreSel();
+        if (sel) E.caret(sel.f.bid, sel.f.off, sel.f.cell);
+      }
     });
     send.addEventListener("click", post);
     setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
@@ -433,9 +477,21 @@ export function initDocSide(ctx) {
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
+    // The field takes the typing at once: keys pressed right after the shortcut must not reach the selected words.
     // A draft already open keeps its card: its field takes the typing all the same.
-    setTimeout(() => margin.querySelector(".mcard.draft textarea")?.focus(), 0);
+    const ta = margin.querySelector(".mcard.draft textarea");
+    if (ta) { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    setTimeout(() => { const t2 = margin.querySelector(".mcard.draft textarea"); if (t2 && document.activeElement !== t2) t2.focus(); }, 0);
   }
+
+  // Escape with a comment open and the typing in the doc closes the comment.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !S.active || S.draft || document.querySelector(".menu, dialog[open]")) return;
+    if (!E.root.contains(document.activeElement) && document.activeElement !== document.body) return;
+    const tid = S.active.kind === "thread" ? S.active.id : null;
+    activate(null);
+    backToDoc(tid);
+  });
 
   // ---------- Suggesting mode: typing and deleting become suggestions
 
@@ -604,6 +660,7 @@ export function initDocSide(ctx) {
     document.body.append(p);
     document.body.classList.add("doc-panel-open");
     renderPanel();
+    renderMargin();
   }
   function closePanel() {
     if (!S.panel) return;
@@ -611,6 +668,7 @@ export function initDocSide(ctx) {
     S.panel = null;
     document.body.classList.remove("doc-panel-open");
     ctx.onPanelClosed?.();
+    renderMargin();
   }
   function renderPanel() {
     if (!S.panel || S.panel.kind !== "comments") return;
@@ -624,19 +682,40 @@ export function initDocSide(ctx) {
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
       <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
+    const gone = (t) => t.anchor.tab === ctx.tab() && !places.some((x) => x.kind === "thread" && x.id === t.id && x.bid);
     for (const t of list) {
-      const it = document.createElement("button");
-      it.type = "button";
+      const it = document.createElement("div");
+      it.setAttribute("role", "button");
+      it.tabIndex = 0;
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
-      it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · “${esc(t.anchor.quote.slice(0, 60))}”</div>
-        <div class="mc-head">${who(m?.author, m?.at)}</div>
-        <div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
-      it.addEventListener("click", async () => {
+      const where = t.resolved ? "" : gone(t) ? `<div class="dp-gone">Its words are no longer in the doc</div>` : "";
+      it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · “${esc(t.anchor.quote.slice(0, 60))}”${t.resolved ? ` · <span class="dp-state">Resolved</span>` : ""}</div>
+        <div class="mc-head">${who(m?.author, m?.at)}${t.resolved ? `<span class="grow"></span><button type="button" class="dp-reopen">Reopen</button>` : ""}</div>
+        <div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${where}${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      const reopen = async () => {
+        try {
+          await threads.resolve(t.id, false);
+          if (t.anchor.tab !== ctx.tab()) await ctx.goTab(t.anchor.tab);
+          activate("thread", t.id, true);
+          renderPanel();
+          toast("Comment reopened");
+        } catch (er) { toast(er.message, { error: true }); }
+      };
+      const open = async (e) => {
+        if (e.target.closest(".dp-reopen")) { reopen(); return; }
         if (t.anchor.tab !== ctx.tab()) await ctx.goTab(t.anchor.tab);
-        if (t.resolved) { toast("This comment is resolved"); return; }
+        if (t.resolved) {
+          // A resolved comment's words, if they are still there, are selected so they can be seen.
+          const at = locateSpan(E.blocks, t.anchor);
+          if (at) E.selectText(at.bi, at.start, at.bi2 === at.bi ? at.end : plainOf(E.blocks[at.bi]).length);
+          else toast("Its words are no longer in the doc");
+          return;
+        }
         activate("thread", t.id, true);
-      });
+      };
+      it.addEventListener("click", open);
+      it.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === it) { e.preventDefault(); open(e); } });
       box.append(it);
     }
     for (const s of sgs) {

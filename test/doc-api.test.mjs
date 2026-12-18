@@ -290,6 +290,28 @@ test("suggestion helpers: diff to suggestions, locate an anchor, accept into blo
   assert.deepEqual([at.bi, at.start, at.end], [1, 6, 10]);
 });
 
+test("a comment on a short word stays near its place: deleted or retyped words do not jump to the same word far away", () => {
+  const filler = Array.from({ length: 8 }, (_, k) => `Filler ${k} about other things.`);
+  const md = (line) => ["# Goals", line, "Make docs fast", ...filler, "They ship faster the phone so cleaner local.", ""].join("\n\n");
+  const blocks = parseDoc(md("Ship the phone site"));
+  const an = anchorIn(blocks, 1, 5, 8);
+  assert.equal(an.quote, "the");
+  assert.deepEqual(locateSpan(blocks, an), { bi: 1, start: 5, bi2: 1, end: 8 });
+  // The line retyped with more words: the comment stays on its own "the", not the one at the end of the doc.
+  const retyped = parseDoc(md("Ship the hosted phone site"));
+  assert.deepEqual(locateSpan(retyped, an), { bi: 1, start: 5, bi2: 1, end: 8 });
+  // Typing on right after the word ("the" to "they") keeps the comment there.
+  const typedOn = parseDoc(md("Ship they phone site"));
+  assert.deepEqual(locateSpan(typedOn, an), { bi: 1, start: 5, bi2: 1, end: 8 });
+  // The words gone: no place, rather than the "the" eleven paragraphs down whose next words happen to match.
+  const gone = parseDoc(md("Ship it"));
+  assert.equal(locateSpan(gone, an), null);
+  // A long quote is found anywhere, and a short one with the words around it on both sides still moves with its block.
+  const moved = parseDoc(["# Goals", ...filler, "Make docs fast", "Ship the phone site", ""].join("\n\n"));
+  const at = locateSpan(moved, an);
+  assert.deepEqual([at.bi, at.start], [10, 5]);
+});
+
 test("a comment over whole paragraphs: anchorSpan and locateSpan hold both ends through edits", () => {
   const blocks = parseDoc("# Plan\n\nFirst paragraph here.\n\nMiddle one.\n\nLast paragraph, ends here.\n\nAfter.\n");
   // From the start of the first paragraph to the end of the last: three whole paragraphs.
