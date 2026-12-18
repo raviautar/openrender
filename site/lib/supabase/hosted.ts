@@ -6,6 +6,7 @@ import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
@@ -96,23 +97,35 @@ export async function probeVariants(): Promise<Response> {
   const b = hostBrowser();
   if (!b) return new Response("no browser here", { status: 500 });
   const exe = String(await b.ready());
-  const name = ["@sparticuz", "chromium"].join("/");
-  const { default: chromium } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ name);
-  const raw = chromium.args as string[];
   const ours = JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]") as string[];
   const lines = [
-    `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, cpus ${os.cpus().length}, exe ${exe} ${fs.existsSync(exe) ? fs.statSync(exe).size : "missing"} B`,
-    `LD_LIBRARY_PATH=${process.env.LD_LIBRARY_PATH} FONTCONFIG_PATH=${process.env.FONTCONFIG_PATH} HOME=${process.env.HOME}`,
-    `tmp: ${fs.readdirSync("/tmp").join(" ")}`,
+    `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, cpus ${os.cpus().length}`,
     ...(await tryBrowser(exe, { version: ["--version"] }, { picture: false, ms: 10000 })),
-    ...(await tryBrowser(exe, {
-      raw,
-      rawSingle: [...raw, "--single-process"],
-      ours: [...ours, "--headless", "--disable-gpu"],
-      oursShell: [...ours, "--headless=shell", "--disable-gpu"],
-      minimal: ["--headless", "--no-sandbox", "--no-zygote", "--disable-gpu", "--disable-dev-shm-usage", "--enable-logging=stderr", "--v=1"],
-    }, { ms: 25000 })),
   ];
+  // Over the DevTools protocol, the way puppeteer drives it.
+  const since = Date.now();
+  let said = "";
+  try {
+    const { openCdp } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot(), "lib", "cdp.mjs")).href);
+    const b = openCdp(exe, [...ours, "--headless", "--disable-gpu", "--no-first-run", "--user-data-dir=/tmp/or-probe-profile-cdp"], { onStderr: (d: string) => { said = (said + d).slice(-2000); } });
+    const work = (async () => {
+      const { sessionId } = await b.page(300, 120, 2);
+      await b.load(sessionId, "data:text/html,<p style='font:40px serif'>probe</p>");
+      const shot = await b.send("Page.captureScreenshot", { format: "png" }, sessionId);
+      const pdf = await b.send("Page.printToPDF", { printBackground: true }, sessionId);
+      return `cdp: png ${Buffer.from(shot.data, "base64").length} B, pdf ${Buffer.from(pdf.data, "base64").length} B after ${((Date.now() - since) / 1000).toFixed(1)} s`;
+    })();
+    lines.push(await Promise.race([work, new Promise<string>((resolve) => setTimeout(() => resolve(`cdp: no answer after 25 s; said: ${said.trim().split("\n").slice(-8).join(" | ")}`), 25000))]));
+    b.close();
+  } catch (e) {
+    lines.push(`cdp: failed after ${((Date.now() - since) / 1000).toFixed(1)} s: ${(e as Error).message}; said: ${said.trim().split("\n").slice(-8).join(" | ")}`);
+  }
+  // The command line way, one at a time (the instance has one CPU).
+  for (const [label, flags] of Object.entries({
+    ours: [...ours, "--headless", "--disable-gpu"],
+    single: [...ours, "--headless", "--disable-gpu", "--single-process"],
+    stages: [...ours, "--headless", "--disable-gpu", "--run-all-compositor-stages-before-draw"],
+  })) lines.push(...(await tryBrowser(exe, { [label]: flags }, { ms: 15000 })));
   return new Response(lines.join("\n\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 }
 
