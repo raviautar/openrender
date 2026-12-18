@@ -106,9 +106,14 @@ export function initDocSide(ctx) {
     const m = moving.get(t.id) || {};
     clearTimeout(m.timer);
     m.anchor = next;
-    m.timer = setTimeout(() => {
-      threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, () => moving.delete(t.id));
-    }, 1200);
+    // A save that fails (offline, a slow server) tries again a little later; until it lands the comment keeps its
+    // new place here, so it isn't shown cut loose from words that are still there.
+    const save = (tries) => {
+      threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, () => {
+        if (moving.get(t.id)?.anchor === next && tries < 5) m.timer = setTimeout(() => save(tries + 1), 4000 * (tries + 1));
+      });
+    };
+    m.timer = setTimeout(() => save(0), 1200);
     moving.set(t.id, m);
     return true;
   }
@@ -350,8 +355,9 @@ export function initDocSide(ctx) {
     const n = t.messages.length - 1;
     const ok = await confirmDialog({ title: "Delete this comment?", body: n ? `The comment and its ${n} repl${n === 1 ? "y" : "ies"} go for good.` : "It goes for good.", confirm: "Delete", danger: true });
     if (!ok) return;
+    const wasOpen = S.active?.id === t.id;
     try { await threads.removeThread(t.id); } catch (er) { toast(er.message, { error: true }); return; }
-    if (S.active?.id === t.id) closeCard(t.id); else refresh();
+    if (wasOpen) closeCard(t.id); else refresh();
     renderPanel();
   }
   function resolveThread(tid, { back = true } = {}) {

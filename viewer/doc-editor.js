@@ -690,6 +690,21 @@ export function createEditor(root, opts = {}) {
   }
 
   // Delete what is selected across blocks; the caret ends where the selection started.
+  // A triple click (or a drag to the start of the next line) selects up to the very start of the next block. What
+  // goes over it (typing, paste, cut) takes the words up to the end of the last visible line before it, so the next
+  // block keeps its words and its type, and a folded section in between isn't swept away. whole: the selection starts
+  // at a line's start, so whole lines are taken (n of them, from ia).
+  function trimSel(sel) {
+    if (sel.a.bid === sel.f.bid || sel.a.cell || sel.f.cell || sel.f.off !== 0) return null;
+    const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
+    if (ifi <= ia) return null;
+    let j = ifi - 1;
+    while (j > ia && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+    const P = E.blocks[j];
+    if (!P || !(isText(P) || P.type === "code")) return null;
+    return { ia, n: j + 1 - ia, whole: sel.a.off === 0, sel: { ...sel, f: { bid: P.id, off: P.type === "code" ? (P.text || "").length : textOf(P).length } } };
+  }
+
   function deleteSelection(sel) {
     const { a, f } = sel;
     if (a.cell || f.cell) {
@@ -829,21 +844,27 @@ export function createEditor(root, opts = {}) {
     // Typing replaces the words up to the end of the line before, and deleting whole paragraphs takes them out; the
     // next block (a heading, a list item) stays as it is instead of joining the typed words.
     let cut = sel;
-    if (multi && !sel.a.cell && !sel.f.cell && sel.f.off === 0 && /^(insert|delete)/.test(t) && t !== "insertFromPaste") {
-      const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid), P = E.blocks[ifi - 1];
-      if (ifi > ia && P && (isText(P) || P.type === "code")) {
-        if (t.startsWith("delete") && sel.a.off === 0) {
+    const tr = multi && /^(insert|delete)/.test(t) && t !== "insertFromPaste" ? trimSel(sel) : null;
+    if (tr) {
+      if (t.startsWith("delete")) {
+        if (tr.whole) {
           e.preventDefault();
           remember(true);
-          const keep = E.blocks[ifi];
-          E.blocks.splice(ia, ifi - ia);
+          E.blocks.splice(tr.ia, tr.n);
           reconcile();
-          caret(keep.id, 0);
+          caret(sel.f.bid, 0);
           changed("shape");
           return;
         }
-        cut = { ...sel, f: { bid: P.id, off: P.type === "code" ? (P.text || "").length : textOf(P).length } };
-      }
+        // Deleting from the middle of a line to the start of the next joins the two, as it always did.
+      } else if (t === "insertParagraph" && tr.whole) {
+        // Return over whole lines empties them and leaves the caret there, like a fresh line.
+        e.preventDefault();
+        remember(true);
+        deleteSelection(tr.sel);
+        changed("shape");
+        return;
+      } else cut = tr.sel;
     }
     if (multi || (sel.a.cell && sel.f.cell && (sel.a.cell[0] !== sel.f.cell[0] || sel.a.cell[1] !== sel.f.cell[1]))) {
       if (/^(insert|delete)/.test(t) && t !== "insertFromPaste") {
@@ -1281,14 +1302,21 @@ export function createEditor(root, opts = {}) {
   function onCopy(e, cut) {
     const sel = getSel();
     if (!sel || sel.collapsed) return;
-    const frag = fragment(sel);
-    const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && sel.a.bid === sel.f.bid && isText(frag[0]));
+    const tr = trimSel(sel);
+    // A triple-clicked line copies as that line, without an empty start of the line after it.
+    const frag = fragment(tr?.sel || sel);
+    const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && (tr?.sel || sel).a.bid === (tr?.sel || sel).f.bid && isText(frag[0]));
     const md = single ? serializeInline(frag[0].inl || []) : serializeDoc(frag).trimEnd();
     e.clipboardData.setData("text/plain", md);
     e.clipboardData.setData("text/html", docHtml(frag, { assetUrl }));
     e.clipboardData.setData("application/x-oa-doc", serializeDoc(frag));
     e.preventDefault();
-    if (cut && !E.readOnly) { remember(true); deleteSelection(sel); changed(); }
+    if (cut && !E.readOnly) {
+      remember(true);
+      // Cutting whole lines takes the lines out, as Backspace does.
+      if (tr?.whole) { E.blocks.splice(tr.ia, tr.n); reconcile(); caret(sel.f.bid, 0); changed("shape"); }
+      else { deleteSelection(tr?.sel || sel); changed(); }
+    }
   }
 
   root.addEventListener("paste", (e) => {
@@ -1304,7 +1332,7 @@ export function createEditor(root, opts = {}) {
     const plain = cd.getData("text/plain");
     if (sel.a.cell || b.type === "code") {
       remember(true);
-      if (!sel.collapsed) deleteSelection(sel);
+      if (!sel.collapsed) deleteSelection(trimSel(sel)?.sel || sel);
       insertTextAt(getSel() || sel, sel.a.cell ? plain.replace(/\n+/g, " ") : plain);
       changed();
       return;
@@ -1325,7 +1353,7 @@ export function createEditor(root, opts = {}) {
 
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
-    if (!sel.collapsed) { deleteSelection(sel); sel = getSel(); }
+    if (!sel.collapsed) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
     const list = parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true }));
     if (!list.length) return;
     const b = byId(sel.a.bid);
