@@ -689,7 +689,8 @@ export async function startDoc(A, ctx) {
     marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
     renamed: (title) => hooks.renamed(title),
     // Find and replace, in the tab on screen: one match (the one find shows) or all of them as one Undo. Words in
-    // text and code; not in tables or while suggesting (a suggestion per match is for another day).
+    // text, code and table cells (a match across two cells stays); not while suggesting (a suggestion per match is for
+    // another day).
     // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
@@ -722,13 +723,37 @@ export async function startDoc(A, ctx) {
         }
         b.raw = null; b.dirty = true;
       };
-      const words = (b) => (b.inl ? plainOf(b) : b.type === "code" ? b.text || "" : null);
+      const words = (b) => (b.inl || b.type === "table" ? plainOf(b) : b.type === "code" ? b.text || "" : null);
+      // A table's words are its cells, a tab between cells and a line between rows: a match inside one cell changes
+      // that cell's words (as a line's), one across cells is left.
+      const cellAt = (b, at, n) => {
+        let pos = 0;
+        for (let r = 0; r < b.rows.length; r++) {
+          for (let c = 0; c < b.rows[r].length; c++) {
+            const len = plainRuns(b.rows[r][c]).length;
+            if (at >= pos && at + n <= pos + len) return { r, c, off: at - pos };
+            pos += len + 1;
+          }
+        }
+        return null;
+      };
+      const swapAny = (b, at, n) => {
+        if (b.type !== "table") { swap(b, at, n); return true; }
+        const p = cellAt(b, at, n);
+        if (!p) return false;
+        const cell = { inl: b.rows[p.r][p.c] };
+        swap(cell, p.off, n);
+        b.rows = b.rows.map((row, r) => (r === p.r ? row.map((x, c) => (c === p.c ? cell.inl : x)) : row));
+        b.raw = null; b.dirty = true;
+        return true;
+      };
       if (!all) {
         if (!hit || hit.tab !== D.tab) return 0;
         const b = E.blocks[hit.bi];
         const m = b && matchesIn(words(b) ?? "", q).find(([at]) => at === hit.at);
         if (!m) return 0;
-        E.updateBlock(b.id, (x) => swap(x, m[0], m[1]));
+        if (b.type === "table" && !cellAt(b, m[0], m[1])) return 0;
+        E.updateBlock(b.id, (x) => swapAny(x, m[0], m[1]));
         return 1;
       }
       let count = 0;
@@ -737,8 +762,7 @@ export async function startDoc(A, ctx) {
         const p = words(b);
         if (p == null) continue;
         const at = matchesIn(p, q);
-        for (const [k, n] of at.reverse()) swap(b, k, n);
-        count += at.length;
+        for (const [k, n] of at.reverse()) if (swapAny(b, k, n)) count++;
       }
       if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
       return count;
