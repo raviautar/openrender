@@ -385,7 +385,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       placeholder: "Add a comment",
       onPost: async (text) => {
         const t = await threads.create({ text, anchor, page });
-        cancelDraft();
+        // Only this comment's own box goes: a newer one started while this was posting keeps its words.
+        if (C.draft?.pin === pin) cancelDraft();
+        else { pin.remove(); card.remove(); }
         return t;
       },
       onCancel: keepDraft,

@@ -91,6 +91,32 @@ test("a new comment with words folds into a draft pin on a click away, and opens
   assert.equal(draftPin(), null);
 });
 
+test("a comment that finishes posting late doesn't wipe a newer one being typed", async () => {
+  const was = threads.create;
+  let finish;
+  threads.create = () => new Promise((r) => { finish = r; });
+  C.setMode(true);
+  fire(stage, "pointerdown", { clientX: 100, clientY: 100 });
+  type(composer().querySelector("textarea"), "First");
+  fire(composer().querySelector("textarea"), "keydown", { key: "Enter", bubbles: false });
+  // While it posts: a click away folds it, Discard drops it, and a new comment starts.
+  fire(stage, "pointerdown", { clientX: 400, clientY: 300 });
+  document.querySelectorAll(".toast-action").filter((b) => b.textContent === "Discard").forEach((b) => fire(b, "click"));
+  if (!composer()) fire(stage, "pointerdown", { clientX: 600, clientY: 300 });
+  const ta = [...document.querySelectorAll(".c-composer textarea")].at(-1);
+  type(ta, "Second");
+  finish({ id: "t9" });
+  await new Promise((r) => realTimeout(r, 0));
+  const left = [...document.querySelectorAll(".c-composer textarea")].map((t) => t.value);
+  assert.deepEqual(left, ["Second"], "the newer comment is still there, words and all");
+  assert.equal(JSON.parse(localStorage.getItem("oa-comment-drafts:art1") || "{}").new?.text, "Second", "and kept in this browser");
+  threads.create = was;
+  C.setMode(false);
+  fire(document.querySelector("#select"), "pointerdown");
+  document.querySelectorAll(".toast-action").filter((b) => b.textContent === "Discard").forEach((b) => fire(b, "click"));
+  assert.equal(composer(), null);
+});
+
 test("an empty new comment just goes on a click away", () => {
   C.setMode(true);
   fire(stage, "pointerdown", { clientX: 100, clientY: 100 });
