@@ -15,6 +15,7 @@
 import { icon, esc, toast, openMenu } from "./ui.js";
 import { avatarColor, initial, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
+import { isMac } from "./pan.js";
 
 const PIN = 28;
 
@@ -167,7 +168,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   stage.addEventListener("pointerdown", (e) => {
-    if (!C.on || e.button !== 0 || stage.classList.contains("space")) return;
+    if (!C.on || e.button !== 0 || e.ctrlKey && isMac() || stage.classList.contains("space")) return;
     if (e.target.closest("#float-bar, .menu, .pop")) return;
     e.preventDefault();
     e.stopImmediatePropagation();

@@ -25,6 +25,7 @@ import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
+import { rightPress } from "./pan.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed } from "./play.js";
@@ -382,7 +383,7 @@ function makeLabel(file, b) {
   el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
   el.addEventListener("pointerdown", (e) => {
     // A right press pans from the name's buttons too; a left one is theirs.
-    if (e.target.closest("input") || (e.target.closest("button") && e.button !== 2)) return;
+    if (e.target.closest("input") || (e.target.closest("button") && !rightPress(e))) return;
     E.labelDown(e, file);
   });
   el.addEventListener("click", (e) => {
@@ -966,6 +967,21 @@ function fit() {
   setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
 }
 
+// The board's pixels at x, y in this page, then the pointer's movement on the screen from where it was pressed.
+let framePress = null;   // {file, x, y, sx, sy}
+function framePan(it, m) {
+  const at = () => {
+    const r = it.frame.getBoundingClientRect(), k = r.width / (it.frame.offsetWidth || r.width || 1);
+    return { x: r.left + m.x * k, y: r.top + m.y * k };
+  };
+  let p;
+  if (m.kind === "down") { p = at(); framePress = { file: it.file, x: p.x, y: p.y, sx: m.sx, sy: m.sy }; }
+  else if (framePress?.file === it.file) p = { x: framePress.x + m.sx - framePress.sx, y: framePress.y + m.sy - framePress.sy };
+  else p = at();
+  if (m.kind === "up" || m.kind === "cancel") framePress = null;
+  E.framePointer(m.kind, p.x, p.y, it.file);
+}
+
 // ---------- play mode (play.js): openFocus is its old name, kept for edit.js
 
 export function openFocus(file) { P?.open(file); }
@@ -979,9 +995,16 @@ window.addEventListener("message", (ev) => {
     if (it && typeof m.bg === "string" && m.bg) { S.bg[it.file] = m.bg; it.el.style.background = m.bg; }
     return;
   }
+  // A right press inside a board that takes the pointer (edited, or played in place): it pans the design (edit.js).
+  if (m.type === "pan") {
+    const it = S.frames.get(ev.source);
+    if (it?.frame && E) framePan(it, m);
+    return;
+  }
   if (m.type === "ready") {
     const it = S.frames.get(ev.source);
     if (!it) return;
+    try { ev.source.postMessage({ source: "oa-host", type: "pan", on: true }, "*"); } catch {}
     if (typeof m.bg === "string" && m.bg && S.bg[it.file] !== m.bg) {
       S.bg[it.file] = m.bg;
       it.el.style.background = m.bg;
@@ -1149,6 +1172,7 @@ function bindUi() {
     const r = stage.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
     else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
+    E?.scrolled?.();
   }, { passive: false });
 
   document.addEventListener("keydown", (e) => {

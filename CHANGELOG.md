@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Right-drag pans a design on a Mac in the cases it didn't: a Ctrl+drag (the Mac's right-click) pans instead of drawing a selection box and popping the menu, a two-finger press on a trackpad that scrolls no longer opens the menu when you let go, and a right-drag that starts inside a board you're editing or playing pans the design too. A still right-click or Ctrl+click opens the menu as before.
 - Send to agent is gone. Comments and chat no longer get queued, sent or marked "waiting for the agent": you write them, and your agent reads them when you ask it to. The Queue for agent box, the Send buttons, the Sent filter and the "Agent listening" chip in Chat are all gone.
 - For agents: `wait_for_comments`, `openrender wait`, `/api/comments/wait`, `/api/agents` and the send routes are removed. `list_comments` (and `openrender comments`) is how you read them: `open` lists comments not resolved and chat messages you haven't answered, and each thread's status is `open` (the person spoke last), `answered` (you did) or `resolved`. An agent may resolve any thread once its change is made.
 - Threads saved before this keep their old `queued` and `sentAt` fields; nothing reads them.

@@ -24,6 +24,9 @@
 //   8. Slides (viewer/slide-layouts.js) load it too. ?present (presenting) and ?measure (exporting) hide the empty
 //      placeholders; the player asks for the elements two slides share and moves them (Magic move); ?measure posts
 //      where every text, shape, picture and table sits, with its font and colours, for the PowerPoint export.
+//   9. On a design, a board that takes the pointer (being edited, or played in place) passes a right press (on a Mac,
+//      a Ctrl+press too) and its contextmenu to the viewer, which pans with it or opens its menu (edit.js). The viewer
+//      turns this on with a "pan" message, so a board played full window or a slide keeps its own right-click.
 (function () {
   "use strict";
   var style = document.createElement("style");
@@ -530,6 +533,7 @@
         case "type": out = typeKeys(m.keys || []); break;
         case "magic": out = magicList(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
+        case "pan": PAN.on = !!m.on; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "measure": out = measure(); break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
@@ -545,6 +549,46 @@
     } catch (e) { out = null; }
     if (m.req != null) post({ type: "reply", req: m.req, data: out });
   });
+
+  // ---------- a right press, passed to the design
+
+  var PAN = { on: false, id: null };
+  var MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || "");
+  function rightPress(e) { return e.button === 2 || (MAC && e.button === 0 && e.ctrlKey); }
+  // x, y: where in the board (its own pixels); sx, sy: where on the screen, which the viewer follows after the press
+  // (the board itself moves while the design pans).
+  function panPost(kind, e) {
+    post({ type: "pan", kind: kind, x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY });
+  }
+  window.addEventListener("pointerdown", function (e) {
+    if (!PAN.on || PAN.id != null || !rightPress(e)) return;
+    PAN.id = e.pointerId;
+    try { document.documentElement.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+    e.stopPropagation();
+    panPost("down", e);
+  }, true);
+  window.addEventListener("pointermove", function (e) {
+    if (PAN.id == null || e.pointerId !== PAN.id) return;
+    e.stopPropagation();
+    panPost("move", e);
+  }, true);
+  function panEnd(kind) {
+    return function (e) {
+      if (PAN.id == null || e.pointerId !== PAN.id) return;
+      e.stopPropagation();
+      panPost(kind, e);
+      PAN.id = null;
+    };
+  }
+  window.addEventListener("pointerup", panEnd("up"), true);
+  window.addEventListener("pointercancel", panEnd("cancel"), true);
+  window.addEventListener("contextmenu", function (e) {
+    if (!PAN.on) return;
+    e.preventDefault();
+    e.stopPropagation();
+    panPost("menu", e);
+  }, true);
 
   // ---------- slides: Magic move, and what the PowerPoint export needs
 

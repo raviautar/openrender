@@ -3,7 +3,7 @@
 // Every edit becomes canvas ops (canvas-ops.js) handed to design.js, which shows them at once and sends them.
 //
 // Keys: V select, H hand, T text, A artboard, S sticky, P pen, R rectangle, O ellipse, L line, Shift+L arrow.
-// Space-drag, a middle-button or a right-button drag pans in any tool (pan.js). Delete or Backspace removes, Escape clears, arrows nudge (Shift: 10 px),
+// Space-drag, a middle-button or a right-button drag (on a Mac, a Ctrl+drag too) pans in any tool (pan.js). Delete or Backspace removes, Escape clears, arrows nudge (Shift: 10 px),
 // ⌘Z undo, ⇧⌘Z redo, ⌘C copy, ⌘V paste, ⌘D duplicate, ⌘L lock, ⌥⌘L copy a link to the board, ⌘A select all,
 // F2 rename a board, Enter edits the selected sticky or text.
 
@@ -12,7 +12,7 @@ import { randomId, BLANK_BOARD } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
 import { duplicateSpot } from "./board-edits.js";
-import { panGesture } from "./pan.js";
+import { panGesture, rightPress } from "./pan.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -211,13 +211,14 @@ export function initEdit(D) {
 
   stage.addEventListener("pointerdown", (e) => {
     // A right press pans from anywhere on the canvas, a selection's handles included.
-    if (e.target.closest(e.button === 2 ? "#float-bar, .pop, .board-label, .note-edit, .menu" : "#float-bar, .handle, .pop, .board-label, .note-edit, .menu")) return;
+    const right = rightPress(e);
+    if (e.target.closest(right ? "#float-bar, .pop, .board-label, .note-edit, .menu" : "#float-bar, .handle, .pop, .board-label, .note-edit, .menu")) return;
     if (E.editing) { finishEdit(); return; }
     if (E.act) return;
     closePop();
     const playing = D.playing();
     if (playing) D.stopPlay();
-    const pan = e.button === 1 || e.button === 2 || E.space || E.tool === "hand";
+    const pan = e.button === 1 || right || E.space || E.tool === "hand";
     if (pan) { startPan(e); return; }
     if (e.button !== 0) return;
     if (E.zoomKey) { startZoom(e); return; }
@@ -292,6 +293,30 @@ export function initEdit(D) {
   });
   function startPan(e) { begin(e, panner.act(e)); }
 
+  // A right press inside a board that takes the pointer (one being edited, or played): the board's shim passes it on
+  // (dc-shim.js), in this page's coordinates. kind: down, move, up, cancel or menu.
+  function framePointer(kind, x, y, file) {
+    const e = { button: 2, clientX: x, clientY: y, target: stage };
+    // A still right-click: the menu of the element there when the board is being edited, else the board's.
+    if (kind === "menu") { panner.menu(e, D.inside?.active && D.inside.state.file === file ? {} : { board: file }); return; }
+    if (kind === "down") {
+      if (E.act) return;
+      if (E.editing) finishEdit();
+      closePop();
+      const act = panner.act(e, true);
+      act.id = "frame:" + file;
+      E.act = act;
+      hideBar();
+      return;
+    }
+    const a = E.act;
+    if (!a || a.id !== "frame:" + file) return;
+    if (kind === "move") { a.move(e); return; }
+    E.act = null;
+    if (kind === "cancel") a.cancel(); else a.up(e);
+    renderOverlay();
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // Inside a board (inspect.js): a press on the element selected drags it; on another of the same board's
@@ -317,7 +342,7 @@ export function initEdit(D) {
 
   function labelDown(e, file) {
     // The middle and the right button pan from a board's name as they do from the canvas.
-    if ((e.button === 1 || e.button === 2) && !E.act) {
+    if ((e.button === 1 || rightPress(e)) && !E.act) {
       if (E.editing) finishEdit();
       closePop();
       startPan(e);
@@ -1398,6 +1423,9 @@ export function initEdit(D) {
     labelDown, boardMenu, rename,
     // A contextmenu on a board's name: through the pan gesture, so a right-drag from there opens no menu.
     contextMenu: (e, opts) => panner.menu(e, opts),
+    framePointer,
+    // The wheel moved the view: a right press held meanwhile (a two-finger press on a trackpad) has panned.
+    scrolled: () => panner.scrolled(),
     // What is under a canvas point: {board} (its edge or inside), {note}, or null.
     hit(w) {
       const h = hitTest(w);

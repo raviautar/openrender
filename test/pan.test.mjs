@@ -26,7 +26,9 @@ function freshPage() {
 }
 freshPage();
 
-const { panGesture, RIGHT_SLOP } = await import("../viewer/pan.js");
+// A Mac, where a Ctrl+click is a right-click (whatever machine the tests run on).
+Object.defineProperty(globalThis, "navigator", { value: { platform: "MacIntel", userAgent: "" }, configurable: true, writable: true });
+const { panGesture, rightPress, RIGHT_SLOP } = await import("../viewer/pan.js");
 const { initEdit } = await import("../viewer/edit.js");
 const { initBoardEdit } = await import("../viewer/wb-edit.js");
 
@@ -44,6 +46,7 @@ function fire(target, type, o = {}) {
 const down = (t, x, y, button = 0) => fire(t, "pointerdown", { button, buttons: button === 2 ? 2 : 1, clientX: x, clientY: y, pointerId: ++lastId });
 const move = (x, y, button = 0) => fire(stage, "pointermove", { button: -1, buttons: button === 2 ? 2 : 1, clientX: x, clientY: y, pointerId: lastId });
 const up = (x, y, button = 0) => fire(stage, "pointerup", { button, clientX: x, clientY: y, pointerId: lastId });
+const ctrlDown = (t, x, y) => fire(t, "pointerdown", { button: 0, buttons: 1, ctrlKey: true, clientX: x, clientY: y, pointerId: ++lastId });
 const ctx = (t, x, y) => fire(t, "contextmenu", { button: 2, clientX: x, clientY: y });
 const menus = () => document.querySelectorAll(".menu");
 const closeMenus = () => { for (const m of menus()) m.remove(); };
@@ -168,7 +171,7 @@ function designCanvas({ readOnly = false } = {}) {
   // What design.js wires on each board's name.
   for (const [file, label] of Object.entries(labels)) {
     label.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("input") || (e.target.closest("button") && e.button !== 2)) return;
+      if (e.target.closest("input") || (e.target.closest("button") && !rightPress(e))) return;
       E.labelDown(e, file);
     });
     label.addEventListener("contextmenu", (e) => { e.preventDefault(); E.contextMenu(e, { board: file }); });
@@ -389,4 +392,118 @@ test("whiteboard, read-only: a right-drag pans and a still right-click opens the
   ctx(stage, 900, 600);
   assert.equal(menus().length, 1);
   closeMenus();
+});
+
+// ---------- what Ravi hit: a right-drag that didn't pan on a Mac (c1 of the Phoenix run)
+
+test("pan gesture: on a Mac a Ctrl+press is a right press; elsewhere it is a left one", () => {
+  assert.equal(rightPress({ button: 0, ctrlKey: true }, true), true);
+  assert.equal(rightPress({ button: 0, ctrlKey: true }, false), false);
+  assert.equal(rightPress({ button: 0, ctrlKey: false }, true), false);
+  assert.equal(rightPress({ button: 2 }, false), true);
+  const { g, views, opened } = gesture();
+  const a = g.act({ button: 0, ctrlKey: true, clientX: 0, clientY: 0 });
+  assert.equal(a.right, true);
+  g.menu(ev(0, 0, 0));
+  a.move(ev(-1, 40, 30));
+  a.up();
+  assert.deepEqual(views, [[50, 50]]);
+  assert.deepEqual(opened, [], "no menu after a Ctrl+drag");
+});
+
+test("pan gesture: a right press that scrolls (two fingers on a trackpad) opens no menu, and a drag after goes on from there", () => {
+  const view = { tx: 0, ty: 0 }, opened = [];
+  let t = 0;
+  const g = panGesture({ stage: document.createElement("div"), view: () => ({ ...view }), setView: (tx, ty) => { view.tx = tx; view.ty = ty; }, openMenu: (...a) => opened.push(a), now: () => t });
+  const a = g.act(ev(2, 100, 100));
+  g.menu(ev(2, 100, 100));
+  view.ty -= 120;               // the wheel pans the design
+  g.scrolled();
+  a.up();
+  assert.deepEqual(opened, [], "the menu held on the press is dropped");
+  assert.deepEqual(view, { tx: 0, ty: -120 });
+
+  const b = g.act(ev(2, 100, 100));
+  b.move(ev(-1, 110, 100));
+  view.ty -= 50;
+  g.scrolled();
+  b.move(ev(-1, 130, 100));
+  b.up();
+  assert.deepEqual(view, { tx: 30, ty: -170 }, "the scroll is kept and the drag adds to it");
+  g.scrolled();                 // no press: nothing
+  t = 5000;
+  g.menu(ev(2, 5, 5));
+  assert.equal(opened.length, 1, "a later right-click opens its menu");
+});
+
+test("design, Mac: a Ctrl+drag pans from the canvas, a board and its name, and opens no menu; a still Ctrl+click opens it", () => {
+  const { S, E, calls, labels } = designCanvas();
+  for (const [what, target, x, y] of [["empty canvas", stage, 1000, 600], ["inside a board", stage, 200, 150], ["a board's name", labels["detail.dc.html"].querySelector(".name"), 520, -10]]) {
+    closeMenus();
+    const tx = S.tx, ty = S.ty, sel = E.selection();
+    ctrlDown(target, x, y);
+    ctx(target, x, y);          // macOS sends contextmenu on a Ctrl+press
+    move(x + 50, y + 20);
+    up(x + 50, y + 20);
+    assert.deepEqual([S.tx - tx, S.ty - ty], [50, 20], `${what}: pans`);
+    assert.equal(menus().length, 0, `${what}: no menu`);
+    assert.deepEqual(E.selection(), sel, `${what}: no marquee, nothing selected`);
+    assert.equal(document.querySelector("#overlay .marquee"), null);
+  }
+  closeMenus();
+  S.tx = 0; S.ty = 0;
+  ctrlDown(stage, 520, 100);
+  ctx(stage, 520, 100);
+  up(520, 100);
+  assert.equal(menus().length, 1, "a still Ctrl+click opens the menu");
+  assert.deepEqual(E.selection(), ["b:detail.dc.html"]);
+  assert.equal(calls.previews.length + calls.commits.length, 0, "nothing moved");
+  closeMenus();
+});
+
+test("design: a right press inside a board that takes the pointer (edited or played) pans through the board, or opens its menu", () => {
+  const { S, E } = designCanvas();
+  closeMenus();
+  const tx = S.tx, ty = S.ty;
+  // What design.js passes on from the board's shim, in this page's coordinates.
+  E.framePointer("down", 200, 150, "home.dc.html");
+  E.framePointer("menu", 200, 150, "home.dc.html");
+  E.framePointer("move", 202, 151, "home.dc.html");
+  assert.deepEqual([S.tx, S.ty], [tx, ty], "under the slop");
+  E.framePointer("move", 260, 100, "home.dc.html");
+  assert.equal(stage.classList.contains("panning"), true);
+  E.framePointer("move", 300, 90, "home.dc.html");
+  E.framePointer("up", 300, 90, "home.dc.html");
+  assert.deepEqual([S.tx - tx, S.ty - ty], [100, -60]);
+  assert.equal(stage.classList.contains("panning"), false);
+  assert.equal(menus().length, 0, "no menu after the drag");
+
+  // A press from another board doesn't steer this one; a still right-click opens the board's menu.
+  E.framePointer("down", 200, 150, "home.dc.html");
+  E.framePointer("move", 400, 400, "detail.dc.html");
+  E.framePointer("up", 200, 150, "home.dc.html");
+  assert.deepEqual([S.tx - tx, S.ty - ty], [100, -60]);
+  assert.equal(menus().length, 0);
+  E.framePointer("menu", 200, 150, "home.dc.html");
+  assert.equal(menus().length, 1, "the late contextmenu of a still click opens");
+  assert.deepEqual(E.selection(), ["b:home.dc.html"]);
+  closeMenus();
+});
+
+test("design: a right press that scrolls the design (two fingers on a trackpad) opens no menu", () => {
+  const { E } = designCanvas();
+  closeMenus();
+  down(stage, 1000, 600, 2);
+  ctx(stage, 1000, 600);
+  E.scrolled();                 // what design.js's wheel handler calls
+  up(1000, 600, 2);
+  assert.equal(menus().length, 0);
+});
+
+test("whiteboard: a right press that scrolls opens no menu", async () => {
+  // The whiteboard editor exposes the same hook for its wheel handler.
+  const src = (await import("node:fs")).readFileSync(new URL("../viewer/whiteboard.js", import.meta.url), "utf8");
+  assert.match(src, /E\?\.scrolled\?\.\(\)/);
+  const wsrc = (await import("node:fs")).readFileSync(new URL("../viewer/wb-edit.js", import.meta.url), "utf8");
+  assert.match(wsrc, /scrolled: \(\) => panner\.scrolled\(\)/);
 });

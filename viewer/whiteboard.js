@@ -597,6 +597,7 @@ function bindUi() {
     const r = stage.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
     else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
+    E?.scrolled?.();
   }, { passive: false });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { togglePages(false); toggleZoomMenu(false); }

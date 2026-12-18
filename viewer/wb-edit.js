@@ -17,7 +17,7 @@ import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgE
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
-import { panGesture } from "./pan.js";
+import { panGesture, rightPress } from "./pan.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -249,14 +249,15 @@ export function initBoardEdit(D) {
 
   stage.addEventListener("pointerdown", (e) => {
     // A right press pans from anywhere on the board, a selection's handles and dots included.
-    if (e.target.closest(e.button === 2 ? "#float-bar, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']"
+    const right = rightPress(e);
+    if (e.target.closest(right ? "#float-bar, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']"
       : "#float-bar, .handle, .wb-dot, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']")) return;
     if (E.editing) { finishEdit(); return; }
     if (E.act) return;
     closePop();
     closeTrays();
-    if (E.ghost) { cancelGhost(); if (e.button === 0) return; }
-    const pan = e.button === 1 || e.button === 2 || E.space || E.tool === "hand";
+    if (E.ghost) { cancelGhost(); if (e.button === 0 && !right) return; }
+    const pan = e.button === 1 || right || E.space || E.tool === "hand";
     if (pan) { startPan(e); return; }
     if (e.button !== 0) return;
     const w = D.toWorld(e.clientX, e.clientY);
@@ -1761,6 +1762,8 @@ export function initBoardEdit(D) {
 
   return {
     more,
+    // The wheel moved the view: a right press held meanwhile (a two-finger press on a trackpad) has panned.
+    scrolled: () => panner.scrolled(),
     hit(w) { const id = hitTest(w); return id ? { item: id } : null; },
     rendered() { renderOverlay(!E.act); },
     viewChanged() { if (E.sel.size || E.ghost) renderOverlay(false); },
