@@ -53,6 +53,49 @@ export function initDocSide(ctx) {
 
   // ---------- decorations: where comments and suggestions sit in the current tab
 
+  // Where each comment sat at the last redraw: its blocks (by id) and their words then. An edit inside a comment's words
+  // (a typo fixed, a word changed, a sentence added) carries the comment along, and its anchor is saved with the words
+  // as they are now, so it is found again after a reload. Words gone entirely let it go.
+  const lastAt = new Map(), moveTimers = new Map();
+  const common = (a, b) => {
+    let p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0;
+    while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    return { p, s };
+  };
+  // An offset in the old words, in the new: before the change it stays, after it moves with it, inside it goes to its edge.
+  function moveOff(x, a, b, isEnd) {
+    const { p, s } = common(a, b);
+    if (x <= p) return x;
+    if (x >= a.length - s) return x + b.length - a.length;
+    return isEnd ? b.length - s : p;
+  }
+  function kept(x0, x1, a, b) {          // how many of the old words in [x0, x1) of block text a are still there in b
+    const { p, s } = common(a, b);
+    return Math.max(0, Math.min(x1, p) - x0) + Math.max(0, x1 - Math.max(x0, a.length - s));
+  }
+  function carried(id, blocks) {
+    const L = lastAt.get(id);
+    if (!L) return null;
+    const bi = blocks.findIndex((b) => b.id === L.bid), bi2 = blocks.findIndex((b) => b.id === L.bid2);
+    if (bi < 0 || bi2 < bi) return null;
+    const t1 = plainOf(blocks[bi]), t2 = plainOf(blocks[bi2]);
+    if (t1 === L.t1 && t2 === L.t2) return { bi, start: L.start, bi2, end: L.end };
+    const left = bi === bi2 && L.bid === L.bid2 ? kept(L.start, L.end, L.t1, t1) : kept(L.start, L.t1.length, L.t1, t1) + kept(0, L.end, L.t2, t2);
+    if (!left) return null;
+    const start = moveOff(L.start, L.t1, t1, false), end = moveOff(L.end, L.t2, t2, true);
+    if (bi === bi2 && end <= start) return null;
+    return { bi, start, bi2, end, moved: true };
+  }
+  function moveAnchor(t, blocks, at) {
+    const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end);
+    if (!an.quote.trim()) return;
+    t.anchor = { tab: t.anchor.tab, ...an };
+    clearTimeout(moveTimers.get(t.id));
+    moveTimers.set(t.id, setTimeout(() => { moveTimers.delete(t.id); threads.moveAnchor?.(t.id, t.anchor).catch(() => {}); }, 1200));
+  }
+
   let places = [];
   function decorate() {
     const tab = ctx.tab();
@@ -72,8 +115,11 @@ export function initDocSide(ctx) {
     for (const t of threads.comments()) {
       const an = t.anchor || {};
       if (t.resolved || an.tab !== tab || typeof an.quote !== "string") continue;
-      const at = locateSpan(blocks, an);
-      if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      const near = carried(t.id, blocks);
+      const at = near || locateSpan(blocks, an);
+      if (!at) { lastAt.delete(t.id); places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      if (near?.moved) moveAnchor(t, blocks, at);
+      lastAt.set(t.id, { bid: blocks[at.bi].id, bid2: blocks[at.bi2].id, start: at.start, end: at.end, t1: plainOf(blocks[at.bi]), t2: plainOf(blocks[at.bi2]) });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }

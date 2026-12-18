@@ -92,6 +92,7 @@ export function createThreads(artifactId) {
     removeMessage: (tid, mid) => req("DELETE", `${tUrl(tid)}/messages/${enc(mid)}`).then((r) => upsert(r.deleted ? { id: tid, deleted: true } : r)),
     removeThread: (tid) => req("DELETE", tUrl(tid)).then(() => upsert({ id: tid, deleted: true })),
     resolve: (tid, resolved = true) => req("PATCH", tUrl(tid), { resolved }).then(upsert),
+    moveAnchor: (tid, anchor) => req("PATCH", tUrl(tid), { anchor }).then(upsert),
     resolveAll: () => req("POST", `${base}/resolve-all`).then((r) => { load(); return r; }),
   };
   return api;
