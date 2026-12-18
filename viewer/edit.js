@@ -475,9 +475,7 @@ export function initEdit(D) {
     });
   }
 
-  // inside: the board the drag started in, which it selects only when it takes in the whole board.
-  // click: what a press that doesn't move does instead of clearing the selection.
-  function startMarquee(e, w, { inside = null, click = null } = {}) {
+  function startMarquee(e, w) {
     const base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
@@ -493,16 +491,11 @@ export function initEdit(D) {
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         E.sel = new Set(base);
         const hits = [];
-        for (const k of allKeysOnPage()) {
-          const b = boundsOf(k);
-          if (!b || !intersects(b, r)) continue;
-          if (k === "b:" + inside && !(r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h)) continue;
-          hits.push(k);
-        }
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
-      up() { box?.remove(); if (!moved && click) click(); else if (!moved && !base.size) setSel([]); },
+      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
       cancel() { box?.remove(); },
     });
   }

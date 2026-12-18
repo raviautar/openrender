@@ -708,14 +708,16 @@ export async function startSheet(A, ctx) {
     focusSink();
     return ok;
   }
-  // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes does not count.
+  // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes and quoted sheet names
+  // ('Q1 (draft)'!A1) do not count.
   function closeBrackets(text) {
     if (!text.startsWith("=")) return text;
-    let open = 0, q = false;
+    let open = 0, q = null;
     for (const ch of text) {
-      if (ch === '"') q = !q;
-      else if (!q && ch === "(") open++;
-      else if (!q && ch === ")") open--;
+      if (q) { if (ch === q) q = null; }
+      else if (ch === '"' || ch === "'") q = ch;
+      else if (ch === "(") open++;
+      else if (ch === ")") open--;
     }
     return !q && open > 0 ? text + ")".repeat(open) : text;
   }

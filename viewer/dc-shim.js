@@ -342,7 +342,8 @@
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
     var at = tabbed.indexOf(String(path));
-    if (at >= 0) { tabbed.splice(0, at + 1); if (editing) return true; }
+    // One that was left already (Enter ended the list, Escape, a click away) stays closed.
+    if (at >= 0) { tabbed.splice(0, at + 1); return !!editing; }
     if (editing && editing.path.join() === String(path)) return true;
     stopEdit(true);
     var el = nodeAt(path);
@@ -387,7 +388,20 @@
     var empty = isBullet && ed.el.innerText.replace(/\s+/g, "") === "";
     var prev = isBullet && ed.el.previousElementSibling;
     var afterBullet = !!(prev && prev.classList.contains("oa-bullet"));
-    stopEdit(true, !isBullet ? null : !empty ? "bullet" : afterBullet ? "bullet-end" : null);
+    var next = isBullet && ed.el.nextElementSibling;
+    var nextBullet = !!(next && next.classList.contains("oa-bullet"));
+    // The next bullet is still empty (a layout's "Second point"): typing goes on in it, as Tab does in a table.
+    if (nextBullet && next.innerText.replace(/\s+/g, "") === "") {
+      var np = pathOf(next);
+      // Without a path, "next" would make the page add a table row: just stop typing then.
+      if (!np) { stopEdit(true, null); return; }
+      stopEdit(true, "next", np);
+      edit(np);
+      tabbed.push(String(np));
+      return;
+    }
+    // An empty bullet ends the list only at its end: one between others just stops typing.
+    stopEdit(true, !isBullet ? null : !empty ? "bullet" : afterBullet && !nextBullet ? "bullet-end" : null);
   }
   function onEditKey(e) {
     if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }

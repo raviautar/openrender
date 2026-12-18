@@ -843,8 +843,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     holdKeysFor(inside.enter(file, w));
   });
   function holdKeysFor(entering) {
+    // Keys still held for an earlier click stay: they are pressed again once this one's selection is there.
     S.entering = entering;
-    S.heldKeys = [];
+    S.heldKeys ||= [];
     entering.finally(() => { if (S.entering === entering) { S.entering = null; replayHeldKeys(); } });
   }
   // Keys typed while a click's selection is still on its way are held, then pressed again once it is there: on a
