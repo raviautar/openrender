@@ -98,7 +98,6 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 
 /* The empty deck. */
 .stage-empty.slides-empty .card { max-width: 680px; pointer-events: auto; padding: 28px 28px 22px; }
-.stage-empty.slides-empty h2 { font-size: 18px; }
 .first-layouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 18px; }
 .first-layouts .layout-card { width: auto; }
 

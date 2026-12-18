@@ -7,7 +7,7 @@
 // design editor's (inspect.js and inspect-more.js): the slide is a board to it, and its writes go as slide.html.
 // Presenting is present.js.
 
-import { icon, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, invertDeckOps, normalizeDeck, sectionRuns } from "./deck-ops.js";
@@ -373,7 +373,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     empty.hidden = false;
     empty.dataset.slides = "1";
     empty.classList.add("slides-empty");
-    empty.innerHTML = `<div class="card"><h2>Nothing here yet</h2><p>Choose a first slide.</p><div class="first-layouts">${FIRST_LAYOUTS.map((id) => layoutCard(layoutOf(id))).join("")}</div></div>`;
+    empty.innerHTML = `<div class="card">${typeMark("slides", 40, 22)}<h2>This presentation is empty</h2><p>${readOnly ? "No slides yet." : "Pick a first slide."}</p><div class="first-layouts">${FIRST_LAYOUTS.map((id) => layoutCard(layoutOf(id))).join("")}</div></div>`;
     for (const b of empty.querySelectorAll("[data-layout]")) b.addEventListener("click", () => addSlide(b.dataset.layout));
     if (readOnly) for (const b of empty.querySelectorAll("[data-layout]")) b.disabled = true;
   }

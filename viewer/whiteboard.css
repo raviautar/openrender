@@ -225,9 +225,8 @@ body.wb-tray-open .wb-toolbar [data-tip]::after { display: none !important; }
 
 /* ---------- an empty board */
 
-.stage-empty.wb-empty .card { background: none; box-shadow: none; max-width: 470px; }
-.wb-empty .card p { color: var(--muted); }
-.wb-empty .card strong { color: var(--ink-2); font-weight: 600; }
+/* the same card as an empty design or deck */
+.stage-empty.wb-empty .card { max-width: 440px; }
 .wb-empty .tip span {
   margin-right: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent);
 }
