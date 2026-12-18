@@ -202,3 +202,20 @@ test("after a reload, the unposted comment is back on its pin and the reply in i
   fire(fresh.querySelector('.pin[data-thread="t1"]'), "click");
   assert.equal(fresh.querySelector(".c-thread textarea").value, "Reply after reload");
 });
+
+test("comment mode drops the selection, and leaves Escape in a field to that field", () => {
+  let cleared = 0;
+  host.clearSelection = () => { cleared++; };
+  C.setMode(true);
+  assert.equal(cleared, 1, "entering comment mode clears the selection");
+  C.setMode(true);
+  assert.equal(cleared, 1, "only on the way in");
+  const input = document.createElement("input");
+  document.body.append(input);
+  fire(input, "keydown", { key: "Escape" });
+  assert.equal(C.on, true, "Escape in a rename or the find box doesn't leave comment mode");
+  fire(document.body, "keydown", { key: "Escape" });
+  assert.equal(C.on, false, "Escape on the design does");
+  input.remove();
+  delete host.clearSelection;
+});

@@ -9,7 +9,7 @@
 //   z() -> zoom, pageId() -> the page shown (null on a whiteboard), pages() -> [{id, name}], go(pageId)
 //   centerOn(x, y, z?), board(file) -> {x, y, w, h, title, page} | null, note(id) -> {x, y, box, kind, text, page} | null
 //   item(id) -> {x, y, box, kind, text, page} | null        a whiteboard's item
-//   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus()
+//   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
 import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
@@ -196,6 +196,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   function setMode(on) {
     if (on && host.focusOpen()) return;
+    // Commenting leaves the selection: its handles and bar would sit under the comment boxes, and keys act on it.
+    if (on && !C.on) host.clearSelection?.();
     C.on = on;
     stage.classList.toggle("commenting", on);
     btn?.setAttribute("aria-pressed", String(on));
@@ -650,6 +652,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (e.key !== "Escape") return;
     if (document.querySelector(".menu")) return;
     if (C.pop?.editing) return;
+    // Escape in a rename, the find box or any other field is that field's (it cancels there), not comment mode's.
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") && !e.target.closest(".c-card")) return;
     if (C.draft && !C.draft.kept) { e.stopImmediatePropagation(); keepDraft(); return; }
     if (C.pop) { e.stopImmediatePropagation(); closePop(); return; }
     if (C.on) { e.stopImmediatePropagation(); setMode(false); }
@@ -682,7 +686,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }, 0));
 
   host.onView(place);
-  host.onRender(() => { renderPins(); renderPanel(); });
+  // Another page: an open thread or a new comment box from the page left behind closes (a new one's words are kept).
+  host.onRender(() => {
+    const cur = host.pageId();
+    if (C.pop && pageOfThread(threads.thread(C.pop.tid) || {}) !== cur) closePop();
+    if (C.draft && !C.draft.kept && C.draft.page != null && C.draft.page !== cur) keepDraft();
+    if (C.hover) setHover(null);
+    renderPins(); renderPanel();
+  });
   threads.subscribe(() => { renderPins(); renderPop(); renderPanel(); });
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
