@@ -327,7 +327,7 @@ function menuPanel(items, depth = 0) {
       let left = r.right + 4;
       if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
       s.style.left = left + "px";
-      s.style.top = Math.max(8, Math.min(r.top - 5, innerHeight - h - 8)) + "px";
+      s.style.top = Math.max(8, Math.min(r.top - 5, shownBottom() - h - 8)) + "px";
     };
     b.addEventListener("pointerenter", () => { if (!sub || it.items) openSub(); else document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); }); });
     b.addEventListener("click", (e) => {
@@ -340,6 +340,14 @@ function menuPanel(items, depth = 0) {
     el.append(b);
   }
   return el;
+}
+
+// The bottom of what can be seen: above a phone's keyboard when one is up (iPhone Safari also counts its keyboard's
+// ^ v Done bar as visible), else the window's.
+export function shownBottom() {
+  const vv = window.visualViewport;
+  if (!vv || vv.height >= innerHeight - 120) return innerHeight;
+  return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
 }
 
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
@@ -355,7 +363,8 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
   let left = align === "right" ? r.right - w : r.left;
   left = Math.max(8, Math.min(left, innerWidth - w - 8));
   let top = anchor ? r.bottom + 6 : r.bottom;
-  if (top + h > innerHeight - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
+  const bottom = shownBottom();
+  if (top + h > bottom - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
   el.style.left = left + "px";
   el.style.top = top + "px";
   anchor?.setAttribute("aria-expanded", "true");
