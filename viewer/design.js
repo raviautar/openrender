@@ -1399,6 +1399,8 @@ function toggleZoomMenu(open) {
 function bindUi() {
   $("#page-button").addEventListener("click", (e) => { e.stopPropagation(); togglePages(); });
   $("#zoom-button").addEventListener("click", (e) => { e.stopPropagation(); toggleZoomMenu(); });
+  // The menu's keys as this computer writes them (Ctrl+ and Shift+ off a Mac).
+  for (const k of document.querySelectorAll("#zoom-menu kbd")) k.textContent = K(k.textContent);
   $("#zoom-menu").addEventListener("click", (e) => {
     const v = e.target.closest("button")?.dataset.zoom;
     if (!v) return;

@@ -1213,13 +1213,27 @@ export function initEdit(D) {
     if (keys.length) D.commit(moveOps(keys, dx, dy), { label: "Nudge", merge: "nudge:" + keys.join() });
   }
 
-  function reorder(front) {
+  // step: past the next one on this page only (Bring forward, Send backward), not all the way.
+  function reorder(front, step = false) {
     const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
     if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
     const c = S.data;
     const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
-    const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
-    D.commit([{ op: "order.set", noteOrder: front ? rest.concat(picked) : picked.concat(rest) }], { label: front ? "Bring to front" : "Send to back" });
+    let order;
+    if (step) {
+      const slots = [], sub = [];
+      all.forEach((k, i) => { if (D.pageOf(c.notes[k]) === S.pageId) { slots.push(i); sub.push(k); } });
+      const picked = (k) => ids.includes(k);
+      if (front) { for (let i = sub.length - 2; i >= 0; i--) if (picked(sub[i]) && !picked(sub[i + 1])) [sub[i], sub[i + 1]] = [sub[i + 1], sub[i]]; }
+      else { for (let i = 1; i < sub.length; i++) if (picked(sub[i]) && !picked(sub[i - 1])) [sub[i], sub[i - 1]] = [sub[i - 1], sub[i]]; }
+      order = all.slice();
+      slots.forEach((at, j) => { order[at] = sub[j]; });
+    } else {
+      const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
+      order = front ? rest.concat(picked) : picked.concat(rest);
+    }
+    if (order.every((k, i) => k === all[i]) && c.noteOrder.length === all.length) return;
+    D.commit([{ op: "order.set", noteOrder: order }], { label: step ? (front ? "Bring forward" : "Send backward") : front ? "Bring to front" : "Send to back" });
   }
 
   // first: ops before the move (a new page, from "New page").
@@ -1678,6 +1692,12 @@ export function initEdit(D) {
       }
       if (k === "l") { e.preventDefault(); toggleLock(); return; }
       if (k === "g" || e.code === "KeyG") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
+      // ⌘] and ⌘[ one step forward or back, with Option all the way; never the browser's Back and Forward here.
+      if (e.code === "BracketRight" || e.code === "BracketLeft") {
+        e.preventDefault();
+        if (E.sel.size && !D.readOnly) reorder(e.code === "BracketRight", !e.altKey);
+        return;
+      }
       return;
     }
     if (e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) {
