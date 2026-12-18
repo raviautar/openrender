@@ -135,14 +135,14 @@ function showPage(page) {
   const saved = S.views[page.id];
   if (saved) setView(saved.z, saved.tx, saved.ty, true);
   else {
-    fit(true);
+    fit(true, { open: true });
     const first = { z: S.z, tx: S.tx, ty: S.ty };
     document.fonts.ready.then(() => {
       if (S.pageId !== page.id) return;
       S.measured.clear();
       for (const d of S.els.values()) d.key = null;
       render();
-      if (S.z === first.z && S.tx === first.tx && S.ty === first.ty) fit(true);
+      if (S.z === first.z && S.tx === first.tx && S.ty === first.ty) fit(true, { open: true });
     });
   }
 }
@@ -530,13 +530,24 @@ function pageBounds() {
   return union(ids.map((id) => itemBox(id)));
 }
 
-function fit(now = true) {
+// open: the page as it first opens. On a phone, a page too big to read whole opens at a zoom where stickies can be
+// read (half size at least), from its top left; Fit still shows it all.
+const READABLE = 0.5;
+function fit(now = true, { open = false } = {}) {
   const u = pageBounds();
   const vw = stage.clientWidth, vh = stage.clientHeight;
   if (!u) { setView(1, vw / 2, vh / 2 - 40, now); return; }
   // ?export (lib/export.mjs): the page alone, fitted to the window with a small margin.
-  const exp = EXPORTING, pad = exp ? 40 : 80, bar = exp ? 0 : 60;
+  const exp = EXPORTING, narrow = !exp && vw < 640;
+  const pad = exp ? 40 : narrow ? 16 : 80, bar = exp ? 0 : narrow ? 70 : 60;
   const z = Math.min(1, (vw - 2 * pad) / Math.max(1, u.w), (vh - 2 * pad - bar) / Math.max(1, u.h));
+  if (open && narrow && z < READABLE) {
+    const zr = READABLE;
+    const ty = u.h * zr < vh - bar - 2 * pad ? (vh - bar - u.h * zr) / 2 - u.y * zr : pad - u.y * zr;
+    const tx = u.w * zr < vw - 2 * pad ? (vw - u.w * zr) / 2 - u.x * zr : pad - u.x * zr;
+    setView(zr, tx, ty, now);
+    return;
+  }
   setView(z, (vw - u.w * z) / 2 - u.x * z, (vh - bar - u.h * z) / 2 - u.y * z, now);
 }
 
