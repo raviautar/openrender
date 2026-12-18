@@ -107,6 +107,15 @@ export function initDocSide(ctx) {
     const L = lastAt.get(id);
     if (!L) return null;
     const bi = blocks.findIndex((b) => b.id === L.bid), bi2 = blocks.findIndex((b) => b.id === L.bid2);
+    // Its two lines joined into the first (Backspace, or Undo after a Return split them): one line again, the same
+    // words, not the same words somewhere else.
+    if (bi >= 0 && bi2 < 0 && L.bid !== L.bid2) {
+      const t = plainOf(blocks[bi]), rest = t.slice(L.t1.length);
+      if (t.startsWith(L.t1) && (rest === L.t2 || rest === " " + L.t2)) {
+        const at = { bi, start: L.start, bi2: bi, end: L.t1.length + (rest.length - L.t2.length) + L.end };
+        if (at.end > at.start && at.end <= t.length) return { ...at, moved: true };
+      }
+    }
     if (bi < 0 || bi2 < bi) return null;
     const t1 = plainOf(blocks[bi]), t2 = plainOf(blocks[bi2]);
     if (t1 === L.t1 && t2 === L.t2) return { bi, start: L.start, bi2, end: L.end };
