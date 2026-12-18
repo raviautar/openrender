@@ -79,9 +79,9 @@ body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax
    close to the line that leads into it. Two different lists in a row get a little air so they don't read as one. */
 .doc-blocks .blk[data-type="p"]:not(:first-child):not([style*="--ind"]) { margin-top: 10px; }
 .doc-blocks .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"]) + .blk[data-type="p"] { margin-top: 0; }
-.doc-blocks .blk[data-type="bullet"] + .blk:is([data-type="number"], [data-type="check"]):not([style*="--ind"]),
-.doc-blocks .blk[data-type="number"] + .blk:is([data-type="bullet"], [data-type="check"]):not([style*="--ind"]),
-.doc-blocks .blk[data-type="check"] + .blk:is([data-type="bullet"], [data-type="number"]):not([style*="--ind"]) { margin-top: 8px; }
+.doc-blocks .blk[data-type="bullet"]:not([style*="--ind"]) + .blk:is([data-type="number"], [data-type="check"]):not([style*="--ind"]),
+.doc-blocks .blk[data-type="number"]:not([style*="--ind"]) + .blk:is([data-type="bullet"], [data-type="check"]):not([style*="--ind"]),
+.doc-blocks .blk[data-type="check"]:not([style*="--ind"]) + .blk:is([data-type="bullet"], [data-type="number"]):not([style*="--ind"]) { margin-top: 8px; }
 .doc-blocks .tx.empty::before {
   content: attr(data-ph); position: absolute; color: var(--faint); pointer-events: none; white-space: nowrap;
 }
@@ -180,15 +180,23 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 
 .blk[data-type="image"] figure { margin: 8px 0; }
 .blk[data-type="image"] img, .blk[data-type="image"] video { display: block; max-width: 100%; border-radius: 6px; }
+.blk[data-type="image"] figure.broken img { display: none; }
+.img-broken {
+  display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 8px; border: 1px dashed var(--line-strong);
+  background: var(--surface-2); color: var(--muted); font-size: 13px;
+}
+.img-broken svg { flex: none; color: var(--faint); }
+.img-broken .alt { color: var(--ink-2); }
 
 .blk[data-type="table"] { margin: 10px 0; }
 .tbl-wrap { overflow-x: auto; }
 .blk.full .tbl-wrap { width: min(1100px, calc(100vw - 160px)); margin-left: 50%; transform: translateX(-50%); }
 /* Columns size to their words: a word or a number never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the
-   page scrolls sideways in its own box. */
+   page scrolls sideways in its own box. While a cell is being written in, the columns hold still (.held, set by the editor). */
 .doc-blocks table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 14px; }
-.doc-blocks th, .doc-blocks td { border: 1px solid var(--line); padding: 0; vertical-align: top; text-align: left; min-width: 48px; }
-.doc-blocks .cell { word-break: normal; overflow-wrap: break-word; }
+.doc-blocks th, .doc-blocks td { border: 1px solid var(--line); padding: 0; vertical-align: top; text-align: left; }
+.doc-blocks .cell { word-break: normal; overflow-wrap: break-word; min-width: 30px; }
+.doc-blocks table.held { table-layout: fixed; }
 .doc-blocks th { background: var(--surface-2); font-weight: 500; color: var(--muted); }
 .doc-blocks table.borders-rows th, .doc-blocks table.borders-rows td { border-width: 0 0 1px; }
 .doc-blocks table.borders-none th, .doc-blocks table.borders-none td { border: 0; }
@@ -331,6 +339,10 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 }
 .doc-card input:focus, .doc-card select:focus, .doc-card textarea:focus, .ol-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .doc-card form.lk input { width: 240px; }
+.lk-peek { display: flex; align-items: center; gap: 2px; padding: 0 0 0 6px; max-width: min(380px, calc(100vw - 32px)); color: var(--muted); }
+.lk-peek > svg { flex: none; margin-right: 4px; }
+.lk-peek .lp-url { flex: 1; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-size: 13px; text-decoration: none; }
+.lk-peek .lp-url:hover { text-decoration: underline; }
 .doc-card .btn { height: 30px; }
 .doc-card form.opts { display: flex; flex-direction: column; gap: 8px; padding: 6px; width: 260px; }
 .doc-card form.opts textarea { height: auto; padding: 6px 8px; resize: vertical; }
@@ -489,6 +501,8 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 @media (max-width: 640px) {
   /* On a phone the words start near the top: less space above the title, a smaller title, Chat as its icon. */
   body.is-doc .doc-page { padding: 20px 4px 180px; }
+  body.is-doc .tbl-add.col { right: -18px; }
+  body.is-doc .blk > .hfold { left: -18px; }
   body.is-doc .doc-title { font-size: 28px; }
   body.is-doc .topbar #chat-btn { font-size: 0; gap: 0; }
   /* A side panel (Version history, Chat) covers the doc instead of squeezing it into a sliver beside it. */
@@ -503,6 +517,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
   #doc-stage { position: static; overflow: visible; }
+  .tbl-wrap { overflow: visible; }
 }
 
 .doc-blocks:focus, .doc-blocks:focus-visible, .doc-title:focus, .doc-title:focus-visible, .doc-blocks .cell:focus-visible { outline: 0; box-shadow: none; }

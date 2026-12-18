@@ -169,6 +169,13 @@ export function createEditor(root, opts = {}) {
         el.contentEditable = "false";
         const src = escHtml(assetUrl(b.src));
         el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false">`}</figure>`;
+        // An image that can't load shows a quiet box in its place, with its description.
+        el.querySelector("figure > img")?.addEventListener("error", (e) => {
+          const fig = e.target.parentElement;
+          if (!fig || fig.classList.contains("broken")) return;
+          fig.classList.add("broken");
+          fig.insertAdjacentHTML("beforeend", `<div class="img-broken">${icon("image", 18)}<span>Image couldn't load${b.alt ? ` · <span class="alt">${escHtml(b.alt)}</span>` : ""}</span></div>`);
+        });
         break;
       }
       case "table": {
@@ -976,8 +983,33 @@ export function createEditor(root, opts = {}) {
     if (a) { e.preventDefault(); opts.onJump?.(a.dataset.slug); return; }
     const atom = t.closest(".atom");
     if (atom && !E.readOnly) { opts.onAtom?.(atom, b, JSON.parse(atom.dataset.atom), (next) => replaceAtom(b, atom, next)); return; }
+    // A link: cmd-click, or any click when reading, opens it; a plain click while writing shows where it goes.
     const link = t.closest("a[data-href]");
-    if (link && (e.metaKey || e.ctrlKey)) { window.open(link.dataset.href, "_blank", "noopener"); }
+    if (link) {
+      if (e.metaKey || e.ctrlKey || E.readOnly) { e.preventDefault(); opts.openLink?.(link.dataset.href); return; }
+      if (getSelection().isCollapsed) opts.onLink?.(link, link.dataset.href);
+    }
+  });
+
+  // While a cell is being written in, its table's columns hold the widths they had; they size to the words again after.
+  root.addEventListener("focusin", (e) => {
+    const table = e.target.closest?.(".cell")?.closest("table");
+    if (!table || table.classList.contains("held")) return;
+    const first = table.rows[0];
+    if (!first) return;
+    const ws = [...first.cells].map((c) => c.getBoundingClientRect().width);
+    const cg = document.createElement("colgroup");
+    cg.innerHTML = ws.map((w) => `<col style="width:${w}px">`).join("");
+    table.prepend(cg);
+    table.style.width = table.getBoundingClientRect().width + "px";
+    table.classList.add("held");
+  });
+  root.addEventListener("focusout", (e) => {
+    const table = e.target.closest?.(".cell")?.closest("table");
+    if (!table || (e.relatedTarget && table.contains(e.relatedTarget))) return;
+    table.querySelector(":scope > colgroup")?.remove();
+    table.style.width = "";
+    table.classList.remove("held");
   });
 
   function replaceAtom(b, atomEl, next) {

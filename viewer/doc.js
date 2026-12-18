@@ -92,6 +92,8 @@ export async function startDoc(A, ctx) {
       navigator.clipboard?.writeText(link).then(() => toast("Link to the heading copied"), () => toast(link));
     },
     onJump: (s) => jumpTo(s),
+    onLink: (el, href) => bars.linkPeek(el, href),
+    openLink: (href) => bars.openLink(href),
     onToast: (t, err) => toast(t, { error: !!err }),
     uploadFile: (file) => upload(file),
     suggesting: () => D.mode === "suggest",
@@ -109,6 +111,7 @@ export async function startDoc(A, ctx) {
       comment: () => side.startComment(),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
+      follow: (hash) => follow(hash),
     },
   });
 
@@ -181,7 +184,8 @@ export async function startDoc(A, ctx) {
 
   // ---------- tabs
 
-  async function openTab(tid, { keepScroll = false } = {}) {
+  async function openTab(tid, { keepScroll = false, restore = true } = {}) {
+    savePos();
     await flush();
     const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
     const r = await req("GET", `${base}/tabs/${enc(t.id)}`);
@@ -189,7 +193,7 @@ export async function startDoc(A, ctx) {
     D.baseMd = r.markdown;
     D.baseHash = r.hash;
     E.setBlocks(parseDoc(r.markdown));
-    if (!keepScroll) stage.scrollTop = 0;
+    if (!keepScroll && !(restore && restorePos(D.tab))) stage.scrollTop = 0;
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}`);
     try { localStorage.setItem(`oa-doc-tab-${A.id}`, D.tab); } catch {}
@@ -327,10 +331,17 @@ export async function startDoc(A, ctx) {
   let showOnPage = false;
   try { showOnPage = localStorage.getItem("oa-doc-outline") === "1"; } catch {}
 
+  // A first # heading that repeats the doc's title is the title, so the outline doesn't list it again.
   function headsOf(t) {
-    if (t.id === D.tab) return headings(E.blocks).map((h) => ({ level: h.level, text: h.text, slug: h.slug }));
-    const seen = new Map();
-    return (t.headings || []).map((h) => { let s = slug(h.text); const n = seen.get(s) || 0; seen.set(s, n + 1); if (n) s += "-" + n; return { ...h, slug: s }; });
+    let hs;
+    if (t.id === D.tab) hs = headings(E.blocks).map((h) => ({ level: h.level, text: h.text, slug: h.slug }));
+    else {
+      const seen = new Map();
+      hs = (t.headings || []).map((h) => { let s = slug(h.text); const n = seen.get(s) || 0; seen.set(s, n + 1); if (n) s += "-" + n; return { ...h, slug: s }; });
+    }
+    const first = hs[0];
+    if (first && first.level === 1 && A.title && first.text.trim() === A.title.trim() && (t.id !== D.tab || E.blocks[0]?.type === "h1")) hs = hs.slice(1);
+    return hs;
   }
   function outlineHtml(inCard) {
     const rows = D.info.tabs.map((t) => {
@@ -351,9 +362,9 @@ export async function startDoc(A, ctx) {
       const t = e.target;
       const tabEl = t.closest("[data-tab]");
       if (t.closest(".ol-exp")) { const id = tabEl.dataset.tab; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderOutline(); return; }
-      if (t.closest(".ol-name")) { if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab); return; }
+      if (t.closest(".ol-name")) { closeOutline(); if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab); return; }
       if (t.closest(".ol-more")) { tabMenu(t.closest(".ol-more"), tabEl.dataset.tab); return; }
-      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab); jumpTo(b.dataset.slug); return; }
+      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); closeOutline(); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab, { restore: false }); jumpTo(b.dataset.slug); return; }
       if (t.closest(".ol-new")) { newTab(); return; }
     });
     el.querySelector(".ol-pin input")?.addEventListener("change", (e) => { setPinned(e.target.checked); });
@@ -446,12 +457,65 @@ export async function startDoc(A, ctx) {
 
   function jumpTo(s) {
     const h = headings(E.blocks).find((x) => x.slug === s);
-    if (!h) return;
+    if (!h) return false;
+    holding = false;
     const b = E.blocks[h.index];
     if (E.els.get(b.id)?.classList.contains("hidden")) { E.selectText(h.index, 0, 0); }
     E.els.get(b.id)?.scrollIntoView({ block: "start", behavior: "smooth" });
     E.caret(b.id, 0);
+    return true;
   }
+
+  // ---------- where the reader was: per doc and tab, the first block in view and how far it's scrolled past
+
+  const posKey = (tab) => `oa-doc-pos-${A.id}-${tab}`;
+  let posTimer = 0, holding = false;
+  function savePos() {
+    if (D.version || !D.tab || !E.blocks.length) return;
+    try {
+      if (stage.scrollTop < 40) { localStorage.removeItem(posKey(D.tab)); return; }
+      const top = stage.getBoundingClientRect().top;
+      for (let i = 0; i < E.blocks.length; i++) {
+        const el = E.els.get(E.blocks[i].id);
+        if (!el || !el.offsetParent) continue;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > top) { localStorage.setItem(posKey(D.tab), JSON.stringify({ i, dy: Math.round(top - r.top) })); return; }
+      }
+    } catch {}
+  }
+  function restorePos(tab) {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(posKey(tab)) || "null"); } catch {}
+    const b = p && E.blocks[Math.min(p.i, E.blocks.length - 1)];
+    const el = b && E.els.get(b.id);
+    if (!el) return false;
+    const go = () => { if (holding && D.tab === tab && el.isConnected) stage.scrollTop += el.getBoundingClientRect().top - stage.getBoundingClientRect().top + p.dy; };
+    holding = true;
+    go();
+    // Images and fonts that arrive late move the words: the place holds until they're in or the reader scrolls.
+    for (const img of stage.querySelectorAll(".doc-blocks img")) if (!img.complete) img.addEventListener("load", go, { once: true });
+    document.fonts?.ready.then(go);
+    setTimeout(() => { holding = false; }, 2500);
+    return true;
+  }
+  stage.addEventListener("scroll", () => { clearTimeout(posTimer); posTimer = setTimeout(savePos, 250); }, { passive: true });
+  for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) stage.addEventListener(ev, () => { holding = false; }, { passive: true });
+  addEventListener("pagehide", savePos);
+
+  // A link to a heading or a tab (pasted, Back and Forward, or a link in the doc) goes there in the open doc.
+  function follow(hash) {
+    if (!hash || hash.startsWith("#comment-")) return false;
+    const p = new URLSearchParams(hash.slice(1));
+    const tab = p.get("tab"), hh = p.get("h");
+    if (!tab && !hh) return jumpTo(decodeURIComponent(hash.slice(1)));
+    const go = async () => {
+      if (tab && tab !== D.tab && D.info.tabs.some((t) => t.id === tab)) await openTab(tab, { restore: !hh });
+      if (hh) jumpTo(hh);
+    };
+    go();
+    return true;
+  }
+  addEventListener("hashchange", () => follow(location.hash));
 
   // ---------- Editing or Suggesting
 
@@ -549,7 +613,7 @@ export async function startDoc(A, ctx) {
   if (cm) { await ctx.threads.load(); const t = ctx.threads.thread(cm[1]); if (t?.anchor?.tab) first = t.anchor.tab; }
   if (!first) try { first = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
   if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
-  await openTab(first);
+  await openTab(first, { restore: !h.get("h") && !cm });
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();

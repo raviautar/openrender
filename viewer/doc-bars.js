@@ -340,11 +340,45 @@ export function initDocBars(ctx) {
     if (s?.link) {
       return openMenu(anchor, [
         { label: "Edit link", icon: "edit", onSelect: () => linkCard(anchor, s.link) },
-        { label: "Open link", icon: "open", onSelect: () => window.open(s.link, "_blank", "noopener") },
+        { label: "Open link", icon: "open", onSelect: () => openLink(s.link) },
         { label: "Remove link", icon: "x", onSelect: () => E.setMark("link", null) },
       ]);
     }
     linkCard(anchor, "");
+  }
+  // A link in the doc (#heading, #tab=..&h=..) goes there in this doc; any other opens in a new tab.
+  function openLink(href) {
+    if (!href) return;
+    if (href.startsWith("#")) { page.follow?.(href); return; }
+    window.open(href, "_blank", "noopener");
+  }
+  // A click on a link while writing: where it goes, with Open, Copy, Edit and Remove. The caret stays where it was put.
+  function linkPeek(linkEl, href) {
+    const tx = linkEl.closest(".tx"), blk = linkEl.closest(".blk");
+    if (!tx || !blk || ro()) return;
+    const r = document.createRange();
+    r.setStart(tx, 0); r.setEndBefore(linkEl);
+    const start = E.plainLen(r.cloneContents()), end = start + E.plainLen(linkEl);
+    const cell = linkEl.closest(".cell");
+    const pt = (off) => ({ bid: blk.dataset.bid, off, ...(cell ? { cell: [Number(cell.dataset.r), Number(cell.dataset.c)] } : {}) });
+    let shown = href;
+    try { if (!href.startsWith("#")) { const u = new URL(href, location.href); shown = u.host + (u.pathname === "/" ? "" : u.pathname) + u.search; } } catch {}
+    const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
+        <a class="lp-url" href="${esc(href)}" title="${esc(href)}">${esc(shown)}</a>
+        <button type="button" class="icon-btn" data-a="copy" aria-label="Copy link" data-tip="Copy link">${icon("copy", 14)}</button>
+        <button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
+        <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button></div>`, "lk-card");
+    c.addEventListener("mousedown", (e) => { if (!e.target.closest("a")) e.preventDefault(); });
+    c.addEventListener("click", (e) => {
+      if (e.target.closest(".lp-url")) { e.preventDefault(); closeCard(); openLink(href); return; }
+      const a = e.target.closest("[data-a]")?.dataset.a;
+      if (a === "copy") { const full = href.startsWith("#") ? location.origin + location.pathname + href : href; navigator.clipboard?.writeText(full); closeCard(); return; }
+      if (a === "edit") { E.setSel(pt(start), pt(end)); linkCard(linkEl, href); return; }
+      if (a === "remove") { closeCard(); E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); }
+    });
+    // Typing goes to the doc and the card gets out of the way.
+    const away = (e) => { if (!card || card !== c) return E.root.removeEventListener("keydown", away, true); if (e.key.length === 1 || e.key === "Backspace" || e.key === "Enter" || e.key === "Escape") { closeCard(); E.root.removeEventListener("keydown", away, true); } };
+    E.root.addEventListener("keydown", away, true);
   }
   function linkCard(anchor, value) {
     const sel = E.lastSel;
@@ -637,7 +671,7 @@ export function initDocBars(ctx) {
   }
 
   return {
-    openSlash, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard,
+    openSlash, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard, linkPeek, openLink,
     get dock() { return dock; }, get bar() { return bar; }, handle,
     destroy() { bar.remove(); dock.remove(); handle.remove(); closeSlash(); closeCard(); },
   };
