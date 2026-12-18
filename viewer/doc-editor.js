@@ -588,17 +588,18 @@ export function createEditor(root, opts = {}) {
     const i = indexOf(b.id);
     const off = sel.a.off;
     if (sel.a.cell) {
-      // Return in a cell goes to the cell below (a new row at the end). In an empty last row it leaves the table: the
-      // row goes and the caret goes to the line under it (a new one when the table ends the doc).
+      // Return in a cell goes to the cell below (a new row at the end). Return again in that new row, still empty,
+      // leaves the table: the row goes and the caret goes to the line under it (a new one when the table ends the doc).
       const [r, c] = sel.a.cell;
-      if (r === b.rows.length - 1 && r > 0 && b.rows[r].every((x) => !plainRuns(x).length)) {
+      if (E.addedRow?.bid === b.id && E.addedRow.r === r && r === b.rows.length - 1 && b.rows[r].every((x) => !plainRuns(x).length)) {
+        E.addedRow = null;
         b.rows.pop(); dirty(b); draw(b);
         let nx = E.blocks[i + 1];
         if (!nx || !isText(nx)) { nx = { type: "p", inl: [], indent: b.indent || 0, attrs: {} }; replaceBlocks(i + 1, 0, [nx]); reconcile(); }
         caret(nx.id, 0);
         return;
       }
-      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); }
+      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; }
       caret(b.id, 0, [r + 1, c]);
       return;
     }
@@ -705,13 +706,13 @@ export function createEditor(root, opts = {}) {
     } else if (prev.type === "table") {
       if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
     } else if (prev.type === "image" && !textOf(b).length) {
-      // An empty line under a picture goes, not the picture: the caret moves up to the words above it.
-      E.blocks.splice(i, 1);
-      reconcile();
+      // An empty line under a picture goes, not the picture: the caret moves up to the words above it. The last line
+      // of the doc (or one before another picture or a table) stays: it's the only place to type after the picture.
+      const nx = E.blocks[i + 1];
+      if (nx && (isText(nx) || nx.type === "code")) { E.blocks.splice(i, 1); reconcile(); }
       let k = j - 1;
       while (k >= 0 && !(isText(E.blocks[k]) && !E.els.get(E.blocks[k].id)?.classList.contains("hidden"))) k--;
       if (k >= 0) caret(E.blocks[k].id, textOf(E.blocks[k]).length);
-      else { const nx = E.blocks[j + 1]; if (nx && isText(nx)) caret(nx.id, 0); }
     } else {
       // A divider, a picture, a table of contents: removed.
       E.blocks.splice(j, 1);
@@ -1483,13 +1484,21 @@ export function createEditor(root, opts = {}) {
     const at = getSel() || restoreSel();
     if (files.length > 1 || files.some((f) => f.size > 3e6)) opts.onToast?.(files.length > 1 ? `Adding ${files.length} files…` : `Adding ${files[0].name}…`);
     const ups = files.map((f) => opts.uploadFile(f).then((src) => ({ f, src }), (err) => ({ f, err })));
-    let first = true;
+    let lastId = null;
     for (const p of ups) {
       const { f, src, err } = await p;
       if (err) { opts.onToast?.(`Not added: ${err.message}`, true); continue; }
-      if (first && at) { try { if (byId(at.a.bid)) setSel(at.a, at.f); } catch {} }
-      first = false;
-      insertBlocks([{ type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") }]);
+      const blk = { type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") };
+      if (lastId && byId(lastId)) {
+        // The rest go right after the one before, wherever the caret has gone since.
+        withIds([blk]); remember(true);
+        E.blocks.splice(indexOf(lastId) + 1, 0, blk);
+        reconcile(); changed("shape");
+      } else {
+        if (at) { try { if (byId(at.a.bid)) setSel(at.a, at.f); } catch {} }
+        insertBlocks([blk]);
+      }
+      lastId = blk.id;
     }
   }
 

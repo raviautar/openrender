@@ -671,7 +671,7 @@ export function initDocBars(ctx) {
     const n = getSelection().anchorNode;
     const cell = n && E.root.contains(n) ? (n.nodeType === 1 ? n : n.parentElement)?.closest(".cell") : null;
     if (cell) touchHandle(cell.closest(".blk"));
-    else if (!handle.hidden && E.byId(hoverId)?.type === "table") handle.hidden = true;
+    else if (!handle.hidden && (!E.byId(hoverId) || E.byId(hoverId).type === "table")) handle.hidden = true;
   });
   E.root.addEventListener("click", (e) => {
     if (!touch.matches) return;
@@ -732,6 +732,8 @@ export function initDocBars(ctx) {
     c.querySelector("form").addEventListener("submit", (e) => {
       e.preventDefault();
       const v = input.value.trim();
+      // "video" alone is how the doc marks a video: a picture can't be described by that one word.
+      if (/^video$/i.test(v)) { toast("Describe it in a few more words"); return; }
       closeCard();
       if (v !== (b.alt || "")) E.updateBlock(id, (x) => { x.alt = v; });
     });
@@ -739,6 +741,8 @@ export function initDocBars(ctx) {
 
   // The handle's menu: for a table its borders and width, for any block turning into another, duplicating, deleting.
   function blockMenu(id) {
+    // On a touch screen the handle goes once its menu opens (the block may be deleted or moved from it).
+    if (touch.matches) handle.hidden = true;
     const b = E.byId(id);
     if (!b) return;
     const upd = (fn) => E.updateBlock(id, fn);
