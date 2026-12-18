@@ -409,6 +409,11 @@ test("hosted: Your renders shows each render's card, worked out when it changes 
   assert.ok(d.card.preview.lines.some((l) => l.t === "Ship it."), JSON.stringify(d.card.preview));
   const saved = (await A.client.from("renders").select("card, rev").eq("id", doc.id).single()).data;
   assert.ok(saved.card?.preview?.doc, "and keeps it");
+  // A design's card from before pen strokes were drawn on cards (no v) is worked out again, once.
+  await admin.from("renders").update({ card: { preview: { boxes: [] }, thumbnail: null } }).eq("id", design.id);
+  const again = (await fresh.list(A.client, A.user)).find((r) => r.id === design.id);
+  assert.equal(again.card?.v, 2, JSON.stringify(again.card));
+  assert.ok(again.card.preview.boxes.length, "its boxes are back");
   for (const id of [design.id, doc.id]) await one.purge(A.client, A.user, id);
   await one.close();
   await fresh.close();

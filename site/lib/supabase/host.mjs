@@ -27,6 +27,7 @@ const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 
 const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
+const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
 export const TRASH_DAYS = 30;          // a deleted render can be brought back this long
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
@@ -402,7 +403,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let { data, error } = await read(cardsOff ? cols : `${cols}, card`);
     if (error && !cardsOff && /card/.test(error.message)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
-    if (user && !cardsOff) await fillCards(supabase, user, data.filter((r) => r.card == null));
+    if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
@@ -488,12 +489,19 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A render's card for Your renders: what the laptop's home shows for it (lib/store.mjs list: preview and thumbnail),
   // worked out by the person's own app from the folder this instance holds.
+  // A card to work out again: none yet, or a design's or whiteboard's from before pen strokes were drawn on cards
+  // (CARD_V 2), so a drawing made earlier stops being a blank card. Each is redone once, a few a visit.
+  function staleCard(r) {
+    if (r.card == null) return true;
+    return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && r.card.v !== CARD_V;
+  }
+
   async function cardOf(p, id) {
     const r = await runApp(p.app, "GET", "/api/artifacts", { host: "localhost" }, null);
     let a = null;
     try { a = JSON.parse(r.body.toString()).find((x) => x.id === id); } catch {}
     if (!a) return null;
-    const card = { preview: a.preview ?? null, thumbnail: null };
+    const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
     return card;
   }

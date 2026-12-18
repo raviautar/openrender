@@ -15,7 +15,7 @@ export function isText(buf: Buffer): boolean;
 export type HostUser = { id: string; email?: string | null; name?: string | null; avatar?: string | null };
 export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null };
 export type HostResponse = { status: number; headers: Record<string, string | number>; body: Buffer };
-export type HostCard = { preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
+export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
 export type HostBrowser = { path: string; ready(): Promise<unknown> };
