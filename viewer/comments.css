@@ -34,6 +34,8 @@
 .pin .pin-face { font: 600 12.5px/1 var(--sans); }
 .pin:hover, .pin.open { box-shadow: 0 0 0 2px var(--pin), 0 3px 10px rgba(21, 32, 56, 0.3); }
 .pin.draft { pointer-events: none; }
+.pin.draft.kept { pointer-events: auto; opacity: 0.8; outline: 2px dashed var(--pin); outline-offset: 2px; }
+.c-card[hidden] { display: none; }
 .pin.resolved { opacity: 0.55; }
 .pin-agent {
   position: absolute; right: -7px; top: -7px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;

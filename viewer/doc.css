@@ -221,6 +221,11 @@ ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
 }
 .mcard.on { box-shadow: var(--shadow-menu), 0 0 0 1.5px var(--accent); cursor: default; z-index: 2; }
 .mcard.orphan { opacity: 0.75; }
+/* .draft alone is a dragged ghost (artifact.css): a comment draft card takes clicks and sits with the cards */
+.mcard.draft { pointer-events: auto; opacity: 1; z-index: 2 !important; }
+.mcard.draft.kept { border: 1.5px dashed var(--accent); box-shadow: var(--shadow-menu); padding: 8px 12px 10px; }
+.mcard.draft.kept .mc-text { color: var(--muted); }
+.mc-draft-label { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 12px; font-weight: 600; }
 .mc-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .mc-head .avatar { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; flex: none; }
 .mc-head .name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

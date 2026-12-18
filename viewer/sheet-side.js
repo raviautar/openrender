@@ -286,6 +286,16 @@ export function createSide(X) {
   card.hidden = true;
   document.body.append(card);
   let cardFor = null;           // {thread} | {new: {sid, a}}
+  const drafts = new Map();     // "sid!A1" for a new comment, or a thread id -> words typed and not posted yet
+  const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a) : cardFor?.thread);
+  // The card's text box keeps what was typed when the card closes, and gets it back when it opens again.
+  function keepTyping() {
+    const ta = card.querySelector("textarea");
+    const key = draftKey();
+    if (!ta || !key) return;
+    if (drafts.has(key)) { ta.value = drafts.get(key); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    ta.addEventListener("input", () => { if (ta.value.trim()) drafts.set(key, ta.value); else drafts.delete(key); });
+  }
   function placeCard() {
     if (card.hidden || !cardFor) return;
     const sid = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.sheet : cardFor.new.sid;
@@ -309,6 +319,7 @@ export function createSide(X) {
         <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       card.hidden = false;
+      keepTyping();
       placeCard();
       card.querySelector("textarea").focus();
       return;
@@ -320,6 +331,7 @@ export function createSide(X) {
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>`}`;
     card.hidden = false;
+    keepTyping();
     placeCard();
   }
   card.addEventListener("keydown", (e) => {
@@ -332,18 +344,20 @@ export function createSide(X) {
     if (!b) return;
     const k = b.dataset.k;
     try {
-      if (k === "cancel" || k === "close") { closeCard(); X.focusSink(); return; }
+      if (k === "cancel") { drafts.delete(draftKey()); closeCard(); X.focusSink(); return; }
+      if (k === "close") { closeCard(); X.focusSink(); return; }
       if (k === "post") {
         const text = card.querySelector("textarea").value.trim();
         if (!text) return;
         const { sid, a } = cardFor.new;
         const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
+        drafts.delete(cellKey(sid, a));
         cardFor = { thread: t.id };
         rebuildMarks(); renderCard();
         return;
       }
       const t = threads.thread(cardFor.thread);
-      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
+      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); drafts.delete(t.id); renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
       if (k === "more") openMenu(b, [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(X.A.id)}#comment-${t.id}`).then(() => toast("Link copied")) },
@@ -351,7 +365,19 @@ export function createSide(X) {
       ]);
     } catch (er) { toast(er.message, { error: true }); }
   });
-  function closeCard() { card.hidden = true; cardFor = null; }
+  function closeCard() {
+    if (!card.hidden && cardFor) {
+      const typed = card.querySelector("textarea")?.value.trim();
+      if (typed) toast(cardFor.new ? `Comment kept as a draft. Comment on ${cardFor.new.a} again to finish it.` : "Reply kept. Open the comment again to finish it.", { ms: 5000 });
+    }
+    card.hidden = true;
+    cardFor = null;
+  }
+  // A click away from the open card closes it (what was typed is kept, above).
+  document.addEventListener("pointerdown", (e) => {
+    if (card.hidden || e.target.closest?.(".sx-card, .menu, dialog, .toast")) return;
+    closeCard();
+  }, true);
   function commentOn(r, c) {
     const th = threadAt(r, c);
     if (th) { openThread(th.id); return; }

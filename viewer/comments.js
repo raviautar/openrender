@@ -12,7 +12,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool
 // }
 
-import { icon, esc, toast, openMenu } from "./ui.js";
+import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
 import { avatarColor, initial, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 import { isMac } from "./pan.js";
@@ -28,6 +28,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", hover: null, forced: null,
   };
+  const replies = new Map();     // thread id -> a reply typed but not posted, kept when its thread closes
   const btn = document.querySelector("#comments-btn"), more = document.querySelector("#comments-more");
 
   // ---------- where a thread sits
@@ -115,8 +116,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.draft) {
       const p = draftPoint();
       const s = host.toScreen(p.x, p.y);
+      C.draft.pin.hidden = C.draft.page != null && C.draft.page !== host.pageId();
       C.draft.pin.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
-      placeCard(C.draft.card, s);
+      if (!C.draft.kept) placeCard(C.draft.card, s);
     }
     if (C.pop) {
       const t = threads.thread(C.pop.tid);
@@ -143,7 +145,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.on = on;
     stage.classList.toggle("commenting", on);
     btn?.setAttribute("aria-pressed", String(on));
-    if (!on) { setHover(null); if (C.draft && !C.draft.ta.value.trim()) cancelDraft(); }
+    if (!on) { setHover(null); keepDraft(); }
   }
 
   function hitAt(e) {
@@ -172,7 +174,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (e.target.closest("#float-bar, .menu, .pop")) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (C.draft && C.draft.ta.value.trim()) { C.draft.ta.focus(); return; }
+    // A click away from an open comment box closes it; words typed in a new one stay as a draft.
+    if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return; }
     closePop();
     const { w, hit } = hitAt(e);
     startDraft(w, hit);
@@ -212,10 +215,17 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   function startDraft(w, hit) {
+    if (hasWords()) {
+      askDiscard().then((yes) => { if (yes) { cancelDraft(); startDraft(w, hit); } else reopenDraft(); });
+      return;
+    }
     cancelDraft();
     const { anchor, page } = anchorFor(w, hit);
     const pin = document.createElement("div");
     pin.className = "pin draft";
+    pin.setAttribute("aria-label", "Your unposted comment");
+    pin.addEventListener("pointerdown", (e) => e.stopPropagation());
+    pin.addEventListener("click", (e) => { e.stopPropagation(); if (C.draft?.pin === pin) reopenDraft(); });
     pin.style.setProperty("--pin", avatarColor(threads.state.user));
     pin.innerHTML = `<span class="pin-face">${esc(initial(threads.state.user))}</span>`;
     const card = document.createElement("div");
@@ -227,11 +237,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         cancelDraft();
         return t;
       },
-      onCancel: cancelDraft,
+      onCancel: keepDraft,
     });
     card.append(box.el);
     layer.append(pin, card);
-    C.draft = { anchor, page, pin, card, ta: box.ta, box };
+    C.draft = { anchor, page, pin, card, ta: box.ta, box, kept: false };
     place();
     box.ta.focus({ preventScroll: true });
     // On a slide, the element at the point, in words, for the agent (slides.js).
@@ -245,6 +255,47 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.draft.pin.remove();
     C.draft.card.remove();
     C.draft = null;
+  }
+
+  const hasWords = () => !!(C.draft && C.draft.ta.value.trim());
+
+  // Close the new comment's box. Typed words are never thrown away: the box folds into its pin, a click on the pin
+  // opens it again, and the toast offers to discard it. An empty one just goes.
+  function keepDraft() {
+    const d = C.draft;
+    if (!d || d.kept) return;
+    if (!d.ta.value.trim()) { cancelDraft(); return; }
+    d.kept = true;
+    d.card.hidden = true;
+    d.pin.classList.add("kept");
+    if (d.card.contains(document.activeElement)) document.activeElement.blur();
+    if (d.told) return;
+    d.told = true;
+    toast("Comment kept as a draft. Click its pin to finish it.", {
+      ms: 6000,
+      action: { label: "Discard", onClick: () => { if (C.draft === d) cancelDraft(); } },
+    });
+  }
+
+  function reopenDraft() {
+    const d = C.draft;
+    if (!d) return;
+    closePop();
+    if (d.page != null && d.page !== host.pageId()) host.go?.(d.page);
+    d.kept = false;
+    d.card.hidden = false;
+    d.pin.classList.remove("kept");
+    place();
+    d.ta.focus({ preventScroll: true });
+  }
+
+  function askDiscard() {
+    const text = C.draft.ta.value.trim();
+    return confirmDialog({
+      title: "Discard your unposted comment?",
+      body: `“${text.length > 80 ? text.slice(0, 80) + "…" : text}”. Cancel to go back to it.`,
+      confirm: "Discard", danger: true,
+    });
   }
 
   // A comment on a note or an item, from the bar above it.
@@ -311,9 +362,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     card.innerHTML = '<div class="c-msgs"></div><div class="c-status"></div>';
     const box = composer({
       placeholder: "Reply", reply: true,
-      onPost: (text) => threads.reply(tid, text),
+      onPost: async (text) => { const r = await threads.reply(tid, text); replies.delete(tid); return r; },
       onCancel: closePop,
     });
+    // A reply typed earlier and not posted comes back.
+    if (replies.has(tid)) { box.ta.value = replies.get(tid); box.ta.dispatchEvent(new Event("input")); }
+    box.ta.addEventListener("input", () => { if (box.ta.value.trim()) replies.set(tid, box.ta.value); else replies.delete(tid); });
     card.append(box.el);
     card.addEventListener("pointerdown", (e) => e.stopPropagation());
     layer.append(card);
@@ -324,6 +378,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   function closePop() {
     if (!C.pop) { C.open = null; return; }
+    if (C.pop.box.ta.value.trim()) toast("Reply kept. Open the comment again to finish it.");
     C.pop.box.destroy();
     C.pop.card.remove();
     C.pop = null;
@@ -508,7 +563,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (e.key !== "Escape") return;
     if (document.querySelector(".menu")) return;
     if (C.pop?.editing) return;
-    if (C.draft) { e.stopImmediatePropagation(); cancelDraft(); return; }
+    if (C.draft && !C.draft.kept) { e.stopImmediatePropagation(); keepDraft(); return; }
     if (C.pop) { e.stopImmediatePropagation(); closePop(); return; }
     if (C.on) { e.stopImmediatePropagation(); setMode(false); }
   }, true);
@@ -522,13 +577,22 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   });
   document.querySelector("#toolbar")?.addEventListener("pointerdown", (e) => { if (C.on && e.target.closest("[data-tool]")) setMode(false); });
 
-  // A click away from the open thread closes it; an empty draft goes too.
+  // A click away from an open comment box closes it: the open thread, and a new comment (kept as a draft when it
+  // has words).
+  function clickAway() {
+    if (C.pop && !C.pop.editing) closePop();
+    keepDraft();
+  }
   document.addEventListener("pointerdown", (e) => {
-    if (e.target.closest?.(".c-card, .pin, .menu, .c-panel, dialog")) return;
+    if (e.target.closest?.(".c-card, .pin, .menu, .c-panel, dialog, .toast")) return;
     if (C.on && stage.contains(e.target)) return;    // the comment tool handles it
-    if (C.pop) closePop();
-    if (C.draft && !C.draft.ta.value.trim()) cancelDraft();
+    clickAway();
   }, true);
+  // A click into a board that takes clicks (one being played or edited) never reaches this page: the page loses focus.
+  window.addEventListener("blur", () => setTimeout(() => {
+    const a = document.activeElement;
+    if (a?.tagName === "IFRAME" && stage.contains(a)) clickAway();
+  }, 0));
 
   host.onView(place);
   host.onRender(() => { renderPins(); renderPanel(); });

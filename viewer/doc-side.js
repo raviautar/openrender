@@ -3,7 +3,7 @@
 //
 // ctx: {E (doc-editor.js), threads (threads.js), id, tab(), user(), stage, margin, toast, onPanel(which), showVersion}
 
-import { icon, esc, toast, openMenu, relTime } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
 import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
 import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
@@ -23,7 +23,8 @@ export function initDocSide(ctx) {
   const S = {
     items: [],            // suggestions, as the server has them, with local changes on top
     active: null,         // {kind: "thread" | "sg" | "draft", id}
-    draft: null,          // a comment being written: {anchor, bid, start, end}
+    draft: null,          // a comment being written: {anchor, text, kept}; kept: closed with words in it, a small card
+    replies: new Map(),   // thread or suggestion id -> a reply typed but not posted
     hideMargin: false, panel: null, sync: new Map(), tmp: 0,
   };
   const margin = ctx.margin;
@@ -134,7 +135,7 @@ export function initDocSide(ctx) {
       const key = `${w.kind}:${w.id}`;
       keep.add(key);
       let el = margin.querySelector(`[data-key="${CSS.escape(key)}"]`);
-      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : "draft";
+      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : S.draft?.kept ? "draft:kept" : "draft";
       if (el && el.dataset.sig === sig) continue;
       const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
       fresh.dataset.key = key;
@@ -217,12 +218,13 @@ export function initDocSide(ctx) {
     const ta = el.querySelector(".mc-reply textarea");
     if (ta) {
       const send = el.querySelector(".mc-reply .c-send");
-      ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+      keepReply(ta, send, t.id);
       const post = async () => {
         const v = ta.value.trim();
         if (!v) return;
         ta.value = "";
-        try { await threads.reply(t.id, v); } catch (er) { toast(er.message, { error: true }); }
+        S.replies.delete(t.id);
+        try { await threads.reply(t.id, v); } catch (er) { S.replies.set(t.id, v); toast(er.message, { error: true }); }
       };
       ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } if (e.key === "Escape") activate(null); });
       send.addEventListener("click", post);
@@ -230,14 +232,39 @@ export function initDocSide(ctx) {
     return el;
   }
 
+  // A reply box keeps what was typed in it when its card closes or redraws.
+  function keepReply(ta, send, key) {
+    if (S.replies.has(key)) { ta.value = S.replies.get(key); send.disabled = !ta.value.trim(); requestAnimationFrame(() => grow(ta)); }
+    ta.addEventListener("input", () => {
+      grow(ta); send.disabled = !ta.value.trim();
+      if (ta.value.trim()) S.replies.set(key, ta.value); else S.replies.delete(key);
+    });
+  }
+
   function draftCard() {
     const el = document.createElement("div");
+    if (S.draft?.kept) {
+      // Closed with words in it: a small card that opens it again.
+      const text = S.draft.text.trim();
+      el.className = "mcard draft kept";
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-label", "Finish your draft comment");
+      el.innerHTML = `<div class="mc-head"><span class="mc-draft-label">${icon("edit", 13)}Draft</span><span class="grow"></span>
+          <button type="button" class="icon-btn mc-discard" aria-label="Discard draft" data-tip="Discard">${icon("x", 15)}</button></div>
+        <div class="mc-text">${esc(text.length > 140 ? text.slice(0, 140) + "…" : text)}</div>`;
+      el.addEventListener("click", (e) => {
+        if (e.target.closest(".mc-discard")) { S.draft = null; refresh(); return; }
+        reopenDraft();
+      });
+      return el;
+    }
     el.className = "mcard draft on";
     el.innerHTML = `<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span>
       <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 14)}</button></div>`;
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
-    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+    if (S.draft?.text) { ta.value = S.draft.text; send.disabled = !ta.value.trim(); requestAnimationFrame(() => grow(ta)); }
+    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); if (S.draft) S.draft.text = ta.value; });
     const post = async () => {
       const text = ta.value.trim();
       if (!text || !S.draft) return;
@@ -253,12 +280,43 @@ export function initDocSide(ctx) {
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); }
-      if (e.key === "Escape") { e.preventDefault(); S.draft = null; refresh(); E.restoreSel(); }
+      if (e.key === "Escape") { e.preventDefault(); keepDraft(); E.restoreSel(); }
     });
     send.addEventListener("click", post);
-    setTimeout(() => ta.focus(), 0);
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
     return el;
   }
+
+  // Close the new comment's card: with words in it, it stays as a small draft card (and its highlight), else it goes.
+  function keepDraft() {
+    const d = S.draft;
+    if (!d || d.kept) return;
+    if (!(d.text || "").trim()) { S.draft = null; refresh(); return; }
+    d.kept = true;
+    refresh();
+    toast("Comment kept as a draft. Click it to finish it.", {
+      ms: 6000, action: { label: "Discard", onClick: () => { if (S.draft === d) { S.draft = null; refresh(); } } },
+    });
+  }
+
+  function reopenDraft() {
+    if (!S.draft) return;
+    S.draft.kept = false;
+    S.active = null;
+    refresh();
+  }
+
+  // A click away from an open card closes it: a new comment (kept as a draft when it has words), a thread, a suggestion.
+  document.addEventListener("pointerdown", (e) => {
+    const t = e.target;
+    if (t.closest?.(".mcard, .menu, dialog, .toast, [data-a=\"comment\"]")) return;
+    if (S.draft && !S.draft.kept) { if (!t.closest?.('.dm.cm[data-thread="draft"]')) keepDraft(); }
+    else if (S.active && !t.closest?.(".dm.cm, [data-sg], .doc-panel")) {
+      if (S.replies.get(S.active.id)?.trim()) toast("Reply kept. Open the comment again to finish it.");
+      S.active = null;
+      refresh();
+    }
+  }, true);
 
   function sgCard(s) {
     const el = document.createElement("div");
@@ -285,11 +343,12 @@ export function initDocSide(ctx) {
       activate("sg", s.id, true);
     });
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
-    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+    keepReply(ta, send, s.id);
     const post = async () => {
       const v = ta.value.trim();
       if (!v || s.id.startsWith("tmp-")) return;
       ta.value = "";
+      S.replies.delete(s.id);
       try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { toast(er.message, { error: true }); }
     };
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } });
@@ -325,7 +384,8 @@ export function initDocSide(ctx) {
   // Clicking highlighted words opens their card.
   E.root.addEventListener("click", (e) => {
     const m = e.target.closest(".dm.cm[data-thread]");
-    if (m && m.dataset.thread !== "draft") { activate("thread", m.dataset.thread); return; }
+    if (m && m.dataset.thread === "draft") { if (S.draft?.kept) reopenDraft(); return; }
+    if (m) { activate("thread", m.dataset.thread); return; }
     const sg = e.target.closest("[data-sg]");
     if (sg) { activate("sg", sg.dataset.sg); return; }
     if (S.active && !S.draft) { S.active = null; refresh(); }
@@ -334,6 +394,21 @@ export function initDocSide(ctx) {
   // ---------- a new comment on the selected words
 
   function startComment() {
+    // Words typed in another new comment are not thrown away without asking.
+    if (S.draft && (S.draft.text || "").trim()) {
+      const text = S.draft.text.trim();
+      confirmDialog({
+        title: "Discard your unposted comment?",
+        body: `“${text.length > 80 ? text.slice(0, 80) + "…" : text}”. Cancel to go back to it.`,
+        confirm: "Discard", danger: true,
+      }).then((yes) => {
+        if (!yes) { reopenDraft(); return; }
+        S.draft = null;
+        refresh();
+        startComment();
+      });
+      return;
+    }
     const sel = E.getSel() || E.restoreSel();
     if (!sel || sel.collapsed) { toast("Select the words to comment on"); return; }
     const B = E.blocks, txt = (i) => TEXT_TYPES.includes(B[i]?.type), len = (i) => plainOf(B[i]).length;
@@ -346,7 +421,7 @@ export function initDocSide(ctx) {
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
     if (!an.quote.trim()) { toast("Select some words"); return; }
-    S.draft = { anchor: an };
+    S.draft = { anchor: an, text: "", kept: false };
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
