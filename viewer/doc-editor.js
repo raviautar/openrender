@@ -851,6 +851,8 @@ export function createEditor(root, opts = {}) {
     } else if (isText(b)) {
       const tx = el.querySelector(":scope > .tx");
       b.inl = readRuns(tx);
+      const n = e.inputType === "insertText" && e.data ? e.data.length : 0;
+      if (n && applyPending(b, sel.a.off - n, sel.a.off)) { dirty(b); draw(b); caret(b.id, sel.a.off); }
       tx.classList.toggle("empty", !textOf(b).length);
       if (!tx.lastChild || tx.lastChild.nodeName !== "BR" && /\n$/.test(textOf(b))) tx.append(document.createElement("br"));
     } else return;
@@ -990,10 +992,30 @@ export function createEditor(root, opts = {}) {
   function toggleMark(k, value = true) {
     const sel = getSel() || restoreSel();
     if (!sel) return;
-    if (sel.collapsed) { opts.onToast?.("Select some words first"); return; }
+    if (sel.collapsed) { pendMark(sel, k, value); return; }
     const rs = ranges(sel).filter((x) => isText(x.b) || x.cell);
     const all = rs.every(({ b, start, end, cell }) => end <= start || hasMark(cell ? b.rows[cell[0]][cell[1]] : b.inl, start, end, k));
     setMark(k, all ? null : value, sel);
+  }
+  // With no words selected, a mark is turned on (or off) for the words typed next at the caret, as in any writing
+  // app: it holds while the caret stays where typing leaves it.
+  function pendMark(sel, k, value) {
+    const b = byId(sel.a.bid);
+    if (sel.a.cell || !isText(b)) { opts.onToast?.("Select some words first"); return; }
+    const off = sel.a.off, same = E.pending && E.pending.bid === b.id && E.pending.off === off;
+    const marks = same ? E.pending.marks : {};
+    const now = k in marks ? marks[k] != null : off > 0 && hasMark(b.inl, off - 1, off, k);
+    E.pending = { bid: b.id, off, marks: { ...marks, [k]: now ? null : value } };
+    refocus(sel);
+    opts.onPending?.(E.pending);
+  }
+  // Typed words take the marks set for them at the caret.
+  function applyPending(b, from, to) {
+    const p = E.pending;
+    if (!p || p.bid !== b.id || p.off !== from || to <= from) return false;
+    for (const [k, v] of Object.entries(p.marks)) b.inl = markRuns(b.inl, from, to, k, v);
+    p.off = to;
+    return true;
   }
   function setMark(k, v, sel = getSel() || restoreSel()) {
     if (!sel || sel.collapsed) return;
@@ -1349,6 +1371,7 @@ export function createEditor(root, opts = {}) {
   document.addEventListener("selectionchange", () => {
     const s = getSel();
     if (s) E.lastSel = { a: s.a, f: s.f };
+    if (E.pending && !(s && s.collapsed && s.a.bid === E.pending.bid && s.a.off === E.pending.off)) E.pending = null;
     opts.onSelection?.(s);
   });
 
