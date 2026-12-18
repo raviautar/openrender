@@ -32,7 +32,9 @@
 (function () {
   "use strict";
   var style = document.createElement("style");
-  style.textContent = "x-dc{display:contents}helmet{display:none}[data-oa-editing]{outline:none;cursor:text}";
+  style.textContent = "x-dc{display:contents}helmet{display:none}[data-oa-editing]{outline:none;cursor:text}" +
+    // A layout's empty picture says how to fill it (not when presenting or exporting).
+    "html:not(.oa-present) body.slide div[data-oa-image]:empty::before{content:\"Double-click to add a picture\";font-size:28px}";
   (document.head || document.documentElement).appendChild(style);
   var QUERY = location.search || "";
   if (/[?&](present|measure)\b/.test(QUERY)) document.documentElement.classList.add("oa-present");

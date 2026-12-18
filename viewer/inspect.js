@@ -340,7 +340,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (I.editing) { I.bar?.remove(); I.bar = null; return; }
     const shapey = !!I.info?.attrs && "data-oa-shape" in I.info.attrs;
     const cellish = I.info?.tag === "td" || I.info?.tag === "th" || shapey;
-    const sig = JSON.stringify([I.file, I.run, I.info?.style, I.info?.attrs?.class, I.info?.text, I.node?.locked, textual(), I.tableSel, readOnly]);
+    const sig = JSON.stringify([I.file, I.run, I.info?.tag, I.info?.style, I.info?.attrs?.class, I.info?.text, I.node?.locked, textual(), I.tableSel, readOnly]);
     if (!I.bar || I.bar.dataset.sig !== sig) {
       I.bar?.remove();
       const el = document.createElement("div");
@@ -368,6 +368,12 @@ export function initInspect(D, { readOnly = false } = {}) {
           btn("link", icon("link", 16), `Link  ${K("⇧⌘U")}`, ' aria-haspopup="dialog"'),
           '<span class="sep"></span>',
         );
+      }
+      // A layout's empty picture: fill it from the computer.
+      // A picture: another in its place.
+      const pic = I.info?.attrs && "data-oa-image" in I.info.attrs ? "Add picture" : I.info?.tag === "img" && I.src ? "Replace picture" : null;
+      if (D.addPicture && pic && !readOnly) {
+        parts.push(`<button type="button" class="text-btn" data-b="addpic" aria-label="${pic}">${icon("image", 16)}<span>${pic}</span></button>`, '<span class="sep"></span>');
       }
       const locked = !!I.node?.locked;
       parts.push(
@@ -434,6 +440,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         break;
       }
       case "panel": D.hooks.openPanel?.("properties"); break;
+      case "addpic": D.addPicture?.(); break;
     }
   }
 

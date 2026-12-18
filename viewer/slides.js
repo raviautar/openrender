@@ -146,6 +146,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     frameReady: (file) => !!S.frames.get(file)?.ready,
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
+    addPicture: () => pickFile("image"),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
@@ -870,7 +871,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (e.target.closest("#el-bar, .pop, #layout-bar")) return;
     await S.entering;
     if (inside.state.editing) return;
-    inside.editAt(curFile(), w);
+    const typing = await inside.editAt(curFile(), w);
+    // A layout's empty picture: pick one from the computer to fill it.
+    const st = inside.state;
+    if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-image"] != null) pickFile("image");
   });
   stage.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -980,7 +984,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // An empty picture of a layout selected (or the only one on the slide): the picture goes there.
     const st = inside.state;
     const ph = inside.active && st.file === file && st.info?.attrs?.["data-oa-image"] != null ? st.src : null;
+    // A picture selected (Replace picture): the new one in its place, with its class and its place on the slide.
+    const was = inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
     if (kind === "image") {
+      if (was) {
+        const keep = ["class", "style", "alt"].filter((k) => was[k] != null && was[k] !== "").map((k) => ` ${k}="${esc(was[k])}"`).join("");
+        addToSlide(file, `<img src="${esc(src)}"${keep.includes(" alt=") ? keep : keep + ' alt=""'}>`, "Replace picture", { replace: st.src });
+        return;
+      }
       const dims = await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => resolve({ w: 800, h: 600 }); im.src = URL.createObjectURL(f); });
       if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add image", { replace: ph }); return; }
       const sc = Math.min(1, (S.w * 0.5) / dims.w, (S.h * 0.6) / dims.h);
