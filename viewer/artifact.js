@@ -378,18 +378,17 @@ async function moreMenu(anchor) {
       refresh: () => design.refresh().then(() => toast("Refreshed")),
     });
   }
-  // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Edit details or Rename,
+  // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
   // Duplicate, Turn into (a deck), Refresh (not a deck), Details, and Delete.
   const items = [];
   const when = relTime(A.updatedAt);
-  if (A.updatedAt) items.push({ head: `${A.type === "slides" ? "Edited" : "Updated"} ${when === "now" ? "just now" : when}` });
+  if (A.updatedAt) items.push({ head: `Edited ${when === "now" ? "just now" : when}` });
   if (versions) items.push({ label: "Version history", icon: "history", onSelect: () => versions.open() }, "-");
   if (design) {
     const h = design.history;
     items.push({ label: "Export", icon: "download", items: await exportItems(exportCtx()) });
     const hand = handoffItem(A);
     if (hand) items.push(hand);
-    if (A.type === "slides") items.push({ label: "Copy link", icon: "link", onSelect: copyArtifactLink }, { label: "Open chat", icon: "chat", onSelect: () => chat?.open("") });
     items.push("-", {
       label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !h?.canUndo, onSelect: () => h.undo() },
@@ -399,14 +398,16 @@ async function moreMenu(anchor) {
     }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() }, "-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
-  if (!A.readOnly) items.push({ label: A.type === "whiteboard" ? "Rename" : "Edit details", icon: "edit", onSelect: startRename });
+  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
   if (A.type === "slides" && design) items.push({ label: "Turn into", icon: "turnInto", items: [
     { label: "Doc", icon: "doc", onSelect: () => turnInto("doc") },
     { label: "Design", icon: "design", onSelect: () => turnInto("design") },
   ] });
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
-  if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true }) });
+  if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
+    // Copy link and Open chat under Details, as in every other kind's ···
+    extra: A.type === "slides" ? [{ label: "Copy link", icon: "link", onSelect: copyArtifactLink }, { label: "Open chat", icon: "chat", onSelect: () => chat?.open("") }] : undefined }) });
   if (!A.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: remove });
   openMenu(anchor, items);
 }

@@ -849,7 +849,7 @@ export async function startDoc(A, ctx) {
   function moreMenu(anchor, H) {
     const n = E.words().words;
     const items = [
-      { head: `Updated ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)} · ${n.toLocaleString("en-US")} word${n === 1 ? "" : "s"}` },
+      { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)} · ${n.toLocaleString("en-US")} word${n === 1 ? "" : "s"}` },
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
       "-",
       { label: "Export", icon: "download", onSelect: () => side.openExport(H.info || {}) },

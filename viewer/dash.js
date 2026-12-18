@@ -1299,7 +1299,7 @@ export async function startDash(A, ctx = {}) {
       handoffItem(A),
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Edit details", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
