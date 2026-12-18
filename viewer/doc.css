@@ -470,7 +470,9 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
     display: block; position: fixed; z-index: 60; left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-width: 560px;
     max-height: 55vh; margin: 0 auto; overflow: auto; box-shadow: var(--shadow-menu), 0 0 0 1.5px var(--accent);
   }
-  .doc-margin .mcard.draft.kept { max-height: none; }
+  /* A kept draft sits above the bottom tool bar (it shows again once the sheet closes), and toasts above the draft. */
+  .doc-margin .mcard.draft.kept { max-height: none; bottom: 66px; }
+  body.doc-draft-kept .toasts { bottom: 140px; }
   body.doc-card-open .doc-dock { display: none; }
   body.doc-card-open .toasts { bottom: auto; top: calc(var(--bars-h, 88px) + 12px); }
 }

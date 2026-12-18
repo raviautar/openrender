@@ -136,6 +136,8 @@ export function initDocSide(ctx) {
     margin.classList.toggle("beside-panel", panelOpen);
     // A comment being read or written: on a narrow screen it is a sheet over the bottom tool bar.
     document.body.classList.toggle("doc-card-open", !!((S.draft && !S.draft.kept) || S.active));
+    // A kept draft: a small card above the bottom tool bar (doc.css).
+    document.body.classList.toggle("doc-draft-kept", !!(S.draft && S.draft.kept && !S.active));
     for (const p of places) {
       const open = S.active?.id === p.id || p.kind === "draft";
       if (S.hideMargin && !open) continue;
