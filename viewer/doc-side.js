@@ -46,7 +46,9 @@ export function initDocSide(ctx) {
       const r = await req("GET", `${base}/suggestions`);
       // Local ones still being sent stay as they are.
       const pending = S.items.filter((s) => s.id.startsWith("tmp-") || S.sync.has(s.id));
-      S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id)).concat(pending);
+      // A server copy of one still on its way (the change event came before the answer to sending it) isn't shown twice.
+      const echo = (s) => mine(s) && pending.some((p) => p.id.startsWith("tmp-") && p.tab === s.tab && p.before === s.before && p.quote === s.quote && p.after === s.after);
+      S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id) && !echo(s)).concat(pending);
       refresh();
     } catch {}
   }
@@ -760,6 +762,8 @@ export function initDocSide(ctx) {
 
   function removeLocal(s) {
     S.items = S.items.filter((x) => x !== s);
+    // Taken back while it was still being sent: once it has its id, it's emptied there too.
+    s.removed = true;
     if (!s.id.startsWith("tmp-")) req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {});
     S.sync.delete(s.id);
   }
@@ -786,6 +790,7 @@ export function initDocSide(ctx) {
             const r = await req("POST", `${base}/suggestions`, body);
             const old = s.id;
             s.id = r.id;
+            if (s.removed) { req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {}); continue; }
             if (S.active?.id === old) S.active.id = r.id;
             // Typed on while it was being sent: send the rest.
             if (S.sync.has(old)) { S.sync.delete(old); S.sync.set(s.id, s); }
