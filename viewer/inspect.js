@@ -725,7 +725,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       });
     } catch {}
   }
-  addEventListener("pagehide", saveDraftNow);
+  globalThis.addEventListener?.("pagehide", saveDraftNow);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden" && I.editing) ask(I.file, "stop-edit", { keep: true });
   });
