@@ -1198,7 +1198,7 @@ export function initEdit(D) {
 
   function nudge(dx, dy) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
-    if (keys.length) D.commit(moveOps(keys, dx, dy), { label: "Nudge" });
+    if (keys.length) D.commit(moveOps(keys, dx, dy), { label: "Nudge", merge: "nudge:" + keys.join() });
   }
 
   function reorder(front) {

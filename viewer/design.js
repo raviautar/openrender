@@ -740,7 +740,10 @@ export async function refresh() {
 // ---------- edits: shown at once, sent in order, undone by their inverse
 
 // Apply ops here and send them. Returns false (and says why) when they don't apply.
-function commit(ops, { record = true, html = {}, label } = {}) {
+// merge: a key; a commit with the same key as the last undo step, within MERGE_MS of it, joins that step (a run of
+// nudges is one undo).
+const MERGE_MS = 1000;
+function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
   if (S.readOnly || !ops.length) return false;
   ops = followOps(S.data, ops);      // arrows keep hold of what they stick to (connectors.js)
   let out, inverse = null;
@@ -756,9 +759,17 @@ function commit(ops, { record = true, html = {}, label } = {}) {
   for (const f of batch.files) S.waiting.add(f);
   S.pending.push(batch);
   if (record) {
-    batch.entry = { ops, inverse, label };
-    S.undo.push(batch.entry);
-    if (S.undo.length > 200) S.undo.shift();
+    const last = S.undo.at(-1), now = performance.now();
+    if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length) {
+      last.ops = last.ops.concat(ops);
+      last.inverse = inverse.concat(last.inverse);
+      last.at = now;
+      batch.entry = last;
+    } else {
+      batch.entry = { ops, inverse, label, merge, at: now };
+      S.undo.push(batch.entry);
+      if (S.undo.length > 200) S.undo.shift();
+    }
     S.redo.length = 0;
   }
   S.previewOps = null;
