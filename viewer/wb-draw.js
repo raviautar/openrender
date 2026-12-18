@@ -286,7 +286,10 @@ export function drawItem(id, it, ctx) {
       el = svgEl("svg", { class: "wb-item wb-stroke", width: Math.max(1, it.w || 1), height: Math.max(1, it.h || 1) });
       box(el, it.x, it.y);
       const p = svgEl("path", { d: it.d, fill: "none", "stroke-width": sw, "stroke-linecap": "round", "stroke-linejoin": "round" });
-      p.style.stroke = inkOf(it.color);
+      // A highlighter multiplies, so it keeps the dark ink; a light pen line gets a dark halo on a dark board, so it
+      // still reads where it crosses a sticky, a shape or a picture.
+      p.style.stroke = inkOf(it.color, undefined, it.tool === "highlighter");
+      if (it.tool !== "highlighter" && (it.color == null || it.color === "" || it.color === "ink")) el.classList.add("ink-halo");
       if (pen.opacity < 1) p.style.opacity = pen.opacity;
       if (it.tool === "highlighter") el.style.mixBlendMode = "multiply";
       el.append(p);
@@ -369,6 +372,7 @@ export function drawConnector(id, it, pts) {
   if (!pts || pts.length < 2) return el;
   const sw = it.width || 2;
   const color = inkOf(it.color, "var(--wb-line)");
+  if (color.startsWith("var(")) el.classList.add("ink-halo");
   const pad = 14 + sw * 2;
   const bb = boundsOfPoints(pts);
   const x0 = bb.x - pad, y0 = bb.y - pad;

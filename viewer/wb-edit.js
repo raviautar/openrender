@@ -1046,10 +1046,10 @@ export function initBoardEdit(D) {
           B("bold", icon("bold", 16), "Bold", ` aria-pressed="${!!one.bold}"`),
           B("italic", icon("italic", 16), "Italic", ` aria-pressed="${!!one.italic}"`),
           B("underline", icon("underline", 16), "Underline", ` aria-pressed="${!!one.underline}"`),
-          B("ink", `<span class="ink-a" style="--ink:${esc(inkOf(one.color, "currentColor"))}">A</span>`, "Text colour", ' aria-haspopup="menu"'));
+          B("ink", `<span class="ink-a" style="--ink:${esc(inkOf(one.color, "currentColor", k === "sticky" || k === "shape"))}">A</span>`, "Text colour", ' aria-haspopup="menu"'));
       }
       if (k === "sticky" || k === "shape" || k === "section") {
-        parts.push(B("fill", `<span class="swatch${one.fill === "transparent" ? " none" : ""}" style="background:${esc(fillOf(one.fill, k === "shape" ? FILLS.grey : k === "section" ? "#f6f7f9" : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
+        parts.push(B("fill", `<span class="swatch${one.fill === "transparent" ? " none" : ""}" style="background:${esc(k === "section" && one.fill === "white" ? "var(--wb-section-white)" : fillOf(one.fill, k === "shape" ? FILLS.grey : k === "section" ? "#f6f7f9" : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
       }
       if (k === "shape") parts.push(B("border", icon("border", 16), "Border", ' aria-haspopup="menu"'));
       if (more) parts.push(...more.barParts(one));
@@ -1713,7 +1713,7 @@ export function initBoardEdit(D) {
     openTray("draw", null, (el) => {
       const tools = ["pen", "marker", "highlighter", "eraser"];
       el.innerHTML = `<div class="wb-pens">${tools.map((t) => `<button type="button" class="wb-pen${E.pen.tool === t ? " on" : ""}" data-pen="${t}" aria-label="${cap(t)}" aria-pressed="${E.pen.tool === t}" title="${cap(t)}">${penArt(t, E.pen.color)}</button>`).join("")}</div>
-        <div class="wb-inks">${Object.keys(INKS).map((k) => `<button type="button" class="wb-ink${E.pen.color === k ? " on" : ""}" data-ink="${k}" aria-label="${cap(k)}" title="${cap(k)}" style="--c:${INKS[k]}"></button>`).join("")}</div>`;
+        <div class="wb-inks">${Object.keys(INKS).map((k) => `<button type="button" class="wb-ink${E.pen.color === k ? " on" : ""}" data-ink="${k}" aria-label="${cap(k)}" title="${cap(k)}" style="--c:${inkOf(k)}"></button>`).join("")}</div>`;
       el.addEventListener("click", (e) => {
         const p = e.target.closest("[data-pen]")?.dataset.pen, c = e.target.closest("[data-ink]")?.dataset.ink;
         if (p) { E.pen.tool = p; store("oa-wb-pen", p); }

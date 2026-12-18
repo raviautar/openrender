@@ -57,6 +57,13 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
 }
 
 .wb-text { width: max-content; color: var(--wb-ink); }
+/* Dark board: the default ink is light, so a thin dark halo keeps it readable where it crosses a light fill. */
+:root[data-theme="dark"] .ink-halo { filter: drop-shadow(0 0 1px rgba(6, 10, 20, 0.9)); }
+:root[data-theme="dark"] .wb-text { text-shadow: 0 0 2px rgba(6, 10, 20, 0.9); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ink-halo { filter: drop-shadow(0 0 1px rgba(6, 10, 20, 0.9)); }
+  :root:not([data-theme="light"]) .wb-text { text-shadow: 0 0 2px rgba(6, 10, 20, 0.9); }
+}
 .wb-text .wb-txt { line-height: 1.3; min-width: 4px; min-height: 1.3em; }
 
 .wb-section { background: var(--wb-section); border: 1px solid var(--wb-section-edge); border-radius: 10px; }
