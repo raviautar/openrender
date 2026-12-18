@@ -519,6 +519,7 @@ function syncThemeButton() {
   $("#theme-label").textContent = `Theme: ${t[0].toUpperCase()}${t.slice(1)}`;
   swapDarkPictures();
 }
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => swapDarkPictures());
 
 // A theme change: each dashboard card with a dark picture swaps to the one that matches.
 function swapDarkPictures() {

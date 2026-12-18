@@ -20,7 +20,10 @@ test("a slide's <aside> is speaker notes: lifted out of the html an agent writes
   assert.doesNotMatch(r.html, /aside|Say the long/);
   assert.match(r.html, /<h2>Key points<\/h2>/);
   assert.deepEqual(liftAside("<p>no notes</p>"), { html: "<p>no notes</p>", notes: "" });
-  assert.match(read("dc-shim.js"), /body\.slide aside\{display:none!important\}/);
+  assert.equal(liftAside('<aside class="notes">Pause here</aside><p>x</p>').notes, "Pause here");
+  const side = '<aside class="sidebar">A callout</aside>';
+  assert.deepEqual(liftAside(side), { html: side, notes: "" });
+  assert.match(read("dc-shim.js"), /body\.slide aside:not\(\[class\]\),body\.slide aside\.notes\{display:none!important\}/);
 });
 
 test("a doc's number column grows with the text size, so \"10.\" fits inside it on a phone", () => {

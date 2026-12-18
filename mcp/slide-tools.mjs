@@ -135,8 +135,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
 
     async add_slide({ id: aid, layout, text, html, after, notes, transition: tr }) {
       const { d } = await deckOf(aid);
-      // An <aside> in the html is speaker notes (as in reveal.js): it goes to the notes, not on the slide.
-      if (html != null) { const l = liftAside(html); html = l.html; if (l.notes && !notes) notes = l.notes; }
+      // A bare <aside> or <aside class="notes"> is speaker notes (as in reveal.js): it goes to the notes, not on the slide.
+      if (html != null) { const l = liftAside(html); html = l.html; if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
       if (layout == null && html == null) layout = "blank";
       const op = { op: "slide.add", ...(layout != null ? { layout } : {}), ...(text ? { text } : {}), ...(html != null ? { html } : {}), ...afterOf(d, after) };
       if (notes != null) op.notes = notes;
@@ -154,7 +154,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
       const baseHash = seen.get(`${aid}/${s.file}`) ?? d.hashes[s.file];
       const l = liftAside(html);
       const batch = [{ op: "slide.html", slide: s.id, html: l.html, base: baseHash }];
-      if (l.notes && !s.notes) batch.push({ op: "slide.update", slide: s.id, notes: l.notes });
+      if (l.notes) batch.push({ op: "slide.update", slide: s.id, notes: s.notes ? `${s.notes}\n\n${l.notes}` : l.notes });
       try {
         await ops(aid, batch);
         seen.delete(`${aid}/${s.file}`);
@@ -227,10 +227,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
   return { handlers };
 }
 
-// The <aside> elements of a slide's html, taken out as speaker notes: {html without them, notes (their words)}.
+// A slide's speaker-notes asides (a bare <aside>, or <aside class="notes">, as in reveal.js), taken out:
+// {html without them, notes (their words)}. An aside with another class (a sidebar, a callout) stays on the slide.
 export function liftAside(html) {
   const notes = [];
-  const out = String(html).replace(/<aside\b[^>]*>([\s\S]*?)<\/aside>\s*/gi, (_, inner) => {
+  const out = String(html).replace(/<aside(?:\s+class\s*=\s*(["'])(?:[^"']*\s)?notes(?:\s[^"']*)?\1)?\s*>([\s\S]*?)<\/aside>\s*/gi, (_, q, inner) => {
     const words = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div)>/gi, "\n").replace(/<[^>]+>/g, "")
       .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
       .split("\n").map((x) => x.trim()).filter(Boolean).join("\n");

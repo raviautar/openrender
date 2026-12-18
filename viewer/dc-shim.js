@@ -35,8 +35,8 @@
   style.textContent = "x-dc{display:contents}helmet{display:none}[data-oa-editing]{outline:none;cursor:text}" +
     // A layout's empty picture says how to fill it (not when presenting or exporting).
     "html:not(.oa-present) body.slide div[data-oa-image]:empty::before{content:\"Double-click to add a picture\";font-size:28px}" +
-    // An <aside> on a slide is speaker notes (as in reveal.js), never shown on the slide itself.
-    "body.slide aside{display:none!important}";
+    // A bare <aside> or <aside class="notes"> on a slide is speaker notes (as in reveal.js), never shown on the slide.
+    "body.slide aside:not([class]),body.slide aside.notes{display:none!important}";
   (document.head || document.documentElement).appendChild(style);
   var QUERY = location.search || "";
   if (/[?&](present|measure)\b/.test(QUERY)) document.documentElement.classList.add("oa-present");
