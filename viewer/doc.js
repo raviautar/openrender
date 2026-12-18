@@ -8,7 +8,7 @@
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
 import { parseDoc, headings, readText, plainOf, slug } from "./doc-md.js";
-import { merge3 } from "./doc-edits.js";
+import { merge3, mapOffset } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide } from "./doc-side.js";
@@ -236,14 +236,23 @@ export async function startDoc(A, ctx) {
     if (D.again) { D.again = false; return save(); }
   }
 
-  // Their text onto ours: blocks only we changed stay ours, blocks only they changed become theirs.
+  // Their text onto ours: blocks only we changed stay ours, blocks only they changed become theirs, a block both
+  // changed gets both sides' words. The caret stays by the same words when theirs land before it.
   function mergeIn(theirMd, theirHash) {
     const baseBlocks = parseDoc(D.baseMd);
     const theirs = parseDoc(theirMd);
+    const sel = E.getSel();
+    const at = (p) => p && !p.cell && E.byId(p.bid) ? { ...p, text: plainOf(E.byId(p.bid)) } : null;
+    const was = sel && { a: at(sel.a), f: at(sel.f) };
     const { blocks, conflicts } = merge3(baseBlocks, E.blocks, theirs);
     D.baseMd = theirMd;
     D.baseHash = theirHash;
     E.replaceKeepingCaret(blocks);
+    if (was?.a && was?.f && (E.root.contains(document.activeElement) || document.activeElement === E.root)) {
+      const move = (p) => { const b = E.byId(p.bid); if (!b) return null; const now = plainOf(b); return now === p.text ? p : { bid: p.bid, off: mapOffset(p.text, now, p.off) }; };
+      const a = move(was.a), f = move(was.f);
+      if (a && f && (a !== was.a || f !== was.f)) E.setSel(a, f);
+    }
     if (conflicts.length) {
       for (const b of conflicts) E.els.get(b.id)?.classList.add("conflict");
       setTimeout(() => { for (const b of conflicts) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);

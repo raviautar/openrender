@@ -157,12 +157,67 @@ export function merge3(base, mine, theirs, key = blockKey) {
     if (same(km, mi, m, kb, bi, k)) out.push(...T);
     else if (same(kt, ti, t, kb, bi, k)) out.push(...M);
     else if (same(km, mi, m, kt, ti, t)) out.push(...M);
-    else { out.push(...M, ...T); conflicts.push(...T); }
+    else {
+      // Both sides changed the same blocks: their words merge when they changed different words (two windows typing
+      // in one paragraph); only the same words changed both ways keep both blocks, one under the other.
+      const merged = key === blockKey ? mergeBlocks(base.slice(bi, k), M, T) : null;
+      if (merged) out.push(...merged);
+      else { out.push(...M, ...T); conflicts.push(...T); }
+    }
     if (k < base.length) out.push(mine[m]);
     bi = k + 1; mi = m + 1; ti = t + 1;
     lastM = m; lastT = t;
   }
   return { blocks: out, conflicts };
+}
+
+// Blocks changed on both sides, one for one: each merged word by word, as mine with its id kept; null when they don't
+// pair up or the same words were changed both ways.
+function mergeBlocks(base, mine, theirs) {
+  if (base.length !== mine.length || base.length !== theirs.length) return null;
+  const out = [];
+  for (let i = 0; i < base.length; i++) {
+    const b = base[i], m = mine[i], t = theirs[i];
+    if (!TEXT_TYPES.includes(m.type) || b.type !== m.type || t.type !== m.type || (b.indent || 0) !== (m.indent || 0) || (t.indent || 0) !== (m.indent || 0)) return null;
+    const md = (x) => serializeDoc([{ ...x, indent: 0, raw: null }]);
+    const text = mergeText(md(b), md(m), md(t));
+    if (text == null) return null;
+    const p = parseDoc(text);
+    if (p.length !== 1 || p[0].type !== m.type) return null;
+    out.push(text === md(m) ? m : { ...m, ...p[0], id: m.id, indent: m.indent || 0, raw: null, dirty: true });
+  }
+  return out;
+}
+
+// Three-way merge of a text, character by character: what each side changed since base, both applied. Words both
+// sides added at the same place go theirs first (they were saved first). Null when both changed the same words.
+export function mergeText(base, mine, theirs) {
+  if (mine === theirs || base === theirs) return mine;
+  if (base === mine) return theirs;
+  const b = [...base], m = [...mine], t = [...theirs];
+  if (b.length * Math.max(m.length, t.length) > 4e6) return null;
+  const pm = new Map(lcs(b, m)), pt = new Map(lcs(b, t));
+  let out = "", bi = 0, mi = 0, ti = 0;
+  for (let k = 0; k <= b.length; k++) {
+    if (k < b.length && !(pm.has(k) && pt.has(k))) continue;
+    const me = k < b.length ? pm.get(k) : m.length, te = k < b.length ? pt.get(k) : t.length;
+    const B = b.slice(bi, k).join(""), M = m.slice(mi, me).join(""), T = t.slice(ti, te).join("");
+    if (M === B) out += T;
+    else if (T === B || M === T) out += M;
+    else if (!B) out += T + M;
+    else return null;
+    if (k < b.length) out += b[k];
+    bi = k + 1; mi = me + 1; ti = te + 1;
+  }
+  return out;
+}
+
+// Where an offset in one text is in another, after edits around it: just after the last character before it that
+// both still share.
+export function mapOffset(from, to, off) {
+  let at = 0;
+  for (const [i, j] of lcs(from.split(""), to.split(""))) { if (i >= off) break; at = j + 1; }
+  return Math.min(at, to.length);
 }
 
 // What changed from one block list to another: [{op: "same" | "add" | "del", block}] in reading order.

@@ -4,7 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer, collectEvents, ageLastVersion } from "./helpers.mjs";
 import { parseDoc, serializeDoc, plainOf } from "../viewer/doc-md.js";
-import { merge3, applyEdits, suggestionsFor, suggestionsForEdits, acceptInto, placeOf, locate, anchorIn, anchorSpan, locateSpan, sgParts, describeSuggestion } from "../viewer/doc-edits.js";
+import { merge3, mergeText, mapOffset, applyEdits, suggestionsFor, suggestionsForEdits, acceptInto, placeOf, locate, anchorIn, anchorSpan, locateSpan, sgParts, describeSuggestion } from "../viewer/doc-edits.js";
 import { unzipStored } from "../lib/docx.mjs";
 
 let S;
@@ -88,12 +88,34 @@ test("three-way merge: both sides' blocks kept, a clash keeps both and is flagge
   const m = merge3(base, mine, theirs);
   assert.equal(serializeDoc(m.blocks.map((b) => ({ ...b, raw: null }))), "One, mine.\n\nTwo.\n\nThree, theirs.\n");
   assert.equal(m.conflicts.length, 0);
-  const clash = merge3(base, parseDoc("One A.\n\nTwo.\n\nThree.\n"), parseDoc("One B.\n\nTwo.\n\nThree.\n"));
+  // The same words changed two ways: both kept, one under the other.
+  const clash = merge3(base, parseDoc("Uno.\n\nTwo.\n\nThree.\n"), parseDoc("Een.\n\nTwo.\n\nThree.\n"));
   const words = clash.blocks.map(plainOf);
-  assert.ok(words.includes("One A.") && words.includes("One B."), words.join(" | "));
+  assert.ok(words.includes("Uno.") && words.includes("Een."), words.join(" | "));
   assert.equal(clash.conflicts.length, 1);
   const inserts = merge3(base, parseDoc("One.\n\nMine new.\n\nTwo.\n\nThree.\n"), parseDoc("One.\n\nTwo.\n\nThree.\n\nTheirs new.\n"));
   assert.deepEqual(inserts.blocks.map(plainOf), ["One.", "Mine new.", "Two.", "Three.", "Theirs new."]);
+});
+
+test("three-way merge: two windows typing in one paragraph keep one paragraph with both sides' words", () => {
+  const base = parseDoc("Intro.\n\nWe ship the *phone* site first.\n\nEnd.\n");
+  // Different places in the paragraph.
+  const m = merge3(base, parseDoc("Intro.\n\nWe ship the *phone* site first, today.\n\nEnd.\n"), parseDoc("Intro.\n\nSo we ship the *phone* site first.\n\nEnd.\n"));
+  assert.deepEqual(m.blocks.map(plainOf), ["Intro.", "So we ship the phone site first, today.", "End."]);
+  assert.equal(m.conflicts.length, 0);
+  assert.match(serializeDoc(m.blocks.map((b) => ({ ...b, raw: null }))), /[*_]phone[*_]/, "marks are kept");
+  // The same place (both typing at the end): theirs first, then mine, still one paragraph.
+  const same = merge3(base, parseDoc("Intro.\n\nWe ship the *phone* site first. B\n\nEnd.\n"), parseDoc("Intro.\n\nWe ship the *phone* site first. A\n\nEnd.\n"));
+  assert.deepEqual(same.blocks.map(plainOf), ["Intro.", "We ship the phone site first. A B", "End."]);
+  // The block keeps my id, so the editor keeps the caret in it.
+  const mine = parseDoc("Intro.\n\nWe ship the *phone* site first!\n\nEnd.\n").map((b, i) => ({ ...b, id: "m" + i }));
+  const kept = merge3(base, mine, parseDoc("Intro.\n\nNow we ship the *phone* site first.\n\nEnd.\n"));
+  assert.equal(kept.blocks[1].id, "m1");
+  assert.equal(plainOf(kept.blocks[1]), "Now we ship the phone site first!");
+  // A caret after "first" stays after "first" when words land before it.
+  assert.equal(mapOffset("We ship the phone site first!", "Now we ship the phone site first!", 28), 32);
+  assert.equal(mergeText("abc", "abXc", "aYbc"), "aYbXc");
+  assert.equal(mergeText("one two", "one 2", "one deux"), null);
 });
 
 test("the page's 409 path: merge onto the latest, then write with its hash", async () => {
