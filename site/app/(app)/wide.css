@@ -98,3 +98,7 @@
   .app-banner-art { display: none; }
   .app-banner-text { max-width: 560px; }
 }
+
+/* On a phone the sidebar is a row of tabs (Your renders, Connect your agent): Trash stays out of it and is reached
+   from the foot of the list. */
+@media (max-width: 800px) { .app-side-nav a[href="/trash"] { display: none; } }

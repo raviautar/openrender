@@ -72,3 +72,4 @@
   .app-cards.app-settling .app-ren { visibility: hidden; }
 }
 @media (hover: none) { .app-cards .app-ren { opacity: 1; } }
+.app-trash-foot { margin: 18px 2px 0; font-size: 13px; color: var(--muted); }

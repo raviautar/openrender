@@ -219,6 +219,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           ); })}
         </ul>
       )}
+      {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
+      {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there 30 days.</p>}
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
