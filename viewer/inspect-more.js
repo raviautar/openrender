@@ -741,8 +741,10 @@ export function initInspectMore(X) {
     if (absolute() && M.sib) {
       const p = M.sib.parent, r = I.info.rect;
       const inner = { w: p.rect.w - p.padding[1] - p.padding[3] - p.border[1] * 2, h: p.rect.h - p.padding[0] - p.padding[2] - p.border[0] * 2 };
-      const pos = { left: { left: "0px" }, center: { left: Math.round((inner.w - r.w) / 2) + "px" }, right: { left: Math.round(inner.w - r.w) + "px" },
-        top: { top: "0px" }, middle: { top: Math.round((inner.h - r.h) / 2) + "px" }, bottom: { top: Math.round(inner.h - r.h) + "px" } }[which];
+      // left and top count from the parent's padding edge: the edges and middle of its content are past its padding
+      const x0 = p.padding[3], y0 = p.padding[0];
+      const pos = { left: { left: x0 + "px" }, center: { left: Math.round(x0 + (inner.w - r.w) / 2) + "px" }, right: { left: Math.round(x0 + inner.w - r.w) + "px" },
+        top: { top: y0 + "px" }, middle: { top: Math.round(y0 + (inner.h - r.h) / 2) + "px" }, bottom: { top: Math.round(y0 + inner.h - r.h) + "px" } }[which];
       X.commit({ style: pos }, "Align");
       return;
     }
