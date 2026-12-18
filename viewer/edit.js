@@ -1214,6 +1214,14 @@ export function initEdit(D) {
   }
 
   // step: past the next one on this page only (Bring forward, Send backward), not all the way.
+  // "]" or "[" for a bracket key: by the letter typed, or, when Option on a Mac types another one (‘ “), by the key
+  // itself, except where that key types + or = (German, Nordic layouts: ⌘+ is zoom there, not Bring forward).
+  function bracketOf(e) {
+    if (e.key === "]" || e.key === "[") return e.key;
+    if (!IS_MAC || !e.altKey || /^[+=*~±≠]$/.test(e.key)) return null;
+    return e.code === "BracketRight" ? "]" : e.code === "BracketLeft" ? "[" : null;
+  }
+
   function reorder(front, step = false) {
     const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
     if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
@@ -1604,6 +1612,8 @@ export function initEdit(D) {
   // ---------- keys
 
   document.addEventListener("keydown", (e) => {
+    // ⌘[ and ⌘] never leave the design for the browser's Back and Forward, a menu or Play open or not.
+    if (mod(e) && bracketOf(e)) e.preventDefault();
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || document.body.classList.contains("play-open")) return;
     // An old version shown over the design: the design under it, out of sight, takes no keys.
     if (document.body.classList.contains("vh-viewing")) return;
@@ -1693,9 +1703,10 @@ export function initEdit(D) {
       if (k === "l") { e.preventDefault(); toggleLock(); return; }
       if (k === "g" || e.code === "KeyG") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
       // ⌘] and ⌘[ one step forward or back, with Option all the way; never the browser's Back and Forward here.
-      if (e.code === "BracketRight" || e.code === "BracketLeft") {
+      const br = bracketOf(e);
+      if (br) {
         e.preventDefault();
-        if (E.sel.size && !D.readOnly) reorder(e.code === "BracketRight", !e.altKey);
+        if (E.sel.size && !D.readOnly) reorder(br === "]", !e.altKey);
         return;
       }
       return;
