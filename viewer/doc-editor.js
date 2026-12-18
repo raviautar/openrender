@@ -1043,18 +1043,25 @@ export function createEditor(root, opts = {}) {
     }
   });
 
-  root.addEventListener("compositionstart", () => {
-    E.composing = true; E.compStart = getSel();
-    const el = E.compStart && E.els.get(E.compStart.a.bid), tx = el && txOf(el, E.compStart.a.cell);
-    E.compText = tx ? tx.textContent : null;
-  });
-  // The text node and offset at a character count into a line's words as drawn (suggested words included); at the
-  // seam of two nodes, the end of the first.
-  function drawnAt(tx, n) {
+  root.addEventListener("compositionstart", () => { E.composing = true; E.compStart = getSel(); });
+  // The point at a character count into a line's words as drawn (suggested words included). At the seam of two text
+  // nodes it is the end of the first, or the start of the second when `next` (the start of words being replaced, so
+  // a suggested word right there is the one changed). A point in an atom (a date, a footnote number) is before it,
+  // or after it from its end.
+  function drawnAt(tx, n, next = false) {
     const w = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
-    let last = null;
-    for (let t = w.nextNode(); t; t = w.nextNode()) { if (n <= t.data.length) return { node: t, offset: n }; n -= t.data.length; last = t; }
-    return last ? { node: last, offset: last.data.length } : { node: tx, offset: tx.childNodes.length };
+    let hit = null, last = null;
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      if (n < t.data.length || (n === t.data.length && !next)) { hit = { node: t, offset: n }; break; }
+      n -= t.data.length; last = t;
+    }
+    if (!hit) hit = last ? { node: last, offset: last.data.length } : { node: tx, offset: tx.childNodes.length };
+    const atom = hit.node.parentElement?.closest("[data-atom]");
+    if (atom && tx.contains(atom)) {
+      const i = [...atom.parentNode.childNodes].indexOf(atom);
+      return { node: atom.parentNode, offset: hit.offset > 0 && hit.offset >= hit.node.data.length ? i + 1 : i };
+    }
+    return hit;
   }
   root.addEventListener("compositionend", (e) => {
     E.composing = false;
@@ -1064,19 +1071,21 @@ export function createEditor(root, opts = {}) {
     // before and after is compared: taking e.data whole would write the word a second time.
     if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
       const at = E.compStart, b = byId(at.a.bid);
-      const before = E.compText, el = b && E.els.get(b.id), tx = el && txOf(el, at.a.cell);
+      const el = b && E.els.get(b.id), tx = el && txOf(el, at.a.cell);
       const now = tx ? tx.textContent : null;
-      E.compStart = null; E.compText = null;
+      E.compStart = null;
       if (b) { draw(b); setSel(at.a, at.f); }
-      const tx2 = b && txOf(E.els.get(b.id), at.a.cell);
-      if (b && tx2 && before != null && now != null && tx2.textContent === before) {
+      // Compared with the line as the doc has it now (drawn again), so a suggestion that came in meanwhile isn't
+      // mistaken for what was typed.
+      const tx2 = b && txOf(E.els.get(b.id), at.a.cell), before = tx2 ? tx2.textContent : null;
+      if (b && tx2 && now != null) {
         const max = Math.min(before.length, now.length);
         let p = 0, s = 0;
         while (p < max && before[p] === now[p]) p++;
         while (s < max - p && before[before.length - 1 - s] === now[now.length - 1 - s]) s++;
         const end = before.length - s, text = now.slice(p, now.length - s);
         if (end === p && !text) return;
-        const pa = drawnAt(tx2, p), pf = drawnAt(tx2, end);
+        const pa = drawnAt(tx2, p, end > p), pf = drawnAt(tx2, end);
         try { getSelection().setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
         const sel = getSel();
         if (sel) {
