@@ -1101,6 +1101,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (mod && k === "\\") { e.preventDefault(); S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); return; }
     // A text element selected: a key typed goes into its words (the first one replaces them), before any shortcut.
     if (inside.typable && !mod && !e.altKey && k.length === 1 && !readOnly) { e.preventDefault(); inside.editText(k, performance.timeOrigin + e.timeStamp); return; }
+    // By keyboard: Enter on the page or the strip takes the slide's first part; Tab and Shift+Tab step through its
+    // parts in reading order (Enter then edits one, Escape lets go).
+    if (!mod && !e.altKey && current() && !inside.state.editing) {
+      const onPage = document.activeElement === document.body || document.activeElement?.closest?.("#slide-strip");
+      if (k === "Tab" && inside.active) { e.preventDefault(); stepPart(e.shiftKey ? -1 : 1); return; }
+      if (k === "Enter" && !inside.active && onPage && S.view === "one") {
+        e.preventDefault();
+        const li = document.activeElement?.closest?.(".strip-item"), n = li ? slides().findIndex((x) => x.file === li.dataset.file) : -1;
+        if (n >= 0 && n !== S.cur) go(n);
+        stepPart(1);
+        return;
+      }
+    }
     // An element selected: its own keys (inspect-more.js).
     if (inside.active) {
       if (inside.onKey(e)) return;
@@ -1127,6 +1140,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (t) { e.preventDefault(); setTool(S.tool === t ? null : t); }
   });
   document.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; stage.classList.remove("space"); } });
+  // A slide's parts in reading order: its words, pictures, shapes and tables (a table as one).
+  const PART = new Set(["Heading", "Text", "Image", "Shape", "Table", "Link", "Button"]);
+  async function stepPart(dir) {
+    const file = curFile();
+    if (!file) return;
+    const parts = [];
+    const walk = (list) => { for (const n of list) { if (n.run && PART.has(n.role)) parts.push(n.run); else walk(n.kids || []); } };
+    walk(await inside.layers(file));
+    if (!parts.length || curFile() !== file) return;
+    const cur = inside.active && inside.state.file === file ? String(inside.state.run) : null;
+    const i = parts.findIndex((r) => String(r) === cur);
+    const j = i < 0 ? (dir > 0 ? 0 : parts.length - 1) : (i + dir + parts.length) % parts.length;
+    await inside.select(file, parts[j]);
+  }
   // Focus stays on the page after a click on the strip (so ⌫ deletes the slide there).
   strip.addEventListener("pointerdown", () => { if (inside.active) inside.exit(); });
 
