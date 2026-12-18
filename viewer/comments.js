@@ -109,7 +109,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     return { x: a.x, y: a.y };
   }
 
-  const pageOfThread = (t) => anchorTarget(t).it?.page ?? t.page ?? null;
+  // A page that was deleted: its comments show on the first page, where they can still be read and resolved.
+  const pageOfThread = (t) => {
+    const pg = anchorTarget(t).it?.page ?? t.page ?? null;
+    const pages = host.pages?.() || [];
+    return pg != null && pages.length && !pages.some((p) => p.id === pg) ? pages[0].id : pg;
+  };
+  // A draft's page: the board or note it is on, wherever that went since (Move to page), as a posted thread's.
+  const draftPage = (d) => (d ? pageOfThread({ anchor: d.anchor, page: d.page }) : null);
 
   function anchorLabel(t) {
     const a = t.anchor || {};
@@ -182,7 +189,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.draft) {
       const p = draftPoint();
       const s = host.toScreen(p.x, p.y);
-      C.draft.pin.hidden = C.draft.page != null && C.draft.page !== host.pageId();
+      const dp = draftPage(C.draft);
+      C.draft.pin.hidden = dp != null && dp !== host.pageId();
       C.draft.pin.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
       if (!C.draft.kept) placeCard(C.draft.card, s);
     }
@@ -411,7 +419,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const d = C.draft;
     if (!d) return;
     closePop();
-    if (d.page != null && d.page !== host.pageId()) host.go?.(d.page);
+    const dp = draftPage(d);
+    if (dp != null && dp !== host.pageId()) host.go?.(dp);
     d.kept = false;
     d.told = false;     // folded again, the toast offers Discard again: the box itself has no way to drop it
     d.card.hidden = false;
@@ -572,7 +581,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       ed.setSelectionRange(ed.value.length, ed.value.length);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter" && !e.shiftKey) {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           const v = ed.value.trim(), mid = C.pop.editing;
           C.pop.editing = null;
@@ -671,6 +680,15 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       if (window.matchMedia?.("(max-width: 640px)").matches) togglePanel(false);
       focusThread(item.dataset.thread);
     });
+    // Enter or Space on an item opens it, as a click does.
+    el.querySelector(".c-panel-body").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const item = e.target.closest("[data-thread]");
+      if (!item || e.target !== item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      item.click();
+    });
     renderPanel();
   }
 
@@ -717,8 +735,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.isComposing) return;
     if (document.querySelector(".menu")) return;
+    // Playing: Escape is Play's (the comment tool or a card behind it would take it unseen).
+    if (host.focusOpen()) return;
     if (C.pop?.editing) return;
     // Escape in a rename, the find box or any other field is that field's (it cancels there), not comment mode's.
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") && !e.target.closest(".c-card")) return;
@@ -764,7 +784,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const cur = host.pageId();
     const popPage = C.pop && pageOfThread(threads.thread(C.pop.tid) || {});
     if (C.pop && popPage != null && popPage !== cur) closePop();
-    if (C.draft && !C.draft.kept && C.draft.page != null && C.draft.page !== cur) keepDraft();
+    const dp = draftPage(C.draft);
+    if (C.draft && !C.draft.kept && dp != null && dp !== cur) keepDraft();
     if (cur !== lastPage) { lastPage = cur; if (C.hover) setHover(null); }
     renderPins();
     if (!how?.moving) renderPanel();      // the list doesn't change while something is dragged
