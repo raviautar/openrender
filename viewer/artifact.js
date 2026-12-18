@@ -222,7 +222,9 @@ async function findInDesign(q, D) {
       D.inside?.exit();
       D.E.select(["n:" + nid]);
       const b = D.E.boundsOf("n:" + nid);
-      if (b) window.openRender.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.max(D.z, 0.6));
+      // Readable (60% at least), but never bigger than the view: a wide title note shows whole.
+      const st = document.getElementById("stage"), vw = st?.clientWidth || innerWidth, vh = st?.clientHeight || innerHeight;
+      if (b) window.openRender.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.min(Math.max(D.z, 0.6), (vw - 80) / b.w, (vh - 200) / b.h));
     } });
   }
   const boards = pages.flatMap((p) => D.boardsFor(p.id).map((x) => ({ ...x, page: p.id })));
