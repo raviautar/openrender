@@ -1371,6 +1371,7 @@ export function initEdit(D) {
     for (const { file, entry, html } of clip.boards) {
       const f = renamed.get(file);
       const e = { ...clone(entry), x: round(entry.x + dx), y: round(entry.y + dy), page: S.pageId };
+      if (e.title == null) e.title = file.replace(/\.dc\.html$/, "");    // keeps the name it showed (see duplicatePageOps)
       delete e.locked;
       regroup(e);
       ops.push({ op: "board.add", file: f, entry: e, html: typeof html === "string" ? relinkNames(html, renamed) : BLANK_BOARD });
@@ -1538,7 +1539,7 @@ export function initEdit(D) {
       { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(allKeysOnPage()) },
       "-",
       ...(at && D.hooks.commentAt ? [{ label: "Comment here", icon: "comment", hint: K("C"), onSelect: () => D.hooks.commentAt(at) }] : []),
-      { label: "Fit artboards", icon: "search", hint: "⇧1", onSelect: () => D.fit() },
+      { label: "Fit artboards", icon: "search", hint: K("⇧1"), onSelect: () => D.fit() },
     ];
   }
 

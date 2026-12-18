@@ -498,7 +498,9 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
   }
   const relink = (html) => relinkNames(html, renamed);
   for (const f of files) {
+    // A copy keeps the name it showed (an untitled board showed its file's), so a link by name finds it on its page.
     const entry = { ...clone(c.boards[f]), page: pid };
+    if (entry.title == null) entry.title = f.replace(/\.dc\.html$/, "");
     const html = htmls[f];
     ops.push({ op: "board.add", file: renamed.get(f), entry, ...(typeof html === "string" ? { html: relink(html) } : {}) });
   }

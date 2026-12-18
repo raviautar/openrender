@@ -285,6 +285,7 @@ function exportCtx() {
     board: () => {
       if (!D) return null;
       if (D.play?.file) return D.play.file;
+      if (D.playing?.()) return D.playing();      // played on the design: the screen it shows now
       if (D.inside?.active) return D.inside.state.file;
       const sel = D.E.selection().filter((k) => k.startsWith("b:"));
       return sel.length === 1 ? sel[0].slice(2) : null;
@@ -433,11 +434,11 @@ function viewItems() {
   const wb = A.type === "whiteboard";
   const out = [
     { el: row },
-    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : "⇧1", onSelect: () => v.fit() },
-    { label: "100%", hint: wb ? "⇧0" : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
+    { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
-  if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: "⇧G", onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
+  if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
   out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type) });
   return out;
 }

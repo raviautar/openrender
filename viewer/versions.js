@@ -109,7 +109,14 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     frame.addEventListener("load", () => {
       try {
         frame.focus();
-        frame.contentWindow.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.view === view) { closeVersion(); render(); } });
+        // An Escape the version used itself (its page list, a menu, a field) stays there.
+        frame.contentWindow.addEventListener("keydown", (e) => {
+          if (e.key !== "Escape" || e.defaultPrevented || S.view !== view) return;
+          if (e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
+          if (frame.contentDocument?.querySelector("#page-list:not([hidden]), .menu")) return;
+          closeVersion(); render();
+          S.el?.querySelector(".dp-item.on, .dp-close")?.focus();
+        });
       } catch {}
     });
     view.querySelector(".vh-back").addEventListener("click", () => { closeVersion(); render(); });
@@ -152,7 +159,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     if (e.key !== "Escape" || e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
     // Escape steps back: from a version shown to the list, from the list to the design.
     if (S.view) { closeVersion(); render(); }
-    else if (S.el && !document.querySelector(".menu")) close();
+    else if (S.el && S.el.contains(document.activeElement) && !document.querySelector(".menu")) close();   // only from the list itself
   });
 
   return { open, close, changed, get isOpen() { return !!S.el; }, get viewing() { return !!S.view; } };
