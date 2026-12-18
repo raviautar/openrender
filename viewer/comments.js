@@ -640,7 +640,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     });
     el.querySelector(".c-panel-body").addEventListener("click", (e) => {
       const item = e.target.closest("[data-thread]");
-      if (item) focusThread(item.dataset.thread);
+      if (!item) return;
+      // On a phone the list spans the screen over the comment it opens, so it steps aside.
+      if (window.matchMedia?.("(max-width: 640px)").matches) togglePanel(false);
+      focusThread(item.dataset.thread);
     });
     renderPanel();
   }
