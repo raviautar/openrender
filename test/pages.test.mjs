@@ -332,3 +332,19 @@ test("MCP: a subpage, a sticky that mentions it and a card, read back; move_page
     await C.end();
   }
 });
+
+test("duplicating a page renames links to its own boards only, never part of another board's name", () => {
+  const canvas = {
+    pages: [{ id: "p2", name: "Two" }, { id: "p3", name: "Three" }],
+    boards: {
+      "a.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p2" },
+      "data.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p3" },
+    },
+    notes: {},
+  };
+  const html = '<a href="data.dc.html">Data</a> <a href="a.dc.html">Me</a>';
+  const { ops } = duplicateDesignPage(canvas, "p2", { "a.dc.html": html }, { pageIdOf: () => "pcopy" });
+  const add = ops.find((o) => o.op === "board.add");
+  assert.equal(add.file, "a-copy.dc.html");
+  assert.equal(add.html, '<a href="data.dc.html">Data</a> <a href="a-copy.dc.html">Me</a>');
+});

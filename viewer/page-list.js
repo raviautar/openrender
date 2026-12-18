@@ -35,6 +35,8 @@ export function initPageList(host) {
 
   function render() {
     if (ul.querySelector("input")) return;   // a name is being typed
+    // The row with the keyboard keeps it through a redraw (a change made meanwhile, here or by the agent).
+    const a = document.activeElement, had = ul.contains(a) ? (a.dataset?.page || (a.classList?.contains("new-page") ? "+" : null)) : null;
     const pages = host.pages();
     const cur = host.current();
     const count = $("#page-count");
@@ -54,6 +56,7 @@ export function initPageList(host) {
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(p.id === cur));
       li.dataset.page = p.id;
+      li.tabIndex = -1;
       if (host.nested) li.style.paddingLeft = 9 + depth * 16 + "px";
       const kids = host.nested && hasKids.has(p.id);
       const fold = host.nested
@@ -90,10 +93,12 @@ export function initPageList(host) {
     if (!host.readOnly()) {
       const add = document.createElement("li");
       add.className = "new-page";
+      add.tabIndex = -1;
       add.innerHTML = `<span class="tick">${icon("plus", 14)}</span><span>New page</span>`;
       add.addEventListener("click", (e) => { e.stopPropagation(); addPage(null); });
       ul.append(add);
     }
+    if (had) (had === "+" ? ul.querySelector(".new-page") : [...ul.children].find((li) => li.dataset.page === had))?.focus({ preventScroll: true });
   }
 
   function menuItems(p) {
@@ -214,13 +219,38 @@ export function initPageList(host) {
     }
   }
 
+  // The keyboard: ↑ ↓ (Home, End) walk the rows, Enter or Space opens a page (or makes a new one), F2 renames,
+  // Escape closes the list and gives the keyboard back to the page button.
+  ul.addEventListener("keydown", (e) => {
+    const li = e.target.closest?.("li");
+    if (!li || e.target !== li) return;
+    const rows = [...ul.querySelectorAll(":scope > li")];
+    const at = rows.indexOf(li);
+    const to = (i) => { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus(); };
+    e.stopPropagation();          // arrows would nudge the selection on the design
+    if (e.key === "ArrowDown") to(at + 1);
+    else if (e.key === "ArrowUp") to(at - 1);
+    else if (e.key === "Home") to(0);
+    else if (e.key === "End") to(rows.length - 1);
+    else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (li.classList.contains("new-page")) { addPage(null); return; }
+      toggle(false);
+      host.go(li.dataset.page);
+      $("#page-button").focus();
+    } else if (e.key === "F2" && li.dataset.page && !host.readOnly()) { e.preventDefault(); rename(li.dataset.page); }
+    else if (e.key === "Escape") { e.preventDefault(); toggle(false); $("#page-button").focus(); }
+  });
+
   function toggle(open) {
     open = open ?? ul.hidden;
     ul.hidden = !open;
     $("#page-button").setAttribute("aria-expanded", String(open));
     if (open) {
       render();
-      ul.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+      const sel = ul.querySelector('[aria-selected="true"]');
+      sel?.scrollIntoView({ block: "nearest" });
+      sel?.focus({ preventScroll: true });
     }
   }
 

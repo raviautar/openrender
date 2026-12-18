@@ -260,6 +260,8 @@ function showPage(page) {
 // Draw what S.shown holds for the current page: boards, notes, names, the page list, the editor's marks.
 function render() {
   const page = S.shown.pages.find((p) => p.id === S.pageId);
+  // Where the open page sits in the list, so a page that goes (deleted, undone) gives way to its neighbour.
+  if (page) S.pageAt = S.shown.pages.indexOf(page);
   $("#page-name").textContent = page ? page.name : "No pages";
   renderPageList();
   if (page) {
@@ -688,7 +690,8 @@ function afterData() {
   } else S.shown = S.data;
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
     S.pageId = null;
-    go(null, false);
+    const left = S.shown.pages;
+    go(left[Math.min(Math.max(S.pageAt ?? 0, 0), left.length - 1)]?.id ?? null, false);
     return;
   }
   render();
@@ -815,7 +818,9 @@ function redo() {
 // What an undo or redo changed must be seen: when it was on another page, that page opens and says what was
 // undone; what it brought back or moved is selected, and brought into view when it is outside it.
 function revealChange(ops, before, verb, label) {
-  const { pages, keys } = changedBy(ops, before, S.data);
+  const changed = changedBy(ops, before, S.data), keys = changed.keys;
+  // Only pages still there: undoing a duplicate removes the copy, which is no page to show.
+  const pages = changed.pages.filter((id) => S.shown.pages.some((p) => p.id === id));
   if (!pages.length) return;
   const away = !pages.includes(S.pageId);
   if (away) {
