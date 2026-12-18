@@ -356,6 +356,26 @@ function parseBorder(v) {
 
 // The HTML of an element with its looks written into it, for Copy as SVG: the shim sends the element with every
 // computed style inlined; this wraps it in an SVG.
+// Spacing out: items [{k, b: {x, y, w, h}}] sorted along the axis ("x" or "y"); the first and the last stay and
+// the gaps between neighbours become equal. Gives [{k, d}] for each one that moves by d.
+export function distributeMoves(items, axis = "x") {
+  const pos = axis === "x" ? "x" : "y", size = axis === "x" ? "w" : "h";
+  const list = [...items].sort((a, b) => a.b[pos] - b.b[pos] || a.b[size] - b.b[size]);
+  if (list.length < 3) return [];
+  const first = list[0].b, last = list[list.length - 1].b;
+  const span = last[pos] + last[size] - first[pos];
+  const total = list.reduce((t, x) => t + x.b[size], 0);
+  const gap = (span - total) / (list.length - 1);
+  const out = [];
+  let at = first[pos] + first[size] + gap;
+  for (let i = 1; i < list.length - 1; i++) {
+    const d = Math.round(at - list[i].b[pos]);
+    if (d) out.push({ k: list[i].k, d });
+    at += list[i].b[size] + gap;
+  }
+  return out;
+}
+
 export function svgOf(html, w, h) {
   const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml">${html}</div></foreignObject></svg>`;

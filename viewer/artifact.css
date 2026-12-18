@@ -188,7 +188,10 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #overlay .marks > * { position: absolute; }
 .sel-box { box-shadow: 0 0 0 1.5px var(--accent); border-radius: 1px; }
 .sel-box.look { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
-.sel-line { height: 0; border-top: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent); transform-origin: 0 0; }
+/* A selected line or arrow: a thin capsule around it (a dashed hairline on top of the line itself didn't show) */
+.sel-line { height: 10px; margin-top: -5px; border-radius: 5px; box-shadow: 0 0 0 1.5px var(--accent); transform-origin: 0 50%; }
+.sel-group-box { border: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent); border-radius: 3px; pointer-events: none; }
+.sel-group-box.grouped { border-style: solid; }
 .handle {
   width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border: 1.5px solid var(--accent); border-radius: 2px;
   background: #fff; pointer-events: auto; touch-action: none;
@@ -233,6 +236,8 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .pop.list .check { width: 14px; display: grid; place-items: center; color: var(--accent); }
 .pop.list .label { flex: 1; display: flex; align-items: center; gap: 8px; }
 .pop.list .label .num { margin-left: auto; padding-left: 14px; }
+.pop.list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.pop.list button:disabled { opacity: 0.45; cursor: default; background: none; }
 .pop .weight { display: inline-block; width: 22px; background: currentColor; border-radius: 2px; }
 .pop .num-row { display: flex; align-items: center; gap: 8px; padding: 6px 9px 4px; border-top: 1px solid var(--line); margin-top: 4px; color: var(--muted); }
 .pop .num-row input {

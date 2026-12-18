@@ -23,10 +23,12 @@ const DESIGN = [
     ["Send to back", "[", "⌥⌘["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Copy properties", "⌥⌘C"], ["Paste properties", "⌥⌘V"],
     ["Scale", "K"], ["Move a little", "→"], ["Move more", "⇧→"], ["Wrap in flex", "⇧A"], ["Flip horizontal", "⇧H"], ["Flip vertical", "⇧V"],
     ["Swap fill and border", "⇧X"], ["Remove fill", "X"], ["Align left", "⌥A"], ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"],
-    ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"]]],
+    ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"],
+    ["Space out across", "⇧⌥H"], ["Space out down", "⇧⌥V"]]],
   ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit artboards", "⇧1"], ["Zoom to selection", "⇧2"], ["Zoom to 100%", "⌘0", "⇧0"],
     ["Hold, then click or drag to zoom", "Z"], ["Hold to move the view", "Space"], ["Next artboard", "N", "Page Down"],
-    ["Previous artboard", "⇧N", "Page Up"], ["Layout guides", "⇧G"], ["Play", "⌘↵"], ["Show or hide panels", "⌘\\"]]],
+    ["Previous artboard", "⇧N", "Page Up"], ["Layout guides", "⇧G"], ["Play (the selected artboard, if any)", "⌘↵"],
+    ["Next or previous screen while playing", "→", "←"], ["Show or hide panels", "⌘\\"]]],
 ];
 const WHITEBOARD = [
   ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Duplicate", "⌘D"], ["Delete", "⌫"], ["Select all", "⌘A"],

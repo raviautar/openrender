@@ -5,15 +5,18 @@
 // Keys: V select, H hand, T text, A artboard, S sticky, P pen, R rectangle, O ellipse, L line, Shift+L arrow.
 // Space-drag, a middle-button or a right-button drag (on a Mac, a Ctrl+drag too) pans in any tool (pan.js). Delete or Backspace removes, Escape clears, arrows nudge (Shift: 10 px),
 // ⌘Z undo, ⇧⌘Z redo, ⌘C copy, ⌘V paste, ⌘D duplicate, ⌘L lock, ⌥⌘L copy a link to the board, ⌘A select all,
-// F2 rename a board, Enter edits the selected sticky or text.
+// F2 rename a board, Enter edits the selected sticky or text. ⌘G groups what is selected and ⇧⌘G ungroups it: a
+// click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
+// line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
 import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
 import { randomId, BLANK_BOARD } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
-import { duplicateSpot } from "./board-edits.js";
+import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
 import { isLine, rebind } from "./connectors.js";
+
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -40,6 +43,9 @@ const SHAPES = {
   arrow: { label: "Arrow", key: "⇧L", icon: "arrow" },
   table: { label: "Table", key: "⇧T", icon: "sheet" },
 };
+const ALIGNS = [["left", "alignObjLeft", "Align left", "⌥A"], ["center", "alignObjCenter", "Align centres", "⌥H"], ["right", "alignObjRight", "Align right", "⌥D"],
+  ["top", "alignObjTop", "Align top", "⌥W"], ["middle", "alignObjMiddle", "Align middles", "⌥V"], ["bottom", "alignObjBottom", "Align bottom", "⌥S"]];
+const DISTRIBUTES = [["x", "Space out across", "⇧⌥H"], ["y", "Space out down", "⇧⌥V"]];
 const STICKY_SIZES = [["Small", 14], ["Medium", 16], ["Large", 20], ["Extra large", 28]];
 const TEXT_SIZES = [["Small", 16], ["Medium", 20], ["Large", 28], ["Extra large", 40], ["Huge", 75]];
 const INKS = [["Default", ""], ["Grey", "#6b7280"], ["Red", "#c93535"], ["Orange", "#c7620a"], ["Green", "#2b7f48"],
@@ -98,6 +104,42 @@ export function initEdit(D) {
   function setSel(keys) {
     E.sel = new Set(keys);
     renderOverlay();
+  }
+
+  // ---------- groups: boards and notes with the same `group` move and select together
+
+  const groupOf = (k) => itemOf(k)?.group || null;
+  // The keys and every other board or note on the page in the same groups.
+  function withGroups(keys) {
+    const groups = new Set(keys.map(groupOf).filter(Boolean));
+    if (!groups.size) return keys;
+    const out = new Set(keys);
+    for (const k of allKeysOnPage()) if (groups.has(groupOf(k))) out.add(k);
+    return [...out];
+  }
+  // A press picks the whole group, or with ⌘ (Ctrl) just the one thing.
+  const pick = (k, e) => (mod(e) ? [k] : withGroups([k]));
+  const isOneGroup = (keys) => keys.length > 1 && !!groupOf(keys[0]) && keys.every((k) => groupOf(k) === groupOf(keys[0]))
+    && withGroups([keys[0]]).length === keys.length;
+
+  function group() {
+    const keys = [...E.sel].filter((k) => itemOf(k));
+    if (D.readOnly) return;
+    if (keys.length < 2) { toast("Select two or more things to group them"); return; }
+    const g = "g" + randomId(8);
+    const ops = keys.map((k) => keyType(k) === "board"
+      ? { op: "board.update", file: keyName(k), set: { group: g } }
+      : { op: "note.update", id: keyName(k), set: { group: g } });
+    if (D.commit(ops, { label: "Group" })) renderOverlay();
+  }
+  function ungroup() {
+    const keys = [...E.sel].filter((k) => groupOf(k));
+    if (D.readOnly) return;
+    if (!keys.length) { toast("Nothing selected is grouped"); return; }
+    const ops = keys.map((k) => keyType(k) === "board"
+      ? { op: "board.update", file: keyName(k), set: { group: null } }
+      : { op: "note.update", id: keyName(k), set: { group: null } });
+    if (D.commit(ops, { label: "Ungroup" })) renderOverlay();
   }
 
   // ---------- hit tests, in canvas pixels
@@ -181,6 +223,15 @@ export function initEdit(D) {
         handle(k, "l", p.x, p.y + h / 2); handle(k, "r", p.x + w, p.y + h / 2);
       } else if (kind !== "pen") {
         handle(k, "nw", p.x, p.y); handle(k, "ne", p.x + w, p.y); handle(k, "sw", p.x, p.y + h); handle(k, "se", p.x + w, p.y + h);
+      }
+    }
+    // Several things: a box round them all, solid when they are one group.
+    if (!single) {
+      const u = union(keys);
+      if (u) {
+        const a = D.toScreen(u.x, u.y);
+        const g = mark("sel-group-box" + (isOneGroup(keys) ? " grouped" : ""));
+        Object.assign(g.style, { left: a.x - 4 + "px", top: a.y - 4 + "px", width: u.w * S.z + 8 + "px", height: u.h * S.z + 8 + "px" });
       }
     }
     if (rebuildBar || !E.floatBar) buildBar(keys); else placeBar();
@@ -327,14 +378,15 @@ export function initEdit(D) {
       D.inside.exit();
     }
     if (hit?.key) {
+      const keys = pick(hit.key, e);
       if (e.shiftKey) {
-        if (E.sel.has(hit.key)) E.sel.delete(hit.key); else E.sel.add(hit.key);
+        if (E.sel.has(hit.key)) for (const k of keys) E.sel.delete(k); else for (const k of keys) E.sel.add(k);
         renderOverlay();
         return;
       }
-      const was = E.sel.has(hit.key);
-      if (!was) setSel([hit.key]);
-      if (!D.readOnly) startMove(e, w, hit.key, was);
+      const was = keys.every((k) => E.sel.has(k));
+      if (!was) setSel(keys);
+      if (!D.readOnly) startMove(e, w, hit.key, was, keys);
       return;
     }
     if (hit?.content) { if (!e.shiftKey) setSel([]); return; }
@@ -355,10 +407,11 @@ export function initEdit(D) {
     closePop();
     if (E.space || E.tool === "hand") { startPan(e); return; }
     const k = "b:" + file;
-    if (e.shiftKey) { if (E.sel.has(k)) E.sel.delete(k); else E.sel.add(k); renderOverlay(); return; }
-    const was = E.sel.has(k);
-    if (!was) setSel([k]);
-    if (!D.readOnly) startMove(e, D.toWorld(e.clientX, e.clientY), k, was);
+    const keys = pick(k, e);
+    if (e.shiftKey) { if (E.sel.has(k)) for (const x of keys) E.sel.delete(x); else for (const x of keys) E.sel.add(x); renderOverlay(); return; }
+    const was = keys.every((x) => E.sel.has(x));
+    if (!was) setSel(keys);
+    if (!D.readOnly) startMove(e, D.toWorld(e.clientX, e.clientY), k, was, keys);
   }
 
   function moveOps(keys, dx, dy) {
@@ -379,7 +432,7 @@ export function initEdit(D) {
     return ops;
   }
 
-  function startMove(e, w, clickKey, wasSelected) {
+  function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
     let moved = false, warned = false, ops = [];
     begin(e, {
@@ -395,7 +448,7 @@ export function initEdit(D) {
       },
       up(ev) {
         if (moved && ops.length) D.commit(ops, { label: "Move" });
-        else if (wasSelected && !ev.shiftKey && E.sel.size > 1) setSel([clickKey]);
+        else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length) setSel(clickKeys);
       },
       cancel() { D.preview(null); },
     });
@@ -416,7 +469,9 @@ export function initEdit(D) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         E.sel = new Set(base);
-        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) E.sel.add(k); }
+        const hits = [];
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) hits.push(k); }
+        for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
       up() { box?.remove(); if (!moved && !base.size) setSel([]); },
@@ -773,7 +828,13 @@ export function initEdit(D) {
     const lock = keys.every(isLocked);
     const lockBtn = `<button type="button" class="icon-btn" data-b="lock" aria-pressed="${lock}" aria-label="${lock ? "Unlock" : "Lock"}" data-tip="${lock ? "Unlock" : "Lock"}  ${K("⌘L")}">${icon(lock ? "lock" : "unlock", 16)}</button>`;
     if (keys.length > 1) {
-      parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="delete" aria-label="Delete" data-tip="Delete  ${K("⌫")}">${icon("trash", 16)}</button>`);
+      const grouped = isOneGroup(keys);
+      parts.push(
+        `<button type="button" class="icon-btn" data-b="align" aria-haspopup="menu" aria-label="Align" data-tip="Align">${icon("alignObjLeft", 16)}</button>`,
+        `<button type="button" class="icon-btn" data-b="${grouped ? "ungroup" : "group"}" aria-label="${grouped ? "Ungroup" : "Group"}" data-tip="${grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`}">${icon(grouped ? "ungroup" : "group", 16)}</button>`,
+        `<button type="button" class="icon-btn" data-b="duplicate" aria-label="Duplicate" data-tip="Duplicate  ${K("⌘D")}">${icon("copy", 16)}</button>`,
+        '<span class="sep"></span>', lockBtn,
+        `<button type="button" class="icon-btn" data-b="delete" aria-label="Delete" data-tip="Delete  ${K("⌫")}">${icon("trash", 16)}</button>`);
     } else {
       const k = keys[0], n = items[0];
       if (keyType(k) === "board") return;
@@ -865,6 +926,24 @@ export function initEdit(D) {
       case "lock": toggleLock(); break;
       case "comment": D.hooks.comment?.(k); break;
       case "delete": del(); break;
+      case "group": group(); break;
+      case "ungroup": ungroup(); break;
+      case "duplicate": duplicate(); break;
+      case "align": {
+        const n2 = [...E.sel].filter((x) => !isLocked(x)).length;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [which, ic, name, key] of ALIGNS) el.append(popItem(`${icon(ic, 16)}<span>${name}</span><span class="num">${K(key)}</span>`, false, () => alignSel(which)));
+          const sep = document.createElement("hr");
+          el.append(sep);
+          for (const [axis, name, key] of DISTRIBUTES) {
+            const it = popItem(`${icon(axis === "x" ? "row" : "column", 16)}<span>${name}</span><span class="num">${K(key)}</span>`, false, () => distributeSel(axis));
+            if (n2 < 3) { it.disabled = true; it.title = "Select three or more to space them out"; }
+            el.append(it);
+          }
+        });
+        break;
+      }
       case "bold": setNotes({ bold: kind === "sticky" ? (n.bold ? null : true) : n.bold === false }); break;
       case "italic": setNotes({ italic: n.italic ? null : true }); break;
       case "size": {
@@ -1094,11 +1173,15 @@ export function initEdit(D) {
     // A copied arrow sticks to the copies of what it stuck to, and lets go of the rest.
     const keyMap = new Map(), ids = new Map();
     for (const { id } of clip.notes) { ids.set(id, newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
+    // A pasted or duplicated group is a new group of its own.
+    const groups = new Map();
+    const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
     for (const { file, entry, html } of clip.boards) {
       const f = copyName(file, used);
       keyMap.set("b:" + file, "b:" + f);
       const e = { ...clone(entry), x: round(entry.x + dx), y: round(entry.y + dy), page: S.pageId };
       delete e.locked;
+      regroup(e);
       ops.push({ op: "board.add", file: f, entry: e, html: html ?? BLANK_BOARD });
       keys.push("b:" + f);
     }
@@ -1108,6 +1191,7 @@ export function initEdit(D) {
       if (typeof n.x2 === "number") n.x2 = round(note.x2 + dx);
       if (typeof n.y2 === "number") n.y2 = round(note.y2 + dy);
       delete n.locked;
+      regroup(n);
       ops.push({ op: "note.add", id, note: n });
       keys.push("n:" + id);
     }
@@ -1207,6 +1291,7 @@ export function initEdit(D) {
         { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
         { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
         { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
+        groupItem(),
         "-",
         copyAs,
         "-",
@@ -1224,6 +1309,13 @@ export function initEdit(D) {
     return items;
   }
 
+  // Group or Ungroup, for a menu: Ungroup when what is selected is grouped, Group for two or more things.
+  function groupItem() {
+    const keys = [...E.sel];
+    if (keys.some(groupOf)) return { label: "Ungroup", icon: "ungroup", hint: K("⇧⌘G"), onSelect: ungroup };
+    return { label: "Group", icon: "group", hint: K("⌘G"), disabled: keys.length < 2, onSelect: group };
+  }
+
   function noteItems() {
     if (D.readOnly) return [{ label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy }];
     const locked = [...E.sel].every(isLocked);
@@ -1232,6 +1324,7 @@ export function initEdit(D) {
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
       { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
+      groupItem(),
       "-",
       { label: "Move to page", icon: "layers", items: pageItems(), disabled: cur().pages.length < 2 },
       { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
@@ -1263,7 +1356,7 @@ export function initEdit(D) {
     }
     let k = board ? "b:" + board : null;
     if (!k) { const hit = hitTest(D.toWorld(e.clientX, e.clientY)); k = hit?.key || (hit?.content ? "b:" + hit.content : null); }
-    if (k && !E.sel.has(k)) setSel([k]);
+    if (k && !E.sel.has(k)) setSel(withGroups([k]));
     if (!k && E.sel.size) setSel([]);
     openMenu(null, menuFor(k), { x: e.clientX, y: e.clientY });
   }
@@ -1275,7 +1368,7 @@ export function initEdit(D) {
 
   function boardMenu(file, anchor) {
     const k = "b:" + file;
-    if (!E.sel.has(k)) setSel([k]);
+    if (!E.sel.has(k)) setSel(withGroups([k]));
     openMenu(anchor, menuFor(k), { align: "right" });
   }
 
@@ -1337,6 +1430,12 @@ export function initEdit(D) {
         return;
       }
       if (k === "l") { e.preventDefault(); toggleLock(); return; }
+      if (k === "g" || e.code === "KeyG") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
+      return;
+    }
+    if (e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) {
+      // ⇧⌥H, ⇧⌥V: space what is selected out evenly, across or down.
+      if (!D.readOnly) { e.preventDefault(); distributeSel(e.code === "KeyH" ? "x" : "y"); }
       return;
     }
     if (e.altKey) {
@@ -1409,6 +1508,16 @@ export function initEdit(D) {
       if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps([k], dx, dy));
     }
     if (ops.length) D.commit(ops, { label: "Align" });
+  }
+
+  // Space the selected boards and notes out evenly along an axis: the first and the last stay, the gaps between
+  // them become equal.
+  function distributeSel(axis) {
+    const keys = [...E.sel].filter((k) => !isLocked(k));
+    if (keys.length < 3) { toast("Select three or more to space them out"); return; }
+    const ops = distributeMoves(keys.map((k) => ({ k, b: boundsOf(k) })).filter((x) => x.b), axis)
+      .flatMap(({ k, d }) => moveOps([k], axis === "x" ? d : 0, axis === "y" ? d : 0));
+    if (ops.length) D.commit(ops, { label: "Space out" });
   }
 
   // ---------- the tool pill

@@ -251,3 +251,36 @@ test("changedBy: the pages an undo touched and what is still there, for one that
   // A page brought back.
   assert.deepEqual(changedBy([{ op: "page.update", id: "b", set: { name: "Bee" } }], c0, c0).pages, ["b"]);
 });
+
+test("groups: boards and notes take a group name (text) and lose it with null", () => {
+  const c0 = {
+    pages: [{ id: "a", name: "A" }], order: ["x.dc.html"], noteOrder: ["n1"],
+    boards: { "x.dc.html": { page: "a", x: 0, y: 0, w: 10, h: 10 } }, notes: { n1: { page: "a", x: 0, y: 0, text: "hi" } },
+  };
+  const c1 = applyOps(c0, [
+    { op: "board.update", file: "x.dc.html", set: { group: "g1" } },
+    { op: "note.update", id: "n1", set: { group: "g1" } },
+  ]).canvas;
+  assert.equal(c1.boards["x.dc.html"].group, "g1");
+  assert.equal(c1.notes.n1.group, "g1");
+  const c2 = applyOps(c1, [{ op: "note.update", id: "n1", set: { group: null } }]).canvas;
+  assert.equal("group" in c2.notes.n1, false);
+  assert.throws(() => applyOps(c0, [{ op: "note.update", id: "n1", set: { group: 3 } }]), /group must be text/);
+  // A locked note can still be grouped: a group is not its place or size.
+  const locked = applyOps(c0, [{ op: "note.update", id: "n1", set: { locked: true } }]).canvas;
+  assert.equal(applyOps(locked, [{ op: "note.update", id: "n1", set: { group: "g2" } }]).canvas.notes.n1.group, "g2");
+});
+
+test("space out: the first and last stay, the gaps between become equal", async () => {
+  const { distributeMoves } = await import("../viewer/board-edits.js");
+  const items = [
+    { k: "c", b: { x: 300, y: 0, w: 100, h: 10 } },
+    { k: "a", b: { x: 0, y: 0, w: 100, h: 10 } },
+    { k: "b", b: { x: 120, y: 0, w: 50, h: 10 } },
+    { k: "d", b: { x: 600, y: 0, w: 100, h: 10 } },
+  ];
+  // span 0..700, sizes 350, gaps (700 - 350) / 3 = 116.67: b at 216.67 → 217, c at 216.67+50+116.67 = 383.33 → 383.
+  assert.deepEqual(distributeMoves(items, "x"), [{ k: "b", d: 97 }, { k: "c", d: 83 }]);
+  assert.deepEqual(distributeMoves(items.slice(0, 2), "x"), [], "two things have nothing to space out");
+  assert.deepEqual(distributeMoves(items, "y"), [], "already level: nothing moves down");
+});

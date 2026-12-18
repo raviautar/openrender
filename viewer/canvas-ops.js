@@ -18,6 +18,7 @@
 //   order.set    {order?, noteOrder?}      stacking, bottom to top; names that aren't there are skipped,
 //                                           ones left out keep their place after the given ones
 //
+// Boards and notes with the same `group` (any text) are selected and moved together; ungrouping removes it.
 // A locked board or note (locked: true) can't be moved, resized or removed: an update that touches its place
 // or size is refused unless it only sets `locked`.
 
@@ -162,6 +163,7 @@ function checkNote(i, op, c, n) {
   // An arrow's or a line's ends stuck to a note or a board (viewer/connectors.js).
   for (const k of ["from", "to"]) if (k in n && (typeof n[k] !== "string" || !/^[nb]:./.test(n[k]))) fail(i, op, `${k} is "n:<note id>" or "b:<board file>"`);
   for (const k of ["bold", "italic", "locked"]) if (k in n && typeof n[k] !== "boolean") fail(i, op, `${k} must be true or false`);
+  if ("group" in n && typeof n.group !== "string") fail(i, op, "group must be text");
   if ("css" in n && (!isObj(n.css) || Object.values(n.css).some((v) => typeof v !== "string" && !isNum(v)))) fail(i, op, "css maps names to text or numbers");
   checkPage(i, op, c, n.page);
   const kind = n.kind || "sticky";
@@ -180,6 +182,7 @@ function checkBoard(i, op, c, b) {
   if (!(b.w > 0 && b.h > 0)) fail(i, op, "a board's w and h must be above 0");
   if ("radius" in b && !isNum(b.radius)) fail(i, op, "radius must be a number");
   if ("title" in b && typeof b.title !== "string") fail(i, op, "title must be text");
+  if ("group" in b && typeof b.group !== "string") fail(i, op, "group must be text");
   for (const k of ["is_interactive", "locked", "handmade"]) if (k in b && typeof b[k] !== "boolean") fail(i, op, `${k} must be true or false`);
   checkPage(i, op, c, b.page);
 }
