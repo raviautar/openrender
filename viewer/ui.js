@@ -3,6 +3,9 @@
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
+// A single-key shortcut (C, K, ], ⇧A): not shown while single-key shortcuts are off (keys.js), as the key does nothing then.
+const SINGLE_KEY = /^(?:⇧|Shift\+)?[A-Za-z[\]]$/;
+const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off");
 
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
@@ -317,7 +320,7 @@ function menuPanel(items, depth = 0) {
       + (it.iconHtml || (it.icon ? icon(it.icon, 16) : iconCol && it.checked == null ? '<span class="ic-gap"></span>' : ""))
       + (it.desc ? `<span class="label two">${esc(it.label)}<span class="desc">${esc(it.desc)}</span></span>` : `<span class="label">${esc(it.label)}</span>`)
       + (it.badge ? `<span class="soon">${esc(it.badge)}</span>` : "")
-      + (it.hint ? `<span class="hint${KEY_HINT.test(it.hint) ? " key" : ""}">${esc(it.hint)}</span>` : "")
+      + (hintShown(it.hint) ? `<span class="hint${KEY_HINT.test(it.hint) ? " key" : ""}">${esc(it.hint)}</span>` : "")
       + (it.items ? `<span class="hint">${icon("right", 14)}</span>` : "");
     const openSub = () => {
       document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); });
