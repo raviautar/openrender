@@ -30,6 +30,8 @@ const FILL = {
   yellow: "#fef2a2", gray: "#d6d6d0", red: "#f2c6c0", orange: "#fad8ba", green: "#d0e4c8",
   teal: "#cce0dc", blue: "#c8daf4", purple: "#dcccf0", pink: "#f6c8de",
 };
+// Pen ink on a card: a whiteboard's named colours, darker than the sticky fills.
+const INK = { ink: "#1f2433", terracotta: "#c4623f", black: "#1c2024", gray: "#6b7080", blue: "#3d6df2", red: "#d93f3f", green: "#2f9a5e", orange: "#e8711c", purple: "#8a4fd6", yellow: "#d6b000", pink: "#d4458f", teal: "#1f8f86" };
 
 // ---------- start
 
@@ -261,6 +263,8 @@ function thumb(a) {
         : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`);
     } else if (b.kind === "arrow" || b.kind === "line") {
       parts.push(`<line x1="${b.x}" y1="${b.y}" x2="${b.x2}" y2="${b.y2}" stroke="var(--canvas-arrow)" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`);
+    } else if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
+      parts.push(`<path d="${b.d}" fill="none" stroke="${esc(INK[b.fill] || (/^#[0-9a-f]{3,8}$/i.test(b.fill || "") ? b.fill : "#2b3245"))}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
     }
   }
   // A page taller than the sheet fills its width and shows its top, like a page seen from above.
