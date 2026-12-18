@@ -91,6 +91,32 @@ test("a new comment with words folds into a draft pin on a click away, and opens
   assert.equal(draftPin(), null);
 });
 
+test("a comment that finishes posting late doesn't wipe a newer one being typed", async () => {
+  const was = threads.create;
+  let finish;
+  threads.create = () => new Promise((r) => { finish = r; });
+  C.setMode(true);
+  fire(stage, "pointerdown", { clientX: 100, clientY: 100 });
+  type(composer().querySelector("textarea"), "First");
+  fire(composer().querySelector("textarea"), "keydown", { key: "Enter", bubbles: false });
+  // While it posts: a click away folds it, Discard drops it, and a new comment starts.
+  fire(stage, "pointerdown", { clientX: 400, clientY: 300 });
+  document.querySelectorAll(".toast-action").filter((b) => b.textContent === "Discard").forEach((b) => fire(b, "click"));
+  if (!composer()) fire(stage, "pointerdown", { clientX: 600, clientY: 300 });
+  const ta = [...document.querySelectorAll(".c-composer textarea")].at(-1);
+  type(ta, "Second");
+  finish({ id: "t9" });
+  await new Promise((r) => realTimeout(r, 0));
+  const left = [...document.querySelectorAll(".c-composer textarea")].map((t) => t.value);
+  assert.deepEqual(left, ["Second"], "the newer comment is still there, words and all");
+  assert.equal(JSON.parse(localStorage.getItem("oa-comment-drafts:art1") || "{}").new?.text, "Second", "and kept in this browser");
+  threads.create = was;
+  C.setMode(false);
+  fire(document.querySelector("#select"), "pointerdown");
+  document.querySelectorAll(".toast-action").filter((b) => b.textContent === "Discard").forEach((b) => fire(b, "click"));
+  assert.equal(composer(), null);
+});
+
 test("an empty new comment just goes on a click away", () => {
   C.setMode(true);
   fire(stage, "pointerdown", { clientX: 100, clientY: 100 });
@@ -166,6 +192,48 @@ test("an edit with changes is kept on a click away, and the thread opens on it a
   fire(ed(), "keydown", { key: "Enter", bubbles: false });
   assert.deepEqual(edited, [["t1", "m1", "Hi there"]]);
   fire(document.querySelector("#select"), "pointerdown");
+});
+
+test("an edit that fails to save keeps its words in the box, and in this browser", async () => {
+  const pin = document.querySelector('.pin[data-thread="t1"]');
+  const was = threads.edit;
+  threads.edit = async () => { throw new Error("Couldn't save. Your words are kept, try again."); };
+  fire(pin, "click");
+  fire(document.querySelector(".c-thread .c-more"), "click");
+  fire(document.querySelectorAll(".menu [role=menuitem], .menu button").find((b) => /Edit/.test(b.textContent)), "click");
+  const ed = () => document.querySelector(".c-thread .c-edit");
+  type(ed(), "Lost words?");
+  fire(ed(), "keydown", { key: "Enter", bubbles: false });
+  await new Promise((r) => realTimeout(r, 0));
+  assert.equal(ed()?.value, "Lost words?", "the box is back with the words");
+  assert.ok(toasts().some((t) => /kept/.test(t)));
+  fire(document.querySelector("#select"), "pointerdown");
+  threads.edit = was;
+  fire(pin, "click");
+  assert.equal(ed()?.value, "Lost words?", "they come back when the thread opens again");
+  fire(ed(), "keydown", { key: "Enter", bubbles: false });
+  await new Promise((r) => realTimeout(r, 0));
+  assert.deepEqual(edited.at(-1), ["t1", "m1", "Lost words?"]);
+  fire(pin, "click"); fire(pin, "click");
+  assert.equal(ed(), null, "saved, so it opens as it is");
+  fire(document.querySelector("#select"), "pointerdown");
+});
+
+test("on a phone, Enter in the edit box saves it (it has no Save button)", async () => {
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  try {
+    const pin = document.querySelector('.pin[data-thread="t1"]');
+    fire(pin, "click");
+    fire(document.querySelector(".c-thread .c-more"), "click");
+    fire(document.querySelectorAll(".menu [role=menuitem], .menu button").find((b) => /Edit/.test(b.textContent)), "click");
+    const ed = document.querySelector(".c-thread .c-edit");
+    type(ed, "From the phone");
+    const e = fire(ed, "keydown", { key: "Enter", bubbles: false });
+    await new Promise((r) => realTimeout(r, 0));
+    assert.ok(e.defaultPrevented);
+    assert.deepEqual(edited.at(-1), ["t1", "m1", "From the phone"]);
+    fire(document.querySelector("#select"), "pointerdown");
+  } finally { delete globalThis.matchMedia; }
 });
 
 test("an unchanged edit just closes", () => {

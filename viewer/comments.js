@@ -385,7 +385,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       placeholder: "Add a comment",
       onPost: async (text) => {
         const t = await threads.create({ text, anchor, page });
-        cancelDraft();
+        // Only this comment's own box goes: a newer one started while this was posting keeps its words.
+        if (C.draft?.pin === pin) cancelDraft();
+        else { pin.remove(); card.remove(); }
         return t;
       },
       onCancel: keepDraft,
@@ -598,12 +600,20 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       ed.setSelectionRange(ed.value.length, ed.value.length);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        // Plain Enter saves here on a phone too (this box has no Save button); not while an IME is still composing.
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
           e.preventDefault();
           const v = ed.value.trim(), mid = C.pop.editing;
           C.pop.editing = null;
-          edits.delete(t.id);
-          if (v) threads.edit(t.id, mid, v).catch((er) => toast(er.message, { error: true }));
+          // The edit stays kept until it is saved: a failed save puts the words back in the box, not just a toast.
+          // (Only this edit's own words: a newer edit started in the thread meanwhile is left as it is.)
+          const mine = () => { const k = edits.get(t.id); return k?.mid === mid && k.text.trim() === v; };
+          if (!v) edits.delete(t.id);
+          else threads.edit(t.id, mid, v).then(() => { if (mine()) edits.delete(t.id); }, (er) => {
+            if (!edits.get(t.id) || mine()) edits.set(t.id, { mid, text: v });
+            if (C.pop?.tid === t.id && !C.pop.editing) { C.pop.editing = mid; renderPop(); }
+            toast(er.message, { error: true });
+          });
           renderPop();
         } else if (e.key === "Escape") { e.preventDefault(); C.pop.editing = null; edits.delete(t.id); renderPop(); }
       });

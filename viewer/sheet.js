@@ -36,6 +36,22 @@ async function req(method, url, body) {
   return data;
 }
 
+// F4 on a formula: the reference at caret p goes A1, $A$1, A$1, $A1 and back -> {value, at}, or null when none is
+// there. A sheet's name that looks like a cell (Q1 in =Q1!A1) is a name, not a reference, so it's left as it is.
+export function cycleRef(v, p) {
+  const re = /(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(!'])/gi;
+  let m;
+  while ((m = re.exec(v))) {
+    if (p < m.index || p > m.index + m[0].length) continue;
+    if (m.index > 0 && /[\w.']/.test(v[m.index - 1]) && v[m.index - 1] !== "$") continue;
+    const st = (m[1] ? 2 : 0) + (m[3] ? 1 : 0);   // 0 A1, 3 $A$1, 1 A$1, 2 $A1
+    const next = { 0: 3, 3: 1, 1: 2, 2: 0 }[st];
+    const ref = `${next & 2 ? "$" : ""}${m[2]}${next & 1 ? "$" : ""}${m[4]}`;
+    return { value: v.slice(0, m.index) + ref + v.slice(m.index + m[0].length), at: m.index + ref.length };
+  }
+  return null;
+}
+
 export const hooks = {};
 
 export async function startSheet(A, ctx) {
@@ -701,21 +717,8 @@ export async function startSheet(A, ctx) {
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
     if (e.key === "F4" && E.formula) {
       e.preventDefault();
-      const v = el.value, p = el.selectionStart;
-      const re = /(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(])/gi;
-      let m;
-      while ((m = re.exec(v))) {
-        if (p < m.index || p > m.index + m[0].length) continue;
-        if (m.index > 0 && /[\w.]/.test(v[m.index - 1]) && v[m.index - 1] !== "$") continue;
-        const st = (m[1] ? 2 : 0) + (m[3] ? 1 : 0);   // 0 A1, 3 $A$1, 1 A$1, 2 $A1
-        const next = { 0: 3, 3: 1, 1: 2, 2: 0 }[st];
-        const ref = `${next & 2 ? "$" : ""}${m[2]}${next & 1 ? "$" : ""}${m[4]}`;
-        el.value = v.slice(0, m.index) + ref + v.slice(m.index + m[0].length);
-        const at = m.index + ref.length;
-        el.setSelectionRange(at, at);
-        onEditInput(el);
-        break;
-      }
+      const got = cycleRef(el.value, el.selectionStart);
+      if (got) { el.value = got.value; el.setSelectionRange(got.at, got.at); onEditInput(el); }
       return;
     }
     // In a formula, after = ( , or an operator: the arrows point at a cell and put in its reference, from the cell
