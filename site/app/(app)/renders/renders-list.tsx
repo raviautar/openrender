@@ -202,7 +202,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                         }}
                         onBlur={(e) => rename(r, e.currentTarget.value)} />
                     : <span className="app-title" title={name(r, local)}>{name(r, local)}</span>}
-                  {r.summary ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
+                  {r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
+                    ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>
               </a>
