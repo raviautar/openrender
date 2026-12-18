@@ -98,7 +98,8 @@ input.bad { box-shadow: inset 0 0 0 1.5px var(--danger) !important; }
 .ds-sw { display: inline-block; width: 26px; height: 26px; margin-right: 4px; padding: 0; border: 0; border-radius: 7px; cursor: pointer; background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#d8dde6 0 25%, #fff 0 50%) 0 0 / 8px 8px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
 .ds-sw:disabled { cursor: default; }
 .ds-sw:focus-visible { box-shadow: var(--focus); }
-.ds-val.inherit .ds-sw { opacity: 0.55; }
+/* a theme that takes the first theme's colour shows that colour as it is, with a dashed edge, not a faded one */
+.ds-val.inherit .ds-sw { box-shadow: none; outline: 1.5px dashed var(--faint); outline-offset: 2px; }
 .ds-hex { width: 104px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; text-transform: none; }
 .ds-hex.alias { color: var(--accent); }
 .ds-ratio { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; padding: 1px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -145,7 +146,12 @@ input.bad { box-shadow: inset 0 0 0 1.5px var(--danger) !important; }
 .ds-cover iframe { position: absolute; left: 0; top: 0; transform-origin: 0 0; border: 0; border-radius: 0; min-width: 0; pointer-events: none; }
 .ds-readme { margin: 22px 40px 0; min-height: 40px; outline: 0; --doc-head-font: var(--doc-serif); --doc-body-font: var(--doc-sans); max-width: 760px; }
 .ds-readme.doc-blocks { padding-bottom: 6px; }
-.ds-readme.ds-book.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: "Write the brand book here: the rules a person or an agent follows to use this system. Or ask the agent to write it from your brand's sources."; white-space: normal; }
+/* the brand book's placeholder sits in flow, in the same grid cell as the empty paragraph, so a long line that wraps
+   on a phone pushes the hint below it down instead of printing over it */
+.ds-readme.ds-book.is-empty { display: grid; }
+.ds-readme.ds-book.is-empty > .blk { grid-area: 1 / 1; }
+.ds-readme.ds-book.is-empty::before { grid-area: 1 / 1; content: "Write the brand book here: the rules a person or an agent follows to use this system. Or ask the agent to write it from your brand's sources."; color: var(--faint); pointer-events: none; padding: 1px 0; }
+.ds-readme.ds-book.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: none; }
 .ds-readme.ds-ro.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: "No brand book yet."; }
 .ds-over > .ds-readme:first-child { margin-top: 26px; }
 .ds-path { margin: 16px 40px -8px; color: var(--faint); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
@@ -279,8 +285,16 @@ body.hide-pins .ds-pin { display: none; }
   .ds-readme, .ds-hint, .ds-path { margin-left: 16px; margin-right: 16px; }
   .ds-fbody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .ds-fprev { max-height: 45vh; border-top: 1px solid var(--line); }
-  .ds-name { width: auto; min-width: 110px; }
+  .ds-name { width: auto; min-width: 84px; }
+  .ds-hex { width: 80px; font-size: 12px; padding: 0 4px; }
+  .ds-sw { width: 22px; height: 22px; margin-right: 2px; }
+  .ds-table td { padding: 6px 5px; }
+  .ds-table th { padding: 0 5px; }
+  /* a table wider than the card scrolls sideways; a shadow at the cut edge says there is more */
+  .ds-tw { background: linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local, linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local, radial-gradient(farthest-side at 0 50%, rgba(21, 32, 56, 0.16), transparent) left / 10px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, rgba(21, 32, 56, 0.16), transparent) right / 10px 100% no-repeat scroll; }
   .ds-frame { min-width: 200px; }
   body.ds-panel-open #ds-stage, body.is-ds.chat-open #ds-stage { right: 0; }
 }
 .ds-filespanel:not([hidden]) ~ .ds-ask { display: none; }
+/* no hover on a touch screen: the row actions stay in sight */
+@media (hover: none) { .ds-tail .ds-ib { opacity: 1; } }

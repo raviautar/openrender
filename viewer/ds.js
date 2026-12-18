@@ -349,7 +349,8 @@ export async function startDs(A, ctx = {}) {
     const badge = contrastBadge(S.model, c, th.id);
     const b = badge ? `<span class="ds-ratio ${badge.ok ? "ok" : "low"}" data-tip="${esc(badge.pairs.map((p) => `${fmtRatio(p.ratio)} on ${p.ground}`).join(", "))}${badge.ok ? "" : ` · below ${badge.need}:1`}">${badge.ok ? icon("check", 11) : DI.warn}${fmtRatio(badge.ratio)}</span>` : "";
     const sw = `<button type="button" class="ds-sw" data-act="pick" data-name="${esc(c.name)}" data-theme="${esc(th.id)}" aria-label="Pick ${esc(c.name)} in ${esc(th.name)}" style="--c:${esc(r?.css || "transparent")}" ${ro() ? "disabled" : ""}></button>`;
-    return `<td class="ds-val${own ? "" : " inherit"}">${sw}<input class="ds-hex${shown?.alias ? " alias" : ""}" value="${esc(own ? text : "")}" placeholder="${esc(own ? "" : text)}" data-raw="${esc(raw)}" data-act="color" data-name="${esc(c.name)}" data-theme="${esc(th.id)}" spellcheck="false" aria-label="${esc(c.name)} in ${esc(th.name)}" ${ro() ? "readonly" : ""}>${b}</td>`;
+    const from = own ? "" : ` data-tip="${esc(`Same as ${S.model.themes[0].name} until you set it`)}"`;
+    return `<td class="ds-val${own ? "" : " inherit"}"${from}>${sw}<input class="ds-hex${shown?.alias ? " alias" : ""}" value="${esc(own ? text : "")}" placeholder="${esc(own ? "" : text)}" data-raw="${esc(raw)}" data-act="color" data-name="${esc(c.name)}" data-theme="${esc(th.id)}" spellcheck="false" aria-label="${esc(c.name)} in ${esc(th.name)}" ${ro() ? "readonly" : ""}>${b}</td>`;
   }
   function renderColors() {
     const th = S.model.themes;
