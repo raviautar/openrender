@@ -149,7 +149,7 @@ enabled = true
 # in emails.
 site_url = "http://localhost:3000"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["http://localhost:3000/api/auth/callback", "http://127.0.0.1:3000/api/auth/callback"]
+additional_redirect_urls = ["http://localhost:3000/api/auth/callback", "http://127.0.0.1:3000/api/auth/callback", "http://localhost:*/api/auth/callback**", "http://127.0.0.1:*/api/auth/callback**"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -308,7 +308,8 @@ max_frequency = "5s"
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
 # `twitter`, `x`, `slack`, `spotify`, `workos`, `zoom`.
 [auth.external.google]
-# Off until a Google OAuth client exists. Set both env vars, then enabled = true.
+# Off by default. Locally it goes on from supabase/.env (never committed): SUPABASE_AUTH_EXTERNAL_GOOGLE_ENABLED=true
+# plus the client ID and secret below. The OpenRender web client allows http://127.0.0.1:55421/auth/v1/callback.
 enabled = false
 client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
 secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
@@ -318,7 +319,8 @@ skip_nonce_check = true
 email_optional = false
 
 [auth.external.github]
-# Off locally until a GitHub OAuth app's client ID and secret are in these env vars.
+# Same as Google: SUPABASE_AUTH_EXTERNAL_GITHUB_ENABLED=true in supabase/.env plus the OpenRender OAuth app's ID and
+# secret. The app allows http://127.0.0.1:55421/auth/v1/callback.
 enabled = false
 client_id = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_CLIENT_ID)"
 secret = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_SECRET)"
