@@ -3,6 +3,9 @@
 
 import "server-only";
 import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
+import { spawn } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
@@ -43,13 +46,43 @@ function hostBrowser(): HostBrowser | null {
         chromium.setGraphicsMode = false;
         // A function's /dev/shm is tiny and its home folder read-only: Chromium writes to /tmp instead.
         if (!process.env.HOME || !process.env.HOME.startsWith("/tmp")) process.env.HOME = "/tmp";
-        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify([...(chromium.args as string[]).filter((a: string) => !SKIP_FLAGS.test(a)), "--disable-dev-shm-usage"]);
-        return chromium.executablePath();
+        // Chromium's own log goes to stderr, so a failed picture's log line says why.
+        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify([...(chromium.args as string[]).filter((a: string) => !SKIP_FLAGS.test(a)), "--disable-dev-shm-usage", "--enable-logging=stderr", "--log-level=0"]);
+        const exe: string = await chromium.executablePath();
+        await probe(exe);
+        return exe;
       })().catch((e) => { ready = null; throw e; })),
     };
   }
   const local = process.env.OPENRENDER_BROWSER?.trim();
   return local ? { path: local, ready: async () => local } : null;
+}
+
+// Once per instance, when the browser is unpacked: a tiny picture with no page server involved, plain and with the
+// virtual time budget every capture uses, so the log tells a browser that can't paint from a page that hangs it.
+async function probe(exe: string) {
+  const env = `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, libs ${fs.existsSync("/tmp/al2023/lib") ? "unpacked" : "missing"}`;
+  const once = (label: string, extra: string[]) => new Promise<string>((resolve) => {
+    const out = `/tmp/or-probe-${label}.png`;
+    fs.rmSync(out, { force: true });
+    const since = Date.now();
+    const args = [...JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]"), "--headless", "--disable-gpu", "--no-first-run",
+      `--user-data-dir=/tmp/or-probe-profile-${label}`, "--window-size=200,100", ...extra, `--screenshot=${out}`, "data:text/html,<p>probe</p>"];
+    let said = "";
+    const p = spawn(exe, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const timer = setTimeout(() => { try { p.kill("SIGKILL"); } catch {} }, 20000);
+    p.stderr.on("data", (d) => { said = (said + d).slice(-3000); });
+    const done = (how: string) => {
+      clearTimeout(timer);
+      const size = fs.existsSync(out) ? fs.statSync(out).size : 0;
+      resolve(`${label}: ${size ? `picture ${size} B` : "no picture"}, ${how} after ${((Date.now() - since) / 1000).toFixed(1)} s${size ? "" : `; said: ${said.trim().split("\n").slice(-15).join(" | ")}`}`);
+    };
+    p.on("error", (e) => done(`could not start (${e.message})`));
+    p.on("exit", (code, signal) => done(signal ? `signal ${signal}` : `exit ${code}`));
+  });
+  const plain = await once("plain", []);
+  const budget = await once("budget", ["--virtual-time-budget=1000"]);
+  console.log(`openrender: browser probe (${env}). ${plain}. ${budget}.`);
 }
 
 // Exports are offered wherever a browser runs them: on Vercel, the browser function.
