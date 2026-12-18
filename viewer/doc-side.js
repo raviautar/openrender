@@ -49,6 +49,15 @@ export function initDocSide(ctx) {
     return out.filter((a) => a?.name && a.name !== "You");
   }
   const words = (v) => mentionHtml(esc(v), people);
+  // Where a new comment's words are now. While the page is open it stays by the paragraph it was started in (bid): the
+  // same words elsewhere (a second "step two") aren't it. After a reload (new block ids) its words are looked for.
+  function draftAt(blocks, d = S.draft) {
+    const at = d ? locateSpan(blocks, d.anchor) : null;
+    // (A Return that split its paragraph may have carried the words to the next line: that's still it.)
+    const home = d?.bid ? blocks.findIndex((b) => b.id === d.bid) : -1;
+    if (at && home >= 0 && Math.abs(at.bi - home) > 1) return null;
+    return at;
+  }
   // A comment of yours being edited: {tid, mid, text}.
   S.editing = null;
 
@@ -175,7 +184,7 @@ export function initDocSide(ctx) {
       // edit (an agent's), the card sits at the top and says where it is.
       const here = !S.draft.tab || S.draft.tab === tab;
       const gone = !here && !ctx.tabs().some((x) => x.id === S.draft.tab);
-      const at = here ? locateSpan(blocks, S.draft.anchor) : null;
+      const at = here ? draftAt(blocks) : null;
       if (at) markSpan(at, "cm on draft", "draft");
       S.draft.lost = !at ? (here ? "Its words have changed" : gone ? "Its tab was deleted" : "On another tab") : "";
       S.draft.gone = gone;
@@ -513,10 +522,18 @@ export function initDocSide(ctx) {
       const text = ta.value.trim();
       if (!text || !S.draft) return;
       const d = S.draft;
+      // Its words as they are now: an edit since it was started (its own, an agent's, another window's) may have moved
+      // or changed them. Gone, it stays a draft: selecting words and Comment puts it on them.
+      const tab = d.tab || ctx.tab();
+      let anchor = d.anchor;
+      if (tab === ctx.tab()) {
+        const at = draftAt(E.blocks, d);
+        if (!at) { toast("Its words have changed. Select the words it's about and press Comment to put it there."); return; }
+        anchor = anchorSpan(E.blocks, at.bi, at.start, at.bi2, at.end);
+      }
       S.draft = null;
       try {
-        const tab = d.tab || ctx.tab();
-        const t = await threads.create({ text, anchor: { tab, ...d.anchor }, page: tab });
+        const t = await threads.create({ text, anchor: { tab, ...anchor }, page: tab });
         S.active = { kind: "thread", id: t.id };
         refresh();
         // The card stays open to show it is posted; the typing goes back to the doc, right after the words.
@@ -707,8 +724,14 @@ export function initDocSide(ctx) {
   // ---------- a new comment on the selected words
 
   function startComment() {
+    // A draft whose words are gone (on this tab) moves to the words selected now, with what was typed in it.
+    let carry = "";
+    if (S.draft && (S.draft.text || "").trim() && (!S.draft.tab || S.draft.tab === ctx.tab()) && !draftAt(E.blocks)) {
+      const sel0 = E.getSel() || E.restoreSel();
+      if (sel0 && !sel0.collapsed) carry = S.draft.text;
+    }
     // Words typed in another new comment are not thrown away without asking.
-    if (S.draft && (S.draft.text || "").trim()) {
+    if (!carry && S.draft && (S.draft.text || "").trim()) {
       const text = S.draft.text.trim();
       confirmDialog({
         title: "Discard your unposted comment?",
@@ -734,7 +757,7 @@ export function initDocSide(ctx) {
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
     if (!an.quote.trim()) { toast("Select some words"); return; }
-    S.draft = { anchor: an, tab: ctx.tab(), text: "", kept: false };
+    S.draft = { anchor: an, tab: ctx.tab(), text: carry, kept: false, bid: B[ia].id };
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
