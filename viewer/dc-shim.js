@@ -27,6 +27,8 @@
 //   9. On a design, a board that takes the pointer (being edited, or played in place) passes a right press (on a Mac,
 //      a Ctrl+press too) and its contextmenu to the viewer, which pans with it or opens its menu (edit.js). The viewer
 //      turns this on with a "pan" message, so a board played full window or a slide keeps its own right-click.
+//  10. A board played full window passes Escape, ← →, Page Up and Down and N to the viewer (after a "keys" message),
+//      so the screens can be walked from the keyboard after a click inside one.
 (function () {
   "use strict";
   var style = document.createElement("style");
@@ -534,6 +536,7 @@
         case "magic": out = magicList(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;
+        case "keys": KEYS.on = !!m.on; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "measure": out = measure(); break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
@@ -548,6 +551,19 @@
       }
     } catch (e) { out = null; }
     if (m.req != null) post({ type: "reply", req: m.req, data: out });
+  });
+
+  // ---------- keys, passed to the design while it plays this board full window (play.js): Escape, the arrows left
+  // and right, Page Up and Down and N, when the board's own page didn't take them and no field has the caret.
+
+  var KEYS = { on: false };
+  var PASSED = { Escape: 1, ArrowLeft: 1, ArrowRight: 1, PageUp: 1, PageDown: 1, n: 1, N: 1 };
+  window.addEventListener("keydown", function (e) {
+    if (!KEYS.on || e.defaultPrevented || !PASSED[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
+    var t = e.target;
+    if (t && t.closest && t.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    post({ type: "key", key: e.key, shift: e.shiftKey });
   });
 
   // ---------- a right press, passed to the design

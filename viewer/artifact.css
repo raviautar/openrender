@@ -326,9 +326,9 @@ body.play-open .c-pins { display: none !important; }
 .play-right + * { margin-left: 4px; }
 body.play-changing .subbar .play-left, body.play-changing .subbar .play-right { opacity: 0; transition: none; }
 .subbar .play-left, .subbar .play-right { transition: opacity 0.18s ease-out; }
-/* Fill: the board takes the whole area; the bottom toolbar keeps only Ask agent */
-body.play-fill #toolbar > :not(.ask) { display: none !important; }
-body.play-fill #toolbar { padding: 0 4px; }
+/* Playing (Fill or Fit): the drawing tools go, so nothing sits on the screen; Ask agent stays, small, in the corner */
+body.play-open #toolbar > :not(.ask) { display: none !important; }
+body.play-open #toolbar { padding: 0 4px; left: auto; right: 16px; transform: none; opacity: 0.92; }
 
 /* ---------- an artifact that is not there (or was just deleted) */
 

@@ -6,7 +6,7 @@
 // is_interactive) and the static artboards.
 
 import { icon, esc, openMenu } from "./ui.js";
-import { K } from "./keys.js";
+import { K, singleKeys } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -31,15 +31,28 @@ export function boardNamed(name, boards) {
 }
 export const playHash = (file) => `#play-${enc(String(file).replace(/\.dc\.html$/, ""))}`;
 
-// Play ▾: the prototypes (the first with ⌘↩) and the static artboards, page by page in order.
-export function playMenuItems(boardsInOrder, go) {
+// Boards in reading order: rows top to bottom (boards within 200 px of each other's top share a row), then left to
+// right. Play's arrows, the Screens menu and N on the canvas all walk them this way.
+export function readingOrder(list) {
+  return [...list].sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+}
+
+// Play ▾: the prototypes (the first with ⌘↩) and the static artboards, page by page in order. Given pageName and
+// boards on more than one page, the static artboards come under their page's name, so same-named boards
+// ("S1.1 …") on different pages can be told apart.
+export function playMenuItems(boardsInOrder, go, pageName = null) {
   const proto = boardsInOrder.filter(({ b }) => b.is_interactive);
   const still = boardsInOrder.filter(({ b }) => !b.is_interactive);
   const row = ({ file, b }, i, hint) => ({ label: b.title || file.replace(/\.dc\.html$/, ""), icon: hint ? "play" : "frame", ...(hint && i === 0 ? { hint: K("⌘↵") } : {}), onSelect: () => go(file) });
   const items = [{ head: "Prototypes" }];
   if (proto.length) items.push(...proto.map((x, i) => row(x, i, true)));
   else items.push({ label: "No prototypes yet", disabled: true });
-  if (still.length) items.push("-", { head: "Static artboards" }, ...still.map((x, i) => row(x, i, false)));
+  if (!still.length) return items;
+  const pages = pageName ? [...new Set(still.map((x) => x.page))] : [];
+  if (pages.length > 1) {
+    items.push("-", { head: "Static artboards" });
+    for (const pg of pages) items.push({ head: pageName(pg) || "Page", sub: true }, ...still.filter((x) => x.page === pg).map((x, i) => row(x, i, false)));
+  } else items.push("-", { head: "Static artboards" }, ...still.map((x, i) => row(x, i, false)));
   return items;
 }
 
@@ -87,7 +100,26 @@ export function initPlay(D) {
 
   function boardsOnPageOf(file) {
     const b = D.canvas.boards[file];
-    return b ? D.boardsFor(D.pageOf(b)) : [];
+    return b ? readingOrder(D.boardsFor(D.pageOf(b))) : [];
+  }
+
+  // → or Page Down (N): the next screen on the page; ← or Page Up (⇧N): the one before. Returns whether it moved.
+  function step(d) {
+    const list = boardsOnPageOf(P.file);
+    const i = list.findIndex((x) => x.file === P.file);
+    const next = list[i + d];
+    if (!next) return false;
+    open(next.file);
+    return true;
+  }
+
+  // A key in play mode, pressed here or inside the played board (the board passes it on, dc-shim.js).
+  function key(k, shift = false) {
+    if (!P.file) return false;
+    if (k === "Escape") { if (document.fullscreenElement) return false; back(); return true; }
+    if (k === "ArrowRight" || k === "PageDown" || ((k === "n" || k === "N") && !shift && singleKeys())) { step(1); return true; }
+    if (k === "ArrowLeft" || k === "PageUp" || ((k === "n" || k === "N") && shift && singleKeys())) { step(-1); return true; }
+    return false;
   }
 
   function screensMenu(anchor) {
@@ -197,12 +229,13 @@ export function initPlay(D) {
 
   addEventListener("resize", layout);
   document.addEventListener("keydown", (e) => {
-    if (!P.file || e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
-    if (e.key === "Escape" && !document.fullscreenElement) { e.preventDefault(); back(); }
+    if (!P.file || e.target.closest?.("input, textarea, select, [contenteditable], dialog, .menu")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (key(e.key, e.shiftKey)) e.preventDefault();
   });
 
   return {
-    open, show, close, back, navigate, reload, setFill, screensMenu,
+    open, show, close, back, navigate, reload, setFill, screensMenu, step, key,
     get file() { return P.file; }, get fill() { return P.fill; }, get frame() { return P.frame; },
   };
 }

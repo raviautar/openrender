@@ -293,7 +293,7 @@ function menuPanel(items, depth = 0) {
   el.setAttribute("role", "menu");
   for (const it of items) {
     if (it === "-") { el.append(document.createElement("hr")); continue; }
-    if (it.head) { const h = document.createElement("div"); h.className = "menu-head"; h.textContent = it.head; el.append(h); continue; }
+    if (it.head) { const h = document.createElement("div"); h.className = it.sub ? "menu-head sub" : "menu-head"; h.textContent = it.head; el.append(h); continue; }
     if (it.el) { el.append(it.el()); continue; }       // a row of its own (the zoom row of View ▸)
     const b = document.createElement("button");
     b.type = "button";

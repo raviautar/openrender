@@ -518,3 +518,28 @@ function boardBack(c, file, htmlOf, page) {
   if (html !== undefined) op.html = html;
   return op;
 }
+
+// The pages a list of ops touched (in the canvas after them, or before for what they removed) and the boards
+// and notes still there afterwards, as "b:<file>" and "n:<id>" keys.
+export function changedBy(ops, before, after) {
+  const pages = [], keys = [];
+  const addPage = (p) => { if (p != null && !pages.includes(p)) pages.push(p); };
+  const addKey = (k) => { if (!keys.includes(k)) keys.push(k); };
+  for (const o of ops || []) {
+    const kind = String(o.op || "");
+    if (kind.startsWith("board.")) {
+      const now = after.boards?.[o.file], was = before.boards?.[o.file];
+      if (now) { addPage(pageOfItem(after, now)); addKey("b:" + o.file); }
+      else if (was) addPage(pageOfItem(before, was));
+    } else if (kind.startsWith("note.")) {
+      const now = o.id != null ? after.notes?.[o.id] : null, was = o.id != null ? before.notes?.[o.id] : null;
+      if (now) { addPage(pageOfItem(after, now)); addKey("n:" + o.id); }
+      else if (was) addPage(pageOfItem(before, was));
+    } else if (kind === "page.add") {
+      if (o.page?.id && (after.pages || []).some((p) => p.id === o.page.id)) addPage(o.page.id);
+    } else if (kind === "page.update" || kind === "page.move") {
+      if ((after.pages || []).some((p) => p.id === o.id)) addPage(o.id);
+    }
+  }
+  return { pages, keys };
+}

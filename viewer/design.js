@@ -20,7 +20,7 @@
 // once per frame. ?perf shows the numbers.
 
 import { icon, typeMark, esc, toast, confirmDialog, openMenu, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
-import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps } from "./canvas-ops.js";
+import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
@@ -28,7 +28,7 @@ import { initEdit } from "./edit.js";
 import { rightPress } from "./pan.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
-import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed } from "./play.js";
+import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
@@ -775,18 +775,45 @@ function undo() {
   const e = S.undo.pop();
   if (!e) return;
   if (e.custom) { S.redo.push(e); e.custom.undo(); fire("undo"); keepHistory(); return; }
+  const before = S.data;
   if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
   S.redo.push(e);
   fire("undo");
+  revealChange(e.inverse, before, "Undid", e.label);
 }
 
 function redo() {
   const e = S.redo.pop();
   if (!e) return;
   if (e.custom) { S.undo.push(e); e.custom.redo(); fire("undo"); keepHistory(); return; }
+  const before = S.data;
   if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
   S.undo.push(e);
   fire("undo");
+  revealChange(e.ops, before, "Redid", e.label);
+}
+
+// What an undo or redo changed must be seen: when it was on another page, that page opens and says what was
+// undone; what it brought back or moved is selected, and brought into view when it is outside it.
+function revealChange(ops, before, verb, label) {
+  const { pages, keys } = changedBy(ops, before, S.data);
+  if (!pages.length) return;
+  const away = !pages.includes(S.pageId);
+  if (away) {
+    go(pages[0], true);
+    const name = S.shown.pages.find((p) => p.id === pages[0])?.name;
+    toast(`${verb} ${label ? `“${label}”` : "a change"}${name ? ` on ${name}` : ""}`);
+  }
+  const here = keys.filter((k) => {
+    const it = k.startsWith("b:") ? S.shown.boards[k.slice(2)] : S.shown.notes[k.slice(2)];
+    return it && pageOf(it) === S.pageId;
+  });
+  if (here.length) E?.select(here);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const k of here) { const b = E?.boundsOf(k); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+  if (!Number.isFinite(x0)) return;
+  const box = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  if (!within(box, -0.02)) zoomToBox(box, 80, Math.max(S.z, 0.05));
 }
 
 // An edit made elsewhere (inside a board) joins the undo list.
@@ -1001,6 +1028,11 @@ window.addEventListener("message", (ev) => {
     if (it?.frame && E) framePan(it, m);
     return;
   }
+  // The board played full window: it passes Escape, the arrows and Page Up or Down it doesn't use itself (play.js).
+  if (P?.frame && ev.source === P.frame.contentWindow) {
+    if (m.type === "ready") { try { ev.source.postMessage({ source: "oa-host", type: "keys", on: true }, "*"); } catch {} }
+    if (m.type === "key") P.key(String(m.key), !!m.shift);
+  }
   if (m.type === "ready") {
     const it = S.frames.get(ev.source);
     if (!it) return;
@@ -1074,7 +1106,16 @@ function syncPlay() {
 }
 
 // Every board, page by page in order, for Play ▾.
-const allBoards = () => S.shown.pages.flatMap((p) => boardsFor(p.id));
+const allBoards = () => S.shown.pages.flatMap((p) => readingOrder(boardsFor(p.id)).map((x) => ({ ...x, page: p.id })));
+const pageName = (id) => S.shown.pages.find((p) => p.id === id)?.name || "";
+
+// Play and ⌘↩: the board that is selected, else the usual one (playTarget).
+function playStart() {
+  const sel = (E?.selection() || []).filter((k) => k.startsWith("b:")).map((k) => k.slice(2));
+  const inside = api.inside?.active ? api.inside.state.file : null;
+  const pick = (sel.length === 1 ? sel[0] : null) || inside;
+  return pick && S.shown.boards[pick] ? pick : playTarget();
+}
 
 // ---------- the page list (page-list.js): switch, add, rename, duplicate, move and delete pages
 
@@ -1158,10 +1199,10 @@ function bindUi() {
   play.replaceWith(split);
   split.append(play, playMore);
   play.addEventListener("click", () => {
-    const t = playTarget();
+    const t = playStart();
     if (t) P.open(t);
   });
-  playMore.addEventListener("click", () => openMenu(playMore, playMenuItems(allBoards(), (f) => P.open(f)), { align: "right" }));
+  playMore.addEventListener("click", () => openMenu(playMore, playMenuItems(allBoards(), (f) => P.open(f), pageName), { align: "right" }));
 
   window.addEventListener("resize", () => { S.lz = null; frame(); });
 
@@ -1187,7 +1228,7 @@ function bindUi() {
       if (e.key === "0" || e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
       else if (e.key === "=" || e.key === "+") { e.preventDefault(); zoomTo(S.z * 1.25); }
       else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomTo(S.z / 1.25); }
-      else if (e.key === "Enter") { e.preventDefault(); const t = playTarget(); if (t) P.open(t); }
+      else if (e.key === "Enter") { e.preventDefault(); const t = playStart(); if (t) P.open(t); }
       else if (e.key === "\\") { e.preventDefault(); document.body.classList.toggle("panels-hidden"); S.lz = null; frame(); }
       return;
     }

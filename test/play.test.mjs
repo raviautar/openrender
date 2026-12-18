@@ -19,7 +19,7 @@ Object.assign(globalThis, {
 });
 document.body.innerHTML = '<div class="subbar"><div class="left"><div id="pages"></div></div><div class="right"><span id="play-split"></span></div></div><div id="toolbar"></div>';
 
-const { playTarget, boardNamed, playHash, playMenuItems, initPlay } = await import("../viewer/play.js");
+const { playTarget, boardNamed, playHash, playMenuItems, initPlay, readingOrder } = await import("../viewer/play.js");
 
 const boards = {
   "Home.dc.html": { page: "p1", x: 0, y: 0, w: 390, h: 844, title: "Home", is_interactive: true },
@@ -112,5 +112,55 @@ test("play mode: open, follow a link, browser back, Fill and Fit, back to the ca
   P.back();
   assert.equal(P.file, null);
   assert.ok(!document.body.classList.contains("play-open"));
+  assert.deepEqual(gone, ["p1"]);
+});
+
+test("Play ▾ puts the static artboards under their page's name when they are on more than one page", () => {
+  const order = Object.entries(boards).map(([file, b]) => ({ file, b, page: b.page }));
+  const names = { p1: "1 · Gallery", p2: "2 · Editing" };
+  const items = playMenuItems(order, () => {}, (id) => names[id]);
+  const at = items.findIndex((x) => x.head === "Static artboards");
+  assert.ok(at > 0);
+  assert.deepEqual(items.slice(at + 1).map((x) => x.head ? `# ${x.head}` : x.label), ["# 1 · Gallery", "Web page", "# 2 · Editing", "Other"]);
+  assert.equal(items[at + 1].sub, true);
+  // One page: no page heads.
+  const one = playMenuItems(order.filter((x) => x.page === "p1"), () => {}, (id) => names[id]);
+  assert.ok(!one.some((x) => x.sub === true));
+});
+
+test("boards in reading order: rows top to bottom, then left to right", () => {
+  const list = [
+    { file: "c", b: { x: 0, y: 1000 } }, { file: "b", b: { x: 500, y: 40 } }, { file: "a", b: { x: 0, y: 0 } },
+  ];
+  assert.deepEqual(readingOrder(list).map((x) => x.file), ["a", "b", "c"]);
+});
+
+test("play mode: → and Page Down walk to the next screen on the page, ← and Page Up back, Escape leaves", () => {
+  const gone = [];
+  const D = {
+    canvas: { boards },
+    pageOf: (b) => b.page,
+    boardsFor: (pid) => Object.entries(boards).filter(([, b]) => b.page === pid).map(([file, b]) => ({ file, b })).reverse(),
+    boardUrl: (f) => `/a/x/files/project/${f}`,
+    go: (page) => gone.push(page),
+    showBoard: () => {},
+  };
+  const P = initPlay(D);
+  P.open("Home.dc.html");
+  assert.equal(P.key("ArrowRight"), true);
+  assert.equal(P.file, "Detail.dc.html", "reading order, not stacking order");
+  P.key("PageDown");
+  assert.equal(P.file, "Web.dc.html");
+  P.key("ArrowRight");
+  assert.equal(P.file, "Web.dc.html", "the last screen stays");
+  P.key("PageUp");
+  assert.equal(P.file, "Detail.dc.html");
+  P.key("N", true);
+  assert.equal(P.file, "Home.dc.html", "⇧N goes back");
+  P.key("n");
+  assert.equal(P.file, "Detail.dc.html");
+  assert.equal(P.key("x"), false, "other keys are left to the board");
+  P.key("Escape");
+  assert.equal(P.file, null);
   assert.deepEqual(gone, ["p1"]);
 });

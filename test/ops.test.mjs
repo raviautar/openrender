@@ -233,3 +233,21 @@ test("applyOps leaves its input alone; invertOps undoes each op", () => {
   assert.equal(JSON.stringify(base), frozen);
   assert.throws(() => applyOps(base, [{ op: "note.remove", id: "zz" }]), OpError);
 });
+
+test("changedBy: the pages an undo touched and what is still there, for one that moved a board off the page", async () => {
+  const { changedBy, applyOps } = await import("../viewer/canvas-ops.js");
+  const c0 = {
+    pages: [{ id: "a", name: "A" }, { id: "b", name: "B" }], order: ["x.dc.html"], noteOrder: ["n1"],
+    boards: { "x.dc.html": { page: "b", x: 0, y: 0, w: 10, h: 10 } }, notes: { n1: { page: "a", kind: "sticky", x: 0, y: 0, text: "hi" } },
+  };
+  // The undo of "Move to page": the board goes back from b to a.
+  const ops = [{ op: "board.update", file: "x.dc.html", set: { page: "a" } }];
+  const c1 = applyOps(c0, ops).canvas;
+  assert.deepEqual(changedBy(ops, c0, c1), { pages: ["a"], keys: ["b:x.dc.html"] });
+  // A removed note: its page, no key.
+  const rm = [{ op: "note.remove", id: "n1" }];
+  const c2 = applyOps(c0, rm).canvas;
+  assert.deepEqual(changedBy(rm, c0, c2), { pages: ["a"], keys: [] });
+  // A page brought back.
+  assert.deepEqual(changedBy([{ op: "page.update", id: "b", set: { name: "Bee" } }], c0, c0).pages, ["b"]);
+});
