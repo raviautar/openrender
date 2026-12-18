@@ -12,7 +12,7 @@
 // A folder the app made (a new artifact, a duplicate, a turn-into) becomes a new row.
 //
 // Not here (yet): live events across machines (/api/events answers at once and the page reads again every few
-// seconds), exports that need a browser, and design systems shared between renders.
+// seconds) and exports that need a browser.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -314,6 +314,48 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return JSON.parse(r.body.toString());
   }
 
+  const drop = (p, id) => {
+    fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
+    p.loaded.delete(id);
+  };
+
+  // Another of the person's renders, loaded (not saved back) because this request reads it: a design system that a
+  // design or deck uses, or one it's being linked to.
+  async function loadAlso(supabase, user, p, id) {
+    if (typeof id !== "string" || !ID_RE.test(id)) return;
+    await serial(`${user.id}/${id}`, async () => {
+      const row = await fetchRow(supabase, id);
+      if (row) await hydrate(supabase, user, p, row);
+      else drop(p, id);
+    });
+  }
+
+  // The design systems a request about a render needs: the one it uses now, and one a PATCH links it to.
+  function systemsFor(row, body) {
+    const out = new Set();
+    try { const s = JSON.parse(row.content?.files?.["artifact.json"] || "{}").designSystem; if (s) out.add(s); } catch {}
+    if (body?.length && body.length < 64 * 1024) {
+      try { const s = JSON.parse(body.toString()).designSystem; if (typeof s === "string") out.add(s); } catch {}
+    }
+    out.delete(row.id);
+    return [...out];
+  }
+
+  // Every open thread across the person's renders (/api/comments): the renders that have comments are loaded first,
+  // and ones that went to the trash or were removed elsewhere leave this instance, so the list is all of them.
+  async function loadForComments(supabase, user, p, id) {
+    if (id) return loadAlso(supabase, user, p, id);
+    const { data, error } = await supabase.from("renders")
+      .select('id, rev, threads:content->files->>"comments.json"').is("deleted_at", null);
+    if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
+    const live = new Set(data.map((r) => r.id));
+    for (const have of [...p.loaded.keys()]) if (!live.has(have)) await serial(`${user.id}/${have}`, async () => drop(p, have));
+    for (const r of data) {
+      if (!r.threads || p.loaded.get(r.id)?.rev === r.rev) continue;
+      await loadAlso(supabase, user, p, r.id);
+    }
+  }
+
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
@@ -326,6 +368,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           throw new HostError(404, `no artifact ${id}`);
         }
         await hydrate(supabase, user, p, row);
+        for (const sys of systemsFor(row, body)) await loadAlso(supabase, user, p, sys);
         const r = await runApp(p.app, method, url, headers, body);
         const ok = await flush(supabase, user, p, id);
         await adoptNew(supabase, user, p);
@@ -376,7 +419,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         return await forRender(supabase, user, id, method, pathAndQuery, h, body);
       }
-      if (p === "/api/comments" || p.startsWith("/_blob/")) return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+      if (p === "/api/comments") {
+        const person = await personOf(user);
+        await loadForComments(supabase, user, person, u.searchParams.get("id"));
+        return await runApp(person.app, method, pathAndQuery, h, body);
+      }
+      if (p.startsWith("/_blob/")) return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
       return jsonOut(404, { error: "not on the hosted site" });
     } catch (e) {
       const status = e instanceof HostError ? e.status : 500;

@@ -252,3 +252,56 @@ test("hosted: binary files go to the owner's folder in the bucket and come back"
   await host.close();
   await fresh.close();
 });
+
+test("hosted: the comment inbox lists every render's threads, not just the renders this instance has open", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h5a") });
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h5b") });
+  const ctx = { supabase: A.client, user: A.user };
+  const doc = await one.create(A.client, A.user, { kind: "doc", title: "Has a comment" });
+  const said = await one.handle(req("POST", `/api/artifacts/${doc.id}/comments`, { text: "Tighten the intro" }), ctx);
+  assert.ok(said.status < 300, said.body.toString());
+
+  // A fresh instance has never opened the doc, and still lists its thread.
+  const open = asJson(await two.handle(req("GET", "/api/comments"), ctx));
+  assert.ok(open.some((t) => t.artifact?.id === doc.id && t.messages?.[0]?.text === "Tighten the intro"), JSON.stringify(open));
+  const one4 = asJson(await two.handle(req("GET", `/api/comments?id=${doc.id}`), ctx));
+  assert.equal(one4.length, 1);
+
+  // In the trash: out of the inbox, on the instance that had it loaded too.
+  await one.handle(req("DELETE", `/api/artifacts/${doc.id}`), ctx);
+  const after = asJson(await two.handle(req("GET", "/api/comments"), ctx));
+  assert.ok(!after.some((t) => t.artifact?.id === doc.id), "a trashed render's threads leave the inbox");
+
+  // Someone else's inbox never shows it.
+  const theirs = asJson(await two.handle(req("GET", "/api/comments?status=all"), { supabase: B.client, user: B.user }));
+  assert.ok(!theirs.some((t) => t.artifact?.id === doc.id));
+  await one.purge(A.client, A.user, doc.id);
+  await one.close();
+  await two.close();
+});
+
+test("hosted: a deck links to a design system and uses its look, from an instance that never opened the system", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h6a") });
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h6b") });
+  const ctx = { supabase: A.client, user: A.user };
+  const sys = await one.create(A.client, A.user, { kind: "design-system", title: "Brand" });
+  const deck = await two.create(A.client, A.user, { kind: "slides", title: "Pitch" });
+
+  const link = await two.handle(req("PATCH", `/api/artifacts/${deck.id}`, { designSystem: sys.id }), ctx);
+  assert.equal(link.status, 200, link.body.toString());
+  const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h6c") });
+  const used = await fresh.handle(req("GET", `/api/artifacts/${deck.id}/system`), ctx);
+  assert.equal(used.status, 200, used.body.toString());
+  const j = asJson(used);
+  assert.equal(j.designSystem, sys.id);
+  assert.ok(j.href.includes(sys.id));
+
+  // Linking to someone else's system fails like a missing one.
+  const theirs = await one.create(B.client, B.user, { kind: "design-system", title: "Not yours" });
+  const bad = await two.handle(req("PATCH", `/api/artifacts/${deck.id}`, { designSystem: theirs.id }), ctx);
+  assert.equal(bad.status, 400, bad.body.toString());
+  for (const [who, id] of [[A, sys.id], [A, deck.id], [B, theirs.id]]) await one.purge(who.client, who.user, id);
+  await one.close();
+  await two.close();
+  await fresh.close();
+});
