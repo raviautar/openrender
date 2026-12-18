@@ -173,6 +173,16 @@ test("the pencil marks words the HTML holds, never drawn numbers, and serializes
   assert.equal(inner, 'Up <oa-keep n="2"></oa-keep> this week');
 });
 
+test("the pencil leaves a new dashboard's hint alone: it is the app talking, not the page's words", async () => {
+  const { starterPage } = await import("../lib/dash-files.mjs");
+  assert.match(starterPage("X"), /<p id="lede" data-dash-hint>/);
+  const dom = page(`<div class="oa-start" id="start" data-oa-n="0"><h1 id="title" data-oa-n="1">X</h1><p id="lede" data-oa-n="2" data-dash-hint>No data here yet.</p></div><div class="oa-start" data-oa-n="3"><p id="lede" data-oa-n="4">Old hint</p></div>`);
+  await tick();
+  dom.win.send({ t: "mode", mode: "pencil" });
+  await tick();
+  assert.deepEqual([...dom.document.querySelectorAll(".oa-edit")].map((e) => e.id), ["title"]);
+});
+
 test("a throw inside a drawing or a calc names its line in index.html, from the stack", async () => {
   // line 1 of the frame's document is index.html line 40 here, as the app page maps it
   const dom = page(`<div id="box-card"><div data-draw="box" data-source="sales"></div></div>`, { scripts: [{ n: null, line: 1, srcLine: 40, file: "index.html" }] });

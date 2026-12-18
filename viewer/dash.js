@@ -318,12 +318,15 @@ export async function startDash(A, ctx = {}) {
     const f = S.frame || S.next;
     if (!f) return;
     for (const id of ids) {
-      if (!f.docs.datasets?.[id] || f.wanted.has(id)) continue;
-      const key = keyFor(f, id);
+      if (f.wanted.has(id)) continue;
+      // a source added since the page was drawn (by the person or the agent) is in the latest docs, not the frame's
+      const fx = f.docs.datasets?.[id] ? f : S.docs.datasets?.[id] ? { docs: S.docs, version: f.version } : null;
+      if (!fx) continue;
+      const key = keyFor(fx, id);
       if (S.panelKeys.get(id) === key) continue;
       S.panelKeys.set(id, key);
       let entry = S.cache.get(key);
-      if (!entry) { entry = { p: fetchSource(f, id) }; S.cache.set(key, entry); }
+      if (!entry) { entry = { p: fetchSource(fx, id) }; S.cache.set(key, entry); }
       entry.p.then((r) => {
         if (S.panelKeys.get(id) !== key || (S.frame || S.next)?.wanted.has(id) && S.results.has(id)) return;
         S.results.set(id, r);
@@ -707,6 +710,38 @@ export async function startDash(A, ctx = {}) {
     const list = rows.slice(0, max);
     return `<div class="dx-table-wrap${outline ? " on" : ""}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th class="${c === hlField ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td class="${i === hlRow && c === hlField ? "hl" : ""}">${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
+  // a person adds a data file themselves: it becomes a dataset the page (or the agent) can draw
+  // one input for the page, outside the Sources panel, which redraws while the picker is open
+  function fileInput() {
+    let inp = document.getElementById("dx-file");
+    if (!inp) {
+      inp = document.createElement("input");
+      Object.assign(inp, { type: "file", id: "dx-file", hidden: true, multiple: true, accept: ".csv,.tsv,.json,.txt,text/csv,application/json" });
+      inp.setAttribute("aria-label", "Add a data file");
+      inp.addEventListener("change", () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) addFiles(fs); });
+      document.body.append(inp);
+    }
+    return inp;
+  }
+  function pickFiles() { fileInput().click(); }
+  async function addFiles(files) {
+    let last = null;
+    for (const f of files) {
+      if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`${f.name}: only CSV, TSV and JSON files`, { ms: 4000 }); continue; }
+      try {
+        const up = await req("POST", `${base}/upload?name=${enc(f.name)}`, f, "application/octet-stream");
+        const stem = f.name.replace(/\.[^.]+$/, "");
+        let id = stem.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "data";
+        for (let i = 2; S.docs.datasets?.[id]; i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
+        await req("POST", `${base}/write`, { writes: [{ op: "set", path: `datasets/${id}`, data: { title: stem, source: { kind: "file", url: up.url, name: up.name, format: up.format } } }], client: CLIENT });
+        last = id;
+      } catch (e) { toast(`${f.name} wasn't added: ${e.message}`, { ms: 5000 }); }
+    }
+    if (last) {
+      toast(files.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
+      setTimeout(() => { if (S.docs.datasets?.[last]) openSources({ view: last }); }, 400);
+    }
+  }
   // "The page shows 99, but Runs (km) is 41.2"
   function offText(m) {
     const v = m.value == null || m.value === "" ? "empty" : cellText(m.value);
@@ -726,12 +761,14 @@ export async function startDash(A, ctx = {}) {
     for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span><span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
     const marks = [...(S.report?.runs?.marks || [])];
     const any = Object.values(groups).some((g) => g.length);
-    p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span><button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+    p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-list">${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
         ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${m.k}">${esc(offText(m))}<span>Show it on the page</span></button>`
         : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
-      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<p class="dp-empty">No sources yet. Ask your agent to add data: a CSV file, a sheet, a URL or a SQLite query.</p>`}</div>`;
+      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">A CSV, TSV or JSON file. Or ask your agent to add data: a file, a sheet, a URL or a SQLite query.</p>`}</div>`}</div>`;
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    if (!A.readOnly) fileInput();
+    for (const b of p.el.querySelectorAll(".dx-add, .dx-add-big")) b.addEventListener("click", pickFiles);
     for (const b of p.el.querySelectorAll(".dx-warn-go")) b.addEventListener("click", () => post(S.frame, { t: "show-off", k: Number(b.dataset.k) }));
     p.el.querySelector(".dx-info").addEventListener("click", () => toast("Every figure, table and chart on the page names its source. Click one to see where it comes from.", { ms: 5000 }));
     for (const b of p.el.querySelectorAll(".dx-src")) {

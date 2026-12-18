@@ -172,3 +172,6 @@ body.dx-printing .dx-frame { position: static; width: 100%; }
   .dx-version { white-space: normal; flex-wrap: wrap; }
   body.is-dash.dx-panel-open .dx-toolbar, body.is-dash.chat-open .dx-toolbar { left: 50%; }
 }
+
+.dp-empty .dx-add-big { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.dp-empty p { margin: 0 0 6px; }

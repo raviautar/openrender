@@ -736,6 +736,8 @@
   function editableIn(el) {
     if (SKIP_EDIT.has(el.tagName.toUpperCase()) || el.closest("svg")) return false;
     if (el.hasAttribute("data-draw") || el.parentElement.closest("[data-draw]")) return false;
+    // the new dashboard's hint is the app talking, not words of the page (.oa-start #lede: made before data-dash-hint)
+    if (el.closest("[data-dash-hint], .oa-start > #lede")) return false;
     // numbers from the data are not words to edit
     if (el.hasAttribute("data-source") || el.hasAttribute("data-field") || (el.closest("td") && el.closest("table[data-source]"))) return false;
     if (!el.hasAttribute("data-oa-n")) return false;
