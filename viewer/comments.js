@@ -388,6 +388,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     closePop();
     if (d.page != null && d.page !== host.pageId()) host.go?.(d.page);
     d.kept = false;
+    d.told = false;     // folded again, the toast offers Discard again: the box itself has no way to drop it
     d.card.hidden = false;
     d.pin.classList.remove("kept");
     place();
