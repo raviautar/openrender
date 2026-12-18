@@ -110,6 +110,9 @@ class Element0 extends Node0 {
   get value() { return this._value ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""); }
   set value(v) { this._value = String(v); }
   setSelectionRange() {}
+  // hidden mirrors the attribute, as in a browser.
+  get hidden() { return this.getAttribute("hidden") !== null; }
+  set hidden(v) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
   blur() {}
   addEventListener(t, fn) { if (!this._listeners.has(t)) this._listeners.set(t, []); this._listeners.get(t).push(fn); }
   removeEventListener(t, fn) { const l = this._listeners.get(t); if (l) this._listeners.set(t, l.filter((x) => x !== fn)); }

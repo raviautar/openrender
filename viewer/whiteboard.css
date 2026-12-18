@@ -231,3 +231,6 @@ body.wb-tray-open .wb-toolbar [data-tip]::after { display: none !important; }
 .wb-empty .tip span {
   margin-right: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent);
 }
+
+/* The pen's tray steps aside while a menu or the page list is open. */
+body:has(.menu, #page-list:not([hidden])) .wb-tray-draw { visibility: hidden; }

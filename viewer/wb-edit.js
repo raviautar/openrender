@@ -264,6 +264,8 @@ export function initBoardEdit(D) {
     if (E.connectFrom) { finishConnectTo(w); return; }
     if (E.tool === "select") { selectDown(e, w); return; }
     if (D.readOnly) return;
+    // A press that only closes a menu or the page list draws and places nothing.
+    if (e.oaClosedMenu || [...document.querySelectorAll("#page-list, #zoom-menu")].some((m) => !m.hidden)) return;
     switch (E.tool) {
       case "text": startText(e, w); break;
       case "sticky": startSticky(e, w); break;
@@ -1557,8 +1559,8 @@ export function initBoardEdit(D) {
       if (E.ghost) { cancelGhost(); return; }
       if (E.connectFrom) { E.connectFrom = null; stage.classList.remove("connecting"); return; }
       if (E.pop) { closePop(); return; }
-      if (E.tray) { closeTrays(); return; }
-      if (E.tool !== "select") { setTool("select"); return; }
+      if (E.tray && E.tray.kind !== "draw") { closeTrays(); return; }
+      if (E.tool !== "select") { setTool("select"); return; }      // the pen too: its tray goes with it
       setSel([]);
       return;
     }
@@ -1768,6 +1770,7 @@ export function initBoardEdit(D) {
     rendered() { renderOverlay(!E.act); },
     viewChanged() { if (E.sel.size || E.ghost) renderOverlay(false); },
     pageChanged() {
+      if (E.tool === "draw") setTool("select");        // the pen and its tray don't follow to another page
       if (E.editing) finishEdit();
       if (E.act) { const a = E.act; E.act = null; a.cancel?.(); }
       cancelGhost();

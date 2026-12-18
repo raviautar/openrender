@@ -359,7 +359,8 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
 
   const inMenus = (t) => el.contains(t) || [...document.querySelectorAll(".menu.sub")].some((s) => s.contains(t));
   const buttons = () => [...(document.activeElement?.closest(".menu") || el).querySelectorAll("button:not([aria-disabled='true'])")];
-  const onDown = (e) => { if (!inMenus(e.target) && !anchor?.contains(e.target)) closeMenu(); };
+  // A press outside closes the menu; the press is marked so a canvas doesn't also draw or place something with it.
+  const onDown = (e) => { if (!inMenus(e.target) && !anchor?.contains(e.target)) { e.oaClosedMenu = true; closeMenu(); } };
   const onKey = (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); anchor?.focus(); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
