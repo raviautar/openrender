@@ -133,7 +133,7 @@ ${styles}
 body.layout-title, body.layout-section, body.layout-closing { justify-content: center; }
 body.layout-section { gap: 20px; }
 body.layout-bullets { gap: 22px; }
-body.layout-bullets > .t-h2 { margin-bottom: 26px; }
+body.layout-bullets > .t-h2, body.layout-two-columns > .t-h2, body.layout-table > .t-h2 { margin-bottom: 26px; }
 body.layout-quote { justify-content: center; gap: 36px; }
 .oa-quote { font-weight: 600; }
 .oa-bullet { display: list-item; list-style: disc outside; margin-left: 1.2em; padding-left: 0.2em; }
@@ -141,7 +141,7 @@ body.layout-quote { justify-content: center; gap: 36px; }
 .oa-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .oa-image { flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 12px; background: var(--soft); object-fit: cover; display: block; }
 div.oa-image { display: grid; place-items: center; }
-.oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; }
+.oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .oa-table th, .oa-table td { padding: 18px 24px; border-bottom: 2px solid var(--line); text-align: left; vertical-align: top; }
 .oa-table th { background: var(--soft); font-weight: 600; }
 
