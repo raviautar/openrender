@@ -70,10 +70,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     { head: "Present" },
     { label: "Full screen", icon: "fullscreen", hint: K("⌘↵"), onSelect: () => present({ mode: "full" }) },
     { label: "This window", icon: "play", onSelect: () => present({ mode: "window" }) },
-    { label: "New window", icon: "open", onSelect: () => present({ mode: "presenter" }) },
-    { label: "From the beginning", icon: "back", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
+    // The presenter view: this slide, the next, the notes and the time, in a window of its own that drives the slides.
+    { label: "Presenter view", icon: "monitor", hint: "Notes, next slide", onSelect: () => present({ mode: "presenter" }) },
+    { label: "From the beginning", icon: "reset", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
     "-",
-    { label: "Speaker notes", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
+    // Notes printed under the slide for the audience too (a rehearsal on one screen).
+    { label: "Show notes to the room", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
   ], { align: "right" }));
 
   // ---------- the strip, the notes, the grid
