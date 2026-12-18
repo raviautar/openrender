@@ -238,7 +238,9 @@ function showPage(page) {
 
   const saved = S.views[page.id];
   if (saved) setView(saved.z, saved.tx, saved.ty, true);
-  else {
+  // A view kept from before, on a spot where nothing is any more (moved meanwhile, another window size): fitted.
+  if (saved && !somethingInView()) openView();
+  else if (!saved) {
     openView();
     // Text sizes the notes, so fit again once the note font is in, unless the view was moved meanwhile.
     const first = { z: S.z, tx: S.tx, ty: S.ty };
@@ -1104,6 +1106,18 @@ function zoomTo(z) {
 }
 
 // The page's extent: boards from the data, notes from their drawn elements (offsets are in canvas units).
+function somethingInView() {
+  if (!S.boardsOnPage.length && !S.notes.size) return true;
+  if (S.boardsOnPage.some(({ b }) => b && within(b, 0))) return true;
+  for (const { el } of S.notes.values()) {
+    const box = el instanceof SVGElement
+      ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.getAttribute("width")) || 0, h: parseFloat(el.getAttribute("height")) || 0 }
+      : { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    if ([box.x, box.y, box.w, box.h].every(Number.isFinite) && within(box, 0)) return true;
+  }
+  return false;
+}
+
 function pageBounds() {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const add = (x, y, w, h) => {

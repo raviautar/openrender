@@ -722,6 +722,7 @@ export function initInspectMore(X) {
   async function nudge(dx, dy, big) {
     if (!guard()) return;
     if (absolute()) {
+      if (X.replaying?.()) return;
       const c = I.info.cs, step = big ? 10 : 1;
       // Presses quicker than the board answers: each goes on from where the one before put it (the board's
       // answer still says where it was), and a run of them is one undo.

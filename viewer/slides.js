@@ -829,7 +829,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const t = toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: () => { if (S.undo.at(-1) === entry) undo(); } } });
     if (entry) {
       const back = entry.undo;
-      entry.undo = async () => { t.remove(); await back(); const k = indexOf(s.id); if (k >= 0) go(k); };
+      entry.undo = async () => { t.remove(); const r = await back(); const k = indexOf(s.id); if (r && k >= 0) go(k); return r; };
     }
   }
   function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }
