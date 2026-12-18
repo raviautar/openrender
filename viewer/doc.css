@@ -75,6 +75,13 @@ body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax
 .doc-blocks .blk { position: relative; margin-left: calc(var(--ind, 0) * 26px); padding: 1px 0; }
 .doc-blocks .tx { min-height: 1.6em; white-space: pre-wrap; word-break: break-word; outline: 0; }
 .doc-blocks .hidden { display: none; }
+/* Paragraphs read as paragraphs: a gap after a paragraph, list, quote or table, none under a heading, and a list stays
+   close to the line that leads into it. Two different lists in a row get a little air so they don't read as one. */
+.doc-blocks .blk[data-type="p"]:not(:first-child):not([style*="--ind"]) { margin-top: 10px; }
+.doc-blocks .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"]) + .blk[data-type="p"] { margin-top: 0; }
+.doc-blocks .blk[data-type="bullet"] + .blk:is([data-type="number"], [data-type="check"]):not([style*="--ind"]),
+.doc-blocks .blk[data-type="number"] + .blk:is([data-type="bullet"], [data-type="check"]):not([style*="--ind"]),
+.doc-blocks .blk[data-type="check"] + .blk:is([data-type="bullet"], [data-type="number"]):not([style*="--ind"]) { margin-top: 8px; }
 .doc-blocks .tx.empty::before {
   content: attr(data-ph); position: absolute; color: var(--faint); pointer-events: none; white-space: nowrap;
 }
@@ -177,8 +184,11 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 .blk[data-type="table"] { margin: 10px 0; }
 .tbl-wrap { overflow-x: auto; }
 .blk.full .tbl-wrap { width: min(1100px, calc(100vw - 160px)); margin-left: 50%; transform: translateX(-50%); }
-.doc-blocks table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
-.doc-blocks th, .doc-blocks td { border: 1px solid var(--line); padding: 0; vertical-align: top; text-align: left; }
+/* Columns size to their words: a word or a number never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the
+   page scrolls sideways in its own box. */
+.doc-blocks table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 14px; }
+.doc-blocks th, .doc-blocks td { border: 1px solid var(--line); padding: 0; vertical-align: top; text-align: left; min-width: 48px; }
+.doc-blocks .cell { word-break: normal; overflow-wrap: break-word; }
 .doc-blocks th { background: var(--surface-2); font-weight: 500; color: var(--muted); }
 .doc-blocks table.borders-rows th, .doc-blocks table.borders-rows td { border-width: 0 0 1px; }
 .doc-blocks table.borders-none th, .doc-blocks table.borders-none td { border: 0; }
@@ -478,7 +488,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 }
 @media (max-width: 640px) {
   /* On a phone the words start near the top: less space above the title, a smaller title, Chat as its icon. */
-  body.is-doc .doc-page { padding-top: 20px; }
+  body.is-doc .doc-page { padding: 20px 4px 180px; }
   body.is-doc .doc-title { font-size: 28px; }
   body.is-doc .topbar #chat-btn { font-size: 0; gap: 0; }
   /* A side panel (Version history, Chat) covers the doc instead of squeezing it into a sliver beside it. */
