@@ -1044,14 +1044,56 @@ export function createEditor(root, opts = {}) {
   });
 
   root.addEventListener("compositionstart", () => { E.composing = true; E.compStart = getSel(); });
+  // The point at a character count into a line's words as drawn (suggested words included). At the seam of two text
+  // nodes it is the end of the first, or the start of the second when `next` (the start of words being replaced, so
+  // a suggested word right there is the one changed). A point in an atom (a date, a footnote number) is before it,
+  // or after it from its end.
+  function drawnAt(tx, n, next = false) {
+    const w = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT);
+    let hit = null, last = null;
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      if (n < t.data.length || (n === t.data.length && !next)) { hit = { node: t, offset: n }; break; }
+      n -= t.data.length; last = t;
+    }
+    if (!hit) hit = last ? { node: last, offset: last.data.length } : { node: tx, offset: tx.childNodes.length };
+    const atom = hit.node.parentElement?.closest("[data-atom]");
+    if (atom && tx.contains(atom)) {
+      const i = [...atom.parentNode.childNodes].indexOf(atom);
+      return { node: atom.parentNode, offset: hit.offset > 0 && hit.offset >= hit.node.data.length ? i + 1 : i };
+    }
+    return hit;
+  }
   root.addEventListener("compositionend", (e) => {
     E.composing = false;
     // While suggesting, what an input method composed (an accent, a phone keyboard's word, CJK) becomes a suggestion
-    // like typed letters: the line is drawn again from the doc and the composed text goes in as suggested words.
+    // like typed letters: the line is drawn again from the doc and only what the composing changed goes in. An
+    // Android keyboard composes the whole word the caret touches ("hello" becomes "hellox" for one x), so the line
+    // before and after is compared: taking e.data whole would write the word a second time.
     if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
       const at = E.compStart, b = byId(at.a.bid);
+      const el = b && E.els.get(b.id), tx = el && txOf(el, at.a.cell);
+      const now = tx ? tx.textContent : null;
       E.compStart = null;
       if (b) { draw(b); setSel(at.a, at.f); }
+      // Compared with the line as the doc has it now (drawn again), so a suggestion that came in meanwhile isn't
+      // mistaken for what was typed.
+      const tx2 = b && txOf(E.els.get(b.id), at.a.cell), before = tx2 ? tx2.textContent : null;
+      if (b && tx2 && now != null) {
+        const max = Math.min(before.length, now.length);
+        let p = 0, s = 0;
+        while (p < max && before[p] === now[p]) p++;
+        while (s < max - p && before[before.length - 1 - s] === now[now.length - 1 - s]) s++;
+        const end = before.length - s, text = now.slice(p, now.length - s);
+        if (end === p && !text) return;
+        const pa = drawnAt(tx2, p, end > p), pf = drawnAt(tx2, end);
+        try { getSelection().setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
+        const sel = getSel();
+        if (sel) {
+          if (text) opts.onSuggestCompose(sel, text);
+          else opts.onSuggestInput?.({ inputType: "deleteContentBackward", preventDefault() {} }, sel, api);
+          return;
+        }
+      }
       if (e.data) opts.onSuggestCompose(getSel() || at, e.data);
       return;
     }
