@@ -517,7 +517,7 @@
         if (!(field in rows[i])) { out.push({ where: whereOf(el), problem: `${src} has no field ${field}`, source: src }); continue; }
         value = rows[i][field];
       }
-      if (!agrees(shown, value)) out.push({ where: whereOf(el), problem: `shows "${shown.slice(0, 60)}" but ${src}${field ? `.${field}` : ""} is ${JSON.stringify(value)}`, source: src, field, shown, value });
+      if (!agrees(shown, value)) out.push({ where: whereOf(el), problem: `shows "${shown.slice(0, 60)}" but ${src}${field ? `.${field}` : ""} is ${JSON.stringify(value)}`, source: src, field, shown, value, el });
     }
     let cells = 0;
     for (const td of root.querySelectorAll("td[data-oa-field]")) {
@@ -528,7 +528,7 @@
       const row = rows[c.row];
       if (!row) continue;
       const shown = td.textContent.replace(/\s+/g, " ").trim();
-      if (!agrees(shown, row[c.field])) out.push({ where: whereOf(td), problem: `a cell shows "${shown.slice(0, 60)}" but ${c.source}.${c.field} for ${c.key.join(", ")} is ${JSON.stringify(row[c.field])}`, source: c.source, field: c.field });
+      if (!agrees(shown, row[c.field])) out.push({ where: whereOf(td), problem: `a cell shows "${shown.slice(0, 60)}" but ${c.source}.${c.field} for ${c.key.join(", ")} is ${JSON.stringify(row[c.field])}`, source: c.source, field: c.field, shown, value: row[c.field], el: td });
     }
     for (const t of root.querySelectorAll("table[data-source][data-row-key]")) {
       if (!visible(t)) continue;
@@ -569,7 +569,7 @@
       if (r && r.status === "error") problems.push({ what: `the source ${id} didn't load: ${r.message || "no message"}`, where: `datasets/${id}` });
     }
     for (const [id, c] of calcs) { sources[id] = sources[id] || { status: c.cache ? c.cache.status : "unused", calc: true, ...(c.cache && c.cache.message ? { message: c.cache.message } : {}) }; }
-    const marks = markProblems();
+    const marks = flagOff(markProblems());
     for (const m of marks) problems.push({ what: m.problem, where: m.where });
     // the formats' markup (a Visual short's chapters and captions, a Scrollyteller's steps, data-read): viewer/dash-formats.js
     try { for (const e of (window.__oaFormatChecks ? window.__oaFormatChecks() : [])) problems.push({ what: e.what, where: e.where }); } catch {}
@@ -585,6 +585,18 @@
     lastReport = sig;
     reportedOnce = true;
     post({ t: "report", check, runs, page, calcs: calcList() });
+  }
+  // a figure or cell that disagrees with its data is marked on the page itself (data-oa-wrong, styled in dash-looks.js),
+  // numbered so the Sources warning can point at it; the element never leaves the frame
+  function flagOff(marks) {
+    const keep = new Set();
+    let k = 0;
+    const out = marks.map(({ el, ...m }) => {
+      if (el && el.isConnected && m.shown != null) { el.setAttribute("data-oa-wrong", String(k)); keep.add(el); return { ...m, k: k++ }; }
+      return m;
+    });
+    for (const el of document.querySelectorAll("[data-oa-wrong]")) if (!keep.has(el)) el.removeAttribute("data-oa-wrong");
+    return out;
   }
   function dedupe(list) { const seen = new Set(); return list.filter((e) => { const k = e.what + "|" + e.where; if (seen.has(k)) return false; seen.add(k); return true; }); }
 
@@ -630,19 +642,20 @@
     if (el.tagName === "TD" && tableCells.has(el)) {
       const c = tableCells.get(el);
       const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source, []) : results.get(c.source));
-      return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(rows[c.row] && rows[c.row][c.field]), shown: base.text };
+      const raw = rows[c.row] && rows[c.row][c.field];
+      return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(raw), shown: base.text, ...(rows[c.row] && !agrees(base.text, raw) ? { off: true } : {}) };
     }
     const src = sourceOf(el);
     if (src && isFigure(el)) {
       const field = el.getAttribute("data-field");
       const r = calcs.has(src) ? calcResult(src, []) : results.get(src);
-      let value = base.text, row = null, key = null;
+      let value = base.text, row = null, key = null, off = false;
       if (r && r.status === "ok") {
-        if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0) value = valueText(rows[row][field]); }
-        else if (!Array.isArray(r.data)) value = valueText(r.data);
+        if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && field in rows[row]) { value = valueText(rows[row][field]); off = !!base.text && !agrees(base.text, rows[row][field]); } }
+        else if (!Array.isArray(r.data)) { value = valueText(r.data); off = !!base.text && !(r.data && typeof r.data === "object") && !agrees(base.text, r.data); }
       }
       if (el.getAttribute("data-where")) key = el.getAttribute("data-where").split(/[;&]/).map((p) => decodeURIComponent(p.split("=").slice(1).join("=")));
-      return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text };
+      return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text, ...(off ? { off: true } : {}) };
     }
     if (src) return { ...base, kind: el.tagName === "TABLE" ? "table" : "chart", source: src, field: null, value: null };
     return { ...base, kind: "element", tag: el.tagName.toLowerCase() };
@@ -886,6 +899,7 @@
       case "clear": select(null, { quiet: true }); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "hl": hl(m.source); break;
+      case "show-off": { const el = document.querySelector(`[data-oa-wrong="${Number(m.k)}"]`); if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "threads": pins = m.list || []; threadMarks(pins); break;
       case "print": printOn(); break;
       case "afterprint": printOff(); break;

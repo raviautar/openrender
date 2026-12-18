@@ -361,6 +361,7 @@ export async function startDash(A, ctx = {}) {
           S.report = { check: m.check, runs: m.runs, page: m.page };
           if (m.calcs) S.calcs = m.calcs;
           refreshPanel("report");
+          renderSub();
           if (!bare && !S.embed && !A.readOnly && !S.draftFrame) req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.seq, showing: "published" }).catch(() => {});
         } else if (f === S.draftFrame && !A.readOnly) {
           req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: S.docs.seq || f.seq, showing: `drafts/${f.draft}` }).catch(() => {});
@@ -473,6 +474,9 @@ export async function startDash(A, ctx = {}) {
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
+    const off = (S.report?.runs?.marks || []).length;
+    const sb = $("#dx-sources");
+    if (sb) { sb.classList.toggle("dx-has-off", !!off); sb.setAttribute("data-tip", off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
   }
   setInterval(renderSub, 30000);
 
@@ -703,6 +707,11 @@ export async function startDash(A, ctx = {}) {
     const list = rows.slice(0, max);
     return `<div class="dx-table-wrap${outline ? " on" : ""}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th class="${c === hlField ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td class="${i === hlRow && c === hlField ? "hl" : ""}">${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
+  // "The page shows 99, but Runs (km) is 41.2"
+  function offText(m) {
+    const v = m.value == null || m.value === "" ? "empty" : cellText(m.value);
+    return `The page shows ${m.shown || "nothing"}, but ${titleOf(m.source)}${m.field ? ` (${m.field})` : ""} is ${v}`;
+  }
   function renderSources() {
     const p = S.panel;
     if (!p || p.kind !== "sources") return;
@@ -718,9 +727,12 @@ export async function startDash(A, ctx = {}) {
     const marks = [...(S.report?.runs?.marks || [])];
     const any = Object.values(groups).some((g) => g.length);
     p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span><button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-list">${marks.length ? `<div class="dx-warn"><div class="dx-warn-h">${marks.length} mark${marks.length === 1 ? "" : "s"} don't match their data</div>${marks.slice(0, 12).map((m) => `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
+      <div class="dp-list">${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
+        ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${m.k}">${esc(offText(m))}<span>Show it on the page</span></button>`
+        : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
       ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<p class="dp-empty">No sources yet. Ask your agent to add data: a CSV file, a sheet, a URL or a SQLite query.</p>`}</div>`;
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    for (const b of p.el.querySelectorAll(".dx-warn-go")) b.addEventListener("click", () => post(S.frame, { t: "show-off", k: Number(b.dataset.k) }));
     p.el.querySelector(".dx-info").addEventListener("click", () => toast("Every figure, table and chart on the page names its source. Click one to see where it comes from.", { ms: 5000 }));
     for (const b of p.el.querySelectorAll(".dx-src")) {
       b.addEventListener("click", () => { p.view = b.dataset.id; p.pick = null; p.expanded = false; p.editing = false; renderSources(); post(S.frame, { t: "hl", source: b.dataset.id }); });
@@ -745,6 +757,7 @@ export async function startDash(A, ctx = {}) {
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${ds?.link ? ` · <a href="${esc(ds.link)}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
       body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+      if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
     if (calc) {

@@ -104,6 +104,21 @@ test("a drawing that throws and a mark that disagrees with its data: failed, wit
   assert.match(all, /shows "99" but sales\.amount is 12 @ #card/);
   assert.ok(r.runs.marks.length >= 1);
   assert.ok(r.page.html.includes('id="card"'));
+  // the wrong figure is flagged on the page, numbered for the Sources warning, and the flag doesn't hide it from the next check
+  const b = dom.document.querySelector("#card b");
+  assert.equal(b.getAttribute("data-oa-wrong"), "0");
+  const m = r.runs.marks.find((x) => x.shown === "99");
+  assert.equal(m.k, 0);
+  assert.equal(m.el, undefined, "no element leaves the frame");
+  dom.win.send({ t: "report" });
+  await tick(500);
+  assert.equal(lastReport(dom).check.state, "failed", "still failed after the flag is set");
+  assert.equal(plain(lastReport(dom).runs.marks).some((x) => x.shown === "99"), true);
+  // fixed figure: the flag goes
+  b.textContent = "12";
+  dom.win.send({ t: "report" });
+  await tick(500);
+  assert.equal(b.hasAttribute("data-oa-wrong"), false);
 });
 
 test("figures that agree with their data pass: rounding, thousands, percentages, dates", async () => {
