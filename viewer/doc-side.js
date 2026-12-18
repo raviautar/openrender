@@ -707,6 +707,22 @@ export function initDocSide(ctx) {
         afterChange(s, b.id, 0);
         return;
       }
+      // Option/Ctrl+Backspace takes a word, Cmd+Backspace the line up to the caret: one deletion over all of it
+      // (joined to the person's deletion right next to it), not one letter.
+      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins) {
+        const p = plainOf(b), off = sel.a.off;
+        let a0 = off, a1 = off;
+        if (/Line/.test(t)) { if (back) a0 = 0; else a1 = p.length; }
+        else if (back) { while (a0 > 0 && /\s/.test(p[a0 - 1])) a0--; while (a0 > 0 && !/\s/.test(p[a0 - 1])) a0--; }
+        else { while (a1 < p.length && /\s/.test(p[a1])) a1++; while (a1 < p.length && !/\s/.test(p[a1])) a1++; }
+        if (a1 > a0) {
+          const own = S.items.find((x) => mine(x) && x.kind === "text" && x.tab === ctx.tab() && !x.text && (() => { const at = located(x); return at && at.bi === bi && at.start <= a1 && at.end >= a0; })());
+          if (own) { const at = located(own); setAnchor(own, bi, Math.min(at.start, a0), Math.max(at.end, a1)); queue(own); decorate(); renderMargin(); }
+          else { newSuggestion(bi, a0, a1, ""); decorate(); renderMargin(); }
+          E.setSel({ bid: b.id, off: back ? a0 : a1 });
+          return;
+        }
+      }
       const hit = mineAt(b.id, sel);
       if (hit && back && hit.off > 0) {
         hit.s.text = hit.s.text.slice(0, hit.off - 1) + hit.s.text.slice(hit.off);
