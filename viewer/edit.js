@@ -389,7 +389,16 @@ export function initEdit(D) {
       if (!D.readOnly) startMove(e, w, hit.key, was, keys);
       return;
     }
-    if (hit?.content) { if (!e.shiftKey) setSel([]); return; }
+    // A press on a board's picture selects the board and drags it, like its name does (its name is a dot when
+    // zoomed out); a double-click goes inside it (the dblclick below).
+    if (hit?.content) {
+      const k = "b:" + hit.content, keys = pick(k, e);
+      if (e.shiftKey) { if (E.sel.has(k)) for (const x of keys) E.sel.delete(x); else for (const x of keys) E.sel.add(x); renderOverlay(); return; }
+      const was = keys.every((x) => E.sel.has(x));
+      if (!was) setSel(keys);
+      if (!D.readOnly) startMove(e, w, k, was, keys);
+      return;
+    }
     startMarquee(e, w);
   }
 
