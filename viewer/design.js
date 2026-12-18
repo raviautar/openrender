@@ -1175,10 +1175,13 @@ window.addEventListener("message", (ev) => {
     if (m.type === "ready") { try { ev.source.postMessage({ source: "oa-host", type: "keys", on: true }, "*"); } catch {} }
     if (m.type === "key") P.key(String(m.key), !!m.shift);
   }
+  // A board played in place passes Escape up too, so Escape stops it even after a click inside it took the keyboard.
+  if (m.type === "key" && m.key === "Escape" && S.frames.get(ev.source)?.playing) { stopPlay(); stage.focus?.({ preventScroll: true }); return; }
   if (m.type === "ready") {
     const it = S.frames.get(ev.source);
     if (!it) return;
     try { ev.source.postMessage({ source: "oa-host", type: "pan", on: true }, "*"); } catch {}
+    if (it.playing) playKeys(it, true);
     if (typeof m.bg === "string" && m.bg && S.bg[it.file] !== m.bg) {
       S.bg[it.file] = m.bg;
       it.el.style.background = m.bg;
@@ -1220,12 +1223,15 @@ function playOnCanvas(file) {
   it.el.classList.add("playing");
   it.label?.classList.add("playing");
   if (!it.frame) load(it, S.loadToken);
+  else playKeys(it, true);
 }
+const playKeys = (it, on) => { try { it.frame?.contentWindow?.postMessage({ source: "oa-host", type: "keys", on, only: ["Escape"] }, "*"); } catch {} };
 
 function stopPlay() {
   for (const it of S.items.values()) {
     if (!it.playing) continue;
     it.playing = false;
+    playKeys(it, false);
     it.el.classList.remove("playing");
     it.label?.classList.remove("playing");
   }

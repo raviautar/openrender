@@ -676,7 +676,7 @@
         case "magic": out = magicList(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;
-        case "keys": KEYS.on = !!m.on; out = true; break;
+        case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "measure": out = measure(); break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
@@ -700,6 +700,7 @@
   var PASSED = { Escape: 1, ArrowLeft: 1, ArrowRight: 1, PageUp: 1, PageDown: 1, n: 1, N: 1 };
   window.addEventListener("keydown", function (e) {
     if (!KEYS.on || e.defaultPrevented || !PASSED[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (KEYS.only && KEYS.only.indexOf(e.key) < 0) return;      // played in place: only Escape goes up
     var t = e.target;
     if (t && t.closest && t.closest("input, textarea, select, [contenteditable]")) return;
     e.preventDefault();
