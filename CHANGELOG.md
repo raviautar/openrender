@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
 - Designs, smaller things: toasts sit above the bottom tool bar instead of over its tools; the zoom menu's names and keys match the shortcuts (⌘+, ⌘−, Fit artboards ⇧1) and it has Zoom to selection; Move to page has New page; deleting the page you're on opens the one that took its place, not the first; Play on canvas shows only for boards that do something when clicked; Resolve all asks first when there's more than one comment.
 - Version history on a design says what changed in each version, under who made it: "2 boards moved · 1 note added, on Home", "page \"Power test\" added", "1 board edited".
 - Properties > Board: size and position are fields you can type in (W, H, X, Y), and Size has the common screens a pick away: phone 390 × 844, small phone, tablet, laptop, desktop and wide.

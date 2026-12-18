@@ -27,11 +27,11 @@ const fileName = (res, fallback) => {
   try { return m ? decodeURIComponent(m[1]) : fallback; } catch { return fallback; }
 };
 
-// A PNG from the server: {board} or {page}.
+// A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs.
 export async function exportPng(id, what, fallback = "export.png") {
   const i = await serverInfo();
   if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
-  const busy = toast("Exporting…", { ms: 60000 });
+  const busy = toast(what.pdf || what.boards ? "Exporting… this takes a little while" : "Exporting…", { ms: 180000 });
   try {
     const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what),
@@ -84,7 +84,7 @@ export async function downloadBoardHtml(url, file) {
 }
 
 // The export items of the title menu and the Share dialog. ctx: {type, board(): the selected board or null,
-// png(what, name), html(file)}
+// boards(): every selected board, png(what, name), html(file)}
 export async function exportItems(ctx) {
   const i = await serverInfo();
   if (ctx.type === "doc") return ctx.docItems(i);
@@ -94,8 +94,11 @@ export async function exportItems(ctx) {
   if (!i.export) items.push({ label: "PNG needs Chrome or Chromium on this computer", icon: "image", disabled: true });
   if (ctx.type === "design") {
     if (i.export) {
-      items.push({ label: "Selected board as PNG", icon: "image", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.png({ board }, `${board}.png`) });
+      const boards = ctx.boards?.() || [];
+      if (boards.length > 1) items.push({ label: `${boards.length} selected boards as PNGs (.zip)`, icon: "image", onSelect: () => ctx.png({ boards }, "boards.zip") });
+      else items.push({ label: "Selected board as PNG", icon: "image", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.png({ board }, `${board}.png`) });
       items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
+      items.push({ label: "Whole design as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => ctx.png({ pdf: true }, "design.pdf") });
     }
     items.push({ label: "Download board HTML", icon: "download", disabled: !board, tip: board ? undefined : "Select a board first", onSelect: () => ctx.html(board) });
   } else if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
