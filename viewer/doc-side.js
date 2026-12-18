@@ -446,11 +446,14 @@ export function initDocSide(ctx) {
     const m = threads.thread(e.tid)?.messages.find((x) => x.id === e.mid);
     if (!v) { toast("A comment needs words. Delete it from its ⋯ menu instead."); return; }
     S.editing = null;
-    if (!m || v === m.text.trim()) { refresh(); return; }
+    const backToReply = () => margin.querySelector(`[data-key="thread:${CSS.escape(e.tid)}"] .mc-reply textarea`)?.focus({ preventScroll: true });
+    if (!m || v === m.text.trim()) { refresh(); backToReply(); return; }
+    const was = { text: m.text, editedAt: m.editedAt };
     m.text = v; m.editedAt = new Date().toISOString();
     refresh();
+    backToReply();
     try { await threads.edit(e.tid, e.mid, v); toast("Comment saved"); }
-    catch (er) { S.editing = { ...e }; refresh(); toast(er.message, { error: true }); }
+    catch (er) { Object.assign(m, was); S.editing = { ...e }; refresh(); toast(er.message, { error: true }); }
   }
   async function deleteReply(t, m) {
     const ok = await confirmDialog({ title: "Delete this reply?", body: "It goes for good.", confirm: "Delete", danger: true });

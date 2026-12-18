@@ -12,10 +12,16 @@ const AT = /(^|[\s(])@([^\s@]{0,30})$/u;
 
 export function mentionBox(ta, people) {
   let list = null, items = [], pick = 0, start = -1;
-  const close = () => { list?.remove(); list = null; items = []; start = -1; };
+  const away = (e) => { if (list && !list.contains(e.target) && e.target !== ta) close(); };
+  const close = () => { list?.remove(); list = null; items = []; start = -1; document.removeEventListener("pointerdown", away, true); };
   const choose = (p) => {
+    // Where the "@" is now (the caret may have moved since the list was drawn).
+    const m = ta.isConnected && p ? AT.exec(ta.value.slice(0, ta.selectionStart)) : null;
+    if (!m) { close(); return; }
+    start = ta.selectionStart - m[2].length - 1;
     const caret = ta.selectionStart;
-    const before = ta.value.slice(0, start), after = ta.value.slice(caret);
+    // The whole word is the name typed so far, letters after the caret too.
+    const before = ta.value.slice(0, start), after = ta.value.slice(caret).replace(/^[^\s@]*/, "");
     const put = `@${p.name} `;
     ta.value = before + put + after.replace(/^ /, "");
     const at = before.length + put.length;
@@ -36,6 +42,8 @@ export function mentionBox(ta, people) {
       list.addEventListener("mousedown", (e) => e.preventDefault());
       list.addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) choose(items[+b.dataset.i]); });
       document.body.append(list);
+      // A tap anywhere else (the send arrow, the page) closes it.
+      document.addEventListener("pointerdown", away, true);
     }
     list.innerHTML = items.map((p, i) => `<button type="button" role="option" data-i="${i}" aria-selected="${i === pick}"${i === pick ? ' class="on"' : ""}><span class="avatar sm" style="background:${avatarColor(p)}">${face(p)}</span><span class="grow">${esc(p.name)}</span>${p.kind === "agent" ? '<span class="faint">agent</span>' : ""}</button>`).join("");
     const r = ta.getBoundingClientRect();
@@ -47,7 +55,7 @@ export function mentionBox(ta, people) {
     list.style.top = (room > h + 12 ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + "px";
   };
   const update = () => {
-    if (ta.selectionStart !== ta.selectionEnd) { close(); return; }
+    if (!ta.isConnected || document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) { close(); return; }
     const m = AT.exec(ta.value.slice(0, ta.selectionStart));
     if (!m) { close(); return; }
     const q = m[2].toLowerCase();
@@ -61,10 +69,14 @@ export function mentionBox(ta, people) {
   };
   ta.addEventListener("input", () => { pick = 0; update(); });
   ta.addEventListener("click", update);
+  // The caret moved (arrows, Home, End) or the box was emptied by a send: the list follows, or goes.
+  ta.addEventListener("keyup", (e) => { if (list && !["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) update(); });
+  ta.addEventListener("change", update);
   ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== ta) close(); }, 0));
   // Capture, so these keys are taken before the box sends on Enter or closes on Escape.
   ta.addEventListener("keydown", (e) => {
-    if (!list || e.isComposing) return;
+    if (!list || e.isComposing || e.keyCode === 229) return;
+    if (!ta.isConnected) { close(); return; }
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { take(); pick = (pick + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; draw(); }
     else if (e.key === "Enter" || e.key === "Tab") { take(); choose(items[pick]); }
