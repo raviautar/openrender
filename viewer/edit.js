@@ -1569,7 +1569,7 @@ export function initEdit(D) {
     } else items.push("-", copyAs, "-");
     // Play on canvas only for a board that does something when clicked (a prototype, or one with scripts).
     if (b && (b.is_interactive || S.scripted?.[file])) items.push({ label: "Play here", icon: "play", disabled: many, onSelect: () => D.playOnCanvas(file) });
-    items.push({ label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file) });
+    items.push({ label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file, { fill: true }) });
     if (!ro) items.push("-", { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del });
     return items;
   }

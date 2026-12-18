@@ -403,8 +403,8 @@ function makeLabel(file, b) {
   el.innerHTML = '<span class="name"></span><span class="icon">'
     + (b.locked ? `<span class="lock" title="Locked">${icon("lock", 12)}</span>` : "")
     + (b.is_interactive
-      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Restart") + btn("play", "play", "Play") + btn("open", "expand", "Full window")
-      : btn("open", "expand", "Expand") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Restart") : ""))
+      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Restart") + btn("play", "play", "Play") + btn("open", "expand", "Open full window")
+      : btn("open", "expand", "Open full window") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Restart") : ""))
     + `<button type="button" class="more" data-act="menu" aria-label="Artboard options">${icon("more", 15)}</button></span>`;
   el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
   el.addEventListener("pointerdown", (e) => {
@@ -1226,7 +1226,7 @@ function framePan(it, m) {
 
 // ---------- play mode (play.js): openFocus is its old name, kept for edit.js
 
-export function openFocus(file) { P?.open(file); }
+export function openFocus(file, opts) { P?.open(file, opts); }
 
 window.addEventListener("message", (ev) => {
   const m = ev.data;
