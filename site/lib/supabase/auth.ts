@@ -14,7 +14,7 @@ export function safeNext(v: unknown, fallback = "/renders"): string {
 // 127.0.0.1 would finish on localhost, where its cookies aren't. A local host keeps the host the person is on.
 function base(request: Request): string {
   const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").split(",")[0].trim().toLowerCase();
-  return /^(([a-z0-9-]+\.)*localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? `http://${host}/` : request.url;
+  return /^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)(:\d+)?$/.test(host) ? `http://${host}/` : request.url;
 }
 
 export function go(request: Request, to: string, params: Record<string, string | undefined> = {}) {

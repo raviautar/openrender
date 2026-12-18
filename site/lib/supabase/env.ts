@@ -45,7 +45,7 @@ export function authOrigin(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   const host = (forwarded || new URL(request.url).host).toLowerCase();
   if (AUTH_HOSTS.has(host)) return `https://${host}`;
-  if (/^(([a-z0-9-]+\.)*localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return `http://${host}`;
+  if (/^(localhost|127\.0\.0\.1|[a-z0-9-]+\.localhost)(:\d+)?$/.test(host)) return `http://${host}`;
   return siteUrl(request);
 }
 
