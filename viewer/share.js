@@ -109,6 +109,8 @@ export async function exportItems(ctx) {
 // hosted site (private to the signed-in person).
 export async function openShare({ title, link, exportCtx }) {
   const i = await serverInfo();
+  // A phone sends the link with its own share sheet (Messages, Mail, AirDrop, Copy); elsewhere the button copies.
+  const native = typeof navigator.share === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
   const d = document.createElement("dialog");
   d.className = "oa-dialog share-dialog";
   d.setAttribute("aria-labelledby", "share-title");
@@ -120,15 +122,23 @@ export async function openShare({ title, link, exportCtx }) {
   d.innerHTML = `<div class="sh-head"><h2 id="share-title">${esc(title)}</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     <p class="sh-lead">${i.hosted ? "This link opens it for you on any device." : "Anyone who can reach this server can open this link."}</p>
     <div class="sh-where">${where}</div>
-    <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon("link", 15)}Copy link</button></div>
+    <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon(native ? "share" : "link", 15)}${native ? "Send link" : "Copy link"}</button></div>
     <button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
   d.addEventListener("close", () => d.remove());
   d.querySelector(".sh-copy").addEventListener("click", async () => {
+    if (native) {
+      try { await navigator.share({ title, url: link }); return; }
+      catch (e) { if (e?.name === "AbortError") return; }   // closed the sheet: nothing to do
+    }
     try { await navigator.clipboard.writeText(link); toast("Link copied"); }
-    catch { const input = d.querySelector(".sh-link input"); input.select(); toast("Press ⌘C to copy the link"); }
+    catch {
+      const input = d.querySelector(".sh-link input");
+      input.select();
+      toast(matchMedia("(hover: none)").matches ? "The link is selected: tap Copy" : "Press ⌘C to copy the link");
+    }
   });
   // Export › opens its choices in the dialog (a menu would sit under the dialog's backdrop).
   const ex = d.querySelector(".sh-export");
