@@ -184,8 +184,15 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     // a tap's click when the touch itself changes what shows.
     wake();
     const b = e.target.closest("[data-a]");
-    // A tap on the slide goes on; on a touch screen a tap on its left third goes back.
-    if (!b) { if (e.target.closest(".pl-stage")) step(matchMedia("(hover: none)").matches && e.clientX < innerWidth / 3 ? -1 : 1); return; }
+    // A click on the slide goes on. A finger: the right third goes on, the left third back, the middle only brings
+    // the controls.
+    if (!b) {
+      if (!e.target.closest(".pl-stage")) return;
+      if (!matchMedia("(hover: none)").matches) { step(1); return; }
+      const third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
+      if (third) step(third);
+      return;
+    }
     const a = b.dataset.a;
     if (a === "prev") step(-1);
     else if (a === "next") step(1);

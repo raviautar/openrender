@@ -993,14 +993,17 @@ export async function startSheet(A, ctx) {
     // on the finger's lift, so a swipe that starts there still scrolls.
     const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
     if (e.pointerType === "touch" && !e.shiftKey && !add && one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly) {
-      const x0 = e.clientX, y0 = e.clientY;
+      const x0 = e.clientX, y0 = e.clientY, t0 = e.timeStamp, done = new AbortController();
+      sc.addEventListener("pointercancel", () => done.abort(), { once: true, signal: done.signal });   // a swipe
       sc.addEventListener("pointerup", (u) => {
-        if (Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing || G.sel.r !== h.r || G.sel.c !== h.c) return;
+        done.abort();
+        // A long press is the cell's menu (Android), not an edit.
+        if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing || G.sel.r !== h.r || G.sel.c !== h.c) return;
         const c = X.cell(h.r, h.c);
         if (c?.type === "dropdown" || c?.type === "person") menus.pickOption(h.r, h.c);
         else if (c?.type === "date") menus.datePicker(h.r, h.c);
         else if (c?.type !== "checkbox") startEdit();
-      }, { once: true });
+      }, { once: true, signal: done.signal });
     }
     const now = Date.now();
     const dbl = now - lastClick.t < 400 && lastClick.r === h.r && lastClick.c === h.c;

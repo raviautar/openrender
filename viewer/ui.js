@@ -356,11 +356,12 @@ export function shownBottom() {
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   // iPhone Safari zooms the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a name),
   // and the bars go off screen. maximum-scale stops that; iOS still lets a person pinch the page bigger.
-  if (/iPhone|iPod/.test(navigator.userAgent)) {
+  // Safari itself only: an app's own browser (Gmail, Slack) would honour the limit and lose pinch zoom.
+  if (/iPhone|iPod/.test(navigator.userAgent) && /Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|GSA\//.test(navigator.userAgent)) {
     const m = document.querySelector('meta[name="viewport"]');
     if (m && !/maximum-scale/.test(m.content)) m.content += ", maximum-scale=1";
   }
-  window.addEventListener("scroll", () => {
+  const handOff = () => {
     const d = window.scrollY;
     if (d <= 0 || getComputedStyle(document.body).overflowY !== "hidden") return;   // a page that scrolls (home) keeps it
     let el = document.activeElement;
@@ -379,11 +380,13 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear
     window.scrollTo(0, 0);
     el.scrollTop += d;
-  }, { passive: true });
+  };
+  window.addEventListener("scroll", handOff, { passive: true });
   // How much of the window a phone keyboard covers (--kb), so a bar fixed to the bottom (the doc's dock) sits on it.
   const vv = window.visualViewport;
   if (vv) {
-    const kb = () => document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px");
+    // The keyboard's room comes in after iOS may already have scrolled: the hand-over is tried again once it's there.
+    const kb = () => { document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px"); requestAnimationFrame(handOff); };
     vv.addEventListener("resize", kb);
     vv.addEventListener("scroll", kb);
   }
