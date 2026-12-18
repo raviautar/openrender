@@ -938,13 +938,35 @@ function saveHistory(force = false) {
     }
     return { ops: e.ops, inverse: e.inverse, label: e.label };
   };
-  const undo = S.undo.slice(-HISTORY).map(pack).filter(Boolean);
-  const redo = S.redo.slice(-HISTORY).map(pack).filter(Boolean);
+  // Each step is written out once (a deleted page's step carries every board's HTML, megabytes), and the list is
+  // cut from its oldest end to stay well inside the browser's storage.
+  const packed = (e) => {
+    if (e.custom) { const p = pack(e); return p && JSON.stringify(p); }
+    const hit = packedSteps.get(e);
+    if (hit && hit.n === e.ops.length) return hit.s;
+    const str = JSON.stringify(pack(e));
+    packedSteps.set(e, { n: e.ops.length, s: str });
+    return str;
+  };
+  const list = (steps) => {
+    const out = [];
+    let size = 0;
+    for (let i = steps.length - 1; i >= 0 && out.length < HISTORY; i--) {
+      const str = packed(steps[i]);
+      if (!str) continue;
+      if ((size += str.length) > HISTORY_CHARS) break;
+      out.unshift(str);
+    }
+    return out;
+  };
+  const undo = list(S.undo), redo = list(S.redo);
   try {
     if (!undo.length && !redo.length) sessionStorage.removeItem(histKey());
-    else sessionStorage.setItem(histKey(), JSON.stringify({ rev: S.rev, boards, undo, redo }));
+    else sessionStorage.setItem(histKey(), `{"rev":${JSON.stringify(S.rev)},"boards":${JSON.stringify(boards)},"undo":[${undo.join(",")}],"redo":[${redo.join(",")}]}`);
   } catch { /* too big or not allowed: the list lives as long as the page */ }
 }
+const packedSteps = new WeakMap();      // undo step -> {n: its ops when packed, s: its JSON}
+const HISTORY_CHARS = 1_500_000;        // per list: sessionStorage holds about 5 MB
 async function restoreHistory() {
   let h = null;
   try { h = JSON.parse(sessionStorage.getItem(histKey()) || "null"); } catch {}
