@@ -1655,7 +1655,10 @@ export function initEdit(D) {
         // Locked ones stay where they are, and out of the copy (it would paste a second of them).
         const keys = [...E.sel].filter((x) => !isLocked(x));
         if (!keys.length) { toast("Locked: unlock it to cut it"); return; }
-        copy("Cut", keys, { cut: true }).then(() => del(keys, "Cut"));
+        // A paste pressed meanwhile waits for the delete too, so the cut's own names are free for it.
+        const p = copy("Cut", keys, { cut: true }).then(() => del(keys, "Cut"));
+        E.copying = p;
+        p.finally(() => { if (E.copying === p) E.copying = null; });
         return;
       }
       if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
@@ -1776,8 +1779,10 @@ export function initEdit(D) {
     const items = units.map((u, i) => ({ k: i, b: u.b }));
     const inside = (a, c) => a.x >= c.x && a.y >= c.y && a.x + a.w <= c.x + c.w && a.y + a.h <= c.y + c.h && (a.w < c.w || a.h < c.h);
     const holder = new Map();
+    // On one of a unit's members, not merely within a group's overall box.
+    const on = (x, y) => units[y.k].keys.some((k) => { const b = boundsOf(k); return b && inside(x.b, b); });
     for (const x of items) {
-      const c = items.filter((y) => y !== x && inside(x.b, y.b)).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
+      const c = items.filter((y) => y !== x && on(x, y)).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
       if (c) holder.set(x.k, c.k);
     }
     const topOf = (k) => { let t = k; while (holder.has(t)) t = holder.get(t); return t; };

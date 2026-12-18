@@ -650,10 +650,12 @@ export function initInspect(D, { readOnly = false } = {}) {
   // false when it could not be done (the element changed or went since): the step leaves the undo list.
   // An undo or redo being written: a nudge pressed meanwhile waits for it (inspect-more.js), and goes on from where
   // it put the element.
-  let replaying = 0;
-  async function replay(file, edits) {
+  let replaying = 0, replayed = Promise.resolve();
+  function replay(file, edits) {
     replaying++;
-    try { return await replayNow(file, edits); } finally { replaying--; D.fire?.("undid"); }
+    const p = replayNow(file, edits).finally(() => { replaying--; D.fire?.("undid"); });
+    replayed = p.catch(() => {});
+    return p;
   }
   async function replayNow(file, edits) {
     const res = await write(file, edits);
@@ -924,6 +926,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     commitEdits, write, liveApply, fetchText, textual, refuse, describe, pop, closePop, popItem,
     reselect: () => reselect(),
     replaying: () => replaying > 0,
+    replayed: () => replayed,
   });
 
   // An undo step kept over a reload (design.js keeps the list): its undo and redo again, while the board is still
