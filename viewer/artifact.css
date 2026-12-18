@@ -66,7 +66,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 #page-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-list {
-  position: absolute; top: calc(100% + 4px); left: 0; min-width: 280px; max-height: calc(100vh - 90px); overflow: auto; z-index: 40;
+  position: absolute; top: calc(100% + 4px); left: 0; min-width: 280px; max-width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow: auto; z-index: 40;
   margin: 0; padding: 5px; list-style: none; background: var(--surface); border-radius: 11px; box-shadow: var(--shadow-menu);
 }
 #page-list li {
@@ -80,7 +80,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #page-list li:hover .pmore, #page-list li .pmore[aria-expanded="true"], #page-list li:hover .padd,
 #page-list li:focus-within .pmore, #page-list li:focus-within .padd { visibility: visible; }
 #page-list li:focus-visible { background: var(--hover); outline: none; box-shadow: inset 0 0 0 2px var(--accent-soft); }
-#page-list li .pname { overflow: hidden; text-overflow: ellipsis; }
+#page-list li .pname { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 #page-list li .pfold {
   flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -6px 0 -4px; padding: 0; border: 0; border-radius: 4px;
   background: none; color: var(--muted); cursor: pointer;

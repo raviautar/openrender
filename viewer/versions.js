@@ -104,6 +104,8 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     frame.title = `The version of ${whenText(v.at)}`;
     frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${where() || ""}`;
     view.append(frame);
+    // The keys go to the version shown (it scrolls), not to the design under it.
+    frame.addEventListener("load", () => { try { frame.focus(); } catch {} });
     view.querySelector(".vh-back").addEventListener("click", () => { closeVersion(); render(); });
     view.querySelector(".vh-restore")?.addEventListener("click", () => restore(v));
     document.body.append(view);

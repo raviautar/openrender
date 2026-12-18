@@ -326,6 +326,8 @@ function applyOne(c, op, i, ctx) {
         for (const n of Object.values(c.notes)) if (n && n.page === undefined) n.page = first;
       }
       c.pages.splice(at, 0, p);
+      // launch: true makes it the page the design opens on (an undone delete of that page puts it back).
+      if (op.launch === true) c.launch = { ...c.launch, page: p.id };
       return { id: p.id };
     }
     case "page.update": {
@@ -439,7 +441,7 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
       case "page.remove": {
         const idx = c.pages.findIndex((q) => q.id === op.id);
         const held = onPage(c, op.id);
-        inv.push({ op: "page.add", page: clone(c.pages[idx]), at: idx });
+        inv.push({ op: "page.add", page: clone(c.pages[idx]), at: idx, ...(c.launch?.page === op.id ? { launch: true } : {}) });
         for (const f of c.order.filter((f) => held.boards.includes(f))) inv.push(boardBack(c, f, htmlOf, op.id));
         for (const k of c.noteOrder.filter((k) => held.notes.includes(k))) {
           inv.push({ op: "note.add", id: k, note: { ...clone(c.notes[k]), page: op.id }, at: c.noteOrder.indexOf(k) });

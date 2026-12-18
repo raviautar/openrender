@@ -1577,6 +1577,8 @@ export function initEdit(D) {
 
   document.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || document.body.classList.contains("play-open")) return;
+    // An old version shown over the design: the design under it, out of sight, takes no keys.
+    if (document.body.classList.contains("vh-viewing")) return;
     // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
     if (D.inside?.takeKey(e)) return;
     const key = e.key;

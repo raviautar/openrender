@@ -631,6 +631,8 @@ export function onChange(path, evt = {}) {
     // Our own edits are drawn already; the files they wrote reload when the server answers (a board changed from
     // inside, by inspect.js, is drawn already too).
     if (evt.client === CLIENT) { if (evt.files?.length) thumbsSoon(); return; }
+    // A version restored: the steps before it don't apply to what is there now.
+    if (evt.restored) { S.undo = []; S.redo = []; fire("undo"); keepHistory(); }
     clearTimeout(dataTimer);
     dataTimer = setTimeout(reloadData, 40);
     for (const f of evt.files || []) boardFileChanged(f);
@@ -768,7 +770,7 @@ function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
       last.at = now;
       batch.entry = last;
     } else {
-      batch.entry = { ops, inverse, label, merge, at: now };
+      batch.entry = { ops, inverse, label, merge, at: now, from: S.pageId };
       S.undo.push(batch.entry);
       if (S.undo.length > 200) S.undo.shift();
     }
@@ -825,23 +827,35 @@ function undo() {
   const e = S.undo.pop();
   if (!e) return;
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
-  if (e.custom) { S.redo.push(e); E?.select([]); e.custom.undo(); fire("undo"); keepHistory(); return; }
-  const before = S.data;
+  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); e.custom.undo(); fire("undo"); keepHistory(); return; }
+  const before = S.data, was = S.pageId;
   if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
   S.redo.push(e);
   fire("undo");
+  // Undoing a new or duplicated page while on it goes back to the page it was made from, not the next one along.
+  const gone = !S.shown.pages.some((p) => p.id === was);
+  if (gone && e.from && e.from !== was && S.shown.pages.some((p) => p.id === e.from)) go(e.from, false);
   revealChange(e.inverse, before, "Undid", e.label);
 }
 
 function redo() {
   const e = S.redo.pop();
   if (!e) return;
-  if (e.custom) { S.undo.push(e); E?.select([]); e.custom.redo(); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); e.custom.redo(); fire("undo"); keepHistory(); return; }
   const before = S.data;
   if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
   S.undo.push(e);
   fire("undo");
   revealChange(e.ops, before, "Redid", e.label);
+}
+
+// An edit inside a board on another page: that page opens and says what was undone or redone.
+function showBoardOf(e, verb) {
+  const f = e.custom?.data?.board, b = f && S.shown.boards[f];
+  if (!b || pageOf(b) === S.pageId) return;
+  go(pageOf(b), true);
+  const name = S.shown.pages.find((p) => p.id === pageOf(b))?.name;
+  toast(`${verb} ${e.label ? `“${e.label}”` : "a change"}${name ? ` on ${name}` : ""}`);
 }
 
 // What an undo or redo changed must be seen: when it was on another page, that page opens and says what was
@@ -1314,6 +1328,7 @@ function bindUi() {
     }
     if (P?.file && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return; }
     if (P?.file || e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
+    if (document.body.classList.contains("vh-viewing")) return;     // an old version over the design: hands off it
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey) {
       if (e.key === "0" || e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
