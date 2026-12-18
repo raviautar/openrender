@@ -160,6 +160,7 @@ body.chat-open .c-panel { right: 370px; }
 
 @media (max-width: 640px) {
   #chat-panel { width: 100%; }
+  .c-card { width: calc(100vw - 16px); }   /* a phone: the box spans the screen, under or over its pin */
   .c-panel { left: 10px; width: auto; }
 }
 

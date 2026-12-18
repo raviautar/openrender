@@ -424,6 +424,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   /* a fingertip that lands just beside a board name's icon still hits it (the icon is 14 px) */
   .board-label button { position: relative; }
   .board-label .icon { gap: 12px; }
+  /* New doc from inside a doc, and Add slide (the strip under the slide has its +), wait for the laptop */
+  #doc-new-btn, #add-slide-btn { display: none !important; }
   .board-label button::before { content: ""; position: absolute; inset: -10px -6px; }
 }
 /* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */

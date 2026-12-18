@@ -279,6 +279,7 @@ body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8e
 @media (max-width: 720px) {
   body.slides-mode { --strip-w: 0px; --strip-h: 72px; --notes-h: 88px; }
   body.slides-mode.strip-off, body.slides-mode.slides-grid { --strip-h: 0px; }
+  body.slides-mode:has(#slide-notes textarea:placeholder-shown:not(:focus)) { --notes-h: 44px; }   /* no notes yet: one line to tap into */
   body.slides-mode #stage, body.slides-mode #pins { bottom: calc(var(--notes-h) + var(--strip-h)); }
   body.slides-mode .toolbar { bottom: calc(var(--notes-h) + var(--strip-h) + 12px); }
   #slide-strip { top: auto; bottom: var(--notes-h); right: var(--right-w); width: auto; height: var(--strip-h);
