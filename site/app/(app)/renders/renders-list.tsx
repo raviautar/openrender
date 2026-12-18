@@ -14,6 +14,19 @@ const stamp = (iso: string, year = false) => new Date(iso)
   .toLocaleString("en-GB", { day: "numeric", month: "short", year: year ? "numeric" : undefined, hour: "2-digit", minute: "2-digit" })
   .replace(",", "");
 
+// A box being typed in on a phone: once the keyboard is up, the page scrolls so the box shows above it (iOS leaves a
+// box that got its focus from the page, not a tap, where it was, under the keyboard).
+function keepInSight(el: HTMLElement) {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const check = () => {
+    const r = el.getBoundingClientRect(), bottom = vv.offsetTop + vv.height - 56;
+    if (document.activeElement === el && r.bottom > bottom) window.scrollBy({ top: r.bottom - bottom, behavior: "smooth" });
+  };
+  vv.addEventListener("resize", check, { once: true });
+  setTimeout(check, 400);
+}
+
 function name(r: Render, local = true) {
   if (r.title?.trim() && !/^Untitled( \w+)?$/.test(r.title.trim())) return r.title;
   const kind = KIND_LABEL[r.type] || "Render";
@@ -233,7 +246,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 <span className="app-name">
                   {renaming === r.id
                     ? <input className="app-title app-rename" defaultValue={r.title} aria-label="Name" maxLength={200} autoFocus
-                        onFocus={(e) => e.currentTarget.select()}
+                        onFocus={(e) => { e.currentTarget.select(); keepInSight(e.currentTarget); }}
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
