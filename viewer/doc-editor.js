@@ -818,11 +818,32 @@ export function createEditor(root, opts = {}) {
     if (opts.suggesting?.()) { opts.onSuggestInput?.(e, sel, api); return; }
     const multi = sel.a.bid !== sel.f.bid;
     if (t === "insertFromDrop") { e.preventDefault(); return; }
+    // A triple click (or a drag to the start of the next line) ends the selection at the very start of the next block.
+    // Typing replaces the words up to the end of the line before, and deleting whole paragraphs takes them out; the
+    // next block (a heading, a list item) stays as it is instead of joining the typed words.
+    let cut = sel;
+    if (multi && !sel.a.cell && !sel.f.cell && sel.f.off === 0 && /^(insert|delete)/.test(t) && t !== "insertFromPaste") {
+      const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid), P = E.blocks[ifi - 1];
+      if (ifi > ia && P && (isText(P) || P.type === "code")) {
+        if (t.startsWith("delete") && sel.a.off === 0) {
+          e.preventDefault();
+          remember(true);
+          const keep = E.blocks[ifi];
+          E.blocks.splice(ia, ifi - ia);
+          reconcile();
+          caret(keep.id, 0);
+          changed("shape");
+          return;
+        }
+        cut = { ...sel, f: { bid: P.id, off: P.type === "code" ? (P.text || "").length : textOf(P).length } };
+      }
+    }
     if (multi || (sel.a.cell && sel.f.cell && (sel.a.cell[0] !== sel.f.cell[0] || sel.a.cell[1] !== sel.f.cell[1]))) {
       if (/^(insert|delete)/.test(t) && t !== "insertFromPaste") {
         e.preventDefault();
-        remember(true);
-        deleteSelection(sel);
+        // Typing over a selection is one step with the words typed after it: one Undo brings the selected words back.
+        remember(!(t === "insertText" || t === "insertReplacementText"));
+        deleteSelection(cut);
         const s2 = getSel();
         if (t === "insertText" || t === "insertReplacementText") { if (e.data && s2) insertTextAt(s2, e.data); }
         else if (t === "insertParagraph" && s2) enter(s2);
