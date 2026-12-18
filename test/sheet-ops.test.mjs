@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { chartData } from "../viewer/sheet-chart.js";
+import { chartData, chartSvg, withUnit } from "../viewer/sheet-chart.js";
 
 function book(values) {
   const model = { book: emptyBook(), sheets: { s1: emptySheet() } };
@@ -194,6 +194,20 @@ test("a chart of data rows has no header; a word over years is one", () => {
   const y = chartData(e, "s1", "A4:B5");
   assert.equal(y.head, true);
   assert.equal(y.series[0].name, "2025");
+});
+
+test("a chart's axis and tips show the cells' money sign or percent", () => {
+  const m = book([["Item", "Budget", "Share"], ["Salaries", "$120,000", "60%"], ["Rent", "$9,200", "5%"], ["Ads", "-$4,000", "35%"]]);
+  const e = createEngine(m);
+  assert.equal(chartData(e, "s1", "A1:B4").unit, "$");
+  assert.equal(chartData(e, "s1", "A1:A4").unit, "");
+  assert.equal(chartData(e, "s1", "A1:C4").unit, "", "money and percent together: no unit");
+  assert.equal(chartData(e, "s1", "C1:C4").unit, "%");
+  assert.match(chartSvg({ type: "bar" }, chartData(e, "s1", "A1:B4"), { w: 400, h: 240 }), />\$100K<\/text>/); assert.match(chartSvg({ type: "bar" }, chartData(e, "s1", "A1:B4"), { w: 400, h: 240 }), /Salaries: \$120K</);
+  assert.equal(chartData(createEngine(book([["Item", "Q1"], ["Salaries", 120000], ["Rent", "$9,200"]])), "s1", "A1:B3").unit, "$", "a bare number among $ ones");
+  assert.equal(withUnit(-4000, "$"), "-$4,000");
+  assert.equal(withUnit(0.35, "%"), "35%");
+  assert.equal(withUnit(0.07, "%"), "7%");
 });
 
 test("a second chart of the same data goes under the first, not on it", () => {
