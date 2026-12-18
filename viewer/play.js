@@ -237,7 +237,9 @@ export function initPlay(D) {
     return true;
   }
 
-  addEventListener("resize", layout);
+  // The stage changes size with the window, and also when the header hides or full screen starts.
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => layout()).observe(stageEl);
+  else addEventListener("resize", layout);
   document.addEventListener("keydown", (e) => {
     if (!P.file || e.target.closest?.("input, textarea, select, [contenteditable], dialog, .menu")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;

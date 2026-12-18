@@ -9,7 +9,7 @@
 //   z() -> zoom, pageId() -> the page shown (null on a whiteboard), pages() -> [{id, name}], go(pageId)
 //   centerOn(x, y, z?), board(file) -> {x, y, w, h, title, page} | null, note(id) -> {x, y, box, kind, text, page} | null
 //   item(id) -> {x, y, box, kind, text, page} | null        a whiteboard's item
-//   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool
+//   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus()
 // }
 
 import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
@@ -550,6 +550,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   // Go to a thread: its page, its pin in the middle, its popover open.
   async function focusThread(tid) {
+    // A thread opened while playing (from All comments): back to the design first, where its pin is.
+    if (host.focusOpen()) host.leaveFocus?.();
     if (!threads.state.loaded) await threads.load();
     let t = threads.thread(tid);
     if (!t) { await threads.load(); t = threads.thread(tid); }     // made a moment ago, perhaps

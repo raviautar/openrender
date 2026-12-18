@@ -1383,6 +1383,7 @@ export function commentHost() {
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,
+    leaveFocus: () => P?.back(),
   };
 }
 
