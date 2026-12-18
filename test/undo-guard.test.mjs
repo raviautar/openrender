@@ -66,3 +66,20 @@ test("words typed while an agent put an element before theirs find the element b
   assert.equal(B.findByWords(page(`  <p>Same</p>\n  <p>Same</p>\n`), "p", "Same"), null);
   assert.equal(B.findByWords(changed, "p", "Gone"), null);
 });
+
+test("two steps on the same element undo in order with nothing changed outside (style spacing, line breaks, entities)", () => {
+  const S = page(`  <p style="color:red;font-size:12px">First</p>\n  <p>\n    Second\n  </p>\n`);
+  for (const steps of [
+    [[{ op: "move", path: [0, 0], index: 1 }], [{ path: [0, 1], tag: "p", style: { color: "blue" } }]],
+    [[{ op: "move", path: [0, 1], index: 0 }], [{ path: [0, 0], tag: "p", text: "X" }]],
+    [[{ op: "insert", parent: [0], index: 0, html: "<p>\n    Copy\n  </p>" }], [{ path: [0, 0], tag: "p", text: "X" }]],
+    [[{ op: "insert", parent: [0], index: 0, html: "<p>a<br/>b &amp; c</p>" }], [{ path: [0, 0], tag: "p", text: "X" }]],
+    [[{ path: [0, 0], tag: "p", css: "color:green" }], [{ path: [0, 0], tag: "p", style: { top: "4px" } }], [{ op: "move", path: [0, 0], index: 1 }]],
+  ]) {
+    let s = S; const done = [];
+    for (const e of steps) { const r = B.applyEdits(s, e); done.push(r); s = r.text; }
+    for (let i = done.length - 1; i >= 0; i--) s = B.applyEdits(s, done[i].inverse).text;
+    for (const r of done) s = B.applyEdits(s, r.checked).text;
+    assert.equal(s, done.at(-1).text, JSON.stringify(steps));
+  }
+});

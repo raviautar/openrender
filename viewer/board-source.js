@@ -408,24 +408,38 @@ function insertAt(s, root, parentPath, index, html, lead) {
   return { text: out, path: parentPath.concat(i), n: countElements(html), lead: pre };
 }
 
-// What an undo or a redo expects to find before it writes: the values a change set (was), or the exact markup of
-// the elements an edit to the tree takes (expect). The file may have changed since (an agent, another tab):
-// found something else there, it is refused, so it never writes over or removes a neighbour that moved into place.
+// What an undo or a redo expects to find before it writes: the values a change set (was), or what the elements
+// an edit to the tree takes are (expect: each one's tag, attributes, style and words). The file may have changed
+// since (an agent, another tab): found something else there, it is refused, so it never writes over or removes a
+// neighbour that moved into place. Compared as values, not bytes: an undo of a change gives the same values back
+// written its own way (style spacing, entities, line breaks).
 const GONE = "that element is not in the board any more";
+const words = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+const styleSig = (css) => parseStyle(css || "").map(([p, v]) => p + ":" + v).sort().join(";");
+function sigOf(s, k) {
+  const attrs = k.attrs.filter((a) => a.name !== "style").map((a) => a.name + "=" + (a.value ?? "")).sort().join(",");
+  return k.tag + "|" + attrs + "|" + styleSig(attrOf(k, "style")) + "|" + words(textOf(k, s));
+}
 function spanAt(s, path, count = 1) {
   if (!Array.isArray(path) || !path.length) return null;
   const p = path.length > 1 ? nodeAt(parse(s), path.slice(0, -1)) : bodyOf(parse(s));
   const k = p ? kids(p) : [], i = path[path.length - 1], n = Math.max(1, Number(count) || 1);
   if (!Number.isInteger(i) || i < 0 || i + n > k.length) return null;
-  return s.slice(k[i].start, k[i + n - 1].end);
+  return k.slice(i, i + n).map((x) => sigOf(s, x)).join("\n");
 }
 function valuesOf(s, e) {
   const v = inverseChange(s, e);
   delete v.path; delete v.tag;
   return v;
 }
+function norm(v) {
+  const o = { ...v };
+  if (o.text != null) o.text = words(o.text);
+  if (o.css != null) o.css = styleSig(o.css);
+  return JSON.stringify(o);
+}
 function check(s, e) {
-  if (e.was && JSON.stringify(valuesOf(s, { path: e.path, tag: e.tag, ...e.was })) !== JSON.stringify(e.was)) throw new ChangeError(GONE);
+  if (e.was && norm(valuesOf(s, { path: e.path, tag: e.tag, ...e.was })) !== norm(e.was)) throw new ChangeError(GONE);
   if (e.expect != null && e.op !== "insert" && spanAt(s, e.path, e.op === "replace" ? e.count : 1) !== e.expect) throw new ChangeError(GONE);
 }
 

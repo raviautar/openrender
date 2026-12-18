@@ -705,7 +705,9 @@ export function initInspect(D, { readOnly = false } = {}) {
         if (res?.ok) {
           const m = models.get(file);
           const root = B.parse(next);
-          if (m) m.then((mm) => { mm.text = next; mm.root = root; }).catch(() => {});
+          // The model's paths are the live board's: kept with the file they came from while that board still
+          // shows an older one (its reload held for typing, an agent having written meanwhile).
+          if (m) m.then((mm) => { if (mm.text === text) { mm.text = next; mm.root = root; } }).catch(() => {});
           hashes.set(file, B.textHash(next));
           if (I.active && I.file === file && I.src) { I.srcStyle = srcStyleOf(root, I.src); emit(); }
           D.hooks.boardWritten?.(file);
