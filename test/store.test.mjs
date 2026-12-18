@@ -186,6 +186,17 @@ test("a whiteboard write the watcher hears of late is still the store's own, not
   assert.equal(store.wroteRecently(w.id, "whiteboard.json", 0), false, "an edit from outside, later");
 });
 
+test("a file copied in a minute later with an old time (cp -p) is an edit from outside, not the store's own write", async (t) => {
+  const { store } = setup(t);
+  const w = store.create({ type: "whiteboard" });
+  store.boardOps(w.id, [{ op: "item.add", id: "s1", item: { kind: "sticky", x: 0, y: 0, w: 100, h: 100, text: "Hi" } }]);
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  const at = real();
+  Date.now = () => at + 60000;   // the file's time still matches the store's write, but that was a minute ago
+  assert.equal(store.wroteRecently(w.id, "whiteboard.json", 0), false);
+});
+
 test("a new artifact's files are the store's own writes, so its first version isn't an edit on disk", async (t) => {
   const { store } = setup(t);
   for (const type of ["whiteboard", "design", "doc", "sheet"]) {
