@@ -170,3 +170,28 @@ test("preview keeps the shape of a page", () => {
   assert.equal(p.aspect, 2);
   assert.deepEqual(p.boxes, [{ kind: "board", x: 0, y: 0, w: 1, h: 0.5 }]);
 });
+
+test("a whiteboard write the watcher hears of late is still the store's own, not an edit on disk; a later one from outside isn't", async (t) => {
+  const { store, dataDir } = setup(t);
+  const w = store.create({ type: "whiteboard" });
+  store.boardOps(w.id, [{ op: "item.add", id: "s1", item: { kind: "sticky", x: 0, y: 0, w: 100, h: 100, text: "Hi" } }]);
+  assert.equal(store.wroteRecently(w.id, "whiteboard.json"), true);
+  // The watcher's event comes after the 1 second window (here: a window of 0), on a busy machine.
+  assert.equal(store.wroteRecently(w.id, "whiteboard.json", 0), true, "the file's time says it was this write");
+  // Someone edits the file by hand a while later.
+  const file = path.join(dataDir, "artifacts", w.id, "whiteboard.json");
+  fs.appendFileSync(file, " ");
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(file, later, later);
+  assert.equal(store.wroteRecently(w.id, "whiteboard.json", 0), false, "an edit from outside, later");
+});
+
+test("a new artifact's files are the store's own writes, so its first version isn't an edit on disk", async (t) => {
+  const { store } = setup(t);
+  for (const type of ["whiteboard", "design", "doc", "sheet"]) {
+    const a = store.create({ type });
+    const files = fs.readdirSync(path.join(store.artifactsDir, a.id), { recursive: true })
+      .filter((f) => fs.statSync(path.join(store.artifactsDir, a.id, f)).isFile());
+    for (const f of files) assert.equal(store.wroteRecently(a.id, f.split(path.sep).join("/")), true, `${type}: ${f}`);
+  }
+});
