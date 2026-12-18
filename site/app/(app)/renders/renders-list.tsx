@@ -166,11 +166,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   return (
     <>
-      <div className="app-stats">
+      {/* A brand-new account has nothing to count: the blank slate below says so, not three zeros. */}
+      {items.length > 0 && <div className="app-stats">
         <div><strong><CountUp value={items.length} /></strong><span>{items.length === 1 ? "Render" : "Renders"}</span></div>
         <div><strong><CountUp value={count("design")} /></strong><span>{count("design") === 1 ? "Design" : "Designs"}</span></div>
         <div><strong><CountUp value={count("doc")} /></strong><span>{count("doc") === 1 ? "Doc" : "Docs"}</span></div>
-      </div>
+      </div>}
       {/* Nothing to find or filter until there are renders; kinds to pick from once there are two. */}
       {items.length > 0 && <div className="app-tools">
         <label className="app-search">
