@@ -289,7 +289,9 @@ function exportCtx() {
 async function share() {
   const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
   const base = pub.publicUrl || location.origin;
-  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}`, exportCtx: exportCtx() });
+  // A doc with tabs shares the tab being read, as a heading link does.
+  const tab = A.type === "doc" && design?.tabCount?.() > 1 ? new URLSearchParams(location.hash.slice(1)).get("tab") : null;
+  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}${tab ? `#tab=${encodeURIComponent(tab)}` : ""}`, exportCtx: exportCtx() });
 }
 
 // "About Artboard 1, Home: " for the selection, to start a chat message with.

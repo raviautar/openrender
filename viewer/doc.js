@@ -62,6 +62,8 @@ export async function startDoc(A, ctx) {
   right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode">${icon("edit", 15)}<span>Editing</span>${icon("down", 12)}</button>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="doc-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
 
+  // Links copied from the doc use the address the Share dialog gives (the public one when there is one).
+  const origin = () => String(ctx.info?.publicUrl || location.origin).replace(/\/$/, "");
   const titleEl = stage.querySelector(".doc-title");
   const margin = stage.querySelector(".doc-margin");
   const page = stage.querySelector(".doc-page");
@@ -90,7 +92,7 @@ export async function startDoc(A, ctx) {
     onCopyCode: (text) => navigator.clipboard?.writeText(text).then(() => toast("Code copied")),
     onHeadingLink: (b) => {
       const h = headings(E.blocks).find((x) => x.index === E.indexOf(b.id));
-      const link = `${location.origin}/a/${enc(A.id)}#tab=${enc(D.tab)}&h=${enc(h?.slug || "")}`;
+      const link = `${origin()}/a/${enc(A.id)}#tab=${enc(D.tab)}&h=${enc(h?.slug || "")}`;
       navigator.clipboard?.writeText(link).then(() => toast("Link to the heading copied"), () => toast(link));
     },
     onJump: (s) => jumpTo(s),
@@ -106,6 +108,7 @@ export async function startDoc(A, ctx) {
   const bars = initDocBars({
     E, stage,
     page: {
+      origin,
       readOnly: () => !!D.version || A.readOnly,
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
@@ -121,7 +124,7 @@ export async function startDoc(A, ctx) {
   });
 
   const side = initDocSide({
-    E, threads: ctx.threads, id: A.id, margin, stage,
+    E, threads: ctx.threads, id: A.id, margin, stage, origin,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
     flush: () => flush(), ask: (text) => ctx.chat()?.open(text),
@@ -646,6 +649,7 @@ export async function startDoc(A, ctx) {
   return {
     E, side, bars,
     onChange,
+    tabCount: () => D.info.tabs.length,
     refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = r.markdown; D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
@@ -739,7 +743,7 @@ export async function startDoc(A, ctx) {
       // A phone reloads its own way (pull down), as on the other kinds.
       ...(matchMedia("(hover: none) and (pointer: coarse)").matches ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
-        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${origin()}/a/${enc(A.id)}${D.info.tabs.length > 1 ? `#tab=${enc(D.tab)}` : ""}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat()?.open("") },
       ] }) },
       "-",

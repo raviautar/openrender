@@ -324,7 +324,7 @@ export function initDocSide(ctx) {
       if (e.target.closest(".mc-resolve")) { resolveThread(t.id); return; }
       if (e.target.closest(".mc-more")) {
         openMenu(e.target.closest(".mc-more"), [
-          { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
+          { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${ctx.origin?.() || location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
           ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
         ], { align: "right" });
         return;

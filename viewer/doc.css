@@ -443,6 +443,13 @@ body.doc-outline-on .doc-outline-mark { display: none; }
   position: fixed; top: var(--top-h); right: 0; bottom: 0; z-index: 22; width: 360px; display: flex; flex-direction: column;
   background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(21, 32, 56, 0.06);
 }
+/* On a phone the version list takes the screen; a version picked from it takes the screen in turn (its bar leads back). */
+@media (max-width: 640px) {
+  .doc-panel.history { width: 100%; }
+  body.doc-panel-open:has(.doc-panel.history) #doc-stage, body.doc-panel-open:has(.doc-panel.history) .subbar { right: 0; }
+  body.doc-viewing-version .doc-panel.history { display: none; }
+  .doc-version-bar { flex-wrap: wrap; row-gap: 8px; }
+}
 .dp-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
 .dp-head .title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
 .dp-tabs { display: flex; gap: 2px; padding: 8px 10px 4px; }
@@ -549,6 +556,19 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
   #doc-stage { position: static; overflow: visible; }
   .tbl-wrap { overflow: visible; -webkit-mask-image: none !important; mask-image: none !important; }
+  #find-bar, .doc-panel, .toasts, .doc-version-bar, .doc-outline-pinned, .doc-card, .menu, .doc-textbar, .doc-drop, .tbl-add { display: none !important; }
+  /* Paper is white: in dark mode the page prints in its light colours, not pale ink on white. */
+  #doc-stage {
+    color-scheme: light; background: #fff !important;
+    --surface: #fff; --surface-2: #eef3fc; --ink: #152038; --ink-2: #2a3654; --muted: #5b6886; --faint: #8a96b0; --line: #dbe4f3; --line-strong: #c6d3ea; --accent: #3d6df2;
+    --doc-callout: #e7eefc; --doc-callout-tip: #e1f4e8; --doc-callout-important: #eee6fd; --doc-callout-warning: #fdf0dc; --doc-callout-caution: #fde6e6;
+    --doc-code: #f3f5f9;
+    --doc-comment: #fde6c2; --doc-comment-line: #eaa94a; --doc-comment-on: #fbd49a;
+    --doc-ins: #1e8a4c; --doc-ins-bg: rgba(30, 138, 76, 0.07); --doc-del: #c0392b;
+    --doc-add-bg: #e3f5e9; --doc-rem-bg: #fde5e5;
+    --doc-c-gray: #6b7280; --doc-c-red: #c0392b; --doc-c-orange: #c2620a; --doc-c-yellow: #a17c00; --doc-c-green: #1e8a4c; --doc-c-blue: #2a5bd7; --doc-c-purple: #7a3fd1; --doc-c-pink: #c03a83;
+    --doc-h-gray: #e9ebef; --doc-h-red: #fde2e1; --doc-h-orange: #fde9d4; --doc-h-yellow: #fff3b0; --doc-h-green: #dcf3e4; --doc-h-blue: #dfe9ff; --doc-h-purple: #ece2fd; --doc-h-pink: #fbe0ef;
+  }
 }
 
 .doc-blocks:focus, .doc-blocks:focus-visible, .doc-title:focus, .doc-title:focus-visible, .doc-blocks .cell:focus-visible { outline: 0; box-shadow: none; }
@@ -556,7 +576,9 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 
 /* ---------- find: the match being shown, while the find box has the focus */
 ::highlight(or-find) { background: #fde68a; color: inherit; }
-@media (prefers-color-scheme: dark) { ::highlight(or-find) { background: #8a6d1a; } }
+/* Dark as the app's theme says (its own setting, or the system's when it follows the system). */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) ::highlight(or-find) { background: #8a6d1a; } }
+:root[data-theme="dark"] ::highlight(or-find) { background: #8a6d1a; }
 
 /* A phone with no mouse: the doc reads first. The insert dock shows while you're writing in the doc, not over the
    text you're reading. */

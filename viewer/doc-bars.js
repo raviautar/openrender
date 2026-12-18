@@ -410,7 +410,7 @@ export function initDocBars(ctx) {
     c.addEventListener("click", (e) => {
       if (e.target.closest(".lp-url")) { e.preventDefault(); closeCard(); openLink(href); return; }
       const a = e.target.closest("[data-a]")?.dataset.a;
-      if (a === "copy") { const full = href.startsWith("#") ? location.origin + location.pathname + href : href; navigator.clipboard?.writeText(full); closeCard(); return; }
+      if (a === "copy") { const full = href.startsWith("#") ? (page.origin?.() || location.origin) + location.pathname + href : href; navigator.clipboard?.writeText(full); closeCard(); return; }
       if (a === "edit") { E.setSel(pt(start), pt(end)); linkCard(linkEl, href); return; }
       if (a === "remove") { closeCard(); E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); }
     });
