@@ -17,7 +17,7 @@ export type HostCard = { preview: Record<string, unknown> | null; thumbnail: { b
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
 export type HostBrowser = { path: string; ready(): Promise<unknown> };
-export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null }): {
+export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;

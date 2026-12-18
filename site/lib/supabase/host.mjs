@@ -121,7 +121,8 @@ const jsonOut = (status, obj, extra = {}) => ({ status, headers: { "content-type
 // browser: {path, ready()} for a Chromium the person's app starts for PNG and PDF exports and board pictures (ready()
 // resolves once it can run, e.g. unpacked), or null for none. With one, each person's app also listens on 127.0.0.1,
 // so the browser can open their boards as it does on the laptop.
-export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null } = {}) {
+// offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
+export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
@@ -177,8 +178,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let size = -1;
     try { size = fs.statSync(f).size; } catch {}
     if (size > 0) return;
-    const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/.thumbs/${name}`);
-    if (error || !data) { if (size === 0) fs.rmSync(f, { force: true }); return; }
+    // Just taken in another instance: it lands in the bucket a moment after its address went out.
+    let data = null;
+    for (let i = 0; i < 4 && !data; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 800));
+      const got = await supabase.storage.from(BUCKET).download(`${user.id}/.thumbs/${name}`);
+      if (!got.error) data = got.data;
+    }
+    if (!data) { if (size === 0) fs.rmSync(f, { force: true }); return; }
     fs.mkdirSync(thumbDir(p), { recursive: true });
     fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
   }
@@ -188,18 +195,24 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = people.get(user?.id);
     if (!p || !browser) return;
     const until = Date.now() + waitMs;
-    while (p.app.thumbs.pending > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 500));
-    let names = [];
-    try { names = fs.readdirSync(thumbDir(p)).filter((n) => THUMB_NAME.test(n) && !p.thumbsSent.has(n)); } catch {}
-    for (const name of names) {
-      const f = path.join(thumbDir(p), name);
-      let buf;
-      try { buf = fs.readFileSync(f); } catch { continue; }
-      if (!buf.length) continue;
-      const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
-      if (error) { console.error("renders: thumb", error.message); continue; }
-      p.thumbsSent.add(name);
-    }
+    // Each picture goes up as soon as it's taken: its address is already out.
+    const send = async () => {
+      let names = [];
+      try { names = fs.readdirSync(thumbDir(p)).filter((n) => THUMB_NAME.test(n) && !p.thumbsSent.has(n)); } catch {}
+      for (const name of names) {
+        let buf;
+        try { buf = fs.readFileSync(path.join(thumbDir(p), name)); } catch { continue; }
+        if (!buf.length) continue;
+        p.thumbsSent.add(name);
+        const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
+        if (error) { p.thumbsSent.delete(name); console.error("renders: thumb", error.message); }
+      }
+    };
+    do {
+      await send();
+      if (p.app.thumbs.pending > 0) await new Promise((r) => setTimeout(r, 500));
+    } while (p.app.thumbs.pending > 0 && Date.now() < until);
+    await send();
   }
 
   // Requests that start the browser: they wait for it to be ready (a serverless Chromium unpacks on first use).
@@ -585,7 +598,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p === "/api/info") {
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
-        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: !!browser, browser: !!browser, local: false, hosted: true, home: "/renders" }); } catch { return r; }
+        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: !!offersExport, browser: !!offersExport, local: false, hosted: true, home: "/renders" }); } catch { return r; }
       }
       if (p === "/api/artifacts") {
         if (method === "GET") return jsonOut(200, await list(supabase, user));

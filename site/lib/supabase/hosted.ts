@@ -2,6 +2,7 @@
 // whose cookies came with the request.
 
 import "server-only";
+import fs from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
@@ -25,6 +26,8 @@ const SKIP_FLAGS = /^--(headless|disable-web-security|allow-running-insecure-con
 function hostBrowser(): HostBrowser | null {
   if (process.env.OPENRENDER_BROWSER === "none") return null;
   if (process.env.VERCEL) {
+    // Only the function that carries it (next.config.ts: the browser route and the MCP) has one.
+    if (!fs.existsSync(path.join(process.cwd(), "node_modules", "@sparticuz", "chromium", "bin", "chromium.br"))) return null;
     let ready: Promise<string> | null = null;
     return {
       path: path.join("/tmp", "chromium"),
@@ -42,8 +45,11 @@ function hostBrowser(): HostBrowser | null {
   return local ? { path: local, ready: async () => local } : null;
 }
 
+// Exports are offered wherever a browser runs them: on Vercel, the browser function.
+const offersExport = () => process.env.OPENRENDER_BROWSER !== "none" && (!!process.env.VERCEL || !!process.env.OPENRENDER_BROWSER?.trim());
+
 export function theHost(): Host {
-  return (host ||= createHost({ repoRoot: repoRoot(), browser: hostBrowser() }));
+  return (host ||= createHost({ repoRoot: repoRoot(), browser: hostBrowser(), offersExport: offersExport() }));
 }
 
 type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };

@@ -533,6 +533,8 @@ async function loadThumbs(pageId = S.pageId) {
     Object.assign(S.thumbs, j.thumbs);
     for (const it of S.items.values()) showThumb(it);
     if (was !== j.available || Object.keys(j.thumbs).length) scheduleLive();
+    // Pictures still being taken: ask again in a while (the hosted site has no live events to say they're done).
+    if (j.pending > 0 && pageId === S.pageId) thumbsSoon(4000);
   } catch {}
 }
 function thumbsSoon(ms = 1200) {
