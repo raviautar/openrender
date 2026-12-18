@@ -1596,15 +1596,17 @@ export function createEditor(root, opts = {}) {
   // Select words of a block (find, a comment's words).
   // Show a hidden block: open only the folded headings and closed toggles it sits under, not every one in the doc.
   function reveal(i) {
-    let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9;
+    let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
     for (let k = i - 1; k >= 0; k--) {
       const x = E.blocks[k], xi = x.indent || 0;
-      if (x.type === "toggle" && xi < need && !x.open) { x.open = true; dirty(x); draw(x); }
+      if (x.type === "toggle" && xi < need && !x.open) { x.open = true; dirty(x); draw(x); opened = true; }
       need = Math.min(need, xi);
       const h = /^h[123]$/.test(x.type) ? Number(x.type[1]) : 0;
       if (h && h < lvl) { E.folded.delete(x.id); lvl = h; }
     }
     reconcile(); applyVisibility();
+    // A toggle opened to show words stays open, as if clicked, and is saved like a click (no "unsaved changes").
+    if (opened) changed("shape");
   }
 
   // Select words from block bi to block bi2 (the same block when bi2 is left out).
