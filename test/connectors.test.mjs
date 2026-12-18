@@ -118,6 +118,8 @@ test("a stuck end shows on its thing's edge, not across its words", async () => 
   // An end outside the box stays where it is; so does a line with both ends inside.
   assert.deepEqual(edgePoint(400, 50, 300, 50, sticky), [300, 50]);
   assert.deepEqual(edgePoint(150, 50, 100, 50, sticky), [100, 50]);
+  // The other end just outside the edge: the end stops at that end, never behind it (the head would flip).
+  assert.deepEqual(edgePoint(202, 50, 100, 50, sticky), [202, 50]);
   const n = { kind: "arrow", x: 100, y: 50, x2: 400, y2: 50, from: "n:s" };
   const e = shownEnds(n, (k) => (k === "n:s" ? sticky : null));
   assert.equal(Math.round(e.x), 204);

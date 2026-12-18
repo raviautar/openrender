@@ -18,7 +18,7 @@ export function edgePoint(ox, oy, px, py, b, gap = 4) {
   if (!b || !(b.w > 0) || !(b.h > 0) || !inside(px, py) || inside(ox, oy)) return [px, py];
   const dx = px - ox, dy = py - oy, len = Math.hypot(dx, dy) || 1;
   const near = (o, d, lo, hi) => (d > 0 ? (lo - o) / d : d < 0 ? (hi - o) / d : -Infinity);
-  const t = Math.max(near(ox, dx, b.x, b.x + b.w), near(oy, dy, b.y, b.y + b.h)) - gap / len;
+  const t = Math.max(0, Math.max(near(ox, dx, b.x, b.x + b.w), near(oy, dy, b.y, b.y + b.h)) - gap / len);
   return [ox + dx * t, oy + dy * t];
 }
 

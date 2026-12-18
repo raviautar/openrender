@@ -335,9 +335,9 @@ function syncNotes() {
   const ids = nOrder.concat(Object.keys(notes).filter((k) => !nSeen.has(k)));
   const stuck = (n) => isLine(n) && (n.from || n.to);
   const boxOf = (k) => {
-    if (k.startsWith("b:")) return S.shown.boards[k.slice(2)] || null;
+    if (k.startsWith("b:")) { const b = S.shown.boards[k.slice(2)]; return b && pageOf(b) === S.pageId ? b : null; }
     const m = notes[k.slice(2)];
-    return m ? noteBox(m, S.notes.get(k.slice(2))?.el || null) : null;
+    return m && pageOf(m) === S.pageId ? noteBox(m, S.notes.get(k.slice(2))?.el || null) : null;
   };
   const z = new Map(ids.map((id, j) => [id, j]));
   for (const id of ids.filter((k) => !stuck(notes[k])).concat(ids.filter((k) => stuck(notes[k])))) {

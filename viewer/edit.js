@@ -616,8 +616,14 @@ export function initEdit(D) {
           if (ev.shiftKey) [x, y] = snap45(ox, oy, x, y);
           set = which === "p1" ? { x: round(x), y: round(y) } : { x2: round(x), y2: round(y) };
           // The end holds on to what it is dropped on, or lets go.
-          const key = stickAt(x, y, keyName(k));
-          set[which === "p1" ? "from" : "to"] = key;
+          // The handle sits just outside what the end is stuck to, so a small adjust keeps hold of it.
+          const endKey = which === "p1" ? "from" : "to", was = it[endKey];
+          let key = stickAt(x, y, keyName(k));
+          if (!key && was) {
+            const b = boundsOf(was), g = 4 + 6 / S.z;
+            if (b && x >= b.x - g && x <= b.x + b.w + g && y >= b.y - g && y <= b.y + b.h + g) key = was;
+          }
+          set[endKey] = key;
           showStick(key);
         } else if (which === "l" || which === "r") {
           const right = box.x + box.w;
