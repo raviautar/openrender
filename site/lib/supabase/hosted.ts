@@ -33,7 +33,7 @@ function hostBrowser(): HostBrowser | null {
         const name = ["@sparticuz", "chromium"].join("/");
         const { default: chromium } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ name);
         chromium.setGraphicsMode = false;
-        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify(chromium.args.filter((a) => !SKIP_FLAGS.test(a)));
+        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify((chromium.args as string[]).filter((a: string) => !SKIP_FLAGS.test(a)));
         return chromium.executablePath();
       })().catch((e) => { ready = null; throw e; })),
     };
