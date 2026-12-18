@@ -8,7 +8,7 @@
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
 import { parseDoc, serializeDoc, headings, readText, plainOf, slug } from "./doc-md.js";
-import { merge3, mapOffset } from "./doc-edits.js";
+import { merge3, mapOffset, spliceRuns } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide } from "./doc-side.js";
@@ -688,6 +688,42 @@ export async function startDoc(A, ctx) {
     outlineShown: () => showOnPage, setOutlineShown: (v) => setPinned(v),
     marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
     renamed: (title) => hooks.renamed(title),
+    // Find and replace, in the tab on screen: one match (the one find shows) or all of them as one Undo. Words in
+    // text and code; not in tables or while suggesting (a suggestion per match is for another day).
+    // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
+    // typing and Undo carry on there.
+    refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
+    async replaceIn(q, w, all, hit) {
+      if (E.readOnly) return 0;
+      if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return 0; }
+      const needle = q.toLowerCase(), n = needle.length;
+      if (!n) return 0;
+      const swap = (b, at) => {
+        if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, w);
+        else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
+        b.raw = null; b.dirty = true;
+      };
+      const words = (b) => (b.inl ? plainOf(b) : b.type === "code" ? b.text || "" : null);
+      if (!all) {
+        if (!hit || hit.tab !== D.tab) return 0;
+        const b = E.blocks[hit.bi];
+        if (!b || words(b)?.toLowerCase().slice(hit.at, hit.at + n) !== needle) return 0;
+        E.updateBlock(b.id, (x) => swap(x, hit.at));
+        return 1;
+      }
+      let count = 0;
+      E.remember(true);
+      for (const b of E.blocks) {
+        const p = words(b);
+        if (p == null) continue;
+        const low = p.toLowerCase(), at = [];
+        for (let k = low.indexOf(needle); k >= 0; k = low.indexOf(needle, k + n)) at.push(k);
+        for (const k of at.reverse()) swap(b, k);
+        count += at.length;
+      }
+      if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
+      return count;
+    },
     async findIn(q) {
       const needle = q.toLowerCase();
       const out = [];
@@ -705,6 +741,7 @@ export async function startDoc(A, ctx) {
           for (let k = low.indexOf(needle); k >= 0 && needle; k = low.indexOf(needle, k + needle.length)) {
             const at = k;
             out.push({
+              tab: t.id, bi, at,
               label: p.slice(Math.max(0, at - 24), at + needle.length + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
               go: async () => {
                 if (D.tab !== t.id) await openTab(t.id);

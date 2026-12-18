@@ -159,6 +159,11 @@ body.chat-open #find-bar { right: 372px; }
 /* A fixed width, so the bar doesn't jump sideways as the count changes ("1 of 4 · 3 · Comments", "No matches"). */
 #find-bar .count { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; text-align: right; padding-right: 4px; font-variant-numeric: tabular-nums; }
 #find-bar .icon-btn { width: 26px; height: 26px; }
+#find-bar.with-replace { height: auto; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
+#find-bar .rrow { flex-basis: 100%; display: flex; align-items: center; gap: 4px; }
+#find-bar .rrow[hidden] { display: none; }
+#find-bar .rbtn { height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 12px var(--sans); cursor: pointer; }
+#find-bar .rbtn:hover { background: var(--hover, rgba(0,0,0,0.05)); }
 
 /* ---------- share */
 

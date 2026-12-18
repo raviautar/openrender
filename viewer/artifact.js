@@ -132,7 +132,7 @@ async function start() {
       threads, onPanel, chat: () => chat, info: sInfo, prefetch: { info: docInfo, tab: firstTab },
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
   } else if (A.type === "sheet") {
     await threads.load();
     const mod = await import("./sheet.js");
