@@ -822,8 +822,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function deleteSlide(i) {
     const s = slides()[i];
     if (!s) return;
-    await run([{ op: "slide.remove", slide: s.id }], "Delete slide");
-    toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: undo } });
+    if (!(await run([{ op: "slide.remove", slide: s.id }], "Delete slide"))) return;
+    // The toast's Undo undoes this delete only, and goes once it is undone (⌘Z); the slide back is the one shown.
+    const entry = S.undo.at(-1);
+    const t = toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: () => { if (S.undo.at(-1) === entry) undo(); } } });
+    if (entry) {
+      const back = entry.undo;
+      entry.undo = async () => { t.remove(); await back(); const k = indexOf(s.id); if (k >= 0) go(k); };
+    }
   }
   function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }
   async function copySlide(i) {
