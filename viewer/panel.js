@@ -22,6 +22,10 @@ const ITEM_NAMES = { sticky: ["Sticky", "sticky"], text: ["Text", "text"], shape
 const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input" };
 const MAX_ROWS = 1500;
 
+// A board's common sizes (Properties > Board > Size).
+const BOARD_SIZES = [["Phone · 390 × 844", "390x844"], ["Phone small · 375 × 667", "375x667"], ["Tablet · 834 × 1194", "834x1194"],
+  ["Laptop · 1280 × 800", "1280x800"], ["Desktop · 1440 × 900", "1440x900"], ["Wide · 1920 × 1080", "1920x1080"]];
+
 export function initPanel(host, hooks = {}) {
   const btn = document.querySelector("#panel-btn");
   // A deck edits its slides as a design edits its boards: the same element Properties and Code.
@@ -241,7 +245,19 @@ export function initPanel(host, hooks = {}) {
     const b = D.canvas.boards[file];
     if (!b) return;
     const s = section(body, "Board");
-    s.append(field("Name", textOut(b.title || file)), field("Size", textOut(`${Math.round(b.w)} × ${Math.round(b.h)}`)), field("Position", textOut(`${Math.round(b.x)}, ${Math.round(b.y)}`)));
+    // Size and place as fields (a phone screen is 390 × 844), with the common sizes a pick away.
+    const ro = !!D.readOnly || !!b.locked;
+    const set = (v, label) => D.commit([{ op: "board.update", file, set: v }], { label });
+    const pair = (...kids) => { const p = document.createElement("div"); p.className = "sp-pair"; p.append(...kids); return p; };
+    const r = (v) => Math.round(v);
+    const size = `${r(b.w)}x${r(b.h)}`;
+    const presets = BOARD_SIZES.some(([, v]) => v === size) ? BOARD_SIZES : [...BOARD_SIZES, [`Custom ${r(b.w)} × ${r(b.h)}`, size]];
+    s.append(
+      field("Name", textOut(b.title || file)),
+      field("Size", select(presets, size, (v) => { const [w, h] = v.split("x").map(Number); set({ w, h }, "Resize"); }, ro, "board-size")),
+      field("", pair(numIn(r(b.w), "W", (v) => set({ w: v }, "Resize"), ro, { min: 40 }), numIn(r(b.h), "H", (v) => set({ h: v }, "Resize"), ro, { min: 40 }))),
+      field("Position", pair(numIn(r(b.x), "X", (v) => set({ x: v }, "Move"), ro), numIn(r(b.y), "Y", (v) => set({ y: v }, "Move"), ro))),
+    );
     const p = document.createElement("p");
     p.className = "sp-hint";
     p.textContent = "Double-click inside the board to select one of its elements.";
