@@ -307,7 +307,7 @@ export function initPanel(host, hooks = {}) {
 
     // A picture: how it fills its box, a new one, and words for who can't see it. No text settings.
     const pic = info.attrs?.["data-oa-image"] != null || info.tag === "img";
-    const media = pic || /^(video|svg|canvas|iframe|audio)$/.test(info.tag);
+    const media = pic || /^(video|canvas|iframe|audio)$/.test(info.tag); // an svg icon keeps Text: its colour
     if (pic || info.tag === "video") {
       const s = section(body, info.tag === "video" ? "Video" : "Picture");
       if (info.tag === "img" || info.tag === "video") {

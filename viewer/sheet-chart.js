@@ -56,15 +56,20 @@ export function chartData(engine, sid, range, hidden = null, sheet = null) {
   }
   // a scatter's x values: the first numeric column, when there is no label column
   const xNumbers = !labelCol && series.length > 1 ? series[0].values : null;
-  // the values' unit, as their cells show it: a money sign before ($120K on the axis) or a percent
-  const units = new Set();
-  for (const s of xNumbers ? series.slice(1) : series) s.values.forEach((v, i) => {
-    if (v == null) return;
-    const t = txt(rowsIn[i], s.col).trim();
-    const u = /%$/.test(t) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1];
-    if (u) units.add(u); // a bare number takes the column's unit
-  });
-  const unit = units.size === 1 ? [...units][0] : "";
+  // each series' unit, as its cells show it: a money sign before ($120K) or a percent; a bare number among them takes
+  // theirs. The axis has one only when every series shares it.
+  for (const s of series) {
+    const units = new Set();
+    s.values.forEach((v, i) => {
+      if (v == null) return;
+      const t = txt(rowsIn[i], s.col).trim();
+      const u = /%$/.test(t) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1];
+      if (u) units.add(u);
+    });
+    s.unit = units.size === 1 ? [...units][0] : "";
+  }
+  const ys = xNumbers ? series.slice(1) : series;
+  const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
   return { labels, series, head, labelCol, xNumbers, unit, range: { ...g, r2, c2 } };
 }
 
@@ -105,6 +110,7 @@ export const withUnit = (n, unit = "") => unit === "%" ? short(n * 100) + "%" : 
 export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
   const type = chart.type || "bar";
   const num = (n) => withUnit(n, d.unit);
+  const sv = (s, n) => withUnit(n, s?.unit ?? d.unit); // a tip: its own series' unit
   const legend = chart.legend !== false && (d.series.length > 1 || type === "pie");
   const title = chart.title ?? "";
   const top = title ? 34 : 12;
@@ -140,7 +146,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
       const a1 = a0 + (v / total) * Math.PI * 2;
       const large = a1 - a0 > Math.PI ? 1 : 0;
       const p = (a) => `${(cx + rr * Math.cos(a)).toFixed(2)},${(cy + rr * Math.sin(a)).toFixed(2)}`;
-      out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${bg === "transparent" ? "#fff" : bg}" stroke-width="1.5"><title>${esc(d.labels[i])}: ${esc(num(v))}</title></path>`);
+      out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${bg === "transparent" ? "#fff" : bg}" stroke-width="1.5"><title>${esc(d.labels[i])}: ${esc(sv(d.series[0], v))}</title></path>`);
       const mid = (a0 + a1) / 2;
       if (v / total > 0.06) out.push(`<text x="${(cx + rr * 0.62 * Math.cos(mid)).toFixed(1)}" y="${(cy + rr * 0.62 * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">${Math.round((v / total) * 100)}%</text>`);
       a0 = a1;
@@ -180,7 +186,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
     const xp = (x) => L + ((x - xsScale.min) / (xsScale.max - xsScale.min)) * (R - L);
     for (const t of xsScale.ticks) out.push(`<text x="${xp(t).toFixed(1)}" y="${B + 15}" text-anchor="middle" font-size="10.5" fill="${muted}">${esc(short(t))}</text>`);
     d.series.slice(d.xNumbers ? 1 : 0).forEach((s, si) => {
-      s.values.forEach((v, i) => { if (v == null || xs[i] == null) return; out.push(`<circle cx="${xp(xs[i]).toFixed(1)}" cy="${valPos(v).toFixed(1)}" r="3.6" fill="${color(si + (d.xNumbers ? 1 : 0))}" fill-opacity="0.85"><title>${esc(short(xs[i]))}, ${esc(num(v))}</title></circle>`); });
+      s.values.forEach((v, i) => { if (v == null || xs[i] == null) return; out.push(`<circle cx="${xp(xs[i]).toFixed(1)}" cy="${valPos(v).toFixed(1)}" r="3.6" fill="${color(si + (d.xNumbers ? 1 : 0))}" fill-opacity="0.85"><title>${esc(short(xs[i]))}, ${esc(sv(s, v))}</title></circle>`); });
     });
     out.push(`<line x1="${L}" y1="${B}" x2="${R}" y2="${B}" stroke="${muted}" stroke-opacity="0.5"/></svg>`);
     return out.join("");
@@ -208,7 +214,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
         if (type === "area") out.push(`<path d="${dd} L${seg.at(-1)[0].toFixed(1)},${zero.toFixed(1)} L${seg[0][0].toFixed(1)},${zero.toFixed(1)} Z" fill="${color(si)}" fill-opacity="0.18"/>`);
         out.push(`<path d="${dd}" fill="none" stroke="${color(si)}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
       }
-      if (n <= 40) pts.forEach((p, i) => { if (p) out.push(`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(num(s.values[i]))}</title></circle>`); });
+      if (n <= 40) pts.forEach((p, i) => { if (p) out.push(`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(sv(s, s.values[i]))}</title></circle>`); });
     });
   } else {
     const k = stacked ? 1 : d.series.length;
@@ -222,7 +228,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
         else { a = 0; b2 = v; }
         const p1 = valPos(a), p2 = valPos(b2);
         const off = catPos(i) - inner / 2 + (stacked ? 0 : si * bw);
-        const tip = `<title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(num(v))}</title>`;
+        const tip = `<title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(sv(s, v))}</title>`;
         if (horizontal) out.push(`<rect x="${Math.min(p1, p2).toFixed(1)}" y="${off.toFixed(1)}" width="${Math.abs(p2 - p1).toFixed(1)}" height="${Math.max(1, bw - 1.5).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
         else out.push(`<rect x="${off.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, bw - 1.5).toFixed(1)}" height="${Math.abs(p2 - p1).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
       });

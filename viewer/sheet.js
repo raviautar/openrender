@@ -721,7 +721,9 @@ export async function startSheet(A, ctx) {
     // In a formula, after = ( , or an operator: the arrows point at a cell and put in its reference, from the cell
     // being typed in; again moves it, Shift+arrow stretches it to a range (as in Excel and Google Sheets).
     const AR = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
-    if (AR && E.formula && !e.metaKey && !e.ctrlKey && !e.altKey && el.selectionStart === el.selectionEnd && pointable()) {
+    // Arrows point at cells while a new entry is typed, or after a click pointed at one; editing a formula already
+    // there (F2, a double-click) they move the caret, as in Excel.
+    if (AR && E.formula && (E.origin === "type" || E.point) && !e.metaKey && !e.ctrlKey && !e.altKey && el.selectionStart === el.selectionEnd && pointable()) {
       e.preventDefault();
       const live = !!(E.point && el.selectionStart === E.point.end && E.point.cur);
       const cur = live ? E.point.cur : { r: E.r, c: E.c };
@@ -1176,13 +1178,20 @@ export async function startSheet(A, ctx) {
   X.focusSink = focusSink;
   let pasteValues = false;
   addEventListener("keydown", () => { lastClick.t = 0; }, true);
-  // The focus fell to the page (a menu went away with the item clicked in it, a chart was added): the grid takes the
-  // key, as if it had kept the focus. Letters and copy or paste follow the focus by themselves.
+  // The focus fell to the page after a click on the grid's own things (a menu went away with the item clicked in it,
+  // a chart was added from the dock): the grid takes the key, as if it had kept the focus. Not after a click in a
+  // panel, the chat or a comment, nor with words selected there. Letters and copy or paste follow the focus by
+  // themselves.
+  let lastDown = null;
+  addEventListener("pointerdown", (e) => { lastDown = e.target; }, true);
   addEventListener("keydown", (e) => {
-    if (document.activeElement !== document.body || G.editing || e.isComposing || document.querySelector(".menu:not([hidden]), dialog[open]")) return;
+    if (document.activeElement !== document.body || G.editing || e.isComposing || e.key === "Tab" || e.key === "Process" || e.key === "Dead") return;
+    if (!lastDown || !(stage.contains(lastDown) || lastDown.closest?.(".sx-dock, .sx-tabs, .menu"))) return;
+    if (document.querySelector(".menu:not([hidden]), dialog[open]") || !getSelection()?.isCollapsed) return;
     focusSink();
+    if (document.activeElement !== sink) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (e.key.length === 1 && (!mod || /^[cvx]$/i.test(e.key))) return;
+    if (e.key.length === 1 && !(e.key === " " && (e.shiftKey || e.ctrlKey)) && (!mod || /^[cvx]$/i.test(e.key))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
     sink.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }));

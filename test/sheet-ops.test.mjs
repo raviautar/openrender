@@ -201,7 +201,10 @@ test("a chart's axis and tips show the cells' money sign or percent", () => {
   const e = createEngine(m);
   assert.equal(chartData(e, "s1", "A1:B4").unit, "$");
   assert.equal(chartData(e, "s1", "A1:A4").unit, "");
-  assert.equal(chartData(e, "s1", "A1:C4").unit, "", "money and percent together: no unit");
+  const both = chartData(e, "s1", "A1:C4");
+  assert.equal(both.unit, "", "money and percent together: no unit on the axis");
+  assert.deepEqual(both.series.map((s) => s.unit), ["$", "%"], "each series keeps its own");
+  assert.match(chartSvg({ type: "bar" }, both, { w: 400, h: 240 }), /Share · Ads: 35%/);
   assert.equal(chartData(e, "s1", "C1:C4").unit, "%");
   assert.match(chartSvg({ type: "bar" }, chartData(e, "s1", "A1:B4"), { w: 400, h: 240 }), />\$100K<\/text>/); assert.match(chartSvg({ type: "bar" }, chartData(e, "s1", "A1:B4"), { w: 400, h: 240 }), /Salaries: \$120K</);
   assert.equal(chartData(createEngine(book([["Item", "Q1"], ["Salaries", 120000], ["Rent", "$9,200"]])), "s1", "A1:B3").unit, "$", "a bare number among $ ones");

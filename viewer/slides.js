@@ -1052,8 +1052,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // own paste, which takes markup and words.
   document.addEventListener("paste", (e) => {
     if (readOnly || S.presenting || !current() || e.target.closest?.("input, textarea, [contenteditable]")) return;
-    const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video)\//.test(x.type));
+    const d = e.clipboardData;
+    const f = [...(d?.files || [])].find((x) => /^(image|video)\//.test(x.type));
     if (!f) return;
+    // Excel, Word or Keynote put a picture next to the words copied: the words win, unless all there is is a picture.
+    const html = d.getData("text/html") || "", plain = (d.getData("text/plain") || "").trim();
+    const onlyImg = !html || /^\s*(<meta[^>]*>\s*)?<img\b[^>]*>\s*$/i.test(html.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/gi, ""));
+    if (!onlyImg || (plain && !html)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     addMedia(f, f.type.startsWith("video/") ? "video" : "image");
