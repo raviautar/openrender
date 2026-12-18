@@ -48,6 +48,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
   const [sort, setSort] = useState<Sort>("recent");
+  const [renaming, setRenamingState] = useState<string | null>(null);
+  const renamingNow = useRef<string | null>(null);   // Enter and the blur that follows it save once
+  const setRenaming = (id: string | null) => { renamingNow.current = id; setRenamingState(id); };
   // Right after a delete the next card slides under the pointer: its Delete stays hidden a moment, so a second
   // click (a double-click, an impatient one) can't take that one too.
   const [settling, setSettling] = useState(false);
@@ -105,6 +108,20 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       return;
     }
     flash({ r, at });
+  }
+
+  // Rename from the list: the name becomes a field; Enter or leaving it saves, Escape keeps the old name.
+  async function rename(r: Render, title: string) {
+    if (renamingNow.current !== r.id) return;
+    setRenaming(null);
+    const t = title.replace(/\s+/g, " ").trim();
+    if (!t || t === r.title) return;
+    setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: t } : x)));
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(r.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: t.slice(0, 200) }) }).catch(() => null);
+    if (!res?.ok) {
+      setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: r.title } : x)));
+      flash({ r, at: 0, error: "Couldn't rename that one just now. Try again?" });
+    }
   }
 
   async function undo() {
@@ -175,11 +192,21 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                   : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d="M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z" /></svg>}{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
-                  <span className="app-title" title={name(r, local)}>{name(r, local)}</span>
+                  {renaming === r.id
+                    ? <input className="app-title app-rename" defaultValue={r.title} aria-label="Name" maxLength={200} autoFocus
+                        onFocus={(e) => e.currentTarget.select()}
+                        onClick={(e) => e.preventDefault()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
+                          if (e.key === "Escape") { e.preventDefault(); setRenaming(null); }
+                        }}
+                        onBlur={(e) => rename(r, e.currentTarget.value)} />
+                    : <span className="app-title" title={name(r, local)}>{name(r, local)}</span>}
                   {r.summary ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>
               </a>
+              <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r)}`} onClick={() => setRenaming(r.id)}>Rename</button>
               <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
                 <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
               </form>
