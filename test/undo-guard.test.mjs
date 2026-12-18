@@ -59,3 +59,10 @@ test("an agent's change elsewhere in the file doesn't stop the undo", () => {
   assert.match(back, /<p>Second<\/p>/);
   assert.match(back, /Agent at the end/);
 });
+
+test("words typed while an agent put an element before theirs find the element by its words, and only when it's the one", () => {
+  const changed = agent(S0);
+  assert.deepEqual(B.findByWords(changed, "p", "Second"), [0, 2]);
+  assert.equal(B.findByWords(page(`  <p>Same</p>\n  <p>Same</p>\n`), "p", "Same"), null);
+  assert.equal(B.findByWords(changed, "p", "Gone"), null);
+});

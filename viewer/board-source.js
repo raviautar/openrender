@@ -429,6 +429,21 @@ function check(s, e) {
   if (e.expect != null && e.op !== "insert" && spanAt(s, e.path, e.op === "replace" ? e.count : 1) !== e.expect) throw new ChangeError(GONE);
 }
 
+// The one element with this tag and these words, when the file changed and it is no longer at the path it had
+// (an agent put something before it). null when there is none, or more than one.
+export function findByWords(s, tag, words) {
+  const found = [];
+  const walk = (n) => {
+    for (const k of kids(n)) {
+      if (k.tag === tag && textOf(k, s) === words) found.push(k);
+      if (found.length > 1) return;
+      walk(k);
+    }
+  };
+  walk(bodyOf(parse(s)));
+  return found.length === 1 ? pathOf(found[0]) : null;
+}
+
 // One edit: {text, inverse, path, checked}. The inverse expects what this edit leaves; checked is this edit
 // expecting what it found (for a redo).
 export function applyEdit(s, e) {

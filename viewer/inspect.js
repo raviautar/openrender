@@ -764,8 +764,9 @@ export function initInspect(D, { readOnly = false } = {}) {
     const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
     // since false: the page opened it itself (a new bullet, a new row); the board types in what was pressed while it
     // was being made.
-    ask(I.file, "edit", { path: I.run, ...how, since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
-      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); }
+    const file = I.file;
+    ask(file, "edit", { path: I.run, ...how, since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
+      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); D.editWritten?.(file); }
     });
   }
 
@@ -805,7 +806,12 @@ export function initInspect(D, { readOnly = false } = {}) {
   function onEdited(m) {
     editedChain = track(editedChain.then(() => edited(m)).catch((e) => console.error(e)));
   }
+  // Written, the board's reload held back meanwhile (an agent wrote it) can go, unless it is typing on (Tab in a
+  // table: the next cell).
   async function edited(m) {
+    try { await editedNow(m); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
+  }
+  async function editedNow(m) {
     const file = m.board;
     if (!D.canvas.boards[file] || !Array.isArray(m.path)) return;
     const here = I.active && I.file === file && pathKey(I.run) === pathKey(m.path);
@@ -821,13 +827,24 @@ export function initInspect(D, { readOnly = false } = {}) {
       const node = mdl?.byRun.get(pathKey(m.path));
       if (node && node.src && !node.made) {
         node.words = String(m.text).slice(0, 48);
-        const res = await write(file, [{ path: node.src, tag: node.tag, text: m.text }]);
+        // The words it had when typing began: the file changed meanwhile (an agent) and another element now sits
+        // at that path, it is refused rather than written into that one.
+        let was = null;
+        try { if (mdl.text) was = { text: B.inverseChange(mdl.text, { path: node.src, tag: node.tag, text: "" }).text }; } catch {}
+        const res = await write(file, (text) => {
+          let path = node.src;
+          if (was) {
+            let now = null;
+            try { now = B.inverseChange(text, { path, tag: node.tag, text: "" }).text; } catch {}
+            if (now !== was.text) path = B.findByWords(text, node.tag, was.text) || path;
+          }
+          return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
+        });
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
     }
-    D.editWritten?.(file);
     if (I.active && I.file === file) {
       const info = await ask(file, "info", { path: I.run });
       if (info && I.active && I.file === file) I.info = info;
@@ -906,7 +923,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
-    get typable() { return I.active && !I.editing && !!textual(); },
+    get typable() { return I.active && !I.editing && !!textual() && !D.canvas?.boards?.[I.file]?.locked; },
     get shape() { return I.active && I.node?.role === "Shape"; },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
