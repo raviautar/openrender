@@ -5,9 +5,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
+import { FILE_PASS, PASS_HOURS, makePass, readPass } from "./file-pass.mjs";
 
 // Pages that need a signed-in person. The API checks for itself and answers 401.
-const SIGNED_IN = [/^\/renders(\/|$)/, /^\/connect(\/|$)/, /^\/account(\/|$)/, /^\/a\//];
+// A render's page only: its files answer for themselves (a board's frame has no session; see file-pass.mjs).
+const SIGNED_IN = [/^\/renders(\/|$)/, /^\/connect(\/|$)/, /^\/account(\/|$)/, /^\/a\/[^/]+\/?$/];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -41,7 +43,23 @@ export async function updateSession(request: NextRequest) {
   }
   // Signed-in pages are never cached: Back after sign-out must not show them.
   if (SIGNED_IN.some((re) => re.test(p))) response.headers.set("cache-control", "private, no-store");
+  await keepFilePass(request, response, signedIn ? String(data?.claims?.sub) : null);
   return response;
+}
+
+// The file pass follows the session: made (or renewed when half used) while signed in, gone once signed out.
+async function keepFilePass(request: NextRequest, response: NextResponse, userId: string | null) {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const have = request.cookies.get(FILE_PASS)?.value;
+  if (!userId) {
+    if (have) response.cookies.set(FILE_PASS, "", { path: "/a/", maxAge: 0, httpOnly: true, secure: true, sameSite: "none" });
+    return;
+  }
+  if (!secret) return;
+  const pass = have ? await readPass(secret, have) : null;
+  if (pass && pass.userId === userId && pass.exp * 1000 - Date.now() > (PASS_HOURS / 2) * 3600 * 1000) return;
+  const value = await makePass(secret, userId);
+  if (value) response.cookies.set(FILE_PASS, value, { path: "/a/", maxAge: PASS_HOURS * 3600, httpOnly: true, secure: true, sameSite: "none" });
 }
 
 export const proxy = updateSession;

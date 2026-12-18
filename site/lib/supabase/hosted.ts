@@ -10,6 +10,8 @@ import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
 import { createClient } from "./server";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { personForToken, tokenOf } from "./agent.mjs";
+import { createClient as createServiceClient } from "@supabase/supabase-js";
+import { FILE_PASS, PASS_PATH, readPass } from "./file-pass.mjs";
 
 type Host = ReturnType<typeof createHost>;
 let host: Host | null = null;
@@ -92,13 +94,32 @@ a:focus-visible{outline:2px solid #3d6df2;outline-offset:2px}</style></head>
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
+// The person a file pass stands for, for a GET of a render's files they own, acting through a service client (the
+// owner is checked here, since that client is not held back by row level security); nobody otherwise.
+let service: SupabaseClient | null = null;
+async function personForPass(request: Request, url: URL): Promise<Person> {
+  const nobody = { supabase: null, user: null } as const;
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!secret || !isConfigured() || (request.method !== "GET" && request.method !== "HEAD")) return nobody;
+  const m = PASS_PATH.exec(url.pathname);
+  if (!m) return nobody;
+  const value = new RegExp(`(?:^|;\\s*)${FILE_PASS}=([^;]+)`).exec(request.headers.get("cookie") || "")?.[1];
+  const pass = await readPass(secret, value ? decodeURIComponent(value) : undefined);
+  if (!pass) return nobody;
+  service ||= createServiceClient(supabaseUrl(), secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data } = await service.from("renders").select("owner_id").eq("id", decodeURIComponent(m[1])).is("deleted_at", null).maybeSingle();
+  if (!data || data.owner_id !== pass.userId) return nobody;
+  return { supabase: service, user: { id: pass.userId, email: null, name: "You" } };
+}
 // A web Request, answered by OpenRender's own server code for the signed-in person.
 export async function serve(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const isApi = url.pathname.startsWith("/api/");
   try {
     const isViewer = url.pathname.startsWith("/viewer/");
-    const ctx = isViewer ? { supabase: null, user: null } : await personAndClient(request);
+    let ctx: Person = isViewer ? { supabase: null, user: null } : await personAndClient(request);
+    // A board's own files, asked for from its sandboxed frame (no session cookie there): the file pass instead.
+    if (!ctx.user && !isViewer) ctx = await personForPass(request, url);
     const method = request.method;
     const body = method === "GET" || method === "HEAD" ? null : Buffer.from(await request.arrayBuffer());
     const headers: Record<string, string> = {};
