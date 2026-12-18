@@ -350,6 +350,26 @@ export function shownBottom() {
   return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
 }
 
+// A phone's tool bar: the making tools fold behind one + next to Ask agent, since a phone mostly looks and comments.
+// The + shows only on touch phones (artifact.css); folding it away puts a tool still in hand down.
+export function addToolsToggle(bar) {
+  const t = document.createElement("button");
+  t.type = "button";
+  t.className = "icon-btn tools-toggle";
+  t.setAttribute("aria-label", "Add");
+  t.setAttribute("aria-expanded", "false");
+  t.innerHTML = icon("plus", 18);
+  t.addEventListener("click", () => {
+    const open = bar.classList.toggle("tools-open");
+    t.setAttribute("aria-expanded", String(open));
+    t.setAttribute("aria-label", open ? "Fewer tools" : "Add");
+    t.innerHTML = icon(open ? "x" : "plus", 18);
+    if (!open) bar.querySelector('[data-tool="select"][aria-pressed="false"]')?.click();
+  });
+  bar.insertBefore(t, bar.firstChild);
+  bar.classList.add("has-toggle");
+}
+
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
 export function openMenu(anchor, items, { align = "left", x, y } = {}) {
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;

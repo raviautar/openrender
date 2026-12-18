@@ -10,7 +10,7 @@
 //
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
-import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -1651,6 +1651,7 @@ export function initBoardEdit(D) {
       + btn("connector", TOOLS.connector) + btn("sticker", TOOLS.sticker) + btn("media", TOOLS.media)
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+    addToolsToggle(bar);
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       b.addEventListener("click", () => {

@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
 import { randomId, BLANK_BOARD } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
@@ -1648,6 +1648,7 @@ export function initEdit(D) {
       + `<span class="shape-group">${btn("shape", sh)}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+    addToolsToggle(bar);
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
