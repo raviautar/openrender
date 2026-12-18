@@ -70,6 +70,21 @@ export const FONTS = [
   ...["Arial", "Courier New", "Georgia", "Helvetica", "Times New Roman", "Verdana"].map((f) => ({ id: f, label: f, hint: "", css: `"${f}"` })),
 ];
 
+// One press on the block handle: moves go to onMove until the pointer lifts (onEnd(false)) or the browser cancels the
+// touch, say for a system gesture (onEnd(true): nothing moves and no menu opens). Either way every listener goes, so a
+// cancelled drag on a phone can't leave the handle stuck or fire a stale lift on the next press.
+export function pressDrag(target, onMove, onEnd) {
+  const end = (e) => {
+    target.removeEventListener("pointermove", onMove);
+    target.removeEventListener("pointerup", end);
+    target.removeEventListener("pointercancel", end);
+    onEnd(e.type === "pointercancel");
+  };
+  target.addEventListener("pointermove", onMove);
+  target.addEventListener("pointerup", end);
+  target.addEventListener("pointercancel", end);
+}
+
 export function initDocBars(ctx) {
   const { E, page } = ctx;
   const stage = ctx.stage;
@@ -721,17 +736,14 @@ export function initDocBars(ctx) {
       line.style.left = (root.left - s.left) + "px";
       line.style.width = root.width + "px";
     };
-    const onUp = () => {
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
+    pressDrag(handle, onMove, (cancelled) => {
       line?.remove();
       E.els.get(id)?.classList.remove("dragging");
       dragging = null;
+      if (cancelled) return;
       if (moved) { if (to != null) E.moveBlock(id, to); }
       else blockMenu(id);
-    };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
+    });
   });
 
   // A picture's description (its alt text): read aloud by screen readers and shown when the picture can't load.
