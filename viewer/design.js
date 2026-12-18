@@ -428,10 +428,19 @@ function makeLabel(file, b) {
 // The names layer moves with the view as a whole; each name is placed again only when the zoom changes.
 function placeLabels() {
   const shown = [];
+  // Zoomed out, a name grows taller than the gap above its board and runs into a title sitting there: the title
+  // says what is where, so the name gives way (at 100% and closer they don't meet).
+  const titles = S.z < 1 ? Object.entries(S.shown?.notes || {})
+    .filter(([, n]) => n && kindOf(n) === "title1" && pageOf(n) === S.pageId)
+    .map(([id, n]) => noteBox(n, S.notes.get(id)?.el || null)) : [];
+  const underTitle = (b) => {
+    const top = b.y - 27 / S.z;
+    return titles.some((t) => t.x < b.x + b.w && t.x + t.w > b.x && t.y < b.y && t.y + t.h > top);
+  };
   for (const { b, label } of S.boardsOnPage) {
     const w = b.w * S.z;
     // Too narrow on screen for a name worth reading: none (zoomed far out, the page's titles say what is where).
-    if (w < LABEL_MIN_W) { if (label.style.display !== "none") label.style.display = "none"; continue; }
+    if (w < LABEL_MIN_W || underTitle(b)) { if (label.style.display !== "none") label.style.display = "none"; continue; }
     label.style.display = "";
     label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
     label.style.width = w + "px";
