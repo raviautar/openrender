@@ -1725,13 +1725,25 @@ export function initEdit(D) {
     const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null;
     return !(n && isLine(n) && [n.from, n.to].some((e) => e && keys.includes(e)));
   });
+  // A group selected with other things moves as one (its bounds), so aligning or spacing out keeps its layout; with
+  // only the group selected, its members line up among themselves.
+  function unitsOf(keys) {
+    const by = new Map(), out = [];
+    for (const k of keys) {
+      const g = groupOf(k);
+      if (g) { if (!by.has(g)) { by.set(g, []); out.push({ g }); } by.get(g).push(k); } else out.push({ keys: [k] });
+    }
+    let units = out.map((u) => (u.g ? { keys: by.get(u.g) } : u));
+    if (units.length < 2) units = keys.map((k) => ({ keys: [k] }));
+    return units.map((u) => ({ ...u, b: union(u.keys) })).filter((u) => u.b);
+  }
+
   function alignSel(which) {
     const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     const u = union(keys);
     if (!u || keys.length < 2) return;
     const ops = [];
-    for (const k of keys) {
-      const b = boundsOf(k);
+    for (const { keys: ks, b } of unitsOf(keys)) {
       let dx = 0, dy = 0;
       if (which === "left") dx = u.x - b.x;
       if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
@@ -1739,7 +1751,7 @@ export function initEdit(D) {
       if (which === "top") dy = u.y - b.y;
       if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
       if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
-      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps([k], dx, dy));
+      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps(ks, dx, dy));
     }
     if (ops.length) D.commit(ops, { label: "Align" });
   }
@@ -1749,7 +1761,8 @@ export function initEdit(D) {
   function distributeSel(axis) {
     const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     // What sits on another selected item (a sticky on a board) goes with it, not spaced out on its own.
-    const items = keys.map((k) => ({ k, b: boundsOf(k) })).filter((x) => x.b);
+    const units = unitsOf(keys);
+    const items = units.map((u, i) => ({ k: i, b: u.b }));
     const inside = (a, c) => a.x >= c.x && a.y >= c.y && a.x + a.w <= c.x + c.w && a.y + a.h <= c.y + c.h && (a.w < c.w || a.h < c.h);
     const holder = new Map();
     for (const x of items) {
@@ -1760,7 +1773,7 @@ export function initEdit(D) {
     const tops = items.filter((x) => !holder.has(x.k));
     if (tops.length < 3) { toast("Select three or more to space them out"); return; }
     const ops = distributeMoves(tops, axis)
-      .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).map((x) => x.k), axis === "x" ? d : 0, axis === "y" ? d : 0));
+      .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).flatMap((x) => units[x.k].keys), axis === "x" ? d : 0, axis === "y" ? d : 0));
     if (ops.length) D.commit(ops, { label: "Space out" });
   }
 
