@@ -409,6 +409,10 @@ test("hosted: Your renders shows each render's card, worked out when it changes 
   assert.ok(d.card.preview.lines.some((l) => l.t === "Ship it."), JSON.stringify(d.card.preview));
   const saved = (await A.client.from("renders").select("card, rev").eq("id", doc.id).single()).data;
   assert.ok(saved.card?.preview?.doc, "and keeps it");
+  // Search looks inside: the doc's text finds it, for its owner only, and a word it doesn't hold finds nothing.
+  assert.deepEqual(await fresh.search(A.client, "ship it"), [doc.id], "every word, in any of its files");
+  assert.deepEqual(await fresh.search(B.client, "ship"), [], "never someone else's");
+  assert.deepEqual(await fresh.search(A.client, "nowhere_100%"), [], "% and _ are just characters");
   // A design's card from before pen strokes were drawn on cards (no v) is worked out again, once.
   await admin.from("renders").update({ card: { preview: { boxes: [] }, thumbnail: null } }).eq("id", design.id);
   const again = (await fresh.list(A.client, A.user)).find((r) => r.id === design.id);

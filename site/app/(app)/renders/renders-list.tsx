@@ -48,6 +48,21 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
   const [sort, setSort] = useState<Sort>("recent");
+  // Renders whose text holds the search words (asked of the server a moment after typing stops), for the query they
+  // answer, so an old answer never shows under new words.
+  const [inside, setInside] = useState<{ q: string; ids: Set<string> }>({ q: "", ids: new Set() });
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 3) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      fetch(`/api/renders?q=${encodeURIComponent(term)}`, { signal: ctl.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (j && Array.isArray(j.ids)) setInside({ q: term, ids: new Set(j.ids) }); })
+        .catch(() => {});
+    }, 350);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [q]);
   const [renaming, setRenamingState] = useState<string | null>(null);
   const renamingNow = useRef<string | null>(null);   // Enter and the blur that follows it save once
   const setRenaming = (id: string | null) => { renamingNow.current = id; setRenamingState(id); };
@@ -64,8 +79,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const k = kinds.includes(kind) ? kind : "all";   // a kind that's no longer there shows everything
+    const deep = inside.q === q.trim() ? inside.ids : null;
     const found = items.filter((r) => (k === "all" || r.type === k)
-      && words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)));
+      && (words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)) || !!deep?.has(r.id)));
     const t = (r: Render) => new Date(r.updatedAt).getTime() || 0;
     const made = (r: Render) => new Date(r.createdAt || r.updatedAt).getTime() || 0;
     // By name: titled ones A to Z, then the untitled ones ("Doc, 17 Dec 17:34") oldest first, as their names read.
@@ -75,7 +91,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       : sort === "oldest" ? [...found].sort((a, b) => made(a) - made(b))
       : [...found].sort((a, b) => t(b) - t(a));
     return [...sorted.filter((r) => r.pinned), ...sorted.filter((r) => !r.pinned)];
-  }, [items, q, kind, kinds, sort, local]);
+  }, [items, q, kind, kinds, sort, local, inside]);
 
   const flash = (t: typeof toast) => {
     if (timer.current) clearTimeout(timer.current);
@@ -182,7 +198,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <p className="app-empty-title">{items.length ? "Nothing here, oddly" : "A blank slate!"}</p>
           <p className="app-empty-help">{!items.length ? "Start a design or a doc up top, or ask your agent to whip something up."
             : kind !== "all" && kinds.includes(kind) ? `No ${(KIND_LABEL[kind] || kind).toLowerCase()} matches. Try other words, or show every kind.`
-            : "Search looks at names and first lines. Try other words."}</p>
+            : q.trim().length < 3 ? "Keep typing: from three letters, search looks inside renders too." : "Nothing by that name or inside one. Try other words."}</p>
           {items.length > 0 && <button type="button" className="app-chip" onClick={() => { setQ(""); setKind("all"); }}>Show all renders</button>}
         </div>
       ) : (

@@ -407,6 +407,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
+  // Your live renders whose text holds the words (every file a render keeps as text: a doc's tabs, a design's notes,
+  // a sheet's cells), for Your renders' search beyond names. Row level security keeps it to your own.
+  async function search(supabase, q) {
+    const words = String(q || "").slice(0, 100).trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 5);
+    if (!words.length) return [];
+    let query = supabase.from("renders").select("id").is("deleted_at", null);
+    for (const w of words) query = query.ilike("content->>files", `%${w.replace(/[\\%_]/g, (c) => "\\" + c)}%`);
+    const { data, error } = await query.limit(50);
+    if (error) throw new HostError(502, error.message);
+    return data.map((r) => r.id);
+  }
+
   // The trash, last deleted first: what can still come back, and the day it goes for good.
   async function trashed(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
@@ -759,7 +771,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   return {
-    handle, list, trashed, create, close, people, restore, forget, settle,
+    handle, list, trashed, search, create, close, people, restore, forget, settle,
     remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
     purge: (supabase, user, id, opts) => purge(supabase, user, people.get(user.id), id, opts),
   };

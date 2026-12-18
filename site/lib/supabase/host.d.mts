@@ -22,6 +22,7 @@ export type HostBrowser = { path: string; ready(): Promise<unknown> };
 export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
+  search(supabase: SupabaseClient, q: string): Promise<string[]>;   // ids of your renders whose text holds every word
   trashed(supabase: SupabaseClient, user?: HostUser): Promise<{ id: string; type: string; title: string; deletedAt: string; goesAt: string }[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash
