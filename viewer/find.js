@@ -68,10 +68,11 @@ export function initFind(source) {
   }
 
   async function replace(all) {
-    const q = F.el?.querySelector("input")?.value.trim();
+    // What's typed, spaces and all ("very " then nothing takes the word and its space).
+    const q = F.el?.querySelector("input")?.value ?? "";
     const w = F.el?.querySelector(".rrow input")?.value ?? "";
-    if (!q) return;
-    if (q !== F.q.trim()) { await run(q); if (!all) return; }
+    if (!q.trim()) return;
+    if (q.trim() !== F.q.trim()) { await run(q); if (!all) return; }
     const hit = F.hits[F.i];
     if (!all && !hit) return;
     let n = 0;
