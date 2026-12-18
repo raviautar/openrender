@@ -7,7 +7,7 @@
 // same way, without moving the caret.
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
-import { parseDoc, serializeDoc, headings, readText, plainOf, slug } from "./doc-md.js";
+import { parseDoc, serializeDoc, headings, readText, plainOf, plainRuns, urlHref, slug } from "./doc-md.js";
 import { merge3, mapOffset, spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
@@ -700,8 +700,11 @@ export async function startDoc(A, ctx) {
       const swap = (b, at, n) => {
         // The new words take the style of the first one they replace (bold, a link, code).
         const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
+        // A link whose words are its address (https://old.com/docs) follows its words when they change.
+        const own = first?.link && urlHref(plainRuns(b.inl.filter((r) => r.link === first.link))) === first.link ? first.link : null;
         if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, !w ? [] : first && !first.atom ? [{ ...first, text: w }] : w);
         else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
+        if (own) { const now = urlHref(plainRuns(b.inl.filter((r) => r.link === own))); if (now) b.inl = b.inl.map((r) => (r.link === own ? { ...r, link: now } : r)); }
         b.raw = null; b.dirty = true;
       };
       const words = (b) => (b.inl ? plainOf(b) : b.type === "code" ? b.text || "" : null);
@@ -743,7 +746,13 @@ export async function startDoc(A, ctx) {
               label: p.slice(Math.max(0, at - 24), at + len + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
               go: async () => {
                 if (D.tab !== t.id) await openTab(t.id);
-                if (!TEXT_OK(E.blocks[bi])) { E.els.get(E.blocks[bi]?.id)?.scrollIntoView({ block: "center" }); return; }
+                if (!TEXT_OK(E.blocks[bi])) {
+                  // Code (or a table) inside a closed toggle or a folded section: opened, so the match is seen.
+                  const x = E.blocks[bi];
+                  if (x && E.els.get(x.id)?.classList.contains("hidden")) E.caret(x.id, x.type === "code" ? at : 0);
+                  E.els.get(x?.id)?.scrollIntoView({ block: "center" });
+                  return;
+                }
                 E.selectText(bi, at, at + len);
                 // The find box takes the focus back, and the selection with it: the match stays marked on the page.
                 const gs = getSelection();

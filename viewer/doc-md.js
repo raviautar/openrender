@@ -197,10 +197,13 @@ function unescapeUrl(u) {
 // A web address written out in the words (GitHub-style): http(s):// or www., up to a space or <. Punctuation after it
 // isn't part of it; a ")" is only when the address opened one (Wikipedia's do).
 export function bareUrl(s) {
-  // (A [ ends it: a footnote or a link written right after the address.)
-  const m = /^(?:https?:\/\/|www\.)[^\s<>[]+/i.exec(s);
+  // A \ ends it (an escape or a line break after it), and so do a footnote or a link written right after it; a [ in
+  // the address itself (?filter[status]=open) stays in.
+  const m = /^(?:https?:\/\/|www\.)[^\s<>\\]+/i.exec(s);
   if (!m) return null;
   let url = m[0];
+  const cut = /\[\^|\[[^\]]*\]\(/.exec(url);
+  if (cut) url = url.slice(0, cut.index);
   while (/[.,;:!?'"\u2019\u201d\]*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)) url = url.slice(0, -1);
   return /^(?:https?:\/\/|www\.)[\w-]/i.test(url) ? url : null;
 }
@@ -215,8 +218,8 @@ function parseSeg(s, ctx, out) {
     if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && (i === 0 || /[\s(]/.test(s[i - 1]))) {
       const raw = bareUrl(s.slice(i, i + 2000));
       if (raw) {
-        // Markdown's escapes and &amp; in it are read, as everywhere else in the words.
-        const url = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/&amp;/g, "&");
+        // &amp; in it is read, as everywhere else in the words.
+        const url = raw.replace(/&amp;/g, "&");
         flush(); pushRun(out, { ...ctx, text: url, link: urlHref(url) }); i += raw.length; continue;
       }
     }
@@ -435,7 +438,9 @@ function serLinks(runs, opts) {
       const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; return y; });
       // In a table a | in the address would split the cell: it's written %7C (the same address).
       const link = opts?.table ? r.link.replace(/\|/g, "%7C") : r.link;
-      const url = /[\s()<>]/.test(link) ? `<${link.replace(/>/g, "%3E")}>` : link;
+      // (A \ in an address is written %5C: before the ) it would escape it.)
+      const lk = link.replace(/\\/g, "%5C");
+      const url = /[\s()<>]/.test(lk) ? `<${lk.replace(/>/g, "%3E")}>` : lk;
       // A link whose words are its own address is written as the bare address (read back the same).
       const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
       // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
@@ -446,7 +451,7 @@ function serLinks(runs, opts) {
         const pm = /^([.,;:!?)]*)([ \t]|$)/.exec(nx.text);
         fits = !!pm && (!!pm[2] || j === runs.length - 1) && bareUrl(t + pm[1]) === t;
       }
-      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/[\\&]/.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(]$/.test(out))) { out += t; i = j; continue; }
+      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(]$/.test(out))) { out += t; i = j; continue; }
       out += `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${url})`;
       i = j;
       continue;

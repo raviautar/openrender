@@ -74,7 +74,8 @@ export function initFind(source) {
     if (!q.trim()) return;
     if (q.trim() !== F.q.trim()) { await run(q); if (!all) return; }
     const hit = F.hits[F.i];
-    if (!all && !hit) return;
+    // (After All nothing is shown: Replace first goes to the next match left.)
+    if (!all && !hit) { if (F.hits.length) step(1); return; }
     let n = 0;
     try { n = await source.replace(q, w, all, hit); } catch (e) { console.error(e); }
     // Refused (read-only, suggesting): the matches stay as they were.

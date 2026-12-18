@@ -227,6 +227,10 @@ test("a link written as a bare address only where it reads back the same", () =>
   const fn = parseDoc("see https://a.io[^1]\n\n[^1]: note\n")[0].inl;
   assert.equal(fn[1].link, "https://a.io");
   assert.equal(fn[2].atom, "fn");
-  assert.equal(parseDoc("https://a.io/x\\_y\n")[0].inl[0].link, "https://a.io/x_y");
+  // A \ ends a bare address (an escape, a line break); a [ inside one stays in; & doesn't make it a [..](..).
+  assert.equal(parseDoc("https://a.io/x\\_y\n")[0].inl[0].link, "https://a.io/x");
+  assert.equal(canon("https://a.com/x\\\nnext\n"), canon(canon("https://a.com/x\\\nnext\n")));
+  assert.equal(canon("See https://e.com/i?f[s]=open now\n"), "See https://e.com/i?f[s]=open now\n");
+  assert.equal(canon("x https://a.com/?a=1&b=2 y\n"), "x https://a.com/?a=1&b=2 y\n");
   assert.equal(parseDoc('<img src="logo.png" width="50">\n')[0].width, undefined);
 });
