@@ -61,7 +61,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
               <span className="app-trash-acts">
                 <button type="button" className="app-chip" disabled={busy === r.id} onClick={() => act(r, "restore")}>Restore</button>
                 {sure === r.id
-                  ? <button type="button" className="app-chip app-chip-danger" disabled={busy === r.id} onClick={() => { if (Date.now() - armed.current > 500) act(r, "purge"); }} onBlur={() => setSure(null)} autoFocus>Sure? Delete for good</button>
+                  ? <button type="button" className="app-chip app-chip-danger" disabled={busy === r.id} onClick={() => { if (Date.now() - armed.current > 500) act(r, "purge"); }} onMouseDown={(e) => e.preventDefault()} onBlur={() => setSure(null)} autoFocus>Sure? Delete for good</button>
                   : <button type="button" className="app-link" disabled={busy === r.id} onClick={() => { armed.current = Date.now(); setSure(r.id); }}>Delete for good</button>}
               </span>
             </li>
