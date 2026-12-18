@@ -117,10 +117,10 @@ export async function openShare({ title, link, exportCtx }) {
   const where = i.hosted
     ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> Anyone else who opens this link is told it isn't theirs. Sharing with teammates isn't here yet: to show someone, send them an export.</span>`
     : i.local
-    ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The server listens on 127.0.0.1, so the link opens here. Set OPENRENDER_PUBLIC_URL to reach it from elsewhere.</span>`
+    ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The link opens in a browser here. To open it on your phone or send it to someone, start OpenRender with a public address (OPENRENDER_PUBLIC_URL).</span>`
     : `<span class="sh-ic">${icon("globe", 16)}</span><span><strong>Through ${esc(i.publicUrl)}.</strong> Whoever can reach that address can open the link.</span>`;
   d.innerHTML = `<div class="sh-head"><h2 id="share-title">${esc(title)}</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
-    ${i.hosted ? "" : `<p class="sh-lead">Anyone who can reach this server can open this link.</p>`}
+    ${i.hosted || i.local ? "" : `<p class="sh-lead">Anyone who can reach this server can open this link.</p>`}
     <div class="sh-where">${where}</div>
     <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon(native ? "share" : "link", 15)}${native ? "Send link" : "Copy link"}</button></div>
     <button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;
