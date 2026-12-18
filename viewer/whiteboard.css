@@ -8,16 +8,17 @@
   --wb-section: #f7f8fa;
   --wb-section-edge: #c3c9d4;
   --wb-note-ink: #1f2433;
+  --wb-section-white: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --wb-bg: #121a2b; --wb-grid: rgba(255, 255, 255, 0.05); --wb-ink: #e5ebf9; --wb-line: #c3cbe0;
-    --wb-section: #172036; --wb-section-edge: #36425e;
+    --wb-section: #172036; --wb-section-edge: #36425e; --wb-section-white: var(--wb-section);
   }
 }
 :root[data-theme="dark"] {
   --wb-bg: #121a2b; --wb-grid: rgba(255, 255, 255, 0.05); --wb-ink: #e5ebf9; --wb-line: #c3cbe0;
-  --wb-section: #172036; --wb-section-edge: #36425e;
+  --wb-section: #172036; --wb-section-edge: #36425e; --wb-section-white: var(--wb-section);
 }
 
 body.is-whiteboard { background: var(--wb-bg); }

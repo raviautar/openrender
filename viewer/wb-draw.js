@@ -16,7 +16,10 @@ export const SHAPE_LABELS = {
 };
 
 export const fillOf = (v, d = FILLS.yellow) => (v == null ? d : FILLS[v] || v);
-export const inkOf = (v, d = "var(--wb-ink)") => (v == null || v === "" ? d : INKS[v] || v);
+// "ink" follows the theme: dark on a light board, light on a dark one, and always dark on a sticky or a shape
+// (onFill), whose colours stay the same in both.
+export const inkOf = (v, d = "var(--wb-ink)", onFill = false) =>
+  (v == null || v === "" ? d : v === "ink" ? (onFill ? "var(--wb-note-ink)" : "var(--wb-ink)") : INKS[v] || v);
 
 const SVGNS = "http://www.w3.org/2000/svg";
 export function svgEl(tag, attrs = {}) {
@@ -32,13 +35,13 @@ function box(el, x, y, w, h) {
   if (h != null) el.style.height = h + "px";
 }
 
-function textStyle(el, it, defSize) {
+function textStyle(el, it, defSize, onFill = false) {
   const s = el.style;
   s.fontSize = (it.size || it.textSize || defSize) + "px";
   s.fontWeight = it.bold ? "650" : "";
   s.fontStyle = it.italic ? "italic" : "";
   s.textDecoration = it.underline ? "underline" : "";
-  if (it.color) s.color = inkOf(it.color);
+  if (it.color) s.color = inkOf(it.color, undefined, onFill);
   if (it.align) s.textAlign = it.align;
 }
 
@@ -223,7 +226,7 @@ export function drawItem(id, it, ctx) {
       el.style.background = fillOf(it.fill);
       if (it.rot) el.style.transform = `rotate(${it.rot}deg)`;
       const t = textDiv(it.text, it, ctx);
-      textStyle(t, it, 16);
+      textStyle(t, it, 16, true);
       el.append(t);
       if (!it.size && !it.textSize && it.text) requestAnimationFrame(() => fitText(t));
       if (it.author) {
@@ -250,7 +253,7 @@ export function drawItem(id, it, ctx) {
       el.append(svg);
       const t = textDiv(it.text, it, ctx);
       Object.assign(t.style, { left: p.inset[0] * 100 + "%", right: p.inset[0] * 100 + "%", top: p.inset[1] * 100 + "%", bottom: (it.shape === "cylinder" ? 0.06 : p.inset[1]) * 100 + "%" });
-      textStyle(t, it, 16);
+      textStyle(t, it, 16, true);
       el.append(t);
       break;
     }
@@ -268,7 +271,8 @@ export function drawItem(id, it, ctx) {
       el = document.createElement("div");
       el.className = "wb-item wb-section";
       box(el, it.x, it.y, it.w, it.h);
-      if (it.fill) el.style.background = fillOf(it.fill);
+      // a white section is the board's section colour, so it turns dark with the board and what's on it stays readable
+      if (it.fill) el.style.background = it.fill === "white" ? "var(--wb-section-white)" : fillOf(it.fill);
       const t = document.createElement("div");
       t.className = "wb-sec-title";
       t.textContent = it.title || "";
