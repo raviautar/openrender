@@ -47,7 +47,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
-  const [sort, setSort] = useState<Sort>("recent");
+  const [sort, setSortState] = useState<Sort>("recent");
+  // The order picked last time, on this browser (read once in the browser, so the first paint matches the server's).
+  useEffect(() => {
+    try { const s = localStorage.getItem("or-renders-sort"); if (s && Object.hasOwn(SORTS, s)) setSortState(s as Sort); } catch {}
+  }, []);
+  const setSort = (s: Sort) => { setSortState(s); try { localStorage.setItem("or-renders-sort", s); } catch {} };
   // Renders whose text holds the search words (asked of the server a moment after typing stops), for the query they
   // answer, so an old answer never shows under new words.
   const [inside, setInside] = useState<{ q: string; ids: Set<string> }>({ q: "", ids: new Set() });
