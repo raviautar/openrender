@@ -1441,7 +1441,7 @@ export function initEdit(D) {
 
   function copyLink(file) {
     const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(file)}`;
-    const done = () => toast("Link to the board copied");
+    const done = () => toast("Link to the artboard copied");
     try { navigator.clipboard.writeText(url).then(done, () => toast(url, { ms: 6000 })); } catch { toast(url, { ms: 6000 }); }
   }
 
@@ -1460,7 +1460,7 @@ export function initEdit(D) {
     const input = document.createElement("input");
     input.className = "label-input";
     input.value = it.b.title || file.replace(/\.dc\.html$/, "");
-    input.setAttribute("aria-label", "Board name");
+    input.setAttribute("aria-label", "Artboard name");
     name.replaceWith(input);
     input.focus();
     input.select();
@@ -1513,7 +1513,7 @@ export function initEdit(D) {
       );
     } else items.push("-", copyAs, "-");
     // Play on canvas only for a board that does something when clicked (a prototype, or one with scripts).
-    if (b && (b.is_interactive || S.scripted?.[file])) items.push({ label: "Play on canvas", icon: "play", disabled: many, onSelect: () => D.playOnCanvas(file) });
+    if (b && (b.is_interactive || S.scripted?.[file])) items.push({ label: "Play here", icon: "play", disabled: many, onSelect: () => D.playOnCanvas(file) });
     items.push({ label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file) });
     if (!ro) items.push("-", { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del });
     return items;
@@ -1642,7 +1642,7 @@ export function initEdit(D) {
       if (k === "c" && e.shiftKey) {
         e.preventDefault();
         const boards = [...E.sel].filter((s) => keyType(s) === "board");
-        if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one board to copy it as PNG");
+        if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one artboard to copy it as PNG");
         return;
       }
       if (k === "c") { e.preventDefault(); copy(); return; }

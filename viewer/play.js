@@ -82,7 +82,7 @@ export function initPlay(D) {
   const left = document.createElement("div");
   left.className = "play-left";
   left.hidden = true;
-  left.innerHTML = `<button type="button" class="icon-btn" data-p="back" aria-label="Back to the canvas" data-tip="Back to the canvas" data-tip-pos="right">${icon("arrowLeft", 16)}</button>
+  left.innerHTML = `<button type="button" class="icon-btn" data-p="back" aria-label="Back to the design" data-tip="Back to the design" data-tip-pos="right">${icon("arrowLeft", 16)}</button>
     <button type="button" class="text-btn play-screen" data-p="screens" aria-haspopup="menu"><span class="nm"></span>${icon("down", 14)}</button>`;
   $(".subbar .left").append(left);
   const right = document.createElement("div");

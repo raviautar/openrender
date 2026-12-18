@@ -127,7 +127,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const kind = { sticky: "Sticky", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
-    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : "Canvas";
+    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : "Design";
   }
 
   // ---------- pins
@@ -704,7 +704,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       }
       html += "</section>";
     }
-    const empty = { open: "No open comments. Turn on the comment tool (C) and click the canvas to add one.", resolved: "No resolved comments." }[C.filter];
+    const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere on the design to add one.", resolved: "No resolved comments." }[C.filter];
     body.innerHTML = html || `<p class="c-empty">${esc(empty)}</p>`;
     C.panel.querySelector(".c-resolve-all").disabled = !threads.comments().some((t) => !t.resolved);
   }

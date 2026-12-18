@@ -401,9 +401,9 @@ function makeLabel(file, b) {
   el.innerHTML = '<span class="name"></span><span class="icon">'
     + (b.locked ? `<span class="lock" title="Locked">${icon("lock", 12)}</span>` : "")
     + (b.is_interactive
-      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Run the board again") + btn("play", "play", "Play") + btn("open", "expand", "Full window")
-      : btn("open", "expand", "Expand") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Run the board again") : ""))
-    + `<button type="button" class="more" data-act="menu" aria-label="Board menu">${icon("more", 15)}</button></span>`;
+      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Restart") + btn("play", "play", "Play") + btn("open", "expand", "Full window")
+      : btn("open", "expand", "Expand") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Restart") : ""))
+    + `<button type="button" class="more" data-act="menu" aria-label="Artboard options">${icon("more", 15)}</button></span>`;
   el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
   el.addEventListener("pointerdown", (e) => {
     // A right press pans from the name's buttons too; a left one is theirs.
@@ -416,7 +416,7 @@ function makeLabel(file, b) {
     else if (act === "open") P.open(file, { fill: true });
     else if (act === "menu") E.boardMenu(file, e.target.closest("button"));
     else if (act === "export") hooks.exportBoard?.(file);
-    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Running the board again"); } }
+    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Restarted"); } }
   });
   el.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) E.rename(file); });
   el.addEventListener("contextmenu", (e) => { e.preventDefault(); E.contextMenu(e, { board: file }); });

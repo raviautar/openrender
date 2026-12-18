@@ -380,12 +380,14 @@ export function initInspectMore(X) {
     try { localStorage.setItem(CLIP, JSON.stringify({ html, at: Date.now() })); } catch {}
     await writeClip({ "text/html": html, "text/plain": html });
     if (cut) await run("delete", "Cut");
-    toast(cut ? "Cut" : `Copied ${X.describe()}`);
+    // In the layer list's words ("Copied heading “Home”"), not the agent's (which name the HTML tag).
+    const n = I.node, name = n ? B.layerName(n.role, n.words) : "";
+    toast(cut ? "Cut" : name ? `Copied ${name[0].toLowerCase()}${name.slice(1)}` : "Copied");
   }
 
   function copyLink() {
     const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(I.file)}`;
-    writeClip({ "text/plain": url }).then((ok) => toast(ok ? "Link to the board copied" : url, { ms: ok ? 2600 : 6000 }));
+    writeClip({ "text/plain": url }).then((ok) => toast(ok ? "Link to the artboard copied" : url, { ms: ok ? 2600 : 6000 }));
   }
 
   // Copy as PNG: the server's Chrome takes the element (lib/export.mjs), and the picture goes on the clipboard.
@@ -506,7 +508,7 @@ export function initInspectMore(X) {
 
   function linkPop() {
     if (!guard()) return;
-    if (I.info.tag !== "a") { toast("Select a link (an <a> element) to set where it goes"); return; }
+    if (I.info.tag !== "a") { toast("Select a link to set where it goes"); return; }
     X.pop(I.bar || document.body, (el) => {
       el.classList.add("form");
       el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;

@@ -11,6 +11,7 @@
 
 import { icon, esc, toast, confirmDialog, openMenu, store } from "./ui.js";
 import { pageTree, subtreeIds, siblingsOf, randomId } from "./canvas-ops.js";
+import { K } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -195,7 +196,7 @@ export function initPageList(host) {
     const subs = ids.length - 1;
     const parts = [];
     if (subs) parts.push(`${subs} subpage${subs === 1 ? "" : "s"}`);
-    if (held.boards) parts.push(`${held.boards} board${held.boards === 1 ? "" : "s"}`);
+    if (held.boards) parts.push(`${held.boards} artboard${held.boards === 1 ? "" : "s"}`);
     if (held.notes) parts.push(`${held.notes} note${held.notes === 1 ? "" : "s"}`);
     if (held.items) parts.push(`${held.items} item${held.items === 1 ? "" : "s"}`);
     if (parts.length) {
@@ -203,7 +204,7 @@ export function initPageList(host) {
       const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
       const many = subs + (held.boards || 0) + (held.notes || 0) + (held.items || 0) > 1;
       const ok = await confirmDialog({
-        title: `Delete “${page.name}”?`, body: `It holds ${what}, which ${many ? "go" : "goes"} with it. ⌘Z brings ${subs ? "them" : "the page"} back.`, confirm: "Delete page", danger: true,
+        title: `Delete “${page.name}”?`, body: `It holds ${what}, which ${many ? "go" : "goes"} with it. ${K("⌘Z")} brings ${subs ? "them" : "the page"} back.`, confirm: "Delete page", danger: true,
       });
       if (!ok) return;
     }
