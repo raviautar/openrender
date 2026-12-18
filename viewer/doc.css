@@ -55,9 +55,11 @@ body.doc-panel-open .subbar { right: 360px; }
 }
 /* the right column keeps room for a whole margin card (40px + 290px); when the stage narrows, the left side gives way first */
 body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(340px, 1fr); }
-/* With no card in the margin (no comments, or the comments panel lists them) the words sit in the middle. */
+/* With no card in the margin (no comments, or the comments panel lists them) the words sit in the middle. An old
+   version shows no cards: they belong to the doc as it is now. */
+body.doc-viewing-version .doc-margin { visibility: hidden; }
 @media (min-width: 901px) {
-  body.doc-margin-empty .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
+  body.doc-margin-empty .doc-wrap, body.doc-viewing-version .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
   body.doc-margin-empty.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
 }
 .doc-page {
