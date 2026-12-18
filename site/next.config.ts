@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**"],
     // The serverless Chromium (packed, unpacked into /tmp on first use) only where exports and pictures happen.
-    ...Object.fromEntries(["/api/artifacts", "/api/artifacts/**", "/a/**", "/api/mcp", "/thumbs/**"].map((r) => [r, ["./node_modules/@sparticuz/chromium/bin/**"]])),
+    ...Object.fromEntries(["/api/artifacts", "/api/artifacts/**", "/a/**", "/api/mcp", "/thumbs/**"].map((r) => [r, ["./node_modules/@sparticuz/chromium/**", "./node_modules/modern-tar/**"]])),
   },
   serverExternalPackages: ["@sparticuz/chromium"],
   images: { formats: ["image/avif", "image/webp"] },

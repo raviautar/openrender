@@ -29,7 +29,9 @@ function hostBrowser(): HostBrowser | null {
     return {
       path: path.join("/tmp", "chromium"),
       ready: () => (ready ||= (async () => {
-        const { default: chromium } = await import("@sparticuz/chromium");
+        // Out of the build's sight, so only the routes next.config.ts gives it carry its 80 MB (sign-in doesn't).
+        const name = ["@sparticuz", "chromium"].join("/");
+        const { default: chromium } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ name);
         chromium.setGraphicsMode = false;
         process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify(chromium.args.filter((a) => !SKIP_FLAGS.test(a)));
         return chromium.executablePath();
