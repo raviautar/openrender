@@ -381,7 +381,8 @@ export function createEditor(root, opts = {}) {
           case "S": case "STRIKE": k.s = true; break;
           case "DEL": if (!c.classList.contains("sg")) k.s = true; break;
           case "CODE": k.code = true; break;
-          case "A": if (c.dataset.href || c.getAttribute("href")) k.link = c.dataset.href || c.getAttribute("href"); break;
+          // A bare address drawn as a link (data-bare) stays plain words in the saved doc.
+          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) k.link = c.dataset.href || c.getAttribute("href"); break;
           case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
         }
         if (c.dataset.c) k.color = c.dataset.c;
