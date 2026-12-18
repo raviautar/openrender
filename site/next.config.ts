@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
     // The serverless Chromium (packed, unpacked into /tmp on first use) only where exports and pictures happen.
     ...Object.fromEntries(["/api/artifacts", "/api/artifacts/**", "/a/**", "/api/mcp", "/thumbs/**"].map((r) => [r, ["./node_modules/@sparticuz/chromium/**", "./node_modules/modern-tar/**"]])),
   },
-  serverExternalPackages: ["@sparticuz/chromium"],
   images: { formats: ["image/avif", "image/webp"] },
   // The viewer's files (copied into public/viewer at build) load in boards and frames of any origin, as the laptop
   // server sends them.
