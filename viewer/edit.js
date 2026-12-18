@@ -1281,7 +1281,7 @@ export function initEdit(D) {
     };
   }
 
-  async function copy() {
+  async function copy(verb = "Copied") {
     const keys = [...E.sel];
     if (!keys.length) return;
     // A paste pressed while the boards' pages are still on their way waits for them (pasteWhenCopied).
@@ -1294,7 +1294,7 @@ export function initEdit(D) {
     try { localStorage.setItem("oa-clip", JSON.stringify(clip)); }
     catch { try { localStorage.removeItem("oa-clip"); } catch {} here = ", to paste in this tab"; }    // too big to travel: no older copy pastes elsewhere
     const nb = clip.boards.length, nn = clip.notes.length;
-    toast(`Copied ${[nb ? `${nb} board${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
+    toast(`${verb} ${[nb ? `${nb} artboard${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
   }
   async function pasteWhenCopied() {
     if (E.copying) { try { await E.copying; } catch {} }
@@ -1650,6 +1650,7 @@ export function initEdit(D) {
       }
       // With Option, C and V are Copy and Paste properties inside an artboard; on the design they are nothing, not a copy.
       if (k === "c" && !e.altKey) { e.preventDefault(); copy(); return; }
+      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) { e.preventDefault(); copy("Cut").then(() => del()); return; }
       if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
@@ -1689,6 +1690,8 @@ export function initEdit(D) {
       if (key !== "Enter" && key !== "Delete" && key !== "Backspace" && !key.startsWith("Arrow")) { /* tool keys below */ } else return;
     }
     if (key === "Delete" || key === "Backspace") { e.preventDefault(); del(); return; }
+    // ] and [ bring a selected sticky, shape or line to the front or send it to the back, as inside an artboard.
+    if ((key === "]" || key === "[") && !mod(e) && !e.altKey && E.sel.size && !D.readOnly && singleKeys()) { e.preventDefault(); reorder(key === "]"); return; }
     if (key.startsWith("Arrow") && E.sel.size) {
       e.preventDefault();
       if (D.readOnly) return;
