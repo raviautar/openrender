@@ -350,6 +350,33 @@ export function shownBottom() {
   return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
 }
 
+// The page itself never scrolls (each view scrolls inside), but with a phone keyboard up iOS scrolls it anyway to keep
+// the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the
+// scroller the caret is in, so the words stay where iOS put them and the bars stay.
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  window.addEventListener("scroll", () => {
+    const d = window.scrollY;
+    if (d <= 0 || getComputedStyle(document.body).overflowY !== "hidden") return;   // a page that scrolls (home) keeps it
+    let el = document.activeElement;
+    if (el?.matches?.("input, textarea")) el = el.parentElement;   // a box that scrolls its own text isn't the page's scroller
+    while (el && el !== document.body && el !== document.documentElement) {
+      const o = getComputedStyle(el).overflowY;
+      if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight) break;
+      el = el.parentElement;
+    }
+    if (!el || el === document.body || el === document.documentElement) return;
+    window.scrollTo(0, 0);
+    el.scrollTop += d;
+  }, { passive: true });
+  // How much of the window a phone keyboard covers (--kb), so a bar fixed to the bottom (the doc's dock) sits on it.
+  const vv = window.visualViewport;
+  if (vv) {
+    const kb = () => document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px");
+    vv.addEventListener("resize", kb);
+    vv.addEventListener("scroll", kb);
+  }
+}
+
 // A phone's tool bar: the making tools fold behind one + next to Ask agent, since a phone mostly looks and comments.
 // The + shows only on touch phones (artifact.css); folding it away puts a tool still in hand down.
 // onFold puts a tool in hand down when the tools fold away (default: the Select button).

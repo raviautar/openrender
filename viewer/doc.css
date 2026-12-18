@@ -291,7 +291,7 @@ body.is-doc .toasts { bottom: 78px; }
 .doc-textbar.in-code [data-a="style"], .doc-textbar.in-code [data-a="list"] { opacity: 0.45; }
 
 .doc-dock {
-  position: fixed; left: 50%; bottom: 18px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
+  position: fixed; left: 50%; bottom: calc(18px + var(--kb, 0px)); z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
   padding: 4px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
 }
 body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: calc(50% - 180px); }
