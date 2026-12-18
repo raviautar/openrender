@@ -1228,7 +1228,19 @@ export function createEditor(root, opts = {}) {
       if (!isText(b) || /^h[123]$/.test(b.type)) continue;
       const i = indexOf(b.id);
       const prev = E.blocks[i - 1];
-      const max = prev ? (prev.indent || 0) + 1 : 0;
+      let max = prev ? (prev.indent || 0) + 1 : 0;
+      // A list item goes in a level only under a list item or a toggle: Markdown has no nested item without one above
+      // it, so it would come back flat after a reload. Elsewhere it stays at the level of the toggle it sits in.
+      if (LIST_TYPES.includes(b.type) && prev && !LIST_TYPES.includes(prev.type) && prev.type !== "toggle") {
+        let k = i - 1, low = Infinity;
+        for (; k >= 0; k--) {
+          const x = E.blocks[k], xi = x.indent || 0;
+          if (x.type === "toggle" && xi < low) break;
+          low = Math.min(low, xi);
+          if (!xi) { k = -1; break; }
+        }
+        max = k >= 0 ? (E.blocks[k].indent || 0) + 1 : 0;
+      }
       const next = Math.max(0, Math.min(8, Math.min(max, (b.indent || 0) + d)));
       if (next === (b.indent || 0)) continue;
       b.indent = next;
