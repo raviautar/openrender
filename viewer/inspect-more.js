@@ -288,7 +288,7 @@ export function initInspectMore(X) {
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: dis(!can() || !hasClip()), onSelect: () => paste(false) },
       { label: "Paste here", icon: "page", disabled: dis(!can() || !hasClip()), onSelect: () => paste(true) },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), disabled: dis(!ok), onSelect: () => run("duplicate", "Duplicate") },
-      { label: locked() ? "Unlock" : "Lock", icon: locked() ? "unlock" : "lock", hint: K("⌘L"), disabled: dis(!can()), onSelect: toggleLock },
+      { label: locked() ? "Unlock" : "Lock", icon: locked() ? "unlock" : "lock", hint: K("⇧⌘L"), disabled: dis(!can()), onSelect: toggleLock },
       "-",
       { label: "Copy as", icon: "image", items: [
         { label: "PNG", hint: K("⇧⌘C"), onSelect: copyPng },
@@ -794,7 +794,7 @@ export function initInspectMore(X) {
       if (lower === "c") return done(() => copy(false));
       if (lower === "v") return true;          // the paste event that follows does it (pasteEvent)
       if (lower === "d") return done(() => run("duplicate", "Duplicate"));
-      if (lower === "l") return done(toggleLock);
+      if (lower === "l" && e.shiftKey) return done(toggleLock);
       if (lower === "g") return done(() => (e.shiftKey ? run("ungroup", "Ungroup") : run("group", "Group")));
       if (code === "BracketRight") return done(() => order("forward"));
       if (code === "BracketLeft") return done(() => order("backward"));

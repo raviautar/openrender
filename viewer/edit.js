@@ -995,7 +995,7 @@ export function initEdit(D) {
     hideBar();
     const parts = [];
     const lock = keys.every(isLocked);
-    const lockBtn = `<button type="button" class="icon-btn" data-b="lock" aria-pressed="${lock}" aria-label="${lock ? "Unlock" : "Lock"}" data-tip="${lock ? "Unlock" : "Lock"}  ${K("⌘L")}">${icon(lock ? "lock" : "unlock", 16)}</button>`;
+    const lockBtn = `<button type="button" class="icon-btn" data-b="lock" aria-pressed="${lock}" aria-label="${lock ? "Unlock" : "Lock"}" data-tip="${lock ? "Unlock" : "Lock"}  ${K("⇧⌘L")}">${icon(lock ? "lock" : "unlock", 16)}</button>`;
     if (keys.length > 1) {
       const grouped = isOneGroup(keys);
       parts.push(
@@ -1556,7 +1556,7 @@ export function initEdit(D) {
       items.push(
         { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
         { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
-        { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
+        { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⇧⌘L"), onSelect: toggleLock },
         groupItem(),
         "-",
         copyAs,
@@ -1588,7 +1588,7 @@ export function initEdit(D) {
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
-      { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
+      { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⇧⌘L"), onSelect: toggleLock },
       groupItem(),
       "-",
       { label: "Move to page", icon: "layers", items: pageItems(), disabled: cur().pages.length < 2 },
@@ -1677,7 +1677,7 @@ export function initEdit(D) {
     if (D.inside?.active && !E.editing && D.inside.onKey(e)) return;
     // Read-only: a key that would change what is selected says why nothing happens (once in a while, not per key).
     if (D.readOnly && E.sel.size && (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")
-      || (mod(e) && !e.altKey && ["d", "g", "l", "x"].includes(key.toLowerCase())))) {
+      || (mod(e) && !e.altKey && (["d", "g", "x"].includes(key.toLowerCase()) || (key.toLowerCase() === "l" && e.shiftKey))))) {
       if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only: Duplicate to edit in the ⋯ menu makes a copy you can change"); }
     }
     if (mod(e)) {
@@ -1733,7 +1733,8 @@ export function initEdit(D) {
         else toast("Select one artboard to copy its link");
         return;
       }
-      if (k === "l") { e.preventDefault(); toggleLock(); return; }
+      // ⇧⌘L, as in Figma; ⌘L alone stays the browser's (the address bar).
+      if (k === "l" && e.shiftKey) { e.preventDefault(); toggleLock(); return; }
       if (k === "g" || e.code === "KeyG") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
       // ⌘] and ⌘[ one step forward or back, with Option all the way; never the browser's Back and Forward here.
       const br = bracketOf(e);

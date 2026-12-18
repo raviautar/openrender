@@ -23,7 +23,7 @@ const DESIGN = [
   ["Inside an artboard", [["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"], ["Link", "⇧⌘U"], ["Bulleted list", "⇧⌘8"], ["Numbered list", "⇧⌘7"],
     ["Copy properties", "⌥⌘C"], ["Paste properties", "⌥⌘V"], ["Scale", "K"], ["Wrap in flex", "⇧A"], ["Flip horizontal", "⇧H"],
     ["Flip vertical", "⇧V"], ["Swap fill and border", "⇧X"], ["Remove fill", "X"]]],
-  ["Objects", [["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⌘L"], ["Bring to front", "]", "⌥⌘]"],
+  ["Objects", [["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Bring to front", "]", "⌥⌘]"],
     ["Send to back", "[", "⌥⌘["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Move a little", "→"], ["Move more", "⇧→"],
     ["Align left", "⌥A"], ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"],
     ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"],

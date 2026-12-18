@@ -584,3 +584,20 @@ test("design: Option held when a drag lets go leaves the original and puts a cop
   assert.deepEqual([last[0].note.x, last[0].note.y], [140, 420]);
   assert.ok(!calls.commits.some((ops) => ops.some((o) => o.op === "note.update" && o.id === "s1")), "the original stays");
 });
+
+test("design keys: Lock is Shift+Cmd+L (Cmd+L alone is the browser's); Cmd+[ never goes Back", () => {
+  const { calls } = designCanvas();
+  closeMenus();
+  down(stage, 150, 430); up(150, 430);
+  const n = calls.commits.length;
+  const plain = fire(document.body, "keydown", { key: "l", code: "KeyL", metaKey: true });
+  assert.equal(calls.commits.length, n, "Cmd+L locks nothing");
+  assert.equal(plain.defaultPrevented, false, "and stays the browser's");
+  fire(document.body, "keydown", { key: "L", code: "KeyL", metaKey: true, shiftKey: true });
+  assert.equal(calls.commits.length, n + 1);
+  assert.deepEqual(calls.commits.at(-1).map((o) => [o.op, o.id, o.set?.locked]), [["note.update", "s1", true]]);
+  const back = fire(document.body, "keydown", { key: "[", code: "BracketLeft", metaKey: true });
+  assert.equal(back.defaultPrevented, true, "Cmd+[ is Send backward here, not the browser's Back");
+  const plus = fire(document.body, "keydown", { key: "+", code: "BracketRight", metaKey: true });
+  assert.equal(plus.defaultPrevented, false, "a German + key (where ] sits on a US one) stays zoom");
+});
