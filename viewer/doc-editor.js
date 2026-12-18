@@ -1243,6 +1243,13 @@ export function createEditor(root, opts = {}) {
       changed();
       return;
     }
+    // A web address: over selected words it links them; on its own it goes in as a link.
+    const url = plain.trim();
+    if (/^https?:\/\/[^\s<>"]+$/i.test(url) && isText(b) && sel.a.bid === sel.f.bid && !cd.getData("application/x-oa-doc")) {
+      if (!sel.collapsed) { setMark("link", url, sel); setSel(sel.f); }
+      else insertInline([{ text: url, link: url }]);
+      return;
+    }
     let md = cd.getData("application/x-oa-doc");
     if (!md) { const html = cd.getData("text/html"); if (html && !/^\s*$/.test(html)) md = htmlToMarkdown(html); }
     if (!md) md = plain;
