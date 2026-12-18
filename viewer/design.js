@@ -860,7 +860,7 @@ async function undo() {
   const e = S.undo.pop();
   if (!e) return;
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
-  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); e.custom.undo(); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
   if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
   S.redo.push(e);
@@ -875,12 +875,22 @@ async function redo() {
   if (api.inside?.settled) await api.inside.settled();
   const e = S.redo.pop();
   if (!e) return;
-  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); e.custom.redo(); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
   if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
   S.undo.push(e);
   fire("undo");
   revealChange(e.ops, before, "Redid", e.label);
+}
+
+// An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
+// next Cmd+Z takes back the one before it instead of failing on this one again.
+function dropIfRefused(p, list, e) {
+  Promise.resolve(p).then((ok) => {
+    if (ok !== false) return;
+    const i = list.lastIndexOf(e);
+    if (i >= 0) { list.splice(i, 1); fire("undo"); keepHistory(); }
+  }, () => {});
 }
 
 // An edit inside a board on another page: that page opens and says what was undone or redone.

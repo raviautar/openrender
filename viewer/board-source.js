@@ -408,9 +408,49 @@ function insertAt(s, root, parentPath, index, html, lead) {
   return { text: out, path: parentPath.concat(i), n: countElements(html), lead: pre };
 }
 
-// One edit: {text, inverse, path}.
+// What an undo or a redo expects to find before it writes: the values a change set (was), or the exact markup of
+// the elements an edit to the tree takes (expect). The file may have changed since (an agent, another tab):
+// found something else there, it is refused, so it never writes over or removes a neighbour that moved into place.
+const GONE = "that element is not in the board any more";
+function spanAt(s, path, count = 1) {
+  if (!Array.isArray(path) || !path.length) return null;
+  const p = path.length > 1 ? nodeAt(parse(s), path.slice(0, -1)) : bodyOf(parse(s));
+  const k = p ? kids(p) : [], i = path[path.length - 1], n = Math.max(1, Number(count) || 1);
+  if (!Number.isInteger(i) || i < 0 || i + n > k.length) return null;
+  return s.slice(k[i].start, k[i + n - 1].end);
+}
+function valuesOf(s, e) {
+  const v = inverseChange(s, e);
+  delete v.path; delete v.tag;
+  return v;
+}
+function check(s, e) {
+  if (e.was && JSON.stringify(valuesOf(s, { path: e.path, tag: e.tag, ...e.was })) !== JSON.stringify(e.was)) throw new ChangeError(GONE);
+  if (e.expect != null && e.op !== "insert" && spanAt(s, e.path, e.op === "replace" ? e.count : 1) !== e.expect) throw new ChangeError(GONE);
+}
+
+// One edit: {text, inverse, path, checked}. The inverse expects what this edit leaves; checked is this edit
+// expecting what it found (for a redo).
 export function applyEdit(s, e) {
   if (!e || typeof e !== "object") throw new ChangeError("an edit is an object");
+  check(s, e);
+  const r = applyEditNow(s, e);
+  const { was, expect, ...plain } = e;
+  if (!e.op) {
+    r.inverse.was = valuesOf(r.text, e);
+    r.checked = { ...plain, was: valuesOf(s, e) };
+    return r;
+  }
+  const inv = r.inverse;
+  if (inv.op === "replace") inv.expect = spanAt(r.text, inv.path, inv.count);
+  else if (inv.op === "move") inv.expect = spanAt(r.text, inv.path);
+  if (inv.expect == null) delete inv.expect;
+  const found = e.op === "remove" || e.op === "move" ? spanAt(s, e.path) : e.op === "replace" ? spanAt(s, e.path, e.count) : null;
+  r.checked = found == null ? plain : { ...plain, expect: found };
+  return r;
+}
+
+function applyEditNow(s, e) {
   if (!e.op) {
     const inverse = inverseChange(s, e);
     return { text: applyChange(s, e), inverse, path: e.path };
@@ -477,14 +517,15 @@ export function applyEdit(s, e) {
 // Edits in order, all or none: {text, inverse (to undo them, in order), paths}.
 export function applyEdits(s, edits) {
   const list = Array.isArray(edits) ? edits : [edits];
-  const inv = [], paths = [];
+  const inv = [], paths = [], checked = [];
   for (const e of list) {
     const r = applyEdit(s, e);
     s = r.text;
     inv.unshift(r.inverse);
     paths.push(r.path);
+    checked.push(r.checked);
   }
-  return { text: s, inverse: inv, paths };
+  return { text: s, inverse: inv, paths, checked };
 }
 
 // ---------- names in the layer list

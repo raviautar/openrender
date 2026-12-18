@@ -592,7 +592,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     }
     const res = await write(file, edits);
     if (!res) { D.reloadFrame(file); return false; }
-    if (!res.same) record(file, res.before, res.edits, label);
+    if (!res.same) record(file, res.before, res.checked, label);
     return true;
   }
 
@@ -605,7 +605,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     const res = await write(file, build);
     if (!res) { D.reloadFrame(file); return null; }
     if (res.same) return res;
-    record(file, res.before, res.edits, label);
+    record(file, res.before, res.checked, label);
     const live = await liveApply(file, res.edits);
     if (res.select === null) exit();
     else if (res.select) {
@@ -625,7 +625,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         const node = m?.bySrc.get(pathKey(ch.path));
         if (!node) { models.delete(file); D.reloadFrame(file); return false; }
         const patch = { ...ch };
-        delete patch.path; delete patch.tag;
+        delete patch.path; delete patch.tag; delete patch.was;
         await ask(file, "apply", { path: node.run, change: patch });
         if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
       }
@@ -640,22 +640,24 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   // An undo or a redo: the edits put on the file as it is now, and on the live board.
+  // false when it could not be done (the element changed or went since): the step leaves the undo list.
   async function replay(file, edits) {
     const res = await write(file, edits);
-    if (!res) { toast("Can't undo that: the element is not there any more", { error: true }); return; }
+    if (!res) { toast("Can't undo that: the element changed since", { error: true }); return false; }
     const live = await liveApply(file, res.edits);
     const structural = res.edits.some((e) => e.op);
-    if (!(I.active && I.file === file) && !structural) return;
+    if (!(I.active && I.file === file) && !structural) return true;
     if (structural) {
       const last = res.paths[res.paths.length - 1];
       const keep = res.edits[res.edits.length - 1];
       const gone = keep?.op === "replace" && !keep.html;
-      if (gone || !last) { if (I.file === file) exit(); return; }
+      if (gone || !last) { if (I.file === file) exit(); return true; }
       if (live) await selectBySrc(file, last); else I.after = { file, src: last };
-      return;
+      return true;
     }
     const info = await ask(file, "info", { path: I.run });
     if (info && I.active && I.file === file) { I.info = info; draw(); emit(); }
+    return true;
   }
 
   // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
@@ -672,18 +674,18 @@ export function initInspect(D, { readOnly = false } = {}) {
       for (let i = 0; i < 6; i++) {
         let text;
         try { text = await fetchText(file); } catch (e) { toast(e.message, { error: true }); return null; }
-        let before, next, list, select, paths;
+        let before, next, list, select, paths, checked;
         try {
           const built = typeof build === "function" ? build(text) : build;
           list = Array.isArray(built) ? built : built.edits ? built.edits : [built];
           select = Array.isArray(built) || !built.edits ? undefined : built.select;
           const out = B.applyEdits(text, list);
-          next = out.text; before = out.inverse; paths = out.paths;
+          next = out.text; before = out.inverse; paths = out.paths; checked = out.checked;
         } catch (e) {
           toast(`Not saved: ${e.message}`, { error: true });
           return null;
         }
-        if (next === text) return { before, same: true, edits: list, select, paths, text };
+        if (next === text) return { before, same: true, edits: list, checked, select, paths, text };
         let res, j = null;
         try {
           // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
@@ -700,7 +702,7 @@ export function initInspect(D, { readOnly = false } = {}) {
           hashes.set(file, B.textHash(next));
           if (I.active && I.file === file && I.src) { I.srcStyle = srcStyleOf(root, I.src); emit(); }
           D.hooks.boardWritten?.(file);
-          return { before, edits: list, select, paths, text: next };
+          return { before, edits: list, checked, select, paths, text: next };
         }
         if (res?.status === 409) continue;
         toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
@@ -820,7 +822,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (node && node.src && !node.made) {
         node.words = String(m.text).slice(0, 48);
         const res = await write(file, [{ path: node.src, tag: node.tag, text: m.text }]);
-        if (res && !res.same) record(file, res.before, res.edits, "Edit text");
+        if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
