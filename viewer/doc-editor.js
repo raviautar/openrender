@@ -623,10 +623,18 @@ export function createEditor(root, opts = {}) {
       replaceBlocks(i, 0, [p]); reconcile(); caret(b.id, 0);
       return;
     }
+    if (off === 0 && len) {
+      // Return at the start of a line opens an empty one above it; the line keeps its words, its tick and whatever
+      // is pinned to it (a comment).
+      const p = { type: nt, inl: [], indent: b.indent || 0, attrs: {} };
+      if (nt === "check") p.checked = false;
+      if (nt === "toggle") p.open = true;
+      replaceBlocks(i, 0, [p]); reconcile(); numberAll(); caret(b.id, 0);
+      return;
+    }
     b.inl = left; dirty(b);
     const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
-    // Return at the start of a ticked to-do opens an empty, unticked one above: the tick stays with its words.
-    if (nt === "check") { nb.checked = !!(off === 0 && len && b.checked); if (nb.checked) b.checked = false; }
+    if (nt === "check") nb.checked = false;
     if (nt === "toggle") nb.open = true;
     draw(b);
     replaceBlocks(i + 1, 0, [nb]);
@@ -711,6 +719,9 @@ export function createEditor(root, opts = {}) {
   // at a line's start, so whole lines are taken (n of them, from ia).
   function trimSel(sel) {
     if (sel.a.bid === sel.f.bid || sel.a.cell || sel.f.cell || sel.f.off !== 0) return null;
+    // Only a line with words starts "at 0": a picture, a rule or a table at the end is part of what is selected.
+    const F = byId(sel.f.bid);
+    if (!F || !(isText(F) || F.type === "code")) return null;
     const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
     if (ifi <= ia) return null;
     let j = ifi - 1;
@@ -1523,12 +1534,12 @@ export function createEditor(root, opts = {}) {
   function setGhosts(list) { E.ghosts = list; placeGhosts(); }
 
   // Select words of a block (find, a comment's words).
-  function selectText(bi, start, end) {
-    const b = E.blocks[bi];
+  // Select words from block bi to block bi2 (the same block when bi2 is left out).
+  function selectText(bi, start, end, bi2 = bi) {
+    const b = E.blocks[bi], b2 = E.blocks[bi2] || b;
     if (!b) return;
-    const el = E.els.get(b.id);
-    if (el?.classList.contains("hidden")) { E.folded.clear(); for (const x of E.blocks) if (x.type === "toggle" && !x.open) x.open = true; reconcile(); applyVisibility(); }
-    setSel({ bid: b.id, off: start }, { bid: b.id, off: end });
+    if ([b, b2].some((x) => E.els.get(x.id)?.classList.contains("hidden"))) { E.folded.clear(); for (const x of E.blocks) if (x.type === "toggle" && !x.open) x.open = true; reconcile(); applyVisibility(); }
+    setSel({ bid: b.id, off: start }, { bid: b2.id, off: end });
     E.els.get(b.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
@@ -1617,6 +1628,8 @@ export function htmlToMarkdown(html) {
       else if (tag === "HR") blocks.push({ type: "divider", indent: 0 });
       else if (tag === "UL" || tag === "OL") {
         for (const li of c.children) {
+          // Google Docs puts a deeper level straight inside the list, not inside an item.
+          if (li.nodeName === "UL" || li.nodeName === "OL") { const w = document.createElement("div"); w.append(li.cloneNode(true)); block(w, indent + 1); continue; }
           if (li.nodeName !== "LI") continue;
           const box = li.querySelector(":scope > input[type=checkbox]");
           const own = li.cloneNode(true);

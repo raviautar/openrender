@@ -109,8 +109,11 @@ export function initDocSide(ctx) {
     // A save that fails (offline, a slow server) tries again a little later; until it lands the comment keeps its
     // new place here, so it isn't shown cut loose from words that are still there.
     const save = (tries) => {
-      threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, () => {
-        if (moving.get(t.id)?.anchor === next && tries < 5) m.timer = setTimeout(() => save(tries + 1), 4000 * (tries + 1));
+      threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, (er) => {
+        if (moving.get(t.id)?.anchor !== next) return;
+        // The server said no (the comment is gone, no rights): the stored place stands.
+        if (er?.status >= 400 && er.status < 500) { moving.delete(t.id); return; }
+        if (tries < 5) m.timer = setTimeout(() => save(tries + 1), 4000 * (tries + 1));
       });
     };
     m.timer = setTimeout(() => save(0), 1200);
@@ -151,9 +154,14 @@ export function initDocSide(ctx) {
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
-    if (S.draft && (!S.draft.tab || S.draft.tab === tab)) {
-      const at = locateSpan(blocks, S.draft.anchor);
-      if (at) { markSpan(at, "cm on draft", "draft"); places.push({ kind: "draft", id: "draft", bid: blocks[at.bi].id }); }
+    if (S.draft) {
+      // A draft always keeps its card, so its words are never lost: on another tab, or with its words changed by an
+      // edit (an agent's), the card sits at the top and says where it is.
+      const here = !S.draft.tab || S.draft.tab === tab;
+      const at = here ? locateSpan(blocks, S.draft.anchor) : null;
+      if (at) markSpan(at, "cm on draft", "draft");
+      S.draft.lost = !at ? (here ? "Its words have changed" : "On another tab") : "";
+      places.push({ kind: "draft", id: "draft", bid: at ? blocks[at.bi].id : null });
     }
     // One suggestion, or one part of a group: drawn in the text under the suggestion's id. Returns where it sits.
     const draw = (s, p, at, on, who) => {
@@ -233,7 +241,7 @@ export function initDocSide(ctx) {
       const key = `${w.kind}:${w.id}`;
       keep.add(key);
       let el = margin.querySelector(`[data-key="${CSS.escape(key)}"]`);
-      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : S.draft?.kept ? "draft:kept" : "draft";
+      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : (S.draft?.kept ? "draft:kept" : "draft") + (S.draft?.lost || "");
       if (el && el.dataset.sig === sig) continue;
       const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
       fresh.dataset.key = key;
@@ -267,7 +275,7 @@ export function initDocSide(ctx) {
       let y = target && !blkHidden ? target.getBoundingClientRect().top - page.top - 8 : null;
       el.classList.toggle("orphan", y == null);
       // The open card of a comment whose words are gone sits at the top of what is on screen, below the bars.
-      if (y == null && S.active && el.dataset.key.endsWith(":" + S.active.id)) y = Math.max(0, ctx.stage.getBoundingClientRect().top - page.top + 16);
+      if (y == null && (kind === "draft" || S.active && el.dataset.key.endsWith(":" + S.active.id))) y = Math.max(0, ctx.stage.getBoundingClientRect().top - page.top + 16);
       if (y == null) y = 1e9;
       items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" });
     }
@@ -331,7 +339,7 @@ export function initDocSide(ctx) {
         if (!v) return;
         ta.value = "";
         S.replies.delete(t.id);
-        try { await threads.reply(t.id, v); } catch (er) { S.replies.set(t.id, v); toast(er.message, { error: true }); }
+        try { await threads.reply(t.id, v); } catch (er) { giveBack(ta, t.id, v); toast(er.message, { error: true }); }
       };
       ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(t.id); } });
       sendBox(ta, send, post);
@@ -345,6 +353,12 @@ export function initDocSide(ctx) {
     const at = t && t.anchor?.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
     E.root.focus({ preventScroll: true });
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
+  }
+  // A reply that didn't send goes back in its box (the box empties at once on send, so a failure would lose it).
+  function giveBack(ta, id, v) {
+    S.replies.set(id, v);
+    const box = ta.isConnected ? ta : document.querySelector(`.mcard[data-key$=":${CSS.escape(id)}"] textarea`);
+    if (box && !box.value.trim()) { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); }
   }
   function closeCard(tid) {
     activate(null);
@@ -389,7 +403,7 @@ export function initDocSide(ctx) {
       el.setAttribute("aria-label", "Finish your draft comment");
       el.innerHTML = `<div class="mc-head"><span class="mc-draft-label">${icon("edit", 13)}Draft</span><span class="grow"></span>
           <button type="button" class="icon-btn mc-discard" aria-label="Discard draft" data-tip="Discard">${icon("x", 15)}</button></div>
-        <div class="mc-text">${esc(text.length > 140 ? text.slice(0, 140) + "…" : text)}</div>`;
+        <div class="mc-text">${esc(text.length > 140 ? text.slice(0, 140) + "…" : text)}</div>${S.draft.lost ? `<div class="mc-lost">${esc(S.draft.lost)}</div>` : ""}`;
       el.addEventListener("click", (e) => {
         if (e.target.closest(".mc-discard")) { S.draft = null; refresh(); return; }
         reopenDraft();
@@ -397,7 +411,7 @@ export function initDocSide(ctx) {
       return el;
     }
     el.className = "mcard draft on";
-    el.innerHTML = `<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
+    el.innerHTML = `${S.draft?.lost ? `<div class="mc-lost">${esc(S.draft.lost)}</div>` : ""}<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span>
       <button type="button" class="c-send" aria-label="Post">${icon("send", 14)}</button></div>`;
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
@@ -449,7 +463,9 @@ export function initDocSide(ctx) {
     });
   }
 
-  function reopenDraft() {
+  async function reopenDraft() {
+    if (!S.draft) return;
+    if (S.draft.tab && S.draft.tab !== ctx.tab()) await ctx.goTab(S.draft.tab);
     if (!S.draft) return;
     S.draft.kept = false;
     S.active = null;
@@ -499,7 +515,7 @@ export function initDocSide(ctx) {
       if (!v || s.id.startsWith("tmp-")) return;
       ta.value = "";
       S.replies.delete(s.id);
-      try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { toast(er.message, { error: true }); }
+      try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { giveBack(ta, s.id, v); toast(er.message, { error: true }); }
     };
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } });
     sendBox(ta, send, post);
@@ -600,7 +616,7 @@ export function initDocSide(ctx) {
 
   // Escape with a comment open and the typing in the doc closes the comment.
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !S.active || S.draft || document.querySelector(".menu, dialog[open]")) return;
+    if (e.key !== "Escape" || !S.active || (S.draft && !S.draft.kept) || document.querySelector(".menu, dialog[open]")) return;
     if (!E.root.contains(document.activeElement) && document.activeElement !== document.body) return;
     const tid = S.active.kind === "thread" ? S.active.id : null;
     activate(null);
@@ -822,7 +838,7 @@ export function initDocSide(ctx) {
         if (t.resolved) {
           // A resolved comment's words, if they are still there, are selected so they can be seen.
           const at = locateSpan(E.blocks, t.anchor);
-          if (at) E.selectText(at.bi, at.start, at.bi2 === at.bi ? at.end : plainOf(E.blocks[at.bi]).length);
+          if (at) E.selectText(at.bi, at.start, at.end, at.bi2);
           else toast("Its words are no longer in the doc");
           return;
         }

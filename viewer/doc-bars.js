@@ -338,14 +338,33 @@ export function initDocBars(ctx) {
     });
   }
 
+  // The whole link around a caret point: its runs with the same address, as a selection.
+  function wholeLink(p, href) {
+    const b = E.byId(p.bid), runs = p.cell ? b?.rows?.[p.cell[0]]?.[p.cell[1]] : b?.inl;
+    if (!runs) return null;
+    let at = 0;
+    const spans = runs.map((r) => { const n = r.atom ? 1 : (r.text || "").length; at += n; return [at - n, at, r.link]; });
+    let k = spans.findIndex(([a, z, l]) => l === href && a <= p.off && p.off <= z), j = k;
+    if (k < 0) return null;
+    while (k > 0 && spans[k - 1][2] === href) k--;
+    while (j + 1 < spans.length && spans[j + 1][2] === href) j++;
+    return { a: { ...p, off: spans[k][0] }, f: { ...p, off: spans[j][1] } };
+  }
+
   function linkMenu(anchor) {
     const s = E.state();
     if (s?.link) {
-      return openMenu(anchor, [
+      // From the keyboard (Cmd+K) the button may be out of sight: the menu hangs under the caret instead.
+      const ar = anchor?.getBoundingClientRect?.();
+      const cr = !(ar && (ar.width || ar.height)) ? E.caretRect?.() : null;
+      return openMenu(cr ? null : anchor, [
         { label: "Edit link", icon: "edit", onSelect: () => linkCard(anchor, s.link) },
         { label: "Open link", icon: "open", onSelect: () => openLink(s.link) },
-        { label: "Remove link", icon: "x", onSelect: () => E.setMark("link", null) },
-      ]);
+        { label: "Remove link", icon: "x", onSelect: () => {
+          const sel = E.lastSel, w = sel && sel.a.bid === sel.f.bid && sel.a.off === sel.f.off ? wholeLink(sel.a, s.link) : null;
+          if (w) { E.setSel(w.a, w.f); E.setMark("link", null); E.setSel(w.f); } else E.setMark("link", null);
+        } },
+      ], cr ? { x: cr.left, y: cr.bottom + 6 } : undefined);
     }
     linkCard(anchor, "");
   }
@@ -419,7 +438,16 @@ export function initDocBars(ctx) {
       closeCard();
       if (sel) E.setSel(sel.a, sel.f);
       // With no words selected the address goes in as a link, as a pasted one does.
-      if (sel && sel.a.bid === sel.f.bid && sel.a.off === sel.f.off && String(sel.a.cell || "") === String(sel.f.cell || "")) { if (v) E.insertInline([{ text: v, link: v }]); return; }
+      if (sel && sel.a.bid === sel.f.bid && sel.a.off === sel.f.off && String(sel.a.cell || "") === String(sel.f.cell || "")) {
+        // Editing the link the caret is in: the whole link takes the new address (or loses it).
+        if (value) {
+          const w = wholeLink(sel.a, value);
+          if (w) { E.setSel(w.a, w.f); E.setMark("link", v || null); E.setSel(w.f); }
+          return;
+        }
+        if (v) E.insertInline([{ text: v, link: v }]);
+        return;
+      }
       E.setMark("link", v || null);
       // Typing goes on after the linked words; they stay as they are.
       if (sel) E.setSel(sel.f);
@@ -676,7 +704,9 @@ export function initDocBars(ctx) {
     const b = E.byId(id);
     if (!b) return;
     const upd = (fn) => E.updateBlock(id, fn);
-    const items = [{ label: "Comment", icon: "comment", onSelect: () => { E.selectText(E.indexOf(id), 0, plainOf(b).length); page.comment(); } }];
+    // Comment only where a comment can go: a block with words in it (not a table, picture, code or empty line).
+    const items = TEXT_TYPES.includes(b.type) && plainOf(b).trim() && page.canComment?.() !== false
+      ? [{ label: "Comment", icon: "comment", onSelect: () => { E.selectText(E.indexOf(id), 0, plainOf(b).length); page.comment(); } }] : [];
     if (b.type === "table") {
       const sel = E.getSel();
       const cell = sel && sel.a.bid === id ? sel.a.cell : null;
@@ -703,6 +733,7 @@ export function initDocBars(ctx) {
         { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     }
     const r = handle.getBoundingClientRect();
+    while (items[0] === "-") items.shift();
     openMenu(null, items, { x: r.left, y: r.bottom + 4 });
   }
 
