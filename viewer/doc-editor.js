@@ -1086,6 +1086,45 @@ export function createEditor(root, opts = {}) {
       if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
       if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !b.open); return; }
     }
+    // Up and Down in a table go to the cell above or below (the browser goes to the next cell in the row), and out of
+    // the table from its first or last row.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      const s = getSel();
+      if (s?.collapsed && s.a.cell) {
+        const b = byId(s.a.bid), [r, c] = s.a.cell, up = e.key === "ArrowUp";
+        const el = txOf(E.els.get(b.id), [r, c]), cr = caretRect(), box = el?.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+        // Only from the cell's first line going up, or its last line going down.
+        if (cr && box && (up ? cr.top - box.top < lh * 0.9 : box.bottom - cr.bottom < lh * 0.9)) {
+          const nr = r + (up ? -1 : 1);
+          if (nr >= 0 && nr < b.rows.length) {
+            e.preventDefault();
+            caret(b.id, Math.min(s.a.off, plainRuns(b.rows[nr][c]).length), [nr, c]);
+            return;
+          }
+          const i = indexOf(b.id);
+          let j = i + (up ? -1 : 1);
+          while (j >= 0 && j < E.blocks.length && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j += up ? -1 : 1;
+          const x = E.blocks[j];
+          if (x && (isText(x) || x.type === "code")) {
+            e.preventDefault();
+            caret(x.id, up ? (x.type === "code" ? (x.text || "").length : textOf(x).length) : 0);
+            return;
+          }
+        }
+      } else if (s?.collapsed && e.key === "ArrowUp" && !s.a.cell) {
+        // Up from the first line under a table goes to the first cell of its last row.
+        const i = indexOf(s.a.bid);
+        let j = i - 1;
+        while (j >= 0 && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+        const t = E.blocks[j], el = E.els.get(s.a.bid)?.querySelector(".tx"), cr = caretRect();
+        if (t?.type === "table" && el && cr && cr.top - el.getBoundingClientRect().top < (parseFloat(getComputedStyle(el).lineHeight) || 20) * 0.9) {
+          e.preventDefault();
+          caret(t.id, 0, [t.rows.length - 1, 0]);
+          return;
+        }
+      }
+    }
     if (e.key === "Tab") {
       const s = getSel();
       if (!s) return;
