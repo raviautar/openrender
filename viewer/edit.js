@@ -321,6 +321,7 @@ export function initEdit(D) {
   stage.addEventListener("pointercancel", (e) => endAct(e, true));
 
   function begin(e, act) {
+    E.menued = false;
     act.id = e.pointerId;
     E.act = act;
     try { stage.setPointerCapture(e.pointerId); } catch {}
@@ -478,7 +479,8 @@ export function initEdit(D) {
         moved = true;
         pan.move(ev);
       },
-      up() { pan.up(); if (!moved) setSel(key ? pick(key, e) : []); },
+      // A long press opened the menu for what is selected: the lift leaves the selection as it is.
+      up() { pan.up(); if (!moved && !E.menued) setSel(key ? pick(key, e) : []); },
       cancel() { pan.cancel(); },
     });
   }
@@ -573,7 +575,7 @@ export function initEdit(D) {
       },
       up(ev) {
         if (moved && ops.length) D.commit(ops, { label: "Move" });
-        else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length) setSel(clickKeys);
+        else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
       },
       cancel() { D.preview(null); },
       get moved() { return moved; },
@@ -1575,6 +1577,7 @@ export function initEdit(D) {
   stage.addEventListener("contextmenu", (e) => {
     if (e.target.closest("#float-bar, .note-edit, .label-input, .board-label")) return;
     e.preventDefault();
+    if (E.act) E.menued = true;      // a long press: the lift that follows mustn't narrow what the menu acts on
     panner.menu(e, E.act?.menu || undefined);
   });
 
@@ -1824,6 +1827,20 @@ export function initEdit(D) {
       if (!h) return null;
       if (h.content) return { board: h.content };
       return keyType(h.key) === "board" ? { board: keyName(h.key) } : { note: keyName(h.key) };
+    },
+    // A finger in comment mode: it pans when it moves, and onTap() runs when it lifts where it was.
+    panTap(e, onTap) {
+      const pan = panner.act(e), x0 = e.clientX, y0 = e.clientY;
+      let moved = false;
+      begin(e, {
+        move(ev) {
+          if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < TOUCH_SLOP) return;
+          moved = true;
+          pan.move(ev);
+        },
+        up() { pan.up(); if (!moved) onTap(); },
+        cancel() { pan.cancel(); },
+      });
     },
     rendered() { renderOverlay(); },
     viewChanged() { if (E.sel.size) renderOverlay(false); },

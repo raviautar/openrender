@@ -24,15 +24,16 @@ const GAP = 8;
 
 // Where a card goes for a pin whose tip is at s (the pin covers s.x..s.x+PIN, s.y-PIN..s.y), in an area W x H.
 // Beside the pin when it fits there, else under or above it, so the card never covers the pin.
-export function cardSpot(s, { w, h }, { W, H }) {
-  const clampY = (y) => Math.max(GAP, Math.min(y, H - h - GAP));
+export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
+  // Y0: the top of what shows (iOS scrolls the page up under a keyboard), so the card's buttons stay in sight.
+  const clampY = (y) => Math.max(Y0 + GAP, Math.min(y, H - h - GAP));
   const right = s.x + PIN + 10, left = s.x - w - 10;
   if (right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
   if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: below };
-  if (above >= GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
+  if (above >= Y0 + GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
   // room, covering as little of the pin as it can.
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
@@ -46,7 +47,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const pins = new Map();        // thread id -> pin element
   // A pin sits on top of what it's on and, zoomed out, covers most of a board: a still click opens its thread, but a
   // drag that starts on it goes to the design (pans, or moves the board or note under it), and so does the wheel.
-  let pinPress = null;
+  let pinPress = null, handed = null;
   layer.addEventListener("pointerdown", (e) => {
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
@@ -54,13 +55,25 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   });
   document.addEventListener("pointermove", (e) => {
     const p = pinPress;
-    if (!p || e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < 4) return;
+    // A finger wobbles: a tap stays a tap up to 10 px.
+    const slop = p.e.pointerType === "touch" ? 10 : 4;
+    if (!p || e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
     pinPress = null;
+    handed = e.pointerId;
     p.pin.dataset.dragged = "1";
     stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
     stage.dispatchEvent(new PointerEvent("pointermove", e));
   });
-  const endPress = () => { pinPress = null; setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; }); };
+  // A press handed to the design ends there too: a finger's lift still lands on the pin (a touch keeps its first
+  // target), and the design would wait for it for ever.
+  const endPress = (e) => {
+    if (handed != null && e.pointerId === handed) {
+      handed = null;
+      if (!stage.contains(e.target)) stage.dispatchEvent(new PointerEvent(e.type, e));
+    }
+    pinPress = null;
+    setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; });
+  };
   document.addEventListener("pointerup", endPress, true);
   document.addEventListener("pointercancel", endPress, true);
   layer.addEventListener("wheel", (e) => {
@@ -181,7 +194,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // A card next to its pin, never over it: to the right, else to the left, and on a narrow screen (a phone) under
   // it or above it. Kept inside the part of the stage that shows, above a phone's keyboard.
   function placeCard(card, s) {
-    const { x, y } = cardSpot(s, { w: card.offsetWidth, h: card.offsetHeight }, shownArea());
+    const area = shownArea();
+    // Never taller than what shows (a phone's keyboard up): its messages scroll, its reply box stays in sight.
+    const mh = Math.round(Math.min(520, area.H - (area.Y0 || 0) - 2 * GAP)) + "px";
+    if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
+    const { x, y } = cardSpot(s, { w: card.offsetWidth, h: card.offsetHeight }, area);
     card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
@@ -198,7 +215,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!vv) return { W, H };
     // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
     const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
-    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)) };
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)), Y0: Math.max(0, vv.offsetTop - top) };
   }
   // A phone keyboard coming up over a low pin: the design moves up once so the pin and its box both show, the box
   // above the pin when there's room, else under it.
@@ -264,13 +281,18 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (e.target.closest("#float-bar, .menu, .pop")) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    // A finger: one that moves pans the design (as with Select); one that lifts where it was comments there.
+    if (e.pointerType === "touch" && host.panTap) { host.panTap(e, () => commentPress(e)); return; }
+    commentPress(e);
+  }, true);
+  function commentPress(e) {
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return; }
     // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
     if (C.pop) { closePop(); return; }
     const { w, hit } = hitAt(e);
     startDraft(w, hit);
-  }, true);
+  }
   for (const type of ["dblclick", "contextmenu"]) {
     stage.addEventListener(type, (e) => { if (C.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   }

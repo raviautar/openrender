@@ -447,3 +447,11 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* A toast sits above the bottom tool bar, not over its tools ("Locked: unlock it to move it", "Moved to …"). */
 body:has(.toolbar) .toasts { bottom: 68px; }
+/* Touch screens: fields at 16px, so a phone doesn't zoom in on them (and a finger can hit them); the buttons that show on
+   hover are always there, as there is no hover (a first tap would only reveal them). */
+@media (pointer: coarse) {
+  .label-input, .page-input, .title-input, #find-bar input, dialog.oa-dialog .oa-field input { font-size: 16px; }
+}
+@media (hover: none) {
+  #page-list li .pmore, #page-list li .padd, .board-label .more { visibility: visible; }
+}

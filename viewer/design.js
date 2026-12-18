@@ -1461,6 +1461,7 @@ export function commentHost() {
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,
     leaveFocus: () => P?.back(),
+    panTap: (e, onTap) => E?.panTap(e, onTap),
     clearSelection: () => { api.inside?.exit(); E?.select([]); },
   };
 }
