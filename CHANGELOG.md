@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Previewing an earlier version shows one page bar, the version's own, instead of the live page's stacked above it. When the page you were on wasn't in that version yet, it says so instead of quietly showing the first page.
 - Opening a comment on another page of a design (from All comments or a pin) moves the address to that page, so a reload or a copied link lands there. A #comment- link keeps its own address.
 - Pasting a board, or moving one to another page, puts it in free space instead of on top of what's there, and the view follows a paste that lands out of sight. Paste from the canvas's right-click menu pastes where you clicked. A right-click on a board's name opens the board's menu again (it opened the canvas menu).
 - Find (⌘F) on a design finds boards by their names too, selects the board and shows it. The find bar no longer jumps sideways as its count changes.

@@ -151,12 +151,16 @@ async function start() {
 
 // ?version=<v>: this page in versions.js's frame, showing that version read-only.
 async function startVersionView() {
+  // The page asked for, read before the design opens (it puts the page it shows in the address).
+  const want = decodeURIComponent(location.hash || "").match(/^#page-(.+)$/)?.[1];
   document.body.classList.add("version-view");
   A.readOnly = true;
   if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
   else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
   else if (A.type === "slides") design = await (await import("./slides.js")).startSlides(A, { readOnly: true });
   else showStageMessage("No versions here", "This kind of artifact shows its versions in its own history.");
+  // It opens on the page shown now; a page made since wasn't there yet, so say why another one shows.
+  if (want && A.type === "design" && design?.editorApi?.pageId && design.editorApi.pageId !== want) toast("That page wasn't in this version yet");
 }
 
 // Where an earlier version opens: the page or the slide shown now.

@@ -352,8 +352,9 @@ body.vh-open .subbar { right: 360px; }
 body.vh-open #zoom { right: 372px; }
 .vh-panel .dp-list { flex: 1; }
 .vh-foot { margin: 0; padding: 10px 14px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.45; }
+/* Over the live page's own page bar too: the version below has its own, so only one shows. */
 .vh-view {
-  position: fixed; top: var(--bars-h); left: 0; right: 0; bottom: 0; z-index: 21; display: flex; flex-direction: column;
+  position: fixed; top: var(--top-h); left: 0; right: 0; bottom: 0; z-index: 21; display: flex; flex-direction: column;
   background: var(--stage);
 }
 body.vh-open .vh-view { right: 360px; }
