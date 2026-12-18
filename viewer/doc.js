@@ -103,6 +103,7 @@ export async function startDoc(A, ctx) {
     suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
     onSuggestTyped: (sel) => side.onSuggestTyped(sel),
+    onSuggestCompose: (sel, text) => side.onSuggestCompose(sel, text),
   });
 
   const bars = initDocBars({

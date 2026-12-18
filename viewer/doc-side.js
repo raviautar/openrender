@@ -1041,7 +1041,9 @@ export function initDocSide(ctx) {
 
   return {
     state: S, refresh, decorate, renderMargin, placeCards, loadSuggestions, startComment, activate, onSuggestInput,
-    onSuggestTyped() { decorate(); }, flushSuggestions, openPanel, closePanel, openHistory, loadHistory, openExport,
+    onSuggestTyped() { decorate(); },
+    onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
+    flushSuggestions, openPanel, closePanel, openHistory, loadHistory, openExport,
     setHideMargin(v) { S.hideMargin = v; renderMargin(); },
     get panelKind() { return S.panel?.kind || null; },
   };

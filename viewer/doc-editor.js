@@ -979,8 +979,20 @@ export function createEditor(root, opts = {}) {
     }
   });
 
-  root.addEventListener("compositionstart", () => { E.composing = true; });
-  root.addEventListener("compositionend", () => { E.composing = false; onInput({ inputType: "insertCompositionText" }); });
+  root.addEventListener("compositionstart", () => { E.composing = true; E.compStart = getSel(); });
+  root.addEventListener("compositionend", (e) => {
+    E.composing = false;
+    // While suggesting, what an input method composed (an accent, a phone keyboard's word, CJK) becomes a suggestion
+    // like typed letters: the line is drawn again from the doc and the composed text goes in as suggested words.
+    if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
+      const at = E.compStart, b = byId(at.a.bid);
+      E.compStart = null;
+      if (b) { draw(b); setSel(at.a, at.f); }
+      if (e.data) opts.onSuggestCompose(getSel() || at, e.data);
+      return;
+    }
+    onInput({ inputType: "insertCompositionText" });
+  });
   root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
 
   function onInput(e) {
