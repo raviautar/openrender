@@ -112,6 +112,7 @@ export async function startDoc(A, ctx) {
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
+      canComment: () => !D.version,
     },
   });
 

@@ -281,9 +281,12 @@ export function initDocBars(ctx) {
 
   let barHidden = true;
   function showBar(sel) {
-    if (ro() || !sel || sel.collapsed || page.suggesting?.()) return hideBar();
+    // Suggesting, or a doc you can't edit: the bar keeps only Comment.
+    const onlyComment = ro() || page.suggesting?.();
+    if (!sel || sel.collapsed || (onlyComment && !page.canComment?.())) return hideBar();
     const r = getSelection().getRangeAt(0).getBoundingClientRect();
     if (!r.width && !r.height) return hideBar();
+    bar.classList.toggle("only-comment", !!onlyComment);
     bar.hidden = false;
     barHidden = false;
     syncBar();
@@ -515,6 +518,16 @@ export function initDocBars(ctx) {
     <span class="sep"></span>
     <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("chat", 15)}Ask agent</button>`;
   document.body.append(dock);
+  // On a phone the bar gets out of the way of the words while you read down, and comes back when you scroll up or reach the end.
+  const phone = matchMedia("(max-width: 640px)");
+  let lastTop = stage?.scrollTop || 0;
+  stage?.addEventListener("scroll", () => {
+    const top = stage.scrollTop, dy = top - lastTop;
+    if (Math.abs(dy) < 8) return;
+    lastTop = top;
+    const atEnd = top + stage.clientHeight > stage.scrollHeight - 80;
+    dock.classList.toggle("tucked", phone.matches && dy > 0 && !atEnd);
+  }, { passive: true });
   dock.addEventListener("mousedown", (e) => e.preventDefault());
   dock.addEventListener("click", (e) => {
     const b = e.target.closest("[data-d]");
@@ -566,7 +579,7 @@ export function initDocBars(ctx) {
   let hoverId = null;
   // A touch screen gets the handle beside the block with the caret, not under the pointer: Safari sends a tap's
   // mousemove first, and a handle shown then makes it drop the tap (the first tap on a paragraph put no caret there).
-  const touchOnly = matchMedia("(hover: none)");
+  const touchOnly = matchMedia("(hover: none)"), touch = touchOnly;
   stage.addEventListener("mousemove", (e) => {
     if (ro() || dragging || touchOnly.matches) return;
     placeHandle(e.target.closest?.(".blk"), e.target);

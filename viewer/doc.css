@@ -318,6 +318,9 @@ body.is-doc .toasts { bottom: 78px; }
   padding: 4px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
 }
 body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: calc(50% - 180px); }
+.doc-dock { transition: transform 0.2s ease, opacity 0.2s ease; }
+.doc-textbar.only-comment > :not([data-a="comment"]) { display: none; }
+.doc-dock.tucked { transform: translate(-50%, calc(100% + 30px)); opacity: 0; pointer-events: none; }
 .doc-dock .icon-btn { width: 32px; height: 30px; border-radius: 8px; }
 .doc-dock .icon-btn.wide { width: auto; padding: 0 4px 0 6px; display: inline-flex; align-items: center; }
 .doc-dock .text-btn { height: 30px; gap: 6px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; color: var(--ink); }
@@ -508,6 +511,9 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.is-doc .doc-page { padding: 20px 4px 180px; }
   body.is-doc .tbl-add.col { right: -18px; }
   body.is-doc .blk > .hfold { left: -18px; }
+  /* The selection bar on a phone: one row, Comment first; spacing, alignment, code and the extra styles stay on a computer. */
+  .doc-textbar [data-a="comment"] { order: -1; }
+  .doc-textbar .icon-btn:is([data-a="spacing"], [data-a="align"], [data-a="umore"], [data-a="code"]), .doc-textbar .sep:nth-last-child(2) { display: none; }
   body.is-doc .doc-title { font-size: 28px; }
   body.is-doc .topbar #chat-btn { font-size: 0; gap: 0; }
   /* A side panel (Version history, Chat) covers the doc instead of squeezing it into a sliver beside it. */
