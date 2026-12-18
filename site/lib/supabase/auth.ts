@@ -10,8 +10,15 @@ export function safeNext(v: unknown, fallback = "/renders"): string {
   return s;
 }
 
+// A local dev server's routes see "localhost" in request.url whatever host was typed, so a sign-in started on
+// 127.0.0.1 would finish on localhost, where its cookies aren't. A local host keeps the host the person is on.
+function base(request: Request): string {
+  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").split(",")[0].trim().toLowerCase();
+  return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? `http://${host}/` : request.url;
+}
+
 export function go(request: Request, to: string, params: Record<string, string | undefined> = {}) {
-  const url = new URL(to, request.url);
+  const url = new URL(to, base(request));
   for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
   return NextResponse.redirect(url, 303);
 }
