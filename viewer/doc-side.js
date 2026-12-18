@@ -773,6 +773,20 @@ export function initDocSide(ctx) {
     return s;
   }
 
+  // Find and replace while suggesting: each match becomes a suggestion of the new words (the doc's words stay until
+  // it's accepted). A match that already has a suggestion on it is left. Returns how many were made.
+  function suggestReplace(matches, w) {
+    let n = 0;
+    for (const { bi, at, len } of matches) {
+      const busy = S.items.some((x) => { if (x.tab !== ctx.tab()) return false; const p = located(x); return p && p.bi === bi && p.start < at + len && p.end > at; });
+      if (busy) continue;
+      newSuggestion(bi, at, at + len, w);
+      n++;
+    }
+    if (n) { decorate(); renderMargin(); renderPanel(); }
+    return n;
+  }
+
   // The person's own suggestion that this caret position continues: inside its words, or right after them.
   function mineAt(bid, sel) {
     if (sel.a.ins) { const s = S.items.find((x) => x.id === sel.a.ins); if (s && mine(s)) return { s, off: sel.a.insOff }; }
@@ -1206,7 +1220,7 @@ export function initDocSide(ctx) {
     state: S, refresh, decorate, renderMargin, placeCards, loadSuggestions, startComment, activate, onSuggestInput,
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
-    flushSuggestions, openPanel, closePanel, openHistory, loadHistory, openExport,
+    flushSuggestions, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
     setHideMargin(v) { S.hideMargin = v; renderMargin(); },
     get panelKind() { return S.panel?.kind || null; },
   };

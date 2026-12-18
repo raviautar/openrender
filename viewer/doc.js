@@ -689,15 +689,23 @@ export async function startDoc(A, ctx) {
     marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
     renamed: (title) => hooks.renamed(title),
     // Find and replace, in the tab on screen: one match (the one find shows) or all of them as one Undo. Words in
-    // text, code and table cells (a match across two cells stays); not while suggesting (a suggestion per match is for
-    // another day).
+    // text, code and table cells (a match across two cells stays). While suggesting, each match in a line becomes a
+    // suggestion of the new words.
     // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
     async replaceIn(q, w, all, hit) {
       if (E.readOnly) { if (D.version) toast("Back to the current version to replace words"); return null; }
-      if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return null; }
       if (!q) return 0;
+      if (D.mode === "suggest") {
+        // Suggested, not changed: the match stays in the doc, so Replace goes on to the next one.
+        const list = [];
+        if (!all) { if (hit && hit.tab === D.tab && E.blocks[hit.bi]?.inl) list.push({ bi: hit.bi, at: hit.at, len: hit.len }); }
+        else E.blocks.forEach((b, bi) => { if (b.inl) for (const [at, len] of matchesIn(plainOf(b), q)) list.push({ bi, at, len }); });
+        const n = side.suggestReplace(list, w);
+        toast(n ? `Suggested ${n === 1 ? "a change" : `${n} changes`}` : list.length ? "Already suggested" : "Only words in lines can be suggested over");
+        return all ? null : 0;
+      }
       const swap = (b, at, n) => {
         // The new words take the style of the first one they replace (bold, a link, code).
         const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
