@@ -156,7 +156,8 @@ body.chat-open #find-bar { right: 372px; }
 #find-bar .fic { display: grid; color: var(--faint); }
 #find-bar input { width: 200px; height: 28px; padding: 0 6px; border: 0; background: none; color: var(--ink); font: 13px var(--sans); outline: 0; }
 #find-bar input::-webkit-search-cancel-button { display: none; }
-#find-bar .count { min-width: 64px; color: var(--faint); font-size: 12px; text-align: right; padding-right: 4px; font-variant-numeric: tabular-nums; }
+/* A fixed width, so the bar doesn't jump sideways as the count changes ("1 of 4 · 3 · Comments", "No matches"). */
+#find-bar .count { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 12px; text-align: right; padding-right: 4px; font-variant-numeric: tabular-nums; }
 #find-bar .icon-btn { width: 26px; height: 26px; }
 
 /* ---------- share */
@@ -313,4 +314,5 @@ body.panels-hidden #stage { inset: 0; }
 @media (max-width: 640px) {
   #side-panel { left: 10px; width: auto; }
   #find-bar input { width: 120px; }
+  #find-bar .count { width: 96px; }
 }

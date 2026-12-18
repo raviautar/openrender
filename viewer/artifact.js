@@ -210,6 +210,16 @@ async function findInDesign(q, D) {
     try { const r = await fetch(D.boardUrl(file)); return r.ok ? await r.text() : ""; } catch { return ""; }
   }));
   boards.forEach(({ file, b, page }, i) => {
+    // The board's own name: found, it is selected and shown.
+    const name = b.title || file.replace(/\.dc\.html$/, "");
+    if (name.toLowerCase().includes(needle)) {
+      perPage.get(page)?.push({ label: name, y: b.y, x: b.x, page, go: () => {
+        onPage(page);
+        D.inside?.exit();
+        D.showBoard(file);
+        D.E.select(["b:" + file]);
+      } });
+    }
     if (!texts[i]) return;
     for (const w of boardWords(texts[i])) {
       if (!w.words.toLowerCase().includes(needle)) continue;

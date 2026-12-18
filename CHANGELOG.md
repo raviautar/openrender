@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Find (⌘F) on a design finds boards by their names too, selects the board and shows it. The find bar no longer jumps sideways as its count changes.
 - Zoomed out on a design, a board's expand, download and reload icons no longer cover the titles above it or squeeze its name to "...": a board too narrow for both shows its name alone, and one too small for a readable name shows none, so the page's titles read clearly.
 - Arrows and lines on a design stick. Draw one from a note or a board to another and its ends hold on: move or resize either and the arrow follows, undo included. Dragging an end onto something else sticks it there; moving an arrow on its own lets go. Copies stick to the copies. Agents can make sticky arrows too: `add_note` takes `from` and `to` ("n:<note id>" or "b:<board file>"), and an agent moving a note carries its arrows.
 - Right-drag pans a design on a Mac in the cases it didn't: a Ctrl+drag (the Mac's right-click) pans instead of drawing a selection box and popping the menu, a two-finger press on a trackpad that scrolls no longer opens the menu when you let go, and a right-drag that starts inside a board you're editing or playing pans the design too. A still right-click or Ctrl+click opens the menu as before.
