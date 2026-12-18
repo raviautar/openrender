@@ -821,7 +821,7 @@ function revealChange(ops, before, verb, label) {
   const changed = changedBy(ops, before, S.data), keys = changed.keys;
   // Only pages still there: undoing a duplicate removes the copy, which is no page to show.
   const pages = changed.pages.filter((id) => S.shown.pages.some((p) => p.id === id));
-  if (!pages.length) return;
+  if (!pages.length) { if (changed.pages.length) toast(`${verb} ${label ? `“${label}”` : "a change"}`); return; }
   const away = !pages.includes(S.pageId);
   if (away) {
     go(pages[0], true);
