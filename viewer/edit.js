@@ -1271,6 +1271,11 @@ export function initEdit(D) {
   }
   async function pasteWhenCopied() {
     if (E.copying) { try { await E.copying; } catch {} }
+    // An element copied inside an artboard since: that is what was meant, not an older copy from the design.
+    let el = null;
+    try { el = JSON.parse(localStorage.getItem("oa-element-clip") || "null"); } catch {}
+    const clip = readClip();
+    if (el?.at && (!clip || el.at > clip.at)) { toast("Select an element inside an artboard to paste it there"); return; }
     paste();
   }
 
