@@ -41,7 +41,7 @@ export const CALLOUT_ICONS = {
 };
 const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
-const LANGS = ["auto", "plain", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
+const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
 
 export function createEditor(root, opts = {}) {
   const E = {
@@ -154,7 +154,8 @@ export function createEditor(root, opts = {}) {
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
       case "code": {
-        const lang = b.lang || "auto";
+        // No language named reads as plain text (nothing in the doc colours code), not as "auto".
+        const lang = b.lang || "Plain text";
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="-1" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
         break;
       }
@@ -614,7 +615,8 @@ export function createEditor(root, opts = {}) {
       return;
     }
     const right = sliceRuns(b.inl, off), left = sliceRuns(b.inl, 0, off);
-    let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" ? b.type : "p";
+    // A quote goes on in the next line like a list does; Return on its empty last line ends it.
+    let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" || b.type === "quote" ? b.type : "p";
     if (/^h[123]$/.test(b.type) && off === 0 && len) {
       // Return at the start of a heading opens a line above it.
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
@@ -751,6 +753,9 @@ export function createEditor(root, opts = {}) {
     [/^\[\s?\]\s$/, "check"], [/^\[x\]\s$/i, "check", { checked: true }], [/^>\s$/, "quote"], [/^```$/, "code"], [/^---$/, "divider"],
     [/^>>\s$/, "toggle"], [/^!\s$/, "callout"],
   ];
+  // The block a --- or ``` just made the caret land in. A writer types Return after them out of Markdown habit, and
+  // that Return is already done: it doesn't add an empty line under the rule or start the code with one.
+  let fresh = null;
   function shortcut(b, off) {
     if (!isText(b) || b.type === "footnote") return false;
     const before = textOf(b).slice(0, off);
@@ -764,9 +769,11 @@ export function createEditor(root, opts = {}) {
         b.type = "divider"; delete b.inl; dirty(b);
         const p = { type: "p", inl: rest, indent: 0, attrs: {} };
         replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
+        if (!rest.length) fresh = p.id;
       } else if (type === "code") {
         Object.assign(b, { type: "code", text: readText(rest), lang: "" }); delete b.inl; dirty(b);
         draw(b); reconcile(); caret(b.id, 0);
+        if (!b.text) fresh = b.id;
       } else {
         b.inl = rest;
         setBlockType(b, type, extra || {});
@@ -856,6 +863,8 @@ export function createEditor(root, opts = {}) {
     switch (t) {
       case "insertParagraph":
         e.preventDefault();
+        if (fresh === b.id && sel.collapsed && sel.a.off === 0 && !(b.type === "code" ? b.text : textOf(b))) { fresh = null; return; }
+        fresh = null;
         remember(true);
         if (!sel.collapsed) deleteSelection(sel);
         enter(getSel() || sel);
@@ -929,6 +938,7 @@ export function createEditor(root, opts = {}) {
   }
 
   root.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") fresh = null;
     if (E.readOnly) return;
     if (opts.onKey?.(e)) return;
     const mod = e.metaKey || e.ctrlKey;
@@ -978,6 +988,7 @@ export function createEditor(root, opts = {}) {
 
   // Clicks on the chrome: a check box, a toggle, a fold, a heading's link, the code block's buttons, a table's +.
   root.addEventListener("mousedown", (e) => {
+    fresh = null;
     const t = e.target;
     if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a")) e.preventDefault();
   });

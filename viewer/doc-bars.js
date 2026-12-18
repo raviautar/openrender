@@ -516,7 +516,7 @@ export function initDocBars(ctx) {
   }
 
   function codeLang(anchor, b, langs, set) {
-    openMenu(anchor, langs.map((l) => ({ label: l, checked: (b.lang || "auto") === l, onSelect: () => set(l) })));
+    openMenu(anchor, langs.map((l) => ({ label: l === "auto" ? "Plain text" : l, checked: (b.lang && b.lang !== "plain" ? b.lang : "auto") === l, onSelect: () => set(l) })));
   }
 
   // ---------- the bottom toolbar

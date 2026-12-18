@@ -149,6 +149,11 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .blk[data-type="quote"] { padding-left: 14px; margin: 4px 0 4px calc(var(--ind, 0) * 26px); }
 .blk[data-type="quote"]::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--line-strong); }
 .blk[data-type="quote"] .tx { color: var(--ink-2); }
+/* A quote that goes on over several lines reads as one quote: one unbroken bar down its side. */
+.blk[data-type="quote"]:has(+ .blk[data-type="quote"]) { margin-bottom: 0; padding-bottom: 6px; }
+.blk[data-type="quote"]:has(+ .blk[data-type="quote"])::before { bottom: 0; }
+.blk[data-type="quote"] + .blk[data-type="quote"] { margin-top: 0; }
+.blk[data-type="quote"] + .blk[data-type="quote"]::before { top: 0; }
 
 .blk[data-type="callout"] { margin: 6px 0 6px calc(var(--ind, 0) * 26px); padding: 9px 14px 9px 10px; border-radius: 8px; background: var(--doc-callout); }
 .blk[data-type="callout"][data-kind="tip"] { background: var(--doc-callout-tip); }
