@@ -370,7 +370,12 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
       if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight) break;
       el = el.parentElement;
     }
-    if (!el || el === document.body || el === document.documentElement) return;
+    if (!el || el === document.body || el === document.documentElement) {
+      // No scroller around it (a sheet's cell editor): the page goes back when the box still shows above the keyboard.
+      const f = document.activeElement;
+      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= shownBottom() - d - 8) window.scrollTo(0, 0);
+      return;
+    }
     if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear
     window.scrollTo(0, 0);
     el.scrollTop += d;
