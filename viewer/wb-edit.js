@@ -532,16 +532,18 @@ export function initBoardEdit(D) {
   function startText(e, w) {
     begin(e, {
       move() {},
-      up() {
-        const it = { kind: "text", page: S.pageId, x: round(w.x), y: round(w.y - 12), w: 320, text: "", size: 16 };
-        const parent = parentAt({ x: it.x, y: it.y, w: 40, h: 24 });
-        if (parent) it.parent = parent;
-        const id = newId();
-        placed();
-        const ops = [{ op: "item.add", id, item: it }];
-        if (D.commit(ops, { label: "New text" })) { setSel([id]); startEdit(id, { isNew: ops }); }
-      },
+      up() { placed(); textAt(w); },
     });
+  }
+
+  // A new text at w, being typed in; left empty, it goes again.
+  function textAt(w) {
+    const it = { kind: "text", page: S.pageId, x: round(w.x), y: round(w.y - 12), w: 320, text: "", size: 16 };
+    const parent = parentAt({ x: it.x, y: it.y, w: 40, h: 24 });
+    if (parent) it.parent = parent;
+    const id = newId();
+    const ops = [{ op: "item.add", id, item: it }];
+    if (D.commit(ops, { label: "New text" })) { setSel([id]); startEdit(id, { isNew: ops }); }
   }
 
   // A shape or a section: drag a frame, or click for the standard size.
@@ -868,7 +870,8 @@ export function initBoardEdit(D) {
     if (E.tool !== "select" || D.readOnly) return;
     const w = D.toWorld(e.clientX, e.clientY);
     const hit = hitTest(w);
-    if (!hit) return;
+    // on empty board: words go there, as with the Text tool
+    if (!hit) { if (!e.target.closest(".wb-item, button, input, textarea, [role='toolbar'], [role='menu']")) textAt(w); return; }
     const it = item(hit);
     if (it.locked) return;
     if (it.kind === "table") { const c = more.cellAt(hit, w); if (c) { setSel([hit]); more.editCell(hit, c.r, c.c); } return; }
