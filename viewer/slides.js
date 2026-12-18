@@ -148,7 +148,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     frameReady: (file) => !!S.frames.get(file)?.ready,
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
-    addPicture: () => pickFile("image"),
+    addPicture: () => pickFile("image", { replace: true }),
     // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
     barY: (y, r, h) => {
       if (y <= S.ty + 6) return y;
@@ -977,17 +977,17 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
 
   // Image or video from a file, into the artifact's assets.
-  function pickFile(kind) {
+  function pickFile(kind, opts = {}) {
     const input = el("input", { type: "file", accept: kind === "image" ? "image/*" : "video/*", hidden: "" });
     document.body.append(input);
     input.addEventListener("change", async () => {
       const f = input.files?.[0];
       input.remove();
-      if (f) await addMedia(f, kind);
+      if (f) await addMedia(f, kind, opts);
     });
     input.click();
   }
-  async function addMedia(f, kind) {
+  async function addMedia(f, kind, opts = {}) {
     const file = curFile();
     if (!file) return;
     const ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase();
@@ -1002,8 +1002,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // An empty picture of a layout selected (or the only one on the slide): the picture goes there.
     const st = inside.state;
     const ph = inside.active && st.file === file && st.info?.attrs?.["data-oa-image"] != null ? st.src : null;
-    // A picture selected (Replace picture): the new one in its place, with its class and its place on the slide.
-    const was = inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
+    // Replace picture (only that button): the new one in the selected one's place, with its class and its place on
+    // the slide. A picture added any other way (a file, a drop, a paste) is a new one, even with a picture selected.
+    const was = opts.replace && inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
     if (kind === "image") {
       if (was) {
         const keep = ["class", "style", "alt"].filter((k) => was[k] != null && was[k] !== "").map((k) => ` ${k}="${esc(was[k])}"`).join("");
@@ -1109,8 +1110,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // By keyboard: Enter on the page or the strip takes the slide's first part; Tab and Shift+Tab step through its
     // parts in reading order (Enter then edits one, Escape lets go).
     if (!mod && !e.altKey && current() && !inside.state.editing) {
-      const onPage = document.activeElement === document.body || document.activeElement?.closest?.("#slide-strip");
-      if (k === "Tab" && inside.active) { e.preventDefault(); stepPart(e.shiftKey ? -1 : 1); return; }
+      // A button, link or field with the keyboard (Add slide, a slide's ⋯, the toolbar, a panel) keeps its own Enter and Tab.
+      const ae = document.activeElement;
+      const onControl = ae !== document.body && !!ae?.closest?.("button, a, input, select, textarea, [role=menuitem]");
+      const onPage = ae === document.body || !!ae?.closest?.("#slide-strip .thumb");
+      if (k === "Tab" && inside.active && !onControl) { e.preventDefault(); stepPart(e.shiftKey ? -1 : 1); return; }
       if (k === "Enter" && !inside.active && onPage && S.view === "one") {
         e.preventDefault();
         const li = document.activeElement?.closest?.(".strip-item"), n = li ? slides().findIndex((x) => x.file === li.dataset.file) : -1;

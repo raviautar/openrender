@@ -1192,6 +1192,10 @@ export async function startSheet(A, ctx) {
     if (document.activeElement !== sink) return;
     const mod = e.metaKey || e.ctrlKey;
     if (e.key.length === 1 && !(e.key === " " && (e.shiftKey || e.ctrlKey)) && (!mod || /^[cvx]$/i.test(e.key))) return;
+    // Only the grid's own keys are handed on; the rest (Cmd+F, Cmd+L, F5, Cmd+P...) stay the browser's.
+    const gridKey = /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Backspace|F2|Home|End|PageUp|PageDown| )$/.test(e.key)
+      || (mod && !e.altKey && /^[zyabiudr]$/i.test(e.key)) || (mod && e.altKey && e.code === "KeyM");
+    if (!gridKey) return;
     e.stopImmediatePropagation();
     e.preventDefault();
     sink.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }));

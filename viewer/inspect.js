@@ -82,6 +82,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   const readyWaits = new Map();       // file -> [resolve]
   D.on("frame", (file) => {
     models.delete(file);
+    modelNow.delete(file);
     // The board loaded again (someone else's change, a new theme): words kept from before it are not this file's.
     if (draft?.file === file) draft = null;
     for (const r of readyWaits.get(file) || []) r(true);

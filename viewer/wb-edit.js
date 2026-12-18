@@ -865,13 +865,16 @@ export function initBoardEdit(D) {
 
   // ---------- text typed in place: a sticky's, a shape's, a text's, a section's title, a connector's label
 
+  // A double-tap on a phone is a zoom or a slip, not a new text: only a mouse's double-click makes one on empty board.
+  let lastPointer = "mouse";
+  stage.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType || "mouse"; }, true);
   stage.addEventListener("dblclick", (e) => {
     if (e.target.closest("#float-bar, .handle, .wb-dot, [contenteditable='plaintext-only']")) return;
     if (E.tool !== "select" || D.readOnly) return;
     const w = D.toWorld(e.clientX, e.clientY);
     const hit = hitTest(w);
     // on empty board: words go there, as with the Text tool
-    if (!hit) { if (!e.target.closest(".wb-item, button, input, textarea, [role='toolbar'], [role='menu']")) textAt(w); return; }
+    if (!hit) { if (lastPointer === "mouse" && !e.target.closest(".wb-item, button, input, textarea, [role='toolbar'], [role='menu']")) textAt(w); return; }
     const it = item(hit);
     if (it.locked) return;
     if (it.kind === "table") { const c = more.cellAt(hit, w); if (c) { setSel([hit]); more.editCell(hit, c.r, c.c); } return; }

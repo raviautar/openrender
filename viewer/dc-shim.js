@@ -455,7 +455,9 @@
   function onEditKey(e) {
     if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
-    else if (e.key === "Tab") { e.preventDefault(); tabKey(e.shiftKey); }
+    // Tab goes cell to cell in a table and text to text on a slide; in a design's other text it is the browser's, so
+    // the words are left and kept as before.
+    else if (e.key === "Tab" && (document.body.classList.contains("slide") || /^T[DH]$/.test(editing && editing.el.tagName))) { e.preventDefault(); tabKey(e.shiftKey); }
     // The text shortcuts belong to the page (bold, lists, bigger text...): pass them up.
     else if ((e.metaKey || e.ctrlKey) && !/^[acvxz]$/i.test(e.key)) {
       post({ type: "key", key: e.key, code: e.code, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey });
