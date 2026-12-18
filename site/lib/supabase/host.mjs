@@ -530,7 +530,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return serial(`${user.id}/${id}`, async () => {
       for (let attempt = 0; ; attempt++) {
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
-        const full = !(method === "GET" || method === "HEAD") || /\/(versions|v)(\/|$|\?)/.test(url);
+        // An export (a POST that only reads) doesn't need them either.
+        const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
+        const full = !reads || /\/(versions|v)(\/|$|\?)/.test(url);
         const row = await ensureLoaded(supabase, user, p, id, { full });
         if (!row) throw new HostError(404, `no artifact ${id}`);
         for (const sys of systemsFor(p, id, body)) await loadAlso(supabase, user, p, sys);

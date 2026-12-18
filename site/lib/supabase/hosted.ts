@@ -41,7 +41,9 @@ function hostBrowser(): HostBrowser | null {
         const name = ["@sparticuz", "chromium"].join("/");
         const { default: chromium } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ name);
         chromium.setGraphicsMode = false;
-        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify((chromium.args as string[]).filter((a: string) => !SKIP_FLAGS.test(a)));
+        // A function's /dev/shm is tiny and its home folder read-only: Chromium writes to /tmp instead.
+        if (!process.env.HOME || !process.env.HOME.startsWith("/tmp")) process.env.HOME = "/tmp";
+        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify([...(chromium.args as string[]).filter((a: string) => !SKIP_FLAGS.test(a)), "--disable-dev-shm-usage"]);
         return chromium.executablePath();
       })().catch((e) => { ready = null; throw e; })),
     };
