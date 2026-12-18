@@ -146,7 +146,9 @@ export function initPlay(D) {
     const h = playHash(file);
     if (location.hash !== h) {
       if (!P.file) P.from = location.hash || null;
-      if (replace) history.replaceState(null, "", h); else history.pushState(null, "", h);
+      // Each screen played is a step in the browser's history, counted from the design (back() goes back that far).
+      if (replace) history.replaceState(history.state, "", h);
+      else history.pushState({ play: P.file ? (history.state?.play || 0) + 1 : 1 }, "", h);
     }
     show(file);
   }
@@ -228,7 +230,15 @@ export function initPlay(D) {
     const b = P.file && D.canvas.boards[P.file];
     const page = b ? D.pageOf(b) : P.page ?? null;
     const file = b ? P.file : null;
+    const steps = history.state?.play;
     close();
+    // Played from this page: back in the browser's history to it, so Back afterwards doesn't play again.
+    if (steps > 0 && page != null && P.from === `#page-${page}`) {
+      const then = () => { removeEventListener("hashchange", then); if (file) D.showBoard(file); };
+      addEventListener("hashchange", then);
+      history.go(-steps);
+      return;
+    }
     D.go(page, true);
     if (file) D.showBoard(file);
   }
