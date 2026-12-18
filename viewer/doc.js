@@ -65,7 +65,9 @@ export async function startDoc(A, ctx) {
   const titleEl = stage.querySelector(".doc-title");
   const margin = stage.querySelector(".doc-margin");
   const page = stage.querySelector(".doc-page");
-  let info = await req("GET", base);
+  // Fetched while this code loaded (artifact.js); asked again if that failed.
+  let info = await (ctx.prefetch?.info?.catch(() => null)) || await req("GET", base);
+  let preTab = ctx.prefetch?.tab || null;
 
   D = { A, info, tab: null, baseMd: "", baseHash: "", saving: false, again: false, timer: null, mode: "edit", tabCache: new Map(), version: null };
 
@@ -192,7 +194,9 @@ export async function startDoc(A, ctx) {
     savePos();
     await flush();
     const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
-    const r = await req("GET", `${base}/tabs/${enc(t.id)}`);
+    const pre = preTab && await preTab.catch(() => null);
+    preTab = null;
+    const r = pre?.tab === t.id ? pre : await req("GET", `${base}/tabs/${enc(t.id)}`);
     D.tab = r.tab;
     D.baseMd = r.markdown;
     D.baseHash = r.hash;

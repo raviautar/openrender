@@ -112,12 +112,24 @@ async function start() {
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => design.findIn(q) });
   } else if (A.type === "doc") {
-    await threads.load();
-    const mod = await import("./doc.js");
+    // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before
+    // showing the text (it shows the title alone meanwhile).
+    const docBase = `/api/artifacts/${encodeURIComponent(A.id)}/doc`;
+    const getJson = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    const docInfo = getJson(docBase);
+    const firstTab = docInfo.then((i) => {
+      if (/^#comment-/.test(location.hash)) return null;
+      let want = new URLSearchParams(location.hash.slice(1)).get("tab");
+      if (!want) try { want = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
+      const t = i.tabs?.find((x) => x.id === want) || i.tabs?.[0];
+      return t ? getJson(`${docBase}/tabs/${encodeURIComponent(t.id)}`) : null;
+    });
+    docInfo.catch(() => {}); firstTab.catch(() => {});
+    const [, mod, sInfo] = await Promise.all([threads.load(), import("./doc.js"), serverInfo()]);
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startDoc(A, {
-      threads, onPanel, chat: () => chat, info: await serverInfo(),
+      threads, onPanel, chat: () => chat, info: sInfo, prefetch: { info: docInfo, tab: firstTab },
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
     find = initFind({ search: (q) => design.findIn(q) });
