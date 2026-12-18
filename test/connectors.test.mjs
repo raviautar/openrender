@@ -109,3 +109,17 @@ test("the server: an agent moving a note carries the arrows stuck to it", async 
   fs.rmSync(dir, { recursive: true, force: true });
   assert.deepEqual([after.notes.a1.x, after.notes.a1.y], [300, 220]);
 });
+
+test("a stuck end shows on its thing's edge, not across its words", async () => {
+  const { edgePoint, shownEnds } = await import("../viewer/connectors.js");
+  const sticky = { x: 0, y: 0, w: 200, h: 100 };
+  // From the middle of the sticky to a point to its right: the start moves to the right edge, 4 px out.
+  assert.deepEqual(edgePoint(400, 50, 100, 50, sticky).map(Math.round), [204, 50]);
+  // An end outside the box stays where it is; so does a line with both ends inside.
+  assert.deepEqual(edgePoint(400, 50, 300, 50, sticky), [300, 50]);
+  assert.deepEqual(edgePoint(150, 50, 100, 50, sticky), [100, 50]);
+  const n = { kind: "arrow", x: 100, y: 50, x2: 400, y2: 50, from: "n:s" };
+  const e = shownEnds(n, (k) => (k === "n:s" ? sticky : null));
+  assert.equal(Math.round(e.x), 204);
+  assert.equal(e.x2, 400);
+});

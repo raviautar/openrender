@@ -15,7 +15,7 @@ import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FIL
 import { singleKeys } from "./keys.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
-import { isLine, rebind } from "./connectors.js";
+import { isLine, rebind, shownEnds } from "./connectors.js";
 
 
 const $ = (s) => document.querySelector(s);
@@ -150,11 +150,15 @@ export function initEdit(D) {
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
 
+  const lineEnds = (n) => (n.from || n.to ? shownEnds(n, (k) => (onPage(k) ? boundsOf(k) : null)) : { x: n.x, y: n.y, x2: n.x2 ?? n.x, y2: n.y2 ?? n.y });
+
   function hitNote(id, w, tol) {
     const n = cur().notes[id];
     const kind = kindOf(n);
     if (kind === "arrow" || kind === "line") {
-      return distSeg(w.x, w.y, n.x, n.y, n.x2 ?? n.x, n.y2 ?? n.y) <= tol + strokeWidth(n, 4) / 2;
+      // Where it is drawn: an end stuck in a sticky stops at its edge, so the sticky's words are the sticky's.
+      const e = lineEnds(n);
+      return distSeg(w.x, w.y, e.x, e.y, e.x2, e.y2) <= tol + strokeWidth(n, 4) / 2;
     }
     const b = boundsOf("n:" + id);
     if (!b) return false;
@@ -217,11 +221,12 @@ export function initEdit(D) {
       const box = boundsOf(k);
       const p = D.toScreen(box.x, box.y), w = box.w * S.z, h = box.h * S.z;
       if (kind === "arrow" || kind === "line") {
-        const a = D.toScreen(it.x, it.y), b = D.toScreen(it.x2 ?? it.x, it.y2 ?? it.y);
+        const e = lineEnds(it), a = D.toScreen(e.x, e.y), b = D.toScreen(e.x2, e.y2);
         const len = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
         const ln = mark("sel-line");
         Object.assign(ln.style, { left: a.x + "px", top: a.y + "px", width: len + "px", transform: `rotate(${ang}rad)` });
-        if (single && editable && !locked) { handle(k, "p1", a.x, a.y, true); handle(k, "p2", b.x, b.y, true); }
+        // The tip's handle is a ring, so a selected arrow still shows its head.
+        if (single && editable && !locked) { handle(k, "p1", a.x, a.y, true); handle(k, "p2", b.x, b.y, true, kind === "arrow" ? "tip" : ""); }
         if (locked) lockBadge((a.x + b.x) / 2, Math.min(a.y, b.y) - 18);
         continue;
       }
@@ -262,8 +267,8 @@ export function initEdit(D) {
     el.style.top = y + "px";
   }
 
-  function handle(k, which, x, y, round = false) {
-    const el = mark("handle" + (round ? " round" : "") + " h-" + which);
+  function handle(k, which, x, y, round = false, cls = "") {
+    const el = mark("handle" + (round ? " round" : "") + " h-" + which + (cls ? " " + cls : ""));
     el.style.left = x + "px";
     el.style.top = y + "px";
     el.addEventListener("pointerdown", (e) => startResize(e, k, which));
@@ -527,6 +532,12 @@ export function initEdit(D) {
         const set = { x: round(n.x + dx), y: round(n.y + dy) };
         if (typeof n.x2 === "number") set.x2 = round(n.x2 + dx);
         if (typeof n.y2 === "number") set.y2 = round(n.y2 + dy);
+        // An arrow moved on its own keeps hold of what its ends still touch (a nudge doesn't let go).
+        if (isLine(n)) for (const [end, px, py] of [["from", set.x, set.y], ["to", set.x2 ?? set.x, set.y2 ?? set.y]]) {
+          if (!n[end] || keys.includes(n[end])) continue;
+          const b = boundsOf(n[end]);
+          if (b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) set[end] = n[end];
+        }
         ops.push({ op: "note.update", id: keyName(k), set });
       }
     }
@@ -900,7 +911,10 @@ export function initEdit(D) {
           if (D.commit([{ op: "note.add", id, note: { ...ed.note, text } }], { label: ed.kind === "sticky" ? "New sticky" : "New text" })) E.sel = new Set(["n:" + id]);
         }
       } else if (S.data.notes[ed.id]) {
-        if (!text.trim()) D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
+        if (!text.trim()) {
+          if (S.data.notes[ed.id]?.locked) toast("Locked: unlock it to delete it");
+          else D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
+        }
         else if (text !== S.data.notes[ed.id].text) D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" });
       }
     }

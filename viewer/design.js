@@ -25,7 +25,7 @@ import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
-import { followOps } from "./connectors.js";
+import { followOps, isLine, shownEnds } from "./connectors.js";
 import { rightPress } from "./pan.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initInspect } from "./inspect.js";
@@ -331,10 +331,19 @@ function syncNotes() {
   const nOrder = S.shown.noteOrder.filter((k) => notes[k]);
   const nSeen = new Set(nOrder);
   const keep = new Set();
-  let i = 0;
-  for (const id of nOrder.concat(Object.keys(notes).filter((k) => !nSeen.has(k)))) {
-    const n = notes[id];
-    if (!n || pageOf(n) !== S.pageId) continue;
+  // A stuck line is drawn after the notes, so its ends can stop at the edges of what they stick to.
+  const ids = nOrder.concat(Object.keys(notes).filter((k) => !nSeen.has(k)));
+  const stuck = (n) => isLine(n) && (n.from || n.to);
+  const boxOf = (k) => {
+    if (k.startsWith("b:")) return S.shown.boards[k.slice(2)] || null;
+    const m = notes[k.slice(2)];
+    return m ? noteBox(m, S.notes.get(k.slice(2))?.el || null) : null;
+  };
+  const z = new Map(ids.map((id, j) => [id, j]));
+  for (const id of ids.filter((k) => !stuck(notes[k])).concat(ids.filter((k) => stuck(notes[k])))) {
+    const n0 = notes[id];
+    if (!n0 || pageOf(n0) !== S.pageId) continue;
+    const n = stuck(n0) ? { ...n0, ...shownEnds(n0, boxOf) } : n0;
     const key = JSON.stringify(n);
     let d = S.notes.get(id);
     if (!d || d.key !== key) {
@@ -345,7 +354,7 @@ function syncNotes() {
       d = { el, key };
       S.notes.set(id, d);
     }
-    d.el.style.zIndex = String(NOTE_Z + i++);
+    d.el.style.zIndex = String(NOTE_Z + z.get(id));
     d.el.style.visibility = id === S.hideNote ? "hidden" : "";
     keep.add(id);
   }

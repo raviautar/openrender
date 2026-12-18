@@ -204,6 +204,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   background: #fff; pointer-events: auto; touch-action: none;
 }
 .handle.round { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; cursor: move; }
+.handle.tip { background: transparent; }   /* an arrow's tip handle: a ring, so the head shows through */
 .handle.h-l, .handle.h-r { cursor: ew-resize; }
 .handle.h-nw, .handle.h-se { cursor: nwse-resize; }
 .handle.h-ne, .handle.h-sw { cursor: nesw-resize; }
