@@ -488,6 +488,7 @@ section { position: relative; }
   .fl-list h3 { font-size: 26px; margin-bottom: 6px; }
   .fl-list p { font-size: 16px; }
   .home-posts > :nth-child(n + 2) { display: none; }
+  .steps-text article { min-height: 40vh; }   /* a step's few lines under the sticky picture, without a screen of air */
 }
 .fd { width: min(340px, 100%); position: relative; }
 .fd-comment { display: grid; gap: 10px; }
