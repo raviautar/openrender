@@ -767,6 +767,33 @@ export function createEditor(root, opts = {}) {
     return false;
   }
 
+  // Inline Markdown as you type: the closing mark of **bold**, *italic* or _italic_, `code` or ~~struck~~ turns the
+  // words between into that style. One Undo gives the characters back.
+  const INLINE = [
+    [/\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, 2, "b"], [/__([^_\s](?:[^_]*[^_\s])?)__$/, 2, "b"], [/~~([^~\s](?:[^~]*[^~\s])?)~~$/, 2, "s"],
+    [/`([^`]+)`$/, 1, "code"], [/(?:^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, 1, "i"], [/(?:^|[^_\w])_([^_\s](?:[^_]*[^_\s])?)_$/, 1, "i"],
+  ];
+  function inlineShortcut(b, off) {
+    if (!isText(b) || !b.inl) return false;
+    const before = textOf(b).slice(0, off);
+    for (const [re, n, k] of INLINE) {
+      const m = re.exec(before);
+      if (!m || m[1].includes(ATOM) || m[1].includes("\n")) continue;
+      const end = off, start = end - m[1].length - 2 * n;
+      if (hasMark(b.inl, start, end, "code")) return false;
+      remember(true);
+      let runs = spliceRuns(b.inl, end - n, end, "");
+      runs = spliceRuns(runs, start, start + n, "");
+      b.inl = markRuns(runs, start, start + m[1].length, k, true);
+      dirty(b); draw(b); caret(b.id, start + m[1].length);
+      remember(true);
+      // The words typed next are plain again.
+      E.pending = { bid: b.id, off: start + m[1].length, marks: { [k]: null } };
+      return true;
+    }
+    return false;
+  }
+
   // ---------- events
 
   root.addEventListener("beforeinput", (e) => {
@@ -859,6 +886,7 @@ export function createEditor(root, opts = {}) {
     dirty(b);
     el._sig = sigOf(b);
     if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
+    if (e.inputType === "insertText" && /[*_`~]$/.test(e.data || "") && !sel.a.cell && inlineShortcut(b, sel.a.off)) { changed("type"); return; }
     emptyState();
     if (e.inputType === "insertText" && e.data === "/" && isText(b)) {
       const before = textOf(b).slice(0, sel.a.off - 1);
