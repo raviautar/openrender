@@ -12,7 +12,7 @@
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral } from "./sheet-format.js";
+import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
@@ -828,7 +828,7 @@ export async function startSheet(A, ctx) {
   let sumKind = "sum";
   try { sumKind = localStorage.getItem("oa-sheet-sum") || "sum"; } catch {}
   function stats() {
-    let sum = 0, count = 0, n = 0, min = Infinity, max = -Infinity, seen = 0;
+    let sum = 0, count = 0, n = 0, min = Infinity, max = -Infinity, seen = 0, fmt;
     for (const g0 of G.sel.ranges) {
       const g = X.clip(g0);
       for (let r = g.r1; r <= g.r2; r++) {
@@ -838,11 +838,16 @@ export async function startSheet(A, ctx) {
           const v = G.engine.value(G.sid, r, c);
           if (v == null || v === "") continue;
           count++;
-          if (typeof v === "number") { n++; sum += v; if (v < min) min = v; if (v > max) max = v; }
+          if (typeof v === "number") {
+            n++; sum += v; if (v < min) min = v; if (v > max) max = v;
+            // the numbers' own format ($, %), when they share one
+            const f = G.engine.fmtOf(G.sid, r, c);
+            if (f && f !== "General" && f !== "@") fmt = fmt === undefined || fmt === f ? f : null;
+          }
         }
       }
     }
-    return { sum, count, n, min, max, average: n ? sum / n : 0 };
+    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null };
   }
   function updateSum() {
     const g = selRange();
@@ -853,8 +858,14 @@ export async function startSheet(A, ctx) {
     const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[sumKind];
     const val = sumKind === "count" ? s.count : !s.n ? null : s[sumKind];
     sumEl.hidden = false;
-    sumEl.innerHTML = `${label} ${val == null ? "–" : esc(fmtThousands(val))}${icon("down", 12)}`;
+    sumEl.innerHTML = `${label} ${val == null ? "–" : esc(sumKind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt))}${icon("down", 12)}`;
     sumEl._stats = s;
+  }
+  // A sum, average, min or max in the cells' own format ($129,200.00, 100%) when they share one.
+  function fmtStat(v, fmt) {
+    if (!fmt) return fmtThousands(v);
+    try { const t = formatValue(v, fmt, G.model.book.locale)?.text; if (t) return t; } catch {}
+    return fmtThousands(v);
   }
   // The readout: at most two decimals, thousands grouped, in the sheet's locale (78.33, 470, 1,591.5).
   function fmtThousands(v) {
@@ -864,7 +875,7 @@ export async function startSheet(A, ctx) {
   }
   sumEl.addEventListener("click", () => {
     const s = sumEl._stats || stats();
-    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : fmtThousands(v), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
+    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : k === "count" ? fmtThousands(v) : fmtStat(v, s.fmt), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
     openMenu(sumEl, [it("sum", "Sum", s.n ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
   });
 
