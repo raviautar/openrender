@@ -72,6 +72,20 @@ export function createEditor(root, opts = {}) {
       return "";
     }
     let h = escHtml(text).replace(/\n/g, "<br>");
+    // An address inside bold, italic or struck words isn't a link in the words (one would split the style on save),
+    // but it shows and opens as one, as GitHub shows it (data-bare: the link card only opens or copies it).
+    if (!r.link && !r.code && (r.b || r.i || r.s || r.u) && /https?:\/\/|www\./i.test(text)) {
+      h = "";
+      let last = 0;
+      for (const m of text.matchAll(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<>]+)/gi)) {
+        const url = bareUrl(m[2]);
+        if (!url) continue;
+        const at = m.index + m[1].length;
+        h += escHtml(text.slice(last, at)).replace(/\n/g, "<br>") + `<a href="${escHtml(urlHref(url))}" data-href="${escHtml(urlHref(url))}" data-bare="1">${escHtml(url)}</a>`;
+        last = at + url.length;
+      }
+      h += escHtml(text.slice(last)).replace(/\n/g, "<br>");
+    }
     if (r.code) h = `<code>${h}</code>`;
     if (r.u) h = `<u>${h}</u>`;
     if (r.s) h = `<s>${h}</s>`;

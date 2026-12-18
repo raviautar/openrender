@@ -412,8 +412,8 @@ export function initDocBars(ctx) {
     const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
         <a class="lp-url" href="${esc(href)}" title="${esc(href)}">${esc(shown)}</a>
         <button type="button" class="icon-btn" data-a="copy" aria-label="Copy link" data-tip="Copy link">${icon("copy", 14)}</button>
-        <button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
-        <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button></div>`, "lk-card");
+        ${linkEl.dataset.bare ? "" : `<button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
+        <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button>`}</div>`, "lk-card");
     c.addEventListener("mousedown", (e) => { if (!e.target.closest("a")) e.preventDefault(); });
     c.addEventListener("click", (e) => {
       if (e.target.closest(".lp-url")) { e.preventDefault(); closeCard(); openLink(href); return; }
