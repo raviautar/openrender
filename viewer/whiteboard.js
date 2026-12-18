@@ -54,9 +54,9 @@ export async function startWhiteboard(artifact, { user } = {}) {
   $("#pages").hidden = false;
   $("#zoom-menu").innerHTML = `<button type="button" data-zoom="in" role="menuitem">Zoom in <kbd>⌘+</kbd></button>
     <button type="button" data-zoom="out" role="menuitem">Zoom out <kbd>⌘−</kbd></button>
-    <button type="button" data-zoom="fit" role="menuitem">Fit the board <kbd>⌘0</kbd></button><hr>
+    <button type="button" data-zoom="fit" role="menuitem">Fit the board <kbd>⇧1</kbd></button><hr>
     <button type="button" data-zoom="0.25" role="menuitem">25%</button><button type="button" data-zoom="0.5" role="menuitem">50%</button>
-    <button type="button" data-zoom="1" role="menuitem">100% <kbd>⇧0</kbd></button><button type="button" data-zoom="2" role="menuitem">200%</button>`;
+    <button type="button" data-zoom="1" role="menuitem">100% <kbd>⌘0</kbd></button><button type="button" data-zoom="2" role="menuitem">200%</button>`;
   await loadData();
   restoreHistory();
   E = initBoardEdit(api);
@@ -621,7 +621,7 @@ function bindUi() {
     if (e.key === "Escape") { togglePages(false); toggleZoomMenu(false); }
     if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); fit(); return; }
+    if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); zoomTo(1); return; }     // 100%, as on designs
     if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
     if (mod && !e.altKey && (e.key === "-" || e.key === "_")) { e.preventDefault(); zoomTo(S.z / 1.25); return; }
     if (mod || e.altKey) return;
