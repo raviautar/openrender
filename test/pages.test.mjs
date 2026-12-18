@@ -363,3 +363,15 @@ test("boards pasted together link to each other's copies", async () => {
   assert.equal(relinkNames(html, renamed),
     '<a href="Detail-copy.dc.html">x</a><a href="#play-Detail-copy.dc.html">y</a><a href="data.dc.html">z</a><a href="a-copy.dc.html">w</a>');
 });
+
+test("undoing the delete of the page a design opens on makes it the opening page again", async () => {
+  const { applyOps, invertOps } = await import("../viewer/canvas-ops.js");
+  const c0 = { pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }], launch: { page: "p1" }, boards: {}, order: [], notes: {}, noteOrder: [] };
+  const ops = [{ op: "page.remove", id: "p1" }];
+  const inv = invertOps(c0, ops);
+  const c1 = applyOps(c0, ops).canvas;
+  assert.equal(c1.launch.page, "p2");
+  const back = applyOps(c1, inv).canvas;
+  assert.equal(back.launch.page, "p1");
+  assert.deepEqual(back.pages.map((p) => p.id), ["p1", "p2"]);
+});
