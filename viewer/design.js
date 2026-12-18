@@ -425,6 +425,7 @@ function makeLabel(file, b) {
 
 // The names layer moves with the view as a whole; each name is placed again only when the zoom changes.
 function placeLabels() {
+  const shown = [];
   for (const { b, label } of S.boardsOnPage) {
     const w = b.w * S.z;
     // Too narrow on screen for a name worth reading: none (zoomed far out, the page's titles say what is where).
@@ -432,8 +433,14 @@ function placeLabels() {
     label.style.display = "";
     label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
     label.style.width = w + "px";
-    fitName(label, w);
+    shown.push([label, w]);
   }
+  // Icons to measure (a page just opened, fonts loaded, a board got its reload icon): all written, then all read, so
+  // the page is laid out once, not once per board.
+  const fresh = shown.filter(([l]) => l._iconW == null || l._iconN !== l.lastChild.childElementCount);
+  for (const [l] of fresh) l.classList.remove("tight");
+  for (const [l] of fresh) { l._iconW = l.lastChild.getBoundingClientRect().width; l._iconN = l.lastChild.childElementCount; l._room = null; }
+  for (const [l, w] of shown) fitName(l, w);
 }
 
 // A name too long for its board is cut to the longest start that fits, followed by "..."; one that fits is
