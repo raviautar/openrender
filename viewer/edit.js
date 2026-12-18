@@ -1620,7 +1620,7 @@ export function initEdit(D) {
     if (D.inside?.active && !E.editing && D.inside.onKey(e)) return;
     // Read-only: a key that would change what is selected says why nothing happens (once in a while, not per key).
     if (D.readOnly && E.sel.size && (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")
-      || (mod(e) && ["d", "g", "l", "x"].includes(key.toLowerCase())))) {
+      || (mod(e) && !e.altKey && ["d", "g", "l", "x"].includes(key.toLowerCase())))) {
       if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only: Duplicate to edit in the ⋯ menu makes a copy you can change"); }
     }
     if (mod(e)) {
@@ -1761,7 +1761,7 @@ export function initEdit(D) {
   function alignSel(which) {
     const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     const u = union(keys);
-    if (!u || keys.length < 2) { toast("Select two or more to line them up"); return; }
+    if (!u || keys.length < 2) { if (E.sel.size < 2) toast("Select two or more to line them up"); else if ([...E.sel].some(isLocked)) toast("Locked ones stay where they are"); return; }
     const ops = [];
     for (const { keys: ks, b } of unitsOf(keys)) {
       let dx = 0, dy = 0;
