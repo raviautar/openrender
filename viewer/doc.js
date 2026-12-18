@@ -75,7 +75,8 @@ export async function startDoc(A, ctx) {
 
   const E = createEditor(stage.querySelector(".doc-editor"), {
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
-    onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); sideSoon(); },
+    // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
+    onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel) => bars.slashTyped(sel),

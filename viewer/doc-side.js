@@ -54,8 +54,13 @@ export function initDocSide(ctx) {
   function draftAt(blocks, d = S.draft) {
     const at = d ? locateSpan(blocks, d.anchor) : null;
     // (A Return that split its paragraph may have carried the words to the next line: that's still it.)
+    // (Empty lines between don't count: Return twice before the words still has them.)
     const home = d?.bid ? blocks.findIndex((b) => b.id === d.bid) : -1;
-    if (at && home >= 0 && Math.abs(at.bi - home) > 1) return null;
+    if (at && home >= 0) {
+      let n = 0;
+      for (let k = Math.min(at.bi, home) + 1; k <= Math.max(at.bi, home); k++) if (plainOf(blocks[k]).trim()) n++;
+      if (n > 1) return null;
+    }
     return at;
   }
   // A comment of yours being edited: {tid, mid, text}.
@@ -209,7 +214,8 @@ export function initDocSide(ctx) {
       const here = !S.draft.tab || S.draft.tab === tab;
       const gone = !here && !ctx.tabs().some((x) => x.id === S.draft.tab);
       const at = here ? draftAt(blocks) : null;
-      if (at) markSpan(at, "cm on draft", "draft");
+      // Found: its paragraph is where it is now (a Return may have moved its words to the next line).
+      if (at) { S.draft.bid = blocks[at.bi].id; markSpan(at, "cm on draft", "draft"); }
       S.draft.lost = !at ? (here ? "Its words have changed" : gone ? "Its tab was deleted" : "On another tab") : "";
       S.draft.gone = gone;
       places.push({ kind: "draft", id: "draft", bid: at ? blocks[at.bi].id : null });

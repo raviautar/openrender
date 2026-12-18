@@ -205,7 +205,7 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 .blk.float-right { float: right; margin-left: 18px; }
 .blk.float-left figure, .blk.float-right figure { margin: 4px 0 8px; }
 .blk.float-left img, .blk.float-right img { width: 100%; height: auto; }
-.doc-blocks > .blk:is([data-type^="h"], [data-type="table"], [data-type="code"], [data-type="divider"], [data-type="image"]:not(.float-left, .float-right)) { clear: both; }
+.doc-blocks > .blk:is([data-type^="h"], [data-type="table"], [data-type="code"], [data-type="divider"], [data-type="quote"], [data-type="callout"], [data-type="toc"], [data-type="image"]:not(.float-left, .float-right)) { clear: both; }
 .doc-blocks::after { content: ""; display: block; clear: both; }
 @media (max-width: 640px) {
   .blk.float-left, .blk.float-right { float: none; margin: 0 auto; }

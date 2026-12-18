@@ -1210,7 +1210,7 @@ export function createEditor(root, opts = {}) {
     if (t.closest(".code-copy")) { opts.onCopyCode?.(b.text || ""); return; }
     // While suggesting, what only changes a block's shape (a code language, a table's size, a date or a choice) waits
     // for Editing: a suggestion carries words, not these.
-    const shape = !E.readOnly && opts.suggesting?.() && (t.closest(".code-lang") ? "change the code language" : t.closest(".tbl-add") ? "add rows or columns" : t.closest(".atom") ? "change it" : "");
+    const shape = !E.readOnly && opts.suggesting?.() && (t.closest(".code-lang") ? "change the code language" : t.closest(".tbl-add") ? "add rows or columns" : t.closest(".atom:not(.fnref)") ? "change it" : "");
     if (shape) { opts.onToast?.(`Switch to Editing to ${shape}`); return; }
     if (t.closest(".code-lang") && !E.readOnly) { opts.onCodeLang?.(t.closest(".code-lang"), b, LANGS, (lang) => { remember(true); b.lang = lang === "auto" ? "" : lang; dirty(b); draw(b); changed(); }); return; }
     if (t.closest(".tbl-add") && !E.readOnly) {
