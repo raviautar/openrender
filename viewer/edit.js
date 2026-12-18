@@ -412,7 +412,7 @@ export function initEdit(D) {
       if (!k) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
       const keys = pick(k, e);
       // Boards never move under a finger: a phone shows one filling the screen, so every swipe would start on it.
-      const movable = !D.readOnly && keys.every((x) => E.sel.has(x) && keyType(x) !== "board");
+      const movable = !D.readOnly && keys.every((x) => E.sel.has(x)) && [...E.sel].every((x) => keyType(x) !== "board");
       if (movable) { startMove(e, w, k, true, keys); return; }
       touchPan(e, () => setSel(keys));
       return;
