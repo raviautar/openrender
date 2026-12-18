@@ -40,6 +40,20 @@ export function initInspect(D, { readOnly = false } = {}) {
   // ---------- talking to the shim
 
   let draft = null;
+  // While typing, the outline follows the words: an empty table cell grows a line taller with the first letter.
+  let reframeT = null;
+  function reframe() {
+    if (reframeT) return;
+    reframeT = setTimeout(async () => {
+      reframeT = null;
+      if (!I.active || !I.editing) return;
+      const file = I.file, run = I.run;
+      const [r] = (await ask(file, "rects", { paths: [run] })) || [];
+      if (!r || !I.active || I.file !== file || pathKey(I.run) !== pathKey(run) || !I.info) return;
+      I.info = { ...I.info, rect: r };
+      draw();
+    }, 60);
+  }
 
   let reqN = 0;
   const waits = new Map();
@@ -49,7 +63,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (m.type === "reply" && waits.has(m.req)) { waits.get(m.req)(m.data); waits.delete(m.req); }
     if (m.type === "edited") onEdited(m);
     // The words of the element being typed in, as they are now: saved at once if the page is left meanwhile.
-    if (m.type === "typing" && m.board === I.file) draft = { file: m.board, path: m.path, text: String(m.text) };
+    if (m.type === "typing" && m.board === I.file) { draft = { file: m.board, path: m.path, text: String(m.text) }; reframe(); }
     // A shortcut pressed while typing in the board (bold, a list, bigger text...).
     if (m.type === "key" && I.editing && m.board === I.file) more?.typingKey(m);
   });
