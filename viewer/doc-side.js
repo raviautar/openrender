@@ -566,6 +566,12 @@ export function initDocSide(ctx) {
     refresh();
   }
 
+  // A phone keyboard coming up shrinks the comment sheet (doc.css): the box being typed in scrolls back into its view.
+  window.visualViewport?.addEventListener("resize", () => {
+    const f = document.activeElement;
+    if (f?.tagName === "TEXTAREA" && margin.contains(f)) requestAnimationFrame(() => f.scrollIntoView({ block: "nearest" }));
+  });
+
   // A click away from an open card closes it: a new comment (kept as a draft when it has words), a thread, a suggestion.
   document.addEventListener("pointerdown", (e) => {
     const t = e.target;
