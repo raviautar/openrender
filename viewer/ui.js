@@ -2,7 +2,7 @@
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
-const KEY_HINT = /^(?:[⌘⇧⌥⌃]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
+const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
 
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
