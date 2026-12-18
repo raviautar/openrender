@@ -228,7 +228,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // ---------- the comment tool
 
   function setMode(on) {
-    if (on && host.focusOpen()) return;
+    // Playing a board: commenting goes back to the design, on that board (slides presenting just say no).
+    if (on && host.focusOpen()) { if (!host.leaveFocus) return; host.leaveFocus(); }
     // Commenting leaves the selection: its handles and bar would sit under the comment boxes, and keys act on it.
     if (on && !C.on) host.clearSelection?.();
     C.on = on;
