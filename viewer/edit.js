@@ -542,7 +542,9 @@ export function initEdit(D) {
 
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
-    let moved = false, warned = false, ops = [];
+    let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 };
+    // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
+    let clipP = null;
     begin(e, {
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
@@ -551,10 +553,19 @@ export function initEdit(D) {
         if (!keys.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
         moved = true;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        at = { dx: round(dx), dy: round(dy) };
+        // The boards' pages are read as soon as Option shows, so the copy is ready on release.
+        if (ev.altKey && !clipP && !D.readOnly) clipP = clipOf(keys);
         ops = moveOps(keys, dx, dy);
         D.preview(ops);
       },
       up(ev) {
+        if (moved && ops.length && ev.altKey && !D.readOnly) {
+          D.preview(null);
+          const off = at;
+          (clipP || clipOf(keys)).then((clip) => paste(clip, off)).catch((er) => toast(er.message, { error: true }));
+          return;
+        }
         if (moved && ops.length) D.commit(ops, { label: "Move" });
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
       },
@@ -1360,13 +1371,13 @@ export function initEdit(D) {
     const ops = [], keys = [];
     // A copied arrow sticks to the copies of what it stuck to, and lets go of the rest.
     const keyMap = new Map(), ids = new Map();
+    // A cut from this design pasted the first time: its own names back where they are free.
+    const own = clip.cut && clip.from === S.a.id;
     for (const { id } of clip.notes) { ids.set(id, own && !S.data.notes[id] ? id : newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
     // A pasted or duplicated group is a new group of its own.
     const groups = new Map();
     const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
     // Boards copied together keep linking to each other: their links follow the copies.
-    // A cut from this design pasted the first time: its own names back where they are free.
-    const own = clip.cut && clip.from === S.a.id;
     const renamed = new Map(clip.boards.map(({ file }) => [file, own && !used.has(file) ? (used.add(file), file) : copyName(file, used)]));
     for (const [file, f] of renamed) { used.add(f); keyMap.set("b:" + file, "b:" + f); }
     for (const { file, entry, html } of clip.boards) {

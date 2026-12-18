@@ -567,3 +567,20 @@ test("design, touch: read-only, a drag from what is selected still pans", () => 
   tDown(150, 430); tMove(210, 470); tUp(210, 470);
   assert.deepEqual([S.tx, S.ty], [60, 40]); assert.equal(calls.commits.length, 0);
 });
+
+test("design: Option held when a drag lets go leaves the original and puts a copy there", async () => {
+  const { S, D, calls } = designCanvas();
+  S.a = { id: "art" };
+  D.boardHtmls = async () => ({});
+  closeMenus();
+  down(stage, 150, 430);
+  fire(stage, "pointermove", { buttons: 1, clientX: 190, clientY: 450, pointerId: lastId, altKey: true });
+  fire(stage, "pointerup", { clientX: 190, clientY: 450, pointerId: lastId, altKey: true });
+  await new Promise((r) => setTimeout(r, 20));
+  const last = calls.commits.at(-1);
+  assert.equal(last.length, 1);
+  assert.equal(last[0].op, "note.add", "a copy, not a move");
+  assert.notEqual(last[0].id, "s1");
+  assert.deepEqual([last[0].note.x, last[0].note.y], [140, 420]);
+  assert.ok(!calls.commits.some((ops) => ops.some((o) => o.op === "note.update" && o.id === "s1")), "the original stays");
+});
