@@ -10,4 +10,4 @@ npm run build
 
 - `app/(site)/` marketing pages and sign-in screens; most pages are content in `lib/pages.ts`, rendered by `app/(site)/[slug]`.
 - `app/(app)/`, `app/api/`, `lib/supabase/` the signed-in area and auth.
-- Deploys build on this laptop: `vercel build --prod` then `vercel deploy --prebuilt --prod` from the repo root.
+- Deploys build on this laptop: `vercel build --prod`, then `node site/scripts/browser-arch.mjs .vercel/output/functions` (a Mac build stamps every function arm64, and the bundled Chromium is x86_64 only), then `vercel deploy --prebuilt --prod` from the repo root.
