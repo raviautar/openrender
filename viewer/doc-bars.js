@@ -787,6 +787,8 @@ export function initDocBars(ctx) {
         items.push({ label: "Describe the picture", icon: "edit", onSelect: () => altCard(id) });
         // Smaller pictures sit in the middle of the page; Original is as big as it is, up to the page's width.
         items.push({ label: "Size", icon: "image", items: [[33, "Small"], [50, "Medium"], [75, "Large"], [0, "Original"]].map(([w, l]) => ({ label: l, checked: (b.width || 0) === w, onSelect: () => upd((x) => { if (w) x.width = w; else delete x.width; }) })) });
+        // Left or right: the words go beside it (a picture that was full width becomes half the page to leave them room).
+        items.push({ label: "Position", icon: "alignLeft", items: [["", "In the middle"], ["left", "Left, words beside it"], ["right", "Right, words beside it"]].map(([f, l]) => ({ label: l, checked: (b.float || "") === f, onSelect: () => upd((x) => { if (f) { x.float = f; if (!x.width || x.width > 75) x.width = 50; } else delete x.float; }) })) });
       }
       if (b.type === "callout") items.push({ label: "Callout type", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
       items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },

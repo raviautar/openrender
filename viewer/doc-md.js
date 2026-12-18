@@ -667,6 +667,9 @@ function parseLines(lines, from, to, base, top) {
       // Only a share of the page sets the size (a width in pixels, as READMEs have, is left out).
       const w = /^(\d{1,3})%$/.exec(at("width"));
       if (w && +w[1] > 0 && +w[1] < 100) b.width = +w[1];
+      // align="left" or "right" (as GitHub reads it): the words go beside the picture.
+      const al = at("align").toLowerCase();
+      if (al === "left" || al === "right") b.float = al;
       add(b, start, ++i);
       levels = [];
       continue;
@@ -832,7 +835,7 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
     case "toc": return "[[toc]]";
     case "image": {
       // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same.
-      if (b.width && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}" width="${b.width}%">`;
+      if ((b.width || b.float) && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}"${b.width ? ` width="${b.width}%"` : ""}${b.float ? ` align="${b.float}"` : ""}>`;
       const alt = b.video ? "video" : String(b.alt || "").replace(/[[\]\\]/g, (c) => "\\" + c);
       const src = /[\s()<>]/.test(b.src) ? `<${b.src}>` : b.src;
       return `![${alt}](${src})`;
@@ -1091,7 +1094,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "divider": out.push("<hr>"); break;
       case "toc": out.push(`<nav class="toc"><ul>${hs.map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
       case "image":
-        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"${b.width ? ` style="width:${b.width}%;margin:0 auto;display:block"` : ""}></figure>`);
+        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure${b.float ? ` style="float:${b.float};width:${b.width || 50}%;margin:4px ${b.float === "left" ? "18px 8px 0" : "0 8px 18px"}"` : ""}><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"${b.float ? ` style="width:100%;display:block"` : b.width ? ` style="width:${b.width}%;margin:0 auto;display:block"` : ""}></figure>`);
         break;
       case "toggle": {
         let j = i + 1;

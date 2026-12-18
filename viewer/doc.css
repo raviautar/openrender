@@ -198,6 +198,18 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 .blk[data-type="image"] img, .blk[data-type="image"] video { display: block; max-width: 100%; border-radius: 6px; }
 .blk[data-type="image"] figure.broken img { display: none; }
 .blk[data-type="image"] img.sized { margin: 0 auto; height: auto; }
+/* A picture set left or right: the words after it run beside it; a heading, table, code or another picture starts
+   below it. On a phone it sits in the middle, as wide as it was set. */
+.blk.float-left, .blk.float-right { width: var(--w, 50%); }
+.blk.float-left { float: left; margin-right: 18px; }
+.blk.float-right { float: right; margin-left: 18px; }
+.blk.float-left figure, .blk.float-right figure { margin: 4px 0 8px; }
+.blk.float-left img, .blk.float-right img { width: 100%; height: auto; }
+.doc-blocks > .blk:is([data-type^="h"], [data-type="table"], [data-type="code"], [data-type="divider"], [data-type="image"]:not(.float-left, .float-right)) { clear: both; }
+.doc-blocks::after { content: ""; display: block; clear: both; }
+@media (max-width: 640px) {
+  .blk.float-left, .blk.float-right { float: none; margin: 0 auto; }
+}
 .img-broken {
   display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 8px; border: 1px dashed var(--line-strong);
   background: var(--surface-2); color: var(--muted); font-size: 13px;

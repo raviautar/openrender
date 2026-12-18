@@ -181,7 +181,9 @@ export function createEditor(root, opts = {}) {
       case "image": {
         el.contentEditable = "false";
         const src = escHtml(assetUrl(b.src));
-        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false"${b.width ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
+        // Set left or right, the picture floats and the words after it run beside it (doc.css).
+        if (b.float && !b.video) { el.classList.add("float-" + b.float); el.style.setProperty("--w", (b.width || 50) + "%"); }
+        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
         // An image that can't load shows a quiet box in its place, with its description.
         el.querySelector("figure > img")?.addEventListener("error", (e) => {
           const fig = e.target.parentElement;
