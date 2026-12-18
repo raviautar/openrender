@@ -248,7 +248,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
               </a>
               <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r, local)}`} data-rename={r.id} onClick={() => setRenaming(r.id)}><span className="app-ren-word">Rename</span><svg className="app-ren-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z" /><path d="M9 4.5l2.5 2.5" /></svg></button>
               <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
-                <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}><span className="app-del-word">Delete</span><svg className="app-del-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg></button>
+                <button type="submit" className="app-link" aria-label={`Delete ${name(r, local)}`}><span className="app-del-word">Delete</span><svg className="app-del-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg></button>
               </form>
             </li>
           ); })}
