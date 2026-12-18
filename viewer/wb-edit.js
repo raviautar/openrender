@@ -18,6 +18,7 @@ import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
 import { panGesture, rightPress } from "./pan.js";
+import { keepTouchFocus } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -417,6 +418,12 @@ export function initBoardEdit(D) {
           D.commit(ops.concat(extra), { label: "Move" });
         } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
+        // A finger's tap on the one selected sticky, shape or text types in it (a phone has no double-click). Here,
+        // in the tap itself, so the phone raises its keyboard.
+        else if (!moved && wasSelected && ev.pointerType === "touch" && clicked.length === 1 && E.sel.size === 1) {
+          const it = item(clicked[0]);
+          if (it && !it.locked && TEXTY.has(it.kind)) startEdit(clicked[0]);
+        }
       },
       cancel() { D.preview(null); },
     });
@@ -939,6 +946,7 @@ export function initBoardEdit(D) {
     E.editing = { id, field, target, el, before, isNew };
     renderOverlay();
     target.focus({ preventScroll: true });
+    if (lastPointer === "touch") keepTouchFocus(target);
     const r = document.createRange();
     r.selectNodeContents(target);
     r.collapse(false);

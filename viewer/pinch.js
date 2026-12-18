@@ -262,3 +262,97 @@ export function pinchPage({ scroller, page, min = 0.8, max = 2.5, image = ".blk 
 
   return { get zoom() { return z; }, set zoom(v) { z = clamp(v, min, max); page.style.zoom = z === 1 ? "" : String(z); } };
 }
+
+// A text put into typing by a finger keeps its focus. After a tap, iOS sends the page a mouse press of its own (a
+// quarter second later, from the same touch), which moves the focus to the board behind the text and ends the typing
+// (and with it the keyboard). For a moment after focusing `el` from a touch, that press doesn't move the focus (one
+// on a button or a bar still does).
+export function keepTouchFocus(el, win = el?.ownerDocument?.defaultView || window, ms = 800) {
+  if (!el || !win) return;
+  const until = performance.now() + ms;
+  const stop = (e) => {
+    if (performance.now() > until) { off(); return; }
+    if (el.contains(e.target) || !el.isConnected) return;
+    // Only the first press, and only one that isn't on a button or a bar (a quick tap on those still works).
+    off();
+    if (e.target.closest?.("button, input, select, textarea, [role='toolbar'], [role='menu'], .menu, .pop")) return;
+    if (e.cancelable) e.preventDefault();
+  };
+  const types = ["mousedown"];
+  const off = () => { for (const t of types) win.removeEventListener(t, stop, true); };
+  for (const t of types) win.addEventListener(t, stop, { capture: true, passive: false });
+  win.setTimeout(off, ms);
+}
+
+// The phone's keyboard for words typed in a board's frame. iOS raises its keyboard only for a focus made during a
+// tap, and a slide's or a design board's words sit in a sandboxed frame that is only asked to type by a message,
+// after the tap is over. So during the tap a small text box of the page's own takes the focus (the keyboard comes
+// up), and the frame takes it over once it types: iOS keeps the keyboard up when the focus goes from one text to
+// another. raise(x, y) during the tap; holding() while that box has the focus; drop() when nothing came of it.
+let catcher = null;
+export const touchKeyboard = {
+  raise(x, y, doc = document) {
+    if (!catcher || !catcher.isConnected) {
+      catcher = doc.createElement("textarea");
+      catcher.className = "kb-catcher";
+      catcher.setAttribute("aria-hidden", "true");
+      catcher.tabIndex = -1;
+      catcher.autocomplete = "off";
+      catcher.setAttribute("autocorrect", "off");
+      // The catcher holds only spaces: words typed on go on after the words already there, in lower case.
+      catcher.setAttribute("autocapitalize", "none");
+      catcher.spellcheck = false;
+      // 16 px: Safari zooms the page into any smaller text box it focuses.
+      catcher.style.cssText = "position:fixed;width:2px;height:20px;opacity:0;font-size:16px;padding:0;border:0;"
+        + "pointer-events:none;caret-color:transparent;color:transparent;background:transparent;resize:none;z-index:-1";
+      doc.body.append(catcher);
+    }
+    catcher.style.left = Math.max(0, Math.round(x)) + "px";
+    catcher.style.top = Math.max(0, Math.round(y)) + "px";
+    catcher.oaForward = null;
+    catcher.focus({ preventScroll: true });
+    reset();
+    keepTouchFocus(catcher);
+    return catcher;
+  },
+  holding(doc = document) { return !!catcher && doc.activeElement === catcher; },
+  drop(doc = document) { if (catcher && doc.activeElement === catcher) catcher.blur(); },
+  // The frame can't take the focus from the page (Safari keeps a sandboxed frame from taking it by script), so what
+  // is typed in the catcher goes on to it as keys: keys(list) for each one, done() once the keyboard goes (Done).
+  forward(keys, done) {
+    if (!catcher) return;
+    catcher.oaForward = { keys, done };
+    if (catcher.oaWired) return;
+    catcher.oaWired = true;
+    // What changed in the catcher goes on as Backspaces for what went and the letters that came: so a word the
+    // keyboard is still composing (Android), an autocorrection or a dictation arrives as it shows in the catcher.
+    catcher.addEventListener("input", () => {
+      const f = catcher.oaForward, cur = catcher.value, was = catcher.oaSent ?? PAD;
+      let p = 0;
+      while (p < cur.length && p < was.length && cur[p] === was[p]) p++;
+      const keys = [];
+      for (let i = p; i < was.length; i++) keys.push("Backspace");
+      for (const ch of cur.slice(p)) keys.push(ch === "\n" ? "Enter" : ch);
+      catcher.oaSent = cur;
+      if (f && keys.length) f.keys(keys);
+      // Kept short, and never empty (a Backspace needs something to delete), between words.
+      if (!catcher.oaComposing && (cur.length < PAD.length || (cur.length > 40 && cur.endsWith(" ")) || cur.length > 200 || cur.includes("\n"))) reset();
+    });
+    catcher.addEventListener("compositionstart", () => { catcher.oaComposing = true; });
+    catcher.addEventListener("compositionend", () => { catcher.oaComposing = false; });
+    // A hardware keyboard's Enter, Escape and arrows (the soft keyboard's come as input above).
+    catcher.addEventListener("keydown", (e) => {
+      const f = catcher.oaForward;
+      if (!f || e.isComposing) return;
+      e.stopPropagation();
+      if (["Escape", "Enter", "Tab", "ArrowLeft", "ArrowRight"].includes(e.key)) { e.preventDefault(); f.keys([e.key === "Tab" && e.shiftKey ? "BackTab" : e.key]); }
+    });
+    catcher.addEventListener("blur", () => { const f = catcher.oaForward; catcher.oaForward = null; f?.done?.(); });
+  },
+};
+function reset() {
+  catcher.value = catcher.oaSent = PAD;
+  catcher.setSelectionRange(PAD.length, PAD.length);
+}
+// The catcher holds two spaces, so a Backspace always has something to delete (and comes as an input).
+const PAD = "  ";

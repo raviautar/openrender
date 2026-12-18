@@ -343,6 +343,9 @@
     early.push({ k: e.key === "Tab" && e.shiftKey ? "BackTab" : e.key, t: t });
     e.preventDefault();
   }, true);
+  // softKeys: a phone's keyboard is up for the page (its keys come here as "type"); taking the focus from it would
+  // drop the keyboard, so the words are typed in without it, also in the next bullet or cell Enter or Tab moves to.
+  var softKeys = false;
   function edit(path, initial, point, since, end) {
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
@@ -358,7 +361,7 @@
     if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
     el.setAttribute("data-oa-editing", "");
     editing = { el: el, path: path, before: before };
-    el.focus();
+    if (!softKeys) el.focus();
     try {
       var r = document.createRange();
       r.selectNodeContents(el);
@@ -665,7 +668,7 @@
         case "info": out = info(m.path); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
-        case "edit": out = edit(m.path, m.initial, m.at, m.since, m.end); break;
+        case "edit": softKeys = !!m.keepFocus; out = edit(m.path, m.initial, m.at, m.since, m.end); break;
         case "type": {
           var keys = m.keys || [], t = m.t != null ? m.t : nowAbs();
           if (editing) for (var ki = 0; ki < keys.length; ki++) hold(keys[ki], t);
