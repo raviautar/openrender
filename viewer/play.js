@@ -190,9 +190,10 @@ export function initPlay(D) {
     }
     holder.className = "play-holder fit";
     // Its own size, scaled down to the window when it is bigger, centred; a long board scrolls inside.
-    // A margin round it when it is scaled, so it reads as a screen on the stage, not a stripe.
-    const m = b.w > r.width || b.h > r.height ? 48 : 0;
-    const { s, w, h } = playFit(b.w, b.h, r.width - m, r.height - m);
+    // A margin round it when it is scaled on a wide screen (a phone needs every pixel), so it reads as a screen on the stage, not a stripe.
+    let f = playFit(b.w, b.h, r.width, r.height);
+    if (f.s < 1 && r.width > 640) f = playFit(b.w, b.h, r.width - 48, r.height - 48);
+    const { s, w, h } = f;
     holder.style.width = w * s + "px";
     holder.style.height = h * s + "px";
     holder.style.borderRadius = (b.radius ?? 0) * s + "px";

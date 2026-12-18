@@ -478,18 +478,20 @@ export function initEdit(D) {
   // until it does, and on the rest of the board (its own layout, a picture), the press is the board's. Zoomed out
   // (the board under DRAWN_MIN_PX wide) a press is always the board's, so a far view still picks boards.
   const DRAWN_MIN_PX = 120;
-  let pressed = false;
-  window.addEventListener("pointerdown", () => { pressed = true; }, true);
+  // pressN tells a late answer from the frame that another press has come since: it is that press's, not this one's.
+  let pressed = false, pressN = 0;
+  window.addEventListener("pointerdown", () => { pressed = true; pressN++; }, true);
   for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { pressed = false; }, true);
   function drawnTakes(e, w, file) {
     const b = S.data?.boards?.[file];
     if (e.shiftKey || !D.inside?.drawnAt || !b || b.w * S.z < DRAWN_MIN_PX) return;
-    const act = E.act;
+    const act = E.act, n = pressN;
     D.inside.drawnAt(file, w).then(async (run) => {
-      if (!run || act?.moved || (E.act && E.act !== act)) return;
-      if (act && E.act === act) { E.act = null; try { stage.releasePointerCapture(act.id); } catch {} act.cancel?.(); }
+      if (!run || n !== pressN || act?.moved || (E.act && E.act !== act)) return;
+      // The stage keeps the pointer, so its release still comes back here even off the window.
+      if (act && E.act === act) { E.act = null; act.cancel?.(); }
       setSel([]);
-      if (!(await D.inside.take(file, run))) return;
+      if (!(await D.inside.take(file, run)) || n !== pressN) return;
       if (pressed && !D.readOnly && !E.act) D.inside.down(e, file, w);
     });
   }
