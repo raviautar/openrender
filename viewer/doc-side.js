@@ -6,7 +6,7 @@
 import { icon, esc, toast, openMenu, relTime } from "./ui.js";
 import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
 import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
-import { locate, anchorIn, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body) {
@@ -51,18 +51,26 @@ export function initDocSide(ctx) {
     const decos = new Map(), ghosts = [];
     places = [];
     const deco = (bid) => { if (!decos.has(bid)) decos.set(bid, { marks: [], inserts: [] }); return decos.get(bid); };
+    // A comment's words, in one block or over several: a mark in each block with words.
+    const markSpan = (at, cls, thread) => {
+      for (let k = at.bi; k <= at.bi2; k++) {
+        const b = blocks[k];
+        if (!TEXT_TYPES.includes(b.type)) continue;
+        const start = k === at.bi ? at.start : 0, end = k === at.bi2 ? at.end : plainOf(b).length;
+        if (end > start) deco(b.id).marks.push({ start, end, cls, data: { thread } });
+      }
+    };
     for (const t of threads.comments()) {
       const an = t.anchor || {};
       if (t.resolved || an.tab !== tab || typeof an.quote !== "string") continue;
-      const at = locate(blocks, an);
+      const at = locateSpan(blocks, an);
       if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
-      const b = blocks[at.bi];
-      deco(b.id).marks.push({ start: at.start, end: at.end, cls: "cm" + (S.active?.id === t.id ? " on" : ""), data: { thread: t.id } });
-      places.push({ kind: "thread", id: t.id, bid: b.id });
+      markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
+      places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
     if (S.draft) {
-      const at = locate(blocks, S.draft.anchor);
-      if (at) { deco(blocks[at.bi].id).marks.push({ start: at.start, end: at.end, cls: "cm on draft", data: { thread: "draft" } }); places.push({ kind: "draft", id: "draft", bid: blocks[at.bi].id }); }
+      const at = locateSpan(blocks, S.draft.anchor);
+      if (at) { markSpan(at, "cm on draft", "draft"); places.push({ kind: "draft", id: "draft", bid: blocks[at.bi].id }); }
     }
     // One suggestion, or one part of a group: drawn in the text under the suggestion's id. Returns where it sits.
     const draw = (s, p, at, on, who) => {
@@ -328,16 +336,22 @@ export function initDocSide(ctx) {
   function startComment() {
     const sel = E.getSel() || E.restoreSel();
     if (!sel || sel.collapsed) { toast("Select the words to comment on"); return; }
-    if (sel.a.bid !== sel.f.bid || sel.a.cell) { toast("Select words in one paragraph to comment on them"); return; }
-    const bi = E.indexOf(sel.a.bid);
-    const b = E.blocks[bi];
-    if (!TEXT_TYPES.includes(b.type)) { toast("Comments go on words in paragraphs, headings and lists"); return; }
-    const an = anchorIn(E.blocks, bi, sel.a.off, sel.f.off);
+    const B = E.blocks, txt = (i) => TEXT_TYPES.includes(B[i]?.type), len = (i) => plainOf(B[i]).length;
+    let ia = E.indexOf(sel.a.bid), ib = E.indexOf(sel.f.bid);
+    let s = sel.a.cell ? -1 : sel.a.off, e = sel.f.cell ? -1 : sel.f.off;
+    // A selection that starts at the very end of a block or in one without words starts at the next words; one that
+    // ends at the very start of a block (a triple click, a drag past a paragraph's end) ends at the words before.
+    while (ia < ib && (!txt(ia) || s < 0 || s >= len(ia))) { ia++; s = 0; }
+    while (ib > ia && (!txt(ib) || e <= 0)) { ib--; e = txt(ib) ? len(ib) : -1; }
+    if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
+    const an = anchorSpan(B, ia, s, ib, e);
     if (!an.quote.trim()) { toast("Select some words"); return; }
     S.draft = { anchor: an };
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
+    // A draft already open keeps its card: its field takes the typing all the same.
+    setTimeout(() => margin.querySelector(".mcard.draft textarea")?.focus(), 0);
   }
 
   // ---------- Suggesting mode: typing and deleting become suggestions

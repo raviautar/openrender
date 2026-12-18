@@ -276,6 +276,33 @@ export function anchorIn(blocks, bi, start, end) {
   return { quote: p.slice(start, end), before: p.slice(Math.max(0, start - CTX), start), after: p.slice(end, end + CTX), hint: bi, blockText: p.slice(0, 200) };
 }
 
+// A comment's anchor over the words from (bi, start) to (bi2, end). In one block it is anchorIn. Over several blocks it
+// is all the words as quote (blocks joined by a line break), the first block's words as head with the words before
+// them, and the last block's words as to {quote, after, hint, blockText}, so each end holds through edits around it.
+export function anchorSpan(blocks, bi, start, bi2, end) {
+  if (bi2 === bi) return anchorIn(blocks, bi, start, end);
+  const first = anchorIn(blocks, bi, start, plainOf(blocks[bi]).length), last = anchorIn(blocks, bi2, 0, end);
+  const mid = blocks.slice(bi + 1, bi2).filter(isText).map((b) => plainOf(b));
+  return {
+    quote: [first.quote, ...mid, last.quote].join("\n"), before: first.before, after: last.after, hint: bi, blockText: first.blockText,
+    head: first.quote, to: { quote: last.quote, after: last.after, hint: bi2, blockText: last.blockText },
+  };
+}
+
+// Where a comment's words are now: {bi, start, bi2, end}, with end an offset in block bi2 (bi2 === bi in one block),
+// or null.
+export function locateSpan(blocks, an) {
+  if (!an) return null;
+  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
+  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText });
+  if (!h) return null;
+  // The last block's words: after the first block, where they start a block, nearest where they were.
+  const from = h.bi + 1, gap = Number.isInteger(an.to.hint) && Number.isInteger(an.hint) ? an.to.hint - an.hint : 1;
+  const t = locate(blocks.slice(from), { quote: an.to.quote || "", before: "", after: an.to.after, hint: h.bi + gap - from, blockText: an.to.blockText });
+  if (!t) return null;
+  return { bi: h.bi, start: h.start, bi2: t.bi + from, end: t.end };
+}
+
 // Where an anchor's words are now: {bi, start, end} or null.
 export function locate(blocks, an) {
   if (!an) return null;

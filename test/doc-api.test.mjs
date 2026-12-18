@@ -4,7 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer, collectEvents, ageLastVersion } from "./helpers.mjs";
 import { parseDoc, serializeDoc, plainOf } from "../viewer/doc-md.js";
-import { merge3, applyEdits, suggestionsFor, suggestionsForEdits, acceptInto, placeOf, locate, anchorIn, sgParts, describeSuggestion } from "../viewer/doc-edits.js";
+import { merge3, applyEdits, suggestionsFor, suggestionsForEdits, acceptInto, placeOf, locate, anchorIn, anchorSpan, locateSpan, sgParts, describeSuggestion } from "../viewer/doc-edits.js";
 import { unzipStored } from "../lib/docx.mjs";
 
 let S;
@@ -266,6 +266,44 @@ test("suggestion helpers: diff to suggestions, locate an anchor, accept into blo
   assert.deepEqual(out.map(plainOf), ["Alpha BETA gamma.", "Second.", "Third."]);
   const at = locate(parseDoc("Zero.\n\nAlpha beta gamma.\n"), { quote: "beta", before: "Alpha ", after: " gamma" });
   assert.deepEqual([at.bi, at.start, at.end], [1, 6, 10]);
+});
+
+test("a comment over whole paragraphs: anchorSpan and locateSpan hold both ends through edits", () => {
+  const blocks = parseDoc("# Plan\n\nFirst paragraph here.\n\nMiddle one.\n\nLast paragraph, ends here.\n\nAfter.\n");
+  // From the start of the first paragraph to the end of the last: three whole paragraphs.
+  const an = anchorSpan(blocks, 1, 0, 3, plainOf(blocks[3]).length);
+  assert.equal(an.quote, "First paragraph here.\nMiddle one.\nLast paragraph, ends here.");
+  assert.equal(an.head, "First paragraph here.");
+  assert.equal(an.to.quote, "Last paragraph, ends here.");
+  assert.deepEqual(locateSpan(blocks, an), { bi: 1, start: 0, bi2: 3, end: 26 });
+  // A paragraph added above and one in the middle: the comment still spans from the first to the last.
+  const edited = parseDoc("# Plan\n\nNew intro.\n\nFirst paragraph here.\n\nMiddle one.\n\nAnother.\n\nLast paragraph, ends here.\n\nAfter.\n");
+  assert.deepEqual(locateSpan(edited, an), { bi: 2, start: 0, bi2: 5, end: 26 });
+  // Part of one paragraph into part of the next.
+  const part = anchorSpan(blocks, 1, 6, 2, 6);
+  assert.equal(part.quote, "paragraph here.\nMiddle");
+  assert.deepEqual(locateSpan(blocks, part), { bi: 1, start: 6, bi2: 2, end: 6 });
+  // Words in one block stay a plain anchor.
+  const one = anchorSpan(blocks, 2, 0, 2, 6);
+  assert.equal(one.to, undefined);
+  assert.deepEqual(locateSpan(blocks, one), { bi: 2, start: 0, bi2: 2, end: 6 });
+});
+
+test("a comment over several paragraphs is kept and found by the server", async () => {
+  const { a, base } = await newDoc();
+  const h = (await j("GET", `${base}/tabs/t1`)).v.hash;
+  const md = "# Goals\n\nShip docs this week.\n\nThen the phone site.\n";
+  await j("PUT", `${base}/tabs/t1`, { markdown: md, base: h });
+  const blocks = parseDoc(md);
+  const anchor = { tab: "t1", ...anchorSpan(blocks, 1, 0, 2, plainOf(blocks[2]).length) };
+  const cm = await j("POST", `/api/artifacts/${a.id}/comments`, { text: "Both of these", anchor, page: "t1" });
+  assert.equal(cm.status, 201, JSON.stringify(cm.v));
+  assert.equal(cm.v.anchor.head, "Ship docs this week.");
+  assert.equal(cm.v.anchor.to.quote, "Then the phone site.");
+  const read = (await j("GET", `/api/comments?id=${a.id}&as=agent`)).v.find((t) => t.thread === cm.v.id);
+  assert.equal(read.anchor.quote, "Ship docs this week.\nThen the phone site.");
+  assert.equal(read.anchor.section, "Goals");
+  assert.equal(read.anchor.gone, undefined, "the words are found");
 });
 
 test("applyEdits is all or nothing", () => {
