@@ -1,4 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["dub1"]
+  "regions": [
+    "dub1"
+  ],
+  "functions": {
+    "app/api/browser/[...path]/route.ts": {
+      "architecture": "x86_64"
+    },
+    "app/api/mcp/route.ts": {
+      "architecture": "x86_64"
+    }
+  }
 }
