@@ -40,7 +40,8 @@ test("every op, through the endpoint", async () => {
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.results[0].id, "s1");
   assert.match(r.json.results[1].id, /^n[1-9A-Za-z]{10}$/);
-  assert.equal(r.json.results[4].id, "p2");
+  const p2 = r.json.results[4].id;
+  assert.match(p2, /^pg[1-9A-Za-z]{6}$/, "a new page gets a random id, not p<count+1>");
   assert.equal(r.json.seq, 1);
   let c = await canvas(id);
   assert.deepEqual(c.notes.s1, { x: 10, y: 20, w: 240, size: 16, text: "Hello", page: "p1" });
@@ -51,15 +52,15 @@ test("every op, through the endpoint", async () => {
 
   r = await ops(id, [
     { op: "note.update", id: "s1", set: { text: "Changed", fill: "blue", size: null } },
-    { op: "board.update", file: "Home.dc.html", set: { x: 40, title: "Start", page: "p2" } },
+    { op: "board.update", file: "Home.dc.html", set: { x: 40, title: "Start", page: p2 } },
     { op: "board.html", file: "Home.dc.html", html: "<x-dc>New</x-dc>" },
-    { op: "page.update", id: "p2", set: { name: "  Two  " } },
+    { op: "page.update", id: p2, set: { name: "  Two  " } },
     { op: "order.set", order: ["Artboard-ab12.dc.html", "nope.dc.html"], noteOrder: ["s1"] },
   ]);
   assert.equal(r.status, 200, r.text);
   c = await canvas(id);
   assert.deepEqual(c.notes.s1, { x: 10, y: 20, w: 240, text: "Changed", page: "p1", fill: "blue" });
-  assert.deepEqual([c.boards["Home.dc.html"].x, c.boards["Home.dc.html"].title, c.boards["Home.dc.html"].page], [40, "Start", "p2"]);
+  assert.deepEqual([c.boards["Home.dc.html"].x, c.boards["Home.dc.html"].title, c.boards["Home.dc.html"].page], [40, "Start", p2]);
   assert.equal(fs.readFileSync(disk(id, "project/Home.dc.html"), "utf8"), "<x-dc>New</x-dc>");
   assert.equal(c.pages[1].name, "Two");
   assert.deepEqual(c.order, ["Artboard-ab12.dc.html", "Home.dc.html"], "names not there are skipped, the rest keep their place");
@@ -73,10 +74,10 @@ test("every op, through the endpoint", async () => {
   assert.ok(!fs.existsSync(disk(id, "project/Artboard-ab12.dc.html")), "board.remove removes the file");
 
   // page.remove: refused while the page holds things, unless force.
-  r = await ops(id, [{ op: "page.remove", id: "p2" }]);
+  r = await ops(id, [{ op: "page.remove", id: p2 }]);
   assert.equal(r.status, 400);
   assert.match(r.json.error, /holds 1 board and 0 notes; pass force: true/);
-  r = await ops(id, [{ op: "page.remove", id: "p2", force: true }]);
+  r = await ops(id, [{ op: "page.remove", id: p2, force: true }]);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.results[0].removed, 1);
   c = await canvas(id);
@@ -217,7 +218,7 @@ test("applyOps leaves its input alone; invertOps undoes each op", () => {
     [{ op: "board.add", file: "C.dc.html", entry: { x: 0, y: 0, w: 5, h: 5 } }],
     [{ op: "board.update", file: "A.dc.html", set: { x: 99, title: "A!" } }],
     [{ op: "board.remove", file: "A.dc.html" }],
-    [{ op: "page.add", page: { name: "Three" } }],
+    [{ op: "page.add", page: { id: "p3", name: "Three" } }],
     [{ op: "page.update", id: "p2", set: { name: "Deux" } }],
     [{ op: "page.remove", id: "p2", force: true }],
     [{ op: "order.set", order: ["B.dc.html"], noteOrder: ["n3", "n1"] }],
@@ -308,4 +309,16 @@ test("space out: a banner across the rest leaves them where they are", async () 
   // Level with the first one's left edge (right after Align left): still nothing piles up.
   const level = items.map((x) => (x.k === "a" ? { ...x, b: { ...x.b, x: 0 } } : x));
   assert.deepEqual(distributeMoves(level, "x"), []);
+});
+
+test("a page added without an id gets a random one, so undoing a page's delete doesn't find its id taken", () => {
+  const base = { pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }, { id: "p3", name: "Three" }], boards: {}, order: [], notes: {}, noteOrder: [] };
+  const del = [{ op: "page.remove", id: "p3" }];
+  const undo = invertOps(base, del, () => "");
+  let c = applyOps(base, del).canvas;
+  // An agent adds a page meanwhile (add_page names no id): it must not be p3 again.
+  const r = applyOps(c, [{ op: "page.add", page: { name: "Agent's" } }]);
+  assert.match(r.results[0].id, /^pg[1-9A-Za-z]{6}$/);
+  c = applyOps(r.canvas, undo).canvas;
+  assert.deepEqual(c.pages.map((p) => p.id), ["p1", "p2", "p3", r.results[0].id]);
 });

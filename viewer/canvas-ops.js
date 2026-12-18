@@ -218,9 +218,11 @@ export function insertAt(list, value, at) {
   return out;
 }
 
+// Random, never p<count+1>: a page removed and then undone must not find its id taken by one added meanwhile
+// (its comments and the undo would land on the new page).
 function nextPageId(c) {
-  let n = c.pages.length + 1, id;
-  do id = `p${n++}`; while (c.pages.some((p) => p.id === id));
+  let id;
+  do id = "pg" + randomId(6); while (c.pages.some((p) => p.id === id));
   return id;
 }
 
