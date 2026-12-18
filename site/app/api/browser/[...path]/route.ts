@@ -1,4 +1,4 @@
-import { serve, useBrowserHere } from "@/lib/supabase/hosted";
+import { probeVariants, serve, useBrowserHere } from "@/lib/supabase/hosted";
 
 useBrowserHere();
 
@@ -12,7 +12,7 @@ function asArtifacts(request: Request): Request {
 }
 
 const handler = (request: Request) => serve(asArtifacts(request));
-export const GET = handler;
+export const GET = (request: Request) => new URL(request.url).pathname === "/api/browser/probe" ? probeVariants() : handler(request);
 export const HEAD = handler;
 export const POST = handler;
 

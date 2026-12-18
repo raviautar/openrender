@@ -58,31 +58,62 @@ function hostBrowser(): HostBrowser | null {
   return local ? { path: local, ready: async () => local } : null;
 }
 
-// Once per instance, when the browser is unpacked: a tiny picture with no page server involved, plain and with the
-// virtual time budget every capture uses, so the log tells a browser that can't paint from a page that hangs it.
+// Once per instance, when the browser is unpacked: a tiny picture with no page server involved, so the log tells a
+// browser that can't paint from a page that hangs it.
 async function probe(exe: string) {
   const env = `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, libs ${fs.existsSync("/tmp/al2023/lib") ? "unpacked" : "missing"}`;
-  const once = (label: string, extra: string[]) => new Promise<string>((resolve) => {
+  const [plain] = await tryBrowser(exe, { plain: [...JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]"), "--headless", "--disable-gpu"] });
+  console.log(`openrender: browser probe (${env}). ${plain}.`);
+}
+
+// Runs the browser once per variant (its flags, then a tiny picture of a data: page) and says how each went.
+function tryBrowser(exe: string, variants: Record<string, string[]>, { picture = true, ms = 20000 } = {}): Promise<string[]> {
+  return Promise.all(Object.entries(variants).map(([label, flags]) => new Promise<string>((resolve) => {
     const out = `/tmp/or-probe-${label}.png`;
     fs.rmSync(out, { force: true });
     const since = Date.now();
-    const args = [...JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]"), "--headless", "--disable-gpu", "--no-first-run",
-      `--user-data-dir=/tmp/or-probe-profile-${label}`, "--window-size=200,100", ...extra, `--screenshot=${out}`, "data:text/html,<p>probe</p>"];
+    const args = picture
+      ? [...flags, "--no-first-run", `--user-data-dir=/tmp/or-probe-profile-${label}`, "--window-size=200,100", `--screenshot=${out}`, "data:text/html,<p>probe</p>"]
+      : flags;
     let said = "";
-    const p = spawn(exe, args, { stdio: ["ignore", "ignore", "pipe"] });
-    const timer = setTimeout(() => { try { p.kill("SIGKILL"); } catch {} }, 20000);
+    const p = spawn(exe, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const timer = setTimeout(() => { try { p.kill("SIGKILL"); } catch {} }, ms);
+    p.stdout.on("data", (d) => { said = (said + d).slice(-3000); });
     p.stderr.on("data", (d) => { said = (said + d).slice(-3000); });
     const done = (how: string) => {
       clearTimeout(timer);
       const size = fs.existsSync(out) ? fs.statSync(out).size : 0;
-      resolve(`${label}: ${size ? `picture ${size} B` : "no picture"}, ${how} after ${((Date.now() - since) / 1000).toFixed(1)} s${size ? "" : `; said: ${said.trim().split("\n").slice(-15).join(" | ")}`}`);
+      resolve(`${label}: ${picture ? (size ? `picture ${size} B, ` : "no picture, ") : ""}${how} after ${((Date.now() - since) / 1000).toFixed(1)} s; said: ${said.trim().split("\n").slice(-12).join(" | ").slice(-1200)}`);
     };
     p.on("error", (e) => done(`could not start (${e.message})`));
     p.on("exit", (code, signal) => done(signal ? `signal ${signal}` : `exit ${code}`));
-  });
-  const plain = await once("plain", []);
-  const budget = await once("budget", ["--virtual-time-budget=1000"]);
-  console.log(`openrender: browser probe (${env}). ${plain}. ${budget}.`);
+  })));
+}
+
+// Preview deployments only: GET /api/browser/probe tries the browser a few ways and says how each went.
+export async function probeVariants(): Promise<Response> {
+  if (process.env.VERCEL_ENV !== "preview") return new Response("not found", { status: 404 });
+  const b = hostBrowser();
+  if (!b) return new Response("no browser here", { status: 500 });
+  const exe = String(await b.ready());
+  const name = ["@sparticuz", "chromium"].join("/");
+  const { default: chromium } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ name);
+  const raw = chromium.args as string[];
+  const ours = JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]") as string[];
+  const lines = [
+    `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, cpus ${os.cpus().length}, exe ${exe} ${fs.existsSync(exe) ? fs.statSync(exe).size : "missing"} B`,
+    `LD_LIBRARY_PATH=${process.env.LD_LIBRARY_PATH} FONTCONFIG_PATH=${process.env.FONTCONFIG_PATH} HOME=${process.env.HOME}`,
+    `tmp: ${fs.readdirSync("/tmp").join(" ")}`,
+    ...(await tryBrowser(exe, { version: ["--version"] }, { picture: false, ms: 10000 })),
+    ...(await tryBrowser(exe, {
+      raw,
+      rawSingle: [...raw, "--single-process"],
+      ours: [...ours, "--headless", "--disable-gpu"],
+      oursShell: [...ours, "--headless=shell", "--disable-gpu"],
+      minimal: ["--headless", "--no-sandbox", "--no-zygote", "--disable-gpu", "--disable-dev-shm-usage", "--enable-logging=stderr", "--v=1"],
+    }, { ms: 25000 })),
+  ];
+  return new Response(lines.join("\n\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 }
 
 // Exports are offered wherever a browser runs them: on Vercel, the browser function.
