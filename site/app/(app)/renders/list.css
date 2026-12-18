@@ -35,10 +35,43 @@
 @keyframes app-toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .app-toast { animation: none; } }
 
-/* Phone: the date moves under the name rather than disappearing. */
+.app-ico, .app-del-ico { display: none; }
+
+/* Phone: one row per render, a kind mark, the name in full width, "Design · 13 min ago" under it, and a bin icon.
+   The kind filters scroll sideways on one line instead of taking three. */
 @media (max-width: 800px) {
-  .app-open { flex-wrap: wrap; row-gap: 4px; }
-  .app-open .app-when { display: block; order: 3; flex-basis: 100%; padding-left: 0; font-size: 12px; }
+  .app-tools { flex-wrap: nowrap; flex-direction: column; align-items: stretch; gap: 10px; }
+  .app-search { flex: none; min-width: 0; height: 44px; }
+  .app-search input { font-size: 16px; }
+  .app-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .app-filter::-webkit-scrollbar { display: none; }
+  .app-chip { flex: none; height: 34px; }
+  .app-list { border: 0; border-radius: 0; margin: 0 -16px; }
+  .app-row { padding-right: 4px; }
+  .app-row + .app-row { border-top: 1px solid var(--hair); }
+  .app-open {
+    display: grid; grid-template-columns: 56px auto minmax(0, 1fr); grid-template-areas: "ico name name" "ico kind when";
+    column-gap: 0; row-gap: 2px; padding: 12px 8px 12px 16px; border-radius: 0;
+  }
+  .app-ico { grid-area: ico; margin-right: 12px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--baby); color: var(--blue-2); }
+  .app-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+  .app-ico[data-kind="design"] { background: linear-gradient(140deg, #3d6df2, #7b61ff); color: #fff; }
+  .app-ico[data-kind="doc"] { background: #eef2fb; color: #121a33; }
+  .app-ico[data-kind="slides"] { background: #fff1e6; color: #c2561a; }
+  .app-ico[data-kind="sheet"] { background: #e8f7ee; color: #1f7a45; }
+  .app-ico[data-kind="whiteboard"] { background: #fff8db; color: #8a6a00; }
+  .app-ico[data-kind="data"] { background: #f1ecff; color: #6a4bd8; }
+  .app-name { grid-area: name; }
+  .app-title { font-size: 16px; }
+  .app-open .app-kind { grid-area: kind; padding: 0; background: none; font-weight: 500; font-size: 13px; color: var(--muted); }
+  .app-open .app-kind::after { content: "\00a0·\00a0"; }
+  .app-name .app-summary { display: none; }
+  .app-open .app-when { grid-area: when; font-size: 13px; }
+  .app-del-word { display: none; }
+  .app-del-ico { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .app-del .app-link { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; color: var(--faint); }
+  .app-toast-wrap { bottom: calc(16px + env(safe-area-inset-bottom)); width: calc(100% - 24px); }
+  .app-toast { justify-content: space-between; }
 }
 
 /* The Trash page: one row per render, Restore and Delete for good on the right. */

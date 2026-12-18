@@ -164,15 +164,28 @@
 @keyframes app-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .app-skel { animation: none; } .app-new-card { transition: none; } }
 
-/* Phone: the sidebar becomes a row over the sheet */
+/* Phone: one column, edge to edge. The top bar keeps the brand and the account; the two places (Your renders,
+   Connect your agent) sit as tabs under it; the banner shrinks to its headline and actions. minmax(0, 1fr) keeps a
+   wide child from stretching the column past the screen (it used to make the page 549 px on a 390 px phone). */
 @media (max-width: 800px) {
-  .app-shell { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; }
-  .app-side { padding: 0 8px 8px; }
-  .app-micro, .app-side-card { display: none; }
-  .app-side-nav { grid-auto-flow: column; justify-content: start; overflow-x: auto; }
-  .app-side-item { white-space: nowrap; }
-  .app-sheet { margin: 0 6px 6px; }
-  .app-main { width: calc(100% - 32px); padding-top: 28px; }
-  .app-banner { padding: 24px 22px; min-height: 0; }
+  .app-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px auto minmax(0, 1fr); }
+  .app-top { padding: 0 12px 0 16px; padding-top: env(safe-area-inset-top); }
+  .app-avatar { width: 36px; height: 36px; }
+  .app-side { padding: 0 12px 8px; min-width: 0; }
+  .app-micro, .app-side-card, .app-side-nav > form { display: none; }
+  .app-side-nav { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: #e6ecf8; }
+  .app-side-item { white-space: nowrap; justify-content: center; height: 36px; font-size: 14px; }
+  .app-side-item[aria-current="page"] { background: var(--paper); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); }
+  .app-sheet { margin: 0; border-width: 1px 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .app-main { width: calc(100% - 32px); padding: 20px 0 48px; }
+  .app-banner { padding: 20px; min-height: 0; margin-bottom: 24px; border-radius: 16px; }
+  .app-banner-h { font-size: 27px; }
+  .app-banner:has(.app-banner-actions) .app-banner-body { display: none; }
+  .app-banner-body { font-size: 14px; }
+  .app-banner-actions { margin-top: 16px; }
+  .app-banner-primary, .app-banner-chip { height: 42px; padding: 0 18px; }
   .app-banner-art { display: none; }
+  .app-stats { display: none; }
+  .app-menu { position: fixed; right: 12px; left: auto; top: calc(56px + env(safe-area-inset-top)); width: min(300px, calc(100vw - 24px)); }
+  .app-menu-item { padding: 12px 12px; font-size: 15px; }
 }
