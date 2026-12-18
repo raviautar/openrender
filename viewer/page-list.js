@@ -89,6 +89,7 @@ export function initPageList(host) {
         openMenu(null, menuItems(p), { x: e.clientX, y: e.clientY });
       });
       if (!host.readOnly()) li.querySelector(".pname").addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(pageClick); rename(p.id); });
+      if (!host.readOnly()) li.addEventListener("pointerdown", (e) => dragRow(e, li, p));
       ul.append(li);
     }
     if (!host.readOnly()) {
@@ -100,6 +101,62 @@ export function initPageList(host) {
       ul.append(add);
     }
     if (had) (had === "+" ? ul.querySelector(".new-page") : [...ul.children].find((li) => li.dataset.page === had))?.focus({ preventScroll: true });
+  }
+
+  // A row dragged up or down among its sibling pages: a line shows where it goes, and it moves there on release
+  // (one undo step, as Move up and Move down). A mouse or pen; a finger scrolls the list.
+  let dragged = false;
+  ul.addEventListener("click", (e) => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  function dragRow(e, li, p) {
+    if (e.button !== 0 || e.pointerType === "touch" || e.target.closest("button, input")) return;
+    const sibs = siblingsOf(host.pages(), p.id);
+    const from = sibs.findIndex((q) => q.id === p.id);
+    if (sibs.length < 2 || from < 0) return;
+    const y0 = e.clientY;
+    let on = false, line = null, slot = from;
+    const rowOf = (id) => [...ul.children].find((x) => x.dataset.page === id);
+    const move = (ev) => {
+      if (!on) {
+        if (Math.abs(ev.clientY - y0) < 5) return;
+        on = true;
+        clearTimeout(pageClick);
+        li.classList.add("pdragging");
+        line = document.createElement("div");
+        line.className = "pdrop";
+        ul.append(line);
+      }
+      ev.preventDefault();
+      // The slot: before the first sibling whose middle is below the pointer (its subpages go with it).
+      const rows = sibs.map((q) => rowOf(q.id));
+      slot = rows.findIndex((r) => r && ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
+      if (slot < 0) slot = sibs.length;
+      const ur = ul.getBoundingClientRect();
+      let y;
+      if (slot < sibs.length) y = rows[slot].getBoundingClientRect().top - 1;
+      else {
+        const last = sibs[sibs.length - 1].id;
+        const block = new Set(subtreeIds(host.pages(), last));
+        const tail = [...ul.children].filter((x) => block.has(x.dataset.page)).pop() || rows[rows.length - 1];
+        y = tail.getBoundingClientRect().bottom + 1;
+      }
+      line.style.top = y - ur.top + ul.scrollTop - 1 + "px";
+    };
+    const end = (ev) => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", end, true);
+      removeEventListener("pointercancel", end, true);
+      if (!on) return;
+      line?.remove();
+      li.classList.remove("pdragging");
+      dragged = true;
+      setTimeout(() => { dragged = false; }, 0);
+      if (ev.type === "pointercancel") return;
+      const at = slot > from ? slot - 1 : slot;
+      if (at !== from) host.commit([{ op: "page.move", id: p.id, at }], { label: "Move page" });
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", end, true);
+    addEventListener("pointercancel", end, true);
   }
 
   function menuItems(p) {

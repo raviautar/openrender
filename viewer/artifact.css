@@ -71,7 +71,11 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 #page-list li {
   display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap;
+  user-select: none; -webkit-user-select: none;
 }
+#page-list li input { user-select: text; -webkit-user-select: text; }
+#page-list li.pdragging { opacity: .5; }
+#page-list .pdrop { position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
 #page-list li:hover, #page-list li.key { background: var(--hover); }
 #page-list li .tick { width: 14px; color: var(--accent); display: grid; place-items: center; }
 #page-list li .count { color: var(--faint); font-size: 12px; margin-left: auto; padding-left: 16px; }

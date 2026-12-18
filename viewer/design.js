@@ -911,6 +911,9 @@ function revealChange(ops, before, verb, label) {
   const changed = changedBy(ops, before, S.data), keys = changed.keys;
   // Only pages still there: undoing a duplicate removes the copy, which is no page to show.
   const pages = changed.pages.filter((id) => S.shown.pages.some((p) => p.id === id));
+  // A page moved in the list or renamed: the list shows it; the page shown stays.
+  const listOnly = ops.every((o) => o.op === "page.move" || (o.op === "page.update" && Object.keys(o.set || {}).every((k) => k === "name")));
+  if (listOnly) { toast(`${verb} ${label ? `“${label}”` : "a change"}`); return; }
   if (!pages.length) { if (changed.pages.length) toast(`${verb} ${label ? `“${label}”` : "a change"}`); return; }
   const away = !pages.includes(S.pageId);
   if (away) {
