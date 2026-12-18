@@ -381,6 +381,24 @@ export function initEdit(D) {
     renderOverlay();
   }
 
+  // A finger on a phone: dragging moves the view, never the design. A tap selects what it lands on (or clears the
+  // selection on empty canvas). Only something already selected moves under a finger, so a swipe to look around
+  // can't shift a note or a board by accident.
+  const TOUCH_SLOP = 8;
+  function touchPan(e, tap) {
+    const a = panner.act(e, false), sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < TOUCH_SLOP) return;
+        moved = true;
+        a.move(ev);
+      },
+      up(ev) { a.up(ev); if (!moved) tap?.(); },
+      cancel() { a.cancel(); },
+    });
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // Inside a board (inspect.js): a press on the element selected drags it; on another of the same board's
@@ -388,6 +406,14 @@ export function initEdit(D) {
     if (D.inside?.active) {
       if (hit?.content && !e.shiftKey && D.inside.down(e, hit.content, w)) return;
       D.inside.exit();
+    }
+    if (e.pointerType === "touch") {
+      const k = hit?.key || (hit?.content ? "b:" + hit.content : null);
+      if (!k) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
+      const keys = pick(k, e);
+      if (keys.every((x) => E.sel.has(x)) && !D.readOnly) { startMove(e, w, k, true, keys); return; }
+      touchPan(e, () => setSel(keys));
+      return;
     }
     if (hit?.key) {
       const keys = pick(hit.key, e);
@@ -429,6 +455,7 @@ export function initEdit(D) {
     if (E.space || E.tool === "hand") { startPan(e); return; }
     const k = "b:" + file;
     const keys = pick(k, e);
+    if (e.pointerType === "touch" && !keys.every((x) => E.sel.has(x))) { touchPan(e, () => setSel(keys)); return; }
     if (e.shiftKey) { if (E.sel.has(k)) for (const x of keys) E.sel.delete(x); else for (const x of keys) E.sel.add(x); renderOverlay(); return; }
     const was = keys.every((x) => E.sel.has(x));
     if (!was) setSel(keys);
