@@ -188,7 +188,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     // the controls.
     if (!b) {
       if (!e.target.closest(".pl-stage")) return;
-      if (!matchMedia("(hover: none)").matches) { step(1); return; }
+      if (e.pointerType ? e.pointerType !== "touch" : !matchMedia("(hover: none)").matches) { step(1); return; }
       const third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
       if (third) step(third);
       return;

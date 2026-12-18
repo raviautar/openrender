@@ -1016,7 +1016,8 @@ function firstBoard() {
 }
 function openView() {
   const vw = stage.clientWidth, vh = stage.clientHeight;
-  const it = !EXPORTING && vw < NARROW && vh > 240 ? firstBoard() : null;
+  // A phone opens on its first board; a narrow desktop window (split screen, devtools) still fits the page.
+  const it = !EXPORTING && vw < NARROW && vh > 240 && matchMedia("(pointer: coarse)").matches ? firstBoard() : null;
   if (!it) return fit();
   const { b } = it, pad = 12, top = 56;   // room for the board's name above it
   const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - top - 96) / b.h);

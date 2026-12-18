@@ -307,15 +307,15 @@ test("whiteboard, mouse: a drag on a sticky still moves it at once", () => {
 // ---------- the first view of a design on a phone (design.js)
 
 // firstBoard() and openView() are private to design.js, which starts a whole viewer when imported; they read only
-// S, stage, EXPORTING, fit and setView, so they are lifted out of the source and run against stand-ins.
-function phoneView({ boards, vw = 390, vh = 844, exporting = false }) {
+// S, stage, EXPORTING, fit, setView and matchMedia, so they are lifted out of the source and run against stand-ins.
+function phoneView({ boards, vw = 390, vh = 844, exporting = false, coarse = true }) {
   const src = fs.readFileSync(new URL("../viewer/design.js", import.meta.url), "utf8");
   const from = src.indexOf("const NARROW"), to = src.indexOf("\nfunction fit()");
   assert.ok(from > 0 && to > from, "design.js has firstBoard and openView before fit");
   const calls = { fit: 0, view: null };
   const S = { boardsOnPage: boards.map(([file, x, y, w, h]) => ({ file, b: { x, y, w, h } })) };
-  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", src.slice(from, to) + "\nreturn { firstBoard, openView };");
-  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; });
+  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", src.slice(from, to) + "\nreturn { firstBoard, openView };");
+  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }));
   return { ...api, calls };
 }
 // Ravani Mobile's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.
@@ -344,8 +344,8 @@ test("design on a phone: it opens on that board, fitted to the screen with a mar
   assert.ok(Math.abs(42 * z + ty - 56) < 1e-9);
 });
 
-test("design on a wide screen, a short one or an export: it fits the whole page as before", () => {
-  for (const o of [{ vw: 1280, vh: 800 }, { vw: 390, vh: 200 }, { exporting: true }]) {
+test("design on a wide screen, a short one, a narrow desktop window or an export: it fits the whole page as before", () => {
+  for (const o of [{ vw: 1280, vh: 800 }, { vw: 390, vh: 200 }, { exporting: true }, { vw: 600, vh: 900, coarse: false }]) {
     const { openView, calls } = phoneView({ boards: RAVANI, ...o });
     openView();
     assert.equal(calls.fit, 1, JSON.stringify(o));

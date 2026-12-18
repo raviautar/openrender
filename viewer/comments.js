@@ -183,6 +183,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const at = cardSpot(s, { w: card.offsetWidth, h }, A);
     const covers = at.y < s.y && at.y + h > s.y - PIN && at.x < s.x + PIN && at.x + card.offsetWidth > s.x;
     if (s.y <= A.H - GAP && s.y - PIN >= 0 && !covers) return;
+    // Slides can't scroll to a point (their centerOn fits the slide), so a pinched-in slide is left as it is.
+    if (host.kind === "slides") return;
     const T = h + PIN + 3 * GAP <= A.H ? A.H - 2 * GAP : PIN + 2 * GAP;
     const z = host.z();
     host.centerOn(p.x, p.y + (stage.clientHeight / 2 - T) / z);
