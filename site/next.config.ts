@@ -10,7 +10,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**"],
     // The serverless Chromium (packed, unpacked into /tmp on first use) only where exports and pictures happen.
-    ...Object.fromEntries(["/api/artifacts", "/api/artifacts/**", "/a/**", "/api/mcp", "/thumbs/**"].map((r) => [r, ["./node_modules/@sparticuz/chromium/**", "./node_modules/modern-tar/**"]])),
+    // (Next matches these keys anywhere in a route, so "/a/" is written to match only /a/[...path].)
+    ...Object.fromEntries(["/api/artifacts", "/a/\\[", "/api/mcp", "/thumbs/"].map((r) => [r, ["./node_modules/@sparticuz/chromium/**", "./node_modules/modern-tar/**"]])),
   },
   images: { formats: ["image/avif", "image/webp"] },
   // The viewer's files (copied into public/viewer at build) load in boards and frames of any origin, as the laptop
