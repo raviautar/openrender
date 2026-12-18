@@ -4,7 +4,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
-import { sendBox } from "./send-box.js";
+import { sendBox, sendsOnEnter } from "./send-box.js";
 
 export function initChat(threads, { onPanel = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
@@ -62,7 +62,7 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     ta.addEventListener("input", () => grow(ta));
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); }
+      if (sendsOnEnter(e)) { e.preventDefault(); post(); }
       if (e.key === "Escape") { e.preventDefault(); close(); }
     });
     render();

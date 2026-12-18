@@ -17,7 +17,7 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
-import { sendBox } from "./send-box.js";
+import { sendBox, sendsOnEnter } from "./send-box.js";
 
 const PIN = 28;
 const GAP = 8;
@@ -407,7 +407,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     ta.addEventListener("input", grow);
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); }
+      if (sendsOnEnter(e)) { e.preventDefault(); post(); }
       else if (e.key === "Escape") { e.preventDefault(); onCancel?.(); }
     });
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
