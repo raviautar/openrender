@@ -26,3 +26,10 @@ test("a slide's <aside> is speaker notes: lifted out of the html an agent writes
 test("a doc's number column grows with the text size, so \"10.\" fits inside it on a phone", () => {
   assert.match(read("doc.css"), /\.mk\.num \{[^}]*width: calc\(1\.75em \+ 5px\)/);
 });
+
+test("a comment pin that would stand on an artboard's name hangs below its point instead", () => {
+  const js = read("comments.js");
+  assert.match(js, /el\.classList\.toggle\("below", below\)/);
+  assert.match(js, /below \? Math\.round\(s\.y\) : top/);
+  assert.match(read("comments.css"), /\.pin\.below[^{]*\{ border-radius: 0 50% 50% 50%; \}/);
+});
