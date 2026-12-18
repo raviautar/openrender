@@ -205,7 +205,7 @@ export function createMenus(X) {
     else if (kind === "number") html += B("decLess", "decLess", "Fewer decimal places") + B("decMore", "decMore", "More decimal places") + B("dollar", "dollar", "Currency") + B("percent", "percent", "Percent");
     else if (kind === "range") html += B("size", null, "Font size", { caret: true, text: String(st.size || 10) }) + B("wrap", st.wrap === "wrap" ? "wrap" : st.wrap === "clip" ? "clip" : "overflow", "Text wrapping", { caret: true }) + B("valign", st.va === "top" ? "vTop" : st.va === "middle" ? "vMiddle" : "vBottom", "Vertical align", { caret: true });
     else html += B("dropdown", "dropdown", "Dropdown") + B("person", "person", "Person") + B("date", "calendar", "Date") + B("checkbox", "checkbox", "Checkbox");
-    html += `<span class="sep"></span>` + B("more", "more", "More") + `<button type="button" class="text-btn sx-ask" data-a="ask">${icon("sparkle", 15)}Ask agent</button>`;
+    html += `<span class="sep"></span>` + B("more", "more", "More") + `<span class="sep"></span><button type="button" class="text-btn sx-ask" data-a="ask">${icon("sparkle", 15)}Ask agent</button>`;
     if (html !== dockKind) { dock.innerHTML = html; dockKind = html; }
   }
   dock.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
