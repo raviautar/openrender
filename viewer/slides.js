@@ -147,6 +147,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrame(f); },
     addPicture: () => pickFile("image"),
+    barY: (y) => Math.min(y, Math.max(8, S.ty + 6)),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },

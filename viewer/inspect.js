@@ -394,6 +394,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     const el = I.bar, w = el.offsetWidth, h = el.offsetHeight;
     const stage = D.stage;
     let x = r.x + r.w / 2 - w / 2, y = r.y - h - 10;
+    // A slide: the bar keeps to the slide's top margin, so it never covers the line above the text.
+    if (D.barY) y = D.barY(y, r, h);
     if (y < 8) y = r.y + r.h + 10;
     x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
