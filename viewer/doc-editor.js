@@ -516,7 +516,8 @@ export function createEditor(root, opts = {}) {
     try { s.setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
     E.lastSel = { a, f };
   }
-  const caret = (bid, off, cell = null) => setSel({ bid, off, cell });
+  // The caret never sits in a hidden block: a fold or closed toggle around where it lands opens.
+  const caret = (bid, off, cell = null) => { if (E.els.get(bid)?.classList.contains("hidden")) reveal(indexOf(bid)); setSel({ bid, off, cell }); };
 
   function caretRect() {
     const s = getSelection();
@@ -631,6 +632,13 @@ export function createEditor(root, opts = {}) {
       dirty(b); draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
       return;
     }
+    // Return at the end of a closed toggle: a new toggle after it and what it hides, not one that takes its children.
+    // (Under a folded heading the new line goes right under it and the fold opens: see caret().)
+    if (len && off >= len && b.type === "toggle" && !b.open) {
+      const nb = { type: "toggle", inl: [], indent: b.indent || 0, attrs: {}, open: true };
+      replaceBlocks(span(i), 0, [nb]); reconcile(); caret(nb.id, 0);
+      return;
+    }
     if (b.type === "toggle" && b.open && off >= len) {
       const kid = { type: "p", inl: [], indent: (b.indent || 0) + 1, attrs: {} };
       replaceBlocks(i + 1, 0, [kid]); reconcile(); caret(kid.id, 0);
@@ -727,6 +735,8 @@ export function createEditor(root, opts = {}) {
     const i = indexOf(b.id);
     const next = E.blocks[i + 1];
     if (!next) return;
+    // What a fold or closed toggle hides isn't pulled in or deleted unseen.
+    if (E.els.get(next.id)?.classList.contains("hidden")) return;
     if (isText(next) && isText(b)) {
       const at = textOf(b).length;
       b.inl = concatRuns(b.inl, next.inl);
@@ -1265,10 +1275,12 @@ export function createEditor(root, opts = {}) {
   function setType(type, extra = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
-    for (const b of selectedBlocks()) {
-      if (!isText(b)) continue;
-      if (b.type === type && !extra.force) { if (type !== "p") setBlockType(b, "p"); }
-      else setBlockType(b, type, extra);
+    // Over several lines: all of them become the type, unless every one already is it (then they all go back to text).
+    const list = selectedBlocks().filter(isText);
+    const off = !extra.force && list.length && list.every((b) => b.type === type);
+    for (const b of list) {
+      if (off) { if (type !== "p") setBlockType(b, "p"); }
+      else if (b.type !== type || extra.force) setBlockType(b, type, extra);
       draw(b);
     }
     numberAll(); applyVisibility();
