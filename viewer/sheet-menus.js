@@ -169,13 +169,13 @@ export function createMenus(X) {
   const strip = document.createElement("div");
   strip.className = "sx-strip";
   strip.hidden = true;
-  strip.innerHTML = `<button type="button" class="text-btn" data-s="ask">${icon("sparkle", 15)}Ask agent</button><span class="sep"></span><button type="button" class="text-btn" data-s="csv">${si("csv", 15)}Import CSV</button><span class="sep"></span><button type="button" class="text-btn" data-s="xlsx">${si("excel", 15)}Import from Excel</button>`;
+  // Ask agent is already on the bar under it, so the empty sheet's strip only offers the imports.
+  strip.innerHTML = `<button type="button" class="text-btn" data-s="csv">${si("csv", 15)}Import CSV</button><span class="sep"></span><button type="button" class="text-btn" data-s="xlsx">${si("excel", 15)}Import from Excel</button>`;
   document.body.append(strip);
   strip.addEventListener("click", (e) => {
     const b = e.target.closest("[data-s]");
     if (!b) return;
-    if (b.dataset.s === "ask") X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”: `);
-    else X.side.importFile(b.dataset.s);
+    X.side.importFile(b.dataset.s);
   });
   function showStrip(on) { strip.hidden = !on; }
 
