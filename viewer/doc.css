@@ -508,6 +508,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-margin .mcard.draft.kept { max-height: none; bottom: 66px; }
   body.doc-draft-kept .toasts { bottom: 140px; }
   body.doc-card-open .doc-dock { display: none; }
+  body.doc-card-open .doc-page { padding-bottom: 60vh; }
   body.doc-card-open .toasts { bottom: auto; top: calc(var(--bars-h, 88px) + 12px); }
 }
 @media (max-width: 640px) {

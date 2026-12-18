@@ -474,10 +474,25 @@ export function initDocSide(ctx) {
     } catch (er) { toast(er.message, { error: true }); }
   }
 
+  // On a phone the open comment is a sheet over the bottom of the screen: its words move up above it, not under it.
+  const narrow = matchMedia("(max-width: 900px)");
+  function showAboveSheet(key) {
+    if (!narrow.matches) return;
+    requestAnimationFrame(() => {
+      const sheet = margin.querySelector(".mcard.on, .mcard.draft:not(.kept)");
+      const words = E.root.querySelector(key === "draft" ? '.dm.cm[data-thread="draft"]' : `.dm.cm[data-thread="${CSS.escape(key)}"], [data-sg="${CSS.escape(key)}"]`);
+      if (!sheet || !words) return;
+      const st = ctx.stage, top = st.getBoundingClientRect().top, w = words.getBoundingClientRect(), free = sheet.getBoundingClientRect().top - 12;
+      if (w.bottom <= free && w.top >= top) return;
+      st.scrollBy({ top: w.top - top - 24, behavior: "smooth" });
+    });
+  }
+
   function activate(kind, cid, scroll = false) {
     S.active = kind ? { kind, id: cid } : null;
     if (kind === "thread" && location.hash !== `#comment-${cid}`) history.replaceState(null, "", `#comment-${cid}`);
     refresh();
+    if (kind) showAboveSheet(cid);
     if (scroll) {
       const target = kind === "thread" ? E.root.querySelector(`.dm.cm[data-thread="${CSS.escape(cid)}"]`) : E.root.querySelector(`[data-sg="${CSS.escape(cid)}"]`);
       target?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -529,6 +544,7 @@ export function initDocSide(ctx) {
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
+    showAboveSheet("draft");
     // The field takes the typing at once: keys pressed right after the shortcut must not reach the selected words.
     // A draft already open keeps its card: its field takes the typing all the same.
     const ta = margin.querySelector(".mcard.draft textarea");
