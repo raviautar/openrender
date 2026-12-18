@@ -60,9 +60,10 @@ const ICON: Record<string, React.ReactNode> = {
 function when(iso: string, now: number) {
   const d = new Date(iso);
   const s = (now - d.getTime()) / 1000;
+  // the same words as the laptop's home and every ··· menu: "just now", "5m ago", "3h ago", then "Dec 18"
   if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }
 
