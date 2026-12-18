@@ -219,8 +219,11 @@ export async function startSheet(A, ctx) {
 
   // ---------- applying changes: here at once, then on the server
 
+  // An op with no sheet lands on the first one, so every op from this page names the sheet on screen; an op
+  // that names its own sheet, or works on the book, a sheet or a name, keeps what it says.
+  const BOOK_OPS = /^(sheet|book|name)\./;
   function withIds(ops) {
-    return ops.map((o) => {
+    return ops.map((o) => (o.sheet == null && !BOOK_OPS.test(o.op) ? { ...o, sheet: G.sid } : o)).map((o) => {
       if ((o.op === "chart.add" || o.op === "table.add" || o.op === "cf.add") && !o.id) return { ...o, id: rid(o.op[0]) };
       if ((o.op === "sheet.add" || o.op === "sheet.duplicate" || (o.op === "pivot.add" && !o.at)) && !o.id) return { ...o, id: nextSheetId() };
       return o;
