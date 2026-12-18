@@ -111,6 +111,21 @@ export function initDocSide(ctx) {
     const t1 = plainOf(blocks[bi]), t2 = plainOf(blocks[bi2]);
     if (t1 === L.t1 && t2 === L.t2) return { bi, start: L.start, bi2, end: L.end };
     const one = L.bid === L.bid2;
+    // Return inside the words split the line: its first part stays here, the rest is the next line. The comment
+    // goes over both (it isn't cut short at the split).
+    if (one && t1 !== L.t1 && L.t1.startsWith(t1) && bi + 1 < blocks.length && L.start < L.end) {
+      const nx = plainOf(blocks[bi + 1]), rest = L.t1.slice(t1.length);
+      const gap = rest === nx ? 0 : rest.trimStart() === nx ? rest.length - nx.length : -1;
+      if (gap >= 0 && nx) {
+        const cut = t1.length;
+        const sAt = L.start >= cut ? [bi + 1, Math.max(0, L.start - cut - gap)] : [bi, L.start];
+        const eAt = L.end <= cut ? [bi, L.end] : [bi + 1, Math.max(0, L.end - cut - gap)];
+        let at = { bi: sAt[0], start: sAt[1], bi2: eAt[0], end: eAt[1] };
+        if (at.bi < at.bi2 && at.start >= cut) at = { ...at, bi: at.bi2, start: 0 };
+        if (at.bi < at.bi2 && at.end <= 0) at = { ...at, bi2: at.bi, end: cut };
+        if (at.bi === at.bi2 ? at.end > at.start : true) return { ...at, moved: true };
+      }
+    }
     const span = one ? L.end - L.start : L.t1.length - L.start + L.end;
     const left = one ? kept(L.start, L.end, L.t1, t1) : kept(L.start, L.t1.length, L.t1, t1) + kept(0, L.end, L.t2, t2);
     if (left < Math.min(span, Math.max(4, Math.ceil(span / 2)))) return null;
