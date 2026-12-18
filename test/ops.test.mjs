@@ -284,3 +284,14 @@ test("space out: the first and last stay, the gaps between become equal", async 
   assert.deepEqual(distributeMoves(items.slice(0, 2), "x"), [], "two things have nothing to space out");
   assert.deepEqual(distributeMoves(items, "y"), [], "already level: nothing moves down");
 });
+
+test("space out: the widest reaching furthest stays last, and nothing jumps past its neighbour", async () => {
+  const { distributeMoves } = await import("../viewer/board-edits.js");
+  const items = [
+    { k: "a", b: { x: 0, y: 0, w: 100, h: 10 } },
+    { k: "wide", b: { x: 300, y: 0, w: 400, h: 10 } },
+    { k: "c", b: { x: 200, y: 0, w: 100, h: 10 } },
+  ];
+  // span 0..700, sizes 600, gap 50: c goes to 150, the wide one stays.
+  assert.deepEqual(distributeMoves(items, "x"), [{ k: "c", d: -50 }]);
+});

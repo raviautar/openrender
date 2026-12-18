@@ -1180,14 +1180,14 @@ export function initEdit(D) {
     D.commit(ops, { label: lock ? "Lock" : "Unlock" });
   }
 
-  async function del(keys = [...E.sel]) {
+  async function del(keys = [...E.sel], label = "Delete") {
     if (D.readOnly) return;
     const gone = keys.filter((k) => !isLocked(k));
     if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
     const files = gone.filter((k) => keyType(k) === "board").map(keyName);
     const html = files.length ? await D.boardHtmls(files) : {};
     const ops = gone.map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
-    if (D.commit(ops, { html, label: "Delete" })) setSel(keys.filter(isLocked));
+    if (D.commit(ops, { html, label })) setSel(keys.filter(isLocked));
   }
 
   function nudge(dx, dy) {
@@ -1254,14 +1254,16 @@ export function initEdit(D) {
     };
   }
 
-  async function copy(verb = "Copied") {
-    const keys = [...E.sel];
+  // cut: what is copied goes next (⌘X), and a paste of it keeps its names (file, ids) where they are free, so links
+  // to the board, comments on it and arrows' ends still find it.
+  async function copy(verb = "Copied", keys = [...E.sel], { cut = false } = {}) {
     if (!keys.length) return;
     // A paste pressed while the boards' pages are still on their way waits for them (pasteWhenCopied).
     const p = clipOf(keys);
     E.copying = p;
     let clip;
     try { clip = await p; } finally { if (E.copying === p) E.copying = null; }
+    if (cut) clip.cut = true;
     E.clip = clip;
     let here = "";
     try { localStorage.setItem("oa-clip", JSON.stringify(clip)); }
@@ -1351,12 +1353,14 @@ export function initEdit(D) {
     const ops = [], keys = [];
     // A copied arrow sticks to the copies of what it stuck to, and lets go of the rest.
     const keyMap = new Map(), ids = new Map();
-    for (const { id } of clip.notes) { ids.set(id, newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
+    for (const { id } of clip.notes) { ids.set(id, own && !S.data.notes[id] ? id : newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
     // A pasted or duplicated group is a new group of its own.
     const groups = new Map();
     const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
     // Boards copied together keep linking to each other: their links follow the copies.
-    const renamed = new Map(clip.boards.map(({ file }) => [file, copyName(file, used)]));
+    // A cut from this design pasted the first time: its own names back where they are free.
+    const own = clip.cut && clip.from === S.a.id;
+    const renamed = new Map(clip.boards.map(({ file }) => [file, own && !used.has(file) ? (used.add(file), file) : copyName(file, used)]));
     for (const [file, f] of renamed) { used.add(f); keyMap.set("b:" + file, "b:" + f); }
     for (const { file, entry, html } of clip.boards) {
       const f = renamed.get(file);
@@ -1628,7 +1632,14 @@ export function initEdit(D) {
       }
       // With Option, C and V are Copy and Paste properties inside an artboard; on the design they are nothing, not a copy.
       if (k === "c" && !e.altKey) { e.preventDefault(); copy(); return; }
-      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) { e.preventDefault(); const keys = [...E.sel]; copy("Cut").then(() => del(keys)); return; }
+      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) {
+        e.preventDefault();
+        // Locked ones stay where they are, and out of the copy (it would paste a second of them).
+        const keys = [...E.sel].filter((x) => !isLocked(x));
+        if (!keys.length) { toast("Locked: unlock it to cut it"); return; }
+        copy("Cut", keys, { cut: true }).then(() => del(keys, "Cut"));
+        return;
+      }
       if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
@@ -1730,9 +1741,19 @@ export function initEdit(D) {
   // them become equal.
   function distributeSel(axis) {
     const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
-    if (keys.length < 3) { toast("Select three or more to space them out"); return; }
-    const ops = distributeMoves(keys.map((k) => ({ k, b: boundsOf(k) })).filter((x) => x.b), axis)
-      .flatMap(({ k, d }) => moveOps([k], axis === "x" ? d : 0, axis === "y" ? d : 0));
+    // What sits on another selected item (a sticky on a board) goes with it, not spaced out on its own.
+    const items = keys.map((k) => ({ k, b: boundsOf(k) })).filter((x) => x.b);
+    const inside = (a, c) => a.x >= c.x && a.y >= c.y && a.x + a.w <= c.x + c.w && a.y + a.h <= c.y + c.h && (a.w < c.w || a.h < c.h);
+    const holder = new Map();
+    for (const x of items) {
+      const c = items.filter((y) => y !== x && inside(x.b, y.b)).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
+      if (c) holder.set(x.k, c.k);
+    }
+    const topOf = (k) => { let t = k; while (holder.has(t)) t = holder.get(t); return t; };
+    const tops = items.filter((x) => !holder.has(x.k));
+    if (tops.length < 3) { toast("Select three or more to space them out"); return; }
+    const ops = distributeMoves(tops, axis)
+      .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).map((x) => x.k), axis === "x" ? d : 0, axis === "y" ? d : 0));
     if (ops.length) D.commit(ops, { label: "Space out" });
   }
 

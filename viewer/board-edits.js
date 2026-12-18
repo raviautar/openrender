@@ -390,22 +390,26 @@ function parseBorder(v) {
 
 // The HTML of an element with its looks written into it, for Copy as SVG: the shim sends the element with every
 // computed style inlined; this wraps it in an SVG.
-// Spacing out: items [{k, b: {x, y, w, h}}] sorted along the axis ("x" or "y"); the first and the last stay and
-// the gaps between neighbours become equal. Gives [{k, d}] for each one that moves by d.
+// Spacing out: items [{k, b: {x, y, w, h}}] along the axis ("x" or "y"); the one reaching furthest back and the one
+// reaching furthest on stay, the others keep their order (by their middles) and the gaps between neighbours become
+// equal. Gives [{k, d}] for each one that moves by d.
 export function distributeMoves(items, axis = "x") {
   const pos = axis === "x" ? "x" : "y", size = axis === "x" ? "w" : "h";
-  const list = [...items].sort((a, b) => a.b[pos] - b.b[pos] || a.b[size] - b.b[size]);
-  if (list.length < 3) return [];
-  const first = list[0].b, last = list[list.length - 1].b;
-  const span = last[pos] + last[size] - first[pos];
-  const total = list.reduce((t, x) => t + x.b[size], 0);
-  const gap = (span - total) / (list.length - 1);
+  if (items.length < 3) return [];
+  const end = (x) => x.b[pos] + x.b[size], mid = (x) => x.b[pos] + x.b[size] / 2;
+  const first = items.reduce((a, x) => (x.b[pos] < a.b[pos] || (x.b[pos] === a.b[pos] && end(x) < end(a)) ? x : a));
+  const rest = items.filter((x) => x !== first);
+  const last = rest.reduce((a, x) => (end(x) > end(a) || (end(x) === end(a) && x.b[pos] > a.b[pos]) ? x : a));
+  const middle = rest.filter((x) => x !== last).sort((a, b) => mid(a) - mid(b));
+  const span = end(last) - first.b[pos];
+  const total = items.reduce((t, x) => t + x.b[size], 0);
+  const gap = (span - total) / (items.length - 1);
   const out = [];
-  let at = first[pos] + first[size] + gap;
-  for (let i = 1; i < list.length - 1; i++) {
-    const d = Math.round(at - list[i].b[pos]);
-    if (d) out.push({ k: list[i].k, d });
-    at += list[i].b[size] + gap;
+  let at = end(first) + gap;
+  for (const x of middle) {
+    const d = Math.round(at - x.b[pos]);
+    if (d) out.push({ k: x.k, d });
+    at += x.b[size] + gap;
   }
   return out;
 }
