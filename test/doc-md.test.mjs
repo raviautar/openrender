@@ -162,3 +162,19 @@ test("a line break in a heading comes back as a line break, not a space", () => 
   assert.equal(plainOf(b), "One\ntwo");
   assert.equal(parseDoc(serializeDoc([{ type: "h1", inl: [{ text: "End\n" }], indent: 0, attrs: {} }]))[0].inl.map((r) => r.text).join(""), "End");
 });
+
+test("a paragraph under a numbered item is written under the item's words, and the list counts on after it", () => {
+  const md = serializeDoc([
+    { type: "number", inl: [{ text: "A" }], indent: 0, attrs: {} },
+    { type: "p", inl: [{ text: "more\nline" }], indent: 1, attrs: {} },
+    { type: "number", inl: [{ text: "B" }], indent: 0, attrs: {} },
+  ]);
+  assert.equal(md, "1. A\n\n   more\\\n   line\n\n2. B\n");
+  const back = parseDoc(md);
+  assert.deepEqual(back.map((b) => `${b.type}@${b.indent}`), ["number@0", "p@1", "number@0"]);
+  assert.equal(back[2].start, undefined);
+  assert.equal(canon("1. A\n\nnot in the list\n\n2. B\n"), "1. A\n\nnot in the list\n\n2. B\n");
+  // The exported page counts on too, and a list that starts at 3 starts at 3 there.
+  assert.match(docHtml(back), /<ol start="2">\s*<li>B/);
+  assert.match(docHtml(parseDoc("3. a\n4. b\n")), /<ol start="3">\s*<li>a<\/li>\s*<li>b/);
+});

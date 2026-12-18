@@ -659,7 +659,10 @@ function parseLines(lines, from, to, base, top) {
       const ta = takeAttrs(text);
       const b = { type, inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs), indent: base + depth };
       if (type === "check") b.checked = checked;
-      if (ordered && depth === 0 && blocks[blocks.length - 1]?.type !== "number") { const n = parseInt(m[2], 10); if (n !== 1) b.start = n; }
+      // (A paragraph under the item before doesn't end the list: the numbers go on after it.)
+      let pk = blocks.length - 1;
+      while (pk >= 0 && blocks[pk].type === "p" && (blocks[pk].indent || 0) > base) pk--;
+      if (ordered && depth === 0 && blocks[pk]?.type !== "number") { const n = parseInt(m[2], 10); if (n !== 1) b.start = n; }
       add(b, start, i);
       continue;
     }
@@ -860,6 +863,16 @@ function serBlocks(blocks, from, to, base, parts, top) {
       parts.push({ text, tight: true, brk });
       continue;
     }
+    // A paragraph under a list item is written indented under the item's words, so the list goes on after it
+    // (2. after 1., here and in any other Markdown reader).
+    if (b.type === "p" && rel > 0 && stack.length >= rel) {
+      const t = guardEnd(guardStart(inlineText(b.inl)));
+      stack = stack.slice(0, rel); num = num.slice(0, rel); kinds = kinds.slice(0, rel); renum = renum.slice(0, rel);
+      if (!t) continue;
+      const pad = " ".repeat(stack[rel - 1]);
+      parts.push({ text: (pad + t.replace(/\\\n/g, "\\\n" + pad) + attrTail(b)).replace(/ +$/, "") });
+      continue;
+    }
     stack = []; num = []; kinds = []; renum = [];
     const reuse = top && b.raw && !b.dirty && rel === 0;
     const text = reuse ? b.raw : serializeBlock(b, { rel });
@@ -966,6 +979,7 @@ function htmlRange(blocks, from, to, base, ctx) {
   const { opt, hs, assetUrl, fnNum } = ctx;
   const out = [];
   const lists = [];                 // the open lists: "ol", "ul" or "ul.checks"
+  const counts = [];                // per level: the list kind and how many items it has had
   const closeTag = (t) => `</${t.split(".")[0]}>`;
   const closeLists = () => { while (lists.length) out.push(closeTag(lists.pop())); };
   const style = (b, ind) => {
@@ -984,12 +998,20 @@ function htmlRange(blocks, from, to, base, ctx) {
       const lvl = ind + 1;
       while (lists.length > lvl) out.push(closeTag(lists.pop()));
       if (lists.length === lvl && lists[lvl - 1] !== tag) out.push(closeTag(lists.pop()));
-      while (lists.length < lvl) { lists.push(tag); out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}>`); }
+      while (lists.length < lvl) {
+        lists.push(tag);
+        // A numbered list picks up its count again after a paragraph under one of its items.
+        const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl && b.start || 1) : 1;
+        counts[at] = { tag, n: from - 1 };
+        out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${from !== 1 ? ` start="${from}"` : ""}>`);
+      }
+      counts.length = lvl; counts[lvl - 1].n++;
       const box = b.type === "check" ? `<input type="checkbox" disabled${b.checked ? " checked" : ""}> ` : "";
       out.push(`<li${b.checked ? ' class="done"' : ""}${style(b, ind)}>${box}${inlineHtml(b.inl, opt)}</li>`);
       continue;
     }
-    closeLists();
+    if (b.type === "p" && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
+    closeLists(); counts.length = 0;
     switch (b.type) {
       case "h1": case "h2": case "h3": {
         const h = hs.find((x) => x.index === i);
