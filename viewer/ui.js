@@ -299,6 +299,8 @@ function menuPanel(items, depth = 0) {
   el.className = "menu" + (sub ? " sub" : "");
   if (sub) el.dataset.depth = String(depth);
   el.setAttribute("role", "menu");
+  // When some rows have an icon, a row without one keeps the icon's room, so every label starts at the same place.
+  const iconCol = items.some((it) => it && typeof it === "object" && (it.icon || it.iconHtml));
   for (const it of items) {
     if (it === "-") { el.append(document.createElement("hr")); continue; }
     if (it.head) { const h = document.createElement("div"); h.className = it.sub ? "menu-head sub" : "menu-head"; h.textContent = it.head; el.append(h); continue; }
@@ -312,7 +314,7 @@ function menuPanel(items, depth = 0) {
     if (it.tip) { b.dataset.tip = it.tip; b.dataset.tipPos = "right"; }
     if (it.items) b.setAttribute("aria-haspopup", "menu");
     b.innerHTML = (it.checked != null ? `<span class="check">${it.checked ? icon("check", 14) : ""}</span>` : "")
-      + (it.iconHtml || (it.icon ? icon(it.icon, 16) : ""))
+      + (it.iconHtml || (it.icon ? icon(it.icon, 16) : iconCol && it.checked == null ? '<span class="ic-gap"></span>' : ""))
       + (it.desc ? `<span class="label two">${esc(it.label)}<span class="desc">${esc(it.desc)}</span></span>` : `<span class="label">${esc(it.label)}</span>`)
       + (it.badge ? `<span class="soon">${esc(it.badge)}</span>` : "")
       + (it.hint ? `<span class="hint${KEY_HINT.test(it.hint) ? " key" : ""}">${esc(it.hint)}</span>` : "")
