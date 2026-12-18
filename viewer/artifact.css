@@ -124,6 +124,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .stage-empty p { margin: 0; color: var(--muted); font-size: 13.5px; }
 .stage-empty p + p { margin-top: 8px; }
 .stage-empty.plain .card { background: none; box-shadow: none; }
+.stage-empty .card a { pointer-events: auto; color: var(--accent); }
 
 /* ---------- boards, notes and labels on the design canvas */
 
