@@ -10,7 +10,7 @@
 // decorations: marks over words and inserted words that are not part of the model (doc-side.js makes them).
 
 import {
-  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
+  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
   headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
@@ -41,7 +41,7 @@ export const CALLOUT_ICONS = {
 };
 const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
-const LANGS = ["auto", "plain", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
+const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
 
 export function createEditor(root, opts = {}) {
   const E = {
@@ -90,7 +90,8 @@ export function createEditor(root, opts = {}) {
   // Runs with decorations: marks [{start, end, cls, data}] wrap words; inserts [{at, text, cls, data}] show words
   // that are not in the model.
   function inlineHtml(runs, deco) {
-    const marks = deco?.marks || [], inserts = (deco?.inserts || []).slice().sort((a, b) => a.at - b.at);
+    // Shorter marks sit inside longer ones, so a comment on a word inside a commented sentence opens from that word.
+    const marks = (deco?.marks || []).slice().sort((a, b) => (a.end - a.start) - (b.end - b.start)), inserts = (deco?.inserts || []).slice().sort((a, b) => a.at - b.at);
     const len = plainRuns(runs).length;
     const cuts = new Set([0, len]);
     for (const m of marks) { cuts.add(Math.max(0, Math.min(len, m.start))); cuts.add(Math.max(0, Math.min(len, m.end))); }
@@ -121,6 +122,16 @@ export function createEditor(root, opts = {}) {
     return out;
   }
   const attrs = (d) => Object.entries(d || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ");
+
+  // A table wider than the page fades at the side that has more, so it reads as something to scroll.
+  const tblHint = (w) => {
+    if (!w?.classList?.contains("tbl-wrap")) return;
+    const over = w.scrollWidth - w.clientWidth;
+    w.classList.toggle("more-r", over > 2 && w.scrollLeft < over - 2);
+    w.classList.toggle("more-l", over > 2 && w.scrollLeft > 2);
+  };
+  const tblRO = typeof ResizeObserver === "function" ? new ResizeObserver((es) => { for (const e of es) tblHint(e.target.closest?.(".tbl-wrap")); }) : null;
+  root.addEventListener("scroll", (e) => tblHint(e.target), true);
 
   function renderBlock(b) {
     const el = document.createElement("div");
@@ -154,21 +165,30 @@ export function createEditor(root, opts = {}) {
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
       case "code": {
-        const lang = b.lang || "auto";
+        // No language named reads as plain text (nothing in the doc colours code), not as "auto".
+        const lang = b.lang || "Plain text";
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="-1" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
         break;
       }
       case "divider": el.contentEditable = "false"; el.innerHTML = "<hr>"; break;
       case "toc": {
         el.contentEditable = "false";
-        const hs = headings(E.blocks);
+        // A heading 1 that opens the doc is its title: the contents list what comes under it, as the outline does.
+        const hs = headings(E.blocks).filter((h) => !(h.index === 0 && h.level === 1));
         el.innerHTML = `<nav class="toc">${hs.length ? hs.map((h) => `<a href="#${escHtml(h.slug)}" class="l${h.level}" data-slug="${escHtml(h.slug)}">${escHtml(h.text || "Untitled")}</a>`).join("") : '<span class="toc-empty">Headings you add show up here.</span>'}</nav>`;
         break;
       }
       case "image": {
         el.contentEditable = "false";
         const src = escHtml(assetUrl(b.src));
-        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false">`}</figure>`;
+        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false"${b.width ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
+        // An image that can't load shows a quiet box in its place, with its description.
+        el.querySelector("figure > img")?.addEventListener("error", (e) => {
+          const fig = e.target.parentElement;
+          if (!fig || fig.classList.contains("broken")) return;
+          fig.classList.add("broken");
+          fig.insertAdjacentHTML("beforeend", `<div class="img-broken">${icon("image", 18)}<span>Image couldn't load${b.alt ? ` · <span class="alt">${escHtml(b.alt)}</span>` : ""}</span></div>`);
+        });
         break;
       }
       case "table": {
@@ -182,6 +202,7 @@ export function createEditor(root, opts = {}) {
         }).join("")}</tr>`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
+        { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
         break;
       }
       default: el.innerHTML = tx();
@@ -217,6 +238,8 @@ export function createEditor(root, opts = {}) {
     const count = [], prevType = [];
     for (const b of E.blocks) {
       const lvl = b.indent || 0;
+      // A paragraph under an item (indented) doesn't end the list above it; anything else does.
+      if (b.type === "p" && !b.loose && lvl > 0 && count.length >= lvl && LIST_TYPES.includes(prevType[lvl - 1])) { count.length = lvl; prevType.length = lvl; continue; }
       if (!LIST_TYPES.includes(b.type) && b.type !== "toggle") { count.length = 0; prevType.length = 0; continue; }
       count.length = lvl + 1; prevType.length = lvl + 1;
       if (b.type === "number") {
@@ -495,7 +518,8 @@ export function createEditor(root, opts = {}) {
     try { s.setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
     E.lastSel = { a, f };
   }
-  const caret = (bid, off, cell = null) => setSel({ bid, off, cell });
+  // The caret never sits in a hidden block: a fold or closed toggle around where it lands opens.
+  const caret = (bid, off, cell = null) => { if (E.els.get(bid)?.classList.contains("hidden")) reveal(indexOf(bid)); setSel({ bid, off, cell }); };
 
   function caretRect() {
     const s = getSelection();
@@ -553,8 +577,9 @@ export function createEditor(root, opts = {}) {
       Object.assign(b, { type: "code", text: readText(b.inl), lang: "" });
       delete b.inl;
     } else {
+      // A ticked item made a checklist again (a mixed selection, the style menu) keeps its tick.
+      if (type === "check") b.checked = "checked" in extra ? !!extra.checked : b.type === "check" && !!b.checked; else delete b.checked;
       b.type = type;
-      if (type === "check") b.checked = !!extra.checked; else delete b.checked;
       if (type === "toggle") b.open = true; else delete b.open;
       if (type === "callout") b.kind = extra.kind || b.kind || "note"; else delete b.kind;
       if (/^h[123]$/.test(type)) b.indent = 0;
@@ -567,17 +592,26 @@ export function createEditor(root, opts = {}) {
     const i = indexOf(b.id);
     const off = sel.a.off;
     if (sel.a.cell) {
-      // Return in a cell goes to the cell below (a new row at the end).
+      // Return in a cell goes to the cell below (a new row at the end). Return again in that new row, still empty,
+      // leaves the table: the row goes and the caret goes to the line under it (a new one when the table ends the doc).
       const [r, c] = sel.a.cell;
-      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); }
+      if (E.addedRow?.bid === b.id && E.addedRow.r === r && r === b.rows.length - 1 && b.rows[r].every((x) => !plainRuns(x).length)) {
+        E.addedRow = null;
+        b.rows.pop(); dirty(b); draw(b);
+        let nx = E.blocks[i + 1];
+        if (!nx || !isText(nx)) { nx = { type: "p", inl: [], indent: b.indent || 0, attrs: {} }; replaceBlocks(i + 1, 0, [nx]); reconcile(); }
+        caret(nx.id, 0);
+        return;
+      }
+      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; }
       caret(b.id, 0, [r + 1, c]);
       return;
     }
     if (b.type === "code") {
       const t = b.text || "";
-      if (off >= t.length && t.endsWith("\n")) {
-        // Return on an empty last line leaves the code block.
-        b.text = t.slice(0, -1); dirty(b); draw(b);
+      if (off >= t.length && /\n[ \t]*$/.test(t)) {
+        // Return on an empty last line leaves the code block (an indented one too: its indent goes with it).
+        b.text = t.replace(/\n[ \t]*$/, ""); dirty(b); draw(b);
         const p = { type: "p", inl: [], indent: b.indent || 0, attrs: {} };
         replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
         return;
@@ -601,25 +635,52 @@ export function createEditor(root, opts = {}) {
       dirty(b); draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
       return;
     }
+    // Return at the end of a closed toggle: a new toggle after it and what it hides, not one that takes its children.
+    // (Under a folded heading the new line goes right under it and the fold opens: see caret().)
+    if (len && off >= len && b.type === "toggle" && !b.open) {
+      const nb = { type: "toggle", inl: [], indent: b.indent || 0, attrs: {}, open: true };
+      replaceBlocks(span(i), 0, [nb]); reconcile(); caret(nb.id, 0);
+      return;
+    }
     if (b.type === "toggle" && b.open && off >= len) {
       const kid = { type: "p", inl: [], indent: (b.indent || 0) + 1, attrs: {} };
       replaceBlocks(i + 1, 0, [kid]); reconcile(); caret(kid.id, 0);
       return;
     }
     const right = sliceRuns(b.inl, off), left = sliceRuns(b.inl, 0, off);
-    let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" ? b.type : "p";
+    // A quote goes on in the next line like a list does; Return on its empty last line ends it.
+    let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" || b.type === "quote" ? b.type : "p";
     if (/^h[123]$/.test(b.type) && off === 0 && len) {
       // Return at the start of a heading opens a line above it.
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
-      replaceBlocks(i, 0, [p]); reconcile(); caret(b.id, 0);
+      replaceBlocks(i, 0, [p]); reconcile();
+      // Right after a folded section the new line belongs to it: the fold opens so it can be seen.
+      if (E.els.get(p.id)?.classList.contains("hidden")) reveal(indexOf(p.id));
+      caret(b.id, 0);
       return;
     }
+    if (off === 0 && len) {
+      // Return at the start of a line opens an empty one above it; the line keeps its words, its tick and whatever
+      // is pinned to it (a comment).
+      const p = { type: nt, inl: [], indent: b.indent || 0, attrs: {} };
+      if (nt === "check") p.checked = false;
+      if (nt === "toggle") p.open = true;
+      // A numbered list counting from 5 still counts from 5.
+      if (b.start) { p.start = b.start; delete b.start; }
+      replaceBlocks(i, 0, [p]); reconcile(); numberAll();
+      if (E.els.get(p.id)?.classList.contains("hidden")) reveal(indexOf(p.id));
+      caret(b.id, 0);
+      return;
+    }
+    // Return inside a heading: both halves stay a heading (at its end the next line is text).
+    if (/^h[123]$/.test(b.type) && off < len && !E.folded.has(b.id)) nt = b.type;
     b.inl = left; dirty(b);
     const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
     if (nt === "check") nb.checked = false;
     if (nt === "toggle") nb.open = true;
     draw(b);
-    replaceBlocks(i + 1, 0, [nb]);
+    // Splitting a closed toggle: what it hides stays with the first half.
+    replaceBlocks(b.type === "toggle" && !b.open ? span(i) : i + 1, 0, [nb]);
     reconcile();
     caret(nb.id, 0);
   }
@@ -627,7 +688,16 @@ export function createEditor(root, opts = {}) {
   function backspaceAtStart(b) {
     const i = indexOf(b.id);
     if (b.type !== "p") {
-      if (b.type === "code") { if (!(b.text || "").length) { setBlockType({ ...b }, "p"); Object.assign(b, { type: "p", inl: [], attrs: {} }); delete b.text; delete b.lang; dirty(b); draw(b); caret(b.id, 0); } return; }
+      if (b.type === "code") {
+        if (!(b.text || "").length) { Object.assign(b, { type: "p", inl: [], attrs: {} }); delete b.text; delete b.lang; dirty(b); draw(b); caret(b.id, 0); return; }
+        // At the start of code with words in it: an empty line above goes; otherwise nothing joins the code to the
+        // line above (the browser would pull the first line out of the block and drop its header).
+        let j = i - 1;
+        while (j >= 0 && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+        const prev = E.blocks[j];
+        if (prev && isText(prev) && prev.type !== "toggle" && !textOf(prev).length) { E.blocks.splice(j, 1); reconcile(); caret(b.id, 0); }
+        return;
+      }
       setBlockType(b, "p");
       draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
       return;
@@ -654,6 +724,16 @@ export function createEditor(root, opts = {}) {
       caret(prev.id, at);
     } else if (prev.type === "table") {
       if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
+    } else if (prev.type === "image" && !textOf(b).length) {
+      // An empty line under a picture goes, not the picture: the caret moves up to the words above it. The last line
+      // of the doc (or one before another picture or a table) stays: it's the only place to type after the picture.
+      const nx = E.blocks[i + 1];
+      const gone = nx && (isText(nx) || nx.type === "code");
+      if (gone) { E.blocks.splice(i, 1); reconcile(); }
+      let k = j - 1;
+      while (k >= 0 && !(isText(E.blocks[k]) && !E.els.get(E.blocks[k].id)?.classList.contains("hidden"))) k--;
+      if (k >= 0) caret(E.blocks[k].id, textOf(E.blocks[k]).length);
+      else if (gone) caret(nx.id, 0);
     } else {
       // A divider, a picture, a table of contents: removed.
       E.blocks.splice(j, 1);
@@ -666,6 +746,8 @@ export function createEditor(root, opts = {}) {
     const i = indexOf(b.id);
     const next = E.blocks[i + 1];
     if (!next) return;
+    // What a fold or closed toggle hides isn't pulled in or deleted unseen.
+    if (E.els.get(next.id)?.classList.contains("hidden")) return;
     if (isText(next) && isText(b)) {
       const at = textOf(b).length;
       b.inl = concatRuns(b.inl, next.inl);
@@ -677,10 +759,33 @@ export function createEditor(root, opts = {}) {
       E.blocks.splice(i + 1, 1);
       reconcile();
       caret(b.id, textOf(b).length);
+    } else if (next.type === "code" && isText(b) && !textOf(b).length) {
+      // An empty line above code goes; the code stays as it is.
+      E.blocks.splice(i, 1);
+      reconcile();
+      caret(next.id, 0);
     }
   }
 
   // Delete what is selected across blocks; the caret ends where the selection started.
+  // A triple click (or a drag to the start of the next line) selects up to the very start of the next block. What
+  // goes over it (typing, paste, cut) takes the words up to the end of the last visible line before it, so the next
+  // block keeps its words and its type, and a folded section in between isn't swept away. whole: the selection starts
+  // at a line's start, so whole lines are taken (n of them, from ia).
+  function trimSel(sel) {
+    if (sel.a.bid === sel.f.bid || sel.a.cell || sel.f.cell || sel.f.off !== 0) return null;
+    // Only a line with words starts "at 0": a picture, a rule or a table at the end is part of what is selected.
+    const F = byId(sel.f.bid);
+    if (!F || !(isText(F) || F.type === "code")) return null;
+    const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
+    if (ifi <= ia) return null;
+    let j = ifi - 1;
+    while (j > ia && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+    const P = E.blocks[j];
+    if (!P || !(isText(P) || P.type === "code")) return null;
+    return { ia, n: j + 1 - ia, whole: sel.a.off === 0, sel: { ...sel, f: { bid: P.id, off: P.type === "code" ? (P.text || "").length : textOf(P).length } } };
+  }
+
   function deleteSelection(sel) {
     const { a, f } = sel;
     if (a.cell || f.cell) {
@@ -744,6 +849,9 @@ export function createEditor(root, opts = {}) {
     [/^\[\s?\]\s$/, "check"], [/^\[x\]\s$/i, "check", { checked: true }], [/^>\s$/, "quote"], [/^```$/, "code"], [/^---$/, "divider"],
     [/^>>\s$/, "toggle"], [/^!\s$/, "callout"],
   ];
+  // The block a --- or ``` just made the caret land in. A writer types Return after them out of Markdown habit, and
+  // that Return is already done: it doesn't add an empty line under the rule or start the code with one.
+  let fresh = null;
   function shortcut(b, off) {
     if (!isText(b) || b.type === "footnote") return false;
     const before = textOf(b).slice(0, off);
@@ -757,9 +865,11 @@ export function createEditor(root, opts = {}) {
         b.type = "divider"; delete b.inl; dirty(b);
         const p = { type: "p", inl: rest, indent: 0, attrs: {} };
         replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
+        if (!rest.length) fresh = p.id;
       } else if (type === "code") {
         Object.assign(b, { type: "code", text: readText(rest), lang: "" }); delete b.inl; dirty(b);
         draw(b); reconcile(); caret(b.id, 0);
+        if (!b.text) fresh = b.id;
       } else {
         b.inl = rest;
         setBlockType(b, type, extra || {});
@@ -798,6 +908,29 @@ export function createEditor(root, opts = {}) {
     return false;
   }
 
+  // A web address typed into the words becomes a link when the space or Return after it is typed (www. ones too).
+  // One Undo takes the link back and leaves the words.
+  function autoLink(b, end, caretAt) {
+    if (!isText(b) || !b.inl) return false;
+    const m = /(?:^|[\s(\[])((?:https?:\/\/|www\.)[^\s<>]+)$/i.exec(textOf(b).slice(0, end));
+    if (!m) return false;
+    const url = bareUrl(m[1]);
+    if (!url || url.includes(ATOM)) return false;
+    const start = end - m[1].length, stop = start + url.length;
+    let pos = 0;
+    for (const r of b.inl) {
+      const n = r.atom ? 1 : r.text.length;
+      // (Not in code, an existing link, or styled words: a link inside bold or italic would split them on save.)
+      if (pos < stop && pos + n > start && (r.link || r.code || r.b || r.i || r.s || r.u)) return false;
+      pos += n;
+    }
+    remember(true);
+    b.inl = markRuns(b.inl, start, stop, "link", urlHref(url));
+    dirty(b); draw(b); caret(b.id, caretAt);
+    remember(true);
+    return true;
+  }
+
   // ---------- events
 
   root.addEventListener("beforeinput", (e) => {
@@ -808,14 +941,43 @@ export function createEditor(root, opts = {}) {
     if (t.startsWith("format")) { e.preventDefault(); return; }
     const sel = getSel();
     if (!sel) { e.preventDefault(); return; }
+    // While an input method composes, the browser writes the letters; compositionend turns them into a suggestion.
+    if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t))) return;
     if (opts.suggesting?.()) { opts.onSuggestInput?.(e, sel, api); return; }
     const multi = sel.a.bid !== sel.f.bid;
     if (t === "insertFromDrop") { e.preventDefault(); return; }
+    // A triple click (or a drag to the start of the next line) ends the selection at the very start of the next block.
+    // Typing replaces the words up to the end of the line before, and deleting whole paragraphs takes them out; the
+    // next block (a heading, a list item) stays as it is instead of joining the typed words.
+    let cut = sel;
+    const tr = multi && /^(insert|delete)/.test(t) && t !== "insertFromPaste" ? trimSel(sel) : null;
+    if (tr) {
+      if (t.startsWith("delete")) {
+        if (tr.whole) {
+          e.preventDefault();
+          remember(true);
+          E.blocks.splice(tr.ia, tr.n);
+          reconcile();
+          caret(sel.f.bid, 0);
+          changed("shape");
+          return;
+        }
+        // Deleting from the middle of a line to the start of the next joins the two, as it always did.
+      } else if (t === "insertParagraph" && tr.whole) {
+        // Return over whole lines empties them and leaves the caret there, like a fresh line.
+        e.preventDefault();
+        remember(true);
+        deleteSelection(tr.sel);
+        changed("shape");
+        return;
+      } else cut = tr.sel;
+    }
     if (multi || (sel.a.cell && sel.f.cell && (sel.a.cell[0] !== sel.f.cell[0] || sel.a.cell[1] !== sel.f.cell[1]))) {
       if (/^(insert|delete)/.test(t) && t !== "insertFromPaste") {
         e.preventDefault();
-        remember(true);
-        deleteSelection(sel);
+        // Typing over a selection is one step with the words typed after it: one Undo brings the selected words back.
+        remember(!(t === "insertText" || t === "insertReplacementText"));
+        deleteSelection(cut);
         const s2 = getSel();
         if (t === "insertText" || t === "insertReplacementText") { if (e.data && s2) insertTextAt(s2, e.data); }
         else if (t === "insertParagraph" && s2) enter(s2);
@@ -828,6 +990,9 @@ export function createEditor(root, opts = {}) {
     switch (t) {
       case "insertParagraph":
         e.preventDefault();
+        if (fresh === b.id && sel.collapsed && sel.a.off === 0 && !(b.type === "code" ? b.text : textOf(b))) { fresh = null; return; }
+        fresh = null;
+        if (sel.collapsed && !sel.a.cell && b.type !== "code") autoLink(b, sel.a.off, sel.a.off);
         remember(true);
         if (!sel.collapsed) deleteSelection(sel);
         enter(getSel() || sel);
@@ -843,7 +1008,7 @@ export function createEditor(root, opts = {}) {
       case "deleteContentBackward":
       case "deleteWordBackward":
       case "deleteSoftLineBackward":
-        if (sel.collapsed && sel.a.off === 0 && !sel.a.cell && b.type !== "code") {
+        if (sel.collapsed && sel.a.off === 0 && !sel.a.cell) {
           e.preventDefault(); remember(true); backspaceAtStart(b); changed("shape");
         } else if (sel.collapsed && t === "deleteContentBackward" && isText(b) && b.inl && textOf(b)[sel.a.off - 1] === ATOM) {
           e.preventDefault(); remember(true); b.inl = spliceRuns(b.inl, sel.a.off - 1, sel.a.off, ""); dirty(b); draw(b); caret(b.id, sel.a.off - 1); changed();
@@ -861,8 +1026,20 @@ export function createEditor(root, opts = {}) {
     }
   });
 
-  root.addEventListener("compositionstart", () => { E.composing = true; });
-  root.addEventListener("compositionend", () => { E.composing = false; onInput({ inputType: "insertCompositionText" }); });
+  root.addEventListener("compositionstart", () => { E.composing = true; E.compStart = getSel(); });
+  root.addEventListener("compositionend", (e) => {
+    E.composing = false;
+    // While suggesting, what an input method composed (an accent, a phone keyboard's word, CJK) becomes a suggestion
+    // like typed letters: the line is drawn again from the doc and the composed text goes in as suggested words.
+    if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
+      const at = E.compStart, b = byId(at.a.bid);
+      E.compStart = null;
+      if (b) { draw(b); setSel(at.a, at.f); }
+      if (e.data) opts.onSuggestCompose(getSel() || at, e.data);
+      return;
+    }
+    onInput({ inputType: "insertCompositionText" });
+  });
   root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
 
   function onInput(e) {
@@ -891,6 +1068,7 @@ export function createEditor(root, opts = {}) {
     el._sig = sigOf(b);
     if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
     if (e.inputType === "insertText" && /[*_`~]$/.test(e.data || "") && !sel.a.cell && inlineShortcut(b, sel.a.off)) { changed("type"); return; }
+    if (e.inputType === "insertText" && e.data === " " && !sel.a.cell && autoLink(b, sel.a.off - 1, sel.a.off)) { changed("type"); return; }
     emptyState();
     if (e.inputType === "insertText" && e.data === "/" && isText(b)) {
       const before = textOf(b).slice(0, sel.a.off - 1);
@@ -901,10 +1079,21 @@ export function createEditor(root, opts = {}) {
   }
 
   root.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") fresh = null;
     if (E.readOnly) return;
     if (opts.onKey?.(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
+    // While suggesting, only typing and deleting make suggestions: the shortcuts that would change the doc as it is
+    // (undo, bold, lists, headings, indent, ticking) say so instead of doing it.
+    if (opts.suggesting?.()) {
+      const what = mod && !e.altKey && (k === "z" || k === "y") ? "undo (reject a suggestion to take it back)"
+        : mod && !e.shiftKey && !e.altKey && /^[biue]$/.test(k) || mod && e.shiftKey && k === "x" ? "change the style"
+        : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-3]$/.test(e.code) ? "change the kind of line"
+        : mod && k === "enter" ? "tick or open it"
+        : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
+      if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
+    }
     if (mod && !e.altKey && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (mod && !e.altKey && k === "y") { e.preventDefault(); redo(); return; }
     if (mod && !e.shiftKey && !e.altKey && k === "b") { e.preventDefault(); toggleMark("b"); return; }
@@ -921,6 +1110,45 @@ export function createEditor(root, opts = {}) {
       const b = s && byId(s.a.bid);
       if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
       if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !b.open); return; }
+    }
+    // Up and Down in a table go to the cell above or below (the browser goes to the next cell in the row), and out of
+    // the table from its first or last row.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
+      const s = getSel();
+      if (s?.collapsed && s.a.cell) {
+        const b = byId(s.a.bid), [r, c] = s.a.cell, up = e.key === "ArrowUp";
+        const el = txOf(E.els.get(b.id), [r, c]), cr = caretRect(), box = el?.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+        // Only from the cell's first line going up, or its last line going down.
+        if (cr && box && (up ? cr.top - box.top < lh * 0.9 : box.bottom - cr.bottom < lh * 0.9)) {
+          const nr = r + (up ? -1 : 1);
+          if (nr >= 0 && nr < b.rows.length) {
+            e.preventDefault();
+            caret(b.id, Math.min(s.a.off, plainRuns(b.rows[nr][c]).length), [nr, c]);
+            return;
+          }
+          const i = indexOf(b.id);
+          let j = i + (up ? -1 : 1);
+          while (j >= 0 && j < E.blocks.length && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j += up ? -1 : 1;
+          const x = E.blocks[j];
+          if (x && (isText(x) || x.type === "code")) {
+            e.preventDefault();
+            caret(x.id, up ? (x.type === "code" ? (x.text || "").length : textOf(x).length) : 0);
+            return;
+          }
+        }
+      } else if (s?.collapsed && e.key === "ArrowUp" && !s.a.cell) {
+        // Up from the first line under a table goes to the first cell of its last row.
+        const i = indexOf(s.a.bid);
+        let j = i - 1;
+        while (j >= 0 && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+        const t = E.blocks[j], el = E.els.get(s.a.bid)?.querySelector(".tx"), cr = caretRect();
+        if (t?.type === "table" && el && cr && cr.top - el.getBoundingClientRect().top < (parseFloat(getComputedStyle(el).lineHeight) || 20) * 0.9) {
+          e.preventDefault();
+          caret(t.id, 0, [t.rows.length - 1, 0]);
+          return;
+        }
+      }
     }
     if (e.key === "Tab") {
       const s = getSel();
@@ -939,7 +1167,7 @@ export function createEditor(root, opts = {}) {
     if (nc >= n) { nc = 0; nr++; }
     if (nc < 0) { nc = n - 1; nr--; }
     if (nr < 0) return;
-    if (nr >= b.rows.length) { remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
+    if (nr >= b.rows.length) { if (opts.suggesting?.()) return; remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
     const el = E.els.get(b.id);
     const cell = txOf(el, [nr, nc]);
     const s = getSelection(), rg = document.createRange();
@@ -950,6 +1178,7 @@ export function createEditor(root, opts = {}) {
 
   // Clicks on the chrome: a check box, a toggle, a fold, a heading's link, the code block's buttons, a table's +.
   root.addEventListener("mousedown", (e) => {
+    fresh = null;
     const t = e.target;
     if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a")) e.preventDefault();
   });
@@ -958,7 +1187,7 @@ export function createEditor(root, opts = {}) {
     const blk = t.closest(".blk");
     const b = blk && byId(blk.dataset.bid);
     if (!b) return;
-    if (t.closest(".mk.ck") && !E.readOnly) { toggleCheck(b); return; }
+    if (t.closest(".mk.ck") && !E.readOnly) { if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to tick it"); return; } toggleCheck(b); return; }
     if (t.closest(".mk.tg")) { setOpen(b, !b.open); return; }
     if (t.closest(".hfold")) { fold(b); return; }
     if (t.closest(".hlink")) { opts.onHeadingLink?.(b); return; }
@@ -976,8 +1205,33 @@ export function createEditor(root, opts = {}) {
     if (a) { e.preventDefault(); opts.onJump?.(a.dataset.slug); return; }
     const atom = t.closest(".atom");
     if (atom && !E.readOnly) { opts.onAtom?.(atom, b, JSON.parse(atom.dataset.atom), (next) => replaceAtom(b, atom, next)); return; }
+    // A link: cmd-click, or any click when reading, opens it; a plain click while writing shows where it goes.
     const link = t.closest("a[data-href]");
-    if (link && (e.metaKey || e.ctrlKey)) { window.open(link.dataset.href, "_blank", "noopener"); }
+    if (link) {
+      if (e.metaKey || e.ctrlKey || E.readOnly) { e.preventDefault(); opts.openLink?.(link.dataset.href); return; }
+      if (getSelection().isCollapsed) opts.onLink?.(link, link.dataset.href);
+    }
+  });
+
+  // While a cell is being written in, its table's columns hold the widths they had; they size to the words again after.
+  root.addEventListener("focusin", (e) => {
+    const table = e.target.closest?.(".cell")?.closest("table");
+    if (!table || table.classList.contains("held")) return;
+    const first = table.rows[0];
+    if (!first) return;
+    const ws = [...first.cells].map((c) => c.getBoundingClientRect().width);
+    const cg = document.createElement("colgroup");
+    cg.innerHTML = ws.map((w) => `<col style="width:${w}px">`).join("");
+    table.prepend(cg);
+    table.style.width = table.getBoundingClientRect().width + "px";
+    table.classList.add("held");
+  });
+  root.addEventListener("focusout", (e) => {
+    const table = e.target.closest?.(".cell")?.closest("table");
+    if (!table || (e.relatedTarget && table.contains(e.relatedTarget))) return;
+    table.querySelector(":scope > colgroup")?.remove();
+    table.style.width = "";
+    table.classList.remove("held");
   });
 
   function replaceAtom(b, atomEl, next) {
@@ -1096,10 +1350,12 @@ export function createEditor(root, opts = {}) {
   function setType(type, extra = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
-    for (const b of selectedBlocks()) {
-      if (!isText(b)) continue;
-      if (b.type === type && !extra.force) { if (type !== "p") setBlockType(b, "p"); }
-      else setBlockType(b, type, extra);
+    // Over several lines: all of them become the type, unless every one already is it (then they all go back to text).
+    const list = selectedBlocks().filter(isText);
+    const off = !extra.force && list.length && list.every((b) => b.type === type);
+    for (const b of list) {
+      if (off) { if (type !== "p") setBlockType(b, "p"); }
+      else if (b.type !== type || extra.force) setBlockType(b, type, extra);
       draw(b);
     }
     numberAll(); applyVisibility();
@@ -1112,6 +1368,13 @@ export function createEditor(root, opts = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
     for (const b of selectedBlocks()) {
+      // In a table the alignment is the column's.
+      if (b.type === "table" && k === "align" && sel?.a.cell) {
+        const c0 = Math.min(sel.a.cell[1], sel.f.cell?.[1] ?? sel.a.cell[1]), c1 = Math.max(sel.a.cell[1], sel.f.cell?.[1] ?? sel.a.cell[1]);
+        b.aligns = Array.from({ length: b.rows[0].length }, (_, c) => (c >= c0 && c <= c1 ? (v && v !== "left" ? v : "") : b.aligns?.[c] || ""));
+        dirty(b); draw(b);
+        continue;
+      }
       if (!isText(b)) continue;
       b.attrs = { ...(b.attrs || {}) };
       if (v == null || (k === "align" && v === "left") || (k === "spacing" && Number(v) === 1)) delete b.attrs[k]; else b.attrs[k] = v;
@@ -1128,9 +1391,34 @@ export function createEditor(root, opts = {}) {
       if (!isText(b) || /^h[123]$/.test(b.type)) continue;
       const i = indexOf(b.id);
       const prev = E.blocks[i - 1];
-      const max = prev ? (prev.indent || 0) + 1 : 0;
-      const next = Math.max(0, Math.min(8, Math.min(max, (b.indent || 0) + d)));
+      let max = prev ? (prev.indent || 0) + 1 : 0;
+      // A list item goes in a level only under a list item or a toggle: Markdown has no nested item without one above
+      // it, so it would come back flat after a reload. Elsewhere it stays at the level of the toggle it sits in.
+      if (LIST_TYPES.includes(b.type) && prev && !LIST_TYPES.includes(prev.type) && prev.type !== "toggle") {
+        let k = i - 1, low = Infinity;
+        for (; k >= 0; k--) {
+          const x = E.blocks[k], xi = x.indent || 0;
+          if ((x.type === "toggle" || LIST_TYPES.includes(x.type)) && xi < low) break;
+          low = Math.min(low, xi);
+          if (!xi) { k = -1; break; }
+        }
+        max = k >= 0 ? (E.blocks[k].indent || 0) + 1 : 0;
+      }
+      let next = Math.max(0, Math.min(8, Math.min(max, (b.indent || 0) + d)));
+      // Tab never moves a line out, Shift+Tab never in.
+      next = d > 0 ? Math.max(next, b.indent || 0) : Math.min(next, b.indent || 0);
       if (next === (b.indent || 0)) continue;
+      // Shift+Tab on a list item takes the items under it along, so none is left two levels deeper than the item
+      // above it (Markdown has no such list: it came back a level up after a reload).
+      if (d < 0 && LIST_TYPES.includes(b.type)) {
+        const was = b.indent || 0, sel0 = new Set(selectedBlocks().map((x) => x.id));
+        for (let j = i + 1; j < E.blocks.length && (E.blocks[j].indent || 0) > was; j++) {
+          const x = E.blocks[j];
+          // (Selected lines the loop moves itself are left to it; a picture or code under the item comes along.)
+          if (sel0.has(x.id) && isText(x) && !/^h[123]$/.test(x.type)) continue;
+          x.indent = Math.max(0, (x.indent || 0) - (was - next)); dirty(x); draw(x);
+        }
+      }
       b.indent = next;
       dirty(b); draw(b);
     }
@@ -1162,9 +1450,10 @@ export function createEditor(root, opts = {}) {
       else at = i + 1;
       E.blocks.splice(at, 0, ...list);
     }
-    // Something to type in after a block without words.
-    const last = list[list.length - 1];
-    if (!isText(last) && last.type !== "code" && last.type !== "table" && !E.blocks[at + list.length]) {
+    // Something to type in after a block without words (at the end, or before another picture, rule or table), so the
+    // caret has a line to go to and the next picture dropped goes after this one.
+    const last = list[list.length - 1], after = E.blocks[at + list.length];
+    if (!isText(last) && last.type !== "code" && (!after || !isText(after) && after.type !== "code")) {
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
       withIds([p]);
       E.blocks.splice(at + list.length, 0, p);
@@ -1217,14 +1506,23 @@ export function createEditor(root, opts = {}) {
   function onCopy(e, cut) {
     const sel = getSel();
     if (!sel || sel.collapsed) return;
-    const frag = fragment(sel);
-    const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && sel.a.bid === sel.f.bid && isText(frag[0]));
+    // Cutting while suggesting copies only: taking words out is a suggestion made with Delete.
+    if (cut && opts.suggesting?.()) { cut = false; opts.onToast?.("Copied. Press Delete to suggest taking it out"); }
+    const tr = trimSel(sel);
+    // A triple-clicked line copies as that line, without an empty start of the line after it.
+    const frag = fragment(tr?.sel || sel);
+    const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && (tr?.sel || sel).a.bid === (tr?.sel || sel).f.bid && isText(frag[0]));
     const md = single ? serializeInline(frag[0].inl || []) : serializeDoc(frag).trimEnd();
     e.clipboardData.setData("text/plain", md);
     e.clipboardData.setData("text/html", docHtml(frag, { assetUrl }));
     e.clipboardData.setData("application/x-oa-doc", serializeDoc(frag));
     e.preventDefault();
-    if (cut && !E.readOnly) { remember(true); deleteSelection(sel); changed(); }
+    if (cut && !E.readOnly) {
+      remember(true);
+      // Cutting whole lines takes the lines out, as Backspace does.
+      if (tr?.whole) { E.blocks.splice(tr.ia, tr.n); reconcile(); caret(sel.f.bid, 0); changed("shape"); }
+      else { deleteSelection(tr?.sel || sel); changed(); }
+    }
   }
 
   root.addEventListener("paste", (e) => {
@@ -1235,12 +1533,12 @@ export function createEditor(root, opts = {}) {
     if (!sel) return;
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
     const files = [...(cd.files || [])].filter((f) => /^(image|video)\//.test(f.type));
-    if (files.length && opts.uploadFile) { for (const f of files) insertMedia(f); return; }
+    if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
     if (sel.a.cell || b.type === "code") {
       remember(true);
-      if (!sel.collapsed) deleteSelection(sel);
+      if (!sel.collapsed) deleteSelection(trimSel(sel)?.sel || sel);
       insertTextAt(getSel() || sel, sel.a.cell ? plain.replace(/\n+/g, " ") : plain);
       changed();
       return;
@@ -1261,7 +1559,7 @@ export function createEditor(root, opts = {}) {
 
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
-    if (!sel.collapsed) { deleteSelection(sel); sel = getSel(); }
+    if (!sel.collapsed) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
     const list = parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true }));
     if (!list.length) return;
     const b = byId(sel.a.bid);
@@ -1304,21 +1602,40 @@ export function createEditor(root, opts = {}) {
     changed("shape");
   }
 
-  async function insertMedia(file) {
-    if (!opts.uploadFile) return;
-    try {
-      const src = await opts.uploadFile(file);
-      insertBlocks([{ type: "image", src, alt: file.type.startsWith("video/") ? "video" : file.name.replace(/\.[^.]+$/, ""), video: file.type.startsWith("video/") }]);
-    } catch (err) { opts.onToast?.(`Not added: ${err.message}`, true); }
+  async function insertMedia(file) { return insertMediaAll([file]); }
+  // Several files upload side by side but go in in the order they were picked, at the place they were dropped or
+  // pasted; a big file or several say so while they upload, so it doesn't look as if nothing happened.
+  async function insertMediaAll(files) {
+    if (!opts.uploadFile || !files.length) return;
+    const at = getSel() || restoreSel();
+    if (files.length > 1 || files.some((f) => f.size > 3e6)) opts.onToast?.(files.length > 1 ? `Adding ${files.length} files…` : `Adding ${files[0].name}…`);
+    const ups = files.map((f) => opts.uploadFile(f).then((src) => ({ f, src }), (err) => ({ f, err })));
+    let lastId = null;
+    for (const p of ups) {
+      const { f, src, err } = await p;
+      if (err) { opts.onToast?.(`Not added: ${err.message}`, true); continue; }
+      const blk = { type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") };
+      if (lastId && byId(lastId)) {
+        // The rest go right after the one before, wherever the caret has gone since.
+        withIds([blk]); remember(true);
+        E.blocks.splice(indexOf(lastId) + 1, 0, blk);
+        reconcile(); changed("shape");
+      } else {
+        if (at) { try { if (byId(at.a.bid)) setSel(at.a, at.f); } catch {} }
+        insertBlocks([blk]);
+      }
+      lastId = blk.id;
+    }
   }
 
   root.addEventListener("drop", (e) => {
     const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
     if (!files.length || E.readOnly) return;
     e.preventDefault();
+    if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to add pictures"); return; }
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
-    for (const f of files) insertMedia(f);
+    insertMediaAll(files);
   });
 
   // ---------- moving blocks (the drag handle)
@@ -1404,12 +1721,27 @@ export function createEditor(root, opts = {}) {
   function setGhosts(list) { E.ghosts = list; placeGhosts(); }
 
   // Select words of a block (find, a comment's words).
-  function selectText(bi, start, end) {
-    const b = E.blocks[bi];
+  // Show a hidden block: open only the folded headings and closed toggles it sits under, not every one in the doc.
+  function reveal(i) {
+    let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
+    for (let k = i - 1; k >= 0; k--) {
+      const x = E.blocks[k], xi = x.indent || 0;
+      if (x.type === "toggle" && xi < need && !x.open) { x.open = true; dirty(x); draw(x); opened = true; }
+      need = Math.min(need, xi);
+      const h = /^h[123]$/.test(x.type) ? Number(x.type[1]) : 0;
+      if (h && h < lvl) { E.folded.delete(x.id); lvl = h; }
+    }
+    reconcile(); applyVisibility();
+    // A toggle opened to show words stays open, as if clicked, and is saved like a click (no "unsaved changes").
+    if (opened && !E.readOnly) changed("shape");
+  }
+
+  // Select words from block bi to block bi2 (the same block when bi2 is left out).
+  function selectText(bi, start, end, bi2 = bi) {
+    const b = E.blocks[bi], b2 = E.blocks[bi2] || b;
     if (!b) return;
-    const el = E.els.get(b.id);
-    if (el?.classList.contains("hidden")) { E.folded.clear(); for (const x of E.blocks) if (x.type === "toggle" && !x.open) x.open = true; reconcile(); applyVisibility(); }
-    setSel({ bid: b.id, off: start }, { bid: b.id, off: end });
+    for (const x of [b, b2]) if (E.els.get(x.id)?.classList.contains("hidden")) reveal(indexOf(x.id));
+    setSel({ bid: b.id, off: start }, { bid: b2.id, off: end });
     E.els.get(b.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
@@ -1428,7 +1760,7 @@ export function createEditor(root, opts = {}) {
     root, byId, indexOf, els: E.els, setBlocks, replaceKeepingCaret, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
+    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
@@ -1463,8 +1795,11 @@ export function htmlToMarkdown(html) {
         const k = { ...mk };
         const tag = c.nodeName;
         const st = c.getAttribute("style") || "";
-        if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
-        if (tag === "I" || tag === "EM" || /font-style:\s*italic/.test(st)) k.i = true;
+        // Google Docs wraps what it copies in <b style="font-weight:normal">, and marks plain words weight 400.
+        if (/font-weight:\s*(normal|[1-5]00)\b/.test(st)) delete k.b;
+        else if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
+        if (/font-style:\s*normal/.test(st)) delete k.i;
+        else if (tag === "I" || tag === "EM" || /font-style:\s*italic/.test(st)) k.i = true;
         if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
         if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
         if (tag === "CODE") k.code = true;
@@ -1487,6 +1822,7 @@ export function htmlToMarkdown(html) {
       if (c.nodeType === 3) { if (c.data.trim()) blocks.push({ type: "p", inl: [{ text: c.data.trim() }], indent, attrs: {} }); continue; }
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
+      if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
       if (/^H[1-6]$/.test(tag)) blocks.push({ type: "h" + Math.min(3, Number(tag[1])), inl: inline(c), indent: 0, attrs: {} });
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
@@ -1494,6 +1830,8 @@ export function htmlToMarkdown(html) {
       else if (tag === "HR") blocks.push({ type: "divider", indent: 0 });
       else if (tag === "UL" || tag === "OL") {
         for (const li of c.children) {
+          // Google Docs puts a deeper level straight inside the list, not inside an item.
+          if (li.nodeName === "UL" || li.nodeName === "OL") { const w = document.createElement("div"); w.append(li.cloneNode(true)); block(w, indent + 1); continue; }
           if (li.nodeName !== "LI") continue;
           const box = li.querySelector(":scope > input[type=checkbox]");
           const own = li.cloneNode(true);
@@ -1505,7 +1843,9 @@ export function htmlToMarkdown(html) {
         const rows = [...c.querySelectorAll("tr")].map((tr) => [...tr.children].map((td) => inline(td)));
         if (rows.length) { const n = Math.max(...rows.map((r) => r.length)); blocks.push({ type: "table", rows: rows.map((r) => Array.from({ length: n }, (_, k) => r[k] || [])), aligns: Array(n).fill(""), header: true, borders: "all", width: "" }); }
       } else if (tag === "IMG") { /* pictures from elsewhere are not fetched */ }
-      else if (["DIV", "SECTION", "ARTICLE", "MAIN", "BODY", "SPAN", "FIGURE", "LI"].includes(tag) && [...c.children].some((k) => /^(P|DIV|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE|HR|SECTION)$/.test(k.nodeName))) block(c, indent);
+      // Any wrapper around blocks is opened: a div, Google Docs' <b> around everything it copies, Google Sheets'
+      // <google-sheets-html-origin> around its table.
+      else if ([...c.children].some((k) => /^(P|DIV|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE|HR|SECTION|ARTICLE)$/.test(k.nodeName))) block(c, indent);
       else { const inl = inline(c); if (inl.length) blocks.push({ type: "p", inl, indent, attrs: {} }); }
     }
   };

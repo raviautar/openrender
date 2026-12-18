@@ -194,12 +194,37 @@ function unescapeUrl(u) {
   return u.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 }
 
+// A web address written out in the words (GitHub-style): http(s):// or www., up to a space or <. Punctuation after it
+// isn't part of it; a ")" is only when the address opened one (Wikipedia's do).
+export function bareUrl(s) {
+  // A \ ends it (an escape or a line break after it), and so do a footnote or a link written right after it; a [ in
+  // the address itself (?filter[status]=open) stays in.
+  const m = /^(?:https?:\/\/|www\.)[^\s<>\\]+/i.exec(s);
+  if (!m) return null;
+  let url = m[0];
+  const cut = /\[\^|\[[^\]]*\]\(/.exec(url);
+  if (cut) url = url.slice(0, cut.index);
+  while (/[.,;:!?'"\u2019\u201d*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)
+    || (url.endsWith("]") && url.split("[").length < url.split("]").length)) url = url.slice(0, -1);
+  return /^(?:https?:\/\/|www\.)[\w-]/i.test(url) ? url : null;
+}
+export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
+
 function parseSeg(s, ctx, out) {
   let i = 0, buf = "";
   const flush = () => { if (buf) { pushRun(out, { ...ctx, text: buf }); buf = ""; } };
   const atom = (a) => { flush(); out.push(a); };
   while (i < s.length) {
     const c = s[i];
+    // Only in plain words: inside bold, italic or struck words a link would split the style when written back.
+    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test(s[i - 1]))) {
+      const raw = bareUrl(s.slice(i, i + 2000));
+      if (raw) {
+        // &amp; in it is read, as everywhere else in the words.
+        const url = raw.replace(/&amp;/g, "&");
+        flush(); pushRun(out, { ...ctx, text: url, link: urlHref(url) }); i += raw.length; continue;
+      }
+    }
     if (c === "\\") {
       const n = s[i + 1];
       if (n === "\n") { buf += "\n"; i += 2; continue; }
@@ -361,7 +386,14 @@ function trimMarks(runs) {
   return normRuns(chars);
 }
 
-function escText(t, { table = false, prev = "", next = "" } = {}) {
+// An address starting at a in t would be read as one: http or www right there, after a space, a ( or the start.
+function urlStart(t, a, prev) {
+  if (a < 0 || !/^(https?:\/\/|www\.)/i.test(t.slice(a))) return false;
+  const before = a > 0 ? t[a - 1] : prev;
+  return !before || /[\s(]/.test(before);
+}
+
+function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}) {
   let o = "";
   for (let k = 0; k < t.length; k++) {
     const c = t[k];
@@ -372,6 +404,9 @@ function escText(t, { table = false, prev = "", next = "" } = {}) {
     else if (c === "<") o += /[A-Za-z/!]/.test(n || "") ? "\\<" : c;
     else if (c === "&") o += /^&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t.slice(k, k + 10)) ? "\\&" : c;
     else if (c === "@") o += /^@\d{4}-\d{2}-\d{2}/.test(t.slice(k, k + 11)) ? "\\@" : c;
+    // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
+    else if (c === ":" && !inLink && t.startsWith("//", k + 1) && urlStart(t, k - (/https$/i.test(t.slice(Math.max(0, k - 5), k)) ? 5 : 4), prev)) o += "\\:";
+    else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && urlStart(t, k - 3, prev)) o += "\\.";
     else if (c === "|" && table) o += "\\|";
     else if (c === "\n") o += table ? "<br>" : "\\\n";
     else o += c;
@@ -410,8 +445,23 @@ function serLinks(runs, opts) {
     if (r.link && !r.atom) {
       let j = i; while (j < runs.length && runs[j].link === r.link && !runs[j].atom) j++;
       const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; return y; });
-      const url = /[\s()<>]/.test(r.link) ? `<${r.link.replace(/>/g, "%3E")}>` : r.link;
-      out += `[${serSpans(normRuns(inner), opts)}](${url})`;
+      // In a table a | in the address would split the cell: it's written %7C (the same address).
+      const link = opts?.table ? r.link.replace(/\|/g, "%7C") : r.link;
+      // (A \ in an address is written \\: before the ) it would escape it.)
+      const lk = link.replace(/\\/g, "\\\\");
+      const url = /[\s()<>]/.test(lk) ? `<${lk.replace(/>/g, "%3E")}>` : lk;
+      // A link whose words are its own address is written as the bare address (read back the same).
+      const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
+      // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
+      // break, written with a backslash, nor anything glued on after the punctuation).
+      const nx = runs[j];
+      let fits = !nx || nx.atom === "fn";
+      if (nx && !nx.atom && !Object.keys(nx).some((k) => k !== "text")) {
+        const pm = /^([.,;:!?)]*)([ \t\n]|$)/.exec(nx.text);
+        fits = !!pm && (!!pm[2] || j === runs.length - 1) && bareUrl(t + pm[1]) === t;
+      }
+      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(\n]$/.test(out))) { out += t; i = j; continue; }
+      out += `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${url})`;
       i = j;
       continue;
     }
@@ -471,7 +521,7 @@ function serMarks(runs, opts) {
     }
     if (r.atom) out += atomMd(r);
     else if (r.code) out += codeSpan(r.text.replace(/\n/g, " "));
-    else out += escText(r.text, { table: opts.table, prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
+    else out += escText(r.text, { table: opts.table, inLink: opts.inLink || !!(r.b || r.i || r.s || r.u), prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
   }
   while (stack.length) { const t = stack.pop(); out += t.html ? "</i>" : CLOSE[t.m]; }
   return out;
@@ -501,13 +551,25 @@ function blockAttrs(a) {
 const isBlank = (l) => !l || !l.trim();
 
 export function parseDoc(md) {
-  const lines = String(md ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
+  // Tabs count as four spaces for the shape of the page (list levels), but code fenced at the left edge keeps its tabs
+  // as they are: Go, a Makefile, or anything indented with tabs comes back the same.
+  let fence = null;
+  const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => {
+    if (fence) {
+      if (new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`).test(l)) fence = null;
+      return l;
+    }
+    const m = FENCE_RE.exec(l);
+    if (m && !/^\s/.test(l)) fence = m[1];
+    return l.replace(/\t/g, "    ");
+  });
   return parseLines(lines, 0, lines.length, 0, true);
 }
 
 function parseLines(lines, from, to, base, top) {
   const blocks = [];
   let i = from;
+  const inItem = new Set();         // paragraphs read as inside a list item (by their indentation)
   let levels = [];                  // content columns of the open list items, for nesting
   const add = (b, a, z) => {
     if (top) b.raw = lines.slice(a, z).join("\n");
@@ -599,6 +661,16 @@ function parseLines(lines, from, to, base, top) {
       levels = [];
       continue;
     }
+    if ((m = /^<img\s[^>]*>\s*$/i.exec(t)) && /\ssrc="[^"]+"/i.test(t)) {
+      const at = (k) => { const x = new RegExp(`\\s${k}="([^"]*)"`, "i").exec(t); return x ? unescHtml(x[1]) : ""; };
+      const b = { type: "image", src: at("src"), alt: at("alt"), video: false };
+      // Only a share of the page sets the size (a width in pixels, as READMEs have, is left out).
+      const w = /^(\d{1,3})%$/.exec(at("width"));
+      if (w && +w[1] > 0 && +w[1] < 100) b.width = +w[1];
+      add(b, start, ++i);
+      levels = [];
+      continue;
+    }
     if ((m = /^!\[((?:\\.|[^\]\\])*)\]\((<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\)\s*$/.exec(t))) {
       const alt = m[1].replace(/\\(.)/g, "$1"), src = unescapeUrl(m[2]);
       add({ type: "image", src, alt, video: alt.toLowerCase() === "video" || VIDEO.test(src) }, start, ++i);
@@ -646,7 +718,10 @@ function parseLines(lines, from, to, base, top) {
       const ta = takeAttrs(text);
       const b = { type, inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs), indent: base + depth };
       if (type === "check") b.checked = checked;
-      if (ordered && depth === 0 && blocks[blocks.length - 1]?.type !== "number") { const n = parseInt(m[2], 10); if (n !== 1) b.start = n; }
+      // (A paragraph under the item before doesn't end the list: the numbers go on after it.)
+      let pk = blocks.length - 1;
+      while (pk >= 0 && inItem.has(blocks[pk])) pk--;
+      if (ordered && depth === 0 && blocks[pk]?.type !== "number") { const n = parseInt(m[2], 10); if (n !== 1) b.start = n; }
       add(b, start, i);
       continue;
     }
@@ -662,13 +737,16 @@ function parseLines(lines, from, to, base, top) {
     while (i < to && !isBlank(lines[i]) && !startsBlock(lines[i]) && !LIST_RE.test(lines[i])) body.push(lines[i++]);
     const ta = takeAttrs(body.map((l) => l.replace(/^ +/, "")).join("\n").replace(/\s+$/, ""));
     const b = { type: "p", inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs), indent: base + depth + (Number(ta.attrs.indent) || 0) };
+    if (depth) inItem.add(b);
+    // Indented only by its {indent=N} (how a doc saved before wrote it): it stays outside the list above it.
+    else if (b.indent > base) b.loose = true;
     add(b, start, i);
   }
   return blocks;
 }
 
 function startsBlock(line) {
-  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
+  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|<img\s[^>]*>\s*$|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
     || /^ {0,3}([-*_])( *\1){2,} *$/.test(line) || /^\s*\{(header|borders|width)=/.test(line);
 }
 
@@ -703,6 +781,8 @@ function guardLine(s) {
 }
 const guardStart = (s) => s.split("\\\n").map(guardLine).join("\\\n");
 function guardEnd(s) {
+  // A line break at the very end of a block has no Markdown: written out it would come back as a stray backslash.
+  s = s.replace(/(?:\\\n)+$/, "");
   s = ATTR_TAIL.test(s) ? s.replace(/\{([^{}]*)\}\s*$/, "\\{$1}") : s;
   return s;
 }
@@ -720,7 +800,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
   const tail = (extra) => attrTail(b, extra);
   switch (b.type) {
     case "h1": case "h2": case "h3": {
-      const t = guardEnd(inlineText(b.inl).replace(/\\\n/g, " ")).replace(/(\s)#(#*)$/, "$1\\#$2");
+      // A heading is one line in Markdown: a line break in it is kept as <br>.
+      const t = guardEnd(inlineText(b.inl).replace(/(?:\\\n|[ \t])+$/, "")).replace(/\\\n/g, "<br>").replace(/(\s)#(#*)$/, "$1\\#$2");
       return `${"#".repeat(Number(b.type[1]))} ${t}${tail()}`.replace(/ +$/, "");
     }
     case "p": {
@@ -750,6 +831,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
     case "divider": return "---";
     case "toc": return "[[toc]]";
     case "image": {
+      // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same.
+      if (b.width && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}" width="${b.width}%">`;
       const alt = b.video ? "video" : String(b.alt || "").replace(/[[\]\\]/g, (c) => "\\" + c);
       const src = /[\s()<>]/.test(b.src) ? `<${b.src}>` : b.src;
       return `![${alt}](${src})`;
@@ -794,6 +877,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
   let stack = [];       // the content columns of the list items above, by level
   let num = [];         // the next number per level
   let kinds = [];       // the list type last seen per level
+  let renum = [];       // per level: the list's first number changed, so its items write their numbers again
   for (let i = from; i < to; i++) {
     const b = blocks[i];
     const rel = Math.max(0, (b.indent || 0) - base);
@@ -813,7 +897,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
         parts.push({ text });
       }
       i = j - 1;
-      stack = []; num = []; kinds = [];
+      stack = []; num = []; kinds = []; renum = [];
       continue;
     }
     if (LIST_TYPES.includes(b.type)) {
@@ -821,7 +905,9 @@ function serBlocks(blocks, from, to, base, parts, top) {
       stack = stack.slice(0, lvl);
       num = num.slice(0, lvl + 1);
       kinds = kinds.slice(0, lvl + 1);
-      if (b.type === "number" && (kinds[lvl] !== "number" || num[lvl] == null)) num[lvl] = b.start || 1;
+      renum = renum.slice(0, lvl + 1);
+      const first = b.type === "number" && (kinds[lvl] !== "number" || num[lvl] == null);
+      if (first) num[lvl] = b.start || 1;
       // A list of another kind (bulleted, numbered, checklist) right after one starts after a blank line, so the
       // Markdown keeps them apart as the editor does.
       const brk = kinds[lvl] != null && kinds[lvl] !== b.type;
@@ -829,15 +915,30 @@ function serBlocks(blocks, from, to, base, parts, top) {
       const lead = lvl ? " ".repeat(stack[lvl - 1]) : "";
       const n = num[lvl] ?? 1;
       const prev = blocks[i - 1];
-      const reuse = top && b.raw && !b.dirty && lvl === rel && (lvl === 0 || (i > from && prev && !prev.dirty && prev.raw && LIST_TYPES.includes(prev.type)));
+      // The first number of a list is where it counts from. An item that has become first (the one before it gone, or a
+      // paragraph put in between) writes the number the editor shows, not its old one.
+      const reuse = top && b.raw && !b.dirty && lvl === rel && (lvl === 0 || (i > from && prev && !prev.dirty && prev.raw && LIST_TYPES.includes(prev.type)))
+        && !(b.type === "number" && (first || renum[lvl]) && parseInt(b.raw.trimStart(), 10) !== n);
+      if (first) renum[lvl] = !!b.raw && parseInt(b.raw.trimStart(), 10) !== n;
       const text = reuse ? b.raw : serializeBlock(b, { rel, number: n, lead });
       if (b.type === "number") num[lvl] = n + 1;
       const lm = LIST_RE.exec(text.split("\n")[0]);
-      stack.push(lm ? lm[1].length + lm[2].length + 1 : lead.length + 2);
+      // The item's words start where the parser reads them: after the marker and its spaces (Pandoc writes "1.  a").
+      stack.push(lm ? lm[1].length + lm[2].length + Math.max(1, lm[3].length) : lead.length + 2);
       parts.push({ text, tight: true, brk });
       continue;
     }
-    stack = []; num = []; kinds = [];
+    // A paragraph under a list item is written indented under the item's words, so the list goes on after it
+    // (2. after 1., here and in any other Markdown reader).
+    if (b.type === "p" && !b.loose && rel > 0 && stack.length >= rel) {
+      const t = guardEnd(guardStart(inlineText(b.inl)));
+      stack = stack.slice(0, rel); num = num.slice(0, rel); kinds = kinds.slice(0, rel); renum = renum.slice(0, rel);
+      if (!t) continue;
+      const pad = " ".repeat(stack[rel - 1]);
+      parts.push({ text: (pad + t.replace(/\\\n/g, "\\\n" + pad) + attrTail(b)).replace(/ +$/, "") });
+      continue;
+    }
+    stack = []; num = []; kinds = []; renum = [];
     const reuse = top && b.raw && !b.dirty && rel === 0;
     const text = reuse ? b.raw : serializeBlock(b, { rel });
     if (text) parts.push({ text });
@@ -943,6 +1044,7 @@ function htmlRange(blocks, from, to, base, ctx) {
   const { opt, hs, assetUrl, fnNum } = ctx;
   const out = [];
   const lists = [];                 // the open lists: "ol", "ul" or "ul.checks"
+  const counts = [];                // per level: the list kind and how many items it has had
   const closeTag = (t) => `</${t.split(".")[0]}>`;
   const closeLists = () => { while (lists.length) out.push(closeTag(lists.pop())); };
   const style = (b, ind) => {
@@ -961,12 +1063,21 @@ function htmlRange(blocks, from, to, base, ctx) {
       const lvl = ind + 1;
       while (lists.length > lvl) out.push(closeTag(lists.pop()));
       if (lists.length === lvl && lists[lvl - 1] !== tag) out.push(closeTag(lists.pop()));
-      while (lists.length < lvl) { lists.push(tag); out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}>`); }
+      while (lists.length < lvl) {
+        lists.push(tag);
+        // A numbered list picks up its count again after a paragraph under one of its items.
+        const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl && b.start || 1) : 1;
+        // A level opened only to hold a deeper item keeps the count it had (a numbered list goes on after it).
+        if (at === lvl - 1 || !counts[at]) counts[at] = { tag, n: from - 1 };
+        out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${from !== 1 ? ` start="${from}"` : ""}>`);
+      }
+      counts.length = lvl; counts[lvl - 1].n++;
       const box = b.type === "check" ? `<input type="checkbox" disabled${b.checked ? " checked" : ""}> ` : "";
       out.push(`<li${b.checked ? ' class="done"' : ""}${style(b, ind)}>${box}${inlineHtml(b.inl, opt)}</li>`);
       continue;
     }
-    closeLists();
+    if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
+    closeLists(); counts.length = 0;
     switch (b.type) {
       case "h1": case "h2": case "h3": {
         const h = hs.find((x) => x.index === i);
@@ -980,7 +1091,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "divider": out.push("<hr>"); break;
       case "toc": out.push(`<nav class="toc"><ul>${hs.map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
       case "image":
-        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"></figure>`);
+        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"${b.width ? ` style="width:${b.width}%;margin:0 auto;display:block"` : ""}></figure>`);
         break;
       case "toggle": {
         let j = i + 1;
@@ -1040,4 +1151,8 @@ export function docPage(title, blocks, { assetUrl } = {}) {
 ${docHtml(blocks, { assetUrl })}
 </main></body></html>
 `;
+}
+
+function unescHtml(s) {
+  return String(s).replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'" })[e]);
 }

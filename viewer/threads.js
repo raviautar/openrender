@@ -20,7 +20,7 @@ async function req(method, url, body) {
   }
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status });
   return data;
 }
 
@@ -92,6 +92,7 @@ export function createThreads(artifactId) {
     removeMessage: (tid, mid) => req("DELETE", `${tUrl(tid)}/messages/${enc(mid)}`).then((r) => upsert(r.deleted ? { id: tid, deleted: true } : r)),
     removeThread: (tid) => req("DELETE", tUrl(tid)).then(() => upsert({ id: tid, deleted: true })),
     resolve: (tid, resolved = true) => req("PATCH", tUrl(tid), { resolved }).then(upsert),
+    moveAnchor: (tid, anchor) => req("PATCH", tUrl(tid), { anchor }).then(upsert),
     resolveAll: () => req("POST", `${base}/resolve-all`).then((r) => { load(); return r; }),
   };
   return api;
@@ -152,5 +153,7 @@ export function shortTime(iso) {
   if (s < 45) return "now";
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m`;
   if (s < 86400) return `${Math.round(s / 3600)}h`;
-  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  // Older than this year: the year too, so last December doesn't read as this one.
+  const d = new Date(t);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 }

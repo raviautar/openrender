@@ -78,6 +78,8 @@ export function initDocBars(ctx) {
   // ---------- one command for the "/" menu, the toolbar and the handle menu
 
   function run(id) {
+    // The insert and turn-into commands change the doc as it is: while suggesting they wait for Editing.
+    if (page.suggesting?.() && id !== "comment") { toast("Switch to Editing to add or change blocks"); return; }
     E.root.focus({ preventScroll: true });
     E.restoreSel();
     const P = (type, extra = {}) => ({ type, inl: [], indent: 0, attrs: {}, ...extra });
@@ -137,7 +139,9 @@ export function initDocBars(ctx) {
     el.className = "menu doc-slash";
     el.setAttribute("role", "listbox");
     document.body.append(el);
-    slash = { el, bid, off, q: "", i: 0, items: [] };
+    // The line's length when the menu opened: the caret stays at the end of what's typed after the "/" only while the
+    // line grew by exactly that (a click or Ctrl+B inside the words closes the menu).
+    slash = { el, bid, off, q: "", i: 0, items: [], len: plainOf(E.byId(bid)).length };
     renderSlash();
     placeAtCaret(el);
   }
@@ -176,6 +180,7 @@ export function initDocBars(ctx) {
     if (!slash) return;
     if (!sel || sel.a.bid !== slash.bid || sel.a.off < slash.off) return closeSlash();
     const b = E.byId(slash.bid);
+    if (!sel.collapsed || sel.a.off !== slash.off + plainOf(b).length - slash.len) return closeSlash();
     const q = plainOf(b).slice(slash.off, sel.a.off);
     if (/\s\s|^\s/.test(q) || q.length > 24) return closeSlash();
     slash.q = q;
@@ -199,6 +204,9 @@ export function initDocBars(ctx) {
       return true;
     }
     if (e.key === "Escape") { e.preventDefault(); closeSlash(); return true; }
+    // Moving the caret sideways leaves the menu: the "/" and the words after it stay as typed (choosing with the
+    // caret inside them used to take away only part of them).
+    if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) closeSlash();
     return false;
   }
 
@@ -281,9 +289,12 @@ export function initDocBars(ctx) {
 
   let barHidden = true;
   function showBar(sel) {
-    if (ro() || !sel || sel.collapsed || page.suggesting?.()) return hideBar();
+    // Suggesting, or a doc you can't edit: the bar keeps only Comment.
+    const onlyComment = ro() || page.suggesting?.();
+    if (!sel || sel.collapsed || (onlyComment && !page.canComment?.())) return hideBar();
     const r = getSelection().getRangeAt(0).getBoundingClientRect();
     if (!r.width && !r.height) return hideBar();
+    bar.classList.toggle("only-comment", !!onlyComment);
     bar.hidden = false;
     barHidden = false;
     syncBar();
@@ -335,22 +346,97 @@ export function initDocBars(ctx) {
     });
   }
 
+  // The whole link around a caret point: its runs with the same address, as a selection.
+  function wholeLink(p, href) {
+    const b = E.byId(p.bid), runs = p.cell ? b?.rows?.[p.cell[0]]?.[p.cell[1]] : b?.inl;
+    if (!runs) return null;
+    let at = 0;
+    const spans = runs.map((r) => { const n = r.atom ? 1 : (r.text || "").length; at += n; return [at - n, at, r.link]; });
+    let k = spans.findIndex(([a, z, l]) => l === href && a <= p.off && p.off <= z), j = k;
+    if (k < 0) return null;
+    while (k > 0 && spans[k - 1][2] === href) k--;
+    while (j + 1 < spans.length && spans[j + 1][2] === href) j++;
+    return { a: { ...p, off: spans[k][0] }, f: { ...p, off: spans[j][1] } };
+  }
+
   function linkMenu(anchor) {
     const s = E.state();
     if (s?.link) {
-      return openMenu(anchor, [
+      // From the keyboard (Cmd+K) the button may be out of sight: the menu hangs under the caret instead.
+      const ar = anchor?.getBoundingClientRect?.();
+      const cr = !(ar && (ar.width || ar.height)) ? E.caretRect?.() : null;
+      return openMenu(cr ? null : anchor, [
         { label: "Edit link", icon: "edit", onSelect: () => linkCard(anchor, s.link) },
-        { label: "Open link", icon: "open", onSelect: () => window.open(s.link, "_blank", "noopener") },
-        { label: "Remove link", icon: "x", onSelect: () => E.setMark("link", null) },
-      ]);
+        { label: "Open link", icon: "open", onSelect: () => openLink(s.link) },
+        { label: "Remove link", icon: "x", onSelect: () => {
+          const sel = E.lastSel, w = sel && sel.a.bid === sel.f.bid && sel.a.off === sel.f.off ? wholeLink(sel.a, s.link) : null;
+          if (w) { E.setSel(w.a, w.f); E.setMark("link", null); E.setSel(w.f); } else E.setMark("link", null);
+        } },
+      ], cr ? { x: cr.left, y: cr.bottom + 6 } : undefined);
     }
     linkCard(anchor, "");
+  }
+  // A link in the doc (#heading, #tab=..&h=..) goes there in this doc; any other opens in a new tab.
+  function openLink(href) {
+    if (!href) return;
+    if (href.startsWith("#")) { page.follow?.(href); return; }
+    // A link to a heading or tab of this same doc (a heading's Copy link) stays in this page.
+    try { const u = new URL(href, location.href); if ((u.origin === location.origin || u.origin === page.origin?.()) && u.pathname === page.docPath && u.hash && page.follow?.(u.hash)) return; } catch {}
+    window.open(href, "_blank", "noopener");
+  }
+  // A click on a link while writing: where it goes, with Open, Copy, Edit and Remove. The caret stays where it was put.
+  function linkPeek(linkEl, href) {
+    const tx = linkEl.closest(".tx"), blk = linkEl.closest(".blk");
+    if (!tx || !blk || ro()) return;
+    // A link with a bold word or a comment on part of it is several <a>s in a row: the card works on all of them.
+    const spans = [...tx.querySelectorAll("a[data-href]")].filter((a) => a.dataset.href === href).map((a) => {
+      const r = document.createRange();
+      r.setStart(tx, 0); r.setEndBefore(a);
+      const s0 = E.plainLen(r.cloneContents());
+      return { a, s: s0, e: s0 + E.plainLen(a) };
+    });
+    const k = spans.findIndex((x) => x.a === linkEl);
+    let i0 = k, i1 = k;
+    while (i0 > 0 && spans[i0 - 1].e === spans[i0].s) i0--;
+    while (i1 < spans.length - 1 && spans[i1].e === spans[i1 + 1].s) i1++;
+    const start = spans[i0].s, end = spans[i1].e;
+    const cell = linkEl.closest(".cell");
+    const pt = (off) => ({ bid: blk.dataset.bid, off, ...(cell ? { cell: [Number(cell.dataset.r), Number(cell.dataset.c)] } : {}) });
+    let shown = href;
+    try { if (!href.startsWith("#")) { const u = new URL(href, location.href); shown = u.host + (u.pathname === "/" ? "" : u.pathname) + u.search; } } catch {}
+    if (href.startsWith("#")) {
+      const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decodeURIComponent(href.slice(1)));
+      const name = slug && page.headingName?.(slug);
+      if (name) shown = name;
+    }
+    const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
+        <a class="lp-url" href="${esc(href)}" title="${esc(href)}">${esc(shown)}</a>
+        <button type="button" class="icon-btn" data-a="copy" aria-label="Copy link" data-tip="Copy link">${icon("copy", 14)}</button>
+        <button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
+        <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button></div>`, "lk-card");
+    c.addEventListener("mousedown", (e) => { if (!e.target.closest("a")) e.preventDefault(); });
+    c.addEventListener("click", (e) => {
+      if (e.target.closest(".lp-url")) { e.preventDefault(); closeCard(); openLink(href); return; }
+      const a = e.target.closest("[data-a]")?.dataset.a;
+      if (a === "copy") { const full = href.startsWith("#") ? (page.origin?.() || location.origin) + location.pathname + href : href; navigator.clipboard?.writeText(full); closeCard(); return; }
+      if ((a === "edit" || a === "remove") && page.suggesting?.()) { closeCard(); toast("Switch to Editing to change the link"); return; }
+      if (a === "edit") { E.setSel(pt(start), pt(end)); linkCard(linkEl, href); return; }
+      if (a === "remove") { closeCard(); E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); }
+    });
+    // Typing goes to the doc and the card gets out of the way.
+    const away = (e) => { if (!card || card !== c) return E.root.removeEventListener("keydown", away, true); if (e.key.length === 1 || e.key === "Backspace" || e.key === "Enter" || e.key === "Escape") { closeCard(); E.root.removeEventListener("keydown", away, true); } };
+    E.root.addEventListener("keydown", away, true);
   }
   function linkCard(anchor, value) {
     const sel = E.lastSel;
     // Under the words being linked, not over them.
     const gs = getSelection(), wr = gs.rangeCount && E.root.contains(gs.anchorNode) ? gs.getRangeAt(0).getBoundingClientRect() : null;
     if (wr && (wr.width || wr.height)) anchor = { left: wr.left, top: wr.top, bottom: wr.bottom };
+    else {
+      // Nothing selected (Cmd+K on an empty line): under the caret, not in the window's corner.
+      const cr = E.caretRect?.(), ar = anchor?.getBoundingClientRect?.();
+      if (cr && (cr.top || cr.height) && !(ar && (ar.width || ar.height))) anchor = { left: cr.left, top: cr.top, bottom: cr.bottom };
+    }
     const c = openCard(anchor, `<form class="lk"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste or type a link" value="${esc(value)}" aria-label="Link"><button type="submit" class="btn primary">Apply</button></form>`);
     const input = c.querySelector("input");
     input.focus();
@@ -360,6 +446,17 @@ export function initDocBars(ctx) {
       if (v && !/^[a-z][\w+.-]*:|^#|^\//i.test(v)) v = "https://" + v;
       closeCard();
       if (sel) E.setSel(sel.a, sel.f);
+      // With no words selected the address goes in as a link, as a pasted one does.
+      if (sel && sel.a.bid === sel.f.bid && sel.a.off === sel.f.off && String(sel.a.cell || "") === String(sel.f.cell || "")) {
+        // Editing the link the caret is in: the whole link takes the new address (or loses it).
+        if (value) {
+          const w = wholeLink(sel.a, value);
+          if (w) { E.setSel(w.a, w.f); E.setMark("link", v || null); E.setSel(w.f); }
+          return;
+        }
+        if (v) E.insertInline([{ text: v, link: v }]);
+        return;
+      }
       E.setMark("link", v || null);
       // Typing goes on after the linked words; they stay as they are.
       if (sel) E.setSel(sel.f);
@@ -463,7 +560,7 @@ export function initDocBars(ctx) {
   }
 
   function codeLang(anchor, b, langs, set) {
-    openMenu(anchor, langs.map((l) => ({ label: l, checked: (b.lang || "auto") === l, onSelect: () => set(l) })));
+    openMenu(anchor, langs.map((l) => ({ label: l === "auto" ? "Plain text" : l, checked: (b.lang && b.lang !== "plain" ? b.lang : "auto") === l, onSelect: () => set(l) })));
   }
 
   // ---------- the bottom toolbar
@@ -481,6 +578,16 @@ export function initDocBars(ctx) {
     <span class="sep"></span>
     <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("chat", 15)}Ask agent</button>`;
   document.body.append(dock);
+  // On a phone the bar gets out of the way of the words while you read down, and comes back when you scroll up or reach the end.
+  const phone = matchMedia("(max-width: 640px)");
+  let lastTop = stage?.scrollTop || 0;
+  stage?.addEventListener("scroll", () => {
+    const top = stage.scrollTop, dy = top - lastTop;
+    if (Math.abs(dy) < 8) return;
+    lastTop = top;
+    const atEnd = top + stage.clientHeight > stage.scrollHeight - 80;
+    dock.classList.toggle("tucked", phone.matches && dy > 0 && !atEnd);
+  }, { passive: true });
   dock.addEventListener("mousedown", (e) => e.preventDefault());
   dock.addEventListener("click", (e) => {
     const b = e.target.closest("[data-d]");
@@ -532,13 +639,15 @@ export function initDocBars(ctx) {
   let hoverId = null;
   // A touch screen gets the handle beside the block with the caret, not under the pointer: Safari sends a tap's
   // mousemove first, and a handle shown then makes it drop the tap (the first tap on a paragraph put no caret there).
-  const touchOnly = matchMedia("(hover: none)");
+  const touchOnly = matchMedia("(hover: none)"), touch = touchOnly;
   stage.addEventListener("mousemove", (e) => {
-    if (ro() || dragging || touchOnly.matches) return;
+    if (ro() || dragging || touchOnly.matches || page.suggesting?.()) return;
     placeHandle(e.target.closest?.(".blk"), e.target);
   });
   document.addEventListener("selectionchange", () => {
     if (!touchOnly.matches || ro() || dragging) return;
+    // While suggesting the handle stays away (moving or turning blocks would change the doc as it is).
+    if (page.suggesting?.()) { handle.hidden = true; return; }
     const n = document.getSelection()?.anchorNode;
     const el = n && (n.nodeType === 1 ? n : n.parentElement);
     let blk = el?.closest?.(".blk");
@@ -558,6 +667,30 @@ export function initDocBars(ctx) {
     } else if (!target?.closest?.(".doc-handle")) handle.hidden = true;
   }
   stage.addEventListener("mouseleave", () => { if (!dragging) handle.hidden = true; });
+  // On a touch screen there's no hover: the handle shows beside a table while the caret is in it, and beside a picture,
+  // rule or contents list once tapped, so a phone can reach their menu (delete, header row, borders).
+  const touchHandle = (blk) => {
+    if (!touch.matches || ro() || page.suggesting?.() || !blk || blk.parentNode !== E.root) { if (touch.matches) handle.hidden = true; return; }
+    hoverId = blk.dataset.bid;
+    const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    handle.style.top = (r.top - s.top + stage.scrollTop + 2) + "px";
+    handle.style.left = Math.max(0, r.left - s.left - 24) + "px";
+    handle.hidden = false;
+  };
+  document.addEventListener("selectionchange", () => {
+    if (!touch.matches || dragging) return;
+    const n = getSelection().anchorNode;
+    const cell = n && E.root.contains(n) ? (n.nodeType === 1 ? n : n.parentElement)?.closest(".cell") : null;
+    if (cell) touchHandle(cell.closest(".blk"));
+    else if (!handle.hidden && (!E.byId(hoverId) || E.byId(hoverId).type === "table")) handle.hidden = true;
+  });
+  E.root.addEventListener("click", (e) => {
+    if (!touch.matches) return;
+    const blk = e.target.closest?.(".blk");
+    // (A tap in words is the caret's block: the selectionchange above puts the handle there.)
+    if (blk && /^(image|divider|toc)$/.test(blk.dataset.type)) touchHandle(blk);
+    else if (!blk && !e.target.closest?.(".cell")) handle.hidden = true;
+  });
 
   let dragging = null;
   handle.addEventListener("pointerdown", (e) => {
@@ -601,12 +734,34 @@ export function initDocBars(ctx) {
     handle.addEventListener("pointerup", onUp);
   });
 
+  // A picture's description (its alt text): read aloud by screen readers and shown when the picture can't load.
+  function altCard(id) {
+    const b = E.byId(id), el = E.els.get(id);
+    if (!b || !el) return;
+    const c = openCard(el.querySelector("figure") || el, `<form class="lk"><input type="text" autocomplete="off" placeholder="What the picture shows" value="${esc(b.alt || "")}" aria-label="Description"><button type="submit" class="btn primary">Save</button></form>`);
+    const input = c.querySelector("input");
+    input.focus(); input.select();
+    c.querySelector("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = input.value.trim();
+      // "video" alone is how the doc marks a video: a picture can't be described by that one word.
+      if (/^video$/i.test(v)) { toast("Describe it in a few more words"); return; }
+      closeCard();
+      if (v !== (b.alt || "")) E.updateBlock(id, (x) => { x.alt = v; });
+    });
+  }
+
   // The handle's menu: for a table its borders and width, for any block turning into another, duplicating, deleting.
   function blockMenu(id) {
+    // On a touch screen the handle goes once its menu opens (the block may be deleted or moved from it).
+    const hr = handle.getBoundingClientRect();
+    if (touch.matches) handle.hidden = true;
     const b = E.byId(id);
     if (!b) return;
     const upd = (fn) => E.updateBlock(id, fn);
-    const items = [{ label: "Comment", icon: "comment", onSelect: () => { E.selectText(E.indexOf(id), 0, plainOf(b).length); page.comment(); } }];
+    // Comment only where a comment can go: a block with words in it (not a table, picture, code or empty line).
+    const items = TEXT_TYPES.includes(b.type) && plainOf(b).trim() && page.canComment?.() !== false
+      ? [{ label: "Comment", icon: "comment", onSelect: () => { E.selectText(E.indexOf(id), 0, plainOf(b).length); page.comment(); } }] : [];
     if (b.type === "table") {
       const sel = E.getSel();
       const cell = sel && sel.a.bid === id ? sel.a.cell : null;
@@ -628,16 +783,22 @@ export function initDocBars(ctx) {
       if (TEXT_TYPES.includes(b.type) && b.type !== "footnote") {
         items.push({ label: "Turn into", icon: "refresh", items: [["p", "Text"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
       }
+      if (b.type === "image" && !b.video) {
+        items.push({ label: "Describe the picture", icon: "edit", onSelect: () => altCard(id) });
+        // Smaller pictures sit in the middle of the page; Original is as big as it is, up to the page's width.
+        items.push({ label: "Size", icon: "image", items: [[33, "Small"], [50, "Medium"], [75, "Large"], [0, "Original"]].map(([w, l]) => ({ label: l, checked: (b.width || 0) === w, onSelect: () => upd((x) => { if (w) x.width = w; else delete x.width; }) })) });
+      }
       if (b.type === "callout") items.push({ label: "Callout type", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
       items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     }
-    const r = handle.getBoundingClientRect();
+    const r = hr;
+    while (items[0] === "-") items.shift();
     openMenu(null, items, { x: r.left, y: r.bottom + 4 });
   }
 
   return {
-    openSlash, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard,
+    openSlash, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard, linkPeek, openLink,
     get dock() { return dock; }, get bar() { return bar; }, handle,
     destroy() { bar.remove(); dock.remove(); handle.remove(); closeSlash(); closeCard(); },
   };

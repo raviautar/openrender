@@ -492,7 +492,8 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
     });
     d.addEventListener("close", () => { d.remove(); resolve(answer); });
     d.showModal();
-    d.querySelector('[value="yes"]').focus();
+    // A dialog that throws something away waits on Cancel: Enter or a stray key keeps things as they are.
+    d.querySelector(danger ? '[value="no"]' : '[value="yes"]').focus();
   });
 }
 

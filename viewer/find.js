@@ -19,6 +19,7 @@ export function initFind(source) {
       <span class="count" aria-live="polite"></span>
       <button type="button" class="icon-btn" data-f="prev" aria-label="Previous" data-tip="Previous  ⇧↵">${icon("up", 15)}</button>
       <button type="button" class="icon-btn" data-f="next" aria-label="Next" data-tip="Next  ↵">${icon("down", 15)}</button>
+      ${source.replace ? `<button type="button" class="icon-btn" data-f="more" aria-label="Replace" aria-expanded="false" data-tip="Replace">${icon("edit", 15)}</button>` : ""}
       <button type="button" class="icon-btn" data-f="close" aria-label="Close find" data-tip="Close  Esc">${icon("x", 15)}</button>`;
     document.body.append(el);
     F.el = el;
@@ -36,14 +37,73 @@ export function initFind(source) {
       if (f === "prev") step(-1);
       if (f === "next") step(1);
       if (f === "close") close();
+      if (f === "more") toggleReplace();
+      if (f === "one") replace(false);
+      if (f === "all") replace(true);
     });
     input.focus();
+  }
+
+  // Replace (a doc's words): a second row under the find box. Replace changes the match shown and goes to the next;
+  // All changes every match at once (one Undo).
+  function toggleReplace(show = !F.el.classList.contains("with-replace")) {
+    F.el.classList.toggle("with-replace", show);
+    F.el.querySelector('[data-f="more"]').setAttribute("aria-expanded", String(show));
+    let row = F.el.querySelector(".rrow");
+    if (show && !row) {
+      row = document.createElement("div");
+      row.className = "rrow";
+      row.innerHTML = `<span class="fic"></span><input type="text" placeholder="Replace with" aria-label="Replace with" spellcheck="false">
+        <button type="button" class="rbtn" data-f="one" data-tip="Replace this one  ↵">Replace</button><button type="button" class="rbtn" data-f="all" data-tip="Replace every match">All</button>`;
+      F.el.append(row);
+      row.querySelector("input").addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); replace(e.metaKey || e.ctrlKey); }
+        if (e.key === "Escape") { e.preventDefault(); close(); }
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); F.el.querySelector("input").select(); F.el.querySelector("input").focus(); }
+      });
+    }
+    if (row) row.hidden = !show;
+    if (show) row.querySelector("input").focus();
+  }
+
+  async function replace(all) {
+    // What's typed, spaces and all ("very " then nothing takes the word and its space).
+    const q = F.el?.querySelector("input")?.value ?? "";
+    const w = F.el?.querySelector(".rrow input")?.value ?? "";
+    if (!q.trim()) return;
+    if (q.trim() !== F.q.trim()) { await run(q); if (!all) return; }
+    const hit = F.hits[F.i];
+    // (After All nothing is shown: Replace first goes to the next match left.)
+    if (!all && !hit) { if (F.hits.length) step(1); return; }
+    let n = 0;
+    try { n = await source.replace(q, w, all, hit); } catch (e) { console.error(e); }
+    // Refused (read-only, suggesting): the matches stay as they were.
+    if (n == null) return;
+    if (all) {
+      // Every match on screen changed: stay here (the ones left are in other tabs), say how many.
+      await run(q, false, 0, true);
+      count(n ? `Replaced ${n}` : "No matches here");
+    } else if (!n) {
+      // Can't be replaced where it is (a table, a picture's words): on to the next one.
+      step(1);
+    } else {
+      // On to the next match after the new words, in the same place in the doc (not the same number in the list:
+      // the new words may match too, and another tab's matches come first once it's open).
+      await run(q, false, 0, true);
+      const end = hit.at + w.length;
+      let k = F.hits.findIndex((h) => h.tab === hit.tab && (h.bi > hit.bi || (h.bi === hit.bi && h.at >= end)));
+      if (k < 0) k = F.hits.findIndex((h) => h.tab !== hit.tab);
+      if (k < 0) k = F.hits.length ? 0 : -1;
+      if (k >= 0) { F.i = k - 1; step(1); }
+    }
+    F.el?.querySelector(".rrow input")?.focus({ preventScroll: true });
   }
 
   function close() {
     // A doc puts its caret on the match it was showing, so writing goes on there.
     const hit = F.hits[F.i];
-    if (hit?.land) hit.land(); else hit?.clear?.();
+    if (hit?.land) hit.land(); else { hit?.clear?.(); source.closed?.(); }
     F.el?.remove();
     F.el = null;
     F.hits = [];
@@ -51,7 +111,7 @@ export function initFind(source) {
     F.q = "";
   }
 
-  async function run(q, go = false) {
+  async function run(q, go = false, from = 0, quiet = false) {
     F.q = q;
     F.hits[F.i]?.clear?.();
     const seq = ++F.seq;
@@ -63,8 +123,7 @@ export function initFind(source) {
     F.hits = hits;
     F.i = -1;
     count();
-    if (hits.length && go) step(1);
-    else if (hits.length) step(1);
+    if (hits.length && !quiet) { F.i = Math.min(from, hits.length) - 1; step(1); }
   }
 
   function step(d) {

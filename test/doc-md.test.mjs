@@ -120,3 +120,126 @@ test("lists of different kinds stay apart: bulleted, numbered and checklist", ()
   // One kind stays one list.
   assert.equal(serializeDoc([B("check", "a", { checked: false }), B("check", "b", { checked: true })]), "- [ ] a\n- [x] b\n");
 });
+
+test("a numbered item that becomes the first of its list writes the number the editor shows; lazy 1. 1. 1. lists stay as written", () => {
+  const d = parseDoc("1. a\n2. b\n3. c\n");
+  d.splice(0, 1);
+  assert.equal(serializeDoc(d), "1. b\n2. c\n");
+  const d2 = parseDoc("1. a\n2. b\n3. c\n");
+  d2.splice(1, 0, { type: "p", inl: [{ text: "mid" }], indent: 0, attrs: {}, dirty: true });
+  assert.equal(serializeDoc(d2), "1. a\n\nmid\n\n1. b\n2. c\n");
+  assert.equal(serializeDoc(parseDoc("1. a\n1. b\n1. c\n")), "1. a\n1. b\n1. c\n");
+  assert.equal(serializeDoc(parseDoc("3. a\n4. b\n")), "3. a\n4. b\n");
+});
+
+test("a line break at the very end of a paragraph or item doesn't come back as a backslash", () => {
+  for (const type of ["p", "bullet", "quote"]) {
+    const md = serializeDoc([{ type, inl: [{ text: "abc\n" }], indent: 0, attrs: {} }]);
+    assert.equal(plainOf(parseDoc(md)[0]), "abc", type);
+  }
+  assert.equal(plainOf(parseDoc(serializeDoc([{ type: "p", inl: [{ text: "a\\\n" }], indent: 0, attrs: {} }]))[0]), "a\\");
+});
+
+test("code fenced at the left edge keeps its tabs; list levels still read tabs as four spaces", () => {
+  const md = "```go\nfunc f() {\n\treturn\n}\n```\n\n- a\n\t- b\n";
+  const d = parseDoc(md);
+  assert.equal(d[0].text, "func f() {\n\treturn\n}");
+  assert.equal(d[2].indent, 1);
+  assert.equal(canon(md), "```go\nfunc f() {\n\treturn\n}\n```\n\n- a\n  - b\n");
+});
+
+test("a ``` line that isn't a fence doesn't keep tabs raw for the rest of the doc", () => {
+  const d = parseDoc('```js title="x"\nfoo\n\n- a\n\t- b\n');
+  const items = d.filter((b) => b.type === "bullet");
+  assert.deepEqual(items.map((b) => b.indent || 0), [0, 1]);
+});
+
+test("a line break in a heading comes back as a line break, not a space", () => {
+  const md = serializeDoc([{ type: "h2", inl: [{ text: "One\ntwo" }], indent: 0, attrs: {} }]);
+  assert.equal(md.trim(), "## One<br>two");
+  const b = parseDoc(md)[0];
+  assert.equal(b.type, "h2");
+  assert.equal(plainOf(b), "One\ntwo");
+  assert.equal(parseDoc(serializeDoc([{ type: "h1", inl: [{ text: "End\n" }], indent: 0, attrs: {} }]))[0].inl.map((r) => r.text).join(""), "End");
+});
+
+test("a paragraph under a numbered item is written under the item's words, and the list counts on after it", () => {
+  const md = serializeDoc([
+    { type: "number", inl: [{ text: "A" }], indent: 0, attrs: {} },
+    { type: "p", inl: [{ text: "more\nline" }], indent: 1, attrs: {} },
+    { type: "number", inl: [{ text: "B" }], indent: 0, attrs: {} },
+  ]);
+  assert.equal(md, "1. A\n\n   more\\\n   line\n\n2. B\n");
+  const back = parseDoc(md);
+  assert.deepEqual(back.map((b) => `${b.type}@${b.indent}`), ["number@0", "p@1", "number@0"]);
+  assert.equal(back[2].start, undefined);
+  assert.equal(canon("1. A\n\nnot in the list\n\n2. B\n"), "1. A\n\nnot in the list\n\n2. B\n");
+  // The exported page counts on too, and a list that starts at 3 starts at 3 there.
+  assert.match(docHtml(back), /<ol start="2">\s*<li>B/);
+  assert.match(docHtml(parseDoc("3. a\n4. b\n")), /<ol start="3">\s*<li>a<\/li>\s*<li>b/);
+});
+
+test("a bare web address reads as a link and is written back bare; one taken off stays plain words", () => {
+  const md = "See https://en.wikipedia.org/wiki/Foo_(bar). and www.a.io/x_y, ok\n";
+  const runs = parseDoc(md)[0].inl;
+  assert.deepEqual(runs.filter((r) => r.link).map((r) => [r.text, r.link]), [
+    ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"],
+    ["www.a.io/x_y", "https://www.a.io/x_y"],
+  ]);
+  assert.equal(canon(md), md);
+  assert.equal(canon("[https://z.io](https://z.io)\n"), "https://z.io\n");
+  assert.equal(canon("`https://code.io` and [words https://no.io](https://l.io)\n"), "`https://code.io` and [words https://no.io](https://l.io)\n");
+  const plain = serializeDoc([{ type: "p", inl: [{ text: "see https://z.io and www.a.io" }], indent: 0, attrs: {} }]);
+  assert.equal(parseDoc(plain)[0].inl.some((r) => r.link), false);
+  assert.equal(plainOf(parseDoc(plain)[0]), "see https://z.io and www.a.io");
+});
+
+test("a picture made smaller is written as an <img> with its width and read back the same", () => {
+  const md = serializeDoc([{ type: "image", src: "assets/a b.png", alt: 'a "pic" & b', width: 50, indent: 0, attrs: {} }]);
+  assert.equal(md, '<img src="assets/a b.png" alt="a &quot;pic&quot; &amp; b" width="50%">\n');
+  const b = parseDoc(md)[0];
+  assert.deepEqual([b.type, b.src, b.alt, b.width], ["image", "assets/a b.png", 'a "pic" & b', 50]);
+  assert.equal(canon("text\n<img src=\"x.png\" width=\"300\">\nmore\n"), "text\n\n![](x.png)\n\nmore\n");
+  assert.match(docHtml(parseDoc(md)), /style="width:50%/);
+});
+
+test("paragraphs under items: wide markers keep them inside; an older {indent} paragraph stays outside the list", () => {
+  const shape = (md) => parseDoc(md).map((b) => `${b.type}@${b.indent}${b.start ? " s" + b.start : ""}`).join(", ");
+  const wide = "1.  a\n\n    x\n\n2.  b\n";
+  // The items are kept as written; the paragraph, edited, is written under their words.
+  const edited = serializeDoc(parseDoc(wide).map((b) => (b.type === "p" ? { ...b, raw: null, dirty: true, inl: [{ text: "y" }] } : b)));
+  assert.equal(edited, "1.  a\n\n    y\n\n2.  b\n");
+  assert.equal(shape(edited), "number@0, p@1, number@0");
+  assert.equal(shape("-   a\n    -   n\n"), "bullet@0, bullet@1");
+  assert.equal(canon("-   a\n    -   n\n"), "- a\n  - n\n");
+  const old = "1. a\n\nx {indent=1}\n\n5. b\n";
+  assert.equal(shape(old), "number@0, p@1, number@0 s5");
+  assert.equal(canon(old), old);
+});
+
+test("a link written as a bare address only where it reads back the same", () => {
+  const L = (t) => ({ text: t, link: t });
+  const back = (inl) => parseDoc(serializeDoc([{ type: "p", inl, indent: 0, attrs: {} }]))[0].inl.map((r) => [r.text, r.link || "", !!r.b]);
+  assert.deepEqual(back([L("https://a.io"), { text: "\nnext" }]), [["https://a.io", "https://a.io", false], ["\nnext", "", false]]);
+  assert.deepEqual(back([{ text: "(" }, L("https://a.io"), { text: ")" }, { text: "Note", b: true }]), [["(", "", false], ["https://a.io", "https://a.io", false], [")", "", false], ["Note", "", true]]);
+  assert.deepEqual(back([L("https://a.io"), { text: ".com" }]), [["https://a.io", "https://a.io", false], [".com", "", false]]);
+  assert.deepEqual(back([{ text: "x" }, { text: "www.a.io", b: true }]), [["x", "", false], ["www.a.io", "", true]]);
+  const fn = parseDoc("see https://a.io[^1]\n\n[^1]: note\n")[0].inl;
+  assert.equal(fn[1].link, "https://a.io");
+  assert.equal(fn[2].atom, "fn");
+  // A \ ends a bare address (an escape, a line break); a [ inside one stays in; & doesn't make it a [..](..).
+  assert.equal(parseDoc("https://a.io/x\\_y\n")[0].inl[0].link, "https://a.io/x");
+  assert.equal(canon("https://a.com/x\\\nnext\n"), canon(canon("https://a.com/x\\\nnext\n")));
+  assert.equal(canon("See https://e.com/i?f[s]=open now\n"), "See https://e.com/i?f[s]=open now\n");
+  assert.equal(canon("x https://a.com/?a=1&b=2 y\n"), "x https://a.com/?a=1&b=2 y\n");
+  assert.equal(parseDoc('<img src="logo.png" width="50">\n')[0].width, undefined);
+});
+
+test("addresses in styled words, after = or : or quotes, and before a hard break are left as written", () => {
+  for (const md of ["**go to https://e.com now**\n", "_see https://example.com_\n", "Set BASE_URL=https://api.example.com\n", "Mirror:https://e.com\n",
+    "Open \"https://e.com/x\"\n", "https://e.com/?q=[1]\n", "Line https://e.com/x[^1] more\n\n[^1]: n\n"]) assert.equal(canon(md), md, md);
+  assert.equal(parseDoc("**go https://e.com**\n")[0].inl.some((r) => r.link), false);
+  assert.equal(parseDoc("https://e.com/?q=[1]\n")[0].inl[0].link, "https://e.com/?q=[1]");
+  const bs = serializeDoc([{ type: "p", inl: [{ text: "x", link: "https://a.io/x\\y" }], indent: 0, attrs: {} }]);
+  assert.equal(parseDoc(bs)[0].inl[0].link, "https://a.io/x\\y");
+});

@@ -266,3 +266,15 @@ fs.writeFileSync(shot, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     assert.deepEqual(r, { available: false, thumbs: {}, pending: 0 });
   } finally { await none.stop(); }
 });
+
+test("a doc comment's anchor moves with its edited words; other comments' anchors don't", async () => {
+  const a = await ok("POST", "/api/artifacts", { type: "doc", title: "Anchors" });
+  const t = await ok("POST", `/api/artifacts/${a.id}/comments`, { text: "Split this?", anchor: { tab: "t1", quote: "The team met on Thursday.", before: "", after: "", hint: 0 }, page: "t1" });
+  const m = await ok("PATCH", `/api/artifacts/${a.id}/comments/${t.id}`, { anchor: { tab: "t9", quote: "The team met on Friday.", before: "", after: "", hint: 0, blockText: "The team met on Friday." } });
+  assert.equal(m.anchor.quote, "The team met on Friday.");
+  assert.equal(m.anchor.tab, "t1", "the tab stays the comment's own");
+  assert.equal((await call("PATCH", `/api/artifacts/${a.id}/comments/${t.id}`, { anchor: { quote: "  " } })).status, 400);
+  const id = await design();
+  const pin = await ok("POST", `/api/artifacts/${id}/comments`, { text: "Pin", anchor: { board: "Home.dc.html", x: 1, y: 1 }, page: "p1" });
+  assert.equal((await call("PATCH", `/api/artifacts/${id}/comments/${pin.id}`, { anchor: { quote: "x" } })).status, 400);
+});

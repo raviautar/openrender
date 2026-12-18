@@ -46,12 +46,83 @@ export function initDocSide(ctx) {
       const r = await req("GET", `${base}/suggestions`);
       // Local ones still being sent stay as they are.
       const pending = S.items.filter((s) => s.id.startsWith("tmp-") || S.sync.has(s.id));
-      S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id)).concat(pending);
+      // A server copy of one still on its way (the change event came before the answer to sending it) isn't shown twice.
+      const known = new Set(S.items.map((x) => x.id));
+      const echo = (s) => !known.has(s.id) && mine(s) && pending.some((p) => p.id.startsWith("tmp-") && p.tab === s.tab && p.before === s.before && p.quote === s.quote && p.after === s.after);
+      S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id) && !echo(s)).concat(pending);
       refresh();
     } catch {}
   }
 
   // ---------- decorations: where comments and suggestions sit in the current tab
+
+  // Where each comment sat at the last redraw: its blocks (by id) and their words then. An edit inside a comment's words
+  // (a typo fixed, a word changed, a sentence added) carries the comment along, and its anchor is saved with the words
+  // as they are now, so it is found again after a reload. Words gone entirely let it go.
+  const lastAt = new Map(), moving = new Map();
+  const common = (a, b) => {
+    let p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    let s = 0;
+    while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    return { p, s };
+  };
+  // An offset in the old words, in the new: before the change it stays, after it moves with it, inside it goes to its
+  // edge. Words typed right before a comment's start or right after its end stay outside it.
+  function moveOff(x, a, b, isEnd) {
+    const { p, s } = common(a, b);
+    if (!isEnd && x === p && p + s === a.length) return x + b.length - a.length;
+    if (x <= p) return x;
+    if (x >= a.length - s) return x + b.length - a.length;
+    return isEnd ? b.length - s : p;
+  }
+  function kept(x0, x1, a, b) {          // how many of the old words in [x0, x1) of block text a are still there in b
+    const { p, s } = common(a, b);
+    return Math.max(0, Math.min(x1, p) - x0) + Math.max(0, x1 - Math.max(x0, a.length - s));
+  }
+  // A comment goes along only while most of its words are still there; words rewritten or deleted let it go.
+  function carried(id, blocks) {
+    const L = lastAt.get(id);
+    if (!L) return null;
+    const bi = blocks.findIndex((b) => b.id === L.bid), bi2 = blocks.findIndex((b) => b.id === L.bid2);
+    if (bi < 0 || bi2 < bi) return null;
+    const t1 = plainOf(blocks[bi]), t2 = plainOf(blocks[bi2]);
+    if (t1 === L.t1 && t2 === L.t2) return { bi, start: L.start, bi2, end: L.end };
+    const one = L.bid === L.bid2;
+    const span = one ? L.end - L.start : L.t1.length - L.start + L.end;
+    const left = one ? kept(L.start, L.end, L.t1, t1) : kept(L.start, L.t1.length, L.t1, t1) + kept(0, L.end, L.t2, t2);
+    if (left < Math.min(span, Math.max(4, Math.ceil(span / 2)))) return null;
+    let at = { bi, start: moveOff(L.start, L.t1, t1, false), bi2, end: moveOff(L.end, L.t2, t2, true) };
+    // An edge left at the very end of the first block or the very start of the last moves to the words beside it.
+    const txt = (k) => TEXT_TYPES.includes(blocks[k]?.type);
+    while (at.bi < at.bi2 && (at.start >= plainOf(blocks[at.bi]).length || !txt(at.bi))) at = { ...at, bi: at.bi + 1, start: 0 };
+    while (at.bi2 > at.bi && (at.end <= 0 || !txt(at.bi2))) at = { ...at, bi2: at.bi2 - 1, end: plainOf(blocks[at.bi2 - 1]).length };
+    const now = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
+    if (now < Math.min(L.orig, Math.max(4, Math.ceil(L.orig / 3)))) return null;
+    return { ...at, moved: true };
+  }
+  // The comment's anchor as its words are now: used here at once, saved after a pause in the typing.
+  function moveAnchor(t, blocks, at) {
+    const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end);
+    if (!an.quote.trim()) return false;
+    const next = { tab: t.anchor.tab, ...an };
+    const m = moving.get(t.id) || {};
+    clearTimeout(m.timer);
+    m.anchor = next;
+    // A save that fails (offline, a slow server) tries again a little later; until it lands the comment keeps its
+    // new place here, so it isn't shown cut loose from words that are still there.
+    const save = (tries) => {
+      threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, (er) => {
+        if (moving.get(t.id)?.anchor !== next) return;
+        // The server said no (the comment is gone, no rights): the stored place stands.
+        if (er?.status >= 400 && er.status < 500 && er.status !== 408 && er.status !== 429) { moving.delete(t.id); return; }
+        if (tries < 5) m.timer = setTimeout(() => save(tries + 1), 4000 * (tries + 1));
+      });
+    };
+    m.timer = setTimeout(() => save(0), 1200);
+    moving.set(t.id, m);
+    return true;
+  }
 
   let places = [];
   function decorate() {
@@ -71,15 +142,31 @@ export function initDocSide(ctx) {
     };
     for (const t of threads.comments()) {
       const an = t.anchor || {};
-      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") continue;
-      const at = locateSpan(blocks, an);
-      if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") { lastAt.delete(t.id); continue; }
+      // The anchor this page last gave it (still being saved), else the stored one; an anchor changed elsewhere (an agent,
+      // another window) is taken as it is.
+      const mine = moving.get(t.id)?.anchor;
+      const want = mine || an;
+      if (lastAt.get(t.id)?.quote !== want.quote) lastAt.delete(t.id);
+      const near = carried(t.id, blocks);
+      const at = near || locateSpan(blocks, want);
+      if (!at) { lastAt.delete(t.id); places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      const quote = near?.moved && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
+      lastAt.set(t.id, { bid: blocks[at.bi].id, bid2: blocks[at.bi2].id, start: at.start, end: at.end, t1: plainOf(blocks[at.bi]), t2: plainOf(blocks[at.bi2]), quote, orig: near ? lastAt.get(t.id)?.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
-    if (S.draft && (!S.draft.tab || S.draft.tab === tab)) {
-      const at = locateSpan(blocks, S.draft.anchor);
-      if (at) { markSpan(at, "cm on draft", "draft"); places.push({ kind: "draft", id: "draft", bid: blocks[at.bi].id }); }
+    if (S.draft) {
+      // A draft always keeps its card, so its words are never lost: on another tab, or with its words changed by an
+      // edit (an agent's), the card sits at the top and says where it is.
+      const here = !S.draft.tab || S.draft.tab === tab;
+      const gone = !here && !ctx.tabs().some((x) => x.id === S.draft.tab);
+      const at = here ? locateSpan(blocks, S.draft.anchor) : null;
+      if (at) markSpan(at, "cm on draft", "draft");
+      S.draft.lost = !at ? (here ? "Its words have changed" : gone ? "Its tab was deleted" : "On another tab") : "";
+      S.draft.gone = gone;
+      places.push({ kind: "draft", id: "draft", bid: at ? blocks[at.bi].id : null });
     }
     // One suggestion, or one part of a group: drawn in the text under the suggestion's id. Returns where it sits.
     const draw = (s, p, at, on, who) => {
@@ -129,6 +216,11 @@ export function initDocSide(ctx) {
 
   let marginTimer = null;
   function renderMargin() {
+    // The open comment was deleted or resolved (here, by the agent or in another window): nothing is open any more.
+    if (S.active && (S.active.kind === "thread" ? !threads.thread(S.active.id) || threads.thread(S.active.id).resolved : !S.items.some((x) => x.id === S.active.id))) {
+      if (location.hash === `#comment-${S.active.id}`) history.replaceState(null, "", `#tab=${encodeURIComponent(ctx.tab())}`);
+      S.active = null;
+    }
     margin.hidden = S.hideMargin && !S.draft && !S.active;
     const tab = ctx.tab();
     const want = [];
@@ -145,6 +237,8 @@ export function initDocSide(ctx) {
       if (panelOpen && !open) continue;
       // A comment whose words are gone has no place on the page: it shows only when opened (from the panel).
       if (p.kind === "thread" && !p.bid && !open) continue;
+      // A suggestion whose words are gone can't be accepted: it shows only when opened from the panel (to reject it).
+      if (p.kind === "sg" && !p.bid && !p.ghost && !open) continue;
       if (p.kind === "thread") { const t = threads.thread(p.id); if (t) want.push({ ...p, t }); }
       else if (p.kind === "sg") { const s = S.items.find((x) => x.id === p.id); if (s) want.push({ ...p, s }); }
       else want.push(p);
@@ -154,7 +248,7 @@ export function initDocSide(ctx) {
       const key = `${w.kind}:${w.id}`;
       keep.add(key);
       let el = margin.querySelector(`[data-key="${CSS.escape(key)}"]`);
-      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : S.draft?.kept ? "draft:kept" : "draft";
+      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : (S.draft?.kept ? "draft:kept" : "draft") + (S.draft?.lost || "");
       if (el && el.dataset.sig === sig) continue;
       const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
       fresh.dataset.key = key;
@@ -167,6 +261,7 @@ export function initDocSide(ctx) {
       } else margin.append(fresh);
     }
     for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) el.remove();
+    document.body.classList.toggle("doc-margin-empty", !want.length);
     margin.dataset.tab = tab;
     placeCards();
     clearTimeout(marginTimer);
@@ -187,9 +282,9 @@ export function initDocSide(ctx) {
       let y = target && !blkHidden ? target.getBoundingClientRect().top - page.top - 8 : null;
       el.classList.toggle("orphan", y == null);
       // The open card of a comment whose words are gone sits at the top of what is on screen, below the bars.
-      if (y == null && S.active && el.dataset.key.endsWith(":" + S.active.id)) y = Math.max(0, ctx.stage.getBoundingClientRect().top - page.top + 16);
+      if (y == null && (kind === "draft" || S.active && el.dataset.key.endsWith(":" + S.active.id))) y = Math.max(0, ctx.stage.getBoundingClientRect().top - page.top + 16);
       if (y == null) y = 1e9;
-      items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" });
+      items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" && !S.draft?.lost });
     }
     items.sort((a, b) => a.y - b.y);
     const act = items.findIndex((x) => x.on);
@@ -211,7 +306,12 @@ export function initDocSide(ctx) {
     items.forEach((x, k) => { x.el.style.transform = `translateY(${Math.round(tops[k])}px)`; });
   }
 
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  // Words in curly quotes, left bare when they already start or end with a quote mark of their own.
+  const quoted = (v) => (/^["“‘'«]|["”’»]$/.test(v) ? v : `“${v}”`);
+  const fullTime = (at) => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
+  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}</span><span class="when" data-at="${esc(at || "")}" title="${esc(fullTime(at))}">${esc(shortTime(at))}</span>`;
+  // "now" becomes "2m" while the page stays open.
+  setInterval(() => { for (const el of document.querySelectorAll(".mcard .when[data-at], .dp-item .when[data-at]")) { const t = shortTime(el.dataset.at); if (el.textContent !== t) el.textContent = t; } }, 30000);
   const grow = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
 
   function threadCard(t) {
@@ -221,7 +321,7 @@ export function initDocSide(ctx) {
     el.innerHTML = `<div class="mc-head">${who(t.messages[0]?.author, t.messages[0]?.at)}<span class="grow"></span>
         <button type="button" class="icon-btn mc-resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
-      ${S.active?.id === t.id ? `<div class="mc-quote">“${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}”</div>` : ""}
+      ${S.active?.id === t.id ? `<div class="mc-quote">${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}</div>` : ""}
       ${S.active?.id === t.id && !places.some((p) => p.kind === "thread" && p.id === t.id && p.bid) ? `<div class="mc-gone">The words this comment was on are no longer in the doc.</div>` : ""}
       ${t.messages.map((m, k) => `<div class="mc-msg${k ? " reply" : ""}">${k ? `<div class="mc-head mc-who">${who(m.author, m.at)}</div>` : ""}<div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>` : ""}`;
@@ -229,8 +329,8 @@ export function initDocSide(ctx) {
       if (e.target.closest(".mc-resolve")) { resolveThread(t.id); return; }
       if (e.target.closest(".mc-more")) {
         openMenu(e.target.closest(".mc-more"), [
-          { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
-          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => threads.removeThread(t.id) }] : []),
+          { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${ctx.origin?.() || location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
+          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
         ], { align: "right" });
         return;
       }
@@ -246,7 +346,7 @@ export function initDocSide(ctx) {
         if (!v) return;
         ta.value = "";
         S.replies.delete(t.id);
-        try { await threads.reply(t.id, v); } catch (er) { S.replies.set(t.id, v); toast(er.message, { error: true }); }
+        try { await threads.reply(t.id, v); } catch (er) { giveBack(ta, t.id, v); toast(er.message, { error: true }); }
       };
       ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(t.id); } });
       sendBox(ta, send, post);
@@ -261,9 +361,27 @@ export function initDocSide(ctx) {
     E.root.focus({ preventScroll: true });
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }
+  // The spaces around suggested words don't show inside the quote marks; a suggestion of only a space or a line says so.
+  const blank = (v) => (!v ? "an empty line" : v.includes("\n") ? "a line break" : "a space");
+  // A reply that didn't send goes back in its box (the box empties at once on send, so a failure would lose it).
+  function giveBack(ta, id, v) {
+    S.replies.set(id, v);
+    const box = ta.isConnected ? ta : document.querySelector(`.mcard[data-key$=":${CSS.escape(id)}"] textarea`);
+    if (box && !box.value.trim()) { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); }
+  }
   function closeCard(tid) {
     activate(null);
     backToDoc(tid);
+  }
+  // A thread and its replies go for good: it asks first.
+  async function deleteThread(t) {
+    const n = t.messages.length - 1;
+    const ok = await confirmDialog({ title: "Delete this comment?", body: n ? `The comment and its ${n} repl${n === 1 ? "y" : "ies"} go for good.` : "It goes for good.", confirm: "Delete", danger: true });
+    if (!ok) return;
+    const wasOpen = S.active?.id === t.id;
+    try { await threads.removeThread(t.id); } catch (er) { toast(er.message, { error: true }); return; }
+    if (wasOpen) closeCard(t.id); else refresh();
+    renderPanel();
   }
   function resolveThread(tid, { back = true } = {}) {
     threads.resolve(tid, true).then(() => {
@@ -294,7 +412,7 @@ export function initDocSide(ctx) {
       el.setAttribute("aria-label", "Finish your draft comment");
       el.innerHTML = `<div class="mc-head"><span class="mc-draft-label">${icon("edit", 13)}Draft</span><span class="grow"></span>
           <button type="button" class="icon-btn mc-discard" aria-label="Discard draft" data-tip="Discard">${icon("x", 15)}</button></div>
-        <div class="mc-text">${esc(text.length > 140 ? text.slice(0, 140) + "…" : text)}</div>`;
+        <div class="mc-text">${esc(text.length > 140 && !S.draft.gone ? text.slice(0, 140) + "…" : text)}</div>${S.draft.lost ? `<div class="mc-lost">${esc(S.draft.lost)}</div>` : ""}`;
       el.addEventListener("click", (e) => {
         if (e.target.closest(".mc-discard")) { S.draft = null; refresh(); return; }
         reopenDraft();
@@ -302,7 +420,7 @@ export function initDocSide(ctx) {
       return el;
     }
     el.className = "mcard draft on";
-    el.innerHTML = `<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
+    el.innerHTML = `${S.draft?.lost ? `<div class="mc-lost">${esc(S.draft.lost)}</div>` : ""}<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span>
       <button type="button" class="c-send" aria-label="Post">${icon("send", 14)}</button></div>`;
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
@@ -354,7 +472,11 @@ export function initDocSide(ctx) {
     });
   }
 
-  function reopenDraft() {
+  async function reopenDraft() {
+    if (!S.draft) return;
+    // A draft whose tab was deleted can only be discarded (its words are shown on the card).
+    if (S.draft.gone) { toast("Its tab was deleted. Copy the words if you need them, then discard it."); return; }
+    if (S.draft.tab && S.draft.tab !== ctx.tab()) await ctx.goTab(S.draft.tab);
     if (!S.draft) return;
     S.draft.kept = false;
     S.active = null;
@@ -376,7 +498,7 @@ export function initDocSide(ctx) {
   function sgCard(s) {
     const el = document.createElement("div");
     el.className = "mcard sg" + (S.active?.id === s.id ? " on" : "");
-    const q = (v) => `<em>“${esc(v.length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>`;
+    const q = (v) => (v.trim() ? `<em>“${esc((v = v.trim()).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>` : blank(v));
     const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
     el.innerHTML = `<div class="mc-head">${who(s.author, s.at)}<span class="grow"></span>
         <button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>
@@ -404,7 +526,7 @@ export function initDocSide(ctx) {
       if (!v || s.id.startsWith("tmp-")) return;
       ta.value = "";
       S.replies.delete(s.id);
-      try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { toast(er.message, { error: true }); }
+      try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { giveBack(ta, s.id, v); toast(er.message, { error: true }); }
     };
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } });
     sendBox(ta, send, post);
@@ -425,10 +547,56 @@ export function initDocSide(ctx) {
     } catch (er) { toast(er.message, { error: true }); }
   }
 
+  // Every suggestion on this tab at once, one after the other; those whose words are gone are left for a look.
+  let deciding = false;
+  async function decideAll(what) {
+    if (deciding) return;
+    deciding = true;
+    for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = true;
+    try { await decideAllNow(what); } finally { deciding = false; for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = false; }
+  }
+  async function decideAllNow(what) {
+    await flushSuggestions();
+    await ctx.flush?.();
+    // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
+    const rank = (x) => (x.kind === "group" ? Math.min(...(x.parts || []).map(rank), 1) : x.kind === "add" || x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
+    let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-")).sort((x, y) => rank(x) - rank(y));
+    let done = 0;
+    // A second pass for those that couldn't go yet: another one's change may have made their place again.
+    for (let pass = 0; pass < 2 && list.length; pass++) {
+      const failed = [];
+      for (const x of list) {
+        try { await req("POST", `${base}/suggestions/${enc(x.id)}/${what}`, {}); S.items = S.items.filter((y) => y.id !== x.id); done++; } catch { failed.push(x); }
+      }
+      if (failed.length === list.length) { list = failed; break; }
+      list = failed;
+    }
+    const left = list.length;
+    if (S.active?.kind === "sg" && !S.items.some((y) => y.id === S.active.id)) S.active = null;
+    refresh(); renderPanel();
+    const verb = what === "accept" ? "Accepted" : "Rejected";
+    toast(left ? `${verb} ${done}. ${left} couldn't be (their words changed): open them to look` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
+  }
+
+  // On a phone the open comment is a sheet over the bottom of the screen: its words move up above it, not under it.
+  const narrow = matchMedia("(max-width: 900px)");
+  function showAboveSheet(key) {
+    if (!narrow.matches) return;
+    requestAnimationFrame(() => {
+      const sheet = margin.querySelector(".mcard.on, .mcard.draft:not(.kept)");
+      const words = E.root.querySelector(key === "draft" ? '.dm.cm[data-thread="draft"]' : `.dm.cm[data-thread="${CSS.escape(key)}"], [data-sg="${CSS.escape(key)}"]`);
+      if (!sheet || !words) return;
+      const st = ctx.stage, top = st.getBoundingClientRect().top, w = words.getBoundingClientRect(), free = sheet.getBoundingClientRect().top - 12;
+      if (w.bottom <= free && w.top >= top) return;
+      st.scrollBy({ top: w.top - top - 24, behavior: "smooth" });
+    });
+  }
+
   function activate(kind, cid, scroll = false) {
     S.active = kind ? { kind, id: cid } : null;
     if (kind === "thread" && location.hash !== `#comment-${cid}`) history.replaceState(null, "", `#comment-${cid}`);
     refresh();
+    if (kind) showAboveSheet(cid);
     if (scroll) {
       const target = kind === "thread" ? E.root.querySelector(`.dm.cm[data-thread="${CSS.escape(cid)}"]`) : E.root.querySelector(`[data-sg="${CSS.escape(cid)}"]`);
       target?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -480,6 +648,7 @@ export function initDocSide(ctx) {
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
+    showAboveSheet("draft");
     // The field takes the typing at once: keys pressed right after the shortcut must not reach the selected words.
     // A draft already open keeps its card: its field takes the typing all the same.
     const ta = margin.querySelector(".mcard.draft textarea");
@@ -489,7 +658,7 @@ export function initDocSide(ctx) {
 
   // Escape with a comment open and the typing in the doc closes the comment.
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !S.active || S.draft || document.querySelector(".menu, dialog[open]")) return;
+    if (e.key !== "Escape" || !S.active || (S.draft && !S.draft.kept) || document.querySelector(".menu, dialog[open]")) return;
     if (!E.root.contains(document.activeElement) && document.activeElement !== document.body) return;
     const tid = S.active.kind === "thread" ? S.active.id : null;
     activate(null);
@@ -544,6 +713,18 @@ export function initDocSide(ctx) {
       return;
     }
     const bi = E.indexOf(b.id);
+    // Words selected inside your own suggested words: typing or deleting changes those words, nothing else.
+    const own = !sel.collapsed && sel.a.ins && sel.a.ins === sel.f.ins ? S.items.find((x) => x.id === sel.a.ins && mine(x)) : null;
+    if (own && (/^(insertText|insertReplacementText|insertFromPaste|insertFromDrop)$/.test(t) || /^delete/.test(t))) {
+      e.preventDefault();
+      const text = /^insert/.test(t) ? (e.data ?? e.dataTransfer?.getData("text/plain") ?? "") : "";
+      const x0 = Math.min(sel.a.insOff, sel.f.insOff), x1 = Math.max(sel.a.insOff, sel.f.insOff);
+      own.text = own.text.slice(0, x0) + text + own.text.slice(x1);
+      if (!own.text && !own.quote) { removeLocal(own); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+      queue(own);
+      afterChange(own, b.id, x0 + text.length);
+      return;
+    }
     if (t === "insertText" || t === "insertReplacementText" || t === "insertFromPaste") {
       e.preventDefault();
       const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
@@ -572,7 +753,42 @@ export function initDocSide(ctx) {
         afterChange(s, b.id, 0);
         return;
       }
+      // Option/Ctrl+Backspace takes a word, Cmd+Backspace the line up to the caret: one deletion over all of it
+      // (joined to the person's deletion right next to it), not one letter.
+      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins && !(back && /Word/.test(t) && mineAt(b.id, sel)?.off > 0)) {
+        const p = plainOf(b), off = sel.a.off;
+        let a0 = off, a1 = off;
+        if (/Line/.test(t)) { if (back) a0 = 0; else a1 = p.length; }
+        else if (back) { while (a0 > 0 && /\s/.test(p[a0 - 1])) a0--; while (a0 > 0 && !/\s/.test(p[a0 - 1])) a0--; }
+        else { while (a1 < p.length && /\s/.test(p[a1])) a1++; while (a1 < p.length && !/\s/.test(p[a1])) a1++; }
+        if (a1 > a0) {
+          const own = S.items.find((x) => mine(x) && x.kind === "text" && x.tab === ctx.tab() && !x.text && (() => { const at = located(x); return at && at.bi === bi && at.start <= a1 && at.end >= a0; })());
+          if (own) { const at = located(own); setAnchor(own, bi, Math.min(at.start, a0), Math.max(at.end, a1)); queue(own); decorate(); renderMargin(); }
+          else { newSuggestion(bi, a0, a1, ""); decorate(); renderMargin(); }
+          E.setSel({ bid: b.id, off: back ? a0 : a1 });
+          return;
+        }
+      }
       const hit = mineAt(b.id, sel);
+      // Option/Ctrl+Backspace inside or right after your own suggested words takes the word out of them.
+      if (hit && back && /Word/.test(t) && hit.off > 0) {
+        let w = hit.off;
+        while (w > 0 && /\s/.test(hit.s.text[w - 1])) w--;
+        while (w > 0 && !/\s/.test(hit.s.text[w - 1])) w--;
+        hit.s.text = hit.s.text.slice(0, w) + hit.s.text.slice(hit.off);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+        queue(hit.s);
+        afterChange(hit.s, b.id, w);
+        return;
+      }
+      // Forward Delete inside your own suggested words takes the letter after the caret out of them.
+      if (hit && !back && sel.a.ins && hit.off < hit.s.text.length) {
+        hit.s.text = hit.s.text.slice(0, hit.off) + hit.s.text.slice(hit.off + 1);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+        queue(hit.s);
+        afterChange(hit.s, b.id, hit.off);
+        return;
+      }
       if (hit && back && hit.off > 0) {
         hit.s.text = hit.s.text.slice(0, hit.off - 1) + hit.s.text.slice(hit.off);
         if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
@@ -609,6 +825,8 @@ export function initDocSide(ctx) {
 
   function removeLocal(s) {
     S.items = S.items.filter((x) => x !== s);
+    // Taken back while it was still being sent: once it has its id, it's emptied there too.
+    s.removed = true;
     if (!s.id.startsWith("tmp-")) req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {});
     S.sync.delete(s.id);
   }
@@ -635,6 +853,7 @@ export function initDocSide(ctx) {
             const r = await req("POST", `${base}/suggestions`, body);
             const old = s.id;
             s.id = r.id;
+            if (s.removed) { req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {}); continue; }
             if (S.active?.id === old) S.active.id = r.id;
             // Typed on while it was being sent: send the rest.
             if (S.sync.has(old)) { S.sync.delete(old); S.sync.set(s.id, s); }
@@ -676,24 +895,40 @@ export function initDocSide(ctx) {
   function renderPanel() {
     if (!S.panel || S.panel.kind !== "comments") return;
     const p = S.panel.el;
-    const list = threads.comments().filter((t) => typeof t.anchor?.quote === "string").filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
+    // Drawn again on every change (a reply, a moved comment): the list keeps its scroll and the item in focus.
+    const keepTop = p.querySelector(".dp-list")?.scrollTop || 0;
+    const focusId = p.contains(document.activeElement) ? document.activeElement.closest?.(".dp-item")?.dataset.tid : null;
+    const all = threads.comments().filter((t) => typeof t.anchor?.quote === "string");
+    const counts = { open: all.filter((t) => !t.resolved).length, resolved: all.filter((t) => t.resolved).length, all: all.length };
+    const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
     const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-"));
     const tabs = ctx.tabs();
     const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || tid;
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
         <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
+      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
+      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
+    // Two or more suggestions on this tab: accept or reject them all from here.
+    const here = sgs.filter((x) => x.tab === ctx.tab());
+    if (here.length > 1 && !ctx.readOnly?.()) {
+      const bar = document.createElement("div");
+      bar.className = "dp-bulk";
+      bar.innerHTML = `<span>${here.length} suggestions on this tab</span><span class="grow"></span><button type="button" class="btn dp-acc">Accept all</button><button type="button" class="btn dp-rej">Reject all</button>`;
+      bar.querySelector(".dp-acc").addEventListener("click", () => decideAll("accept"));
+      bar.querySelector(".dp-rej").addEventListener("click", async () => { if (await confirmDialog({ title: `Reject all ${here.length} suggestions?`, body: "Their words go; the doc stays as it is.", confirm: "Reject all", danger: true })) decideAll("reject"); });
+      box.before(bar);
+    }
     const gone = (t) => t.anchor.tab === ctx.tab() && !places.some((x) => x.kind === "thread" && x.id === t.id && x.bid);
     for (const t of list) {
       const it = document.createElement("div");
       it.setAttribute("role", "button");
       it.tabIndex = 0;
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
+      it.dataset.tid = t.id;
       const m = t.messages[0];
       const where = t.resolved ? "" : gone(t) ? `<div class="dp-gone">Its words are no longer in the doc</div>` : "";
-      it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · “${esc(t.anchor.quote.slice(0, 60))}”${t.resolved ? ` · <span class="dp-state">Resolved</span>` : ""}</div>
+      it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · ${esc(quoted(t.anchor.quote.slice(0, 60)))}${t.resolved ? ` · <span class="dp-state">Resolved</span>` : ""}</div>
         <div class="mc-head">${who(m?.author, m?.at)}${t.resolved ? `<span class="grow"></span><button type="button" class="dp-reopen">Reopen</button>` : ""}</div>
         <div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${where}${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       const reopen = async () => {
@@ -711,7 +946,7 @@ export function initDocSide(ctx) {
         if (t.resolved) {
           // A resolved comment's words, if they are still there, are selected so they can be seen.
           const at = locateSpan(E.blocks, t.anchor);
-          if (at) E.selectText(at.bi, at.start, at.bi2 === at.bi ? at.end : plainOf(E.blocks[at.bi]).length);
+          if (at) E.selectText(at.bi, at.start, at.end, at.bi2);
           else toast("Its words are no longer in the doc");
           return;
         }
@@ -725,13 +960,19 @@ export function initDocSide(ctx) {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item sgi";
+      const sgGone = s.tab === ctx.tab() && !places.some((x) => x.kind === "sg" && x.id === s.id && (x.bid || x.ghost));
       it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
-        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => `${k} “${v.replace(/\s*\n\s*/g, " ")}”`).join(" · "))}</div>`;
+        <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
       it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); activate("sg", s.id, true); });
       box.append(it);
     }
     p.querySelector(".dp-close").addEventListener("click", closePanel);
     for (const b of p.querySelectorAll("[data-f]")) b.addEventListener("click", () => { S.panel.filter = b.dataset.f; renderPanel(); });
+    if (S.panel.shown === S.panel.filter) {
+      box.scrollTop = keepTop;
+      if (focusId) box.querySelector(`.dp-item[data-tid="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+    }
+    S.panel.shown = S.panel.filter;
   }
 
   // ---------- version history
@@ -873,7 +1114,9 @@ export function initDocSide(ctx) {
 
   return {
     state: S, refresh, decorate, renderMargin, placeCards, loadSuggestions, startComment, activate, onSuggestInput,
-    onSuggestTyped() { decorate(); }, flushSuggestions, openPanel, closePanel, openHistory, loadHistory, openExport,
+    onSuggestTyped() { decorate(); },
+    onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
+    flushSuggestions, openPanel, closePanel, openHistory, loadHistory, openExport,
     setHideMargin(v) { S.hideMargin = v; renderMargin(); },
     get panelKind() { return S.panel?.kind || null; },
   };

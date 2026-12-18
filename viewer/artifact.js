@@ -67,6 +67,9 @@ async function start() {
   if (A.type !== "design-system") initToolbarToggle(A.type);
   threads = createThreads(id);
   onEvents(onEvent, () => { reloadMeta().then(() => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh())); threads.load(); timer?.load(); });
+  // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
+  const shareBtn = $("#share-btn");
+  if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
 
   if (A.type === "design") {
     design = await import("./design.js");
@@ -109,15 +112,27 @@ async function start() {
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => design.findIn(q) });
   } else if (A.type === "doc") {
-    await threads.load();
-    const mod = await import("./doc.js");
+    // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before
+    // showing the text (it shows the title alone meanwhile).
+    const docBase = `/api/artifacts/${encodeURIComponent(A.id)}/doc`;
+    const getJson = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    const docInfo = getJson(docBase);
+    const firstTab = docInfo.then((i) => {
+      if (/^#comment-/.test(location.hash)) return null;
+      let want = new URLSearchParams(location.hash.slice(1)).get("tab");
+      if (!want) try { want = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
+      const t = i.tabs?.find((x) => x.id === want) || i.tabs?.[0];
+      return t ? getJson(`${docBase}/tabs/${encodeURIComponent(t.id)}`) : null;
+    });
+    docInfo.catch(() => {}); firstTab.catch(() => {});
+    const [, mod, sInfo] = await Promise.all([threads.load(), import("./doc.js"), serverInfo()]);
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startDoc(A, {
-      threads, onPanel, chat: () => chat, info: await serverInfo(),
+      threads, onPanel, chat: () => chat, info: sInfo, prefetch: { info: docInfo, tab: firstTab },
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
-    find = initFind({ search: (q) => design.findIn(q) });
+    find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
   } else if (A.type === "sheet") {
     await threads.load();
     const mod = await import("./sheet.js");
@@ -143,9 +158,10 @@ async function start() {
     showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
   }
   if (design) {
-    $("#share-btn").hidden = false;
-    $("#share-btn").addEventListener("click", share);
-  }
+    shareBtn.hidden = false;
+    shareBtn.style.visibility = "";
+    shareBtn.addEventListener("click", share);
+  } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
 }
 
@@ -273,7 +289,9 @@ function exportCtx() {
 async function share() {
   const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
   const base = pub.publicUrl || location.origin;
-  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}`, exportCtx: exportCtx() });
+  // A doc with tabs shares the tab being read, as a heading link does.
+  const tab = A.type === "doc" && design?.tabCount?.() > 1 ? design.currentTab?.() : null;
+  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}${tab ? `#tab=${encodeURIComponent(tab)}` : ""}`, exportCtx: exportCtx() });
 }
 
 // "About Artboard 1, Home: " for the selection, to start a chat message with.

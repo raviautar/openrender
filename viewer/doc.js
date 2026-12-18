@@ -7,8 +7,8 @@
 // same way, without moving the caret.
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
-import { parseDoc, headings, readText, plainOf, slug } from "./doc-md.js";
-import { merge3, mapOffset } from "./doc-edits.js";
+import { parseDoc, serializeDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
+import { merge3, mapOffset, spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide } from "./doc-side.js";
@@ -62,10 +62,14 @@ export async function startDoc(A, ctx) {
   right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode">${icon("edit", 15)}<span>Editing</span>${icon("down", 12)}</button>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="doc-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
 
+  // Links copied from the doc use the address the Share dialog gives (the public one when there is one).
+  const origin = () => String(ctx.info?.publicUrl || location.origin).replace(/\/$/, "");
   const titleEl = stage.querySelector(".doc-title");
   const margin = stage.querySelector(".doc-margin");
   const page = stage.querySelector(".doc-page");
-  let info = await req("GET", base);
+  // Fetched while this code loaded (artifact.js); asked again if that failed.
+  let info = await (ctx.prefetch?.info?.catch(() => null)) || await req("GET", base);
+  let preTab = ctx.prefetch?.tab || null;
 
   D = { A, info, tab: null, baseMd: "", baseHash: "", saving: false, again: false, timer: null, mode: "edit", tabCache: new Map(), version: null };
 
@@ -78,7 +82,7 @@ export async function startDoc(A, ctx) {
     onKey: (e) => {
       if (bars.slashKey(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); bars.bar.querySelector('[data-a="link"]').click(); return true; }
+      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
       if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.startComment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
@@ -88,20 +92,24 @@ export async function startDoc(A, ctx) {
     onCopyCode: (text) => navigator.clipboard?.writeText(text).then(() => toast("Code copied")),
     onHeadingLink: (b) => {
       const h = headings(E.blocks).find((x) => x.index === E.indexOf(b.id));
-      const link = `${location.origin}/a/${enc(A.id)}#tab=${enc(D.tab)}&h=${enc(h?.slug || "")}`;
+      const link = `${origin()}/a/${enc(A.id)}#tab=${enc(D.tab)}&h=${enc(h?.slug || "")}`;
       navigator.clipboard?.writeText(link).then(() => toast("Link to the heading copied"), () => toast(link));
     },
     onJump: (s) => jumpTo(s),
+    onLink: (el, href) => bars.linkPeek(el, href),
+    openLink: (href) => bars.openLink(href),
     onToast: (t, err) => toast(t, { error: !!err }),
     uploadFile: (file) => upload(file),
     suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
     onSuggestTyped: (sel) => side.onSuggestTyped(sel),
+    onSuggestCompose: (sel, text) => side.onSuggestCompose(sel, text),
   });
 
   const bars = initDocBars({
     E, stage,
     page: {
+      origin,
       readOnly: () => !!D.version || A.readOnly,
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
@@ -109,11 +117,15 @@ export async function startDoc(A, ctx) {
       comment: () => side.startComment(),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
+      follow: (hash) => follow(hash),
+      canComment: () => !D.version,
+      docPath: `/a/${enc(A.id)}`,
+      headingName: (slug) => headings(E.blocks).find((x) => x.slug === slug)?.text || "",
     },
   });
 
   const side = initDocSide({
-    E, threads: ctx.threads, id: A.id, margin, stage,
+    E, threads: ctx.threads, id: A.id, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
     flush: () => flush(), ask: (text) => ctx.chat()?.open(text),
@@ -181,15 +193,19 @@ export async function startDoc(A, ctx) {
 
   // ---------- tabs
 
-  async function openTab(tid, { keepScroll = false } = {}) {
+  // restore: go back to where the reader was in that tab (opening the doc, picking a tab); a jump to a match or a comment doesn't.
+  async function openTab(tid, { keepScroll = false, restore = false } = {}) {
+    savePos();
     await flush();
     const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
-    const r = await req("GET", `${base}/tabs/${enc(t.id)}`);
+    const pre = preTab && await preTab.catch(() => null);
+    preTab = null;
+    const r = pre?.tab === t.id ? pre : await req("GET", `${base}/tabs/${enc(t.id)}`);
     D.tab = r.tab;
-    D.baseMd = r.markdown;
+    D.baseMd = asSaved(r.markdown);
     D.baseHash = r.hash;
     E.setBlocks(parseDoc(r.markdown));
-    if (!keepScroll) stage.scrollTop = 0;
+    if (!keepScroll && !(restore && restorePos(D.tab))) stage.scrollTop = 0;
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}`);
     try { localStorage.setItem(`oa-doc-tab-${A.id}`, D.tab); } catch {}
@@ -219,6 +235,10 @@ export async function startDoc(A, ctx) {
     await save();
     await side.flushSuggestions();
   }
+  // The server's words as this editor writes them. Markdown an agent wrote (no newline at its end, other spacing) would
+  // otherwise read as unsaved changes: "Leave site?" for nothing and a save nobody made.
+  function asSaved(md) { return serializeDoc(parseDoc(md)); }
+
   async function save() {
     clearTimeout(D.timer);
     if (D.saving) { D.again = true; return D.saving; }
@@ -250,7 +270,7 @@ export async function startDoc(A, ctx) {
     const at = (p) => p && !p.cell && E.byId(p.bid) ? { ...p, text: plainOf(E.byId(p.bid)) } : null;
     const was = sel && { a: at(sel.a), f: at(sel.f) };
     const { blocks, conflicts } = merge3(baseBlocks, E.blocks, theirs);
-    D.baseMd = theirMd;
+    D.baseMd = asSaved(theirMd);
     D.baseHash = theirHash;
     E.replaceKeepingCaret(blocks);
     if (was?.a && was?.f && (E.root.contains(document.activeElement) || document.activeElement === E.root)) {
@@ -308,7 +328,8 @@ export async function startDoc(A, ctx) {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = kind === "video" ? "video/*" : kind === "image" ? "image/*" : "image/*,video/*";
-    input.addEventListener("change", () => { for (const f of input.files) E.insertMedia(f); });
+    input.multiple = true;
+    input.addEventListener("change", () => { E.insertMediaAll([...input.files]); });
     input.click();
   }
   async function upload(file) {
@@ -327,10 +348,17 @@ export async function startDoc(A, ctx) {
   let showOnPage = false;
   try { showOnPage = localStorage.getItem("oa-doc-outline") === "1"; } catch {}
 
+  // A first # heading that repeats the doc's title is the title, so the outline doesn't list it again.
   function headsOf(t) {
-    if (t.id === D.tab) return headings(E.blocks).map((h) => ({ level: h.level, text: h.text, slug: h.slug }));
-    const seen = new Map();
-    return (t.headings || []).map((h) => { let s = slug(h.text); const n = seen.get(s) || 0; seen.set(s, n + 1); if (n) s += "-" + n; return { ...h, slug: s }; });
+    let hs;
+    if (t.id === D.tab) hs = headings(E.blocks).map((h) => ({ level: h.level, text: h.text, slug: h.slug }));
+    else {
+      const seen = new Map();
+      hs = (t.headings || []).map((h) => { let s = slug(h.text); const n = seen.get(s) || 0; seen.set(s, n + 1); if (n) s += "-" + n; return { ...h, slug: s }; });
+    }
+    const first = hs[0];
+    if (first && first.level === 1 && A.title && first.text.trim() === A.title.trim() && (t.id !== D.tab || E.blocks[0]?.type === "h1")) hs = hs.slice(1);
+    return hs;
   }
   function outlineHtml(inCard) {
     const rows = D.info.tabs.map((t) => {
@@ -339,9 +367,9 @@ export async function startDoc(A, ctx) {
       const hs = headsOf(t);
       return `<div class="ol-tab${cur ? " cur" : ""}" data-tab="${esc(t.id)}">
           <button type="button" class="ol-exp${open ? " open" : ""}" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
-          <button type="button" class="ol-name">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
+          <button type="button" class="ol-name" title="${esc(t.title)}">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
           <button type="button" class="icon-btn ol-more" aria-label="Tab options" aria-haspopup="menu">${icon("more", 14)}</button>
-        </div>${open ? hs.map((h) => `<button type="button" class="ol-h l${h.level}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}">${esc(h.text || "Untitled")}</button>`).join("") : ""}`;
+        </div>${open ? hs.map((h) => `<button type="button" class="ol-h l${h.level}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}" title="${esc(h.text || "")}">${esc(h.text || "Untitled")}</button>`).join("") : ""}`;
     }).join("");
     return `${rows}<button type="button" class="ol-new">${icon("plus", 14)}New tab…</button>
       ${inCard ? `<hr><label class="ol-pin"><span>Show on page</span><input type="checkbox" role="switch" ${showOnPage ? "checked" : ""}></label>` : ""}`;
@@ -351,9 +379,9 @@ export async function startDoc(A, ctx) {
       const t = e.target;
       const tabEl = t.closest("[data-tab]");
       if (t.closest(".ol-exp")) { const id = tabEl.dataset.tab; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderOutline(); return; }
-      if (t.closest(".ol-name")) { if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab); return; }
+      if (t.closest(".ol-name")) { closeOutline(); if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab, { restore: true }); return; }
       if (t.closest(".ol-more")) { tabMenu(t.closest(".ol-more"), tabEl.dataset.tab); return; }
-      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab); jumpTo(b.dataset.slug); return; }
+      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); closeOutline(); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab); jumpTo(b.dataset.slug); return; }
       if (t.closest(".ol-new")) { newTab(); return; }
     });
     el.querySelector(".ol-pin input")?.addEventListener("change", (e) => { setPinned(e.target.checked); });
@@ -369,11 +397,34 @@ export async function startDoc(A, ctx) {
   hooks.dupTitle = dupTitle;
   function renderOutline() {
     dupTitle();
+    // A doc with more than one tab says which tab you're in, beside the outline button that lists them.
+    const many = D.info.tabs.length > 1, cur = D.info.tabs.find((t) => t.id === D.tab);
+    outlineBtn.classList.toggle("with-tab", many);
+    outlineBtn.innerHTML = DI.toc + (many ? `<span class="ob-tab">${esc(cur?.title || "")}</span>${icon("down", 12)}` : "");
     if (outlineCard) { outlineCard.innerHTML = outlineHtml(true); }
     pinned.hidden = !showOnPage;
     document.body.classList.toggle("doc-outline-on", showOnPage);
     if (showOnPage) pinned.innerHTML = outlineHtml(false) + `<button type="button" class="ol-unpin">${icon("x", 12)}Hide outline</button>`;
+    markCurrent();
   }
+  // The outline marks the section being read: the last heading above the top of the page's view.
+  function markCurrent() {
+    if (D.version) return;
+    const top = stage.getBoundingClientRect().top + 90;
+    let slug = null;
+    for (const h of headings(E.blocks)) {
+      const el = E.els.get(E.blocks[h.index]?.id);
+      if (!el || el.classList.contains("hidden")) continue;
+      if (el.getBoundingClientRect().top <= top) slug = h.slug; else break;
+    }
+    for (const box of [pinned, outlineCard]) {
+      if (!box) continue;
+      for (const b of box.querySelectorAll(".ol-h[aria-current]")) b.removeAttribute("aria-current");
+      if (slug) box.querySelector(`.ol-h[data-tab="${CSS.escape(D.tab)}"][data-slug="${CSS.escape(slug)}"]`)?.setAttribute("aria-current", "true");
+    }
+  }
+  let markRaf = 0;
+  stage.addEventListener("scroll", () => { if (!markRaf && (showOnPage || outlineCard)) markRaf = requestAnimationFrame(() => { markRaf = 0; markCurrent(); }); }, { passive: true });
   wireOutline(pinned);
   pinned.addEventListener("click", (e) => { if (e.target.closest(".ol-unpin")) setPinned(false); });
   function setPinned(v) {
@@ -387,6 +438,7 @@ export async function startDoc(A, ctx) {
     outlineCard.className = "doc-card outline-card";
     outlineCard.innerHTML = outlineHtml(true);
     document.body.append(outlineCard);
+    markCurrent();
     wireOutline(outlineCard);
     const r = anchor.getBoundingClientRect();
     outlineCard.style.left = Math.max(8, r.left) + "px";
@@ -446,23 +498,81 @@ export async function startDoc(A, ctx) {
 
   function jumpTo(s) {
     const h = headings(E.blocks).find((x) => x.slug === s);
-    if (!h) return;
+    if (!h) return false;
+    holding = false;
     const b = E.blocks[h.index];
     if (E.els.get(b.id)?.classList.contains("hidden")) { E.selectText(h.index, 0, 0); }
     E.els.get(b.id)?.scrollIntoView({ block: "start", behavior: "smooth" });
     E.caret(b.id, 0);
+    return true;
   }
+
+  // ---------- where the reader was: per doc and tab, the first block in view and how far it's scrolled past
+
+  const posKey = (tab) => `oa-doc-pos-${A.id}-${tab}`;
+  let posTimer = 0, holding = false;
+  function savePos() {
+    if (D.version || !D.tab || !E.blocks.length) return;
+    try {
+      if (stage.scrollTop < 40) { localStorage.removeItem(posKey(D.tab)); return; }
+      const top = stage.getBoundingClientRect().top;
+      for (let i = 0; i < E.blocks.length; i++) {
+        const el = E.els.get(E.blocks[i].id);
+        if (!el || !el.offsetParent) continue;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > top) { localStorage.setItem(posKey(D.tab), JSON.stringify({ i, dy: Math.round(top - r.top) })); return; }
+      }
+    } catch {}
+  }
+  function restorePos(tab) {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(posKey(tab)) || "null"); } catch {}
+    const b = p && E.blocks[Math.min(p.i, E.blocks.length - 1)];
+    const el = b && E.els.get(b.id);
+    if (!el) return false;
+    // The block is looked up each time: comments and suggestions redraw it right after the tab opens.
+    const go = () => { const e2 = E.els.get(b.id); if (holding && D.tab === tab && e2?.isConnected) stage.scrollTop += e2.getBoundingClientRect().top - stage.getBoundingClientRect().top + p.dy; };
+    holding = true;
+    go();
+    // Images and fonts that arrive late move the words: the place holds until they're in or the reader scrolls.
+    for (const img of stage.querySelectorAll(".doc-blocks img")) if (!img.complete) img.addEventListener("load", go, { once: true });
+    document.fonts?.ready.then(go);
+    setTimeout(() => { holding = false; }, 2500);
+    return true;
+  }
+  stage.addEventListener("scroll", () => { clearTimeout(posTimer); posTimer = setTimeout(savePos, 250); }, { passive: true });
+  for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) stage.addEventListener(ev, () => { holding = false; }, { passive: true });
+  addEventListener("pagehide", savePos);
+
+  // A link to a heading or a tab (pasted, Back and Forward, or a link in the doc) goes there in the open doc.
+  // Hashes other parts of the page own (#comment-..., #chat) are theirs.
+  function follow(hash) {
+    if (!hash || hash.startsWith("#comment-") || hash === "#chat") return false;
+    const p = new URLSearchParams(hash.slice(1));
+    const tab = p.get("tab"), hh = p.get("h");
+    if (!tab && !hh) { try { return jumpTo(decodeURIComponent(hash.slice(1))); } catch { return false; } }
+    const go = async () => {
+      if (tab && tab !== D.tab && D.info.tabs.some((t) => t.id === tab)) await openTab(tab, { restore: !hh });
+      if (hh) jumpTo(hh);
+    };
+    go();
+    return true;
+  }
+  addEventListener("hashchange", () => follow(location.hash));
 
   // ---------- Editing or Suggesting
 
   const modeBtn = $("#doc-mode-btn");
-  function setMode(m) {
+  // The mode stays per doc across a reload: someone suggesting on another's doc isn't put back to Editing unawares.
+  function setMode(m, { quiet = false } = {}) {
     D.mode = m;
+    try { if (m === "suggest") localStorage.setItem(`oa-doc-mode-${A.id}`, m); else localStorage.removeItem(`oa-doc-mode-${A.id}`); } catch {}
     modeBtn.querySelector("span").textContent = m === "suggest" ? "Suggesting" : "Editing";
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
     bars.hideBar();
-    toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
+    bars.handle.hidden = true;
+    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }
   modeBtn.addEventListener("click", () => openMenu(modeBtn, [
     { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
@@ -549,7 +659,8 @@ export async function startDoc(A, ctx) {
   if (cm) { await ctx.threads.load(); const t = ctx.threads.thread(cm[1]); if (t?.anchor?.tab) first = t.anchor.tab; }
   if (!first) try { first = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
   if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
-  await openTab(first);
+  await openTab(first, { restore: !h.get("h") && !cm });
+  try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -567,7 +678,9 @@ export async function startDoc(A, ctx) {
   return {
     E, side, bars,
     onChange,
-    refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = r.markdown; D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
+    tabCount: () => D.info.tabs.length,
+    currentTab: () => D.tab,
+    refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = asSaved(r.markdown); D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),
@@ -575,8 +688,62 @@ export async function startDoc(A, ctx) {
     outlineShown: () => showOnPage, setOutlineShown: (v) => setPinned(v),
     marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
     renamed: (title) => hooks.renamed(title),
+    // Find and replace, in the tab on screen: one match (the one find shows) or all of them as one Undo. Words in
+    // text and code; not in tables or while suggesting (a suggestion per match is for another day).
+    // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
+    // typing and Undo carry on there.
+    refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
+    async replaceIn(q, w, all, hit) {
+      if (E.readOnly) { if (D.version) toast("Back to the current version to replace words"); return null; }
+      if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return null; }
+      if (!q) return 0;
+      const swap = (b, at, n) => {
+        // The new words take the style of the first one they replace (bold, a link, code).
+        const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
+        // A link whose words are its address (https://old.com/docs) follows its words when they change.
+        // (Only that one link, and only while its words are still a whole address.)
+        const group = (runs, link) => {
+          let pos = 0, i0 = -1;
+          for (let k = 0; k < runs.length; k++) { const len = runs[k].atom ? 1 : runs[k].text.length; if (pos <= at && at < pos + Math.max(1, len) && runs[k].link === link) { i0 = k; break; } pos += len; }
+          if (i0 < 0) return null;
+          let a = i0, z = i0;
+          while (a > 0 && runs[a - 1].link === link) a--;
+          while (z + 1 < runs.length && runs[z + 1].link === link) z++;
+          return [a, z];
+        };
+        const g0 = first?.link ? group(b.inl, first.link) : null;
+        const own = g0 && urlHref(plainRuns(b.inl.slice(g0[0], g0[1] + 1))) === first.link ? first.link : null;
+        if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, !w ? [] : first && !first.atom ? [{ ...first, text: w }] : w);
+        else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
+        const g1 = own && w ? group(b.inl, own) : null;
+        if (g1) {
+          const now = plainRuns(b.inl.slice(g1[0], g1[1] + 1));
+          if (bareUrl(now) === now) b.inl = b.inl.map((r, k) => (k >= g1[0] && k <= g1[1] ? { ...r, link: urlHref(now) } : r));
+        }
+        b.raw = null; b.dirty = true;
+      };
+      const words = (b) => (b.inl ? plainOf(b) : b.type === "code" ? b.text || "" : null);
+      if (!all) {
+        if (!hit || hit.tab !== D.tab) return 0;
+        const b = E.blocks[hit.bi];
+        const m = b && matchesIn(words(b) ?? "", q).find(([at]) => at === hit.at);
+        if (!m) return 0;
+        E.updateBlock(b.id, (x) => swap(x, m[0], m[1]));
+        return 1;
+      }
+      let count = 0;
+      E.remember(true);
+      for (const b of E.blocks) {
+        const p = words(b);
+        if (p == null) continue;
+        const at = matchesIn(p, q);
+        for (const [k, n] of at.reverse()) swap(b, k, n);
+        count += at.length;
+      }
+      if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
+      return count;
+    },
     async findIn(q) {
-      const needle = q.toLowerCase();
       const out = [];
       const many = D.info.tabs.length > 1;
       for (const t of [D.info.tabs.find((x) => x.id === D.tab), ...D.info.tabs.filter((x) => x.id !== D.tab)]) {
@@ -588,22 +755,27 @@ export async function startDoc(A, ctx) {
         }
         blocks.forEach((b, bi) => {
           const p = plainOf(b);
-          const low = p.toLowerCase();
-          for (let k = low.indexOf(needle); k >= 0 && needle; k = low.indexOf(needle, k + needle.length)) {
-            const at = k;
+          for (const [at, len] of matchesIn(p, q)) {
             out.push({
-              label: p.slice(Math.max(0, at - 24), at + needle.length + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
+              tab: t.id, bi, at, len,
+              label: p.slice(Math.max(0, at - 24), at + len + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
               go: async () => {
                 if (D.tab !== t.id) await openTab(t.id);
-                if (!TEXT_OK(E.blocks[bi])) { E.els.get(E.blocks[bi]?.id)?.scrollIntoView({ block: "center" }); return; }
-                E.selectText(bi, at, at + needle.length);
+                if (!TEXT_OK(E.blocks[bi])) {
+                  // Code (or a table) inside a closed toggle or a folded section: opened, so the match is seen.
+                  const x = E.blocks[bi];
+                  if (x && E.els.get(x.id)?.classList.contains("hidden")) E.caret(x.id, x.type === "code" ? at : 0);
+                  E.els.get(x?.id)?.scrollIntoView({ block: "center" });
+                  return;
+                }
+                E.selectText(bi, at, at + len);
                 // The find box takes the focus back, and the selection with it: the match stays marked on the page.
                 const gs = getSelection();
                 if (gs.rangeCount && window.Highlight && CSS.highlights) CSS.highlights.set("or-find", new Highlight(gs.getRangeAt(0).cloneRange()));
               },
               clear: () => CSS.highlights?.delete("or-find"),
               // Closing find: the caret goes to the match, selected, to write over it or carry on from it.
-              land: () => { CSS.highlights?.delete("or-find"); if (D.tab === t.id && TEXT_OK(E.blocks[bi])) { E.root.focus({ preventScroll: true }); E.selectText(bi, at, at + needle.length); } },
+              land: () => { CSS.highlights?.delete("or-find"); if (D.tab === t.id && TEXT_OK(E.blocks[bi])) { E.root.focus({ preventScroll: true }); E.selectText(bi, at, at + len); } },
             });
           }
         });
@@ -660,7 +832,7 @@ export async function startDoc(A, ctx) {
       // A phone reloads its own way (pull down), as on the other kinds.
       ...(matchMedia("(hover: none) and (pointer: coarse)").matches ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
-        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${origin()}/a/${enc(A.id)}${D.info.tabs.length > 1 ? `#tab=${enc(D.tab)}` : ""}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat()?.open("") },
       ] }) },
       "-",
@@ -671,3 +843,11 @@ export async function startDoc(A, ctx) {
 }
 
 const TEXT_OK = (b) => b && b.inl;
+// Where q is in p, any case: [start, length] in p itself (lower-casing first can change a string's length: İ, ẞ).
+function matchesIn(p, q) {
+  const out = [];
+  if (!q) return out;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  for (let m; (m = re.exec(p)); ) { if (!m[0].length) { re.lastIndex++; continue; } out.push([m.index, m[0].length]); }
+  return out;
+}

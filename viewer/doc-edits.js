@@ -385,8 +385,10 @@ export function locate(blocks, an) {
         // A few words ("the", "phone") are all over a doc: far from where they were, in a block that starts
         // differently, they are the same words only as whole words with the words on both sides of them matching too.
         const need = (s) => Math.min(4, s.length);
-        const far = near > 3 && sameBlock < 8;
-        if (far && quote.trim().length < 16 && (sb < need(before) || pa < need(after))) return;
+        const far = near > 0 && sameBlock < 8;
+        // (Words that now start their block, after Enter split it there, count as matching what came before.)
+        const splitHere = start === 0 && sb === 0 && bi > 0 && before.trim() && suffixMatch(plainOf(blocks[bi - 1]), before.trimEnd()) >= need(before.trimEnd());
+        if (far && quote.trim().length < 16 && ((sb < need(before) && !splitHere) || pa < need(after))) return;
       } else {
         if (bi === an.hint) score += 0.5;
         if (an.blockText && p.startsWith(an.blockText.slice(0, 40))) score += 2;
