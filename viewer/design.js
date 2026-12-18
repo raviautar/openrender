@@ -1355,7 +1355,7 @@ function pageList() {
     counts() {
       const counts = {};
       for (const b of Object.values(S.shown.boards)) counts[pageOf(b)] = (counts[pageOf(b)] || 0) + 1;
-      return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, `${n} board${n === 1 ? "" : "s"}`]));
+      return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, `${n} artboard${n === 1 ? "" : "s"}`]));
     },
     held(ids) {
       const set = new Set(ids);

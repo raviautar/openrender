@@ -665,7 +665,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     el.querySelector(".c-resolve-all").addEventListener("click", async () => {
       const n = threads.comments().filter((t) => !t.resolved).length;
       if (n > 1 && !(await confirmDialog({ title: `Resolve all ${n} comments?`, body: "They move to Resolved, where each can be reopened.", confirm: "Resolve all" }))) return;
-      threads.resolveAll().then((r) => toast(r.resolved ? `Resolved ${r.resolved}` : "Nothing to resolve")).catch((er) => toast(er.message, { error: true }));
+      threads.resolveAll().then((r) => toast(r.resolved ? `Resolved ${r.resolved} comment${r.resolved === 1 ? "" : "s"}` : "Nothing to resolve")).catch((er) => toast(er.message, { error: true }));
     });
     el.querySelector(".c-filter").addEventListener("click", (e) => {
       const set = (f) => { C.filter = f; renderPanel(); };

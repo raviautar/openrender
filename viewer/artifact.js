@@ -475,8 +475,8 @@ async function copyArtifactLink() {
   try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url, { ms: 6000 }); }
 }
 
-// Set as thumbnail: the gallery card shows this board.
-async function setThumbnail(file, said = "The gallery card shows this board now") {
+// Set as thumbnail: the gallery card shows this artboard.
+async function setThumbnail(file, said = "The gallery card shows this artboard now") {
   try {
     Object.assign(A, (await api.patch(A.id, { thumbnail: file })));
     toast(said);

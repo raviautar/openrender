@@ -357,7 +357,7 @@ export function initEdit(D) {
       move() {},
       up() {
         placed();
-        if (!file || !D.inside) { toast("Click inside an artboard to add a table."); return; }
+        if (!file || !D.inside) { toast("Click inside an artboard to add a table"); return; }
         setSel([]);
         D.inside.addTable(file, w);
       },
@@ -1195,7 +1195,7 @@ export function initEdit(D) {
     const ops = keys.map((k) => keyType(k) === "board"
       ? { op: "board.update", file: keyName(k), set: { locked: lock ? true : null } }
       : { op: "note.update", id: keyName(k), set: { locked: lock ? true : null } });
-    D.commit(ops, { label: lock ? "Lock" : "Unlock" });
+    if (D.commit(ops, { label: lock ? "Lock" : "Unlock" })) toast(lock ? "Locked" : "Unlocked");
   }
 
   async function del(keys = [...E.sel], label = "Delete") {
@@ -1215,7 +1215,7 @@ export function initEdit(D) {
 
   function reorder(front) {
     const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
-    if (!ids.length) return;
+    if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
     const c = S.data;
     const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
     const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
@@ -1668,6 +1668,7 @@ export function initEdit(D) {
         e.preventDefault();
         const boards = [...E.sel].filter((s) => keyType(s) === "board");
         if (boards.length === 1) copyLink(keyName(boards[0]));
+        else toast("Select one artboard to copy its link");
         return;
       }
       if (k === "l") { e.preventDefault(); toggleLock(); return; }
@@ -1682,7 +1683,7 @@ export function initEdit(D) {
     if (e.altKey) {
       // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: line up what is selected.
       const a = { KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom" }[e.code];
-      if (a && E.sel.size > 1 && !D.readOnly) { e.preventDefault(); alignSel(a); }
+      if (a && !D.readOnly && E.sel.size) { e.preventDefault(); alignSel(a); }
       return;
     }
     if (key === "Escape") {
@@ -1755,7 +1756,7 @@ export function initEdit(D) {
   function alignSel(which) {
     const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     const u = union(keys);
-    if (!u || keys.length < 2) return;
+    if (!u || keys.length < 2) { toast("Select two or more to line them up"); return; }
     const ops = [];
     for (const { keys: ks, b } of unitsOf(keys)) {
       let dx = 0, dy = 0;
