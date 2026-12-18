@@ -49,22 +49,14 @@ function hostBrowser(): HostBrowser | null {
         if (!process.env.HOME || !process.env.HOME.startsWith("/tmp")) process.env.HOME = "/tmp";
         // Chromium's own log goes to stderr, so a failed picture's log line says why.
         process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify([...(chromium.args as string[]).filter((a: string) => !SKIP_FLAGS.test(a)), "--disable-dev-shm-usage", "--enable-logging=stderr", "--log-level=0"]);
-        const exe: string = await chromium.executablePath();
-        await probe(exe);
-        return exe;
+        // Its --screenshot and --print-to-pdf modes hang here; the DevTools protocol on a pipe works (lib/cdp.mjs).
+        process.env.OPENRENDER_BROWSER_CDP = "1";
+        return chromium.executablePath();
       })().catch((e) => { ready = null; throw e; })),
     };
   }
   const local = process.env.OPENRENDER_BROWSER?.trim();
   return local ? { path: local, ready: async () => local } : null;
-}
-
-// Once per instance, when the browser is unpacked: a tiny picture with no page server involved, so the log tells a
-// browser that can't paint from a page that hangs it.
-async function probe(exe: string) {
-  const env = `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, libs ${fs.existsSync("/tmp/al2023/lib") ? "unpacked" : "missing"}`;
-  const [plain] = await tryBrowser(exe, { plain: [...JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]"), "--headless", "--disable-gpu"] });
-  console.log(`openrender: browser probe (${env}). ${plain}.`);
 }
 
 // Runs the browser once per variant (its flags, then a tiny picture of a data: page) and says how each went.
@@ -102,30 +94,18 @@ export async function probeVariants(): Promise<Response> {
     `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, cpus ${os.cpus().length}`,
     ...(await tryBrowser(exe, { version: ["--version"] }, { picture: false, ms: 10000 })),
   ];
-  // Over the DevTools protocol, the way puppeteer drives it.
-  const since = Date.now();
-  let said = "";
-  try {
-    const { openCdp } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot(), "lib", "cdp.mjs")).href);
-    const b = openCdp(exe, [...ours, "--headless", "--disable-gpu", "--no-first-run", "--user-data-dir=/tmp/or-probe-profile-cdp"], { onStderr: (d: string) => { said = (said + d).slice(-2000); } });
-    const work = (async () => {
-      const { sessionId } = await b.page(300, 120, 2);
-      await b.load(sessionId, "data:text/html,<p style='font:40px serif'>probe</p>");
-      const shot = await b.send("Page.captureScreenshot", { format: "png" }, sessionId);
-      const pdf = await b.send("Page.printToPDF", { printBackground: true }, sessionId);
-      return `cdp: png ${Buffer.from(shot.data, "base64").length} B, pdf ${Buffer.from(pdf.data, "base64").length} B after ${((Date.now() - since) / 1000).toFixed(1)} s`;
-    })();
-    lines.push(await Promise.race([work, new Promise<string>((resolve) => setTimeout(() => resolve(`cdp: no answer after 25 s; said: ${said.trim().split("\n").slice(-8).join(" | ")}`), 25000))]));
-    b.close();
-  } catch (e) {
-    lines.push(`cdp: failed after ${((Date.now() - since) / 1000).toFixed(1)} s: ${(e as Error).message}; said: ${said.trim().split("\n").slice(-8).join(" | ")}`);
+  // The captures as exports and board pictures take them (lib/cdp.mjs), of a page that shows its text after a timer.
+  const { capture } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot(), "lib", "cdp.mjs")).href);
+  const url = "data:text/html,<body style='margin:0;font:40px serif'><script>setTimeout(()=>document.body.append('late text'),1500)</script></body>";
+  for (const kind of ["png", "jpeg", "pdf", "dom"]) {
+    const since = Date.now();
+    try {
+      const buf: Buffer = await capture(exe, [...ours, "--headless", "--disable-gpu", "--no-first-run", `--user-data-dir=/tmp/or-probe-profile-${kind}`], { url, width: 400, height: 120, scale: 2, budget: 3000, kind, timeout: 30000 });
+      lines.push(`${kind}: ${buf.length} B after ${((Date.now() - since) / 1000).toFixed(1)} s${kind === "dom" ? `, late text ${buf.toString().includes("late text") ? "there" : "MISSING"}` : ""}`);
+    } catch (e) {
+      lines.push(`${kind}: failed: ${(e as Error).message}; said: ${String((e as { said?: string }).said || "").trim().split("\n").slice(-8).join(" | ")}`);
+    }
   }
-  // The command line way, one at a time (the instance has one CPU).
-  for (const [label, flags] of Object.entries({
-    ours: [...ours, "--headless", "--disable-gpu"],
-    single: [...ours, "--headless", "--disable-gpu", "--single-process"],
-    stages: [...ours, "--headless", "--disable-gpu", "--run-all-compositor-stages-before-draw"],
-  })) lines.push(...(await tryBrowser(exe, { [label]: flags }, { ms: 15000 })));
   return new Response(lines.join("\n\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 }
 
