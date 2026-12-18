@@ -280,6 +280,8 @@ body.panels-hidden #stage { inset: 0; }
 /* ---------- the shared timer (whiteboards) */
 
 #timer-btn.running { background: var(--accent-soft); color: var(--accent); }
+#timer-btn.with-time { width: auto; gap: 5px; padding: 0 9px 0 8px; display: inline-flex; align-items: center; }
+#timer-btn .t-left { font: 500 12.5px/1 var(--sans); font-variant-numeric: tabular-nums; }
 #timer-btn.done { animation: timer-done 0.6s ease-in-out 4; }
 @keyframes timer-done { 50% { background: var(--accent); color: var(--accent-ink); } }
 .timer-card {

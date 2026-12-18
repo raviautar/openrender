@@ -19,7 +19,8 @@ export function initTimer(A, { readOnly = false } = {}) {
   btn.setAttribute("aria-expanded", "false");
   btn.dataset.tip = "Timer";
   btn.dataset.tipPos = "left";
-  btn.innerHTML = icon("clock", 16);
+  btn.innerHTML = `${icon("clock", 16)}<span class="t-left" hidden></span>`;
+  const leftLabel = btn.querySelector(".t-left");
   right.insertBefore(btn, document.querySelector("#comments-split"));
   btn.addEventListener("click", (e) => { e.stopPropagation(); if (T.card) close(); else open(); });
 
@@ -67,15 +68,25 @@ export function initTimer(A, { readOnly = false } = {}) {
     return [String(Math.floor(s / 60)).padStart(2, "0"), String(s % 60).padStart(2, "0")];
   };
 
+  // Running or paused part way, the time left shows on the button itself, so it can be seen with the card closed.
+  function label() {
+    const t = T.t, shown = !!t && (t.running || (t.remaining > 0 && t.remaining !== t.duration));
+    leftLabel.hidden = !shown;
+    btn.classList.toggle("with-time", shown);
+    if (shown) leftLabel.textContent = fmt(left()).join(":");
+  }
+
   function sync() {
     const t = T.t, running = !!t?.running;
     btn.classList.toggle("running", running);
     btn.dataset.tip = running ? `Timer: ${fmt(left()).join(":")} left` : "Timer";
+    label();
     clearInterval(T.tick);
     T.tick = null;
     if (running) T.tick = setInterval(() => {
       if (left() <= 0) { T.t = { ...T.t, running: false, remaining: 0, endsAt: null }; ding(); sync(); return; }
       paint();
+      label();
       btn.dataset.tip = `Timer: ${fmt(left()).join(":")} left`;
     }, 250);
     if (T.card) build();
@@ -147,7 +158,11 @@ export function initTimer(A, { readOnly = false } = {}) {
     if (!el) return;
     const r = btn.getBoundingClientRect();
     const w = el.offsetWidth;
-    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w + 40)) + "px";
+    // Not over the side panel when it is open: then it sits just left of it.
+    const side = document.querySelector("#side-panel:not([hidden])");
+    const sr = side?.getBoundingClientRect();
+    const maxRight = sr && sr.width ? sr.left - 8 : innerWidth - 8;
+    el.style.left = Math.max(8, Math.min(maxRight - w, r.right - w + 40)) + "px";
     el.style.top = r.bottom + 8 + "px";
   }
 
