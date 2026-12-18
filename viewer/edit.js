@@ -21,7 +21,7 @@ import { isLine, rebind, shownEnds } from "./connectors.js";
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
-const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌥", "Alt+").replace("⌘", "Ctrl+").replace("⌫", "Del"));
+const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
 const RO_TIP = "Read-only. Duplicate to edit.";
 const CLIP = "openrender/canvas";
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -1596,6 +1596,8 @@ export function initEdit(D) {
     // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
     if (D.inside?.takeKey(e)) return;
     const key = e.key;
+    // Space and Enter on a focused button press it (Share, Play, a tool): they are not the design's keys then.
+    if ((key === " " || key === "Enter") && e.target.closest?.("button, a[href], [role=option], [role=menuitem]")) return;
     if (key === " " && !mod(e)) {
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
@@ -1759,7 +1761,7 @@ export function initEdit(D) {
     const ro = D.readOnly;
     const btn = (t, spec, extra = "") => {
       const draws = t !== "select" && t !== "hand";
-      const tip = ro && draws ? RO_TIP : `${spec.label}  ${spec.key}`;
+      const tip = ro && draws ? RO_TIP : `${spec.label}  ${K(spec.key)}`;
       return `<button type="button" class="icon-btn" data-tool="${t}" aria-pressed="false" aria-label="${spec.label}" data-tip="${tip}" data-tip-pos="top"${ro && draws ? ' aria-disabled="true"' : ""}${extra}>${icon(spec.icon, 17)}</button>`;
     };
     const sh = SHAPES[E.shape];

@@ -224,7 +224,9 @@ export function initPageList(host) {
   // Escape closes the list and gives the keyboard back to the page button.
   ul.addEventListener("keydown", (e) => {
     const li = e.target.closest?.("li");
-    if (!li || e.target !== li) return;
+    // A button in a row (its ⋯) has the keyboard: its keys are no design's (Backspace deleted what was selected behind).
+    if (li && e.target !== li) { if (!e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.key !== "Tab") e.stopPropagation(); return; }
+    if (!li) return;
     const rows = [...ul.querySelectorAll(":scope > li")];
     const at = rows.indexOf(li);
     const to = (i) => { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus(); };

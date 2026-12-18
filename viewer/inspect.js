@@ -16,7 +16,7 @@ import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌘", "Ctrl+"));
+const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
 export const TEXT_STYLES = [["Heading 1", 32, 700], ["Heading 2", 24, 700], ["Heading 3", 20, 600], ["Body", 16, 400], ["Small", 13, 400]];
 export const SWATCHES = ["#111827", "#1b2a4a", "#475569", "#94a3b8", "#e2e8f0", "#ffffff", "#2f6bff", "#7b61ff", "#d6409f", "#e5484d", "#f76b15", "#f5b800", "#30a46c", "#0d9488"];
 const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
