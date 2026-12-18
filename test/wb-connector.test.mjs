@@ -1,6 +1,7 @@
 // The whiteboard's connector tool (wb-edit.js): an arrow dropped well inside a box beside it leaves the side to the
 // connector, so it runs straight into the side facing it (it used to snap to the nearest side midpoint, the top of
-// a wide box, and detour over it); dropped near an edge, it joins that edge.
+// a wide box, and detour over it); dropped near an edge, it joins that edge. And a sticky placed by a click inside
+// a section, near its bottom edge, is part of that section, moved fully inside it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -75,4 +76,18 @@ test("dropped in the middle of a box beside it, the arrow runs straight into the
 test("dropped near an edge, it joins that edge", () => {
   const c = drag(170, 90, 530, 44);
   assert.deepEqual(c.to, { item: "bx", side: "top" });
+});
+
+test("a sticky placed near a section's bottom edge is part of the section, fully inside it", () => {
+  b.items.sec = { kind: "section", page: "p1", x: 0, y: 400, w: 600, h: 300, title: "Ideas" };
+  b.order.unshift("sec");
+  fire(document.body, "keydown", { key: "Escape" });
+  fire(document.body, "keydown", { key: "s" });
+  pid++;
+  fire(stage, "pointerdown", { clientX: 300, clientY: 680 });       // 20 px above the section's bottom
+  fire(stage, "pointerup", { clientX: 300, clientY: 680 });
+  const it = commits.at(-1).find((o) => o.op === "item.add").item;
+  assert.equal(it.kind, "sticky");
+  assert.equal(it.parent, "sec", "it belongs to the section");
+  assert.ok(it.y + it.h <= 700 && it.y >= 400, `inside the section: y ${it.y}, h ${it.h}`);
 });

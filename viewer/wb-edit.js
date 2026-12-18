@@ -510,9 +510,17 @@ export function initBoardEdit(D) {
       move() {},
       up() {
         const s = STICKY_SIZE;
-        const x = round(w.x - s / 2), y = round(w.y - s / 2);
+        let x = round(w.x - s / 2), y = round(w.y - s / 2);
+        // Placed by a click inside a section, it belongs to that section: moved fully inside when it would hang
+        // over its edge (near the bottom, say), so it moves with the section.
+        const home = sectionAt(S.data, S.pageId, { x: w.x, y: w.y, w: 0, h: 0 });
+        const sec = home && item(home), pad = 12;
+        if (sec && sec.w >= s + 2 * pad && sec.h >= s + 2 * pad) {
+          x = Math.min(Math.max(x, round(sec.x + pad)), round(sec.x + sec.w - s - pad));
+          y = Math.min(Math.max(y, round(sec.y + pad)), round(sec.y + sec.h - s - pad));
+        }
         const it = { kind: "sticky", page: S.pageId, x, y, w: s, h: s, text: "", fill: personFill(), author: D.user, rot: Math.round((Math.random() * 2.4 - 1.2) * 10) / 10 };
-        const parent = parentAt({ x, y, w: s, h: s });
+        const parent = parentAt({ x, y, w: s, h: s }) || home || undefined;
         if (parent) it.parent = parent;
         const id = newId();
         placed();
