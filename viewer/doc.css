@@ -495,8 +495,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 @media (prefers-color-scheme: dark) { ::highlight(or-find) { background: #8a6d1a; } }
 
 /* A phone with no mouse: the doc reads first. The insert dock shows while you're writing in the doc, not over the
-   text you're reading, and the title shows once (in the page, not again in the top bar). */
+   text you're reading. */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
   body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock { display: none; }
-  body.is-doc .topbar .title-wrap { display: none; }
 }
