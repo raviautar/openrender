@@ -109,6 +109,7 @@ export async function startDesign(artifact) {
   P = initPlay(api);
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
+  if (!EXPORTING && !SHOWN_VERSION) restoreViews();
   fromHash(true);
 }
 
@@ -1025,6 +1026,24 @@ async function restoreHistory() {
   fire("undo");
 }
 addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
+
+// Where each page was looked at, kept over a reload in this tab as the undo list is: a reload opens the page where
+// it was, not fitted again.
+const viewKey = () => `oa-view:${S.a.id}`;
+function restoreViews() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(viewKey()) || "null");
+    if (v && typeof v === "object") for (const [id, w] of Object.entries(v)) {
+      if (w && [w.z, w.tx, w.ty].every(Number.isFinite) && !S.views[id]) S.views[id] = { z: w.z, tx: w.tx, ty: w.ty };
+    }
+  } catch {}
+}
+addEventListener("pagehide", () => {
+  if (!S.a || EXPORTING || SHOWN_VERSION) return;
+  const views = { ...S.views };
+  if (S.pageId) views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  try { sessionStorage.setItem(viewKey(), JSON.stringify(views)); } catch {}
+});
 const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
 
 // Show ops on top of data without sending them (an edit in progress); null stops.
