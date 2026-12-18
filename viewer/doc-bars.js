@@ -656,6 +656,29 @@ export function initDocBars(ctx) {
     } else if (!target?.closest?.(".doc-handle")) handle.hidden = true;
   }
   stage.addEventListener("mouseleave", () => { if (!dragging) handle.hidden = true; });
+  // On a touch screen there's no hover: the handle shows beside a table while the caret is in it, and beside a picture,
+  // rule or contents list once tapped, so a phone can reach their menu (delete, header row, borders).
+  const touchHandle = (blk) => {
+    if (!touch.matches || ro() || !blk || blk.parentNode !== E.root) { if (touch.matches) handle.hidden = true; return; }
+    hoverId = blk.dataset.bid;
+    const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    handle.style.top = (r.top - s.top + stage.scrollTop + 2) + "px";
+    handle.style.left = Math.max(0, r.left - s.left - 24) + "px";
+    handle.hidden = false;
+  };
+  document.addEventListener("selectionchange", () => {
+    if (!touch.matches || dragging) return;
+    const n = getSelection().anchorNode;
+    const cell = n && E.root.contains(n) ? (n.nodeType === 1 ? n : n.parentElement)?.closest(".cell") : null;
+    if (cell) touchHandle(cell.closest(".blk"));
+    else if (!handle.hidden && E.byId(hoverId)?.type === "table") handle.hidden = true;
+  });
+  E.root.addEventListener("click", (e) => {
+    if (!touch.matches) return;
+    const blk = e.target.closest?.(".blk");
+    if (blk && /^(image|divider|toc)$/.test(blk.dataset.type)) touchHandle(blk);
+    else if (!e.target.closest?.(".cell")) handle.hidden = true;
+  });
 
   let dragging = null;
   handle.addEventListener("pointerdown", (e) => {

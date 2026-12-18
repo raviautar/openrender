@@ -239,6 +239,8 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 }
 .doc-handle:hover { background: var(--hover); color: var(--ink); }
 .doc-handle:active { cursor: grabbing; }
+/* On a touch screen the handle shows by a table, picture or rule you're in: a chip big enough for a finger. */
+@media (hover: none) { .doc-handle { width: 26px; height: 30px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); box-shadow: var(--shadow-menu); } }
 
 /* ---------- comments and suggestions on the words */
 
