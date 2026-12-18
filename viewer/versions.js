@@ -105,7 +105,13 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${where() || ""}`;
     view.append(frame);
     // The keys go to the version shown (it scrolls), not to the design under it.
-    frame.addEventListener("load", () => { try { frame.focus(); } catch {} });
+    // Escape there goes back to the current version, as it does from this page.
+    frame.addEventListener("load", () => {
+      try {
+        frame.focus();
+        frame.contentWindow.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.view === view) { closeVersion(); render(); } });
+      } catch {}
+    });
     view.querySelector(".vh-back").addEventListener("click", () => { closeVersion(); render(); });
     view.querySelector(".vh-restore")?.addEventListener("click", () => restore(v));
     document.body.append(view);
@@ -143,7 +149,10 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
   }
 
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && S.view && !e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) { closeVersion(); render(); }
+    if (e.key !== "Escape" || e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
+    // Escape steps back: from a version shown to the list, from the list to the design.
+    if (S.view) { closeVersion(); render(); }
+    else if (S.el && !document.querySelector(".menu")) close();
   });
 
   return { open, close, changed, get isOpen() { return !!S.el; }, get viewing() { return !!S.view; } };
