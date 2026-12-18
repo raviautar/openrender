@@ -300,7 +300,7 @@ export function initEdit(D) {
     if (e.button !== 0) return;
     if (E.zoomKey) { startZoom(e); return; }
     const w = D.toWorld(e.clientX, e.clientY);
-    if (E.tool === "select") { if (e.pointerType === "touch") touchDown(e, w); else selectDown(e, w); return; }
+    if (E.tool === "select") { selectDown(e, w); return; }
     if (D.readOnly) return;
     if (E.tool === "table") { placeTable(e, w); return; }
     if (E.tool === "text" || E.tool === "sticky") startPlace(e, w);
@@ -457,32 +457,6 @@ export function initEdit(D) {
       return;
     }
     startMarquee(e, w);
-  }
-
-  // A finger with the Select tool: a drag pans the design (as on any phone map), a tap selects what is under it, and
-  // a drag that starts on a selected note, shape or arrow moves it. A board, often as wide as a phone, pans: it moves
-  // by its name.
-  const TOUCH_SLOP = 6;
-  function touchDown(e, w) {
-    const hit = hitTest(w);
-    if (D.inside?.active) {
-      if (hit?.content && D.inside.down(e, hit.content, w)) return;
-      D.inside.exit();
-    }
-    const key = hit?.key || (hit?.content ? "b:" + hit.content : null);
-    if (key && keyType(key) !== "board" && E.sel.has(key) && !D.readOnly && !isLocked(key)) { selectDown(e, w); return; }
-    const pan = panner.act(e), x0 = e.clientX, y0 = e.clientY;
-    let moved = false;
-    begin(e, {
-      move(ev) {
-        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < TOUCH_SLOP) return;
-        moved = true;
-        pan.move(ev);
-      },
-      // A long press opened the menu for what is selected: the lift leaves the selection as it is.
-      up() { pan.up(); if (!moved && !E.menued) setSel(key ? pick(key, e) : []); },
-      cancel() { pan.cancel(); },
-    });
   }
 
   // A press on something drawn straight on a board (a shape or words placed with the tools) is that thing's: it is
@@ -1206,9 +1180,8 @@ export function initEdit(D) {
     D.commit(ops, { label: lock ? "Lock" : "Unlock" });
   }
 
-  async function del() {
+  async function del(keys = [...E.sel]) {
     if (D.readOnly) return;
-    const keys = [...E.sel];
     const gone = keys.filter((k) => !isLocked(k));
     if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
     const files = gone.filter((k) => keyType(k) === "board").map(keyName);
@@ -1650,7 +1623,7 @@ export function initEdit(D) {
       }
       // With Option, C and V are Copy and Paste properties inside an artboard; on the design they are nothing, not a copy.
       if (k === "c" && !e.altKey) { e.preventDefault(); copy(); return; }
-      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) { e.preventDefault(); copy("Cut").then(() => del()); return; }
+      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) { e.preventDefault(); const keys = [...E.sel]; copy("Cut").then(() => del(keys)); return; }
       if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
@@ -1778,8 +1751,10 @@ export function initEdit(D) {
     bar.classList.add("design-tools");
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
-      b.addEventListener("click", () => {
+      // Clicked with a pointer, the keyboard goes back to the design: Space pans and Enter edits there, not on the button.
+      b.addEventListener("click", (e) => {
         if (b.getAttribute("aria-disabled") === "true") return;
+        if (e.detail) stage.focus({ preventScroll: true });
         // On a phone the bar has no Select button (a finger pans and taps anyway): a tool tapped again puts it down.
         if (E.tool === t() && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
         setTool(t(), false);
@@ -1799,7 +1774,7 @@ export function initEdit(D) {
   // A phone turned back upright hides the drawing tools (artifact.css): one picked while it lay on its side goes too,
   // or a finger would draw with a tool that can't be seen.
   const phoneTools = window.matchMedia?.("(max-width: 640px) and (hover: none)");
-  phoneTools?.addEventListener?.("change", (m) => { if (m.matches && E.tool !== "select" && E.tool !== "hand") setTool("select"); });
+  phoneTools?.addEventListener?.("change", (m) => { if (m.matches && !E.editing && E.tool !== "select" && E.tool !== "hand") setTool("select"); });
   function setTool(t, held = false) {
     const draws = t !== "select" && t !== "hand";
     if (D.readOnly && draws) { toast(RO_TIP); return; }
@@ -1817,7 +1792,7 @@ export function initEdit(D) {
       const s = SHAPES[E.shape];
       sb.innerHTML = icon(s.icon, 17);
       sb.setAttribute("aria-label", s.label);
-      if (!D.readOnly) sb.dataset.tip = `${s.label}  ${s.key}`;
+      if (!D.readOnly) sb.dataset.tip = `${s.label}  ${K(s.key)}`;
     }
     stage.dataset.tool = t;
     stage.classList.toggle("hand", t === "hand");

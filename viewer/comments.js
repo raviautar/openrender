@@ -731,7 +731,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
     if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key.length === 1 && (e.defaultPrevented || host.typingInto?.())) return;      // a letter typed into a selected text of an artboard
+    // (A key another tool took, like R on slides, still ends comment mode below; only C waits for it.)
+    if (e.key.length === 1 && (host.typingInto?.() || (e.defaultPrevented && !C.on))) return;      // a letter typed into a selected text of an artboard
     const k = e.key.toLowerCase();
     if (k === "c" && !e.shiftKey && singleKeys()) { e.preventDefault(); setMode(!C.on); }
     else if (C.on && "vhtasprolf".includes(k) && k.length === 1) setMode(false);
