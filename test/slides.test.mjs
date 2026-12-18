@@ -381,3 +381,15 @@ test("a dark background takes light text; a light one changes nothing", () => {
   const v = L.groundVars("#0f1b3d");
   assert.ok(!L.isDarkColour(v.ink) && !L.isDarkColour(v["ink-2"]) && !L.isDarkColour(v.accent));
 });
+
+test("an untitled deck takes its first slide's heading as its name; a name given by hand stays", async () => {
+  const a = (await call("POST", "/api/artifacts", { type: "slides" })).json;
+  assert.equal(a.title, "Untitled presentation");
+  await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "t", layout: "title" }] });
+  assert.equal((await call("GET", `/api/artifacts/${a.id}`)).json.title, "Untitled presentation");
+  await call("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "u", layout: "title", text: { title: "Acme Seed & Series A" }, before: "t" }] });
+  assert.equal((await call("GET", `/api/artifacts/${a.id}`)).json.title, "Acme Seed & Series A");
+  const b = (await call("POST", "/api/artifacts", { type: "slides", title: "Board pack" })).json;
+  await call("POST", `/api/artifacts/${b.id}/deck/ops`, { ops: [{ op: "slide.add", id: "t", layout: "title", text: { title: "Q4" } }] });
+  assert.equal((await call("GET", `/api/artifacts/${b.id}`)).json.title, "Board pack");
+});
