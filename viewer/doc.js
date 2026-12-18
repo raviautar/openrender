@@ -384,6 +384,10 @@ export async function startDoc(A, ctx) {
   hooks.dupTitle = dupTitle;
   function renderOutline() {
     dupTitle();
+    // A doc with more than one tab says which tab you're in, beside the outline button that lists them.
+    const many = D.info.tabs.length > 1, cur = D.info.tabs.find((t) => t.id === D.tab);
+    outlineBtn.classList.toggle("with-tab", many);
+    outlineBtn.innerHTML = DI.toc + (many ? `<span class="ob-tab">${esc(cur?.title || "")}</span>${icon("down", 12)}` : "");
     if (outlineCard) { outlineCard.innerHTML = outlineHtml(true); }
     pinned.hidden = !showOnPage;
     document.body.classList.toggle("doc-outline-on", showOnPage);

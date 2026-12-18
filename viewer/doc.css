@@ -45,6 +45,8 @@ body.chat-open #doc-stage, body.doc-panel-open #doc-stage { right: 360px; }
 body.doc-panel-open .subbar { right: 360px; }
 .doc-saved { color: var(--faint); font-size: 12px; margin-right: 6px; white-space: nowrap; }
 #doc-mode-btn { gap: 6px; }
+#doc-outline-btn.with-tab { width: auto; max-width: min(260px, 45vw); gap: 6px; padding: 0 8px 0 6px; display: inline-flex; align-items: center; color: var(--ink-2); font-size: 13.5px; }
+#doc-outline-btn .ob-tab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #doc-mode-btn.suggesting { color: var(--doc-ins); }
 
 .doc-wrap {
@@ -115,6 +117,8 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .blk.folded .hfold svg { transform: rotate(0deg); }
 .hfold svg { transform: rotate(90deg); transition: transform 0.12s; }
 .blk:hover > .hfold, .blk:hover > .hlink, .blk.folded > .hfold { opacity: 1; }
+/* A touch screen has no hover: the fold arrow and the heading's link show faintly instead of being invisible but tappable. */
+@media (hover: none) { .blk > .hfold, .blk > .hlink { opacity: 0.45; } }
 .hfold:hover, .hlink:hover { background: var(--hover); color: var(--ink); }
 
 .blk[data-type="bullet"], .blk[data-type="number"], .blk[data-type="check"], .blk[data-type="toggle"],
