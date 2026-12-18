@@ -411,7 +411,9 @@ export function initEdit(D) {
       const k = hit?.key || (hit?.content ? "b:" + hit.content : null);
       if (!k) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
       const keys = pick(k, e);
-      if (keys.every((x) => E.sel.has(x)) && !D.readOnly) { startMove(e, w, k, true, keys); return; }
+      // Boards never move under a finger: a phone shows one filling the screen, so every swipe would start on it.
+      const movable = !D.readOnly && keys.every((x) => E.sel.has(x) && keyType(x) !== "board");
+      if (movable) { startMove(e, w, k, true, keys); return; }
       touchPan(e, () => setSel(keys));
       return;
     }
@@ -450,12 +452,16 @@ export function initEdit(D) {
     }
     if (e.button !== 0 || E.tool !== "select" && E.tool !== "hand") return;
     if (E.editing) finishEdit();
+    const k = "b:" + file;
+    if (e.pointerType === "touch") {   // a finger on a board's name pans too; a tap selects the board
+      closePop();
+      touchPan(e, () => { D.inside?.exit(); setSel(pick(k, e)); });
+      return;
+    }
     D.inside?.exit();
     closePop();
     if (E.space || E.tool === "hand") { startPan(e); return; }
-    const k = "b:" + file;
     const keys = pick(k, e);
-    if (e.pointerType === "touch" && !keys.every((x) => E.sel.has(x))) { touchPan(e, () => setSel(keys)); return; }
     if (e.shiftKey) { if (E.sel.has(k)) for (const x of keys) E.sel.delete(x); else for (const x of keys) E.sel.add(x); renderOverlay(); return; }
     const was = keys.every((x) => E.sel.has(x));
     if (!was) setSel(keys);

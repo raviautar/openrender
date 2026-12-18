@@ -1008,7 +1008,7 @@ function stepBoard(d) {
 // leftmost), fitted to the screen with a small margin; pinch or Fit in the zoom menu show the rest.
 const NARROW = 640;
 function firstBoard() {
-  const list = S.boardsOnPage.filter((it) => it.b && [it.b.x, it.b.y, it.b.w, it.b.h].every(Number.isFinite));
+  const list = S.boardsOnPage.filter((it) => it.b && [it.b.x, it.b.y, it.b.w, it.b.h].every(Number.isFinite) && it.b.w > 0 && it.b.h > 0);
   if (!list.length) return null;
   const top = list.reduce((a, c) => (c.b.y < a.b.y ? c : a));
   const row = list.filter((it) => it.b.y < top.b.y + Math.min(top.b.h, it.b.h) / 2);   // starts beside the top one
@@ -1016,7 +1016,7 @@ function firstBoard() {
 }
 function openView() {
   const vw = stage.clientWidth, vh = stage.clientHeight;
-  const it = !EXPORTING && vw < NARROW ? firstBoard() : null;
+  const it = !EXPORTING && vw < NARROW && vh > 240 ? firstBoard() : null;
   if (!it) return fit();
   const { b } = it, pad = 12, top = 56;   // room for the board's name above it
   const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - top - 96) / b.h);

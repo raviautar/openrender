@@ -310,6 +310,22 @@ export function initBoardEdit(D) {
   });
   function startPan(e) { begin(e, panner.act(e)); }
 
+  // A finger on a phone: dragging moves the view, a tap selects (or opens a linked page), and only something
+  // already selected moves under a finger, so a swipe to look around can't shift a sticky.
+  function touchPan(e, tap) {
+    const a = panner.act(e, false), sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+        moved = true;
+        a.move(ev);
+      },
+      up(ev) { a.up(ev); if (!moved) tap?.(); },
+      cancel() { a.cancel(); },
+    });
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // A mention, a link to a page or a page card: a click (no drag) opens the page.
@@ -322,6 +338,13 @@ export function initBoardEdit(D) {
       return null;
     };
     const ref = hit ? refAt() : null;
+    if (e.pointerType === "touch" && !e.shiftKey) {
+      if (!hit) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
+      const ids = groupOf(hit);
+      if (E.sel.has(hit) && !D.readOnly) { startMove(e, w, ids, true, ref); return; }
+      touchPan(e, () => { if (ref) { setSel([]); D.openPage(ref); } else setSel(ids); });
+      return;
+    }
     if (hit) {
       const ids = groupOf(hit);
       if (e.shiftKey) {
