@@ -544,6 +544,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   const refuse = () => {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return true; }
     if (!I.src) { toast("A script made this element: ask your agent to change it"); return true; }
+    // A locked artboard keeps its inside as it is too.
+    if (I.file && D.canvas.boards[I.file]?.locked) { toast("Locked: unlock the artboard to change it"); return true; }
     return false;
   };
 
@@ -599,6 +601,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // it is written).
   async function commitEditsNow(file, build, label = "Edit", { edit = false } = {}) {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return null; }
+    if (D.canvas.boards[file]?.locked) { toast("Locked: unlock the artboard to change it"); return null; }
     const res = await write(file, build);
     if (!res) { D.reloadFrame(file); return null; }
     if (res.same) return res;
@@ -784,7 +787,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // caret where it was clicked. A table cell the same.
   async function editAt(file, w) {
     const b = D.canvas.boards[file];
-    if (!b || readOnly) return false;
+    if (!b || readOnly || b.locked) return false;
     const x = w.x - b.x, y = w.y - b.y;
     const run = await ask(file, "hit", { x, y });
     if (!run) return false;

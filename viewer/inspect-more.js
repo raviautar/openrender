@@ -331,6 +331,7 @@ export function initInspectMore(X) {
     if (!I.active) return false;
     if (!can()) { toast(X.readOnly ? RO : "A script made this element: ask your agent to change it"); return false; }
     if (locked()) { toast("Locked: unlock it to change it"); return false; }
+    if (D.canvas.boards[I.file]?.locked) { toast("Locked: unlock the artboard to change it"); return false; }
     return true;
   }
 

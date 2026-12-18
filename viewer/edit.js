@@ -470,7 +470,7 @@ export function initEdit(D) {
   for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { pressed = false; }, true);
   function drawnTakes(e, w, file) {
     const b = S.data?.boards?.[file];
-    if (e.shiftKey || !D.inside?.drawnAt || !b || b.w * S.z < DRAWN_MIN_PX) return;
+    if (e.shiftKey || !D.inside?.drawnAt || !b || b.locked || b.w * S.z < DRAWN_MIN_PX) return;
     const act = E.act, n = pressN;
     D.inside.drawnAt(file, w).then(async (run) => {
       if (!run || n !== pressN || act?.moved || (E.act && E.act !== act)) return;
