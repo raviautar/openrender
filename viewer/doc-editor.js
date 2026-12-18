@@ -1325,9 +1325,10 @@ export function createEditor(root, opts = {}) {
       else at = i + 1;
       E.blocks.splice(at, 0, ...list);
     }
-    // Something to type in after a block without words.
-    const last = list[list.length - 1];
-    if (!isText(last) && last.type !== "code" && !E.blocks[at + list.length]) {
+    // Something to type in after a block without words (at the end, or before another picture, rule or table), so the
+    // caret has a line to go to and the next picture dropped goes after this one.
+    const last = list[list.length - 1], after = E.blocks[at + list.length];
+    if (!isText(last) && last.type !== "code" && (!after || !isText(after) && after.type !== "code")) {
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
       withIds([p]);
       E.blocks.splice(at + list.length, 0, p);
@@ -1405,7 +1406,7 @@ export function createEditor(root, opts = {}) {
     if (!sel) return;
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
     const files = [...(cd.files || [])].filter((f) => /^(image|video)\//.test(f.type));
-    if (files.length && opts.uploadFile) { for (const f of files) insertMedia(f); return; }
+    if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
     if (sel.a.cell || b.type === "code") {
@@ -1474,12 +1475,22 @@ export function createEditor(root, opts = {}) {
     changed("shape");
   }
 
-  async function insertMedia(file) {
-    if (!opts.uploadFile) return;
-    try {
-      const src = await opts.uploadFile(file);
-      insertBlocks([{ type: "image", src, alt: file.type.startsWith("video/") ? "video" : file.name.replace(/\.[^.]+$/, ""), video: file.type.startsWith("video/") }]);
-    } catch (err) { opts.onToast?.(`Not added: ${err.message}`, true); }
+  async function insertMedia(file) { return insertMediaAll([file]); }
+  // Several files upload side by side but go in in the order they were picked, at the place they were dropped or
+  // pasted; a big file or several say so while they upload, so it doesn't look as if nothing happened.
+  async function insertMediaAll(files) {
+    if (!opts.uploadFile || !files.length) return;
+    const at = getSel() || restoreSel();
+    if (files.length > 1 || files.some((f) => f.size > 3e6)) opts.onToast?.(files.length > 1 ? `Adding ${files.length} files…` : `Adding ${files[0].name}…`);
+    const ups = files.map((f) => opts.uploadFile(f).then((src) => ({ f, src }), (err) => ({ f, err })));
+    let first = true;
+    for (const p of ups) {
+      const { f, src, err } = await p;
+      if (err) { opts.onToast?.(`Not added: ${err.message}`, true); continue; }
+      if (first && at) { try { if (byId(at.a.bid)) setSel(at.a, at.f); } catch {} }
+      first = false;
+      insertBlocks([{ type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") }]);
+    }
   }
 
   root.addEventListener("drop", (e) => {
@@ -1488,7 +1499,7 @@ export function createEditor(root, opts = {}) {
     e.preventDefault();
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
-    for (const f of files) insertMedia(f);
+    insertMediaAll(files);
   });
 
   // ---------- moving blocks (the drag handle)
@@ -1598,7 +1609,7 @@ export function createEditor(root, opts = {}) {
     root, byId, indexOf, els: E.els, setBlocks, replaceKeepingCaret, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
+    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },

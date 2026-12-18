@@ -320,7 +320,8 @@ export async function startDoc(A, ctx) {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = kind === "video" ? "video/*" : kind === "image" ? "image/*" : "image/*,video/*";
-    input.addEventListener("change", () => { for (const f of input.files) E.insertMedia(f); });
+    input.multiple = true;
+    input.addEventListener("change", () => { E.insertMediaAll([...input.files]); });
     input.click();
   }
   async function upload(file) {
