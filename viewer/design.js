@@ -684,8 +684,17 @@ function boardFileChanged(path) {
   thumbsSoon();          // its picture is taken again; the old one shows until the new one is in
   fire("boardfile", file);
   const it = S.items.get(file);
-  if (it?.frame) reloadFrame(it);
+  // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
+  if (it?.frame && api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file;
+  else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
+}
+// The typing in an artboard is written: a reload it held back now happens (inspect.js edited).
+function editWritten(file) {
+  if (S.reloadAfterEdit !== file) return;
+  S.reloadAfterEdit = null;
+  const it = S.items.get(file);
+  if (it?.frame) reloadFrame(it);
 }
 
 let reloading = false, reloadAgain = false;
@@ -1454,6 +1463,7 @@ const api = {
   setView, zoomAt, zoomTo, zoomToBox, zoomToSelection, stepBoard, fit, render, commit, preview, undo, redo, boardsFor, pageOf, boardUrl, boardHtmls,
   openFocus, showBoard, go, playOnCanvas, stopPlay, playing,
   get play() { return P; },
+  editWritten,
   noteEl: (id) => S.notes.get(id)?.el || null,
   item: (file) => S.items.get(file) || null,
   hideNote(id) { S.hideNote = id; syncNotes(); },

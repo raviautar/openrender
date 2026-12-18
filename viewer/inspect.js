@@ -825,6 +825,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
     }
+    D.editWritten?.(file);
     if (I.active && I.file === file) {
       const info = await ask(file, "info", { path: I.run });
       if (info && I.active && I.file === file) I.info = info;
