@@ -441,7 +441,7 @@ function viewItems() {
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
   if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
-  out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type) });
+  out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type, { readOnly: A.readOnly }) });
   return out;
 }
 
@@ -457,7 +457,7 @@ try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.
 document.addEventListener("keydown", (e) => {
   if (!(e.metaKey || e.ctrlKey) || e.key !== "/" || !A || e.target.closest?.("input, textarea, [contenteditable]")) return;
   e.preventDefault();
-  openShortcuts(A.type);
+  openShortcuts(A.type, { readOnly: A.readOnly });
 });
 
 // Turn into ▸ Doc or Design: a new artifact beside the deck (lib/turn-into.mjs), opened; the deck stays as it is.

@@ -584,3 +584,45 @@ test("design: Option held when a drag lets go leaves the original and puts a cop
   assert.deepEqual([last[0].note.x, last[0].note.y], [140, 420]);
   assert.ok(!calls.commits.some((ops) => ops.some((o) => o.op === "note.update" && o.id === "s1")), "the original stays");
 });
+
+test("design keys: Lock is Shift+Cmd+L (Cmd+L alone is the browser's); Cmd+[ never goes Back", () => {
+  const { calls } = designCanvas();
+  closeMenus();
+  down(stage, 150, 430); up(150, 430);
+  const n = calls.commits.length;
+  const plain = fire(document.body, "keydown", { key: "l", code: "KeyL", metaKey: true });
+  assert.equal(calls.commits.length, n, "Cmd+L locks nothing");
+  assert.equal(plain.defaultPrevented, false, "and stays the browser's");
+  fire(document.body, "keydown", { key: "L", code: "KeyL", metaKey: true, shiftKey: true });
+  assert.equal(calls.commits.length, n + 1);
+  assert.deepEqual(calls.commits.at(-1).map((o) => [o.op, o.id, o.set?.locked]), [["note.update", "s1", true]]);
+  const back = fire(document.body, "keydown", { key: "[", code: "BracketLeft", metaKey: true });
+  assert.equal(back.defaultPrevented, true, "Cmd+[ is Send backward here, not the browser's Back");
+  const plus = fire(document.body, "keydown", { key: "+", code: "BracketRight", metaKey: true });
+  assert.equal(plus.defaultPrevented, false, "a German + key (where ] sits on a US one) stays zoom");
+});
+
+test("menus: single-key hints (K, X, ], ⇧A) go while single-key shortcuts are off; ⌘ ones stay", async () => {
+  const { openMenu } = await import("../viewer/ui.js");
+  const items = [{ label: "Scale", hint: "K", onSelect() {} }, { label: "Flex", hint: "⇧A", onSelect() {} }, { label: "Copy", hint: "⌘C", onSelect() {} }];
+  const hints = () => [...document.querySelectorAll(".menu .hint")].map((h) => h.textContent);
+  closeMenus();
+  openMenu(document.body, items, { x: 10, y: 10 });
+  assert.deepEqual(hints(), ["K", "⇧A", "⌘C"]);
+  closeMenus();
+  const was = localStorage.getItem;
+  localStorage.getItem = (k) => (k === "oa-single-keys" ? "off" : null);
+  try {
+    const other = document.createElement("button");
+    document.body.append(other);
+    openMenu(other, items, { x: 10, y: 10 });
+    assert.deepEqual(hints(), ["⌘C"]);
+  } finally { localStorage.getItem = was; closeMenus(); }
+});
+
+test("shortcuts sheet on a read-only design: no editing keys, the view and copy ones stay", async () => {
+  const { readOnlyDesignKeys } = await import("../viewer/keys.js");
+  const names = readOnlyDesignKeys().flatMap(([, rows]) => rows.map(([n]) => n));
+  for (const gone of ["Undo", "Paste", "Delete", "Duplicate", "Lock or unlock", "Text", "Bold", "Remove fill", "Align left"]) assert.ok(!names.includes(gone), gone);
+  for (const kept of ["Copy", "Find", "Copy link", "Hand", "Fit artboards", "Zoom in"]) assert.ok(names.includes(kept), kept);
+});

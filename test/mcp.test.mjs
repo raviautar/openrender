@@ -152,9 +152,9 @@ test("a design built with the tools, live on the open page", async () => {
   assert.equal((await C.tool("add_note", { id, kind: "star", x: 0, y: 0 })).isError, true);
 
   const page = await C.ok("add_page", { id, name: "Settings" });
-  assert.equal(page.page, "p2");
-  const onP2 = await C.ok("add_board", { id, name: "Settings", page: "p2", w: 390, h: 844, html: "<p>Settings</p>" });
-  assert.deepEqual([onP2.x, onP2.y, onP2.page], [0, 0, "p2"]);
+  assert.match(page.page, /^pg[1-9A-Za-z]{6}$/);
+  const onP2 = await C.ok("add_board", { id, name: "Settings", page: page.page, w: 390, h: 844, html: "<p>Settings</p>" });
+  assert.deepEqual([onP2.x, onP2.y, onP2.page], [0, 0, page.page]);
   assert.equal((await C.tool("add_board", { id, name: "X", page: "p9", w: 1, h: 1, html: "x" })).isError, true);
   assert.equal((await C.tool("add_board", { id, name: "Welcome", w: 390, h: 844, html: "x" })).isError, true, "no clobbering");
   assert.equal((await C.tool("add_board", { id, name: "../evil", w: 390, h: 844, html: "x" })).isError, true);
@@ -178,14 +178,14 @@ test("a design built with the tools, live on the open page", async () => {
   assert.ok(!fs.existsSync(path.join(S.dataDir, "artifacts", id, "project", "Web-2.dc.html")), "the removed board's file is gone");
   assert.match(await C.ok("read_file", { id, path: "project/Details.dc.html" }), /<p>Changed<\/p>/);
 
-  const p2 = await C.ok("get_canvas", { id, page: "p2" });
+  const p2 = await C.ok("get_canvas", { id, page: page.page });
   assert.deepEqual(Object.keys(p2.boards), ["Settings.dc.html"]);
   assert.deepEqual(p2.notes, {});
 
   const info = await C.ok("get_artifact", { id });
   assert.equal(info.canvas.boards, 4);
   assert.deepEqual(info.canvas.pages.map((p) => p.boards), [3, 1]);
-  assert.match(await C.ok("open_url", { id, page: "p2" }), new RegExp(`/a/${id}#page-p2$`));
+  assert.match(await C.ok("open_url", { id, page: page.page }), new RegExp(`/a/${id}#page-${page.page}$`));
 });
 
 test("pages: rename and remove; the tools keep what the browser changed meanwhile", async () => {
@@ -196,7 +196,7 @@ test("pages: rename and remove; the tools keep what the browser changed meanwhil
   const refused = await C.tool("remove_page", { id, page: p.page });
   assert.equal(refused.isError, true);
   assert.match(refused.text, /force/);
-  assert.match(await C.ok("remove_page", { id, page: p.page, force: true }), /Removed page p2 and everything on it/);
+  assert.match(await C.ok("remove_page", { id, page: p.page, force: true }), new RegExp(`Removed page ${p.page} and everything on it`));
   assert.equal((await C.tool("remove_page", { id, page: "p1" })).isError, true, "the last page stays");
 
   // The person adds a sticky in the browser between the agent's read and its write: both stay.
