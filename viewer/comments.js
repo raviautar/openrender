@@ -18,6 +18,7 @@ import { singleKeys } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
+import { keepTouchFocus } from "./pinch.js";
 
 const PIN = 28;
 const GAP = 8;
@@ -233,6 +234,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     closePop();
     const { w, hit } = hitAt(e);
     startDraft(w, hit);
+    // From a finger: the phone's own mouse press after the tap would take the focus (and the keyboard) away.
+    if (e.pointerType === "touch" && C.draft && document.activeElement === C.draft.ta) keepTouchFocus(C.draft.ta);
   }, true);
   for (const type of ["dblclick", "contextmenu"]) {
     stage.addEventListener(type, (e) => { if (C.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
