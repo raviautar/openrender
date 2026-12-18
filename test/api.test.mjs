@@ -77,6 +77,30 @@ test("create, read, rename, pin, open, duplicate, delete", async () => {
   assert.equal((await call("PUT", `/api/artifacts/${id}`)).status, 405);
 });
 
+test("the trash: a delete lands there, restore brings it back, a delete there is for good; /trash is the home page", async () => {
+  const { id } = (await call("POST", "/api/artifacts", { type: "doc", title: "Binned" })).json;
+  const del = await call("DELETE", `/api/artifacts/${id}`);
+  assert.equal(del.status, 200);
+  assert.match(del.json.trashId, new RegExp(`^${id}-\\d+$`));
+  const trash = (await call("GET", "/api/trash")).json;
+  const e = trash.find((x) => x.trashId === del.json.trashId);
+  assert.equal(e.title, "Binned");
+  assert.equal(e.type, "doc");
+  const back = await call("POST", `/api/trash/${del.json.trashId}/restore`);
+  assert.equal(back.status, 200);
+  assert.equal(back.json.id, id);
+  assert.equal(back.json.url, `/a/${id}`);
+  assert.equal((await call("GET", `/api/artifacts/${id}`)).status, 200);
+  assert.equal((await call("POST", `/api/trash/${del.json.trashId}/restore`)).status, 404);
+  const again = (await call("DELETE", `/api/artifacts/${id}`)).json;
+  assert.equal((await call("DELETE", `/api/trash/${again.trashId}`)).json.purged, true);
+  assert.ok(!(await call("GET", "/api/trash")).json.some((x) => x.trashId === again.trashId));
+  assert.equal((await call("GET", `/api/trash/${again.trashId}/restore`)).status, 405);
+  const page = await call("GET", "/trash");
+  assert.equal(page.status, 200);
+  assert.ok(page.type.startsWith("text/html"));
+});
+
 test("read-only canvases refuse writes with 403", async () => {
   assert.equal((await call("PATCH", "/api/artifacts/demo", { title: "x" })).status, 403);
   assert.equal((await call("DELETE", "/api/artifacts/demo")).status, 403);

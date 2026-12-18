@@ -36,7 +36,7 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
         <button type="button" class="icon-btn chat-close" aria-label="Close chat">${icon("x", 16)}</button></div>
       <div class="chat-log" role="log" aria-live="polite"></div>
       <div class="chat-foot">
-        <div class="chat-box"><textarea rows="1" placeholder="Message the agent about this artifact" aria-label="Message the agent"></textarea>
+        <div class="chat-box"><textarea rows="1" placeholder="Message the agent about this render" aria-label="Message the agent"></textarea>
         <button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 15)}</button></div></div>`;
     document.body.append(panel);
     document.body.classList.add("chat-open");
@@ -84,7 +84,7 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
         <div class="bubble">${esc(m.text)}</div>
       </div>`;
     }
-    log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this artifact. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
+    log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
     if (atBottom || !html) log.scrollTop = log.scrollHeight;
   }
 

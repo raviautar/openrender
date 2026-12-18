@@ -1,4 +1,5 @@
-// OpenRender home: the gallery. Lists artifacts from /api/artifacts and keeps the list live from /api/events.
+// OpenRender home: the gallery. Lists renders from /api/artifacts and keeps the list live from /api/events.
+// At /trash it shows the trash instead: what was deleted, to restore or delete for good.
 
 import {
   api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER,
@@ -14,8 +15,9 @@ oldLink();
 window.addEventListener("hashchange", oldLink);
 
 const $ = (s, el = document) => el.querySelector(s);
+const TRASH = location.pathname === "/trash";
 const S = {
-  items: [], loaded: false,
+  items: [], loaded: false, trash: [],
   tab: "all", query: "", type: null,
   view: store("oa-view") === "list" ? "list" : "grid",
   renaming: null,          // id being renamed
@@ -36,7 +38,9 @@ $("#logo").innerHTML = icon("logo", 20);
 renderTiles();
 bind();
 syncThemeButton();
+setMode();
 refresh();
+flashFromArtifact();
 onEvents(() => scheduleRefresh(), () => refresh());
 setInterval(() => { if (!S.renaming) render(); }, 60000);   // "2m ago" keeps moving
 
@@ -48,10 +52,12 @@ function scheduleRefresh() {
 
 async function refresh() {
   try {
-    S.items = await api.list();
+    const [items, trash] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash)]);
+    S.items = items;
+    S.trash = trash;
     S.loaded = true;
   } catch (e) {
-    toast("Could not load the artifacts: " + e.message, { error: true });
+    toast("Could not load your renders: " + e.message, { error: true });
     return;
   }
   if (S.renaming) { S.dirty = true; renderSidebar(); return; }
@@ -60,13 +66,17 @@ async function refresh() {
 
 // ---------- what shows
 
+// Search ignores case and accents: "emoji" finds "Émoji". A type's name finds its renders too.
+const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 function visible() {
-  let list = S.items;
-  if (S.tab === "yours") list = list.filter((a) => !a.readOnly);
-  if (S.tab === "shared") list = [];
+  let list = TRASH ? S.trash : S.items;
+  if (!TRASH && S.tab === "yours") list = list.filter((a) => !a.readOnly);
   if (S.type) list = list.filter((a) => a.type === S.type);
-  const q = S.query.trim().toLowerCase();
-  if (q) list = list.filter((a) => a.title.toLowerCase().includes(q));
+  const q = fold(S.query.trim());
+  if (q) list = list.filter((a) => fold(a.title).includes(q) || fold(TYPES[a.type]?.one).includes(q) || fold(TYPES[a.type]?.label).includes(q));
+  // Pinned renders come first; the rest stay newest first.
+  if (!TRASH) list = [...list.filter((a) => a.pinned), ...list.filter((a) => !a.pinned)];
   return list;
 }
 
@@ -76,10 +86,13 @@ function render() {
 }
 
 function renderSidebar() {
-  const pinned = S.items.filter((a) => a.pinned);
+  // Pins keep their place (by title); Recents leaves out what is pinned, and counts a render made a moment ago
+  // (by an agent, say) as recent too.
+  const pinned = S.items.filter((a) => a.pinned).sort((a, b) => a.title.localeCompare(b.title));
   $("#pinned-group").hidden = !pinned.length;
   $("#pinned-list").innerHTML = pinned.map(sideLink).join("");
-  const recent = S.items.filter((a) => a.openedAt).sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt)).slice(0, 8);
+  const seen = (a) => Math.max(Date.parse(a.openedAt || 0) || 0, Date.parse(a.createdAt || 0) || 0);
+  const recent = S.items.filter((a) => !a.pinned && seen(a)).sort((a, b) => seen(b) - seen(a)).slice(0, 8);
   $("#recent-group").hidden = !recent.length;
   $("#recent-list").innerHTML = recent.map(sideLink).join("");
 }
@@ -90,9 +103,12 @@ function sideLink(a) {
 
 function renderResults() {
   const box = $("#results");
-  box.className = S.view;
+  box.className = TRASH ? "list" : S.view;
   const list = visible();
-  box.replaceChildren(...list.map((a) => (S.view === "grid" ? card(a) : row(a))));
+  // The tabs only mean something when some renders aren't yours to edit (pulled canvases).
+  $("#bar-row").hidden = TRASH || !S.items.some((a) => a.readOnly);
+  if ($("#bar-row").hidden && S.tab !== "all") S.tab = "all";
+  box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : S.view === "grid" ? card(a) : row(a))));
   // A filter is easy to forget: say it is on.
   const note = $("#filter-note");
   note.hidden = !S.type;
@@ -102,6 +118,7 @@ function renderResults() {
   }
   const empty = $("#empty");
   empty.hidden = !S.loaded || list.length > 0;
+  $("#trash-note").hidden = !TRASH || !list.length;
   if (!empty.hidden) empty.innerHTML = emptyText();
   if (S.flash) {
     box.querySelector(`[data-id="${CSS.escape(S.flash)}"]`)?.classList.add("flash");
@@ -110,24 +127,22 @@ function renderResults() {
 }
 
 function emptyText() {
-  if (S.tab === "shared") {
-    return `<span class="big">${icon("users", 28)}</span><h3>Nothing shared with you yet</h3>
-      <p>Artifacts other people share with you will show up here. Sharing comes in a later cycle.</p>`;
-  }
-  if (S.query.trim()) return `<h3>No artifacts match “${esc(S.query.trim())}”</h3><p>Try another word, or clear the search.</p>`;
+  if (S.query.trim()) return `<h3>Nothing matches “${esc(S.query.trim())}”</h3><p>Try another word, or clear the search.</p>`;
+  if (TRASH) return `<span class="big">${icon("trash", 28)}</span><h3>The trash is empty</h3><p>When you delete a render, it waits here until you delete it for good.</p>`;
   if (S.type) return `<h3>No ${esc(TYPES[S.type].label.toLowerCase())} yet</h3><p>Pick another type in the filter, or make one above.</p>`;
   return `<span class="big">${icon("logo", 28)}</span><h3>Nothing here yet</h3>
     <p>Make something new above, or connect an agent: add the OpenRender plugin to Claude Code, or the MCP server to any MCP client.</p>
     <p>From a shell: <code>openrender help</code></p>`;
 }
 
-function timeOf(a) {
+// When it was last edited or opened, whichever is later, saying which.
+function whenOf(a) {
   const o = Date.parse(a.openedAt || 0) || 0, u = Date.parse(a.updatedAt || 0) || 0;
-  return o >= u ? a.openedAt : a.updatedAt;
+  return o > u && a.openedAt ? `Opened ${relTime(a.openedAt)}` : `Edited ${relTime(a.updatedAt)}`;
 }
 
 function flags(a) {
-  return (a.pinned ? `<span title="Pinned">${icon("pin", 14)}</span>` : "")
+  return (a.pinned ? `<span class="pinned" title="Pinned">${icon("pin", 14)}</span>` : "")
     + (a.readOnly ? `<span title="Read-only: a pulled canvas. Duplicate it to edit.">${icon("lock", 14)}</span>` : "");
 }
 
@@ -138,7 +153,7 @@ function card(a) {
   el.innerHTML = `<a class="card-link" href="${esc(a.url)}">
       <div class="thumb">${thumb(a)}</div>
       <span class="card-title">${esc(a.title)}</span>
-      <span class="card-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · ${esc(relTime(timeOf(a)))}</span><span class="flags">${flags(a)}</span></span>
+      <span class="card-meta"><span class="meta-text">${esc(TYPES[a.type]?.one || a.type)} · ${esc(whenOf(a))}</span><span class="flags">${flags(a)}</span></span>
     </a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".more").addEventListener("click", (e) => { e.preventDefault(); itemMenu(a, e.currentTarget); });
@@ -150,8 +165,7 @@ function row(a) {
   const el = document.createElement("div");
   el.className = "row";
   el.dataset.id = a.id;
-  const o = Date.parse(a.openedAt || 0) || 0, u = Date.parse(a.updatedAt || 0) || 0;
-  const when = o >= u && a.openedAt ? `Opened ${relTime(a.openedAt)}` : `Edited ${relTime(a.updatedAt)}`;
+  const when = whenOf(a);
   el.innerHTML = `<a class="row-link" href="${esc(a.url)}">${typeMark(a.type, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span class="flags">${flags(a)}</span><span>${esc(when)}</span></span></a>
@@ -159,6 +173,49 @@ function row(a) {
   el.querySelector(".more").addEventListener("click", (e) => { e.preventDefault(); itemMenu(a, e.currentTarget); });
   el.addEventListener("contextmenu", (e) => { e.preventDefault(); itemMenu(a, null, e.clientX, e.clientY); });
   return el;
+}
+
+// A row in the trash: what it was, when it went, and the two ways out.
+function trashRow(a) {
+  const el = document.createElement("div");
+  el.className = "row trash-row";
+  el.dataset.id = a.trashId;
+  el.innerHTML = `<div class="row-link">${typeMark(a.type, 22, 14)}
+      <span class="row-title">${esc(a.title)}</span>
+      <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></div>
+    <button type="button" class="btn small restore">${icon("undo", 14)}<span>Restore</span></button>
+    <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
+  el.querySelector(".restore").addEventListener("click", () => restore(a));
+  const menu = (anchor, x, y) => openMenu(anchor, [
+    { label: "Restore", icon: "undo", onSelect: () => restore(a) },
+    "-",
+    { label: "Delete for good", icon: "trash", danger: true, onSelect: () => purge(a) },
+  ], { align: "right", x, y });
+  el.querySelector(".more").addEventListener("click", (e) => menu(e.currentTarget));
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); menu(null, e.clientX, e.clientY); });
+  return el;
+}
+
+async function restore(a) {
+  try {
+    const back = await api.restore(a.trashId);
+    toast(`Restored “${back.title}”`, { action: { label: "Open", onClick: () => { location.href = back.url; } } });
+    await refresh();
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function purge(a) {
+  const ok = await confirmDialog({
+    title: `Delete “${a.title}” for good?`,
+    body: "It's gone for good, with its versions and comments. This can't be undone.",
+    confirm: "Delete for good", danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api.purge(a.trashId);
+    toast(`Deleted “${a.title}” for good`);
+    await refresh();
+  } catch (e) { toast(e.message, { error: true }); }
 }
 
 // A card's picture: a design's first page as boxes, or the type's icon on a white sheet.
@@ -267,8 +324,8 @@ function renderTiles() {
     return `<button type="button" class="tile" data-type="${t}" ${soon ? `aria-disabled="true" data-tip="${esc(info.label)} arrive in a later cycle"` : `data-tip="New ${esc(info.one.toLowerCase())}"`}
         aria-label="${soon ? `${esc(info.label)}, soon` : `New ${esc(info.one.toLowerCase())}`}">
       <span class="face">${icon(t, 36)}${soon ? '<span class="soon">Soon</span>' : ""}</span>
-      <span class="name">${esc(info.label)}</span></button>`;
-  }).join("") + `<button type="button" class="tile more" aria-label="All types" aria-haspopup="menu" aria-expanded="false"><span class="face">${icon("plus", 18)}</span></button>`;
+      <span class="name">${esc(info.one)}</span></button>`;
+  }).join("") + `<button type="button" class="tile more" aria-label="More types" aria-haspopup="menu" aria-expanded="false" data-tip="More types"><span class="face">${icon("more", 22)}</span><span class="name">More</span></button>`;
   for (const b of tiles.querySelectorAll(".tile[data-type]")) {
     b.addEventListener("click", () => { if (TYPES[b.dataset.type].creatable) createAndOpen(b.dataset.type); });
   }
@@ -277,7 +334,7 @@ function renderTiles() {
 
 function newMenu(anchor, align = "left") {
   openMenu(anchor, MENU_ORDER.map((t) => ({
-    label: TYPES[t].label,
+    label: TYPES[t].one,
     iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
     disabled: !TYPES[t].creatable,
     badge: TYPES[t].creatable ? null : "Soon",
@@ -305,6 +362,7 @@ function itemMenu(a, anchor, x, y) {
   if (!a.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: () => startRename(a.id) });
   items.push({ label: a.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: () => duplicate(a) });
   items.push({ label: a.pinned ? "Unpin" : "Pin", icon: a.pinned ? "unpin" : "pin", onSelect: () => setPinned(a, !a.pinned) });
+  items.push({ label: "Copy link", icon: "link", onSelect: () => copyLink(a) });
   if (!a.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(a) });
   openMenu(anchor, items, { align: "right", x, y });
 }
@@ -321,22 +379,40 @@ async function duplicate(a) {
 async function setPinned(a, pinned) {
   try {
     await api.patch(a.id, { pinned });
+    toast(pinned ? `Pinned “${a.title}”: it shows first` : `Unpinned “${a.title}”`);
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function copyLink(a) {
+  const url = new URL(a.url, location.href).href;
+  try { await navigator.clipboard.writeText(url); toast("Link copied"); }
+  catch { toast(url); }
 }
 
 async function remove(a) {
   const ok = await confirmDialog({
     title: `Delete “${a.title}”?`,
-    body: "It moves to the trash folder in OpenRender' data on this computer, and leaves this list.",
+    body: "It moves to the Trash, where you can restore it.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;
   try {
-    await api.remove(a.id);
-    toast(`Deleted “${a.title}”`);
+    const r = await api.remove(a.id);
+    deletedToast(a.title, r.trashId);
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
+}
+
+function deletedToast(title, trashId) {
+  toast(`Moved “${title}” to the Trash`, trashId ? { ms: 10000, action: { label: "Undo", onClick: () => restore({ trashId }) } } : {});
+}
+
+// A render deleted or duplicated on its own page says so here, where that page sends you.
+function flashFromArtifact() {
+  let f = null;
+  try { f = JSON.parse(sessionStorage.getItem("oa-flash") || "null"); sessionStorage.removeItem("oa-flash"); } catch {}
+  if (f?.deleted) deletedToast(f.deleted, f.trashId);
 }
 
 // Rename in place: the title becomes a field; Enter or leaving it saves, Esc cancels.
@@ -402,6 +478,26 @@ function closeSearch() {
   $("#search-box").hidden = true;
   $("#btn-search").hidden = false;
   render();
+}
+
+// Home or the trash: the heading, the sidebar's current item, and the controls that make sense there.
+function setMode() {
+  $(TRASH ? "#side-trash" : "#side-home").classList.add("active");
+  $(TRASH ? "#side-trash" : "#side-home").setAttribute("aria-current", "page");
+  if (!TRASH) return;
+  document.title = "Trash · OpenRender";
+  $("#heading").textContent = "Trash";
+  $(".make").hidden = true;
+  $("#trash-note").hidden = false;
+  for (const b of ["#btn-filter", "#btn-view", "#btn-new"]) $(b).hidden = true;
+}
+
+// Below 760px the sidebar is a drawer, opened from the button by the heading.
+function setDrawer(open) {
+  document.body.classList.toggle("nav-open", open);
+  $("#scrim").hidden = !open;
+  $("#nav-open").setAttribute("aria-expanded", String(open));
+  if (open) $("#sidebar").querySelector("a, button")?.focus();
 }
 
 function syncThemeButton() {
@@ -470,8 +566,16 @@ function bind() {
     });
   }
 
+  $("#nav-open").addEventListener("click", () => setDrawer(!document.body.classList.contains("nav-open")));
+  $("#scrim").addEventListener("click", () => setDrawer(false));
+  $("#sidebar").addEventListener("click", (e) => { if (e.target.closest("a")) setDrawer(false); });
+  $("#side-search").addEventListener("click", () => setDrawer(false));
+  matchMedia("(min-width: 761px)").addEventListener("change", (e) => { if (e.matches) setDrawer(false); });
+
   document.addEventListener("keydown", (e) => {
-    if (e.key === "/" && !e.target.closest("input, textarea, [contenteditable]")) { e.preventDefault(); openSearch(); }
+    if (e.key === "Escape" && document.body.classList.contains("nav-open")) { setDrawer(false); $("#nav-open").focus(); return; }
+    const typing = e.target.closest("input, textarea, [contenteditable]");
+    if ((e.key === "/" && !typing) || (e.key === "k" && (e.metaKey || e.ctrlKey))) { e.preventDefault(); openSearch(); }
   });
   window.addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
   window.addEventListener("blur", closeMenu);

@@ -4,6 +4,7 @@
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  menu: '<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>',
   minus: '<path d="M5 12h14"/>',
   numbered: '<path d="M10 6.5h10M10 12h10M10 17.5h10"/><path d="M4.5 5l1-.5v4M4 15.2c.3-.6 1.9-.8 1.9.3 0 .8-1.9 1.6-1.9 2.5h2"/>',
   heat: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/><rect x="12" y="4" width="8" height="8" fill="currentColor" stroke="none" opacity=".55"/><rect x="4" y="12" width="8" height="8" fill="currentColor" stroke="none" opacity=".25"/>',
@@ -146,14 +147,15 @@ export function icon(name, size = 16, cls = "") {
 export const TYPES = {
   doc: { label: "Docs", one: "Doc", creatable: true },
   slides: { label: "Slides", one: "Slides", creatable: true },
-  design: { label: "Design", one: "Design", creatable: true },
   sheet: { label: "Sheets", one: "Sheet", creatable: true },
-  data: { label: "Data", one: "Dashboard", creatable: true },
-  whiteboard: { label: "Whiteboard", one: "Whiteboard", creatable: true },
-  "design-system": { label: "Design system", one: "Design system", creatable: true },
+  design: { label: "Designs", one: "Design", creatable: true },
+  data: { label: "Dashboards", one: "Dashboard", creatable: true },
+  whiteboard: { label: "Whiteboards", one: "Whiteboard", creatable: true },
+  "design-system": { label: "Design systems", one: "Design system", creatable: true },
 };
+// One order everywhere: the tiles, the New menus and the filter.
 export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard"];
-export const MENU_ORDER = ["doc", "slides", "design", "sheet", "data", "whiteboard", "design-system"];
+export const MENU_ORDER = [...TILE_ORDER, "design-system"];
 
 export function typeMark(type, size = 22, iconSize = 14) {
   return `<span class="type-mark" data-type="${type}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
@@ -193,6 +195,9 @@ export const api = {
   patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
   remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
   duplicate: (id) => req("POST", `/api/artifacts/${enc(id)}/duplicate`),
+  trash: () => req("GET", "/api/trash"),
+  restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
+  purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
   turnInto: (id, to) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { to }),
 };

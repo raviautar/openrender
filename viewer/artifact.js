@@ -37,14 +37,14 @@ for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(e
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Could not open this artifact", e.message));
+start().catch((e) => showGone("Could not open this render", e.message));
 
 async function start() {
   try {
     const pre = takePrefetch("meta");
     A = await (pre ? pre.catch(() => api.get(id)) : api.get(id));
   } catch (e) {
-    showGone("No artifact here", `There is no artifact with the id “${id}”. It may have been deleted.`);
+    showGone("Nothing here", `There is no render with the id “${id}”. It may have been deleted${HOSTED ? "" : ": look in the Trash"}.`);
     return;
   }
   renderBar();
@@ -474,13 +474,15 @@ async function togglePin() {
 async function remove() {
   const ok = await confirmDialog({
     title: `Delete “${A.title}”?`,
-    body: HOSTED ? "It hangs out in the trash for 30 days, in case you change your mind." : "It moves to the trash folder in OpenRender' data on this computer.",
+    body: HOSTED ? "It hangs out in the trash for 30 days, in case you change your mind." : "It moves to the Trash, where you can restore it.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;
   try {
     deleting = true;
-    await api.remove(A.id);
+    const r = await api.remove(A.id);
+    // Home says it went, with an Undo.
+    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null })); } catch {}
     location.href = HOME;
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
@@ -523,7 +525,7 @@ function onEvent(evt) {
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
-    if (!deleting) showGone("This artifact was deleted", "It is in the trash folder now.");
+    if (!deleting) showGone("This render was deleted", HOSTED ? "It is in the trash now." : "It is in the Trash now, where you can restore it.");
     return;
   }
   if (evt.type === "renamed" && evt.title) {
@@ -553,6 +555,6 @@ function showStageMessage(title, body, type = A.type) {
 function showGone(title, body) {
   const el = $("#gone");
   el.hidden = false;
-  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p><a class="btn primary" href="${HOME}" data-home>${HOME === "/" ? "Back to artifacts" : "Back to your renders"}</a></div>`;
+  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p><a class="btn primary" href="${HOME}" data-home>${HOME === "/" ? "Back to renders" : "Back to your renders"}</a></div>`;
   document.title = "OpenRender";
 }

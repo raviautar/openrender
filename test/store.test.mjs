@@ -104,6 +104,39 @@ test("delete moves the folder to the trash; read-only canvases cannot be deleted
   assert.equal(code(() => store.remove("demo")), 403);
 });
 
+test("the trash lists what was deleted; restore brings it back, purge deletes it for good", (t) => {
+  const { store } = setup(t);
+  const d = store.create({ type: "doc", title: "Plans" });
+  const w = store.create({ type: "whiteboard", title: "Board" });
+  const r1 = store.remove(d.id);
+  const r2 = store.remove(w.id);
+  const trash = store.listTrash();
+  assert.deepEqual(trash.map((e) => e.title).sort(), ["Board", "Plans"]);
+  const e = trash.find((x) => x.trashId === r1.trashId);
+  assert.equal(e.id, d.id);
+  assert.equal(e.type, "doc");
+  assert.ok(Date.parse(e.deletedAt) > 0);
+  const back = store.restore(r1.trashId);
+  assert.equal(back.id, d.id);
+  assert.equal(back.title, "Plans");
+  assert.ok(store.list().some((a) => a.id === d.id));
+  assert.ok(!store.listTrash().some((x) => x.trashId === r1.trashId));
+  assert.equal(code(() => store.restore(r1.trashId)), 404);
+  // Its id taken meanwhile: it comes back under a new one.
+  const r3 = store.remove(d.id);
+  store.create({ type: "doc" });
+  fs.mkdirSync(path.join(store.artifactsDir, d.id));
+  fs.writeFileSync(path.join(store.artifactsDir, d.id, "artifact.json"), JSON.stringify({ id: d.id, type: "doc", title: "Other" }));
+  const again = store.restore(r3.trashId);
+  assert.notEqual(again.id, d.id);
+  assert.equal(again.title, "Plans");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(store.artifactsDir, again.id, "artifact.json"), "utf8")).id, again.id);
+  assert.deepEqual(store.purge(r2.trashId), { trashId: r2.trashId, purged: true });
+  assert.equal(store.listTrash().length, 0);
+  assert.equal(code(() => store.purge(r2.trashId)), 404);
+  for (const bad of ["../x-1234567890123", "x", "", null]) assert.equal(code(() => store.restore(bad)), 404);
+});
+
 test("file paths stay inside the artifact", (t) => {
   const { store, base } = setup(t);
   const d = store.create({ type: "design" });

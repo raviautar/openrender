@@ -448,7 +448,7 @@ export async function startDoc(A, ctx) {
   // ---------- New ▾
 
   $("#doc-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
-    label: TYPES[t].label, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
+    label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
     disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
     onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
   }))));

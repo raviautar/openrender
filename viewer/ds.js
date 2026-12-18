@@ -104,7 +104,7 @@ export async function startDs(A, ctx = {}) {
   right.insertAdjacentHTML("afterbegin", `<span class="split" id="ds-comments-split"><button type="button" class="icon-btn" id="ds-comments" aria-pressed="false" aria-label="Comments" data-tip="Comments" data-tip-pos="left">${icon("comment", 16)}</button><button type="button" class="icon-btn caret" id="ds-comments-more" aria-label="Comment options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="ds-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
   $("#ds-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
-    label: TYPES[t].label, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
+    label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
     onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
   }))));
   $(".ds-sections-btn").addEventListener("click", (e) => openMenu(e.currentTarget, navItems().map((s) => ({ label: s.label, onSelect: () => go(s.id) }))));
