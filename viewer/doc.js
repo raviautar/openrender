@@ -75,7 +75,8 @@ export async function startDoc(A, ctx) {
 
   const E = createEditor(stage.querySelector(".doc-editor"), {
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
-    onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); sideSoon(); },
+    // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
+    onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel) => bars.slashTyped(sel),
@@ -585,9 +586,14 @@ export async function startDoc(A, ctx) {
   $("#comments-split").hidden = false;
   cBtn.dataset.tip = "Comments";
   function syncCommentsBtn() { cBtn.setAttribute("aria-pressed", String(side.panelKind === "comments")); }
+  // Words selected when the button is pressed are commented on (the press itself mustn't take the selection away).
+  let selAtPress = null;
+  cBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  cBtn.addEventListener("pointerdown", () => { const s = E.getSel(); selAtPress = s && !s.collapsed ? s : null; });
   cBtn.addEventListener("click", () => {
-    const sel = E.getSel();
-    if (sel && !sel.collapsed) { side.startComment(); return; }
+    const sel = E.getSel() || selAtPress;
+    selAtPress = null;
+    if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } side.startComment(); return; }
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
   });
@@ -689,14 +695,23 @@ export async function startDoc(A, ctx) {
     marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
     renamed: (title) => hooks.renamed(title),
     // Find and replace, in the tab on screen: one match (the one find shows) or all of them as one Undo. Words in
-    // text and code; not in tables or while suggesting (a suggestion per match is for another day).
+    // text, code and table cells (a match across two cells stays). While suggesting, each match in a line becomes a
+    // suggestion of the new words.
     // Find closed with nothing to land on (no match left after Replace all): the caret goes back into the doc, so
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
     async replaceIn(q, w, all, hit) {
       if (E.readOnly) { if (D.version) toast("Back to the current version to replace words"); return null; }
-      if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return null; }
       if (!q) return 0;
+      if (D.mode === "suggest") {
+        // Suggested, not changed: the match stays in the doc, so Replace goes on to the next one.
+        const list = [];
+        if (!all) { if (hit && hit.tab === D.tab && E.blocks[hit.bi]?.inl) list.push({ bi: hit.bi, at: hit.at, len: hit.len }); }
+        else E.blocks.forEach((b, bi) => { if (b.inl) for (const [at, len] of matchesIn(plainOf(b), q)) list.push({ bi, at, len }); });
+        const n = side.suggestReplace(list, w);
+        toast(n ? `Suggested ${n === 1 ? "a change" : `${n} changes`}` : list.length ? "Already suggested" : "Only words in lines can be suggested over");
+        return all ? null : 0;
+      }
       const swap = (b, at, n) => {
         // The new words take the style of the first one they replace (bold, a link, code).
         const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
@@ -722,13 +737,37 @@ export async function startDoc(A, ctx) {
         }
         b.raw = null; b.dirty = true;
       };
-      const words = (b) => (b.inl ? plainOf(b) : b.type === "code" ? b.text || "" : null);
+      const words = (b) => (b.inl || b.type === "table" ? plainOf(b) : b.type === "code" ? b.text || "" : null);
+      // A table's words are its cells, a tab between cells and a line between rows: a match inside one cell changes
+      // that cell's words (as a line's), one across cells is left.
+      const cellAt = (b, at, n) => {
+        let pos = 0;
+        for (let r = 0; r < b.rows.length; r++) {
+          for (let c = 0; c < b.rows[r].length; c++) {
+            const len = plainRuns(b.rows[r][c]).length;
+            if (at >= pos && at + n <= pos + len) return { r, c, off: at - pos };
+            pos += len + 1;
+          }
+        }
+        return null;
+      };
+      const swapAny = (b, at, n) => {
+        if (b.type !== "table") { swap(b, at, n); return true; }
+        const p = cellAt(b, at, n);
+        if (!p) return false;
+        const cell = { inl: b.rows[p.r][p.c] };
+        swap(cell, p.off, n);
+        b.rows = b.rows.map((row, r) => (r === p.r ? row.map((x, c) => (c === p.c ? cell.inl : x)) : row));
+        b.raw = null; b.dirty = true;
+        return true;
+      };
       if (!all) {
         if (!hit || hit.tab !== D.tab) return 0;
         const b = E.blocks[hit.bi];
         const m = b && matchesIn(words(b) ?? "", q).find(([at]) => at === hit.at);
         if (!m) return 0;
-        E.updateBlock(b.id, (x) => swap(x, m[0], m[1]));
+        if (b.type === "table" && !cellAt(b, m[0], m[1])) return 0;
+        E.updateBlock(b.id, (x) => swapAny(x, m[0], m[1]));
         return 1;
       }
       let count = 0;
@@ -737,8 +776,7 @@ export async function startDoc(A, ctx) {
         const p = words(b);
         if (p == null) continue;
         const at = matchesIn(p, q);
-        for (const [k, n] of at.reverse()) swap(b, k, n);
-        count += at.length;
+        for (const [k, n] of at.reverse()) if (swapAny(b, k, n)) count++;
       }
       if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
       return count;

@@ -243,3 +243,14 @@ test("addresses in styled words, after = or : or quotes, and before a hard break
   const bs = serializeDoc([{ type: "p", inl: [{ text: "x", link: "https://a.io/x\\y" }], indent: 0, attrs: {} }]);
   assert.equal(parseDoc(bs)[0].inl[0].link, "https://a.io/x\\y");
 });
+
+test("a picture set left or right keeps its side (GitHub's align) and its width", () => {
+  const md = '<img src="assets/a.png" alt="team" width="40%" align="right">\n';
+  const [b] = parseDoc(md);
+  assert.equal(b.float, "right");
+  assert.equal(b.width, 40);
+  assert.equal(canon(md), md);
+  assert.equal(canon('<img src="a.png" alt="" align="left">\n'), '<img src="a.png" alt="" align="left">\n');
+  assert.equal(parseDoc('<img src="a.png" align="center">\n')[0].float, undefined);
+  assert.match(docHtml(parseDoc(md), { title: "t" }) || "", /float:right/);
+});

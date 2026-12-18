@@ -72,6 +72,20 @@ export function createEditor(root, opts = {}) {
       return "";
     }
     let h = escHtml(text).replace(/\n/g, "<br>");
+    // An address inside bold, italic or struck words isn't a link in the words (one would split the style on save),
+    // but it shows and opens as one, as GitHub shows it (data-bare: the link card only opens or copies it).
+    if (!r.link && !r.code && (r.b || r.i || r.s || r.u) && /https?:\/\/|www\./i.test(text)) {
+      h = "";
+      let last = 0;
+      for (const m of text.matchAll(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<>]+)/gi)) {
+        const url = bareUrl(m[2]);
+        if (!url) continue;
+        const at = m.index + m[1].length;
+        h += escHtml(text.slice(last, at)).replace(/\n/g, "<br>") + `<a href="${escHtml(urlHref(url))}" data-href="${escHtml(urlHref(url))}" data-bare="1">${escHtml(url)}</a>`;
+        last = at + url.length;
+      }
+      h += escHtml(text.slice(last)).replace(/\n/g, "<br>");
+    }
     if (r.code) h = `<code>${h}</code>`;
     if (r.u) h = `<u>${h}</u>`;
     if (r.s) h = `<s>${h}</s>`;
@@ -181,7 +195,9 @@ export function createEditor(root, opts = {}) {
       case "image": {
         el.contentEditable = "false";
         const src = escHtml(assetUrl(b.src));
-        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false"${b.width ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
+        // Set left or right, the picture floats and the words after it run beside it (doc.css).
+        if (b.float && !b.video) { el.classList.add("float-" + b.float); el.style.setProperty("--w", (b.width || 50) + "%"); }
+        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
         // An image that can't load shows a quiet box in its place, with its description.
         el.querySelector("figure > img")?.addEventListener("error", (e) => {
           const fig = e.target.parentElement;
@@ -1192,6 +1208,10 @@ export function createEditor(root, opts = {}) {
     if (t.closest(".hfold")) { fold(b); return; }
     if (t.closest(".hlink")) { opts.onHeadingLink?.(b); return; }
     if (t.closest(".code-copy")) { opts.onCopyCode?.(b.text || ""); return; }
+    // While suggesting, what only changes a block's shape (a code language, a table's size, a date or a choice) waits
+    // for Editing: a suggestion carries words, not these.
+    const shape = !E.readOnly && opts.suggesting?.() && (t.closest(".code-lang") ? "change the code language" : t.closest(".tbl-add") ? "add rows or columns" : t.closest(".atom:not(.fnref)") ? "change it" : "");
+    if (shape) { opts.onToast?.(`Switch to Editing to ${shape}`); return; }
     if (t.closest(".code-lang") && !E.readOnly) { opts.onCodeLang?.(t.closest(".code-lang"), b, LANGS, (lang) => { remember(true); b.lang = lang === "auto" ? "" : lang; dirty(b); draw(b); changed(); }); return; }
     if (t.closest(".tbl-add") && !E.readOnly) {
       remember(true);

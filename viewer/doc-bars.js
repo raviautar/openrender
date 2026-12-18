@@ -257,7 +257,7 @@ export function initDocBars(ctx) {
       { label: "Strikethrough", iconHtml: DI.strike, hint: K("⇧⌘X"), onSelect: () => { E.toggleMark("s"); syncBar(); } },
     ]);
     if (a === "color" || a === "bg") return colorCard(b, a);
-    if (a === "list") return openMenu(b, listItems());
+    if (a === "list") return page.suggesting?.() ? toast("Switch to Editing to make a list") : openMenu(b, listItems());
     if (a === "spacing") return openMenu(b, [1, 1.15, 1.5, 2].map((v) => ({ label: String(v), checked: (E.state()?.spacing || 1) === v, onSelect: () => E.setAttr("spacing", v) })));
     if (a === "align") return openMenu(b, [["left", "Align left", DI.alignLeft], ["center", "Align center", DI.alignCenter], ["right", "Align right", DI.alignRight], ["justify", "Justify", DI.alignJustify]].map(([v, l, ic]) => ({ label: l, iconHtml: ic, checked: (E.state()?.align || "left") === v, onSelect: () => E.setAttr("align", v) })));
     if (a === "link") return linkMenu(b);
@@ -412,8 +412,8 @@ export function initDocBars(ctx) {
     const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
         <a class="lp-url" href="${esc(href)}" title="${esc(href)}">${esc(shown)}</a>
         <button type="button" class="icon-btn" data-a="copy" aria-label="Copy link" data-tip="Copy link">${icon("copy", 14)}</button>
-        <button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
-        <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button></div>`, "lk-card");
+        ${linkEl.dataset.bare ? "" : `<button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
+        <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button>`}</div>`, "lk-card");
     c.addEventListener("mousedown", (e) => { if (!e.target.closest("a")) e.preventDefault(); });
     c.addEventListener("click", (e) => {
       if (e.target.closest(".lp-url")) { e.preventDefault(); closeCard(); openLink(href); return; }
@@ -600,7 +600,7 @@ export function initDocBars(ctx) {
       { label: "Image…", iconHtml: DI.media, onSelect: () => run("image") },
       { label: "Video…", iconHtml: DI.video, onSelect: () => run("video") },
     ]);
-    if (d === "list") openMenu(b, listItems());
+    if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, listItems()); }
     if (d === "plus") openMenu(b, [
       { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
       { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
@@ -786,7 +786,13 @@ export function initDocBars(ctx) {
       if (b.type === "image" && !b.video) {
         items.push({ label: "Describe the picture", icon: "edit", onSelect: () => altCard(id) });
         // Smaller pictures sit in the middle of the page; Original is as big as it is, up to the page's width.
-        items.push({ label: "Size", icon: "image", items: [[33, "Small"], [50, "Medium"], [75, "Large"], [0, "Original"]].map(([w, l]) => ({ label: l, checked: (b.width || 0) === w, onSelect: () => upd((x) => { if (w) x.width = w; else delete x.width; }) })) });
+        // (Set left or right it needs a share of the page: no Original.)
+        items.push({ label: "Size", icon: "image", items: [[33, "Small"], [50, "Medium"], [75, "Large"], [0, "Original"]].filter(([w]) => w || !b.float).map(([w, l]) => ({ label: l, checked: (b.width || 0) === w, onSelect: () => upd((x) => { if (w) x.width = w; else delete x.width; }) })) });
+        // Left or right: the words go beside it (a picture that was full width becomes half the page to leave them room).
+        items.push({ label: "Position", icon: "alignLeft", items: [["", "In the middle"], ["left", "Left, words beside it"], ["right", "Right, words beside it"]].map(([f, l]) => ({ label: l, checked: (b.float || "") === f, onSelect: () => upd((x) => {
+          if (f) { if (!x.float) x.preFloatWidth = x.width || 0; x.float = f; if (!x.width || x.width > 75) x.width = 50; }
+          else { delete x.float; if (x.preFloatWidth != null) { if (x.preFloatWidth) x.width = x.preFloatWidth; else delete x.width; delete x.preFloatWidth; } }
+        }) })) });
       }
       if (b.type === "callout") items.push({ label: "Callout type", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
       items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
