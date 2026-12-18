@@ -7,7 +7,7 @@
 // same way, without moving the caret.
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
-import { parseDoc, headings, readText, plainOf, slug } from "./doc-md.js";
+import { parseDoc, serializeDoc, headings, readText, plainOf, slug } from "./doc-md.js";
 import { merge3, mapOffset } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
@@ -202,7 +202,7 @@ export async function startDoc(A, ctx) {
     preTab = null;
     const r = pre?.tab === t.id ? pre : await req("GET", `${base}/tabs/${enc(t.id)}`);
     D.tab = r.tab;
-    D.baseMd = r.markdown;
+    D.baseMd = asSaved(r.markdown);
     D.baseHash = r.hash;
     E.setBlocks(parseDoc(r.markdown));
     if (!keepScroll && !(restore && restorePos(D.tab))) stage.scrollTop = 0;
@@ -235,6 +235,10 @@ export async function startDoc(A, ctx) {
     await save();
     await side.flushSuggestions();
   }
+  // The server's words as this editor writes them. Markdown an agent wrote (no newline at its end, other spacing) would
+  // otherwise read as unsaved changes: "Leave site?" for nothing and a save nobody made.
+  function asSaved(md) { return serializeDoc(parseDoc(md)); }
+
   async function save() {
     clearTimeout(D.timer);
     if (D.saving) { D.again = true; return D.saving; }
@@ -266,7 +270,7 @@ export async function startDoc(A, ctx) {
     const at = (p) => p && !p.cell && E.byId(p.bid) ? { ...p, text: plainOf(E.byId(p.bid)) } : null;
     const was = sel && { a: at(sel.a), f: at(sel.f) };
     const { blocks, conflicts } = merge3(baseBlocks, E.blocks, theirs);
-    D.baseMd = theirMd;
+    D.baseMd = asSaved(theirMd);
     D.baseHash = theirHash;
     E.replaceKeepingCaret(blocks);
     if (was?.a && was?.f && (E.root.contains(document.activeElement) || document.activeElement === E.root)) {
@@ -676,7 +680,7 @@ export async function startDoc(A, ctx) {
     onChange,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
-    refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = r.markdown; D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
+    refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = asSaved(r.markdown); D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),
