@@ -48,7 +48,7 @@ export function safePath(rel) {
 
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
-function isText(buf) {
+export function isText(buf) {
   if (buf.length > TEXT_MAX || buf.includes(0)) return false;
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }

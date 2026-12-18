@@ -8,6 +8,7 @@ export const TRASH_DAYS: number;
 export class HostError extends Error { status: number; constructor(status: number, message: string); }
 export function safePath(rel: string): string | null;
 export function readFolder(dir: string): Map<string, Buffer>;
+export function isText(buf: Buffer): boolean;
 
 export type HostUser = { id: string; email?: string | null; name?: string | null };
 export type HostRequest = { method: string; url: string; headers?: Record<string, string>; body?: Buffer | null };
