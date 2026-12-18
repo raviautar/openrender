@@ -67,6 +67,9 @@ async function start() {
   if (A.type !== "design-system") initToolbarToggle(A.type);
   threads = createThreads(id);
   onEvents(onEvent, () => { reloadMeta().then(() => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh())); threads.load(); timer?.load(); });
+  // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
+  const shareBtn = $("#share-btn");
+  if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
 
   if (A.type === "design") {
     design = await import("./design.js");
@@ -143,9 +146,10 @@ async function start() {
     showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
   }
   if (design) {
-    $("#share-btn").hidden = false;
-    $("#share-btn").addEventListener("click", share);
-  }
+    shareBtn.hidden = false;
+    shareBtn.style.visibility = "";
+    shareBtn.addEventListener("click", share);
+  } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
 }
 
