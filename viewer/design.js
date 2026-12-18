@@ -1035,7 +1035,10 @@ function openView() {
 function fit() {
   if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
   const { x0, y0, x1, y1 } = pageBounds();
-  const pad = EXPORTING ? 40 : 80, vw = stage.clientWidth, vh = stage.clientHeight;
+  // The page in the room the bars leave: a narrow window pads less, and the bottom tool bar's strip is not room.
+  const pad = EXPORTING ? 40 : Math.min(80, Math.max(24, Math.round(stage.clientWidth * 0.06)));
+  const tb = $("#toolbar"), below = !EXPORTING && tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
+  const vw = stage.clientWidth, vh = stage.clientHeight - below;
   const z = Math.min(1, (vw - 2 * pad) / Math.max(1, x1 - x0), (vh - 2 * pad) / Math.max(1, y1 - y0));
   setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
 }

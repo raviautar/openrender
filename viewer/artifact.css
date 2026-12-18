@@ -58,6 +58,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .subbar .left, .subbar .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pages { position: relative; min-width: 0; }
 #page-button { max-width: 360px; gap: 6px; padding: 0 6px; font-size: 13.5px; color: var(--ink); }
+#page-button #page-name { order: -1; }   /* the page's name, then how many pages there are */
 #page-button .count {
   display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 5px;
   background: var(--surface-2); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums;
@@ -295,7 +296,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 
 /* ---------- zoom control, bottom right */
 
-#zoom { position: fixed; right: 12px; bottom: 16px; z-index: 20; }
+#zoom { position: fixed; right: 12px; bottom: 20px; z-index: 20; }   /* centred on the 40 px tool bar */
 #zoom-button {
   display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px 0 11px; border-radius: 9px; border: 0;
   background: var(--surface); box-shadow: var(--shadow-pill); color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums;
@@ -400,7 +401,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .toolbar::-webkit-scrollbar { display: none; }
   .toolbar .icon-btn { flex: none; width: 28px; }
   .toolbar .ask { flex: none; font-size: 0; gap: 0; padding: 0 7px; }
-  #zoom { bottom: 66px; }
+  /* Play's screen name keeps its chevron: it opens the screens menu */
+  .subbar .play-screen .i { display: inline-flex; }
   /* a board opened full size: its name gives way to the buttons rather than running under them; iPhone Safari
      has no full screen for a page, so no button for it */
   .subbar .left { flex: 1 1 auto; }
@@ -412,6 +414,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   /* an empty design on a phone: no plugin or shell instructions for a laptop */
   .stage-empty .how-connect { display: none; }
 }
+/* Only where the full tool bar would run into it does the zoom control stand above it. */
+@media (max-width: 480px) { #zoom { bottom: 66px; } }
 /* A phone: one finger already pans and taps select, so the bar drops Select and Hand and starts at the making tools
    (tap one, use it, it puts itself down; tap it again to put it down sooner). */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
