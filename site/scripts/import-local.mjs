@@ -11,8 +11,9 @@
 //   canvases/<name>/       pulled designs, as the person's own design (source.json becomes artifact.json's origin)
 //   data/trash/<id>-<ms>/  the trash, into the hosted trash (deleted_at = when it was trashed), unless --no-trash
 // Text files go into the row's content.files; binary or big ones to the render-assets bucket under
-// <owner>/<id>/<path>, as the hosted viewer keeps them (lib/supabase/host.mjs). Not copied: view counts
-// (data/activity) and thumbnails (data/cache), which the hosted site doesn't keep.
+// <owner>/<id>/<path>, as the hosted viewer keeps them (lib/supabase/host.mjs). View counts (data/activity/<id>.json)
+// go to the row's activity once the database has that column (migration 20261218150000); a sync only ever raises
+// them, so views counted on the hosted site stay. Not copied: thumbnails (data/cache), which the site makes itself.
 //
 // --create-user makes the auth user for --email when there is none, with the email confirmed, so the person's first
 // Google or email-link sign-in lands in that account. A render id that belongs to someone else is skipped.
@@ -126,6 +127,24 @@ function sortKeys(v) {
   return v;
 }
 
+// The laptop's counts merged into the row's: each number is the larger of the two, so a sync never loses views
+// counted on the hosted site and running it twice changes nothing.
+function mergeActivity(hosted, local) {
+  const h = hosted && typeof hosted === "object" ? hosted : {};
+  const max = (x, y) => Math.max(Number(x) || 0, Number(y) || 0);
+  const days = { ...(h.days || {}) };
+  for (const [d, n] of Object.entries(local.days || {})) days[d] = max(days[d], n);
+  const viewers = { ...(h.viewers || {}) };
+  for (const [k, v] of Object.entries(local.viewers || {})) {
+    const o = viewers[k] || {};
+    viewers[k] = {
+      name: o.name || v.name, views: max(o.views, v.views),
+      first: [o.first, v.first].filter(Boolean).sort()[0], last: [o.last, v.last].filter(Boolean).sort().at(-1),
+    };
+  }
+  return { views: max(h.views, local.views), days, viewers };
+}
+
 async function findUser(admin, email) {
   const want = email.toLowerCase();
   for (let page = 1; ; page++) {
@@ -145,6 +164,10 @@ async function main() {
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const local = collect(opt);
+  const probe = await admin.from("renders").select("activity").limit(1);
+  const hasActivity = !probe.error;
+  if (!hasActivity) console.log("no activity column yet: view counts are left out");
+  for (const a of local) a.activity = hasActivity ? readJson(path.join(opt.data, "activity", `${a.id}.json`), null) : null;
   let user = await findUser(admin, opt.email);
   if (!user && opt.createUser && !opt.dryRun) {
     const { data, error } = await admin.auth.admin.createUser({ email: opt.email, email_confirm: true });
@@ -159,7 +182,7 @@ async function main() {
   for (const a of local) {
     const { content, bin } = pack(a.files);
     const { data: row, error: readErr } = await admin.from("renders")
-      .select("id, owner_id, kind, title, content, rev, pinned, deleted_at").eq("id", a.id).maybeSingle();
+      .select(`id, owner_id, kind, title, content, rev, pinned, deleted_at${hasActivity ? ", activity" : ""}`).eq("id", a.id).maybeSingle();
     if (readErr) throw readErr;
     if (row && row.owner_id !== uid) { tally.skipped++; console.log(`skip ${a.id}: that id belongs to another account`); continue; }
 
@@ -167,7 +190,8 @@ async function main() {
     const toUpload = [...bin.keys()].filter((rel) => oldBlobs[rel]?.hash !== content.blobs[rel].hash);
     const toRemove = Object.keys(oldBlobs).filter((rel) => !(rel in content.blobs));
     const deletedSame = (row?.deleted_at ? new Date(row.deleted_at).toISOString() : null) === a.deletedAt;
-    const unchanged = row && !toUpload.length && !toRemove.length && row.kind === a.kind && row.title === a.title &&
+    const activity = a.activity ? mergeActivity(row?.activity, a.activity) : null;
+    const unchanged = row && (!activity || same(row.activity, activity)) && !toUpload.length && !toRemove.length && row.kind === a.kind && row.title === a.title &&
       row.pinned === a.pinned && deletedSame && same(row.content, content);
     const label = `${a.kind.padEnd(13)} ${a.id} ${a.deletedAt ? "(trash) " : ""}${a.title}`;
     if (unchanged) { tally.unchanged++; console.log(`same    ${label}`); continue; }
@@ -184,6 +208,7 @@ async function main() {
     if (row) {
       const { error } = await admin.from("renders").update({
         kind: a.kind, title: a.title, content, pinned: a.pinned, rev: row.rev + 1, deleted_at: a.deletedAt,
+        ...(activity ? { activity } : {}),
         ...(a.openedAt ? { opened_at: a.openedAt } : {}),
       }).eq("id", a.id).eq("owner_id", uid);
       if (error) throw new Error(`update ${a.id}: ${error.message}`);
@@ -193,6 +218,7 @@ async function main() {
       const { error } = await admin.from("renders").insert({
         id: a.id, owner_id: uid, kind: a.kind, title: a.title, content, pinned: a.pinned, deleted_at: a.deletedAt,
         created_at: a.createdAt || now, updated_at: a.updatedAt || a.createdAt || now, opened_at: a.openedAt,
+        ...(activity ? { activity } : {}),
       });
       if (error) throw new Error(`insert ${a.id}: ${error.message}`);
       tally.inserted++;

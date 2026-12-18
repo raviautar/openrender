@@ -425,7 +425,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     try { b = JSON.parse(body?.toString() || "{}") || {}; } catch {}
     const viewer = typeof b.viewer === "string" && b.viewer.trim() ? b.viewer : user.name || "You";
     const { data, error } = await supabase.rpc("record_view", { render_id: id, viewer });
-    if (error) throw new HostError(502, `could not count the view: ${error.message}`);
+    if (error) {
+      // Views aren't counted where the database doesn't keep them yet (migration 20261218150000); the page opens anyway.
+      console.error("renders: record_view", error.message);
+      if (!(await fetchHead(supabase, id))) return jsonOut(404, { error: `no artifact ${id}` });
+      return jsonOut(200, { ok: false, id });
+    }
     if (!data) return jsonOut(404, { error: `no artifact ${id}` });
     return jsonOut(200, { ok: true, id, openedAt: new Date().toISOString(), views: data.views | 0 });
   }
@@ -492,8 +497,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
         if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {
-          const { data, error } = await supabase.from("renders").select("activity").eq("id", id).is("deleted_at", null).maybeSingle();
-          if (error) throw new HostError(502, error.message);
+          let { data, error } = await supabase.from("renders").select("activity").eq("id", id).is("deleted_at", null).maybeSingle();
+          if (error) {   // no activity column yet (migration 20261218150000): no views to show
+            console.error("renders: activity", error.message);
+            data = (await fetchHead(supabase, id)) && { activity: {} };
+          }
           if (!data) return jsonOut(404, { error: `no artifact ${id}` });
           const person = await personOf(user);
           fs.mkdirSync(path.join(person.dataDir, "activity"), { recursive: true });
