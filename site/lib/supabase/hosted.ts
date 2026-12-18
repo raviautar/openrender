@@ -91,15 +91,17 @@ const DROP = new Set(["content-length", "connection", "transfer-encoding", "keep
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 // A plain page for a render that isn't there (or isn't yours) and for errors, in the site's colours.
-function page(status: number, title: string, line: string): Response {
+function page(status: number, title: string, line: string, before = "", after = ""): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title.replace(/<[^>]+>/g, ""))} · OpenRender</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f6fd;color:#121a33;font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:440px;margin:24px;padding:40px 36px;background:#fff;border:1px solid #e3e9f5;border-radius:18px;text-align:center}
 h1{font:400 38px/1.05 "Iowan Old Style",Georgia,serif;letter-spacing:-.03em;margin:0 0 10px}h1 em{color:#3d6df2}
-p{margin:0 0 24px;color:#55617d}a{display:inline-block;padding:10px 18px;border-radius:999px;background:#121a33;color:#fff;text-decoration:none;font-weight:600}
+p{margin:0 0 24px;color:#55617d}.who{margin:-8px 0 22px;font-size:14px}.who b{color:#121a33;font-weight:600;word-break:break-all}
+.alt{display:block;margin:14px auto 0;padding:0;border:0;background:none;color:#3d6df2;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.alt:focus-visible{outline:2px solid #3d6df2;outline-offset:2px;border-radius:4px}a{display:inline-block;padding:10px 18px;border-radius:999px;background:#121a33;color:#fff;text-decoration:none;font-weight:600}
 a:focus-visible{outline:2px solid #3d6df2;outline-offset:2px}</style></head>
-<body><main><h1>${title}</h1><p>${esc(line)}</p><a href="/renders">Go to your renders</a></main></body></html>`;
+<body><main><h1>${title}</h1><p>${esc(line)}</p>${before}<a href="/renders">Go to your renders</a>${after}</main></body></html>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
@@ -138,7 +140,14 @@ export async function serve(request: Request): Promise<Response> {
     if (ctx.user && /\/(thumbs|export)(\/|$)|^\/api\/artifacts\/?$/.test(url.pathname)) after(() => theHost().settle(ctx.supabase, ctx.user));
     if (!isApi && !isViewer) {
       if (r.status === 401) return Response.redirect(new URL(`/signin?next=${encodeURIComponent(url.pathname + url.search)}`, url), 303);
-      if (r.status === 404 && /^\/a\/[^/]+\/?$/.test(url.pathname)) return page(404, "Not <em>here</em>", "There's no render at this link, or it belongs to someone else.");
+      // A link someone sent: renders are private to whoever made them, so say that, say who's signed in here, and offer
+      // the account the link may have been meant for.
+      if (r.status === 404 && /^\/a\/[^/]+\/?$/.test(url.pathname)) {
+        const who = ctx.user && "email" in ctx.user && ctx.user.email ? ctx.user.email : null;
+        const before = who ? `<p class="who">You're signed in as <b>${esc(who)}</b>.</p>` : "";
+        const after = who ? `<form method="post" action="/api/auth/signout"><input type="hidden" name="back" value="${esc(url.pathname)}"><button class="alt" type="submit">Use another account</button></form>` : "";
+        return page(404, "Can't open <em>this one</em>", "Either there's no render at this link, or it isn't yours. Renders are private to whoever made them for now, so a link someone sent you opens only for them.", before, after);
+      }
       if (r.status >= 500) return page(r.status, "Something <em>broke</em>", "This render couldn't open just now. Try again in a moment.");
     }
     const out = new Headers();
