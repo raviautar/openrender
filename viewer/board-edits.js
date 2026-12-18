@@ -401,7 +401,7 @@ export function distributeMoves(items, axis = "x") {
   const rest = items.filter((x) => x !== first);
   const last = rest.reduce((a, x) => (end(x) > end(a) || (end(x) === end(a) && x.b[pos] > a.b[pos]) ? x : a));
   // One reaching both furthest back and furthest on (a banner across the rest): nothing to space between.
-  if (end(first) >= end(last)) return [];
+  if (items.some((x) => x.b[pos] <= first.b[pos] && end(x) >= end(last))) return [];
   const middle = rest.filter((x) => x !== last).sort((a, b) => mid(a) - mid(b));
   const span = end(last) - first.b[pos];
   const total = items.reduce((t, x) => t + x.b[size], 0);

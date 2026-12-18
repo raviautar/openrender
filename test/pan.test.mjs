@@ -523,7 +523,7 @@ test("design: a still right-click on a board's name opens the board's menu, thou
   closeMenus();
 });
 
-// A finger on a phone (edit.js touchDown).
+// A finger on a phone (edit.js selectDown and touchPan).
 const tDown = (x, y) => fire(stage, "pointerdown", { pointerType: "touch", button: 0, buttons: 1, clientX: x, clientY: y, pointerId: ++lastId });
 const tMove = (x, y) => fire(stage, "pointermove", { pointerType: "touch", button: -1, buttons: 1, clientX: x, clientY: y, pointerId: lastId });
 const tUp = (x, y) => fire(stage, "pointerup", { pointerType: "touch", button: 0, clientX: x, clientY: y, pointerId: lastId });

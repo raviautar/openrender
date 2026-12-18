@@ -32,7 +32,7 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
   if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
-  if (below + h <= H - GAP) return { x, y: Math.max(below, Y0 + GAP) };
+  if (below + h <= H - GAP) return { x, y: clampY(below) };
   if (above >= Y0 + GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
   // room, covering as little of the pin as it can.
@@ -243,10 +243,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const s = host.toScreen(p.x, p.y), A = shownArea(), h = card.offsetHeight;
     const at = cardSpot(s, { w: card.offsetWidth, h }, A);
     const covers = at.y < s.y && at.y + h > s.y - PIN && at.x < s.x + PIN && at.x + card.offsetWidth > s.x;
-    if (s.y <= A.H - GAP && s.y - PIN >= 0 && !covers) return;
+    const y0 = A.Y0 || 0;      // iOS scrolled the page up under the keyboard: the top strip doesn't show
+    if (s.y <= A.H - GAP && s.y - PIN >= y0 && !covers) return;
     // Slides can't scroll to a point (their centerOn fits the slide), so a pinched-in slide is left as it is.
     if (host.kind === "slides") return;
-    const T = h + PIN + 3 * GAP <= A.H ? A.H - 2 * GAP : PIN + 2 * GAP;
+    const T = h + PIN + 3 * GAP <= A.H - y0 ? A.H - 2 * GAP : y0 + PIN + 2 * GAP;
     const z = host.z();
     host.centerOn(p.x, p.y + (stage.clientHeight / 2 - T) / z);
   }
@@ -739,7 +740,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (document.querySelector(".menu")) return;
     // Playing: a thread opened from the list shows over Play and Escape closes it; else Escape is Play's (the
     // comment tool or a draft behind it would take it unseen).
-    if (host.focusOpen()) { if (C.pop) { e.stopImmediatePropagation(); closePop(); } return; }
+    // (A design's Play only: a deck being presented covers the card, and its Escape ends the show.)
+    if (host.focusOpen()) { if (C.pop && document.body.classList.contains("play-open")) { e.stopImmediatePropagation(); closePop(); } return; }
     if (C.pop?.editing) return;
     // Escape in a rename, the find box or any other field is that field's (it cancels there), not comment mode's.
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") && !e.target.closest(".c-card")) return;

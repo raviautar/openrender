@@ -723,7 +723,7 @@ export function initInspectMore(X) {
     if (!guard()) return;
     if (absolute()) {
       // An undo being written: the press waits for it, and goes on from where it put the element.
-      if (X.replaying?.()) { await X.replayed(); if (!I.active || !I.info) return; }
+      if (X.replaying?.()) { await X.replayed(); if (!I.active || !I.info || !absolute()) return; }
       const c = I.info.cs, step = big ? 10 : 1;
       // Presses quicker than the board answers: each goes on from where the one before put it (the board's
       // answer still says where it was), and a run of them is one undo.

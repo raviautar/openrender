@@ -305,4 +305,7 @@ test("space out: a banner across the rest leaves them where they are", async () 
     { k: "c", b: { x: 700, y: 0, w: 100, h: 10 } },
   ];
   assert.deepEqual(distributeMoves(items, "x"), []);
+  // Level with the first one's left edge (right after Align left): still nothing piles up.
+  const level = items.map((x) => (x.k === "a" ? { ...x, b: { ...x.b, x: 0 } } : x));
+  assert.deepEqual(distributeMoves(level, "x"), []);
 });
