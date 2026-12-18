@@ -96,7 +96,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
@@ -375,10 +375,17 @@ export async function startSheet(A, ctx) {
     if (G.editing) return cancelEdit();
     const e = U.undo.pop();
     if (!e) return;
+    e.toast?.remove();
     const out = apply(e.undo, { record: false });
     if (!out) return;
     U.redo.push({ ops: e.ops, undo: out.undo, sid: e.sid, sel: e.sel });
     restoreSel(e.sel);
+  }
+  // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone.
+  function undoToast(text) {
+    const entry = U.undo.at(-1);
+    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); } } });
+    if (entry) entry.toast = t;
   }
   function redo() {
     const e = U.redo.pop();
@@ -1169,6 +1176,17 @@ export async function startSheet(A, ctx) {
   X.focusSink = focusSink;
   let pasteValues = false;
   addEventListener("keydown", () => { lastClick.t = 0; }, true);
+  // The focus fell to the page (a menu went away with the item clicked in it, a chart was added): the grid takes the
+  // key, as if it had kept the focus. Letters and copy or paste follow the focus by themselves.
+  addEventListener("keydown", (e) => {
+    if (document.activeElement !== document.body || G.editing || e.isComposing || document.querySelector(".menu:not([hidden]), dialog[open]")) return;
+    focusSink();
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key.length === 1 && (!mod || /^[cvx]$/i.test(e.key))) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    sink.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }));
+  }, true);
   sink.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key;
     if (G.editing) return;

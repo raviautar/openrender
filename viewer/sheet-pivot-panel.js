@@ -39,7 +39,7 @@ export function createPivotPanel(X) {
     const r = out.results[0];
     X.switchSheet(r.sheet);
     open(r.sheet, "A1");
-    toast("Pivot table added", { action: { label: "Undo", onClick: () => X.undo() } });
+    X.undoToast("Pivot table added");
   }
 
   // ---------- finding one

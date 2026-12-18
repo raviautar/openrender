@@ -145,7 +145,7 @@ export function createSide(X) {
     for (const [cid, o] of els) o.el.classList.toggle("on", cid === id);
     X.focusSink();
   }
-  function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; toast("Chart deleted", { action: { label: "Undo", onClick: () => X.undo() } }); } }
+  function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; X.undoToast("Chart deleted"); } }
   function askChart(id) { const ch = chartsOf().find((c) => c.id === id); if (ch) ctx.chat()?.open(`About the ${CHART_LABELS[ch.type].toLowerCase()} chart${ch.title ? ` “${ch.title}”` : ""} (${ch.id}) of ${ch.range} on the sheet “${X.sheetName()}”: `); }
   async function copyChart(id) {
     const o = els.get(id);
@@ -186,7 +186,7 @@ export function createSide(X) {
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
-    toast("Chart added", { action: { label: "Undo", onClick: () => X.undo() } });
+    X.undoToast("Chart added");
   }
   // the chart's settings: type, range, title, legend, stacked
   function chartSettings(id) {
