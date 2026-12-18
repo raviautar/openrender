@@ -1204,6 +1204,9 @@ export async function startSheet(A, ctx) {
       }
     }
     if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.commentOn(G.sel.r, G.sel.c); return; }
+    // Shift+Space: the whole row; Ctrl+Space: the whole column (as in Excel and Google Sheets).
+    if (k === " " && e.shiftKey && !mod && !e.altKey) { e.preventDefault(); const g = selRange(); setSel(g.r1, 0, { range: { r1: g.r1, c1: 0, r2: g.r2, c2: FULL_C } }); return; }
+    if (k === " " && e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); const g = selRange(); setSel(0, g.c1, { range: { r1: 0, c1: g.c1, r2: FULL_R, c2: g.c2 } }); return; }
     if (k === " " && X.cell(G.sel.r, G.sel.c)?.type === "checkbox") { e.preventDefault(); toggleCheck(G.sel.r, G.sel.c); return; }
     if (!mod && !e.altKey && k.length === 1) {
       e.preventDefault();
