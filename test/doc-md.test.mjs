@@ -147,3 +147,9 @@ test("code fenced at the left edge keeps its tabs; list levels still read tabs a
   assert.equal(d[2].indent, 1);
   assert.equal(canon(md), "```go\nfunc f() {\n\treturn\n}\n```\n\n- a\n  - b\n");
 });
+
+test("a ``` line that isn't a fence doesn't keep tabs raw for the rest of the doc", () => {
+  const d = parseDoc('```js title="x"\nfoo\n\n- a\n\t- b\n');
+  const items = d.filter((b) => b.type === "bullet");
+  assert.deepEqual(items.map((b) => b.indent || 0), [0, 1]);
+});

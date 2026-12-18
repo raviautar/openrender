@@ -588,8 +588,16 @@ export function createEditor(root, opts = {}) {
     const i = indexOf(b.id);
     const off = sel.a.off;
     if (sel.a.cell) {
-      // Return in a cell goes to the cell below (a new row at the end).
+      // Return in a cell goes to the cell below (a new row at the end). In an empty last row it leaves the table: the
+      // row goes and the caret goes to the line under it (a new one when the table ends the doc).
       const [r, c] = sel.a.cell;
+      if (r === b.rows.length - 1 && r > 0 && b.rows[r].every((x) => !plainRuns(x).length)) {
+        b.rows.pop(); dirty(b); draw(b);
+        let nx = E.blocks[i + 1];
+        if (!nx || !isText(nx)) { nx = { type: "p", inl: [], indent: b.indent || 0, attrs: {} }; replaceBlocks(i + 1, 0, [nx]); reconcile(); }
+        caret(nx.id, 0);
+        return;
+      }
       if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); }
       caret(b.id, 0, [r + 1, c]);
       return;
@@ -642,6 +650,8 @@ export function createEditor(root, opts = {}) {
       const p = { type: nt, inl: [], indent: b.indent || 0, attrs: {} };
       if (nt === "check") p.checked = false;
       if (nt === "toggle") p.open = true;
+      // A numbered list counting from 5 still counts from 5.
+      if (b.start) { p.start = b.start; delete b.start; }
       replaceBlocks(i, 0, [p]); reconcile(); numberAll(); caret(b.id, 0);
       return;
     }
@@ -665,7 +675,7 @@ export function createEditor(root, opts = {}) {
         let j = i - 1;
         while (j >= 0 && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
         const prev = E.blocks[j];
-        if (prev && isText(prev) && !textOf(prev).length) { E.blocks.splice(j, 1); reconcile(); caret(b.id, 0); }
+        if (prev && isText(prev) && prev.type !== "toggle" && !textOf(prev).length) { E.blocks.splice(j, 1); reconcile(); caret(b.id, 0); }
         return;
       }
       setBlockType(b, "p");
@@ -694,6 +704,14 @@ export function createEditor(root, opts = {}) {
       caret(prev.id, at);
     } else if (prev.type === "table") {
       if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
+    } else if (prev.type === "image" && !textOf(b).length) {
+      // An empty line under a picture goes, not the picture: the caret moves up to the words above it.
+      E.blocks.splice(i, 1);
+      reconcile();
+      let k = j - 1;
+      while (k >= 0 && !(isText(E.blocks[k]) && !E.els.get(E.blocks[k].id)?.classList.contains("hidden"))) k--;
+      if (k >= 0) caret(E.blocks[k].id, textOf(E.blocks[k]).length);
+      else { const nx = E.blocks[j + 1]; if (nx && isText(nx)) caret(nx.id, 0); }
     } else {
       // A divider, a picture, a table of contents: removed.
       E.blocks.splice(j, 1);
@@ -1236,6 +1254,13 @@ export function createEditor(root, opts = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
     for (const b of selectedBlocks()) {
+      // In a table the alignment is the column's.
+      if (b.type === "table" && k === "align" && sel?.a.cell) {
+        const c0 = Math.min(sel.a.cell[1], sel.f.cell?.[1] ?? sel.a.cell[1]), c1 = Math.max(sel.a.cell[1], sel.f.cell?.[1] ?? sel.a.cell[1]);
+        b.aligns = Array.from({ length: b.rows[0].length }, (_, c) => (c >= c0 && c <= c1 ? (v && v !== "left" ? v : "") : b.aligns?.[c] || ""));
+        dirty(b); draw(b);
+        continue;
+      }
       if (!isText(b)) continue;
       b.attrs = { ...(b.attrs || {}) };
       if (v == null || (k === "align" && v === "left") || (k === "spacing" && Number(v) === 1)) delete b.attrs[k]; else b.attrs[k] = v;
@@ -1259,13 +1284,15 @@ export function createEditor(root, opts = {}) {
         let k = i - 1, low = Infinity;
         for (; k >= 0; k--) {
           const x = E.blocks[k], xi = x.indent || 0;
-          if (x.type === "toggle" && xi < low) break;
+          if ((x.type === "toggle" || LIST_TYPES.includes(x.type)) && xi < low) break;
           low = Math.min(low, xi);
           if (!xi) { k = -1; break; }
         }
         max = k >= 0 ? (E.blocks[k].indent || 0) + 1 : 0;
       }
-      const next = Math.max(0, Math.min(8, Math.min(max, (b.indent || 0) + d)));
+      let next = Math.max(0, Math.min(8, Math.min(max, (b.indent || 0) + d)));
+      // Tab never moves a line out, Shift+Tab never in.
+      next = d > 0 ? Math.max(next, b.indent || 0) : Math.min(next, b.indent || 0);
       if (next === (b.indent || 0)) continue;
       b.indent = next;
       dirty(b); draw(b);
@@ -1300,7 +1327,7 @@ export function createEditor(root, opts = {}) {
     }
     // Something to type in after a block without words.
     const last = list[list.length - 1];
-    if (!isText(last) && last.type !== "code" && last.type !== "table" && !E.blocks[at + list.length]) {
+    if (!isText(last) && last.type !== "code" && !E.blocks[at + list.length]) {
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
       withIds([p]);
       E.blocks.splice(at + list.length, 0, p);

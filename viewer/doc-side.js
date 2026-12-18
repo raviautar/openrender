@@ -112,7 +112,7 @@ export function initDocSide(ctx) {
       threads.moveAnchor?.(t.id, next).then(() => { if (moving.get(t.id)?.anchor === next) moving.delete(t.id); }, (er) => {
         if (moving.get(t.id)?.anchor !== next) return;
         // The server said no (the comment is gone, no rights): the stored place stands.
-        if (er?.status >= 400 && er.status < 500) { moving.delete(t.id); return; }
+        if (er?.status >= 400 && er.status < 500 && er.status !== 408 && er.status !== 429) { moving.delete(t.id); return; }
         if (tries < 5) m.timer = setTimeout(() => save(tries + 1), 4000 * (tries + 1));
       });
     };
@@ -158,9 +158,11 @@ export function initDocSide(ctx) {
       // A draft always keeps its card, so its words are never lost: on another tab, or with its words changed by an
       // edit (an agent's), the card sits at the top and says where it is.
       const here = !S.draft.tab || S.draft.tab === tab;
+      const gone = !here && !ctx.tabs().some((x) => x.id === S.draft.tab);
       const at = here ? locateSpan(blocks, S.draft.anchor) : null;
       if (at) markSpan(at, "cm on draft", "draft");
-      S.draft.lost = !at ? (here ? "Its words have changed" : "On another tab") : "";
+      S.draft.lost = !at ? (here ? "Its words have changed" : gone ? "Its tab was deleted" : "On another tab") : "";
+      S.draft.gone = gone;
       places.push({ kind: "draft", id: "draft", bid: at ? blocks[at.bi].id : null });
     }
     // One suggestion, or one part of a group: drawn in the text under the suggestion's id. Returns where it sits.
@@ -277,7 +279,7 @@ export function initDocSide(ctx) {
       // The open card of a comment whose words are gone sits at the top of what is on screen, below the bars.
       if (y == null && (kind === "draft" || S.active && el.dataset.key.endsWith(":" + S.active.id))) y = Math.max(0, ctx.stage.getBoundingClientRect().top - page.top + 16);
       if (y == null) y = 1e9;
-      items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" });
+      items.push({ el, y, on: S.active && el.dataset.key.endsWith(":" + S.active.id) || kind === "draft" && !S.draft?.lost });
     }
     items.sort((a, b) => a.y - b.y);
     const act = items.findIndex((x) => x.on);
@@ -403,7 +405,7 @@ export function initDocSide(ctx) {
       el.setAttribute("aria-label", "Finish your draft comment");
       el.innerHTML = `<div class="mc-head"><span class="mc-draft-label">${icon("edit", 13)}Draft</span><span class="grow"></span>
           <button type="button" class="icon-btn mc-discard" aria-label="Discard draft" data-tip="Discard">${icon("x", 15)}</button></div>
-        <div class="mc-text">${esc(text.length > 140 ? text.slice(0, 140) + "…" : text)}</div>${S.draft.lost ? `<div class="mc-lost">${esc(S.draft.lost)}</div>` : ""}`;
+        <div class="mc-text">${esc(text.length > 140 && !S.draft.gone ? text.slice(0, 140) + "…" : text)}</div>${S.draft.lost ? `<div class="mc-lost">${esc(S.draft.lost)}</div>` : ""}`;
       el.addEventListener("click", (e) => {
         if (e.target.closest(".mc-discard")) { S.draft = null; refresh(); return; }
         reopenDraft();
@@ -465,6 +467,8 @@ export function initDocSide(ctx) {
 
   async function reopenDraft() {
     if (!S.draft) return;
+    // A draft whose tab was deleted can only be discarded (its words are shown on the card).
+    if (S.draft.gone) { toast("Its tab was deleted. Copy the words if you need them, then discard it."); return; }
     if (S.draft.tab && S.draft.tab !== ctx.tab()) await ctx.goTab(S.draft.tab);
     if (!S.draft) return;
     S.draft.kept = false;

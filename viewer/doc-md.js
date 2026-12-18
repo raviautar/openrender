@@ -410,7 +410,9 @@ function serLinks(runs, opts) {
     if (r.link && !r.atom) {
       let j = i; while (j < runs.length && runs[j].link === r.link && !runs[j].atom) j++;
       const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; return y; });
-      const url = /[\s()<>]/.test(r.link) ? `<${r.link.replace(/>/g, "%3E")}>` : r.link;
+      // In a table a | in the address would split the cell: it's written %7C (the same address).
+      const link = opts?.table ? r.link.replace(/\|/g, "%7C") : r.link;
+      const url = /[\s()<>]/.test(link) ? `<${link.replace(/>/g, "%3E")}>` : link;
       out += `[${serSpans(normRuns(inner), opts)}](${url})`;
       i = j;
       continue;
@@ -509,8 +511,8 @@ export function parseDoc(md) {
       if (new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`).test(l)) fence = null;
       return l;
     }
-    const m = /^(`{3,}|~{3,})/.exec(l);
-    if (m) fence = m[1];
+    const m = FENCE_RE.exec(l);
+    if (m && !/^\s/.test(l)) fence = m[1];
     return l.replace(/\t/g, "    ");
   });
   return parseLines(lines, 0, lines.length, 0, true);
