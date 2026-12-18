@@ -32,3 +32,6 @@ export async function GET() {
 export async function DELETE() {
   return new Response(null, { status: 405, headers: { allow: "POST" } });
 }
+
+// Exports and board pictures run a browser, and pictures are kept after the response: room for both.
+export const maxDuration = 120;

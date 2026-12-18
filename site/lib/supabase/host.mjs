@@ -118,25 +118,92 @@ const jsonOut = (status, obj, extra = {}) => ({ status, headers: { "content-type
 
 // ---------- the host
 
-export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host") } = {}) {
+// browser: {path, ready()} for a Chromium the person's app starts for PNG and PDF exports and board pictures (ready()
+// resolves once it can run, e.g. unpacked), or null for none. With one, each person's app also listens on 127.0.0.1,
+// so the browser can open their boards as it does on the laptop.
+export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
 
+  const starting = new Map();   // user id -> the person's app being made
   async function personOf(user) {
-    let p = people.get(user.id);
+    const p = people.get(user.id);
     if (p) return p;
-    const dataDir = path.join(tmpRoot, user.id.replace(/[^A-Za-z0-9-]/g, ""));
-    fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
-    fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
-    const { createApp } = await loadHttp();
-    const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null, user: user.name || user.email || "You" });
-    p = { app, dataDir, loaded: new Map() };
-    people.set(user.id, p);
-    return p;
+    if (!starting.has(user.id)) starting.set(user.id, (async () => {
+      const dataDir = path.join(tmpRoot, user.id.replace(/[^A-Za-z0-9-]/g, ""));
+      fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
+      fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
+      const { createApp } = await loadHttp();
+      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: user.name || user.email || "You" });
+      if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
+      const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
+      people.set(user.id, made);
+      return made;
+    })().finally(() => starting.delete(user.id)));
+    return starting.get(user.id);
   }
+
+  // ---------- board pictures: taken by the browser in this instance, kept in the person's bucket folder
+  // (<owner>/.thumbs/<name>, a name being a hash of what the picture shows), so another instance never takes one again.
+
+  const THUMB_NAME = /^[0-9a-f]{16}-\d{1,5}x\d{1,5}\.jpg$/;
+  const thumbDir = (p) => path.join(p.dataDir, "cache", "thumbs");
+
+  // The pictures the bucket holds, as empty files here: the app then hands out their addresses instead of taking them
+  // again, and /thumbs/<name> fetches one the first time it's asked for.
+  async function seedThumbs(supabase, user, p) {
+    if (p.thumbsSeen && Date.now() - p.thumbsSeen < 60000) return;
+    p.thumbsSeen = Date.now();
+    fs.mkdirSync(thumbDir(p), { recursive: true });
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase.storage.from(BUCKET).list(`${user.id}/.thumbs`, { limit: 1000, offset });
+      if (error || !data) return;
+      for (const e of data) {
+        if (!THUMB_NAME.test(e.name)) continue;
+        p.thumbsSent.add(e.name);
+        const f = path.join(thumbDir(p), e.name);
+        if (!fs.existsSync(f)) fs.writeFileSync(f, "");
+      }
+      if (data.length < 1000) return;
+    }
+  }
+
+  async function thumbFile(supabase, user, p, name) {
+    if (!THUMB_NAME.test(name)) return;
+    const f = path.join(thumbDir(p), name);
+    let size = -1;
+    try { size = fs.statSync(f).size; } catch {}
+    if (size > 0) return;
+    const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/.thumbs/${name}`);
+    if (error || !data) { if (size === 0) fs.rmSync(f, { force: true }); return; }
+    fs.mkdirSync(thumbDir(p), { recursive: true });
+    fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
+  }
+
+  // After a response: lets the pictures queued for it be taken (up to waitMs), then keeps the new ones in the bucket.
+  async function settle(supabase, user, waitMs = 50000) {
+    const p = people.get(user?.id);
+    if (!p || !browser) return;
+    const until = Date.now() + waitMs;
+    while (p.app.thumbs.pending > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 500));
+    let names = [];
+    try { names = fs.readdirSync(thumbDir(p)).filter((n) => THUMB_NAME.test(n) && !p.thumbsSent.has(n)); } catch {}
+    for (const name of names) {
+      const f = path.join(thumbDir(p), name);
+      let buf;
+      try { buf = fs.readFileSync(f); } catch { continue; }
+      if (!buf.length) continue;
+      const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
+      if (error) { console.error("renders: thumb", error.message); continue; }
+      p.thumbsSent.add(name);
+    }
+  }
+
+  // Requests that start the browser: they wait for it to be ready (a serverless Chromium unpacks on first use).
+  const NEEDS_BROWSER = /^\/api\/artifacts\/[^/]+\/(export|thumbs|doc\/export)(\/|$)/;
 
   // One request at a time per render in this instance.
   function serial(key, fn) {
@@ -518,7 +585,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p === "/api/info") {
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
-        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: false, local: false, hosted: true, home: "/renders" }); } catch { return r; }
+        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: !!browser, browser: !!browser, local: false, hosted: true, home: "/renders" }); } catch { return r; }
       }
       if (p === "/api/artifacts") {
         if (method === "GET") return jsonOut(200, await list(supabase, user));
@@ -555,6 +622,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           fs.mkdirSync(path.join(person.dataDir, "activity"), { recursive: true });
           fs.writeFileSync(path.join(person.dataDir, "activity", `${id}.json`), JSON.stringify(data.activity || {}));
         }
+        if (browser && NEEDS_BROWSER.test(p)) {
+          try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
+          if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));
+        }
         const r = await forRender(supabase, user, id, method, pathAndQuery, h, body);
         if (p.startsWith("/api/") && m[2] === "/storage" && r.status === 200) return withSkipped(r, people.get(user.id)?.loaded.get(id));
         return r;
@@ -565,6 +636,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         return await runApp(person.app, method, pathAndQuery, h, body);
       }
       if (p.startsWith("/_blob/")) return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+      if (p.startsWith("/thumbs/")) {
+        const person = await personOf(user);
+        await thumbFile(supabase, user, person, p.slice("/thumbs/".length));
+        const r = await runApp(person.app, method, pathAndQuery, h, body);
+        // A picture's name is a hash of what it shows: the same name is always the same picture, for this person.
+        if (r.status === 200) r.headers["cache-control"] = "private, max-age=31536000, immutable";
+        return r;
+      }
       return jsonOut(404, { error: "not on the hosted site" });
     } catch (e) {
       const status = e instanceof HostError ? e.status : 500;
@@ -584,7 +663,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   async function close() {
-    for (const p of people.values()) await p.app.close?.();
+    for (const p of people.values()) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); }
     if (anon) await anon.close?.();
     people.clear();
   }
@@ -594,11 +673,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = people.get(userId);
     people.delete(userId);
     for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
-    if (p) { await p.app.close?.(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
+    if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }
 
   return {
-    handle, list, create, close, people, restore, forget,
+    handle, list, create, close, people, restore, forget, settle,
     remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
     purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
   };

@@ -16,7 +16,8 @@ export type HostResponse = { status: number; headers: Record<string, string | nu
 export type HostCard = { preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
-export function createHost(opts: { repoRoot: string; tmpRoot?: string }): {
+export type HostBrowser = { path: string; ready(): Promise<unknown> };
+export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
@@ -24,5 +25,6 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string }): {
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
   purge(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // for good
   forget(userId: string): Promise<void>;   // a deleted account
+  settle(supabase: SupabaseClient | null, user: HostUser | null, waitMs?: number): Promise<void>;   // after a response: board pictures taken and kept
   close(): Promise<void>;
 };

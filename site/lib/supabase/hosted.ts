@@ -4,7 +4,8 @@
 import "server-only";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createHost, type HostUser } from "./host.mjs";
+import { after } from "next/server";
+import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
 import { createClient } from "./server";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { personForToken, tokenOf } from "./agent.mjs";
@@ -17,8 +18,30 @@ export function repoRoot(): string {
   return process.env.OPENRENDER_ROOT || path.resolve(process.cwd(), "..");
 }
 
+// The browser for PNG and PDF exports and board pictures. On Vercel: the serverless Chromium in
+// @sparticuz/chromium, unpacked into /tmp the first time a request needs it. Elsewhere: OPENRENDER_BROWSER, if set
+// (none by default, as before). Its flags skip the ones that turn web security off: boards are people's own HTML.
+const SKIP_FLAGS = /^--(headless|disable-web-security|allow-running-insecure-content)/;
+function hostBrowser(): HostBrowser | null {
+  if (process.env.OPENRENDER_BROWSER === "none") return null;
+  if (process.env.VERCEL) {
+    let ready: Promise<string> | null = null;
+    return {
+      path: path.join("/tmp", "chromium"),
+      ready: () => (ready ||= (async () => {
+        const { default: chromium } = await import("@sparticuz/chromium");
+        chromium.setGraphicsMode = false;
+        process.env.OPENRENDER_BROWSER_ARGS = JSON.stringify(chromium.args.filter((a) => !SKIP_FLAGS.test(a)));
+        return chromium.executablePath();
+      })().catch((e) => { ready = null; throw e; })),
+    };
+  }
+  const local = process.env.OPENRENDER_BROWSER?.trim();
+  return local ? { path: local, ready: async () => local } : null;
+}
+
 export function theHost(): Host {
-  return (host ||= createHost({ repoRoot: repoRoot() }));
+  return (host ||= createHost({ repoRoot: repoRoot(), browser: hostBrowser() }));
 }
 
 type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };
@@ -73,6 +96,8 @@ export async function serve(request: Request): Promise<Response> {
     const headers: Record<string, string> = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
     const r = await theHost().handle({ method, url: request.url, headers, body }, ctx);
+    // Board pictures queued by this request are taken after the response and kept for every instance.
+    if (ctx.user && /\/(thumbs|export)(\/|$)|^\/api\/artifacts\/?$/.test(url.pathname)) after(() => theHost().settle(ctx.supabase, ctx.user));
     if (!isApi && !isViewer) {
       if (r.status === 401) return Response.redirect(new URL(`/signin?next=${encodeURIComponent(url.pathname + url.search)}`, url), 303);
       if (r.status === 404 && /^\/a\/[^/]+\/?$/.test(url.pathname)) return page(404, "Not <em>here</em>", "There's no render at this link, or it belongs to someone else.");
@@ -81,7 +106,8 @@ export async function serve(request: Request): Promise<Response> {
     const out = new Headers();
     for (const [k, v] of Object.entries(r.headers)) if (v != null && !DROP.has(k.toLowerCase())) out.set(k, String(v));
     // Someone's renders are private: never kept by a shared cache, never shown again from the back button after sign-out.
-    if (!isViewer) out.set("cache-control", "private, no-store");
+    // A board picture (/thumbs/<hash>) is the same picture forever and the host says so; it stays private.
+    if (!isViewer && !(url.pathname.startsWith("/thumbs/") && r.status === 200)) out.set("cache-control", "private, no-store");
     const empty = method === "HEAD" || r.status === 204 || r.status === 304;
     return new Response(empty ? null : new Uint8Array(r.body), { status: r.status, headers: out });
   } catch (e) {

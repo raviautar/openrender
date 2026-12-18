@@ -19,6 +19,10 @@ const REPO = path.resolve(HERE, "..", "..");
 const require = createRequire(path.join(REPO, "site", "package.json"));
 const { createClient } = require("@supabase/supabase-js");
 const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
+const { findBrowser } = await import(path.join(REPO, "lib", "thumbs.mjs"));
+// This machine's Chrome stands in for the serverless Chromium the site runs on Vercel.
+const CHROME = findBrowser();
+const browser = CHROME ? { path: CHROME, ready: async () => CHROME } : null;
 
 function localEnv() {
   if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -403,4 +407,54 @@ test("hosted: Your renders shows each render's card, worked out when it changes 
   for (const id of [design.id, doc.id]) await one.purge(A.client, A.user, id);
   await one.close();
   await fresh.close();
+});
+
+test("hosted, with a browser: a board exports as a PNG and a doc as a PDF", { skip: !browser && "no Chrome or Chromium here" }, async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h10"), browser });
+  const ctx = { supabase: A.client, user: A.user };
+  const info = asJson(await host.handle(req("GET", "/api/info"), ctx));
+  assert.equal(info.export, true, "the viewer offers exports");
+  const d = await host.create(A.client, A.user, { kind: "design", title: "Shots" });
+  const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title: "Home" }, html: "<!doctype html><body style='background:#3d6df2'><h1>Hello</h1></body>\n" }];
+  assert.equal((await host.handle(req("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops, as: "agent", name: "test" }), ctx)).status, 200);
+  const png = await host.handle(req("POST", `/api/artifacts/${d.id}/export`, { board: "Home.dc.html" }), ctx);
+  assert.equal(png.status, 200, png.body.toString().slice(0, 300));
+  assert.equal(png.headers["content-type"], "image/png");
+  assert.ok(png.body.subarray(1, 4).toString() === "PNG" && png.body.length > 1000);
+
+  const doc = await host.create(A.client, A.user, { kind: "doc", title: "Printed" });
+  const pdf = await host.handle(req("GET", `/api/artifacts/${doc.id}/doc/export?format=pdf`), ctx);
+  assert.equal(pdf.status, 200, pdf.body.toString().slice(0, 300));
+  assert.equal(pdf.body.subarray(0, 4).toString(), "%PDF");
+  for (const id of [d.id, doc.id]) await host.purge(A.client, A.user, id);
+  await host.close();
+});
+
+test("hosted, with a browser: board pictures are taken after the response, kept in the bucket, and never taken twice", { skip: !browser && "no Chrome or Chromium here" }, async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h11a"), browser });
+  const ctx = { supabase: A.client, user: A.user };
+  const d = await one.create(A.client, A.user, { kind: "design", title: "Pictures" });
+  const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title: "Home" }, html: "<!doctype html><h1>Hi</h1>\n" }];
+  await one.handle(req("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops, as: "agent", name: "test" }), ctx);
+  const first = asJson(await one.handle(req("GET", `/api/artifacts/${d.id}/thumbs?page=p1`), ctx));
+  assert.equal(first.available, true);
+  assert.equal(Object.keys(first.thumbs).length, 0, "none yet: queued");
+  await one.settle(A.client, A.user, 60000);
+  const { data: kept } = await A.client.storage.from(BUCKET).list(`${A.user.id}/.thumbs`);
+  assert.equal(kept.length, 1, "kept in the person's bucket folder");
+
+  // Another instance hands it out at once and serves it from the bucket.
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h11b"), browser });
+  const seen = asJson(await two.handle(req("GET", `/api/artifacts/${d.id}/thumbs?page=p1`), ctx));
+  const url = seen.thumbs["Home.dc.html"];
+  assert.ok(url, JSON.stringify(seen));
+  assert.equal(two.people.get(A.user.id).app.thumbs.pending, 0, "not taken again");
+  const pic = await two.handle(req("GET", url), ctx);
+  assert.equal(pic.status, 200);
+  assert.ok(pic.body.length > 500 && pic.body[0] === 0xff && pic.body[1] === 0xd8, "a JPEG");
+  assert.equal((await two.handle(req("GET", url), { supabase: B.client, user: B.user })).status, 404, "never someone else's");
+  await A.client.storage.from(BUCKET).remove(kept.map((k) => `${A.user.id}/.thumbs/${k.name}`));
+  await one.purge(A.client, A.user, d.id);
+  await one.close();
+  await two.close();
 });
