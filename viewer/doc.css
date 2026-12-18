@@ -446,13 +446,6 @@ body.doc-outline-on .doc-outline-mark { display: none; }
   position: fixed; top: var(--top-h); right: 0; bottom: 0; z-index: 22; width: 360px; display: flex; flex-direction: column;
   background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(21, 32, 56, 0.06);
 }
-/* On a phone the version list takes the screen; a version picked from it takes the screen in turn (its bar leads back). */
-@media (max-width: 640px) {
-  .doc-panel.history { width: 100%; }
-  body.doc-panel-open:has(.doc-panel.history) #doc-stage, body.doc-panel-open:has(.doc-panel.history) .subbar { right: 0; }
-  body.doc-viewing-version .doc-panel.history { display: none; }
-  .doc-version-bar { flex-wrap: wrap; row-gap: 8px; }
-}
 .dp-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
 .dp-head .title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
 .dp-tabs { display: flex; gap: 2px; padding: 8px 10px 4px; }
