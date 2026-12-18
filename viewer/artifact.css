@@ -325,7 +325,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .play-holder iframe { display: block; width: 100%; height: 100%; border: 0; }
 body.play-open .subbar .left > :not(.play-left), body.play-open #play-split { display: none !important; }
 body.play-open #zoom, body.play-open #labels, body.play-open #overlay { display: none !important; }
-body.play-open .c-pins { display: none !important; }
+body.play-open #pins { display: none !important; }
 .play-left, .play-right { display: flex; align-items: center; gap: 4px; }
 .play-left[hidden], .play-right[hidden] { display: none; }
 .play-screen { gap: 4px; font-weight: 500; max-width: 46vw; min-width: 0; flex-shrink: 1; }
@@ -381,7 +381,7 @@ body.vh-open .vh-view { right: 360px; }
 body.version-view { --top-h: 0px; --bars-h: var(--sub-h); }
 body.version-view .topbar, body.version-view .subbar .right, body.version-view #toolbar, body.version-view .toolbar,
 body.version-view #layout-bar, body.version-view #add-slide-btn, body.version-view .oa-showheader,
-body.version-view #comments-split, body.version-view .c-pins, body.version-view .doc-dock { display: none !important; }
+body.version-view #comments-split, body.version-view #pins, body.version-view .doc-dock { display: none !important; }
 body.version-view .board-label .more, body.version-view .board-label [data-act="reload"] { display: none; }
 
 @media (max-width: 640px) {
