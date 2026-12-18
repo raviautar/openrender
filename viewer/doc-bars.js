@@ -687,8 +687,9 @@ export function initDocBars(ctx) {
   E.root.addEventListener("click", (e) => {
     if (!touch.matches) return;
     const blk = e.target.closest?.(".blk");
+    // (A tap in words is the caret's block: the selectionchange above puts the handle there.)
     if (blk && /^(image|divider|toc)$/.test(blk.dataset.type)) touchHandle(blk);
-    else if (!e.target.closest?.(".cell")) handle.hidden = true;
+    else if (!blk && !e.target.closest?.(".cell")) handle.hidden = true;
   });
 
   let dragging = null;
