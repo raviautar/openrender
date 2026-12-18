@@ -90,7 +90,8 @@ export function createEditor(root, opts = {}) {
   // Runs with decorations: marks [{start, end, cls, data}] wrap words; inserts [{at, text, cls, data}] show words
   // that are not in the model.
   function inlineHtml(runs, deco) {
-    const marks = deco?.marks || [], inserts = (deco?.inserts || []).slice().sort((a, b) => a.at - b.at);
+    // Shorter marks sit inside longer ones, so a comment on a word inside a commented sentence opens from that word.
+    const marks = (deco?.marks || []).slice().sort((a, b) => (a.end - a.start) - (b.end - b.start)), inserts = (deco?.inserts || []).slice().sort((a, b) => a.at - b.at);
     const len = plainRuns(runs).length;
     const cuts = new Set([0, len]);
     for (const m of marks) { cuts.add(Math.max(0, Math.min(len, m.start))); cuts.add(Math.max(0, Math.min(len, m.end))); }
@@ -162,7 +163,8 @@ export function createEditor(root, opts = {}) {
       case "divider": el.contentEditable = "false"; el.innerHTML = "<hr>"; break;
       case "toc": {
         el.contentEditable = "false";
-        const hs = headings(E.blocks);
+        // A heading 1 that opens the doc is its title: the contents list what comes under it, as the outline does.
+        const hs = headings(E.blocks).filter((h) => !(h.index === 0 && h.level === 1));
         el.innerHTML = `<nav class="toc">${hs.length ? hs.map((h) => `<a href="#${escHtml(h.slug)}" class="l${h.level}" data-slug="${escHtml(h.slug)}">${escHtml(h.text || "Untitled")}</a>`).join("") : '<span class="toc-empty">Headings you add show up here.</span>'}</nav>`;
         break;
       }

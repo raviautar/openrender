@@ -301,7 +301,7 @@ export function initDocSide(ctx) {
 
   // Words in curly quotes, left bare when they already start or end with a quote mark of their own.
   const quoted = (v) => (/^["“‘'«]|["”’»]$/.test(v) ? v : `“${v}”`);
-  const fullTime = (at) => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
+  const fullTime = (at) => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
   const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}</span><span class="when" data-at="${esc(at || "")}" title="${esc(fullTime(at))}">${esc(shortTime(at))}</span>`;
   // "now" becomes "2m" while the page stays open.
   setInterval(() => { for (const el of document.querySelectorAll(".mcard .when[data-at], .dp-item .when[data-at]")) { const t = shortTime(el.dataset.at); if (el.textContent !== t) el.textContent = t; } }, 30000);
@@ -803,14 +803,19 @@ export function initDocSide(ctx) {
   function renderPanel() {
     if (!S.panel || S.panel.kind !== "comments") return;
     const p = S.panel.el;
-    const list = threads.comments().filter((t) => typeof t.anchor?.quote === "string").filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
+    // Drawn again on every change (a reply, a moved comment): the list keeps its scroll and the item in focus.
+    const keepTop = p.querySelector(".dp-list")?.scrollTop || 0;
+    const focusId = p.contains(document.activeElement) ? document.activeElement.closest?.(".dp-item")?.dataset.tid : null;
+    const all = threads.comments().filter((t) => typeof t.anchor?.quote === "string");
+    const counts = { open: all.filter((t) => !t.resolved).length, resolved: all.filter((t) => t.resolved).length, all: all.length };
+    const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
     const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-"));
     const tabs = ctx.tabs();
     const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || tid;
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
         <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
+      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
+      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
     const gone = (t) => t.anchor.tab === ctx.tab() && !places.some((x) => x.kind === "thread" && x.id === t.id && x.bid);
     for (const t of list) {
@@ -818,6 +823,7 @@ export function initDocSide(ctx) {
       it.setAttribute("role", "button");
       it.tabIndex = 0;
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
+      it.dataset.tid = t.id;
       const m = t.messages[0];
       const where = t.resolved ? "" : gone(t) ? `<div class="dp-gone">Its words are no longer in the doc</div>` : "";
       it.innerHTML = `<div class="dp-where">${esc(tabName(t.anchor.tab))} · ${esc(quoted(t.anchor.quote.slice(0, 60)))}${t.resolved ? ` · <span class="dp-state">Resolved</span>` : ""}</div>
@@ -859,6 +865,11 @@ export function initDocSide(ctx) {
     }
     p.querySelector(".dp-close").addEventListener("click", closePanel);
     for (const b of p.querySelectorAll("[data-f]")) b.addEventListener("click", () => { S.panel.filter = b.dataset.f; renderPanel(); });
+    if (S.panel.shown === S.panel.filter) {
+      box.scrollTop = keepTop;
+      if (focusId) box.querySelector(`.dp-item[data-tid="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+    }
+    S.panel.shown = S.panel.filter;
   }
 
   // ---------- version history

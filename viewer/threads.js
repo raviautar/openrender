@@ -153,5 +153,7 @@ export function shortTime(iso) {
   if (s < 45) return "now";
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m`;
   if (s < 86400) return `${Math.round(s / 3600)}h`;
-  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  // Older than this year: the year too, so last December doesn't read as this one.
+  const d = new Date(t);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 }

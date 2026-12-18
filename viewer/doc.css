@@ -443,6 +443,7 @@ body.doc-outline-on .doc-outline-mark { display: none; }
 .dp-tabs { display: flex; gap: 2px; padding: 8px 10px 4px; }
 .dp-tabs button { height: 28px; padding: 0 11px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; }
 .dp-tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--ink); font-weight: 500; }
+.dp-tabs .dp-count { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; margin-left: 2px; }
 .dp-list { flex: 1; overflow: auto; padding: 4px 6px 16px; }
 .dp-empty { margin: 0; padding: 18px 10px; color: var(--muted); font-size: 13px; }
 .dp-item {
