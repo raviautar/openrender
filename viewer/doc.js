@@ -113,6 +113,7 @@ export async function startDoc(A, ctx) {
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
       canComment: () => !D.version,
+      headingName: (slug) => headings(E.blocks).find((x) => x.slug === slug)?.text || "",
     },
   });
 

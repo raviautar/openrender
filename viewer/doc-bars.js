@@ -366,6 +366,11 @@ export function initDocBars(ctx) {
     const pt = (off) => ({ bid: blk.dataset.bid, off, ...(cell ? { cell: [Number(cell.dataset.r), Number(cell.dataset.c)] } : {}) });
     let shown = href;
     try { if (!href.startsWith("#")) { const u = new URL(href, location.href); shown = u.host + (u.pathname === "/" ? "" : u.pathname) + u.search; } } catch {}
+    if (href.startsWith("#")) {
+      const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decodeURIComponent(href.slice(1)));
+      const name = slug && page.headingName?.(slug);
+      if (name) shown = name;
+    }
     const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
         <a class="lp-url" href="${esc(href)}" title="${esc(href)}">${esc(shown)}</a>
         <button type="button" class="icon-btn" data-a="copy" aria-label="Copy link" data-tip="Copy link">${icon("copy", 14)}</button>
