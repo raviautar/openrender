@@ -407,7 +407,11 @@ section { position: relative; }
 }
 .tab:hover { border-color: rgba(255, 255, 255, 0.6); }
 .tab[aria-selected="true"] { background: #fff; color: var(--deep); border-color: #fff; }
-.tab-stage { position: relative; margin-top: 32px; aspect-ratio: 1440 / 757; border-radius: 18px; overflow: hidden; box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.5); background: #fff; }
+.tab-stage { position: relative; margin-top: 32px; aspect-ratio: 1440 / 757; border-radius: 18px; overflow: hidden; box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.5); background: linear-gradient(180deg, #fff 0 6%, #eef2fb 6% 100%); }
+/* While a picture is still on its way: the app's top bar and a soft sheen, never a blank white slab. */
+.tab-stage::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%); background-size: 220% 100%; animation: tab-sheen 1.6s linear infinite; }
+@keyframes tab-sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .tab-stage::before { animation: none; } }
 .tab-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transform: scale(1.02); transition: opacity 0.5s var(--ease), transform 0.8s var(--ease); }
 .tab-stage img.on { opacity: 1; transform: none; }
 .tab-caption { margin-top: 20px; min-height: 3em; color: #dfe3ff; text-align: center; }
