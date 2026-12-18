@@ -42,6 +42,15 @@ function textStyle(el, it, defSize) {
   if (it.align) s.textAlign = it.align;
 }
 
+// A sticky's words get smaller until they fit it, down to 10 px (its own size, when set, stays as it is). The
+// box must be on the page to be measured; a box not yet there is left as it is.
+export function fitText(t, max = 16, min = 10) {
+  if (!t.isConnected) return;
+  let size = max;
+  t.style.fontSize = size + "px";
+  while (size > min && t.scrollHeight > t.clientHeight + 1) { size -= 1; t.style.fontSize = size + "px"; }
+}
+
 // A shape's outline in a w × h box, and where its text sits (insets as fractions of w and h).
 export function shapePath(shape, w, h) {
   const f = (v) => Math.round(v * 10) / 10;
@@ -216,6 +225,7 @@ export function drawItem(id, it, ctx) {
       const t = textDiv(it.text, it, ctx);
       textStyle(t, it, 16);
       el.append(t);
+      if (!it.size && !it.textSize && it.text) requestAnimationFrame(() => fitText(t));
       if (it.author) {
         const a = document.createElement("div");
         a.className = "wb-author";

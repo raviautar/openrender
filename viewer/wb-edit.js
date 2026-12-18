@@ -13,7 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
-import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl } from "./wb-draw.js";
+import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
@@ -915,6 +915,8 @@ export function initBoardEdit(D) {
     });
     target.addEventListener("input", () => {
       if (it.kind === "text") { D.measure(id); renderOverlay(false); }
+      // A sticky's words shrink to fit as they are typed, so the first line stays in view.
+      if (it.kind === "sticky" && !it.size && !it.textSize) { fitText(target); if (target.scrollHeight <= target.clientHeight + 1) target.scrollTop = 0; }
     });
     target.addEventListener("blur", () => { if (E.editing?.target === target) finishEdit(); });
     target.addEventListener("pointerdown", (ev) => ev.stopPropagation());
