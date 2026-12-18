@@ -920,7 +920,8 @@ export function createEditor(root, opts = {}) {
     let pos = 0;
     for (const r of b.inl) {
       const n = r.atom ? 1 : r.text.length;
-      if (pos < stop && pos + n > start && (r.link || r.code)) return false;
+      // (Not in code, an existing link, or styled words: a link inside bold or italic would split them on save.)
+      if (pos < stop && pos + n > start && (r.link || r.code || r.b || r.i || r.s || r.u)) return false;
       pos += n;
     }
     remember(true);

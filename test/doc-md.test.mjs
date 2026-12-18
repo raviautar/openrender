@@ -234,3 +234,12 @@ test("a link written as a bare address only where it reads back the same", () =>
   assert.equal(canon("x https://a.com/?a=1&b=2 y\n"), "x https://a.com/?a=1&b=2 y\n");
   assert.equal(parseDoc('<img src="logo.png" width="50">\n')[0].width, undefined);
 });
+
+test("addresses in styled words, after = or : or quotes, and before a hard break are left as written", () => {
+  for (const md of ["**go to https://e.com now**\n", "_see https://example.com_\n", "Set BASE_URL=https://api.example.com\n", "Mirror:https://e.com\n",
+    "Open \"https://e.com/x\"\n", "https://e.com/?q=[1]\n", "Line https://e.com/x[^1] more\n\n[^1]: n\n"]) assert.equal(canon(md), md, md);
+  assert.equal(parseDoc("**go https://e.com**\n")[0].inl.some((r) => r.link), false);
+  assert.equal(parseDoc("https://e.com/?q=[1]\n")[0].inl[0].link, "https://e.com/?q=[1]");
+  const bs = serializeDoc([{ type: "p", inl: [{ text: "x", link: "https://a.io/x\\y" }], indent: 0, attrs: {} }]);
+  assert.equal(parseDoc(bs)[0].inl[0].link, "https://a.io/x\\y");
+});

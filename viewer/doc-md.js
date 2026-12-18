@@ -204,7 +204,8 @@ export function bareUrl(s) {
   let url = m[0];
   const cut = /\[\^|\[[^\]]*\]\(/.exec(url);
   if (cut) url = url.slice(0, cut.index);
-  while (/[.,;:!?'"\u2019\u201d\]*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)) url = url.slice(0, -1);
+  while (/[.,;:!?'"\u2019\u201d*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)
+    || (url.endsWith("]") && url.split("[").length < url.split("]").length)) url = url.slice(0, -1);
   return /^(?:https?:\/\/|www\.)[\w-]/i.test(url) ? url : null;
 }
 export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
@@ -215,7 +216,8 @@ function parseSeg(s, ctx, out) {
   const atom = (a) => { flush(); out.push(a); };
   while (i < s.length) {
     const c = s[i];
-    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && (i === 0 || /[\s(]/.test(s[i - 1]))) {
+    // Only in plain words: inside bold, italic or struck words a link would split the style when written back.
+    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test(s[i - 1]))) {
       const raw = bareUrl(s.slice(i, i + 2000));
       if (raw) {
         // &amp; in it is read, as everywhere else in the words.
@@ -384,6 +386,13 @@ function trimMarks(runs) {
   return normRuns(chars);
 }
 
+// An address starting at a in t would be read as one: http or www right there, after a space, a ( or the start.
+function urlStart(t, a, prev) {
+  if (a < 0 || !/^(https?:\/\/|www\.)/i.test(t.slice(a))) return false;
+  const before = a > 0 ? t[a - 1] : prev;
+  return !before || /[\s(]/.test(before);
+}
+
 function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}) {
   let o = "";
   for (let k = 0; k < t.length; k++) {
@@ -396,8 +405,8 @@ function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}
     else if (c === "&") o += /^&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t.slice(k, k + 10)) ? "\\&" : c;
     else if (c === "@") o += /^@\d{4}-\d{2}-\d{2}/.test(t.slice(k, k + 11)) ? "\\@" : c;
     // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
-    else if (c === ":" && !inLink && t.startsWith("//", k + 1) && /https?$/i.test(t.slice(Math.max(0, k - 5), k))) o += "\\:";
-    else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && (k === 3 || !isWord(t[k - 4]))) o += "\\.";
+    else if (c === ":" && !inLink && t.startsWith("//", k + 1) && urlStart(t, k - (/https$/i.test(t.slice(Math.max(0, k - 5), k)) ? 5 : 4), prev)) o += "\\:";
+    else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && urlStart(t, k - 3, prev)) o += "\\.";
     else if (c === "|" && table) o += "\\|";
     else if (c === "\n") o += table ? "<br>" : "\\\n";
     else o += c;
@@ -438,20 +447,20 @@ function serLinks(runs, opts) {
       const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; return y; });
       // In a table a | in the address would split the cell: it's written %7C (the same address).
       const link = opts?.table ? r.link.replace(/\|/g, "%7C") : r.link;
-      // (A \ in an address is written %5C: before the ) it would escape it.)
-      const lk = link.replace(/\\/g, "%5C");
+      // (A \ in an address is written \\: before the ) it would escape it.)
+      const lk = link.replace(/\\/g, "\\\\");
       const url = /[\s()<>]/.test(lk) ? `<${lk.replace(/>/g, "%3E")}>` : lk;
       // A link whose words are its own address is written as the bare address (read back the same).
       const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
       // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
       // break, written with a backslash, nor anything glued on after the punctuation).
       const nx = runs[j];
-      let fits = !nx;
+      let fits = !nx || nx.atom === "fn";
       if (nx && !nx.atom && !Object.keys(nx).some((k) => k !== "text")) {
-        const pm = /^([.,;:!?)]*)([ \t]|$)/.exec(nx.text);
+        const pm = /^([.,;:!?)]*)([ \t\n]|$)/.exec(nx.text);
         fits = !!pm && (!!pm[2] || j === runs.length - 1) && bareUrl(t + pm[1]) === t;
       }
-      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(]$/.test(out))) { out += t; i = j; continue; }
+      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(\n]$/.test(out))) { out += t; i = j; continue; }
       out += `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${url})`;
       i = j;
       continue;
@@ -512,7 +521,7 @@ function serMarks(runs, opts) {
     }
     if (r.atom) out += atomMd(r);
     else if (r.code) out += codeSpan(r.text.replace(/\n/g, " "));
-    else out += escText(r.text, { table: opts.table, inLink: opts.inLink, prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
+    else out += escText(r.text, { table: opts.table, inLink: opts.inLink || !!(r.b || r.i || r.s || r.u), prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
   }
   while (stack.length) { const t = stack.pop(); out += t.html ? "</i>" : CLOSE[t.m]; }
   return out;

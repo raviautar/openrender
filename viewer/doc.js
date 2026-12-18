@@ -7,7 +7,7 @@
 // same way, without moving the caret.
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
-import { parseDoc, serializeDoc, headings, readText, plainOf, plainRuns, urlHref, slug } from "./doc-md.js";
+import { parseDoc, serializeDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
 import { merge3, mapOffset, spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
@@ -701,10 +701,25 @@ export async function startDoc(A, ctx) {
         // The new words take the style of the first one they replace (bold, a link, code).
         const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
         // A link whose words are its address (https://old.com/docs) follows its words when they change.
-        const own = first?.link && urlHref(plainRuns(b.inl.filter((r) => r.link === first.link))) === first.link ? first.link : null;
+        // (Only that one link, and only while its words are still a whole address.)
+        const group = (runs, link) => {
+          let pos = 0, i0 = -1;
+          for (let k = 0; k < runs.length; k++) { const len = runs[k].atom ? 1 : runs[k].text.length; if (pos <= at && at < pos + Math.max(1, len) && runs[k].link === link) { i0 = k; break; } pos += len; }
+          if (i0 < 0) return null;
+          let a = i0, z = i0;
+          while (a > 0 && runs[a - 1].link === link) a--;
+          while (z + 1 < runs.length && runs[z + 1].link === link) z++;
+          return [a, z];
+        };
+        const g0 = first?.link ? group(b.inl, first.link) : null;
+        const own = g0 && urlHref(plainRuns(b.inl.slice(g0[0], g0[1] + 1))) === first.link ? first.link : null;
         if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, !w ? [] : first && !first.atom ? [{ ...first, text: w }] : w);
         else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
-        if (own) { const now = urlHref(plainRuns(b.inl.filter((r) => r.link === own))); if (now) b.inl = b.inl.map((r) => (r.link === own ? { ...r, link: now } : r)); }
+        const g1 = own && w ? group(b.inl, own) : null;
+        if (g1) {
+          const now = plainRuns(b.inl.slice(g1[0], g1[1] + 1));
+          if (bareUrl(now) === now) b.inl = b.inl.map((r, k) => (k >= g1[0] && k <= g1[1] ? { ...r, link: urlHref(now) } : r));
+        }
         b.raw = null; b.dirty = true;
       };
       const words = (b) => (b.inl ? plainOf(b) : b.type === "code" ? b.text || "" : null);
