@@ -259,3 +259,22 @@ export function pinchPage({ scroller, page, min = 0.8, max = 2.5, image = ".blk 
 
   return { get zoom() { return z; }, set zoom(v) { z = clamp(v, min, max); page.style.zoom = z === 1 ? "" : String(z); } };
 }
+
+// A text put into typing by a finger keeps its focus. After a tap, iOS sends the page a mouse press of its own (a
+// quarter second later, from the same touch), which moves the focus to the board behind the text and ends the typing
+// (and with it the keyboard). For a moment after focusing `el` from a touch, the rest of that touch (its touchend) and
+// the mouse press it brings are told not to do their default: no focus moves, the keyboard stays.
+export function keepTouchFocus(el, win = el?.ownerDocument?.defaultView || window, ms = 800) {
+  if (!el || !win) return;
+  const until = performance.now() + ms;
+  const stop = (e) => {
+    if (performance.now() > until) { off(); return; }
+    if (el.contains(e.target) || !el.isConnected) { if (e.type === "click") off(); return; }
+    if (e.cancelable) e.preventDefault();
+    if (e.type === "click") { e.stopPropagation(); off(); }
+  };
+  const types = ["touchend", "mousedown", "mouseup", "click"];
+  const off = () => { for (const t of types) win.removeEventListener(t, stop, true); };
+  for (const t of types) win.addEventListener(t, stop, { capture: true, passive: false });
+  win.setTimeout(off, ms);
+}
