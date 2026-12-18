@@ -681,6 +681,18 @@ export function initDocSide(ctx) {
       return;
     }
     const bi = E.indexOf(b.id);
+    // Words selected inside your own suggested words: typing or deleting changes those words, nothing else.
+    const own = !sel.collapsed && sel.a.ins && sel.a.ins === sel.f.ins ? S.items.find((x) => x.id === sel.a.ins && mine(x)) : null;
+    if (own && (/^insert/.test(t) || /^delete/.test(t))) {
+      e.preventDefault();
+      const text = /^insert/.test(t) ? (e.data ?? e.dataTransfer?.getData("text/plain") ?? "") : "";
+      const x0 = Math.min(sel.a.insOff, sel.f.insOff), x1 = Math.max(sel.a.insOff, sel.f.insOff);
+      own.text = own.text.slice(0, x0) + text + own.text.slice(x1);
+      if (!own.text && !own.quote) { removeLocal(own); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+      queue(own);
+      afterChange(own, b.id, x0 + text.length);
+      return;
+    }
     if (t === "insertText" || t === "insertReplacementText" || t === "insertFromPaste") {
       e.preventDefault();
       const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
@@ -726,6 +738,14 @@ export function initDocSide(ctx) {
         }
       }
       const hit = mineAt(b.id, sel);
+      // Forward Delete inside your own suggested words takes the letter after the caret out of them.
+      if (hit && !back && sel.a.ins && hit.off < hit.s.text.length) {
+        hit.s.text = hit.s.text.slice(0, hit.off) + hit.s.text.slice(hit.off + 1);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+        queue(hit.s);
+        afterChange(hit.s, b.id, hit.off);
+        return;
+      }
       if (hit && back && hit.off > 0) {
         hit.s.text = hit.s.text.slice(0, hit.off - 1) + hit.s.text.slice(hit.off);
         if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
