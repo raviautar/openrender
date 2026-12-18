@@ -262,18 +262,20 @@ export function pinchPage({ scroller, page, min = 0.8, max = 2.5, image = ".blk 
 
 // A text put into typing by a finger keeps its focus. After a tap, iOS sends the page a mouse press of its own (a
 // quarter second later, from the same touch), which moves the focus to the board behind the text and ends the typing
-// (and with it the keyboard). For a moment after focusing `el` from a touch, the rest of that touch (its touchend) and
-// the mouse press it brings are told not to do their default: no focus moves, the keyboard stays.
+// (and with it the keyboard). For a moment after focusing `el` from a touch, that press doesn't move the focus (one
+// on a button or a bar still does).
 export function keepTouchFocus(el, win = el?.ownerDocument?.defaultView || window, ms = 800) {
   if (!el || !win) return;
   const until = performance.now() + ms;
   const stop = (e) => {
     if (performance.now() > until) { off(); return; }
-    if (el.contains(e.target) || !el.isConnected) { if (e.type === "click") off(); return; }
+    if (el.contains(e.target) || !el.isConnected) return;
+    // Only the first press, and only one that isn't on a button or a bar (a quick tap on those still works).
+    off();
+    if (e.target.closest?.("button, input, select, textarea, [role='toolbar'], [role='menu'], .menu, .pop")) return;
     if (e.cancelable) e.preventDefault();
-    if (e.type === "click") { e.stopPropagation(); off(); }
   };
-  const types = ["touchend", "mousedown", "mouseup", "click"];
+  const types = ["mousedown"];
   const off = () => { for (const t of types) win.removeEventListener(t, stop, true); };
   for (const t of types) win.addEventListener(t, stop, { capture: true, passive: false });
   win.setTimeout(off, ms);
@@ -294,6 +296,8 @@ export const touchKeyboard = {
       catcher.tabIndex = -1;
       catcher.autocomplete = "off";
       catcher.setAttribute("autocorrect", "off");
+      // The catcher holds only spaces: words typed on go on after the words already there, in lower case.
+      catcher.setAttribute("autocapitalize", "none");
       catcher.spellcheck = false;
       // 16 px: Safari zooms the page into any smaller text box it focuses.
       catcher.style.cssText = "position:fixed;width:2px;height:20px;opacity:0;font-size:16px;padding:0;border:0;"
@@ -329,7 +333,7 @@ export const touchKeyboard = {
       catcher.oaSent = cur;
       if (f && keys.length) f.keys(keys);
       // Kept short, and never empty (a Backspace needs something to delete), between words.
-      if (!catcher.oaComposing && (cur.length < PAD.length || cur.length > 40 || cur.includes("\n"))) reset();
+      if (!catcher.oaComposing && (cur.length < PAD.length || (cur.length > 40 && cur.endsWith(" ")) || cur.length > 200 || cur.includes("\n"))) reset();
     });
     catcher.addEventListener("compositionstart", () => { catcher.oaComposing = true; });
     catcher.addEventListener("compositionend", () => { catcher.oaComposing = false; });

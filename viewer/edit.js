@@ -15,6 +15,7 @@ import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FIL
 import { singleKeys } from "./keys.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
+import { keepTouchFocus } from "./pinch.js";
 import { isLine, rebind } from "./connectors.js";
 
 
@@ -58,6 +59,8 @@ const BORDERS = [["None", 0], ["Thin", 2], ["Thick", 6]];
 
 export function initEdit(D) {
   const S = D.S, stage = D.stage, world = D.world;
+  let lastPointer = "mouse";
+  stage.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType || "mouse"; }, true);
   const overlay = $("#overlay"), marks = overlay.querySelector(".marks"), bar = $("#toolbar");
   const E = {
     tool: "select", held: false, shape: SHAPES[store("oa-shape")] ? store("oa-shape") : "rect", space: false,
@@ -503,6 +506,12 @@ export function initEdit(D) {
       up(ev) {
         if (moved && ops.length) D.commit(ops, { label: "Move" });
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length) setSel(clickKeys);
+        // A finger's tap on the one selected sticky or text types in it (a phone has no double-click), in the tap
+        // itself so the phone raises its keyboard.
+        else if (!moved && wasSelected && ev.pointerType === "touch" && E.sel.size === 1 && keyType(clickKey) === "note" && !D.readOnly) {
+          const id = keyName(clickKey), n = S.data.notes[id], kind = n && kindOf(n);
+          if ((kind === "sticky" || kind === "title1") && !isLocked(clickKey)) startEdit({ id, note: n });
+        }
       },
       cancel() { D.preview(null); },
     });
@@ -806,6 +815,8 @@ export function initEdit(D) {
     if (id) E.sel = new Set(["n:" + id]);
     renderOverlay();
     ta.focus({ preventScroll: true });
+    // From a finger: the phone's own mouse press after the tap would take the focus back to the design.
+    if (lastPointer === "touch") keepTouchFocus(ta);
     ta.setSelectionRange(ta.value.length, ta.value.length);
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();

@@ -205,6 +205,14 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // Select an element by its live path (null: the board's first element).
   async function select(file, run) {
+    // Typing from a phone's keyboard (pinch.js) in another element: that typing ends first. The frame never had the
+    // focus, so no blur in it ends it.
+    if (I.editing && touchKeyboard.holding()) {
+      ask(I.file, "stop-edit", { keep: true });
+      I.editing = false;
+      D.item(I.file)?.el.classList.remove("inspect-editing");
+      touchKeyboard.drop();
+    }
     if (!(await frameReady(file))) { toast("That board did not load"); return; }
     let m;
     try { m = await model(file); } catch (e) { toast(e.message, { error: true }); return; }
@@ -269,6 +277,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   function exit() {
+    touchKeyboard.drop();
     if (!I.active) return;
     if (I.editing) ask(I.file, "stop-edit", { keep: true });
     const file = I.file;
@@ -857,7 +866,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (I.active && I.file === file && pathKey(I.run) === pathKey(m.to)) {
         I.editing = true;
         D.item(file)?.el.classList.add("inspect-editing");
-        ask(file, "edit", { path: m.to, end: m.nav === "tab" });
+        ask(file, "edit", { path: m.to, end: m.nav === "tab", ...(touchKeyboard.holding() ? { keepFocus: true } : {}) });
         draw();
       }
     } else if (m.nav === "next") {

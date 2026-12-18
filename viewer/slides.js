@@ -869,19 +869,25 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }
     holdKeysFor(inside.enter(file, w));
   });
-  // A finger's tap on the selected words types in them: the phone's keyboard is raised in the tap itself (pinch.js),
-  // since the slide's frame only starts typing after it.
+  // A finger's tap on the words already selected types in them: the phone's keyboard is raised in the tap itself
+  // (pinch.js), since the slide's frame only starts typing after it. What counts is what was selected when the finger
+  // came down (the press itself may select other words by the time it lifts).
   let touchAt = null;
-  stage.addEventListener("pointerdown", (e) => { touchAt = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null; }, true);
+  stage.addEventListener("pointerdown", (e) => {
+    touchAt = null;
+    if (e.pointerType !== "touch" || readOnly || S.tool || S.presenting || !inside.typable || stage.classList.contains("commenting")) return;
+    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .in-handle, .tbl-btn, .handle")) return;
+    const r = inside.screenRect(), b = stage.getBoundingClientRect();
+    if (!r || inside.state.file !== curFile()) return;
+    const x = e.clientX - b.left, y = e.clientY - b.top;
+    if (x < r.x || y < r.y || x > r.x + r.w || y > r.y + r.h) return;
+    touchAt = { x: e.clientX, y: e.clientY, run: String(inside.state.run), file: inside.state.file };
+  }, true);
   stage.addEventListener("pointerup", (e) => {
     const t = touchAt;
     touchAt = null;
-    if (!t || e.pointerType !== "touch" || readOnly || S.tool || S.presenting || !inside.typable) return;
-    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || inside.state.file !== curFile()) return;
-    const r = inside.screenRect(), b = stage.getBoundingClientRect();
-    if (!r) return;
-    const x = e.clientX - b.left, y = e.clientY - b.top;
-    if (x < r.x - 4 || y < r.y - 4 || x > r.x + r.w + 4 || y > r.y + r.h + 4) return;
+    if (!t || e.pointerType !== "touch" || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10) return;
+    if (!inside.typable || inside.state.file !== t.file || String(inside.state.run) !== t.run) return;
     touchKeyboard.raise(e.clientX, e.clientY);
     inside.typeAt(D.toWorld(e.clientX, e.clientY));
   });
