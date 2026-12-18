@@ -213,7 +213,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
               </a>
               <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r, local)}`} data-rename={r.id} onClick={() => setRenaming(r.id)}>Rename</button>
               <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
-                <button type="submit" className="app-link" aria-label={`Delete ${name(r, local)}`}>Delete</button>
+                <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
               </form>
             </li>
           ); })}
