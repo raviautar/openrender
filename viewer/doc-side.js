@@ -167,6 +167,7 @@ export function initDocSide(ctx) {
       } else margin.append(fresh);
     }
     for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) el.remove();
+    document.body.classList.toggle("doc-margin-empty", !want.length);
     margin.dataset.tab = tab;
     placeCards();
     clearTimeout(marginTimer);
