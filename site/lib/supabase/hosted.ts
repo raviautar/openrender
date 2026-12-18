@@ -3,10 +3,6 @@
 
 import "server-only";
 import path from "node:path";
-import fs from "node:fs";
-import os from "node:os";
-import { spawn } from "node:child_process";
-import { pathToFileURL } from "node:url";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
@@ -57,56 +53,6 @@ function hostBrowser(): HostBrowser | null {
   }
   const local = process.env.OPENRENDER_BROWSER?.trim();
   return local ? { path: local, ready: async () => local } : null;
-}
-
-// Runs the browser once per variant (its flags, then a tiny picture of a data: page) and says how each went.
-function tryBrowser(exe: string, variants: Record<string, string[]>, { picture = true, ms = 20000 } = {}): Promise<string[]> {
-  return Promise.all(Object.entries(variants).map(([label, flags]) => new Promise<string>((resolve) => {
-    const out = `/tmp/or-probe-${label}.png`;
-    fs.rmSync(out, { force: true });
-    const since = Date.now();
-    const args = picture
-      ? [...flags, "--no-first-run", `--user-data-dir=/tmp/or-probe-profile-${label}`, "--window-size=200,100", `--screenshot=${out}`, "data:text/html,<p>probe</p>"]
-      : flags;
-    let said = "";
-    const p = spawn(exe, args, { stdio: ["ignore", "pipe", "pipe"] });
-    const timer = setTimeout(() => { try { p.kill("SIGKILL"); } catch {} }, ms);
-    p.stdout.on("data", (d) => { said = (said + d).slice(-3000); });
-    p.stderr.on("data", (d) => { said = (said + d).slice(-3000); });
-    const done = (how: string) => {
-      clearTimeout(timer);
-      const size = fs.existsSync(out) ? fs.statSync(out).size : 0;
-      resolve(`${label}: ${picture ? (size ? `picture ${size} B, ` : "no picture, ") : ""}${how} after ${((Date.now() - since) / 1000).toFixed(1)} s; said: ${said.trim().split("\n").slice(-12).join(" | ").slice(-1200)}`);
-    };
-    p.on("error", (e) => done(`could not start (${e.message})`));
-    p.on("exit", (code, signal) => done(signal ? `signal ${signal}` : `exit ${code}`));
-  })));
-}
-
-// Preview deployments only: GET /api/browser/probe tries the browser a few ways and says how each went.
-export async function probeVariants(): Promise<Response> {
-  if (process.env.VERCEL_ENV !== "preview") return new Response("not found", { status: 404 });
-  const b = hostBrowser();
-  if (!b) return new Response("no browser here", { status: 500 });
-  const exe = String(await b.ready());
-  const ours = JSON.parse(process.env.OPENRENDER_BROWSER_ARGS || "[]") as string[];
-  const lines = [
-    `arch ${process.arch}, ${Math.round(os.totalmem() / 2 ** 20)} MB, cpus ${os.cpus().length}`,
-    ...(await tryBrowser(exe, { version: ["--version"] }, { picture: false, ms: 10000 })),
-  ];
-  // The captures as exports and board pictures take them (lib/cdp.mjs), of a page that shows its text after a timer.
-  const { capture } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot(), "lib", "cdp.mjs")).href);
-  const url = "data:text/html,<body style='margin:0;font:40px serif'><script>setTimeout(()=>document.body.append('late text'),1500)</script></body>";
-  for (const kind of ["png", "jpeg", "pdf", "dom"]) {
-    const since = Date.now();
-    try {
-      const buf: Buffer = await capture(exe, [...ours, "--headless", "--disable-gpu", "--no-first-run", `--user-data-dir=/tmp/or-probe-profile-${kind}`], { url, width: 400, height: 120, scale: 2, budget: 3000, kind, timeout: 30000 });
-      lines.push(`${kind}: ${buf.length} B after ${((Date.now() - since) / 1000).toFixed(1)} s${kind === "dom" ? `, late text ${buf.toString().includes("late text") ? "there" : "MISSING"}` : ""}`);
-    } catch (e) {
-      lines.push(`${kind}: failed: ${(e as Error).message}; said: ${String((e as { said?: string }).said || "").trim().split("\n").slice(-8).join(" | ")}`);
-    }
-  }
-  return new Response(lines.join("\n\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 }
 
 // Exports are offered wherever a browser runs them: on Vercel, the browser function.
