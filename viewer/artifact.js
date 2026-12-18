@@ -2,7 +2,7 @@
 // whiteboard), with comments pinned on it and a chat with the agent beside it.
 // Live from /api/events.
 
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, MENU_ORDER, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -348,6 +348,15 @@ function renderBar() {
 function bindBar() {
   $("#title-btn").addEventListener("click", startRename);
   $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
+  // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
+  if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
+    $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
+    $("#new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
+      label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
+      disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
+      onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
+    }))));
+  }
 }
 
 async function moreMenu(anchor) {

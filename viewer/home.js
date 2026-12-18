@@ -295,7 +295,10 @@ function docThumb(p) {
     const mk = l.k === "bullet" ? "• " : l.k === "number" ? `${l.num || 1}. ` : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
     return `<div class="dl dl-${esc(l.k)}"${ind}>${esc(mk + l.t)}</div>`;
   };
-  return `<div class="sheet portrait docsheet"><div class="dt">${esc(p.title && p.title !== "Untitled document" ? p.title : "")}</div>${lines.map(row).join("") || '<div class="dl dl-empty"></div>'}</div>`;
+  const title = p.title && p.title !== "Untitled document" ? p.title : "";
+  // An empty doc shows its kind's icon, like every other empty render.
+  if (!title && !lines.length) return `<div class="sheet portrait"><span class="type-ink" data-type="doc">${icon("doc", 26)}</span></div>`;
+  return `<div class="sheet portrait docsheet"><div class="dt">${esc(title)}</div>${lines.map(row).join("") || '<div class="dl dl-empty"></div>'}</div>`;
 }
 
 // A design system with no cover: its first theme's colours as blocks, big ones first.

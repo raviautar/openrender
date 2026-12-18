@@ -1292,7 +1292,7 @@ export async function startDash(A, ctx = {}) {
 
   function moreMenu(anchor, Hh) {
     openMenu(anchor, [
-      { head: `Updated ${ago(A.updatedAt) === "now" ? "just now" : ago(A.updatedAt)}` },
+      { head: `Edited ${ago(A.updatedAt) === "now" ? "just now" : ago(A.updatedAt)}` },
       { label: "Version history", icon: "history", onSelect: () => openHistory() },
       "-",
       { label: "Export", icon: "download", items: exportItems() },

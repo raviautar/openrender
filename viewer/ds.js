@@ -1362,7 +1362,7 @@ export async function startDs(A, ctx = {}) {
   }
   function moreMenu(anchor, H) {
     openMenu(anchor, [
-      { head: `Updated ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
+      { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
       { label: "Version history", icon: "history", onSelect: () => openHistory() },
       "-",
       { label: "Export", icon: "download", items: exportItems() },

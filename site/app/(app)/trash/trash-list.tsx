@@ -8,7 +8,7 @@ export type Trashed = { id: string; type: string; title: string; deletedAt: stri
 const KIND_LABEL: Record<string, string> = {
   design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
 };
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short" });   // "Dec 18", as on every other date in OpenRender
 
 // The hosted trash: bring a render back, or delete it for good (a second press, so one slip can't do it).
 export function TrashList({ initial }: { initial: Trashed[] }) {

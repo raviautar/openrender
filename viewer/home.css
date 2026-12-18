@@ -257,7 +257,7 @@ body { overflow-x: hidden; }
   .tools:has(.search-box:not([hidden])) { flex: 1; margin-left: 0; }
   .make { margin: 12px -16px 0; }
   .make-head { display: none; }
-  .tiles { flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 2px 16px 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .tiles { flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 2px 16px 6px; scroll-padding-inline: 16px; scrollbar-width: none; scroll-snap-type: x proximity; }
   .tiles::-webkit-scrollbar { display: none; }
   .tile { flex: none; width: 64px; grid-template-rows: 48px auto; gap: 4px; scroll-snap-align: start; }
   .tile .face { border-radius: 12px; }

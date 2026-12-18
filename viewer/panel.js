@@ -17,8 +17,8 @@ import { parseStyle, styleText } from "./board-source.js";
 
 const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "Georgia", "Times New Roman", "ui-monospace", "Menlo"];
 const WEIGHTS = [["Thin", 100], ["Extra light", 200], ["Light", 300], ["Regular", 400], ["Medium", 500], ["Semibold", 600], ["Bold", 700], ["Extra bold", 800], ["Black", 900]];
-const NOTE_NAMES = { title1: ["Title", "text"], sticky: ["Note", "sticky"], pen: ["Drawing", "draw"], rect: ["Rectangle", "rect"], oval: ["Ellipse", "ellipse"], arrow: ["Arrow", "arrow"], line: ["Line", "line"] };
-const ITEM_NAMES = { sticky: ["Sticky", "sticky"], text: ["Text", "text"], shape: ["Shape", "shape"], section: ["Section", "frame"], connector: ["Connector", "connector"], stroke: ["Drawing", "draw"], sticker: ["Sticker", "sticker"], image: ["Picture", "image"] };
+const NOTE_NAMES = { title1: ["Title", "text"], sticky: ["Sticky note", "sticky"], pen: ["Drawing", "draw"], rect: ["Rectangle", "rect"], oval: ["Ellipse", "ellipse"], arrow: ["Arrow", "arrow"], line: ["Line", "line"] };
+const ITEM_NAMES = { sticky: ["Sticky note", "sticky"], text: ["Text", "text"], shape: ["Shape", "shape"], section: ["Section", "frame"], connector: ["Connector", "connector"], stroke: ["Drawing", "draw"], sticker: ["Sticker", "sticker"], image: ["Picture", "image"] };
 const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input" };
 const MAX_ROWS = 1500;
 
@@ -117,7 +117,7 @@ export function initPanel(host, hooks = {}) {
       for (const id of order) {
         const n = c.notes[id];
         if (!n || D.pageOf(n) !== D.pageId) continue;
-        const [label, ic] = NOTE_NAMES[n.kind || "sticky"] || ["Note", "sticky"];
+        const [label, ic] = NOTE_NAMES[n.kind || "sticky"] || ["Sticky note", "sticky"];
         add(row({ key: "n:" + id, depth: 0, icon: ic, label, words: n.text, on: sel.has("n:" + id) }));
       }
       for (const { file, b } of D.boardsFor(D.pageId)) {

@@ -65,7 +65,7 @@
     --bg: #0e1422; --surface: #151d30; --surface-2: #1b2439; --sidebar: #121a2b; --stage: #10182a;
     --ink: #e5ebf9; --ink-2: #cdd6ec; --muted: #9aa7c4; --faint: #6e7b98; --line: #26314a; --line-strong: #34405c;
     --accent: #6f93ff; --accent-hover: #86a5ff; --accent-ink: #0b1224; --accent-soft: #202d55;
-    --purple: #a08fff; --sky: #6cc3fa; --baby: #22325a; --danger: #ff7189; --danger-soft: #3a1d29;
+    --purple: #a08fff; --sky: #6cc3fa; --baby: #22325a; --danger: #ff7189; --danger-soft: #3a1d29; --danger-ink: #1c0a10;
     --hover: rgba(140, 170, 255, 0.08); --press: rgba(140, 170, 255, 0.15);
     --focus: 0 0 0 2px var(--surface), 0 0 0 4px rgba(111, 147, 255, 0.65);
     --shadow-menu: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
@@ -90,7 +90,7 @@
   --bg: #0e1422; --surface: #151d30; --surface-2: #1b2439; --sidebar: #121a2b; --stage: #10182a;
   --ink: #e5ebf9; --ink-2: #cdd6ec; --muted: #9aa7c4; --faint: #6e7b98; --line: #26314a; --line-strong: #34405c;
   --accent: #6f93ff; --accent-hover: #86a5ff; --accent-ink: #0b1224; --accent-soft: #202d55;
-  --purple: #a08fff; --sky: #6cc3fa; --baby: #22325a; --danger: #ff7189; --danger-soft: #3a1d29;
+  --purple: #a08fff; --sky: #6cc3fa; --baby: #22325a; --danger: #ff7189; --danger-soft: #3a1d29; --danger-ink: #1c0a10;
   --hover: rgba(140, 170, 255, 0.08); --press: rgba(140, 170, 255, 0.15);
   --focus: 0 0 0 2px var(--surface), 0 0 0 4px rgba(111, 147, 255, 0.65);
   --shadow-menu: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
@@ -151,7 +151,8 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn:disabled:hover { background: var(--surface); }
 .btn.primary:disabled:hover { background: var(--accent); }
-.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+/* on a dark theme the red is light, so its words are dark, as on the accent button */
+.btn.danger { background: var(--danger); border-color: var(--danger); color: var(--danger-ink, #fff); }
 .btn.danger:hover { filter: brightness(1.06); }
 
 .chip {
@@ -220,7 +221,7 @@ dialog.oa-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; 
   padding: 8px 14px; border-radius: 9px; background: var(--tip-bg); color: var(--tip-ink); font-size: 13px;
   box-shadow: var(--shadow-menu); animation: toast-in 0.18s ease-out;
 }
-.toast.error { background: var(--danger); color: #fff; }
+.toast.error { background: var(--danger); color: var(--danger-ink, #fff); }
 .toast-action { margin-left: 12px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; pointer-events: auto; }
 dialog.oa-dialog .oa-field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 18px; color: var(--muted); font-size: 12.5px; }
 dialog.oa-dialog .oa-field input { height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; outline: 0; }

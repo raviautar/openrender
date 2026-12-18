@@ -169,13 +169,13 @@ export function createMenus(X) {
   const strip = document.createElement("div");
   strip.className = "sx-strip";
   strip.hidden = true;
-  strip.innerHTML = `<button type="button" class="text-btn" data-s="ask">${icon("sparkle", 15)}Ask agent</button><span class="sep"></span><button type="button" class="text-btn" data-s="csv">${si("csv", 15)}Import CSV</button><span class="sep"></span><button type="button" class="text-btn" data-s="xlsx">${si("excel", 15)}Import from Excel</button>`;
+  // Ask agent is already on the bar under it, so the empty sheet's strip only offers the imports.
+  strip.innerHTML = `<button type="button" class="text-btn" data-s="csv">${si("csv", 15)}Import CSV</button><span class="sep"></span><button type="button" class="text-btn" data-s="xlsx">${si("excel", 15)}Import from Excel</button>`;
   document.body.append(strip);
   strip.addEventListener("click", (e) => {
     const b = e.target.closest("[data-s]");
     if (!b) return;
-    if (b.dataset.s === "ask") X.ctx.chat()?.open(`In the sheet “${X.sheetName()}”: `);
-    else X.side.importFile(b.dataset.s);
+    X.side.importFile(b.dataset.s);
   });
   function showStrip(on) { strip.hidden = !on; }
 
@@ -205,7 +205,7 @@ export function createMenus(X) {
     else if (kind === "number") html += B("decLess", "decLess", "Fewer decimal places") + B("decMore", "decMore", "More decimal places") + B("dollar", "dollar", "Currency") + B("percent", "percent", "Percent");
     else if (kind === "range") html += B("size", null, "Font size", { caret: true, text: String(st.size || 10) }) + B("wrap", st.wrap === "wrap" ? "wrap" : st.wrap === "clip" ? "clip" : "overflow", "Text wrapping", { caret: true }) + B("valign", st.va === "top" ? "vTop" : st.va === "middle" ? "vMiddle" : "vBottom", "Vertical align", { caret: true });
     else html += B("dropdown", "dropdown", "Dropdown") + B("person", "person", "Person") + B("date", "calendar", "Date") + B("checkbox", "checkbox", "Checkbox");
-    html += `<span class="sep"></span>` + B("more", "more", "More") + `<button type="button" class="text-btn sx-ask" data-a="ask">${icon("sparkle", 15)}Ask agent</button>`;
+    html += `<span class="sep"></span>` + B("more", "more", "More") + `<span class="sep"></span><button type="button" class="text-btn sx-ask" data-a="ask">${icon("sparkle", 15)}Ask agent</button>`;
     if (html !== dockKind) { dock.innerHTML = html; dockKind = html; }
   }
   dock.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
@@ -1019,8 +1019,6 @@ export function createMenus(X) {
       { label: "Version history", iconHtml: si("history"), onSelect: () => X.side.openHistory() },
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
-      { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(A.id)}`).then(() => toast("Link copied")) },
-      { label: "Open chat", icon: "chat", onSelect: () => X.ctx.chat()?.open("") },
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), onSelect: () => X.undo() },
@@ -1036,6 +1034,9 @@ export function createMenus(X) {
       { label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() },
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
+        // Copy link and Open chat sit here, as in a doc's, a dashboard's and a design system's ···
+        { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(A.id)}`).then(() => toast("Link copied")) },
+        { label: "Open chat", icon: "chat", onSelect: () => X.ctx.chat()?.open("") },
         { label: "Import CSV", iconHtml: si("csv"), disabled: G.readOnly, onSelect: () => X.side.importFile("csv") },
         { label: "Import from Excel", iconHtml: si("excel"), disabled: G.readOnly, onSelect: () => X.side.importFile("xlsx") },
         { label: "Refresh", icon: "refresh", onSelect: () => H.refresh() },

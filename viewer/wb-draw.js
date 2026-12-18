@@ -16,7 +16,10 @@ export const SHAPE_LABELS = {
 };
 
 export const fillOf = (v, d = FILLS.yellow) => (v == null ? d : FILLS[v] || v);
-export const inkOf = (v, d = "var(--wb-ink)") => (v == null || v === "" ? d : INKS[v] || v);
+// "ink" follows the theme: dark on a light board, light on a dark one, and always dark on a sticky or a shape
+// (onFill), whose colours stay the same in both.
+export const inkOf = (v, d = "var(--wb-ink)", onFill = false) =>
+  (v == null || v === "" ? d : v === "ink" ? (onFill ? "var(--wb-note-ink)" : "var(--wb-ink)") : INKS[v] || v);
 
 const SVGNS = "http://www.w3.org/2000/svg";
 export function svgEl(tag, attrs = {}) {
@@ -32,13 +35,13 @@ function box(el, x, y, w, h) {
   if (h != null) el.style.height = h + "px";
 }
 
-function textStyle(el, it, defSize) {
+function textStyle(el, it, defSize, onFill = false) {
   const s = el.style;
   s.fontSize = (it.size || it.textSize || defSize) + "px";
   s.fontWeight = it.bold ? "650" : "";
   s.fontStyle = it.italic ? "italic" : "";
   s.textDecoration = it.underline ? "underline" : "";
-  if (it.color) s.color = inkOf(it.color);
+  if (it.color) s.color = inkOf(it.color, undefined, onFill);
   if (it.align) s.textAlign = it.align;
 }
 
@@ -223,7 +226,7 @@ export function drawItem(id, it, ctx) {
       el.style.background = fillOf(it.fill);
       if (it.rot) el.style.transform = `rotate(${it.rot}deg)`;
       const t = textDiv(it.text, it, ctx);
-      textStyle(t, it, 16);
+      textStyle(t, it, 16, true);
       el.append(t);
       if (!it.size && !it.textSize && it.text) requestAnimationFrame(() => fitText(t));
       if (it.author) {
@@ -241,13 +244,16 @@ export function drawItem(id, it, ctx) {
       const p = shapePath(SHAPES.includes(it.shape) ? it.shape : "rect", it.w, it.h);
       const bw = it.border ?? 0;
       const svg = svgEl("svg", { width: it.w, height: it.h, viewBox: `0 0 ${it.w} ${it.h}` });
-      const stroke = bw ? inkOf(it.borderColor) : "none";
-      svg.append(svgEl("path", { d: p.d, fill: fillOf(it.fill, FILLS.grey), stroke, "stroke-width": bw || 0, "vector-effect": "non-scaling-stroke" }));
+      const fill = fillOf(it.fill, FILLS.grey);
+      // A white shape with no border would vanish into the board: it keeps a hairline, as a section does.
+      const hair = !bw && String(fill).toLowerCase() === FILLS.white;
+      const stroke = bw ? inkOf(it.borderColor) : hair ? "#c9cfdb" : "none";
+      svg.append(svgEl("path", { d: p.d, fill, stroke, "stroke-width": bw || (hair ? 1 : 0), "vector-effect": "non-scaling-stroke" }));
       if (p.extra) svg.append(svgEl("path", { d: p.extra, fill: "none", stroke: bw ? stroke : "rgba(31,36,51,0.28)", "stroke-width": bw || 1.2 }));
       el.append(svg);
       const t = textDiv(it.text, it, ctx);
       Object.assign(t.style, { left: p.inset[0] * 100 + "%", right: p.inset[0] * 100 + "%", top: p.inset[1] * 100 + "%", bottom: (it.shape === "cylinder" ? 0.06 : p.inset[1]) * 100 + "%" });
-      textStyle(t, it, 16);
+      textStyle(t, it, 16, true);
       el.append(t);
       break;
     }
@@ -265,7 +271,8 @@ export function drawItem(id, it, ctx) {
       el = document.createElement("div");
       el.className = "wb-item wb-section";
       box(el, it.x, it.y, it.w, it.h);
-      if (it.fill) el.style.background = fillOf(it.fill);
+      // a white section is the board's section colour, so it turns dark with the board and what's on it stays readable
+      if (it.fill) el.style.background = it.fill === "white" ? "var(--wb-section-white)" : fillOf(it.fill);
       const t = document.createElement("div");
       t.className = "wb-sec-title";
       t.textContent = it.title || "";
@@ -279,7 +286,10 @@ export function drawItem(id, it, ctx) {
       el = svgEl("svg", { class: "wb-item wb-stroke", width: Math.max(1, it.w || 1), height: Math.max(1, it.h || 1) });
       box(el, it.x, it.y);
       const p = svgEl("path", { d: it.d, fill: "none", "stroke-width": sw, "stroke-linecap": "round", "stroke-linejoin": "round" });
-      p.style.stroke = inkOf(it.color);
+      // A highlighter multiplies, so it keeps the dark ink; a light pen line gets a dark halo on a dark board, so it
+      // still reads where it crosses a sticky, a shape or a picture.
+      p.style.stroke = inkOf(it.color, undefined, it.tool === "highlighter");
+      if (it.tool !== "highlighter" && (it.color == null || it.color === "" || it.color === "ink")) el.classList.add("ink-halo");
       if (pen.opacity < 1) p.style.opacity = pen.opacity;
       if (it.tool === "highlighter") el.style.mixBlendMode = "multiply";
       el.append(p);
@@ -362,6 +372,7 @@ export function drawConnector(id, it, pts) {
   if (!pts || pts.length < 2) return el;
   const sw = it.width || 2;
   const color = inkOf(it.color, "var(--wb-line)");
+  if (color.startsWith("var(")) el.classList.add("ink-halo");
   const pad = 14 + sw * 2;
   const bb = boundsOfPoints(pts);
   const x0 = bb.x - pad, y0 = bb.y - pad;
