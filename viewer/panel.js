@@ -295,8 +295,10 @@ export function initPanel(host, hooks = {}) {
       ["alignObjMiddle", "Align middle", { "align-self": "center" }],
       ["alignObjBottom", "Align bottom", { "align-self": "flex-end" }],
     ];
+    const WHICH = { alignObjLeft: "left", alignObjCenter: "center", alignObjRight: "right", alignObjTop: "top", alignObjMiddle: "middle", alignObjBottom: "bottom" };
     for (const [ic, label, patch] of aligns) {
-      const b = iconBtn(ic, label, () => inside.commit({ style: patch }, label), ro);
+      // The same as ⌥A ⌥H ⌥D ⌥W ⌥V ⌥S: a box placed freely moves to the edge or the middle of its parent.
+      const b = iconBtn(ic, label, () => (inside.align ? inside.align(WHICH[ic]) : inside.commit({ style: patch }, label)), ro);
       al.append(b);
     }
     body.append(al);
