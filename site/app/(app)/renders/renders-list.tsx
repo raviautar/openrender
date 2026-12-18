@@ -125,9 +125,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   return (
     <>
       <div className="app-stats">
-        <div><strong><CountUp value={items.length} /></strong><span>Renders</span></div>
-        <div><strong><CountUp value={count("design")} /></strong><span>Designs</span></div>
-        <div><strong><CountUp value={count("doc")} /></strong><span>Docs</span></div>
+        <div><strong><CountUp value={items.length} /></strong><span>{items.length === 1 ? "Render" : "Renders"}</span></div>
+        <div><strong><CountUp value={count("design")} /></strong><span>{count("design") === 1 ? "Design" : "Designs"}</span></div>
+        <div><strong><CountUp value={count("doc")} /></strong><span>{count("doc") === 1 ? "Doc" : "Docs"}</span></div>
       </div>
       {/* Nothing to find or filter until there are renders; kinds to pick from once there are two. */}
       {items.length > 0 && <div className="app-tools">
@@ -154,7 +154,10 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
           <p className="app-empty-title">{items.length ? "Nothing here, oddly" : "A blank slate!"}</p>
-          <p className="app-empty-help">{items.length ? "Try other words, or show every kind." : "Start a design or a doc up top, or ask your agent to whip something up."}</p>
+          <p className="app-empty-help">{!items.length ? "Start a design or a doc up top, or ask your agent to whip something up."
+            : kind !== "all" && kinds.includes(kind) ? `No ${(KIND_LABEL[kind] || kind).toLowerCase()} matches. Try other words, or show every kind.`
+            : "Search looks at names and first lines. Try other words."}</p>
+          {items.length > 0 && <button type="button" className="app-chip" onClick={() => { setQ(""); setKind("all"); }}>Show all renders</button>}
         </div>
       ) : (
         <ul className={`app-list app-cards${settling ? " app-settling" : ""}`}>
