@@ -188,7 +188,7 @@ export async function startDash(A, ctx = {}) {
   // ---------- theme: the app's, or the one this viewer picked for this dashboard
 
   const APPEAR_KEY = `oa-dash-appearance-${A.id}`;
-  const appearance = () => { if (bare) return "light"; try { return localStorage.getItem(APPEAR_KEY) || "app"; } catch { return "app"; } };
+  const appearance = () => { if (bare) return new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light"; try { return localStorage.getItem(APPEAR_KEY) || "app"; } catch { return "app"; } };
   const frameTheme = () => {
     const a = appearance();
     if (a === "light" || a === "dark") return a;

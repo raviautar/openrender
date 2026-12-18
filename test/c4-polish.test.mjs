@@ -33,3 +33,13 @@ test("a comment pin that would stand on an artboard's name hangs below its point
   assert.match(js, /below \? Math\.round\(s\.y\) : top/);
   assert.match(read("comments.css"), /\.pin\.below[^{]*\{ border-radius: 0 50% 50% 50%; \}/);
 });
+
+test("a dashboard's card has a dark picture for a dark home", () => {
+  const thumbs = fs.readFileSync(new URL("../lib/thumbs.mjs", import.meta.url), "utf8");
+  assert.match(thumbs, /\$\{dark \? "-dark" : ""\}\.jpg/);
+  assert.match(thumbs, /\?embed=1\$\{dark \? "&theme=dark" : ""\}/);
+  assert.match(thumbs, /const NAME = .*\(-dark\)\?\\\.jpg/);
+  assert.match(read("thumb.html"), /\\\?embed=1\(&theme=dark\)\?\$/);
+  assert.match(read("dash.js"), /if \(bare\) return new URLSearchParams\(location\.search\)\.get\("theme"\) === "dark"/);
+  assert.match(read("home.js"), /t\.urlDark && homeDark\(\) \? t\.urlDark : t\.url/);
+});

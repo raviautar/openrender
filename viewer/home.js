@@ -221,6 +221,12 @@ async function purge(a) {
 }
 
 // A card's picture: a design's first page as boxes, or the type's icon on a white sheet.
+// The home shown dark (the app's theme, or the system's): a dashboard's card uses its dark picture.
+function homeDark() {
+  const t = document.documentElement.dataset.theme;
+  return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
 function thumb(a) {
   // A board set as the thumbnail ("Set as thumbnail" on the board's menu): its picture, or the board itself
   // scaled down until the picture is taken.
@@ -235,7 +241,7 @@ function thumb(a) {
   }
   if (t && typeof t === "object" && t.w > 0 && t.h > 0) {
     const inner = t.url
-      ? `<img src="${esc(t.url)}" alt="" loading="lazy" draggable="false">`
+      ? `<img src="${esc(t.urlDark && homeDark() ? t.urlDark : t.url)}"${t.urlDark ? ` data-light="${esc(t.url)}" data-dark="${esc(t.urlDark)}"` : ""} alt="" loading="lazy" draggable="false">`
       : `<iframe src="/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${(240 / t.w).toFixed(4)}" tabindex="-1" aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin"></iframe>`;
     return `<div class="sheet cover">${inner}</div>`;
   }
@@ -511,6 +517,12 @@ function syncThemeButton() {
   const t = getTheme();
   $("#theme-btn .ic").innerHTML = icon(t === "dark" ? "moon" : t === "light" ? "sun" : "monitor", 16);
   $("#theme-label").textContent = `Theme: ${t[0].toUpperCase()}${t.slice(1)}`;
+  swapDarkPictures();
+}
+
+// A theme change: each dashboard card with a dark picture swaps to the one that matches.
+function swapDarkPictures() {
+  for (const img of document.querySelectorAll(".thumb img[data-light]")) img.src = homeDark() ? img.dataset.dark : img.dataset.light;
 }
 
 function bind() {
