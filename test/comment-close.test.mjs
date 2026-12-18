@@ -119,6 +119,21 @@ test("an open thread closes on a click away, and a reply typed in it comes back"
   assert.equal(card(), null);
 });
 
+test("in comment mode, a click away from an open thread only closes it; the next click comments", () => {
+  const pin = document.querySelector('.pin[data-thread="t1"]');
+  C.setMode(true);
+  fire(pin, "click");
+  const card = () => document.querySelector(".c-thread");
+  assert.ok(card(), "the thread opens");
+  fire(stage, "pointerdown", { clientX: 500, clientY: 500 });
+  assert.equal(card(), null, "the click closes the thread");
+  assert.equal(composer(), null, "and starts no new comment");
+  fire(stage, "pointerdown", { clientX: 500, clientY: 500 });
+  assert.ok(composer(), "the next click starts one");
+  C.setMode(false);
+  assert.equal(composer(), null);
+});
+
 test("Escape closes a new comment with words as a draft too, not throwing them away", () => {
   C.setMode(true);
   fire(stage, "pointerdown", { clientX: 100, clientY: 100 });

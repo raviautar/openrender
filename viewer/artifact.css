@@ -315,13 +315,14 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 
 #play-stage {
   position: fixed; top: var(--bars-h); left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center;
-  background: var(--stage); overflow: hidden;
+  align-items: center; background: var(--stage); overflow: hidden;
 }
 #play-stage[hidden] { display: none; }
 #play-stage:fullscreen { top: 0; }
-.play-holder { position: relative; height: 100%; background: #fff; overflow: hidden; }
+.play-holder { position: relative; flex: none; height: 100%; background: #fff; overflow: hidden; }
 .play-holder.fit { box-shadow: 0 0 0 1px var(--board-edge), 0 6px 24px rgba(21, 32, 56, 0.08); }
 .play-holder.fill { width: 100%; }
+.play-holder.fit iframe { max-width: none; }
 .play-holder iframe { display: block; width: 100%; height: 100%; border: 0; }
 body.play-open .subbar .left > :not(.play-left), body.play-open #play-split { display: none !important; }
 body.play-open #zoom, body.play-open #labels, body.play-open #overlay { display: none !important; }

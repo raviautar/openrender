@@ -1,8 +1,8 @@
 // OpenRender play mode for a design: one board, live, at #play-<board>. Links inside it to another board open that
 // board here, and the browser's back and forward walk through them. The second bar holds ← (back to the canvas) and
 // the screen's name with a menu of every board on its page, then full screen, Fill | Fit, reload, and the bar's own
-// tweaks, comments and Share. Fit shows the board centred at its own width and the full height; Fill gives it the
-// whole area. Either way the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
+// tweaks, comments and Share. Fit shows the board at its own size, scaled down to the window when it is bigger, centred
+// (playFit); Fill gives it the whole area. Either way the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
 // is_interactive) and the static artboards.
 
 import { icon, esc, openMenu } from "./ui.js";
@@ -29,6 +29,16 @@ export function boardNamed(name, boards) {
   const low = name.toLowerCase();
   return Object.keys(boards).find((f) => (boards[f].title || "").toLowerCase() === low || f.toLowerCase() === low + ".dc.html") || null;
 }
+// Fit: the scale s (never above 1) and the board's height in its own pixels that shows. The whole board fits when
+// that keeps it at least 60% as big as fitting its width; a taller one fits its width and scrolls inside.
+export function playFit(bw, bh, rw, rh) {
+  bw = bw > 0 ? bw : rw; bh = bh > 0 ? bh : rh;
+  const sw = Math.min(1, Math.max(120, rw) / bw);
+  const sAll = Math.min(sw, Math.max(120, rh) / bh);
+  const s = sAll >= sw * 0.6 ? sAll : sw;
+  return { s, w: bw, h: Math.min(bh, Math.max(120, rh) / s) };
+}
+
 export const playHash = (file) => `#play-${enc(String(file).replace(/\.dc\.html$/, ""))}`;
 
 // Boards in reading order: rows top to bottom (boards within 200 px of each other's top share a row), then left to
@@ -179,12 +189,12 @@ export function initPlay(D) {
       return;
     }
     holder.className = "play-holder fit";
-    // Its own width (narrower when the window is), the full height.
-    const w = Math.min(b.w, Math.max(120, r.width));
-    holder.style.width = w + "px";
-    holder.style.borderRadius = (b.radius ?? 0) + "px";
-    P.frame.style.width = "100%";
-    P.frame.style.height = "100%";
+    // Its own size, scaled down to the window when it is bigger, centred; a long board scrolls inside.
+    const { s, w, h } = playFit(b.w, b.h, r.width, r.height);
+    holder.style.width = w * s + "px";
+    holder.style.height = h * s + "px";
+    holder.style.borderRadius = (b.radius ?? 0) * s + "px";
+    Object.assign(P.frame.style, { width: w + "px", height: h + "px", transform: s < 1 ? `scale(${s})` : "", transformOrigin: "0 0" });
   }
 
   function setFill(on, { save = true } = {}) {

@@ -230,7 +230,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     e.stopImmediatePropagation();
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return; }
-    closePop();
+    // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
+    if (C.pop) { closePop(); return; }
     const { w, hit } = hitAt(e);
     startDraft(w, hit);
   }, true);

@@ -164,3 +164,21 @@ test("play mode: → and Page Down walk to the next screen on the page, ← and 
   assert.equal(P.file, null);
   assert.deepEqual(gone, ["p1"]);
 });
+
+test("Fit shows the whole board, scaled down to the window and never up", async () => {
+  const { playFit } = await import("../viewer/play.js");
+  // A desktop board on a narrow window: scaled to fit the width, the whole height shows.
+  let f = playFit(1280, 800, 606, 658);
+  assert.ok(Math.abs(f.s - 606 / 1280) < 1e-9);
+  assert.equal(f.h, 800);
+  // A phone board in a big window: its own size.
+  f = playFit(390, 844, 1440, 900);
+  assert.deepEqual(f, { s: 1, w: 390, h: 844 });
+  // A phone board a little taller than the window: scaled to fit it whole.
+  f = playFit(390, 844, 1440, 700);
+  assert.ok(Math.abs(f.s - 700 / 844) < 1e-9);
+  // A long page: fits its width and scrolls inside, rather than shrinking to a sliver.
+  f = playFit(1280, 6000, 1440, 800);
+  assert.equal(f.s, 1);
+  assert.equal(f.h, 800);
+});
