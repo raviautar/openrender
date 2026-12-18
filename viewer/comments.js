@@ -403,6 +403,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     });
   }
 
+  // A comment at a point of the design (the right-click menu): on what is there, else on the design.
+  function commentAt(w) {
+    startDraft(w, host.hit(w));
+  }
+
   // A comment on a note or an item, from the bar above it.
   function commentOn(key) {
     const [type, name] = [key.slice(0, 1), key.slice(2)];
@@ -755,7 +760,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   return {
-    setMode, togglePanel, commentOn, commentOnElement, focusThread,
+    setMode, togglePanel, commentOn, commentAt, commentOnElement, focusThread,
     closePanel: () => togglePanel(false),
     get on() { return C.on; },
   };

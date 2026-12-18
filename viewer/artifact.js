@@ -77,6 +77,7 @@ async function start() {
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
     design.hooks.comment = (key) => comments.commentOn(key);
+    design.hooks.commentAt = (w) => comments.commentAt(w);
     design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
     design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
     design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
