@@ -169,13 +169,15 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   function place() {
+    // Where every pin goes first (a pin on a sticky reads the sticky's height), then they move: a read between the
+    // moves would lay the page out again for each pin, on every frame of a pan.
+    const spots = [];
     for (const [tid, el] of pins) {
       const t = threads.thread(tid);
       const p = t && pointOf(t);
-      if (!p) continue;
-      const s = host.toScreen(p.x, p.y);
-      el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
+      if (p) spots.push([el, host.toScreen(p.x, p.y)]);
     }
+    for (const [el, s] of spots) el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
     if (C.draft) {
       const p = draftPoint();
       const s = host.toScreen(p.x, p.y);
