@@ -601,3 +601,28 @@ test("design keys: Lock is Shift+Cmd+L (Cmd+L alone is the browser's); Cmd+[ nev
   const plus = fire(document.body, "keydown", { key: "+", code: "BracketRight", metaKey: true });
   assert.equal(plus.defaultPrevented, false, "a German + key (where ] sits on a US one) stays zoom");
 });
+
+test("menus: single-key hints (K, X, ], ⇧A) go while single-key shortcuts are off; ⌘ ones stay", async () => {
+  const { openMenu } = await import("../viewer/ui.js");
+  const items = [{ label: "Scale", hint: "K", onSelect() {} }, { label: "Flex", hint: "⇧A", onSelect() {} }, { label: "Copy", hint: "⌘C", onSelect() {} }];
+  const hints = () => [...document.querySelectorAll(".menu .hint")].map((h) => h.textContent);
+  closeMenus();
+  openMenu(document.body, items, { x: 10, y: 10 });
+  assert.deepEqual(hints(), ["K", "⇧A", "⌘C"]);
+  closeMenus();
+  const was = localStorage.getItem;
+  localStorage.getItem = (k) => (k === "oa-single-keys" ? "off" : null);
+  try {
+    const other = document.createElement("button");
+    document.body.append(other);
+    openMenu(other, items, { x: 10, y: 10 });
+    assert.deepEqual(hints(), ["⌘C"]);
+  } finally { localStorage.getItem = was; closeMenus(); }
+});
+
+test("shortcuts sheet on a read-only design: no editing keys, the view and copy ones stay", async () => {
+  const { readOnlyDesignKeys } = await import("../viewer/keys.js");
+  const names = readOnlyDesignKeys().flatMap(([, rows]) => rows.map(([n]) => n));
+  for (const gone of ["Undo", "Paste", "Delete", "Duplicate", "Lock or unlock", "Text", "Bold", "Remove fill", "Align left"]) assert.ok(!names.includes(gone), gone);
+  for (const kept of ["Copy", "Find", "Copy link", "Hand", "Fit artboards", "Zoom in"]) assert.ok(names.includes(kept), kept);
+});
