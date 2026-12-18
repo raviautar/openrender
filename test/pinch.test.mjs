@@ -258,6 +258,28 @@ test("pinchPage: two fingers apart zoom the page's words, the line under them st
   assert.equal(page.style.zoom, "");
 });
 
+test("pinchPage: a picture pinched again right after a pinch stays lifted; the first one's ease-back doesn't drop it", async () => {
+  const listeners = {}, on = {};
+  const img = {
+    style: {}, offsetWidth: 100, closest: (s) => (s === ".blk img" ? img : null),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    addEventListener: (t, fn) => { on[t] = fn; },
+  };
+  const scroller = { ownerDocument: { elementFromPoint: () => img }, addEventListener: (t, fn) => { listeners[t] = fn; }, scrollTop: 0 };
+  pinchPage({ scroller, page: { style: {} }, win: fakeWindow() });
+  const touch = (type, pts) => listeners[type]({ type, cancelable: true, touches: pts.map(([x, y]) => ({ clientX: x, clientY: y })), preventDefault() {} });
+  touch("touchstart", [[40, 50], [60, 50]]);
+  touch("touchend", []);
+  touch("touchstart", [[40, 50], [60, 50]]);   // again, inside the 300 ms ease-back
+  on.transitionend?.();
+  await new Promise((r) => setTimeout(r, 330));
+  assert.equal(img.style.zIndex, "60", "still above the page while the second pinch holds it");
+  assert.equal(img.style.position, "relative");
+  touch("touchend", []);
+  await new Promise((r) => setTimeout(r, 330));
+  assert.equal(img.style.zIndex, "", "and back in place once it ends");
+});
+
 test("pinchPage: one finger scrolls as always (nothing prevented)", () => {
   const listeners = {};
   const scroller = { ownerDocument: { elementFromPoint: () => null }, addEventListener: (t, fn) => { listeners[t] = fn; }, scrollTop: 0 };

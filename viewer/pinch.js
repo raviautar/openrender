@@ -242,7 +242,8 @@ export function pinchPage({ scroller, page, min = 0.8, max = 2.5, image = ".blk 
     if (!img) { if (Math.abs(z - 1) < 0.06) { z = 1; page.style.zoom = ""; } return; }
     img.style.transition = "transform 0.22s ease";
     img.style.transform = "";
-    const done = () => { img.style.transition = img.style.transformOrigin = img.style.position = img.style.zIndex = ""; };
+    // (Not when a new pinch already holds this picture again: its lift-and-place stays until that one ends.)
+    const done = () => { if (g?.img === img) return; img.style.transition = img.style.transformOrigin = img.style.position = img.style.zIndex = ""; };
     img.addEventListener("transitionend", done, { once: true });
     setTimeout(done, 300);
   }
