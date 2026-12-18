@@ -206,6 +206,9 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 
 .blk[data-type="table"] { margin: 10px 0; }
 .tbl-wrap { overflow-x: auto; }
+.tbl-wrap.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.tbl-wrap.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+.tbl-wrap.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .blk.full .tbl-wrap { width: min(1100px, calc(100vw - 160px)); margin-left: 50%; transform: translateX(-50%); }
 /* Columns size to their words: a word or a number never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the
    page scrolls sideways in its own box. While a cell is being written in, the columns hold still (.held, set by the editor). */
@@ -543,7 +546,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
   #doc-stage { position: static; overflow: visible; }
-  .tbl-wrap { overflow: visible; }
+  .tbl-wrap { overflow: visible; -webkit-mask-image: none !important; mask-image: none !important; }
 }
 
 .doc-blocks:focus, .doc-blocks:focus-visible, .doc-title:focus, .doc-title:focus-visible, .doc-blocks .cell:focus-visible { outline: 0; box-shadow: none; }

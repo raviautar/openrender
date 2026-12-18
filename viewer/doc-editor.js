@@ -123,6 +123,16 @@ export function createEditor(root, opts = {}) {
   }
   const attrs = (d) => Object.entries(d || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ");
 
+  // A table wider than the page fades at the side that has more, so it reads as something to scroll.
+  const tblHint = (w) => {
+    if (!w?.classList?.contains("tbl-wrap")) return;
+    const over = w.scrollWidth - w.clientWidth;
+    w.classList.toggle("more-r", over > 2 && w.scrollLeft < over - 2);
+    w.classList.toggle("more-l", over > 2 && w.scrollLeft > 2);
+  };
+  const tblRO = typeof ResizeObserver === "function" ? new ResizeObserver((es) => { for (const e of es) tblHint(e.target.closest?.(".tbl-wrap")); }) : null;
+  root.addEventListener("scroll", (e) => tblHint(e.target), true);
+
   function renderBlock(b) {
     const el = document.createElement("div");
     el.className = "blk";
@@ -192,6 +202,7 @@ export function createEditor(root, opts = {}) {
         }).join("")}</tr>`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
+        { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
         break;
       }
       default: el.innerHTML = tx();
