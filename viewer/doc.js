@@ -632,8 +632,9 @@ export async function startDoc(A, ctx) {
   // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,
   // Details (with our Copy link and Open chat), Delete.
   function moreMenu(anchor, H) {
+    const n = E.words().words;
     const items = [
-      { head: `Updated ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
+      { head: `Updated ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)} · ${n.toLocaleString("en-US")} word${n === 1 ? "" : "s"}` },
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
       "-",
       { label: "Export", icon: "download", onSelect: () => side.openExport(H.info || {}) },
