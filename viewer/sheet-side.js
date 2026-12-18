@@ -336,6 +336,8 @@ export function createSide(X) {
     keepTyping();
     placeCard();
   }
+  // A tap on Comment or the reply arrow keeps the caret, and a phone's keyboard, in the box, so the card stays put.
+  card.addEventListener("mousedown", (e) => { if (e.target.closest("button[data-k]")) e.preventDefault(); });
   card.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") { closeCard(); X.focusSink(); }

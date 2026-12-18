@@ -4,6 +4,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
+import { sendBox } from "./send-box.js";
 
 export function initChat(threads, { onPanel = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
@@ -37,7 +38,7 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
       <div class="chat-log" role="log" aria-live="polite"></div>
       <div class="chat-foot">
         <div class="chat-box"><textarea rows="1" placeholder="Message the agent about this render" aria-label="Message the agent"></textarea>
-        <button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 15)}</button></div></div>`;
+        <button type="button" class="c-send" aria-label="Send">${icon("send", 15)}</button></div></div>`;
     document.body.append(panel);
     document.body.classList.add("chat-open");
     btn?.setAttribute("aria-pressed", "true");
@@ -48,19 +49,20 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
       const text = ta.value.trim();
       if (!text || busy) return;
       busy = true;
+      sb.busy(true);
       try {
         await threads.create({ kind: "chat", text });
         ta.value = "";
         grow(ta);
-      } catch (e) { toast(e.message, { error: true }); } finally { busy = false; send.disabled = !ta.value.trim(); }
+      } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sb.busy(false); sb.sync(); }
     };
-    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); });
+    const sb = sendBox(ta, send, post);
+    ta.addEventListener("input", () => grow(ta));
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); }
       if (e.key === "Escape") { e.preventDefault(); close(); }
     });
-    send.addEventListener("click", post);
     render();
   }
 

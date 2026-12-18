@@ -44,7 +44,7 @@
 .pin-agent svg.i { stroke-width: 2.2; }
 
 .c-card {
-  width: 300px; border-radius: 12px; background: var(--surface); color: var(--ink); pointer-events: auto;
+  width: 300px; max-width: calc(100vw - 16px); border-radius: 12px; background: var(--surface); color: var(--ink); pointer-events: auto;
   box-shadow: var(--shadow-menu); font-size: 13.5px; user-select: text;
 }
 .c-composer { padding: 0; border: 1.5px solid var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-menu); }
@@ -63,7 +63,14 @@
   display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
   background: var(--accent); color: var(--accent-ink);
 }
-.c-send:disabled { background: var(--surface-2); color: var(--faint); cursor: default; }
+.c-send:disabled, .c-send.empty { background: var(--surface-2); color: var(--faint); cursor: default; }
+.c-send.busy { animation: c-sending 0.9s ease-in-out infinite alternate; cursor: progress; }
+@keyframes c-sending { to { opacity: 0.45; } }
+/* a finger needs a bigger arrow than a pointer does, and a phone zooms the page into a box whose text is under 16px */
+@media (pointer: coarse) {
+  .c-send { width: 34px; height: 34px; }
+  body .c-compose textarea, body .c-edit, body .chat-box textarea, body .mc-reply textarea, body .mc-compose textarea { font-size: 16px; }
+}
 .c-send svg.i { stroke-width: 2.1; }
 .c-compose.reply { border-top: 1px solid var(--line); }
 .c-compose.reply textarea { padding-top: 9px; }

@@ -3,10 +3,21 @@
 
 const enc = encodeURIComponent;
 
+// A comment that can't reach the server says so within half a minute (the words stay in the box), instead of
+// leaving its send arrow waiting for good.
+const WAIT_MS = 30000;
+
 async function req(method, url, body) {
-  const res = await fetch(url, {
-    method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
+      ...(typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(WAIT_MS) } : {}),
+    });
+  } catch (e) {
+    if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new Error("Couldn't reach OpenRender. Your words are kept, try again.");
+    throw new Error(navigator.onLine === false ? "You're offline. Your words are kept, try again when you're back." : "Couldn't reach OpenRender. Your words are kept, try again.");
+  }
   let data = null;
   try { data = await res.json(); } catch {}
   if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);

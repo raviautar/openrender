@@ -7,6 +7,7 @@ import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
+import { sendBox } from "./send-box.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
@@ -221,7 +222,7 @@ export function initDocSide(ctx) {
       ${S.active?.id === t.id ? `<div class="mc-quote">“${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}”</div>` : ""}
       ${S.active?.id === t.id && !places.some((p) => p.kind === "thread" && p.id === t.id && p.bid) ? `<div class="mc-gone">The words this comment was on are no longer in the doc.</div>` : ""}
       ${t.messages.map((m, k) => `<div class="mc-msg${k ? " reply" : ""}">${k ? `<div class="mc-head mc-who">${who(m.author, m.at)}</div>` : ""}<div class="mc-text">${esc(m.text)}</div></div>`).join("")}
-      ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 14)}</button></div>` : ""}`;
+      ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>` : ""}`;
     el.addEventListener("click", (e) => {
       if (e.target.closest(".mc-resolve")) { resolveThread(t.id); return; }
       if (e.target.closest(".mc-more")) {
@@ -245,8 +246,8 @@ export function initDocSide(ctx) {
         S.replies.delete(t.id);
         try { await threads.reply(t.id, v); } catch (er) { S.replies.set(t.id, v); toast(er.message, { error: true }); }
       };
-      ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(t.id); } });
-      send.addEventListener("click", post);
+      ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(t.id); } });
+      sendBox(ta, send, post);
     }
     return el;
   }
@@ -274,9 +275,9 @@ export function initDocSide(ctx) {
 
   // A reply box keeps what was typed in it when its card closes or redraws.
   function keepReply(ta, send, key) {
-    if (S.replies.has(key)) { ta.value = S.replies.get(key); send.disabled = !ta.value.trim(); requestAnimationFrame(() => grow(ta)); }
+    if (S.replies.has(key)) { ta.value = S.replies.get(key); requestAnimationFrame(() => grow(ta)); }
     ta.addEventListener("input", () => {
-      grow(ta); send.disabled = !ta.value.trim();
+      grow(ta); 
       if (ta.value.trim()) S.replies.set(key, ta.value); else S.replies.delete(key);
     });
   }
@@ -301,10 +302,10 @@ export function initDocSide(ctx) {
     el.className = "mcard draft on";
     el.innerHTML = `<div class="mc-compose"><textarea rows="2" placeholder="Add a comment" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span>
-      <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 14)}</button></div>`;
+      <button type="button" class="c-send" aria-label="Post">${icon("send", 14)}</button></div>`;
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
-    if (S.draft?.text) { ta.value = S.draft.text; send.disabled = !ta.value.trim(); requestAnimationFrame(() => grow(ta)); }
-    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); if (S.draft) { S.draft.text = ta.value; saveDraft(); } });
+    if (S.draft?.text) { ta.value = S.draft.text; requestAnimationFrame(() => grow(ta)); }
+    ta.addEventListener("input", () => { grow(ta); if (S.draft) { S.draft.text = ta.value; saveDraft(); } });
     const post = async () => {
       const text = ta.value.trim();
       if (!text || !S.draft) return;
@@ -324,7 +325,7 @@ export function initDocSide(ctx) {
     };
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); }
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); }
       if (e.key === "Escape") {
         e.preventDefault();
         keepDraft();
@@ -334,7 +335,7 @@ export function initDocSide(ctx) {
         if (sel) E.caret(sel.f.bid, sel.f.off, sel.f.cell);
       }
     });
-    send.addEventListener("click", post);
+    sendBox(ta, send, post);
     setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
     return el;
   }
@@ -381,7 +382,7 @@ export function initDocSide(ctx) {
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       <div class="mc-what">${what}</div>
       ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
-      <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send" disabled>${icon("send", 14)}</button></div>`;
+      <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>`;
     el.addEventListener("click", (e) => {
       if (e.target.closest(".mc-accept")) { decide(s, "accept"); return; }
       if (e.target.closest(".mc-reject")) { decide(s, "reject"); return; }
@@ -403,8 +404,8 @@ export function initDocSide(ctx) {
       S.replies.delete(s.id);
       try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { toast(er.message, { error: true }); }
     };
-    ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(); } });
-    send.addEventListener("click", post);
+    ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); } });
+    sendBox(ta, send, post);
     return el;
   }
 

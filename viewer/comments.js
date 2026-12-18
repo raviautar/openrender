@@ -17,8 +17,26 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
+import { sendBox } from "./send-box.js";
 
 const PIN = 28;
+const GAP = 8;
+
+// Where a card goes for a pin whose tip is at s (the pin covers s.x..s.x+PIN, s.y-PIN..s.y), in an area W x H.
+// Beside the pin when it fits there, else under or above it, so the card never covers the pin.
+export function cardSpot(s, { w, h }, { W, H }) {
+  const clampY = (y) => Math.max(GAP, Math.min(y, H - h - GAP));
+  const right = s.x + PIN + 10, left = s.x - w - 10;
+  if (right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
+  if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
+  const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
+  const below = s.y + GAP, above = s.y - PIN - GAP - h;
+  if (below + h <= H - GAP) return { x, y: below };
+  if (above >= GAP) return { x, y: above };
+  // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
+  // room, covering as little of the pin as it can.
+  return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
+}
 
 export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const stage = host.stage;
@@ -132,15 +150,23 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.hover) placeHover();
   }
 
-  // A card to the right of its pin, kept inside the stage.
+  // A card next to its pin, never over it: to the right, else to the left, and on a narrow screen (a phone) under
+  // it or above it. Kept inside the part of the stage that shows, above a phone's keyboard.
   function placeCard(card, s) {
-    const W = layer.clientWidth, H = layer.clientHeight;
-    const w = card.offsetWidth, h = card.offsetHeight;
-    let x = s.x + PIN + 10, y = s.y - PIN - 6;
-    if (x + w > W - 8) x = Math.max(8, s.x - w - 10);
-    y = Math.max(8, Math.min(y, H - h - 8));
+    const { x, y } = cardSpot(s, { w: card.offsetWidth, h: card.offsetHeight }, shownArea());
     card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
+
+  // The layer's visible part: the visual viewport shrinks when a phone keyboard opens, the layer doesn't.
+  function shownArea() {
+    const W = layer.clientWidth, H = layer.clientHeight;
+    const vv = window.visualViewport;
+    if (!vv) return { W, H };
+    const top = layer.getBoundingClientRect().top;
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top)) };
+  }
+  window.visualViewport?.addEventListener("resize", () => place());
+  window.visualViewport?.addEventListener("scroll", () => place());
 
   // ---------- the comment tool
 
@@ -338,29 +364,28 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     el.className = "c-compose" + (reply ? " reply" : "");
     el.innerHTML = `<textarea rows="1" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></textarea>
       <div class="c-row"><span class="grow"></span>
-      <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 15)}</button></div>`;
+      <button type="button" class="c-send" aria-label="Post">${icon("send", 15)}</button></div>`;
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
-    const sync = () => { send.disabled = !ta.value.trim(); };
     const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
     let busy = false;
     const post = async () => {
       const text = ta.value.trim();
       if (!text || busy) return;
       busy = true;
-      send.disabled = true;
+      sb.busy(true);
       try {
         await onPost(text);
         ta.value = "";
         grow();
-      } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sync(); }
+      } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sb.busy(false); sb.sync(); }
     };
-    ta.addEventListener("input", () => { grow(); sync(); });
+    const sb = sendBox(ta, send, post);
+    ta.addEventListener("input", grow);
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); post(); }
       else if (e.key === "Escape") { e.preventDefault(); onCancel?.(); }
     });
-    send.addEventListener("click", post);
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
     return { el, ta, destroy: () => {} };
   }
