@@ -557,8 +557,15 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   // An undo step for edits written to a board: data, so the page can keep it over a reload.
-  function record(file, undo, redo, label) {
-    D.record({ undo: () => replay(file, undo), redo: () => replay(file, redo), data: { board: file, undo, redo } }, label);
+  function record(file, undo, redo, label, merge = null) {
+    D.record(step(file, undo, redo), label, merge ? file + "|" + merge : null);
+  }
+  // join: this step after the one before it, as one (undo takes back this one's first).
+  function step(file, undo, redo) {
+    return {
+      undo: () => replay(file, undo), redo: () => replay(file, redo), data: { board: file, undo, redo },
+      join: (prev) => prev.data?.board === file ? step(file, undo.concat(prev.data.undo), prev.data.redo.concat(redo)) : null,
+    };
   }
 
   // Show it, write it, and put it on the undo list. With a table's row or column selected, it goes to every
@@ -571,7 +578,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   function commit(...a) { return track(commitNow(...a)); }
   function commitEdits(...a) { return track(commitEditsNow(...a)); }
 
-  async function commitNow(patch, label = "Edit", { lockToggle = false } = {}) {
+  async function commitNow(patch, label = "Edit", { lockToggle = false, merge = null } = {}) {
     if (!I.active || refuse()) return false;
     if (I.node?.locked && !lockToggle) { toast("Locked: unlock it to change it"); return false; }
     const file = I.file, run = I.run;
@@ -592,7 +599,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     }
     const res = await write(file, edits);
     if (!res) { D.reloadFrame(file); return false; }
-    if (!res.same) record(file, res.before, res.checked, label);
+    if (!res.same) record(file, res.before, res.checked, label, merge);
     return true;
   }
 

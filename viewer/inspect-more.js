@@ -20,6 +20,8 @@ export function initInspectMore(X) {
   const { D, I, marks } = X;
   const M = { table: null, srcOf: new Map(), sib: null, guides: [], line: null, ghost: null, menuAt: null, drag: null };
 
+  // An undo or redo moves it back: the next nudge goes on from where the board says it is.
+  D.on?.("undo", () => { M.nudged = null; });
   const board = () => D.canvas.boards[I.file];
   const toScreen = (x, y) => { const b = board(); return D.toScreen(b.x + x, b.y + y); };
   const can = () => !X.readOnly && !!I.src;
@@ -721,10 +723,18 @@ export function initInspectMore(X) {
     if (!guard()) return;
     if (absolute()) {
       const c = I.info.cs, step = big ? 10 : 1;
+      // Presses quicker than the board answers: each goes on from where the one before put it (the board's
+      // answer still says where it was), and a run of them is one undo.
+      const key = I.file + "|" + I.src.join(".");
+      const now = { left: parseFloat(c.left) || 0, top: parseFloat(c.top) || 0 };
+      const p = M.nudged;
+      const at = p?.key === key && performance.now() - p.t < 1000 ? p : now;
+      const left = Math.round(at.left + dx * step), top = Math.round(at.top + dy * step);
+      M.nudged = { key, left, top, t: performance.now() };
       const style = {};
-      if (dx) style.left = Math.round((parseFloat(c.left) || 0) + dx * step) + "px";
-      if (dy) style.top = Math.round((parseFloat(c.top) || 0) + dy * step) + "px";
-      X.commit({ style }, "Nudge");
+      if (dx) style.left = left + "px";
+      if (dy) style.top = top + "px";
+      X.commit({ style }, "Nudge", { merge: "nudge:" + I.src.join(".") });
       return;
     }
     const src = I.src, from = src[src.length - 1];

@@ -934,9 +934,21 @@ function revealChange(ops, before, verb, label) {
 }
 
 // An edit made elsewhere (inside a board) joins the undo list.
-function record(custom, label) {
+// merge: as commit's, for a step inside an artboard (a run of nudges there is one undo); custom.join(last) gives
+// the two as one.
+function record(custom, label, merge = null) {
   if (S.readOnly) return;
-  S.undo.push({ custom, label });
+  const last = S.undo.at(-1), now = performance.now();
+  const joined = merge && last?.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
+    && (last.custom.data?.undo?.length || 0) < 1000 ? custom.join?.(last.custom) : null;
+  if (joined) {
+    last.custom = joined;
+    last.at = now;
+    fire("undo");
+    keepHistory();
+    return;
+  }
+  S.undo.push({ custom, label, merge, at: now });
   if (S.undo.length > 200) S.undo.shift();
   S.redo.length = 0;
   fire("undo");
