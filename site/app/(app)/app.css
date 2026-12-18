@@ -113,6 +113,7 @@
 .app-open { flex: 1; display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-width: 0; border-radius: 11px; transition: background-color 0.15s; }
 .app-open:hover { background: #f6f8fe; }
 .app-kind { flex: none; font-size: 12px; font-weight: 600; color: var(--blue-2); background: var(--baby); border-radius: 999px; padding: 3px 9px; }
+.app-pin { width: 11px; height: 11px; margin: 0 4px -1px -2px; fill: currentColor; }
 .app-title { flex: 1; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-when { flex: none; font-size: 13px; color: var(--muted); }
 .app-link { padding: 7px 10px; border-radius: 8px; color: var(--muted); background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; }

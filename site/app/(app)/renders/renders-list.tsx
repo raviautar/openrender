@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CountUp } from "../count-up";
 import "./list.css";
 
-export type Render = { id: string; type: string; title: string; summary?: string; updatedAt: string; createdAt?: string };
+export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string };
 
 // A render without a title of its own goes by its kind and when it was made ("Doc, 17 Dec 17:34").
 // Times are the person's own local time, the same as the name New design gives ("Design, 17 Dec 16:52"). They're
@@ -32,7 +32,8 @@ function when(iso: string, now: number) {
   return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }
 
-// The list: find by name or text, filter by kind, delete at once with Undo (it goes to the trash for 30 days).
+// The list: pinned renders first (pin one from its own page), find by name or text, filter by kind, delete at once
+// with Undo (it goes to the trash for 30 days).
 export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
   const [items, setItems] = useState(initial);
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
@@ -48,8 +49,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const k = kinds.includes(kind) ? kind : "all";   // a kind that's no longer there shows everything
-    return items.filter((r) => (k === "all" || r.type === k)
+    const found = items.filter((r) => (k === "all" || r.type === k)
       && words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)));
+    return [...found.filter((r) => r.pinned), ...found.filter((r) => !r.pinned)];
   }, [items, q, kind, kinds]);
 
   const flash = (t: typeof toast) => {
@@ -117,7 +119,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             <li key={r.id} className="app-row">
               <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
                 <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>
-                <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
+                <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d="M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z" /></svg>}{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
                   <span className="app-title" title={name(r, local)}>{name(r, local)}</span>
                   {r.summary ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
