@@ -533,7 +533,8 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 }
 @media (max-width: 640px) {
   /* On a phone the words start near the top: less space above the title, a smaller title, Chat as its icon. */
-  body.is-doc .doc-page { padding: 20px 4px 180px; }
+  /* Top and sides only: the bottom keeps room for the keyboard (--kb) and, with a comment open, for the sheet. */
+  body.is-doc .doc-page { padding-top: 20px; padding-left: 4px; padding-right: 4px; }
   body.is-doc .tbl-add.col { right: -18px; }
   body.is-doc .blk > .hfold { left: -18px; }
   /* The selection bar on a phone: one row, Comment first; spacing, alignment, code and the extra styles stay on a computer. */
