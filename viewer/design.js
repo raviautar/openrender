@@ -792,7 +792,8 @@ async function send() {
 function undo() {
   const e = S.undo.pop();
   if (!e) return;
-  if (e.custom) { S.redo.push(e); e.custom.undo(); fire("undo"); keepHistory(); return; }
+  // An edit inside a board shows its own selection there: what was selected on the design lets go.
+  if (e.custom) { S.redo.push(e); E?.select([]); e.custom.undo(); fire("undo"); keepHistory(); return; }
   const before = S.data;
   if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
   S.redo.push(e);
@@ -803,7 +804,7 @@ function undo() {
 function redo() {
   const e = S.redo.pop();
   if (!e) return;
-  if (e.custom) { S.undo.push(e); e.custom.redo(); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.undo.push(e); E?.select([]); e.custom.redo(); fire("undo"); keepHistory(); return; }
   const before = S.data;
   if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
   S.undo.push(e);

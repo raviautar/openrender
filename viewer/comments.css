@@ -26,6 +26,7 @@
 }
 
 .pin {
+  touch-action: none;   /* a finger drag from a pin goes to the design (comments.js), not the browser */
   --pin: var(--accent);
   width: 28px; height: 28px; padding: 0; border: 2px solid var(--surface); border-radius: 50% 50% 50% 0;
   background: var(--pin); color: #fff; pointer-events: auto; cursor: pointer;

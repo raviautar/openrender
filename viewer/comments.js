@@ -60,7 +60,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
     stage.dispatchEvent(new PointerEvent("pointermove", e));
   });
-  document.addEventListener("pointerup", () => { pinPress = null; }, true);
+  const endPress = () => { pinPress = null; setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; }); };
+  document.addEventListener("pointerup", endPress, true);
+  document.addEventListener("pointercancel", endPress, true);
   layer.addEventListener("wheel", (e) => {
     if (!e.target.closest?.(".pin")) return;
     e.preventDefault();
@@ -718,11 +720,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   host.onView(place);
   // Another page: an open thread or a new comment box from the page left behind closes (a new one's words are kept).
+  // (A thread with no page, made through the API, belongs to every page.)
+  let lastPage = host.pageId();
   host.onRender(() => {
     const cur = host.pageId();
-    if (C.pop && pageOfThread(threads.thread(C.pop.tid) || {}) !== cur) closePop();
+    const popPage = C.pop && pageOfThread(threads.thread(C.pop.tid) || {});
+    if (C.pop && popPage != null && popPage !== cur) closePop();
     if (C.draft && !C.draft.kept && C.draft.page != null && C.draft.page !== cur) keepDraft();
-    if (C.hover) setHover(null);
+    if (cur !== lastPage) { lastPage = cur; if (C.hover) setHover(null); }
     renderPins(); renderPanel();
   });
   threads.subscribe(() => { renderPins(); renderPop(); renderPanel(); });

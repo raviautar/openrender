@@ -892,7 +892,9 @@ export function initInspect(D, { readOnly = false } = {}) {
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
-    get typable() { return I.active && !I.editing && !!textual(); },
+    // Typing straight into it: words, not a drawn shape, whose letters stay the tools' keys (R, T, P ...); Enter or a
+    // double-click labels a shape.
+    get typable() { return I.active && !I.editing && !!textual() && I.node?.role !== "Shape"; },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
