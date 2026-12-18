@@ -6,6 +6,7 @@
 import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
 import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
 import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
+import { draftStore } from "./comment-drafts.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
@@ -23,10 +24,16 @@ export function initDocSide(ctx) {
   const S = {
     items: [],            // suggestions, as the server has them, with local changes on top
     active: null,         // {kind: "thread" | "sg" | "draft", id}
-    draft: null,          // a comment being written: {anchor, text, kept}; kept: closed with words in it, a small card
-    replies: new Map(),   // thread or suggestion id -> a reply typed but not posted
+    // draft: a comment being written, {anchor, tab, text, kept}; kept: closed with words in it, a small card
     hideMargin: false, panel: null, sync: new Map(), tmp: 0,
   };
+  // Words typed and not posted are kept in this browser across a reload: the new comment and replies.
+  const store = draftStore(id);
+  S.replies = store.map("reply:");    // thread or suggestion id -> a reply typed but not posted
+  let draft = null;
+  const saveDraft = () => store.set("new", draft ? { anchor: draft.anchor, tab: draft.tab ?? null, text: draft.text || "" } : null);
+  Object.defineProperty(S, "draft", { get: () => draft, set: (v) => { draft = v; saveDraft(); } });
+  { const saved = store.get("new"); if (saved?.anchor) draft = { anchor: saved.anchor, tab: saved.tab, text: saved.text, kept: true }; }
   const margin = ctx.margin;
   const me = () => ({ name: threads.state.user?.name || "You", kind: "person" });
   const mine = (s) => s.author?.kind === "person" && s.author?.name === me().name;
@@ -69,7 +76,7 @@ export function initDocSide(ctx) {
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
-    if (S.draft) {
+    if (S.draft && (!S.draft.tab || S.draft.tab === tab)) {
       const at = locateSpan(blocks, S.draft.anchor);
       if (at) { markSpan(at, "cm on draft", "draft"); places.push({ kind: "draft", id: "draft", bid: blocks[at.bi].id }); }
     }
@@ -264,14 +271,15 @@ export function initDocSide(ctx) {
       <button type="button" class="c-send" aria-label="Post" disabled>${icon("send", 14)}</button></div>`;
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
     if (S.draft?.text) { ta.value = S.draft.text; send.disabled = !ta.value.trim(); requestAnimationFrame(() => grow(ta)); }
-    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); if (S.draft) S.draft.text = ta.value; });
+    ta.addEventListener("input", () => { grow(ta); send.disabled = !ta.value.trim(); if (S.draft) { S.draft.text = ta.value; saveDraft(); } });
     const post = async () => {
       const text = ta.value.trim();
       if (!text || !S.draft) return;
       const d = S.draft;
       S.draft = null;
       try {
-        const t = await threads.create({ text, anchor: { tab: ctx.tab(), ...d.anchor }, page: ctx.tab() });
+        const tab = d.tab || ctx.tab();
+        const t = await threads.create({ text, anchor: { tab, ...d.anchor }, page: tab });
         S.active = { kind: "thread", id: t.id };
         toast("Comment added");
       } catch (er) { S.draft = d; toast(er.message, { error: true }); }
@@ -421,7 +429,7 @@ export function initDocSide(ctx) {
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
     if (!an.quote.trim()) { toast("Select some words"); return; }
-    S.draft = { anchor: an, text: "", kept: false };
+    S.draft = { anchor: an, tab: ctx.tab(), text: "", kept: false };
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();

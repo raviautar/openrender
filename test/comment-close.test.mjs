@@ -1,6 +1,7 @@
 // A click away from an open comment box closes it, on a design, a whiteboard or slides (viewer/comments.js): a new
 // comment with words in it folds into its pin as a draft (a click on the pin opens it again, the words still there),
-// an empty one goes, an open thread closes and a reply typed in it comes back when it opens again.
+// an empty one goes, an open thread closes and a reply typed in it comes back when it opens again, an edit to a
+// message is kept the same way, and all of them come back after a reload (kept in this browser).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +14,7 @@ Object.assign(globalThis, {
   window: { addEventListener() {}, removeEventListener() {} },
   location: { hash: "", origin: "http://localhost", pathname: "/a/x" },
   innerWidth: 1200, innerHeight: 800,
-  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  localStorage: (() => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; })(),
   setInterval: () => 0,
   setTimeout: (fn, ms, ...a) => { const t = realTimeout(fn, ms, ...a); t.unref?.(); return t; },
   Event: class { constructor(t, o = {}) { this.type = t; this.bubbles = !!o.bubbles; } },
@@ -33,8 +34,10 @@ const host = {
 };
 const T = { id: "t1", anchor: { x: 40, y: 40 }, page: null, resolved: false, messages: [{ id: "m1", author: { name: "Ravi", kind: "person" }, text: "Hi", at: new Date().toISOString() }] };
 const created = [];
+const edited = [];
 const threads = {
-  state: { user: { name: "Ravi" } },
+  state: { id: "art1", user: { name: "Ravi" } },
+  edit: async (tid, mid, text) => { edited.push([tid, mid, text]); },
   comments: () => [T], thread: (id) => (id === "t1" ? T : null),
   create: async (t) => { created.push(t); return { id: "t2" }; },
   reply: async () => ({}),
@@ -92,7 +95,6 @@ test("an empty new comment just goes on a click away", () => {
   C.setMode(true);
   fire(stage, "pointerdown", { clientX: 100, clientY: 100 });
   assert.ok(composer());
-  composer().querySelector("textarea").value = "";     // a real text box starts empty
   C.setMode(false);
   fire(document.querySelector("#select"), "pointerdown");
   assert.equal(composer(), null);
@@ -126,4 +128,62 @@ test("Escape closes a new comment with words as a draft too, not throwing them a
   assert.equal(composer().hidden, true);
   assert.equal(composer().querySelector("textarea").value, "Keep me");
   C.setMode(false);
+});
+
+test("an edit with changes is kept on a click away, and the thread opens on it again", async () => {
+  const pin = document.querySelector('.pin[data-thread="t1"]');
+  fire(pin, "click");
+  fire(document.querySelector(".c-thread .c-more"), "click");
+  const item = document.querySelectorAll(".menu [role=menuitem], .menu button").find((b) => /Edit/.test(b.textContent));
+  assert.ok(item, "the message's menu has Edit");
+  fire(item, "click");
+  const ed = () => document.querySelector(".c-thread .c-edit");
+  assert.ok(ed(), "the message is being edited");
+  type(ed(), "Hi there");
+
+  fire(stage, "pointerdown", { clientX: 500, clientY: 500 });
+  assert.equal(document.querySelector(".c-thread"), null, "a click away closes the thread, edit and all");
+  assert.ok(toasts().some((t) => /Edit kept/.test(t)));
+  assert.deepEqual(edited, [], "nothing was saved");
+
+  fire(pin, "click");
+  assert.equal(ed()?.value, "Hi there", "it opens on the edit, words and all");
+  fire(ed(), "keydown", { key: "Enter", bubbles: false });
+  assert.deepEqual(edited, [["t1", "m1", "Hi there"]]);
+  fire(document.querySelector("#select"), "pointerdown");
+});
+
+test("an unchanged edit just closes", () => {
+  const pin = document.querySelector('.pin[data-thread="t1"]');
+  fire(pin, "click");
+  fire(document.querySelector(".c-thread .c-more"), "click");
+  fire(document.querySelectorAll(".menu [role=menuitem], .menu button").find((b) => /Edit/.test(b.textContent)), "click");
+  fire(document.querySelector("#select"), "pointerdown");
+  assert.equal(document.querySelector(".c-thread"), null);
+  fire(pin, "click");
+  assert.equal(document.querySelector(".c-thread .c-edit"), null, "it opens as it was, not editing");
+  fire(document.querySelector("#select"), "pointerdown");
+});
+
+test("after a reload, the unposted comment is back on its pin and the reply in its thread", async () => {
+  // The draft from the Escape test above, and a reply typed now.
+  fire(document.querySelector('.pin[data-thread="t1"]'), "click");
+  type(document.querySelector(".c-thread textarea"), "Reply after reload");
+  fire(document.querySelector("#select"), "pointerdown");
+
+  // A fresh page on the same artifact.
+  const fresh = makeWindow().document;
+  globalThis.document = fresh;
+  fresh.body.innerHTML = '<main id="stage"></main><div id="toolbar"><button id="select" data-tool="select"></button></div>';
+  const stage2 = fresh.querySelector("#stage");
+  initComments({ ...host, stage: stage2 }, threads);
+  await new Promise((r) => realTimeout(r, 0));
+  const pin = fresh.querySelector(".pin.draft.kept");
+  assert.ok(pin, "the draft's pin is back, closed");
+  assert.equal(fresh.querySelector(".c-composer").hidden, true);
+  fire(pin, "click");
+  assert.equal(fresh.querySelector(".c-composer").hidden, false);
+  assert.equal(fresh.querySelector(".c-composer textarea").value, "Keep me");
+  fire(fresh.querySelector('.pin[data-thread="t1"]'), "click");
+  assert.equal(fresh.querySelector(".c-thread textarea").value, "Reply after reload");
 });

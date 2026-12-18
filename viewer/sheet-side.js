@@ -8,6 +8,7 @@ import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { avatarColor, initial, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES } from "./sheet-ops.js";
+import { draftStore } from "./comment-drafts.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -286,7 +287,8 @@ export function createSide(X) {
   card.hidden = true;
   document.body.append(card);
   let cardFor = null;           // {thread} | {new: {sid, a}}
-  const drafts = new Map();     // "sid!A1" for a new comment, or a thread id -> words typed and not posted yet
+  // "sid!A1" for a new comment, or a thread id -> words typed and not posted yet, kept in this browser across a reload
+  const drafts = draftStore(X.A.id).map("sheet:");
   const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a) : cardFor?.thread);
   // The card's text box keeps what was typed when the card closes, and gets it back when it opens again.
   function keepTyping() {

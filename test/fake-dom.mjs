@@ -106,6 +106,10 @@ class Element0 extends Node0 {
   getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 200, width: 600, height: 200, x: 0, y: 0 }; }
   scrollIntoView() {}
   focus() {}
+  // A text box's value: what was set, else its text (a <textarea>) or its value attribute.
+  get value() { return this._value ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""); }
+  set value(v) { this._value = String(v); }
+  setSelectionRange() {}
   blur() {}
   addEventListener(t, fn) { if (!this._listeners.has(t)) this._listeners.set(t, []); this._listeners.get(t).push(fn); }
   removeEventListener(t, fn) { const l = this._listeners.get(t); if (l) this._listeners.set(t, l.filter((x) => x !== fn)); }

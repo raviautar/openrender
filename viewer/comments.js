@@ -15,6 +15,7 @@
 import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
 import { avatarColor, initial, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
+import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 
 const PIN = 28;
@@ -28,7 +29,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", hover: null, forced: null,
   };
-  const replies = new Map();     // thread id -> a reply typed but not posted, kept when its thread closes
+  // Words typed and not posted, kept in this browser across a reload: the new comment's draft ("new": {anchor, page,
+  // text}), replies by thread, and an edit to a message by thread ({mid, text}).
+  const store = draftStore(threads.state.id);
+  const replies = store.map("reply:"), edits = store.map("edit:");
   const btn = document.querySelector("#comments-btn"), more = document.querySelector("#comments-more");
 
   // ---------- where a thread sits
@@ -221,6 +225,16 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     }
     cancelDraft();
     const { anchor, page } = anchorFor(w, hit);
+    makeDraft(anchor, page);
+    C.draft.ta.focus({ preventScroll: true });
+    // On a slide, the element at the point, in words, for the agent (slides.js).
+    if (anchor.board && !anchor.element && host.describeAt) {
+      host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) { anchor.element = el; saveDraft(); } }).catch(() => {});
+    }
+  }
+
+  // The new comment's pin and box; text and kept when it comes back from an earlier visit.
+  function makeDraft(anchor, page, text = "", kept = false) {
     const pin = document.createElement("div");
     pin.className = "pin draft";
     pin.setAttribute("aria-label", "Your unposted comment");
@@ -241,13 +255,16 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     });
     card.append(box.el);
     layer.append(pin, card);
-    C.draft = { anchor, page, pin, card, ta: box.ta, box, kept: false };
+    C.draft = { anchor, page, pin, card, ta: box.ta, box, kept, told: kept };
+    if (text) { box.ta.value = text; box.ta.dispatchEvent(new Event("input")); }
+    box.ta.addEventListener("input", saveDraft);
+    if (kept) { card.hidden = true; pin.classList.add("kept"); }
     place();
-    box.ta.focus({ preventScroll: true });
-    // On a slide, the element at the point, in words, for the agent (slides.js).
-    if (anchor.board && !anchor.element && host.describeAt) {
-      host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) anchor.element = el; }).catch(() => {});
-    }
+  }
+
+  function saveDraft() {
+    const d = C.draft;
+    store.set("new", d ? { anchor: d.anchor, page: d.page ?? null, text: d.ta.value } : null);
   }
 
   function cancelDraft() {
@@ -255,6 +272,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.draft.pin.remove();
     C.draft.card.remove();
     C.draft = null;
+    store.set("new", null);
   }
 
   const hasWords = () => !!(C.draft && C.draft.ta.value.trim());
@@ -350,7 +368,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // ---------- a thread's popover
 
   function openThread(tid) {
-    cancelDraft();
+    keepDraft();       // a new comment with words stays as a draft, not thrown away
     closePop();
     const t = threads.thread(tid);
     if (!t) return;
@@ -371,14 +389,24 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     card.append(box.el);
     card.addEventListener("pointerdown", (e) => e.stopPropagation());
     layer.append(card);
-    C.pop = { tid, card, box, editing: null };
+    // An edit left unfinished on this thread opens again where it was.
+    const ed = edits.get(tid);
+    const editing = ed && t.messages.some((m) => m.id === ed.mid) ? ed.mid : null;
+    C.pop = { tid, card, box, editing };
     renderPop();
     renderPins();
   }
 
   function closePop() {
     if (!C.pop) { C.open = null; return; }
-    if (C.pop.box.ta.value.trim()) toast("Reply kept. Open the comment again to finish it.");
+    if (C.pop.editing) {
+      // An edit with changes is kept: the thread opens on it again.
+      const ed = C.pop.card.querySelector(".c-edit"), m = threads.thread(C.pop.tid)?.messages.find((x) => x.id === C.pop.editing);
+      if (ed && m && ed.value.trim() && ed.value.trim() !== m.text.trim()) {
+        edits.set(C.pop.tid, { mid: m.id, text: ed.value });
+        toast("Edit kept. Open the comment again to finish it.");
+      } else edits.delete(C.pop.tid);
+    } else if (C.pop.box.ta.value.trim()) toast("Reply kept. Open the comment again to finish it.");
     C.pop.box.destroy();
     C.pop.card.remove();
     C.pop = null;
@@ -420,6 +448,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
     if (ed) {
+      const kept = edits.get(t.id);
+      if (kept?.mid === C.pop.editing) ed.value = kept.text;
+      ed.addEventListener("input", () => edits.set(t.id, { mid: C.pop.editing, text: ed.value }));
       ed.focus();
       ed.setSelectionRange(ed.value.length, ed.value.length);
       ed.addEventListener("keydown", (e) => {
@@ -428,9 +459,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
           e.preventDefault();
           const v = ed.value.trim(), mid = C.pop.editing;
           C.pop.editing = null;
+          edits.delete(t.id);
           if (v) threads.edit(t.id, mid, v).catch((er) => toast(er.message, { error: true }));
           renderPop();
-        } else if (e.key === "Escape") { e.preventDefault(); C.pop.editing = null; renderPop(); }
+        } else if (e.key === "Escape") { e.preventDefault(); C.pop.editing = null; edits.delete(t.id); renderPop(); }
       });
     }
     place();
@@ -580,7 +612,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // A click away from an open comment box closes it: the open thread, and a new comment (kept as a draft when it
   // has words).
   function clickAway() {
-    if (C.pop && !C.pop.editing) closePop();
+    if (C.pop) closePop();
     keepDraft();
   }
   document.addEventListener("pointerdown", (e) => {
@@ -605,7 +637,13 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (m) focusThread(m[1]);
   }
   window.addEventListener("hashchange", fromHash);
-  threads.load().then(() => { renderPins(); fromHash(); });
+  threads.load().then(() => {
+    renderPins();
+    // A new comment left unposted on an earlier visit comes back, closed, on its pin.
+    const saved = store.get("new");
+    if (saved?.anchor && !C.draft) makeDraft(saved.anchor, saved.page ?? null, saved.text, true);
+    fromHash();
+  });
 
   // A comment on an element inside a board: x, y from the board's top left, element in words.
   function commentOnElement(file, x, y, element) {
