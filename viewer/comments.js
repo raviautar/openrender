@@ -44,6 +44,28 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   layer.id = "pins";
   document.body.append(layer);
   const pins = new Map();        // thread id -> pin element
+  // A pin sits on top of what it's on and, zoomed out, covers most of a board: a still click opens its thread, but a
+  // drag that starts on it goes to the design (pans, or moves the board or note under it), and so does the wheel.
+  let pinPress = null;
+  layer.addEventListener("pointerdown", (e) => {
+    const pin = e.target.closest?.(".pin[data-thread]");
+    if (pin) delete pin.dataset.dragged;
+    pinPress = pin && !C.on && e.button === 0 ? { e, pin } : null;
+  });
+  document.addEventListener("pointermove", (e) => {
+    const p = pinPress;
+    if (!p || e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < 4) return;
+    pinPress = null;
+    p.pin.dataset.dragged = "1";
+    stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
+    stage.dispatchEvent(new PointerEvent("pointermove", e));
+  });
+  document.addEventListener("pointerup", () => { pinPress = null; }, true);
+  layer.addEventListener("wheel", (e) => {
+    if (!e.target.closest?.(".pin")) return;
+    e.preventDefault();
+    stage.dispatchEvent(new WheelEvent("wheel", e));
+  }, { passive: false });
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", hover: null, forced: null,
   };
@@ -107,7 +129,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         el.type = "button";
         el.className = "pin";
         el.dataset.thread = t.id;
-        el.addEventListener("click", (e) => { e.stopPropagation(); if (C.open === t.id) closePop(); else openThread(t.id); });
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (el.dataset.dragged) { delete el.dataset.dragged; return; }
+          if (C.open === t.id) closePop(); else openThread(t.id);
+        });
         layer.append(el);
         pins.set(t.id, el);
       }
