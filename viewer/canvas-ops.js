@@ -496,8 +496,8 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
   }
   const relink = (html) => {
     let s = html;
-    // Whole names only: "a.dc.html" renamed must not touch a link to "data.dc.html".
-    for (const [f, nf] of renamed) s = s.replace(new RegExp(`(^|[^\\w.-])${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), `$1${nf}`);
+    // Whole names only: "a.dc.html" renamed must not touch a link to "data.dc.html" (a #play-a.dc.html link counts).
+    for (const [f, nf] of renamed) s = s.replace(new RegExp(`(^|[^\\w.-]|#play-)${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), `$1${nf}`);
     return s;
   };
   for (const f of files) {

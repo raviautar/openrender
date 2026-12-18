@@ -348,3 +348,10 @@ test("duplicating a page renames links to its own boards only, never part of ano
   assert.equal(add.file, "a-copy.dc.html");
   assert.equal(add.html, '<a href="data.dc.html">Data</a> <a href="a-copy.dc.html">Me</a>');
 });
+
+test("a #play-<file> link on a duplicated page points at the copy", () => {
+  const canvas = { pages: [{ id: "p2", name: "Two" }], boards: {
+    "a.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p2" }, "b.dc.html": { x: 200, y: 0, w: 100, h: 100, page: "p2" } }, notes: {} };
+  const { ops } = duplicateDesignPage(canvas, "p2", { "a.dc.html": '<a href="#play-b.dc.html">Next</a>' }, { pageIdOf: () => "pc" });
+  assert.equal(ops.find((o) => o.file === "a-copy.dc.html").html, '<a href="#play-b-copy.dc.html">Next</a>');
+});

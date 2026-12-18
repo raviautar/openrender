@@ -892,15 +892,23 @@ export function initInspect(D, { readOnly = false } = {}) {
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
-    // Typing straight into it: words, not a drawn shape, whose letters stay the tools' keys (R, T, P ...); Enter or a
-    // double-click labels a shape.
-    get typable() { return I.active && !I.editing && !!textual() && I.node?.role !== "Shape"; },
+    get typable() { return I.active && !I.editing && !!textual(); },
+    get shape() { return I.active && I.node?.role === "Shape"; },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).
     down: (e, file, w) => more.down(e, file, w),
+    // What is drawn straight on the board at w (edit.js drawnTakes): its path, or null. Only a board already live
+    // answers; one still loading is pressed as a whole.
+    drawnAt: (file, w) => {
+      const b = D.canvas.boards[file];
+      if (!b || !D.frameReady(file)) return Promise.resolve(null);
+      return ask(file, "drawn", { x: w.x - b.x, y: w.y - b.y }, 400);
+    },
+    // Select the element at run of the board; true when it is selected.
+    take: async (file, run) => { await select(file, run); return I.active && I.file === file; },
     onKey: (e) => more.onKey(e),
     menu: (e, file, w) => more.menu(e, file, w),
     addTable: (file, w) => more.addTable(file, w),

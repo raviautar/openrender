@@ -631,6 +631,25 @@
     return el && el !== document.body ? pathOf(el) : null;
   }
 
+  // The thing drawn straight on the board at x, y: an element placed by position right in the body (or the board's
+  // x-dc wrapper), as the design's tools place shapes and words, and not most of the board. null for the board's own
+  // layout.
+  function drawn(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el && el.ownerSVGElement) el = el.ownerSVGElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      var p = el.parentElement;
+      if (p === document.body || (p && p.tagName === "X-DC" && p.parentElement === document.body)) {
+        var pos = getComputedStyle(el).position, r = el.getBoundingClientRect();
+        if (pos !== "absolute" && pos !== "fixed") return null;
+        if (r.width * r.height > 0.6 * innerWidth * innerHeight) return null;
+        return pathOf(el);
+      }
+      el = p;
+    }
+    return null;
+  }
+
   window.addEventListener("message", function (ev) {
     var m = ev.data;
     if (!m || m.source !== "oa-host" || ev.source !== parent) return;
@@ -638,6 +657,7 @@
     try {
       switch (m.type) {
         case "hit": out = hit(m.x, m.y); break;
+        case "drawn": out = drawn(m.x, m.y); break;
         case "tree": out = tree(); break;
         case "info": out = info(m.path); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;

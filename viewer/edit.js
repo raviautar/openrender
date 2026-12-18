@@ -437,6 +437,7 @@ export function initEdit(D) {
       const was = keys.every((x) => E.sel.has(x));
       if (!was) setSel(keys);
       if (!D.readOnly) startMove(e, w, k, was, keys);
+      drawnTakes(e, w, hit.content);
       return;
     }
     startMarquee(e, w);
@@ -464,6 +465,27 @@ export function initEdit(D) {
       },
       up() { pan.up(); if (!moved) setSel(key ? pick(key, e) : []); },
       cancel() { pan.cancel(); },
+    });
+  }
+
+  // A press on something drawn straight on a board (a shape or words placed with the tools) is that thing's: it is
+  // selected and a drag moves it, like an object on the design. The board's frame says what is there in a moment;
+  // until it does, and on the rest of the board (its own layout, a picture), the press is the board's. Zoomed out
+  // (the board under DRAWN_MIN_PX wide) a press is always the board's, so a far view still picks boards.
+  const DRAWN_MIN_PX = 120;
+  let pressed = false;
+  window.addEventListener("pointerdown", () => { pressed = true; }, true);
+  for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { pressed = false; }, true);
+  function drawnTakes(e, w, file) {
+    const b = S.data?.boards?.[file];
+    if (e.shiftKey || !D.inside?.drawnAt || !b || b.w * S.z < DRAWN_MIN_PX) return;
+    const act = E.act;
+    D.inside.drawnAt(file, w).then(async (run) => {
+      if (!run || act?.moved || (E.act && E.act !== act)) return;
+      if (act && E.act === act) { E.act = null; try { stage.releasePointerCapture(act.id); } catch {} act.cancel?.(); }
+      setSel([]);
+      if (!(await D.inside.take(file, run))) return;
+      if (pressed && !D.readOnly && !E.act) D.inside.down(e, file, w);
     });
   }
 
@@ -530,12 +552,11 @@ export function initEdit(D) {
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length) setSel(clickKeys);
       },
       cancel() { D.preview(null); },
+      get moved() { return moved; },
     });
   }
 
-  // inside: the board the drag started in, which it selects only when it takes in the whole board.
-  // click: what a press that doesn't move does instead of clearing the selection.
-  function startMarquee(e, w, { inside = null, click = null } = {}) {
+  function startMarquee(e, w) {
     const base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
@@ -551,17 +572,11 @@ export function initEdit(D) {
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         E.sel = new Set(base);
         const hits = [];
-        for (const k of allKeysOnPage()) {
-          const b = boundsOf(k);
-          if (!b || !intersects(b, r)) continue;
-          // A drag inside a board takes the board only when it covers it whole.
-          if (k === "b:" + inside && !(r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h)) continue;
-          hits.push(k);
-        }
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
-      up() { box?.remove(); if (!moved && click) click(); else if (!moved && !base.size) setSel([]); },
+      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
       cancel() { box?.remove(); },
     });
   }
@@ -1527,8 +1542,9 @@ export function initEdit(D) {
       if (!E.zoomKey) { E.zoomKey = true; stage.classList.add("zooming"); }
       return;
     }
-    // Typing on a selected text or shape of a board: the words go in it, the first key replacing them.
-    if (D.inside?.typable && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1) {
+    // Typing on a selected text of a board: the words go in it, the first key replacing them. On a drawn shape the
+    // letters stay the tools' keys (R, T, P ...); Enter or a double-click labels it.
+    if (D.inside?.typable && !D.inside.shape && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1) {
       e.preventDefault();
       D.inside.editText(key, performance.timeOrigin + e.timeStamp);
       return;

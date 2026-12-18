@@ -227,7 +227,7 @@ export function initPageList(host) {
     const rows = [...ul.querySelectorAll(":scope > li")];
     const at = rows.indexOf(li);
     const to = (i) => { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus(); };
-    e.stopPropagation();          // arrows would nudge the selection on the design
+    if (!e.metaKey && !e.ctrlKey) e.stopPropagation();   // arrows would nudge the selection; ⌘Z and the like still work
     if (e.key === "ArrowDown") to(at + 1);
     else if (e.key === "ArrowUp") to(at - 1);
     else if (e.key === "Home") to(0);
@@ -245,6 +245,8 @@ export function initPageList(host) {
   function toggle(open) {
     open = open ?? ul.hidden;
     ul.hidden = !open;
+    // A closed list keeps no keyboard (some browsers leave it on a hidden row, which would take the design's keys).
+    if (!open && ul.contains(document.activeElement)) document.activeElement.blur();
     $("#page-button").setAttribute("aria-expanded", String(open));
     if (open) {
       render();
