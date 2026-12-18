@@ -683,11 +683,17 @@ export function initBoardEdit(D) {
 
   const joinable = (it) => it && it.kind !== "connector" && it.kind !== "stroke";
 
-  // Where a dragged end lands: an item (snapped to its nearest side) or a spot.
+  // Where a dragged end lands: an item or a spot. Dropped near one of the item's edges, it joins that side;
+  // dropped well inside, the side is left to the connector (the one facing the other end), so an arrow dropped in
+  // the middle of a box beside it runs straight in rather than round to its nearest side midpoint.
   function endAt(p, skip) {
     const hit = hitTest(p, skip, joinable);
-    if (hit) return { item: hit, side: nearestSide(boxOf(hit), p) };
-    return { x: round(p.x), y: round(p.y) };
+    if (!hit) return { x: round(p.x), y: round(p.y) };
+    const b = boxOf(hit);
+    const edges = { left: p.x - b.x, right: b.x + b.w - p.x, top: p.y - b.y, bottom: b.y + b.h - p.y };
+    const side = Object.keys(edges).reduce((m, k) => (edges[k] < edges[m] ? k : m), "left");
+    const near = Math.max(16 / S.z, Math.min(b.w, b.h) * 0.18);
+    return edges[side] <= near ? { item: hit, side } : { item: hit };
   }
 
   function connectorItem(from, to, extra = {}) {
