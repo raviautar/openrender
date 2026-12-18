@@ -213,6 +213,7 @@ export function createEditor(root, opts = {}) {
     let k = 0;
     for (const b of E.blocks) for (const r of b.inl || []) if (r.atom === "fn" && !fn.has(r.id)) fn.set(r.id, String(++k));
     E.fnNum = fn;
+    E.numLabels = new Map();          // a numbered item's label by block id, for blocks drawn outside the page too
     const count = [], prevType = [];
     for (const b of E.blocks) {
       const lvl = b.indent || 0;
@@ -221,8 +222,9 @@ export function createEditor(root, opts = {}) {
       if (b.type === "number") {
         if (prevType[lvl] !== "number") count[lvl] = (b.start || 1) - 1;
         count[lvl] = (count[lvl] || 0) + 1;
-        const mk = E.els.get(b.id)?.querySelector(":scope > .mk.num");
         const label = numLabel(count[lvl], lvl);
+        E.numLabels.set(b.id, label);
+        const mk = E.els.get(b.id)?.querySelector(":scope > .mk.num");
         if (mk && mk.textContent !== label) mk.textContent = label;
       }
       prevType[lvl] = b.type;
@@ -1438,7 +1440,7 @@ export function createEditor(root, opts = {}) {
     E.blocks = withIds(blocks);
     E.decos = new Map();
     numberAll();
-    const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; return el.outerHTML; }).join("");
+    const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); const mk = el.querySelector(":scope > .mk.num"); if (mk) mk.textContent = E.numLabels.get(b.id) || ""; if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; return el.outerHTML; }).join("");
     E.blocks = saved; E.decos = savedDecos;
     numberAll();
     return out;
