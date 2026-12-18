@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenRender</title>
-<script>try { var t = localStorage.getItem("oa-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script>try { var t = localStorage.getItem("oa-theme"), q = /[?&]theme=(dark|light)\b/.exec(location.search); if (q) t = q[1]; if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="icon" href="/viewer/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

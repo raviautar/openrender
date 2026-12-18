@@ -199,7 +199,16 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const p = t && pointOf(t);
       if (p) spots.push([el, host.toScreen(p.x, p.y)]);
     }
-    for (const [el, s] of spots) el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
+    // A pin that would stand on an artboard's name (its point near the board's top, zoomed out) hangs below its
+    // point instead, inside the board, so the name stays readable.
+    const names = spots.length ? [...document.querySelectorAll(".board-label")].filter((l) => l.style.display !== "none").map((l) => l.getBoundingClientRect()) : [];
+    const origin = names.length ? layer.getBoundingClientRect() : null;
+    for (const [el, s] of spots) {
+      const x = Math.round(s.x), top = Math.round(s.y - PIN);
+      const below = names.some((r) => x + origin.left < r.right && x + origin.left + PIN > r.left && top + origin.top < r.bottom && top + origin.top + PIN > r.top);
+      el.classList.toggle("below", below);
+      el.style.transform = `translate(${x}px, ${below ? Math.round(s.y) : top}px)`;
+    }
     if (C.draft) {
       const p = draftPoint();
       const s = host.toScreen(p.x, p.y);

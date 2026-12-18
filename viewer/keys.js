@@ -39,7 +39,7 @@ const WHITEBOARD = [
   ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Section", "F"], ["Sticky note", "S"], ["Draw", "P"], ["Shape", "R"], ["Connector", "L"]]],
   ["Objects", [["Edit the words", "↵"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Move a little", "→"], ["Move more", "⇧→"],
     ["Next table cell", "⇥"]]],
-  ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the board", "⌘0", "⇧1"], ["Zoom to 100%", "⇧0"], ["Hold to move the view", "Space"],
+  ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the board", "⇧1"], ["Zoom to 100%", "⌘0", "⇧0"], ["Hold to move the view", "Space"],
     ["Next page", "Page Down"], ["Previous page", "Page Up"]]],
 ];
 

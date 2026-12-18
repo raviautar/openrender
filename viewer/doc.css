@@ -131,7 +131,8 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .mk.bul::before { content: "•"; font-size: 1.15em; line-height: 1; }
 .blk[data-lvl="1"] .mk.bul::before { content: "◦"; }
 .blk[data-lvl="2"] .mk.bul::before { content: "▪"; font-size: 0.8em; }
-.mk.num { font-variant-numeric: tabular-nums; justify-content: end; padding-right: 6px; width: 28px; place-items: center end; }
+/* Wide enough for "10." at any text size (a phone's is bigger), so two-digit numbers stay inside the margin. */
+.mk.num { font-variant-numeric: tabular-nums; justify-content: end; padding-right: 5px; width: calc(1.75em + 5px); min-width: 28px; place-items: center end; }
 .mk.ck { cursor: pointer; }
 .mk.ck::after { content: none; }
 .mk.ck {

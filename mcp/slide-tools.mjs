@@ -135,6 +135,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
 
     async add_slide({ id: aid, layout, text, html, after, notes, transition: tr }) {
       const { d } = await deckOf(aid);
+      // A bare <aside> or <aside class="notes"> is speaker notes (as in reveal.js): it goes to the notes, not on the slide.
+      if (html != null) { const l = liftAside(html); html = l.html; if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
       if (layout == null && html == null) layout = "blank";
       const op = { op: "slide.add", ...(layout != null ? { layout } : {}), ...(text ? { text } : {}), ...(html != null ? { html } : {}), ...afterOf(d, after) };
       if (notes != null) op.notes = notes;
@@ -150,8 +152,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
       if (typeof html !== "string" || !html.trim()) throw new ToolError("html is needed: the slide's whole file");
       // The base is the slide as this agent last read it; unread, it is the slide as it is now.
       const baseHash = seen.get(`${aid}/${s.file}`) ?? d.hashes[s.file];
+      const l = liftAside(html);
+      const batch = [{ op: "slide.html", slide: s.id, html: l.html, base: baseHash }];
+      if (l.notes) batch.push({ op: "slide.update", slide: s.id, notes: s.notes ? `${s.notes}\n\n${l.notes}` : l.notes });
       try {
-        await ops(aid, [{ op: "slide.html", slide: s.id, html, base: baseHash }]);
+        await ops(aid, batch);
         seen.delete(`${aid}/${s.file}`);
       } catch (e) {
         if (/changed since/.test(String(e.message))) throw new ToolError(`slide ${s.id} changed while you were writing it; read it again (get_deck with html: true and slide: "${s.id}") and redo your change`);
@@ -220,4 +225,18 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
     },
   };
   return { handlers };
+}
+
+// A slide's speaker-notes asides (a bare <aside>, or <aside class="notes">, as in reveal.js), taken out:
+// {html without them, notes (their words)}. An aside with another class (a sidebar, a callout) stays on the slide.
+export function liftAside(html) {
+  const notes = [];
+  const out = String(html).replace(/<aside(?:\s+class\s*=\s*(["'])(?:[^"']*\s)?notes(?:\s[^"']*)?\1)?\s*>([\s\S]*?)<\/aside>\s*/gi, (_, q, inner) => {
+    const words = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div)>/gi, "\n").replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+      .split("\n").map((x) => x.trim()).filter(Boolean).join("\n");
+    if (words) notes.push(words);
+    return "";
+  });
+  return { html: out, notes: notes.join("\n\n") };
 }

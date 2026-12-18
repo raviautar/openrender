@@ -10,7 +10,7 @@
   if (src.charAt(0) !== "/" || src.charAt(1) === "/") return;
   var f = document.createElement("iframe");
   // A dashboard (/a/<id>?embed=1) is an app page of ours: it reads its data from the server.
-  f.setAttribute("sandbox", /^\/a\/[^/?#]+\?embed=1$/.test(src) ? "allow-scripts allow-same-origin" : "allow-scripts");
+  f.setAttribute("sandbox", /^\/a\/[^/?#]+\?embed=1(&theme=dark)?$/.test(src) ? "allow-scripts allow-same-origin" : "allow-scripts");
   f.setAttribute("scrolling", "no");
   f.width = w;
   f.height = h;
