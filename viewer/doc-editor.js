@@ -575,8 +575,9 @@ export function createEditor(root, opts = {}) {
       Object.assign(b, { type: "code", text: readText(b.inl), lang: "" });
       delete b.inl;
     } else {
+      // A ticked item made a checklist again (a mixed selection, the style menu) keeps its tick.
+      if (type === "check") b.checked = "checked" in extra ? !!extra.checked : b.type === "check" && !!b.checked; else delete b.checked;
       b.type = type;
-      if (type === "check") b.checked = !!extra.checked; else delete b.checked;
       if (type === "toggle") b.open = true; else delete b.open;
       if (type === "callout") b.kind = extra.kind || b.kind || "note"; else delete b.kind;
       if (/^h[123]$/.test(type)) b.indent = 0;
