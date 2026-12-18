@@ -204,10 +204,13 @@ export function initPageList(host) {
     }
     const opts = (await host.removeOpts?.(ids)) || {};
     const wasHere = ids.includes(host.current());
+    // Where it stood, so the page that takes its place (or the one before it, when it was last) opens next.
+    const at = host.pages().findIndex((p) => p.id === page.id);
     if (host.commit([{ op: "page.remove", id: page.id, force: true }], { label: "Delete page", ...opts }) && wasHere) {
       const left = host.pages();
       const sibs = page.parent ? left.find((p) => p.id === page.parent) : null;
-      host.go(sibs?.id || left[0]?.id);
+      const near = left[Math.min(Math.max(at, 0), left.length - 1)];
+      host.go(sibs?.id || near?.id || left[0]?.id);
     }
   }
 

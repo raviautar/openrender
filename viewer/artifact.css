@@ -396,3 +396,5 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 }
 /* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* A toast sits above the bottom tool bar, not over its tools ("Locked: unlock it to move it", "Moved to …"). */
+body:has(.toolbar) .toasts { bottom: 68px; }

@@ -1186,6 +1186,7 @@ function bindUi() {
     if (v === "in") zoomTo(S.z * 1.25);
     else if (v === "out") zoomTo(S.z / 1.25);
     else if (v === "fit") fit();
+    else if (v === "sel") zoomToSelection();
     else zoomTo(Number(v));
   });
   document.addEventListener("click", (e) => {

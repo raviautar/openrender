@@ -1098,7 +1098,8 @@ export function initEdit(D) {
     D.commit([{ op: "order.set", noteOrder: front ? rest.concat(picked) : picked.concat(rest) }], { label: front ? "Bring to front" : "Send to back" });
   }
 
-  function moveToPage(pageId) {
+  // first: ops before the move (a new page, from "New page").
+  function moveToPage(pageId, first = []) {
     const keys = [...E.sel];
     const movable = keys.filter((k) => !isLocked(k));
     if (!movable.length) { toast("Locked: unlock it to move it"); return; }
@@ -1109,14 +1110,21 @@ export function initEdit(D) {
       ? { op: "board.update", file: keyName(k), set: {} }
       : { op: "note.update", id: keyName(k), set: {} }));
     for (const op of ops) op.set.page = pageId;
-    if (D.commit(ops, { label: "Move to page" })) {
+    if (D.commit(first.concat(ops), { label: "Move to page" })) {
       const name = cur().pages.find((p) => p.id === pageId)?.name || pageId;
       toast(`Moved to ${name}`);
       setSel(keys.filter(isLocked));
     }
   }
 
-  const pageItems = () => cur().pages.filter((p) => p.id !== S.pageId).map((p) => ({ label: p.name, onSelect: () => moveToPage(p.id) }));
+  const pageItems = () => cur().pages.filter((p) => p.id !== S.pageId).map((p) => ({ label: p.name, onSelect: () => moveToPage(p.id) }))
+    .concat(["-", { label: "New page", icon: "plus", onSelect: () => {
+      const names = new Set(cur().pages.map((p) => p.name));
+      let n = cur().pages.length + 1;
+      while (names.has(`Page ${n}`)) n++;
+      const id = "pg" + randomId(6);
+      moveToPage(id, [{ op: "page.add", page: { id, name: `Page ${n}` } }]);
+    } }]);
 
   async function clipOf(keys) {
     const files = keys.filter((k) => keyType(k) === "board").map(keyName).filter((f) => S.data.boards[f]);
@@ -1348,10 +1356,9 @@ export function initEdit(D) {
         { label: "Set as thumbnail", icon: "image", disabled: many, onSelect: () => D.hooks.setThumbnail?.(file) },
       );
     } else items.push("-", copyAs, "-");
-    items.push(
-      { label: "Play on canvas", icon: "play", disabled: many || !b, onSelect: () => D.playOnCanvas(file) },
-      { label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file) },
-    );
+    // Play on canvas only for a board that does something when clicked (a prototype, or one with scripts).
+    if (b && (b.is_interactive || S.scripted?.[file])) items.push({ label: "Play on canvas", icon: "play", disabled: many, onSelect: () => D.playOnCanvas(file) });
+    items.push({ label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file) });
     if (!ro) items.push("-", { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del });
     return items;
   }
