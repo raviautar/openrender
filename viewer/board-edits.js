@@ -10,7 +10,7 @@ import * as B from "./board-source.js";
 export const CELL = "border: 1px solid #d8dee8; padding: 6px 10px; text-align: left; vertical-align: top; min-width: 64px; height: 22px";
 export const HEAD = "background: #f1f3f7; font-weight: 600";
 const HEAD_DECLS = Object.fromEntries(B.parseStyle(HEAD));
-export const TABLE = "border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4";
+export const TABLE = "border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4; font-family: system-ui, -apple-system, Segoe UI, sans-serif";
 const SECTIONS = new Set(["thead", "tbody", "tfoot"]);
 const CELLS = new Set(["td", "th"]);
 
@@ -278,6 +278,29 @@ export function insertAt(text, parent, html, { at = null } = {}) {
     if (tag) edits.push({ path, tag, style: { position: "absolute", left: `${Math.round(at.left)}px`, top: `${Math.round(at.top)}px`, margin: "0" } });
   }
   return { edits, select: path };
+}
+
+// ---------- shapes and words drawn on a board with the canvas tools
+
+export const SANS = "system-ui, -apple-system, Segoe UI, sans-serif";
+
+// A rectangle, an ellipse or a line of words drawn on a board, placed by position at (left, top) in the board.
+// kind: rect, oval or text. A shape holds its words centred: type in it to label it.
+export function drawnHtml(kind, { left, top, w = 120, h = 120 } = {}) {
+  const at = `position: absolute; left: ${Math.round(left)}px; top: ${Math.round(top)}px; margin: 0`;
+  if (kind === "text") return `<p style="${at}; font-family: ${SANS}; font-size: 28px; line-height: 1.25; color: #111827; white-space: pre">Text</p>`;
+  const shape = kind === "oval" ? "ellipse" : "rect";
+  const radius = kind === "oval" ? "50%" : "8px";
+  return `<div data-oa-shape="${shape}" style="${at}; width: ${Math.max(1, Math.round(w))}px; height: ${Math.max(1, Math.round(h))}px; box-sizing: border-box; background: #e4e7ee; border-radius: ${radius}; display: flex; align-items: center; justify-content: center; text-align: center; font-family: ${SANS}; font-size: 16px; color: #111827"></div>`;
+}
+
+// Where a drawn shape goes: the board's x-dc wrapper when the body holds only that, else the body. A path.
+export function topParent(text) {
+  const root = B.parse(text);
+  const body = B.bodyOf(root);
+  if (!body) return [];
+  const ks = B.kids(body);
+  return ks.length === 1 && ks[0].tag === "x-dc" ? [0] : [];
 }
 
 // ---------- pasting

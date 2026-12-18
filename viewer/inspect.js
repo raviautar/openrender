@@ -319,7 +319,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   });
   D.on("page", () => { exit(); models.clear(); });
 
-  const textual = () => I.node && (TEXT_ROLES.has(I.node.role) || I.info?.tag === "td" || I.info?.tag === "th") && I.info?.leaf;
+  const textual = () => I.node && (TEXT_ROLES.has(I.node.role) || I.node.role === "Shape" || I.info?.tag === "td" || I.info?.tag === "th") && I.info?.leaf;
   const cs = () => I.info?.cs || {};
 
   function textStyleNow() {
@@ -332,7 +332,8 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   function buildBar(r) {
     if (I.editing) { I.bar?.remove(); I.bar = null; return; }
-    const cellish = I.info?.tag === "td" || I.info?.tag === "th";
+    const shapey = !!I.info?.attrs && "data-oa-shape" in I.info.attrs;
+    const cellish = I.info?.tag === "td" || I.info?.tag === "th" || shapey;
     const sig = JSON.stringify([I.file, I.run, I.info?.style, I.info?.attrs?.class, I.info?.text, I.node?.locked, textual(), I.tableSel, readOnly]);
     if (!I.bar || I.bar.dataset.sig !== sig) {
       I.bar?.remove();
@@ -820,6 +821,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     onKey: (e) => more.onKey(e),
     menu: (e, file, w) => more.menu(e, file, w),
     addTable: (file, w) => more.addTable(file, w),
+    addDrawn: (file, kind, g) => more.addDrawn(file, kind, g),
     paste: (e) => more.pasteEvent(e),
     alignKey: (which) => more.align(which),
     // Select by path in the file (a layer of a board without a live frame, or a match from Find).

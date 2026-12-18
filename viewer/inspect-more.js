@@ -175,6 +175,19 @@ export function initInspectMore(X) {
     }, "New table", { edit: true });
   }
 
+  // A rectangle, an ellipse or words drawn on a board with the canvas tools: an element of the board, placed by
+  // position where it was drawn (g: its box on the canvas), so it moves, plays and exports with the board.
+  // Words open for typing at once; a shape is selected, and typing on it labels it.
+  async function addDrawn(file, kind, g) {
+    if (X.readOnly) { toast(RO); return false; }
+    const b = D.canvas.boards[file];
+    if (!b || !(await X.frameReady(file))) { toast("That board did not load"); return false; }
+    const html = T.drawnHtml(kind, { left: g.x - b.x, top: g.y - b.y, w: g.w, h: g.h });
+    const label = kind === "text" ? "New text" : kind === "oval" ? "New ellipse" : "New rectangle";
+    const res = await X.commitEdits(file, (text) => T.insertAt(text, T.topParent(text), html), label, { edit: kind === "text" });
+    return !!res;
+  }
+
   async function srcOfRun(file, run) {
     if (!run.length) return [];
     const m = await X.model(file).catch(() => null);
@@ -799,5 +812,5 @@ export function initInspectMore(X) {
     pasteEvent(e);
   });
 
-  return { selected, left, draw, targets, tab, menu, addTable, pasteEvent, onKey, typingKey, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
+  return { selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
 }

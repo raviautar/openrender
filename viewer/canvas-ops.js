@@ -106,7 +106,7 @@ const MAX_OPS = 2000;
 export const BLANK_BOARD = `<!doctype html>
 <html><head><meta charset="utf-8"><script src="./support.js"></script></head>
 <body>
-<x-dc><helmet><style>html,body{margin:0;height:100%}body{background:#fff}</style></helmet></x-dc>
+<x-dc><helmet><style>html,body{margin:0;height:100%}body{background:#fff;color:#111827;font-family:system-ui,-apple-system,Segoe UI,sans-serif}</style></helmet></x-dc>
 </body></html>
 `;
 

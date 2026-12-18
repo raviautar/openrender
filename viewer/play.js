@@ -2,7 +2,7 @@
 // board here, and the browser's back and forward walk through them. The second bar holds ← (back to the canvas) and
 // the screen's name with a menu of every board on its page, then full screen, Fill | Fit, reload, and the bar's own
 // tweaks, comments and Share. Fit shows the board centred at its own width and the full height; Fill gives it the
-// whole area, and the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
+// whole area. Either way the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
 // is_interactive) and the static artboards.
 
 import { icon, esc, openMenu } from "./ui.js";

@@ -170,6 +170,16 @@ export function initEdit(D) {
     return w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h;
   }
 
+  // The board a shape or words drawn at w go into: the topmost one there that can be changed, else null.
+  function boardAt(w) {
+    if (!D.inside || D.readOnly) return null;
+    for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
+      const { b, file } = S.boardsOnPage[i];
+      if (w.x > b.x && w.x < b.x + b.w && w.y > b.y && w.y < b.y + b.h) return b.locked ? null : file;
+    }
+    return null;
+  }
+
   // A note, a board's frame (its edge), a board's inside, or nothing.
   function hitTest(w) {
     const tol = 6 / S.z;
@@ -465,7 +475,9 @@ export function initEdit(D) {
     });
   }
 
-  function startMarquee(e, w) {
+  // inside: the board the drag started in, which it selects only when it takes in the whole board.
+  // click: what a press that doesn't move does instead of clearing the selection.
+  function startMarquee(e, w, { inside = null, click = null } = {}) {
     const base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
@@ -481,11 +493,16 @@ export function initEdit(D) {
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         E.sel = new Set(base);
         const hits = [];
-        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) hits.push(k); }
+        for (const k of allKeysOnPage()) {
+          const b = boundsOf(k);
+          if (!b || !intersects(b, r)) continue;
+          if (k === "b:" + inside && !(r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h)) continue;
+          hits.push(k);
+        }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
-      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
+      up() { box?.remove(); if (!moved && click) click(); else if (!moved && !base.size) setSel([]); },
       cancel() { box?.remove(); },
     });
   }
@@ -599,6 +616,9 @@ export function initEdit(D) {
           : { text: "", w: 240, size: 16, x: round(w.x - 16), y: round(w.y - 16), page: S.pageId };
         placed();
         setSel([]);
+        // On a board: words of the board, typed in where they were placed (inspect-more.js).
+        const file = tool === "text" ? boardAt(w) : null;
+        if (file) { D.inside.addDrawn(file, "text", { x: round(w.x), y: round(w.y - 28 * 0.6) }); return; }
         startEdit({ note, isNew: true });
       },
     });
@@ -649,6 +669,10 @@ export function initEdit(D) {
           const file = newBoardFile("Artboard");
           const entry = { page: S.pageId, x: g.x, y: g.y, w: g.w, h: g.h, title: nextArtboardTitle(), handmade: true };
           if (D.commit([{ op: "board.add", file, entry, html: BLANK_BOARD }], { label: "New artboard" })) setSel(["b:" + file]);
+        } else if ((kind === "rect" || kind === "oval") && boardAt(w)) {
+          // Drawn on a board: an element of that board, not a note over it (inspect-more.js).
+          setSel([]);
+          D.inside.addDrawn(boardAt(w), kind, g);
         } else {
           const id = newNoteId();
           const note = noteOf(g);
@@ -1431,6 +1455,8 @@ export function initEdit(D) {
 
   document.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || document.body.classList.contains("play-open")) return;
+    // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
+    if (D.inside?.takeKey(e)) return;
     const key = e.key;
     if (key === " " && !mod(e)) {
       e.preventDefault();
@@ -1440,6 +1466,12 @@ export function initEdit(D) {
     // Z held: click or drag to zoom.
     if ((key === "z" || key === "Z") && !mod(e) && !e.altKey && !e.shiftKey && singleKeys()) {
       if (!E.zoomKey) { E.zoomKey = true; stage.classList.add("zooming"); }
+      return;
+    }
+    // Typing on a selected text or shape of a board: the words go in it, the first key replacing them.
+    if (D.inside?.typable && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1) {
+      e.preventDefault();
+      D.inside.editText(key, performance.timeOrigin + e.timeStamp);
       return;
     }
     // An element of a board selected: its own shortcuts first (inspect-more.js).

@@ -196,6 +196,7 @@
       if (el.hasAttribute("data-oa-locked")) a.locked = 1;
       if (el.hasAttribute("data-oa-image")) a.img = 1;
       else if (el.hasAttribute("data-oa-placeholder")) a.ph = 1;
+      if (el.hasAttribute("data-oa-shape")) a.shape = el.getAttribute("data-oa-shape") || "rect";
       n.a = a;
       if (t !== "svg" && count < MAX_NODES) {
         var ks = kids(el);
@@ -451,9 +452,12 @@
     var path = el === document.body ? [] : pathOf(el);
     var ks = kids(el), abs = 0;
     for (var i = 0; i < ks.length; i++) { var ps = getComputedStyle(ks[i]).position; if (ps === "absolute" || ps === "fixed") abs++; }
-    var r = rectOf(el);
-    var pos = el === document.body || el.tagName === "X-DC" ? "relative" : getComputedStyle(el).position;
-    return { path: path, rect: r, abs: ks.length > 0 && abs * 2 >= ks.length, positioned: pos !== "static", tag: tagOf(el) };
+    // The body and an x-dc wrapper: positions are from the board's corner (an x-dc takes no box of its own).
+    var top = el === document.body || el.tagName === "X-DC";
+    var r = top ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : rectOf(el);
+    var pos = top ? "relative" : getComputedStyle(el).position;
+    // An empty board places by position: what goes in lands where it was dropped.
+    return { path: path, rect: r, abs: ks.length > 0 ? abs * 2 >= ks.length : top, positioned: pos !== "static", tag: tagOf(el) };
   }
 
   // A table's rows and cells, as rectangles.
