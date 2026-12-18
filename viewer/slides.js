@@ -1042,6 +1042,17 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (/^image\//.test(f.type)) addMedia(f, "image"); else if (/^video\//.test(f.type)) addMedia(f, "video");
   });
 
+  // A picture pasted (a screenshot, a chart copied from a sheet): onto the slide, as one dropped. Before the board's
+  // own paste, which takes markup and words.
+  document.addEventListener("paste", (e) => {
+    if (readOnly || S.presenting || !current() || e.target.closest?.("input, textarea, [contenteditable]")) return;
+    const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video)\//.test(x.type));
+    if (!f) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    addMedia(f, f.type.startsWith("video/") ? "video" : "image");
+  }, true);
+
   // ---------- keys
 
   function menuOpen() { return !!document.querySelector(".menu, .layout-pop"); }
