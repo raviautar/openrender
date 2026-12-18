@@ -78,6 +78,8 @@ export function initDocBars(ctx) {
   // ---------- one command for the "/" menu, the toolbar and the handle menu
 
   function run(id) {
+    // The insert and turn-into commands change the doc as it is: while suggesting they wait for Editing.
+    if (page.suggesting?.() && id !== "comment") { toast("Switch to Editing to add or change blocks"); return; }
     E.root.focus({ preventScroll: true });
     E.restoreSel();
     const P = (type, extra = {}) => ({ type, inl: [], indent: 0, attrs: {}, ...extra });
@@ -373,7 +375,7 @@ export function initDocBars(ctx) {
     if (!href) return;
     if (href.startsWith("#")) { page.follow?.(href); return; }
     // A link to a heading or tab of this same doc (a heading's Copy link) stays in this page.
-    try { const u = new URL(href, location.href); if (u.origin === location.origin && u.pathname === page.docPath && u.hash && page.follow?.(u.hash)) return; } catch {}
+    try { const u = new URL(href, location.href); if ((u.origin === location.origin || u.origin === page.origin?.()) && u.pathname === page.docPath && u.hash && page.follow?.(u.hash)) return; } catch {}
     window.open(href, "_blank", "noopener");
   }
   // A click on a link while writing: where it goes, with Open, Copy, Edit and Remove. The caret stays where it was put.
@@ -632,11 +634,13 @@ export function initDocBars(ctx) {
   // mousemove first, and a handle shown then makes it drop the tap (the first tap on a paragraph put no caret there).
   const touchOnly = matchMedia("(hover: none)"), touch = touchOnly;
   stage.addEventListener("mousemove", (e) => {
-    if (ro() || dragging || touchOnly.matches) return;
+    if (ro() || dragging || touchOnly.matches || page.suggesting?.()) return;
     placeHandle(e.target.closest?.(".blk"), e.target);
   });
   document.addEventListener("selectionchange", () => {
     if (!touchOnly.matches || ro() || dragging) return;
+    // While suggesting the handle stays away (moving or turning blocks would change the doc as it is).
+    if (page.suggesting?.()) { handle.hidden = true; return; }
     const n = document.getSelection()?.anchorNode;
     const el = n && (n.nodeType === 1 ? n : n.parentElement);
     let blk = el?.closest?.(".blk");
@@ -659,7 +663,7 @@ export function initDocBars(ctx) {
   // On a touch screen there's no hover: the handle shows beside a table while the caret is in it, and beside a picture,
   // rule or contents list once tapped, so a phone can reach their menu (delete, header row, borders).
   const touchHandle = (blk) => {
-    if (!touch.matches || ro() || !blk || blk.parentNode !== E.root) { if (touch.matches) handle.hidden = true; return; }
+    if (!touch.matches || ro() || page.suggesting?.() || !blk || blk.parentNode !== E.root) { if (touch.matches) handle.hidden = true; return; }
     hoverId = blk.dataset.bid;
     const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
     handle.style.top = (r.top - s.top + stage.scrollTop + 2) + "px";
@@ -742,6 +746,7 @@ export function initDocBars(ctx) {
   // The handle's menu: for a table its borders and width, for any block turning into another, duplicating, deleting.
   function blockMenu(id) {
     // On a touch screen the handle goes once its menu opens (the block may be deleted or moved from it).
+    const hr = handle.getBoundingClientRect();
     if (touch.matches) handle.hidden = true;
     const b = E.byId(id);
     if (!b) return;
@@ -775,7 +780,7 @@ export function initDocBars(ctx) {
       items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     }
-    const r = handle.getBoundingClientRect();
+    const r = hr;
     while (items[0] === "-") items.shift();
     openMenu(null, items, { x: r.left, y: r.bottom + 4 });
   }

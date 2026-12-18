@@ -709,10 +709,12 @@ export function createEditor(root, opts = {}) {
       // An empty line under a picture goes, not the picture: the caret moves up to the words above it. The last line
       // of the doc (or one before another picture or a table) stays: it's the only place to type after the picture.
       const nx = E.blocks[i + 1];
-      if (nx && (isText(nx) || nx.type === "code")) { E.blocks.splice(i, 1); reconcile(); }
+      const gone = nx && (isText(nx) || nx.type === "code");
+      if (gone) { E.blocks.splice(i, 1); reconcile(); }
       let k = j - 1;
       while (k >= 0 && !(isText(E.blocks[k]) && !E.els.get(E.blocks[k].id)?.classList.contains("hidden"))) k--;
       if (k >= 0) caret(E.blocks[k].id, textOf(E.blocks[k]).length);
+      else if (gone) caret(nx.id, 0);
     } else {
       // A divider, a picture, a table of contents: removed.
       E.blocks.splice(j, 1);
@@ -1022,6 +1024,17 @@ export function createEditor(root, opts = {}) {
     if (opts.onKey?.(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
+    // While suggesting, only typing and deleting make suggestions: the shortcuts that would change the doc as it is
+    // (undo, bold, lists, headings, indent, ticking) say so instead of doing it.
+    if (opts.suggesting?.()) {
+      const what = mod && !e.altKey && (k === "z" || k === "y") ? "undo (reject a suggestion to take it back)"
+        : mod && !e.shiftKey && !e.altKey && /^[biue]$/.test(k) || mod && e.shiftKey && k === "x" ? "change the style"
+        : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-3]$/.test(e.code) ? "change the kind of line"
+        : mod && k === "enter" ? "tick or open it"
+        : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
+      if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
+      if (e.key === "Tab") { e.preventDefault(); return; }
+    }
     if (mod && !e.altKey && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (mod && !e.altKey && k === "y") { e.preventDefault(); redo(); return; }
     if (mod && !e.shiftKey && !e.altKey && k === "b") { e.preventDefault(); toggleMark("b"); return; }
@@ -1076,7 +1089,7 @@ export function createEditor(root, opts = {}) {
     const blk = t.closest(".blk");
     const b = blk && byId(blk.dataset.bid);
     if (!b) return;
-    if (t.closest(".mk.ck") && !E.readOnly) { toggleCheck(b); return; }
+    if (t.closest(".mk.ck") && !E.readOnly) { if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to tick it"); return; } toggleCheck(b); return; }
     if (t.closest(".mk.tg")) { setOpen(b, !b.open); return; }
     if (t.closest(".hfold")) { fold(b); return; }
     if (t.closest(".hlink")) { opts.onHeadingLink?.(b); return; }
@@ -1382,6 +1395,8 @@ export function createEditor(root, opts = {}) {
   function onCopy(e, cut) {
     const sel = getSel();
     if (!sel || sel.collapsed) return;
+    // Cutting while suggesting copies only: taking words out is a suggestion made with Delete.
+    if (cut && opts.suggesting?.()) { cut = false; opts.onToast?.("Copied. Press Delete to suggest taking it out"); }
     const tr = trimSel(sel);
     // A triple-clicked line copies as that line, without an empty start of the line after it.
     const frag = fragment(tr?.sel || sel);
@@ -1506,6 +1521,7 @@ export function createEditor(root, opts = {}) {
     const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
     if (!files.length || E.readOnly) return;
     e.preventDefault();
+    if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to add pictures"); return; }
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
     insertMediaAll(files);

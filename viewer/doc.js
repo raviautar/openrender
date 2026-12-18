@@ -404,6 +404,7 @@ export async function startDoc(A, ctx) {
   }
   // The outline marks the section being read: the last heading above the top of the page's view.
   function markCurrent() {
+    if (D.version) return;
     const top = stage.getBoundingClientRect().top + 90;
     let slug = null;
     for (const h of headings(E.blocks)) {
@@ -557,13 +558,16 @@ export async function startDoc(A, ctx) {
   // ---------- Editing or Suggesting
 
   const modeBtn = $("#doc-mode-btn");
-  function setMode(m) {
+  // The mode stays per doc across a reload: someone suggesting on another's doc isn't put back to Editing unawares.
+  function setMode(m, { quiet = false } = {}) {
     D.mode = m;
+    try { if (m === "suggest") localStorage.setItem(`oa-doc-mode-${A.id}`, m); else localStorage.removeItem(`oa-doc-mode-${A.id}`); } catch {}
     modeBtn.querySelector("span").textContent = m === "suggest" ? "Suggesting" : "Editing";
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
     bars.hideBar();
-    toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
+    bars.handle.hidden = true;
+    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }
   modeBtn.addEventListener("click", () => openMenu(modeBtn, [
     { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
@@ -651,6 +655,7 @@ export async function startDoc(A, ctx) {
   if (!first) try { first = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
   if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
   await openTab(first, { restore: !h.get("h") && !cm });
+  try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -669,6 +674,7 @@ export async function startDoc(A, ctx) {
     E, side, bars,
     onChange,
     tabCount: () => D.info.tabs.length,
+    currentTab: () => D.tab,
     refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = r.markdown; D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },

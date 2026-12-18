@@ -562,7 +562,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   /* Paper is white: in dark mode the page prints in its light colours, not pale ink on white. */
   #doc-stage {
     color-scheme: light; background: #fff !important;
-    --surface: #fff; --surface-2: #eef3fc; --ink: #152038; --ink-2: #2a3654; --muted: #5b6886; --faint: #8a96b0; --line: #dbe4f3; --line-strong: #c6d3ea; --accent: #3d6df2;
+    --surface: #fff; --surface-2: #eef3fc; --ink: #152038; --ink-2: #2a3654; --muted: #5b6886; --faint: #8a96b0; --line: #dbe4f3; --line-strong: #c6d3ea; --accent: #3d6df2; --accent-ink: #ffffff; --accent-soft: #e2eaff;
     --doc-callout: #e7eefc; --doc-callout-tip: #e1f4e8; --doc-callout-important: #eee6fd; --doc-callout-warning: #fdf0dc; --doc-callout-caution: #fde6e6;
     --doc-code: #f3f5f9;
     --doc-comment: #fde6c2; --doc-comment-line: #eaa94a; --doc-comment-on: #fbd49a;
