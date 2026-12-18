@@ -291,9 +291,10 @@ dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-va
    never there (helpers for a mouse), so hover changes nothing and every tap counts. */
 @media (hover: none) {
   #page-list li .pmore, #page-list li .padd, .board-label .more, .c-msg .acts .icon-btn.small, .ol-tab .ol-more,
-  .ds-table .ds-tail .ds-ib, .card .more, .strip-item .strip-more, .grid-sec .sec-x, .grid-slide .sec-add {
+  .ds-table .ds-tail .ds-ib, .card .more, .strip-item.on .strip-more, .grid-sec .sec-x, .grid-slide .sec-add {
     visibility: visible !important; opacity: 1 !important;
   }
+  .strip-item:not(.on) .strip-more { display: none; }
   .blk:not(.folded) > .hfold, .blk > .hlink, .blk[data-type="table"] .tbl-add, .sx-chart:not(.on) .sx-chart-tools {
     opacity: 0 !important; pointer-events: none;
   }

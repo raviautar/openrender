@@ -485,7 +485,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         li._visible = en.isIntersecting;
         updateStripItem(li);
       }
-    }, { root: strip, rootMargin: "200px 0px" });
+    }, { root: strip, rootMargin: "200px" });   // the strip runs down, or across on a phone
     for (const li of stripList.querySelectorAll(".strip-item")) stripObs.observe(li);
   }
   // Drop on the strip: before or after the slide under the pointer.

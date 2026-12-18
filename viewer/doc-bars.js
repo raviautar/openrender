@@ -530,12 +530,22 @@ export function initDocBars(ctx) {
   handle.hidden = true;
   stage.append(handle);
   let hoverId = null;
-  // A touch screen gets no drag handle: Safari sends a tap's mousemove first, and a handle shown then makes it
-  // drop the tap, so the first tap on a paragraph never put the caret there.
+  // A touch screen gets the handle beside the block with the caret, not under the pointer: Safari sends a tap's
+  // mousemove first, and a handle shown then makes it drop the tap (the first tap on a paragraph put no caret there).
   const touchOnly = matchMedia("(hover: none)");
   stage.addEventListener("mousemove", (e) => {
     if (ro() || dragging || touchOnly.matches) return;
-    const blk = e.target.closest?.(".blk");
+    placeHandle(e.target.closest?.(".blk"), e.target);
+  });
+  document.addEventListener("selectionchange", () => {
+    if (!touchOnly.matches || ro() || dragging) return;
+    const n = document.getSelection()?.anchorNode;
+    const el = n && (n.nodeType === 1 ? n : n.parentElement);
+    let blk = el?.closest?.(".blk");
+    while (blk && blk.parentNode !== E.root) blk = blk.parentElement?.closest(".blk");
+    if (blk || !el?.closest?.(".doc-handle, .menu")) placeHandle(blk, el);
+  });
+  function placeHandle(blk, target) {
     if (blk && blk.parentNode === E.root && !blk.classList.contains("hidden")) {
       hoverId = blk.dataset.bid;
       const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
@@ -545,8 +555,8 @@ export function initDocBars(ctx) {
       handle.style.top = (lineTop - s.top + stage.scrollTop + lh / 2 - 11) + "px";
       handle.style.left = (r.left - s.left - 26 + Math.min(0, -((Number(blk.style.getPropertyValue("--ind")) || 0) * 0))) + "px";
       handle.hidden = false;
-    } else if (!e.target.closest?.(".doc-handle")) handle.hidden = true;
-  });
+    } else if (!target?.closest?.(".doc-handle")) handle.hidden = true;
+  }
   stage.addEventListener("mouseleave", () => { if (!dragging) handle.hidden = true; });
 
   let dragging = null;
