@@ -15,7 +15,7 @@ document.body.classList.toggle("no-guides", !guidesOn());
 const DESIGN = [
   ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Select all", "⌘A"],
     ["Find", "⌘F"], ["Comment", "C"], ["Copy link", "⌥⌘L"], ["Copy as PNG", "⇧⌘C"], ["Keyboard shortcuts", "⌘/"]]],
-  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Artboard", "A"], ["Note", "S"], ["Pen", "P"], ["Rectangle", "R"],
+  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Artboard", "A"], ["Sticky note", "S"], ["Pen", "P"], ["Rectangle", "R"],
     ["Ellipse", "O"], ["Line", "L"], ["Arrow", "⇧L"], ["Table", "⇧T"]]],
   ["Text", [["Edit or open what is selected", "↵"], ["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"],
     ["Link", "⇧⌘U"], ["Bulleted list", "⇧⌘8"], ["Numbered list", "⇧⌘7"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"], ["Next table cell", "⇥"]]],
@@ -33,7 +33,7 @@ const DESIGN = [
 const WHITEBOARD = [
   ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Duplicate", "⌘D"], ["Delete", "⌫"], ["Select all", "⌘A"],
     ["Find", "⌘F"], ["Comment", "C"], ["Copy link to item", "⌥⌘L"], ["Keyboard shortcuts", "⌘/"]]],
-  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Section", "F"], ["Sticky", "S"], ["Draw", "P"], ["Shape", "R"], ["Connector", "L"]]],
+  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Section", "F"], ["Sticky note", "S"], ["Draw", "P"], ["Shape", "R"], ["Connector", "L"]]],
   ["Objects", [["Edit the words", "↵"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Move a little", "→"], ["Move more", "⇧→"],
     ["Next table cell", "⇥"]]],
   ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the board", "⌘0", "⇧1"], ["Zoom to 100%", "⇧0"], ["Hold to move the view", "Space"],
