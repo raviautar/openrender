@@ -54,7 +54,7 @@ export default function RendersPage({ searchParams }: { searchParams: Query }) {
     <main className="app-main">
       <Banner
         before="Look at all the stuff you and your agent"
-        italic="made."
+        italic="make."
         body="For your eyes only. Open one to keep tinkering, or start something brand new."
         primary={{ label: "New design", kind: "design" }}
         chips={[{ label: "New doc", kind: "doc" }]}

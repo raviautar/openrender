@@ -272,3 +272,30 @@ dialog.oa-activity .act-line svg { display: block; width: 100%; height: 34px; ov
 dialog.oa-activity .act-people { margin: 18px 0 0; padding: 10px 0 0; list-style: none; border-top: 1px solid var(--line); }
 dialog.oa-activity .act-people li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
 dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- phones and tablets: no hover, so no tooltips that stick after a tap and no keyboard shortcuts */
+@media (hover: none) {
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { display: none !important; }
+  .menu button .hint.key, #zoom-menu kbd { display: none; }
+}
+/* a finger needs bigger targets: header buttons 40 px, menu rows 44 px */
+@media (pointer: coarse), (max-width: 640px) {
+  .topbar .icon-btn, .subbar .icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+  .topbar .text-btn, .subbar .text-btn { height: 40px; border-radius: 10px; }
+  .menu button[role^="menuitem"] { min-height: 44px; font-size: 15px; }
+}
+
+/* A touch screen never reveals anything on hover. iPhone Safari takes the first tap on an element whose :hover would
+   show something as a hover only and drops the click, so a tap on a board's Expand, a slide thumbnail or a doc
+   paragraph needed two. Here what hover would show is either always there (menus a phone can't right-click for) or
+   never there (helpers for a mouse), so hover changes nothing and every tap counts. */
+@media (hover: none) {
+  #page-list li .pmore, #page-list li .padd, .board-label .more, .c-msg .acts .icon-btn.small, .ol-tab .ol-more,
+  .ds-table .ds-tail .ds-ib, .card .more, .strip-item.on .strip-more, .grid-sec .sec-x, .grid-slide .sec-add {
+    visibility: visible !important; opacity: 1 !important;
+  }
+  .strip-item:not(.on) .strip-more { display: none; }
+  .blk:not(.folded) > .hfold, .blk > .hlink, .blk[data-type="table"] .tbl-add, .sx-chart:not(.on) .sx-chart-tools {
+    opacity: 0 !important; pointer-events: none;
+  }
+}

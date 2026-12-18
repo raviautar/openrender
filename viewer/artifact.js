@@ -366,11 +366,14 @@ async function moreMenu(anchor) {
     { label: "Doc", icon: "doc", onSelect: () => turnInto("doc") },
     { label: "Design", icon: "design", onSelect: () => turnInto("design") },
   ] });
-  if (design && A.type !== "slides") items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
+  if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
   if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true }) });
   if (!A.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: remove });
   openMenu(anchor, items);
 }
+
+// A phone or tablet with no mouse: menus leave out what only helps with a keyboard or a mouse.
+const touchOnly = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 
 // View ▸: the zoom with − and +, fit, 100%, layout guides (designs) and the keyboard shortcuts.
 function viewItems() {
@@ -396,6 +399,7 @@ function viewItems() {
     { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : "⇧1", onSelect: () => v.fit() },
     { label: "100%", hint: wb ? "⇧0" : K("⌘0"), onSelect: () => v.zoomTo(1) },
   ];
+  if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
   if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: "⇧G", onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
   out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type) });
   return out;

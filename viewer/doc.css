@@ -54,7 +54,7 @@ body.doc-panel-open .subbar { right: 360px; }
 /* the right column keeps room for a whole margin card (40px + 290px); when the stage narrows, the left side gives way first */
 body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(340px, 1fr); }
 .doc-page {
-  grid-column: 2; min-width: 0; padding: 56px 20px 180px;
+  grid-column: 2; min-width: 0; padding: 56px 20px calc(180px + var(--kb, 0px));
   --doc-head-font: var(--doc-serif); --doc-body-font: var(--doc-sans);
 }
 .doc-margin { grid-column: 3; position: relative; min-width: 0; }
@@ -291,7 +291,7 @@ body.is-doc .toasts { bottom: 78px; }
 .doc-textbar.in-code [data-a="style"], .doc-textbar.in-code [data-a="list"] { opacity: 0.45; }
 
 .doc-dock {
-  position: fixed; left: 50%; bottom: 18px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
+  position: fixed; left: 50%; bottom: calc(18px + var(--kb, 0px)); z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
   padding: 4px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
 }
 body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: calc(50% - 180px); }
@@ -481,6 +481,14 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.is-doc .doc-page { padding-top: 20px; }
   body.is-doc .doc-title { font-size: 28px; }
   body.is-doc .topbar #chat-btn { font-size: 0; gap: 0; }
+  /* A side panel (Version history, Chat) covers the doc instead of squeezing it into a sliver beside it. */
+  .doc-panel { width: 100%; border-left: 0; }
+  body.chat-open #doc-stage, body.doc-panel-open #doc-stage, body.doc-panel-open .subbar { right: 0; }
+  body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: 50%; }
+  /* A version opened from the list shows on its own, with its Back and Restore; the list comes back with Back. */
+  body.doc-viewing-version .doc-panel, body.sx-viewing .doc-panel { display: none; }
+  .doc-version-bar { flex-wrap: wrap; }
+  .doc-version-bar > div:first-child { flex: 1 0 100%; }
 }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
@@ -493,3 +501,11 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 /* ---------- find: the match being shown, while the find box has the focus */
 ::highlight(or-find) { background: #fde68a; color: inherit; }
 @media (prefers-color-scheme: dark) { ::highlight(or-find) { background: #8a6d1a; } }
+
+/* A phone with no mouse: the doc reads first. The insert dock shows while you're writing in the doc, not over the
+   text you're reading. */
+@media (max-width: 640px) and (hover: none) and (pointer: coarse) {
+  body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock { display: none; }
+  /* 16 px words: iPhone Safari zooms the whole page in when you tap into anything editable set smaller */
+  .doc-blocks { font-size: 16px; }
+}

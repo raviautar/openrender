@@ -15,6 +15,8 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     const ta = panel.querySelector("textarea");
     if (prefill && !ta.value.startsWith(prefill)) ta.value = prefill + ta.value;
     grow(ta);
+    // On a phone the keyboard would cover the thread the moment it opens: there, it comes up when the box is tapped.
+    if (!prefill && matchMedia("(pointer: coarse)").matches) return;
     ta.focus();
     ta.setSelectionRange(ta.value.length, ta.value.length);
   }

@@ -10,7 +10,7 @@
 //
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
-import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -310,6 +310,22 @@ export function initBoardEdit(D) {
   });
   function startPan(e) { begin(e, panner.act(e)); }
 
+  // A finger on a phone: dragging moves the view, a tap selects (or opens a linked page), and only something
+  // already selected moves under a finger, so a swipe to look around can't shift a sticky.
+  function touchPan(e, tap) {
+    const a = panner.act(e, false), sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+        moved = true;
+        a.move(ev);
+      },
+      up(ev) { a.up(ev); if (!moved) tap?.(); },
+      cancel() { a.cancel(); },
+    });
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // A mention, a link to a page or a page card: a click (no drag) opens the page.
@@ -322,6 +338,13 @@ export function initBoardEdit(D) {
       return null;
     };
     const ref = hit ? refAt() : null;
+    if (e.pointerType === "touch" && !e.shiftKey) {
+      if (!hit) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
+      const ids = groupOf(hit);
+      if (E.sel.has(hit) && !D.readOnly) { startMove(e, w, ids, true, ref); return; }
+      touchPan(e, () => { if (ref) { setSel([]); D.openPage(ref); } else setSel(ids); });
+      return;
+    }
     if (hit) {
       const ids = groupOf(hit);
       if (e.shiftKey) {
@@ -1628,6 +1651,7 @@ export function initBoardEdit(D) {
       + btn("connector", TOOLS.connector) + btn("sticker", TOOLS.sticker) + btn("media", TOOLS.media)
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+    if (!ro) addToolsToggle(bar, () => { closeTrays(false); setTool("select"); });
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       b.addEventListener("click", () => {
@@ -1635,6 +1659,8 @@ export function initBoardEdit(D) {
         const t = b.dataset.tool;
         if (t === "media") { if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; } more.media(b, () => fileInput.click()); return; }
         if (t === "sticker") { toggleStickers(b); return; }
+        // On a phone the bar has no Select button: a tool tapped again puts it down.
+        if (E.tool === t && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
         setTool(t, false);
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true" && !["media", "sticker"].includes(b.dataset.tool)) setTool(b.dataset.tool, true); });

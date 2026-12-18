@@ -261,7 +261,7 @@ export default function Home() {
               All posts <span className="arrow">→</span>
             </Link>
           </div>
-          <div className="grid grid-3">
+          <div className="grid grid-3 home-posts">
             {posts.slice(0, 3).map((p, n) => (
               <PostCard key={p.slug} href={`/blog/${p.slug}`} tag={p.tag} title={p.title} meta={`${p.author} · ${p.date} · ${p.mins} min`} seed={n} />
             ))}

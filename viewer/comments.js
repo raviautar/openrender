@@ -32,7 +32,7 @@ export function cardSpot(s, { w, h }, { W, H }) {
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: below };
-  if (above >= GAP) return { x, y: above };
+  if (above >= GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
   // room, covering as little of the pin as it can.
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
@@ -163,9 +163,31 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const vv = window.visualViewport;
     if (!vv) return { W, H };
     const top = layer.getBoundingClientRect().top;
-    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top)) };
+    // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
+    const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)) };
   }
-  window.visualViewport?.addEventListener("resize", () => place());
+  // A phone keyboard coming up over a low pin: the design moves up once so the pin and its box both show, the box
+  // above the pin when there's room, else under it.
+  let kbUp = false;
+  function keepPinInSight() {
+    const vv = window.visualViewport;
+    const up = vv.height < innerHeight - 120, was = kbUp;
+    kbUp = up;
+    if (!up || was) return;
+    const card = C.draft && !C.draft.kept ? C.draft.card : C.pop?.card;
+    const t = card && card !== C.draft?.card ? threads.thread(C.pop.tid) : null;
+    const p = !card ? null : t ? pointOf(t) : card === C.draft?.card ? draftPoint() : null;
+    if (!p) return;
+    const s = host.toScreen(p.x, p.y), A = shownArea(), h = card.offsetHeight;
+    const at = cardSpot(s, { w: card.offsetWidth, h }, A);
+    const covers = at.y < s.y && at.y + h > s.y - PIN && at.x < s.x + PIN && at.x + card.offsetWidth > s.x;
+    if (s.y <= A.H - GAP && s.y - PIN >= 0 && !covers) return;
+    const T = h + PIN + 3 * GAP <= A.H ? A.H - 2 * GAP : PIN + 2 * GAP;
+    const z = host.z();
+    host.centerOn(p.x, p.y + (stage.clientHeight / 2 - T) / z);
+  }
+  window.visualViewport?.addEventListener("resize", () => { keepPinInSight(); place(); });
   window.visualViewport?.addEventListener("scroll", () => place());
 
   // ---------- the comment tool

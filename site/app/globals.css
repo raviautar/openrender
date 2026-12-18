@@ -242,7 +242,12 @@ a:hover > .arrow { transform: translateX(3px); }
   .window-bar .url { display: none; }
   .window-bar .live { margin-left: auto; }
 }
+/* A phone: the brand keeps its name and the Hosted / Local switch goes (the menu has "Hosted renders" and "Run it
+   locally"), so the bar reads OpenRender, Start free, menu. */
 @media (max-width: 480px) {
+  .nav .toggle { display: none; }
+}
+@media (max-width: 340px) {
   .brand span { display: none; }
 }
 @media (max-width: 860px) {
@@ -474,6 +479,16 @@ section { position: relative; }
   .fl-box { display: none; }
   .fl-list article { opacity: 1; padding: 0 0 48px; }
   .fl-mobile-demo { display: grid; place-items: center; height: 240px; border-radius: 20px; background: linear-gradient(160deg, #23207a, #3d6df2 70%, #4fb3f6); margin-bottom: 18px; padding: 18px; }
+}
+/* A phone: the features read as a short list (the first keeps its picture), and the blog shows its newest post,
+   so the home page is a few screens shorter. */
+@media (max-width: 600px) {
+  .fl-list article { padding-bottom: 28px; }
+  .fl-list article + article .fl-mobile-demo { display: none; }
+  .fl-list h3 { font-size: 26px; margin-bottom: 6px; }
+  .fl-list p { font-size: 16px; }
+  .home-posts > :nth-child(n + 2) { display: none; }
+  .steps-text article { min-height: 40vh; }   /* a step's few lines under the sticky picture, without a screen of air */
 }
 .fd { width: min(340px, 100%); position: relative; }
 .fd-comment { display: grid; gap: 10px; }

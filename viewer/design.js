@@ -238,11 +238,11 @@ function showPage(page) {
   const saved = S.views[page.id];
   if (saved) setView(saved.z, saved.tx, saved.ty, true);
   else {
-    fit();
+    openView();
     // Text sizes the notes, so fit again once the note font is in, unless the view was moved meanwhile.
     const first = { z: S.z, tx: S.tx, ty: S.ty };
     document.fonts.ready.then(() => {
-      if (S.pageId === page.id && S.z === first.z && S.tx === first.tx && S.ty === first.ty) fit();
+      if (S.pageId === page.id && S.z === first.z && S.tx === first.tx && S.ty === first.ty) openView();
     });
   }
   // Board names are cut to fit by measuring them, so measure again once the font is in.
@@ -363,7 +363,7 @@ function updateEmpty() {
   el.innerHTML = anything
     ? `<div class="card"><p>Nothing on this page yet.</p></div>`
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
-        <p>Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p>
+        <p class="how-connect">Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p>
         <p>This page shows each change as it lands.</p></div>`;
   if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
 }
@@ -1002,6 +1002,25 @@ function stepBoard(d) {
   api.inside?.exit();
   E?.select(["b:" + next.file]);
   showBoard(next.file);
+}
+
+// On a phone the whole page shrinks to a few per cent, so it opens on its first board instead (the top row's
+// leftmost), fitted to the screen with a small margin; pinch or Fit in the zoom menu show the rest.
+const NARROW = 640;
+function firstBoard() {
+  const list = S.boardsOnPage.filter((it) => it.b && [it.b.x, it.b.y, it.b.w, it.b.h].every(Number.isFinite) && it.b.w > 0 && it.b.h > 0);
+  if (!list.length) return null;
+  const top = list.reduce((a, c) => (c.b.y < a.b.y ? c : a));
+  const row = list.filter((it) => it.b.y < top.b.y + Math.min(top.b.h, it.b.h) / 2);   // starts beside the top one
+  return row.reduce((a, c) => (c.b.x < a.b.x ? c : a));
+}
+function openView() {
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const it = !EXPORTING && vw < NARROW && vh > 240 ? firstBoard() : null;
+  if (!it) return fit();
+  const { b } = it, pad = 12, top = 56;   // room for the board's name above it
+  const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - top - 96) / b.h);
+  setView(z, vw / 2 - (b.x + b.w / 2) * z, top - b.y * z, true);
 }
 
 function fit() {

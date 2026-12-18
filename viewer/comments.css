@@ -105,7 +105,7 @@
 /* ---------- All comments */
 
 .c-panel {
-  position: fixed; top: calc(var(--top-h) + 38px); right: 10px; z-index: 22; width: 340px; max-height: calc(100vh - var(--top-h) - 110px);
+  position: fixed; top: calc(var(--bars-h) + 1px); right: 10px; z-index: 22; width: 340px; max-height: calc(100vh - var(--top-h) - 110px);
   display: flex; flex-direction: column; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu);
   border: 1px solid var(--accent);
 }
@@ -160,6 +160,7 @@ body.chat-open .c-panel { right: 370px; }
 
 @media (max-width: 640px) {
   #chat-panel { width: 100%; }
+  .c-card { width: calc(100vw - 16px); }   /* a phone: the box spans the screen, under or over its pin */
   .c-panel { left: 10px; width: auto; }
 }
 

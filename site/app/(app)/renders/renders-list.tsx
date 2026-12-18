@@ -14,6 +14,22 @@ const stamp = (iso: string, year = false) => new Date(iso)
   .toLocaleString("en-GB", { day: "numeric", month: "short", year: year ? "numeric" : undefined, hour: "2-digit", minute: "2-digit" })
   .replace(",", "");
 
+// A box being typed in on a phone: once the keyboard is up, the page scrolls so the box shows above it (iOS leaves a
+// box that got its focus from the page, not a tap, where it was, under the keyboard).
+function keepInSight(el: HTMLElement) {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const check = () => {
+    const r = el.getBoundingClientRect(), bottom = vv.offsetTop + vv.height - 56;
+    // The list scrolls inside its sheet, not the page (moving the page would slide the header off).
+    const box = el.closest<HTMLElement>(".app-sheet");
+    if (document.activeElement === el && r.bottom > bottom) (box || window).scrollBy({ top: r.bottom - bottom, behavior: "smooth" });
+  };
+  vv.addEventListener("resize", check);
+  setTimeout(check, 400);
+  setTimeout(() => vv.removeEventListener("resize", check), 1500);   // the keyboard is up by then
+}
+
 function name(r: Render, local = true) {
   if (r.title?.trim() && !/^Untitled( \w+)?$/.test(r.title.trim())) return r.title;
   const kind = KIND_LABEL[r.type] || "Render";
@@ -29,6 +45,17 @@ const byKind = (a: string, b: string) => (KIND_ORDER.indexOf(a) + 1 || 99) - (KI
 
 const SORTS = { recent: "Last changed", name: "Name", oldest: "Oldest first" } as const;
 type Sort = keyof typeof SORTS;
+
+// A small mark per kind for the phone list, where the big pictures don't fit.
+const ICON: Record<string, React.ReactNode> = {
+  design: <svg viewBox="0 0 20 20"><rect x="3" y="4" width="6" height="12" rx="1.5" /><rect x="11" y="4" width="6" height="7" rx="1.5" /></svg>,
+  doc: <svg viewBox="0 0 20 20"><path d="M5 3h7l3 3v11H5z" /><path d="M8 9h5M8 12h5M8 15h3" /></svg>,
+  slides: <svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="10" rx="1.5" /><path d="M10 14v3M7 17h6" /></svg>,
+  sheet: <svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5" /><path d="M3 8h14M3 12h14M8 4v12" /></svg>,
+  whiteboard: <svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5" /><path d="M6 12c2-4 4 1 6-3l2 1" /></svg>,
+  data: <svg viewBox="0 0 20 20"><path d="M4 16V9M8 16V5M12 16v-5M16 16V7" /></svg>,
+  "design-system": <svg viewBox="0 0 20 20"><circle cx="7" cy="7" r="3" /><circle cx="13" cy="7" r="3" /><circle cx="10" cy="13" r="3" /></svg>,
+};
 
 function when(iso: string, now: number) {
   const d = new Date(iso);
@@ -217,11 +244,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
                   : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
+                <span className="app-ico" data-kind={r.type} aria-hidden="true">{ICON[r.type] || ICON.doc}</span>
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d="M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z" /></svg>}{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
                   {renaming === r.id
                     ? <input className="app-title app-rename" defaultValue={r.title} aria-label="Name" maxLength={200} autoFocus
-                        onFocus={(e) => e.currentTarget.select()}
+                        onFocus={(e) => { e.currentTarget.select(); keepInSight(e.currentTarget); }}
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
@@ -236,7 +264,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
               </a>
               <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r, local)}`} data-rename={r.id} onClick={() => setRenaming(r.id)}><span className="app-ren-word">Rename</span><svg className="app-ren-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z" /><path d="M9 4.5l2.5 2.5" /></svg></button>
               <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
-                <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
+                <button type="submit" className="app-link" aria-label={`Delete ${name(r, local)}`}><span className="app-del-word">Delete</span><svg className="app-del-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg></button>
               </form>
             </li>
           ); })}

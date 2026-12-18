@@ -1,6 +1,9 @@
 // OpenRender shared UI: icons, the API, live events, menus, a confirm dialog, toasts, times, the theme.
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
+// A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
+const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
+
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -312,7 +315,7 @@ function menuPanel(items, depth = 0) {
       + (it.iconHtml || (it.icon ? icon(it.icon, 16) : ""))
       + (it.desc ? `<span class="label two">${esc(it.label)}<span class="desc">${esc(it.desc)}</span></span>` : `<span class="label">${esc(it.label)}</span>`)
       + (it.badge ? `<span class="soon">${esc(it.badge)}</span>` : "")
-      + (it.hint ? `<span class="hint">${esc(it.hint)}</span>` : "")
+      + (it.hint ? `<span class="hint${KEY_HINT.test(it.hint) ? " key" : ""}">${esc(it.hint)}</span>` : "")
       + (it.items ? `<span class="hint">${icon("right", 14)}</span>` : "");
     const openSub = () => {
       document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); });
@@ -324,7 +327,7 @@ function menuPanel(items, depth = 0) {
       let left = r.right + 4;
       if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
       s.style.left = left + "px";
-      s.style.top = Math.max(8, Math.min(r.top - 5, innerHeight - h - 8)) + "px";
+      s.style.top = Math.max(8, Math.min(r.top - 5, shownBottom() - h - 8)) + "px";
     };
     b.addEventListener("pointerenter", () => { if (!sub || it.items) openSub(); else document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); }); });
     b.addEventListener("click", (e) => {
@@ -337,6 +340,77 @@ function menuPanel(items, depth = 0) {
     el.append(b);
   }
   return el;
+}
+
+// The bottom of what can be seen: above a phone's keyboard when one is up (iPhone Safari also counts its keyboard's
+// ^ v Done bar as visible), else the window's.
+export function shownBottom() {
+  const vv = window.visualViewport;
+  if (!vv || vv.height >= innerHeight - 120) return innerHeight;
+  return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+}
+
+// The page itself never scrolls (each view scrolls inside), but with a phone keyboard up iOS scrolls it anyway to keep
+// the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the
+// scroller the caret is in, so the words stay where iOS put them and the bars stay.
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  // iPhone Safari zooms the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a name),
+  // and the bars go off screen. maximum-scale stops that; iOS still lets a person pinch the page bigger.
+  // Safari itself only: an app's own browser (Gmail, Slack) would honour the limit and lose pinch zoom.
+  if (/iPhone|iPod/.test(navigator.userAgent) && /Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|GSA\//.test(navigator.userAgent)) {
+    const m = document.querySelector('meta[name="viewport"]');
+    if (m && !/maximum-scale/.test(m.content)) m.content += ", maximum-scale=1";
+  }
+  const handOff = () => {
+    const d = window.scrollY;
+    if (d <= 0 || getComputedStyle(document.body).overflowY !== "hidden") return;   // a page that scrolls (home) keeps it
+    let el = document.activeElement;
+    if (el?.matches?.("input, textarea")) el = el.parentElement;   // a box that scrolls its own text isn't the page's scroller
+    while (el && el !== document.body && el !== document.documentElement) {
+      const o = getComputedStyle(el).overflowY;
+      if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight) break;
+      el = el.parentElement;
+    }
+    if (!el || el === document.body || el === document.documentElement) {
+      // No scroller around it (a sheet's cell editor): the page goes back when the box still shows above the keyboard.
+      const f = document.activeElement;
+      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= shownBottom() - d - 8) window.scrollTo(0, 0);
+      return;
+    }
+    if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear
+    window.scrollTo(0, 0);
+    el.scrollTop += d;
+  };
+  window.addEventListener("scroll", handOff, { passive: true });
+  // How much of the window a phone keyboard covers (--kb), so a bar fixed to the bottom (the doc's dock) sits on it.
+  const vv = window.visualViewport;
+  if (vv) {
+    // The keyboard's room comes in after iOS may already have scrolled: the hand-over is tried again once it's there.
+    const kb = () => { document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px"); requestAnimationFrame(handOff); };
+    vv.addEventListener("resize", kb);
+    vv.addEventListener("scroll", kb);
+  }
+}
+
+// A phone's tool bar: the making tools fold behind one + next to Ask agent, since a phone mostly looks and comments.
+// The + shows only on touch phones (artifact.css); folding it away puts a tool still in hand down.
+// onFold puts a tool in hand down when the tools fold away (default: the Select button).
+export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool="select"][aria-pressed="false"]')?.click()) {
+  const t = document.createElement("button");
+  t.type = "button";
+  t.className = "icon-btn tools-toggle";
+  t.setAttribute("aria-label", "Add");
+  t.setAttribute("aria-expanded", "false");
+  t.innerHTML = icon("plus", 18);
+  t.addEventListener("click", () => {
+    const open = bar.classList.toggle("tools-open");
+    t.setAttribute("aria-expanded", String(open));
+    t.setAttribute("aria-label", open ? "Fewer tools" : "Add");
+    t.innerHTML = icon(open ? "x" : "plus", 18);
+    if (!open) onFold();
+  });
+  bar.insertBefore(t, bar.firstChild);
+  bar.classList.add("has-toggle");
 }
 
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
@@ -352,7 +426,8 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
   let left = align === "right" ? r.right - w : r.left;
   left = Math.max(8, Math.min(left, innerWidth - w - 8));
   let top = anchor ? r.bottom + 6 : r.bottom;
-  if (top + h > innerHeight - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
+  const bottom = shownBottom();
+  if (top + h > bottom - 8) top = Math.max(8, (anchor ? r.top - 6 : r.top) - h);
   el.style.left = left + "px";
   el.style.top = top + "px";
   anchor?.setAttribute("aria-expanded", "true");

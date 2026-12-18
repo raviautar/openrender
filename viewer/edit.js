@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
 import { randomId, BLANK_BOARD } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
@@ -381,6 +381,24 @@ export function initEdit(D) {
     renderOverlay();
   }
 
+  // A finger on a phone: dragging moves the view, never the design. A tap selects what it lands on (or clears the
+  // selection on empty canvas). Only something already selected moves under a finger, so a swipe to look around
+  // can't shift a note or a board by accident.
+  const TOUCH_SLOP = 8;
+  function touchPan(e, tap) {
+    const a = panner.act(e, false), sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < TOUCH_SLOP) return;
+        moved = true;
+        a.move(ev);
+      },
+      up(ev) { a.up(ev); if (!moved) tap?.(); },
+      cancel() { a.cancel(); },
+    });
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // Inside a board (inspect.js): a press on the element selected drags it; on another of the same board's
@@ -388,6 +406,16 @@ export function initEdit(D) {
     if (D.inside?.active) {
       if (hit?.content && !e.shiftKey && D.inside.down(e, hit.content, w)) return;
       D.inside.exit();
+    }
+    if (e.pointerType === "touch") {
+      const k = hit?.key || (hit?.content ? "b:" + hit.content : null);
+      if (!k) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
+      const keys = pick(k, e);
+      // Boards never move under a finger: a phone shows one filling the screen, so every swipe would start on it.
+      const movable = !D.readOnly && keys.every((x) => E.sel.has(x)) && [...E.sel].every((x) => keyType(x) !== "board");
+      if (movable) { startMove(e, w, k, true, keys); return; }
+      touchPan(e, () => setSel(keys));
+      return;
     }
     if (hit?.key) {
       const keys = pick(hit.key, e);
@@ -424,10 +452,15 @@ export function initEdit(D) {
     }
     if (e.button !== 0 || E.tool !== "select" && E.tool !== "hand") return;
     if (E.editing) finishEdit();
+    const k = "b:" + file;
+    if (e.pointerType === "touch") {   // a finger on a board's name pans too; a tap selects the board
+      closePop();
+      touchPan(e, () => { D.inside?.exit(); setSel(pick(k, e)); });
+      return;
+    }
     D.inside?.exit();
     closePop();
     if (E.space || E.tool === "hand") { startPan(e); return; }
-    const k = "b:" + file;
     const keys = pick(k, e);
     if (e.shiftKey) { if (E.sel.has(k)) for (const x of keys) E.sel.delete(x); else for (const x of keys) E.sel.add(x); renderOverlay(); return; }
     const was = keys.every((x) => E.sel.has(x));
@@ -1615,10 +1648,16 @@ export function initEdit(D) {
       + `<span class="shape-group">${btn("shape", sh)}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+    if (!ro) addToolsToggle(bar);
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
-      b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), false); });
+      b.addEventListener("click", () => {
+        if (b.getAttribute("aria-disabled") === "true") return;
+        // On a phone the bar has no Select button (a finger pans and taps anyway): a tool tapped again puts it down.
+        if (E.tool === t() && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
+        setTool(t(), false);
+      });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), true); });
     }
     bar.querySelector(".ask").addEventListener("click", () => D.hooks.ask?.([...E.sel]));

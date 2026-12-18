@@ -175,13 +175,24 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
 
   // The pill fades while the pointer rests.
   let fade = null;
-  const wake = () => { root.classList.remove("idle"); clearTimeout(fade); fade = setTimeout(() => root.classList.add("idle"), 2200); };
-  root.addEventListener("pointermove", wake);
+  const wake = () => { root.classList.remove("idle"); clearTimeout(fade); fade = setTimeout(() => root.classList.add("idle"), matchMedia("(hover: none)").matches ? 4000 : 2200); };
+  root.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") wake(); });
   wake();
 
   root.addEventListener("click", (e) => {
+    // A finger has no hover: a tap brings the pill (and its Stop) back. On the click, not the touch: iPhone Safari drops
+    // a tap's click when the touch itself changes what shows.
+    wake();
     const b = e.target.closest("[data-a]");
-    if (!b) { if (e.target.closest(".pl-stage")) step(1); return; }
+    // A click on the slide goes on. A finger: the right third goes on, the left third back, the middle only brings
+    // the controls.
+    if (!b) {
+      if (!e.target.closest(".pl-stage")) return;
+      if (!matchMedia("(hover: none)").matches) { step(1); return; }
+      const third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
+      if (third) step(third);
+      return;
+    }
     const a = b.dataset.a;
     if (a === "prev") step(-1);
     else if (a === "next") step(1);
