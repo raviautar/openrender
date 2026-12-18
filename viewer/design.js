@@ -479,8 +479,11 @@ function screenBox(b) {
   return { l: b.x * S.z + S.tx, t: b.y * S.z + S.ty, r: (b.x + b.w) * S.z + S.tx, btm: (b.y + b.h) * S.z + S.ty };
 }
 
+// The stage's size, read once for a whole pass over the boards (updateLive, pump): read between the frames they add
+// and remove, it would lay the page out again for each board.
+let stageWH = null;
 function within(b, margin) {
-  const vw = stage.clientWidth, vh = stage.clientHeight, r = screenBox(b);
+  const vw = stageWH ? stageWH.w : stage.clientWidth, vh = stageWH ? stageWH.h : stage.clientHeight, r = screenBox(b);
   return r.r > -vw * margin && r.l < vw * (1 + margin) && r.btm > -vh * margin && r.t < vh * (1 + margin);
 }
 
@@ -493,6 +496,10 @@ const wantsFrame = (it) => EXPORTING || it.playing || it.pinned || (it.b.w * S.z
 
 function updateLive() {
   if (!S.pageId) return;
+  stageWH = { w: stage.clientWidth, h: stage.clientHeight };
+  try { updateLiveNow(); } finally { stageWH = null; }
+}
+function updateLiveNow() {
   const want = [];
   let live = 0;
   for (const it of S.boardsOnPage) {
@@ -506,13 +513,18 @@ function updateLive() {
   const small = (it) => !EXPORTING && !it.pinned && !it.playing && it.b.w * S.z < liveAt(it);
   let room = IDLE_MAX - live;
   for (let i = want.length - 1; i >= 0; i--) if (small(want[i]) && room-- <= 0) want.splice(i, 1);
-  const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
+  const cx = (stageWH.w / 2 - S.tx) / S.z, cy = (stageWH.h / 2 - S.ty) / S.z;
   const d = (it) => Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy);
   S.queue = want.sort((a, b) => d(a) - d(b));
   pump();
 }
 
 function pump() {
+  const outer = !stageWH;
+  if (outer) stageWH = { w: stage.clientWidth, h: stage.clientHeight };
+  try { pumpNow(); } finally { if (outer) stageWH = null; }
+}
+function pumpNow() {
   const token = S.loadToken;
   while (S.active < (EXPORTING ? 64 : LOAD_AT_ONCE) && S.queue.length) {
     const it = S.queue.shift();
