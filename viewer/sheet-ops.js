@@ -806,8 +806,28 @@ const OPS = {
     for (const t of S.tables || []) { const tg = parseRange(t.range); if (tg.r1 <= g.r2 && tg.r2 >= g.r1 && tg.c1 <= g.c2 && tg.c2 >= g.c1) edge = Math.max(edge, tg.c2); }
     const filled = (c) => { for (let r = g.r1; r <= g.r2; r++) { const v = S.cells[addr(r, c)]; if (v && (v.f || (v.v != null && v.v !== ""))) return true; } return false; };
     while (edge + 1 < MAX_COLS - 1 && filled(edge + 1)) edge++;
-    const at = op.at ? addr(addrOf(op.at).r, addrOf(op.at).c) : addr(g.r1, Math.min(MAX_COLS - 1, edge + 2));
-    const ch = { id, type, range: rangeText(g), at, dx: num(op.dx, 0), dy: num(op.dy, 0), w: clamp(num(op.w, 400), 160, 2400), h: clamp(num(op.h, 240), 120, 1600) };
+    const w = clamp(num(op.w, 400), 160, 2400), h = clamp(num(op.h, 240), 120, 1600);
+    let at = op.at ? addr(addrOf(op.at).r, addrOf(op.at).c) : null;
+    if (!at) {
+      // ...and below any chart, table or words already there, so it covers nothing.
+      const c0 = Math.min(MAX_COLS - 1, edge + 2);
+      const span = (r, c, cw, chh, dx = 0, dy = 0) => ({ r1: r, c1: c, r2: r + Math.ceil((dy + chh) / DEFAULT_H), c2: c + Math.ceil((dx + cw) / DEFAULT_W) });
+      const hit = (a, b) => a.r1 <= b.r2 && a.r2 >= b.r1 && a.c1 <= b.c2 && a.c2 >= b.c1;
+      let r = g.r1;
+      for (let n = 0; n < 400; n++) {
+        const me = span(r, c0, w, h);
+        const ch2 = S.charts.find((x) => { const p = addrOf(x.at); return hit(me, span(p.r, p.c, x.w, x.h, x.dx || 0, x.dy || 0)); });
+        if (ch2) { const p = addrOf(ch2.at); r = span(p.r, p.c, ch2.w, ch2.h, ch2.dx || 0, ch2.dy || 0).r2 + 1; continue; }
+        const tb = (S.tables || []).map((t) => parseRange(t.range)).find((tg) => tg && hit(me, tg));
+        if (tb) { r = tb.r2 + 2; continue; }
+        let word = -1;
+        for (let rr = me.r1; rr <= me.r2 && word < 0; rr++) for (let cc = me.c1; cc <= me.c2; cc++) { const v = S.cells[addr(rr, cc)]; if (v && (v.f || (v.v != null && v.v !== ""))) { word = rr; break; } }
+        if (word >= 0) { r = word + 1; continue; }
+        break;
+      }
+      at = addr(Math.min(r, MAX_ROWS - 1), c0);
+    }
+    const ch = { id, type, range: rangeText(g), at, dx: num(op.dx, 0), dy: num(op.dy, 0), w, h };
     if (op.title != null) ch.title = String(op.title).slice(0, 200);
     if (op.legend === false) ch.legend = false;
     if (op.stacked) ch.stacked = true;

@@ -195,3 +195,12 @@ test("a chart of data rows has no header; a word over years is one", () => {
   assert.equal(y.head, true);
   assert.equal(y.series[0].name, "2025");
 });
+
+test("a second chart of the same data goes under the first, not on it", () => {
+  const m = book([["Item", "Q1"], ["Salaries", 120000], ["Rent", 9200]]);
+  const a = applySheetOps(m, [{ op: "chart.add", type: "bar", range: "A1:B3" }]).results[0];
+  const b = applySheetOps(m, [{ op: "chart.add", type: "column", range: "A1:B3" }]).results[0];
+  const at = (id) => m.sheets.s1.charts.find((c) => c.id === id).at;
+  assert.equal(at(a.id), "D1");
+  assert.equal(at(b.id), "D13");
+});
