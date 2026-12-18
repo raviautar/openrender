@@ -1,4 +1,6 @@
-import { serve } from "@/lib/supabase/hosted";
+import { serve, useBrowserHere } from "@/lib/supabase/hosted";
+
+useBrowserHere();
 
 // What runs a browser (next.config.ts rewrites it here from /api/artifacts/...): PNG exports, board pictures, a doc
 // as PDF. Its own function, the only one with the serverless Chromium, so opening a design stays light.

@@ -2,7 +2,6 @@
 // whose cookies came with the request.
 
 import "server-only";
-import fs from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
@@ -24,12 +23,16 @@ export function repoRoot(): string {
 // The browser for PNG and PDF exports and board pictures. On Vercel: the serverless Chromium in
 // @sparticuz/chromium, unpacked into /tmp the first time a request needs it. Elsewhere: OPENRENDER_BROWSER, if set
 // (none by default, as before). Its flags skip the ones that turn web security off: boards are people's own HTML.
+// Set by the routes whose function carries the Chromium (app/api/browser, app/api/mcp), before the host is made.
+let browserHere = false;
+export function useBrowserHere() { browserHere = true; }
+
 const SKIP_FLAGS = /^--(headless|disable-web-security|allow-running-insecure-content)/;
 function hostBrowser(): HostBrowser | null {
   if (process.env.OPENRENDER_BROWSER === "none") return null;
   if (process.env.VERCEL) {
     // Only the function that carries it (next.config.ts: the browser route and the MCP) has one.
-    if (!fs.existsSync(path.join(process.cwd(), "node_modules", "@sparticuz", "chromium", "bin", "chromium.br"))) return null;
+    if (!browserHere) return null;
     let ready: Promise<string> | null = null;
     return {
       path: path.join("/tmp", "chromium"),

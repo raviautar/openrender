@@ -1,6 +1,10 @@
 import { createMcp } from "@/lib/supabase/agent.mjs";
-import { personAndClient, repoRoot, theHost } from "@/lib/supabase/hosted";
+import { personAndClient, repoRoot, theHost, useBrowserHere } from "@/lib/supabase/hosted";
+
 import { siteUrl } from "@/lib/supabase/env";
+
+// This function carries the Chromium (next.config.ts): exports through the MCP run here.
+useBrowserHere();
 
 // The hosted OpenRender MCP: Streamable HTTP, stateless, JSON answers. Authorization: Bearer <agent token> (made on
 // /connect); every tool acts for that token's person only.
