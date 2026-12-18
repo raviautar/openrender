@@ -352,7 +352,8 @@ export function shownBottom() {
 
 // A phone's tool bar: the making tools fold behind one + next to Ask agent, since a phone mostly looks and comments.
 // The + shows only on touch phones (artifact.css); folding it away puts a tool still in hand down.
-export function addToolsToggle(bar) {
+// onFold puts a tool in hand down when the tools fold away (default: the Select button).
+export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool="select"][aria-pressed="false"]')?.click()) {
   const t = document.createElement("button");
   t.type = "button";
   t.className = "icon-btn tools-toggle";
@@ -364,7 +365,7 @@ export function addToolsToggle(bar) {
     t.setAttribute("aria-expanded", String(open));
     t.setAttribute("aria-label", open ? "Fewer tools" : "Add");
     t.innerHTML = icon(open ? "x" : "plus", 18);
-    if (!open) bar.querySelector('[data-tool="select"][aria-pressed="false"]')?.click();
+    if (!open) onFold();
   });
   bar.insertBefore(t, bar.firstChild);
   bar.classList.add("has-toggle");

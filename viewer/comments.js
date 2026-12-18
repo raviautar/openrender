@@ -167,7 +167,27 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
     return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)) };
   }
-  window.visualViewport?.addEventListener("resize", () => place());
+  // A phone keyboard coming up over a low pin: the design moves up once so the pin and its box both show, the box
+  // above the pin when there's room, else under it.
+  let kbUp = false;
+  function keepPinInSight() {
+    const vv = window.visualViewport;
+    const up = vv.height < innerHeight - 120, was = kbUp;
+    kbUp = up;
+    if (!up || was) return;
+    const card = C.draft && !C.draft.kept ? C.draft.card : C.pop?.card;
+    const t = card && card !== C.draft?.card ? threads.thread(C.pop.tid) : null;
+    const p = !card ? null : t ? pointOf(t) : card === C.draft?.card ? draftPoint() : null;
+    if (!p) return;
+    const s = host.toScreen(p.x, p.y), A = shownArea(), h = card.offsetHeight;
+    const at = cardSpot(s, { w: card.offsetWidth, h }, A);
+    const covers = at.y < s.y && at.y + h > s.y - PIN;
+    if (s.y <= A.H - GAP && s.y - PIN >= 0 && !covers) return;
+    const T = h + PIN + 3 * GAP <= A.H ? A.H - 2 * GAP : PIN + 2 * GAP;
+    const z = host.z();
+    host.centerOn(p.x, p.y + (stage.clientHeight / 2 - T) / z);
+  }
+  window.visualViewport?.addEventListener("resize", () => { keepPinInSight(); place(); });
   window.visualViewport?.addEventListener("scroll", () => place());
 
   // ---------- the comment tool

@@ -1648,7 +1648,7 @@ export function initEdit(D) {
       + `<span class="shape-group">${btn("shape", sh)}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
-    addToolsToggle(bar);
+    if (!ro) addToolsToggle(bar);
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);

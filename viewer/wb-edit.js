@@ -1651,7 +1651,7 @@ export function initBoardEdit(D) {
       + btn("connector", TOOLS.connector) + btn("sticker", TOOLS.sticker) + btn("media", TOOLS.media)
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
-    addToolsToggle(bar);
+    if (!ro) addToolsToggle(bar, () => { closeTrays(false); setTool("select"); });
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
       b.addEventListener("click", () => {
