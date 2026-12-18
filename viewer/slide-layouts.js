@@ -54,6 +54,28 @@ export function withStyleClass(cls, id) {
 
 // The deck's theme.css as a new deck gets it. --slide-bg is set by the deck's background (deck.json), through the
 // board shim, so the theme only gives its fallback.
+// A dark slide background takes light text: the deck's ink, lines, table fill, placeholders and accent turn
+// light, so every slide stays readable without recolouring each text. A light background (or one that can't be
+// read) changes nothing.
+export function colourLuma(c) {
+  const s = String(c || "").trim().toLowerCase();
+  let r, g, b, m;
+  if ((m = s.match(/^#([0-9a-f]{3})$/))) [r, g, b] = [...m[1]].map((h) => parseInt(h + h, 16));
+  else if ((m = s.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/))) [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  else if ((m = s.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/))) [r, g, b] = [m[1], m[2], m[3]].map(Number);
+  else return null;
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+export const isDarkColour = (c) => { const l = colourLuma(c); return l != null && l < 0.18; };
+export function groundVars(bg) {
+  if (!isDarkColour(bg)) return {};
+  return {
+    ink: "#f4f6fb", "ink-2": "#c5cce0", accent: "#9db8ff", line: "rgba(255, 255, 255, 0.24)",
+    soft: "rgba(255, 255, 255, 0.10)", placeholder: "rgba(255, 255, 255, 0.45)",
+  };
+}
+
 export function themeCss() {
   const styles = TEXT_STYLES.map((s) => `.${s.cls} { font-size: ${s.size}px; font-weight: ${s.weight}; line-height: ${s.lh}; letter-spacing: ${s.ls};${s.upper ? " text-transform: uppercase; color: var(--accent);" : ""}${s.id === "caption" ? " color: var(--ink-2);" : ""}${s.id === "lead" ? " color: var(--ink-2);" : ""} }`).join("\n");
   return `/* The deck's theme: its fonts, its colours and its eight text styles. Every slide loads this file, so a change

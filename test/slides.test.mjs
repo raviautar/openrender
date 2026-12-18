@@ -369,3 +369,15 @@ test("exports with a browser: PDF, PNG, zip and the three PowerPoint kinds", { s
     }
   } finally { await B.stop(); }
 });
+
+test("a dark background takes light text; a light one changes nothing", () => {
+  assert.equal(L.isDarkColour("#0f1b3d"), true);
+  assert.equal(L.isDarkColour("#000"), true);
+  assert.equal(L.isDarkColour("rgb(20, 20, 30)"), true);
+  assert.equal(L.isDarkColour("#ffffff"), false);
+  assert.equal(L.isDarkColour("#f2c94c"), false);
+  assert.equal(L.isDarkColour("not a colour"), false);
+  assert.deepEqual(L.groundVars("#ffffff"), {});
+  const v = L.groundVars("#0f1b3d");
+  assert.ok(!L.isDarkColour(v.ink) && !L.isDarkColour(v["ink-2"]) && !L.isDarkColour(v.accent));
+});

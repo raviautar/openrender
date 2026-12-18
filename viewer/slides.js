@@ -742,7 +742,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   function took(j) {
     const id = current()?.id;
+    const bg = S.deck?.background;
     S.deck = normalizeDeck(j.deck);
+    // A new background (here, by undo, or from someone else): every slide loads again with it, and the light or
+    // dark text that goes with it; the thumbnails follow.
+    if (bg && bg !== S.deck.background) {
+      for (const f of S.frames.values()) loadFrame(f);
+      for (const s of slides()) markDirty(s.file);
+    }
     if (j.hashes) S.hashes = j.hashes;
     const i = id ? indexOf(id) : -1;
     if (i >= 0) S.cur = i;
