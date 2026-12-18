@@ -418,6 +418,9 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .toolbar.has-toggle .tools-toggle { display: inline-grid; }
   .toolbar.has-toggle:not(.tools-open) > :not(.ask):not(.tools-toggle) { display: none; }
   .toolbar.has-toggle:not(.tools-open) .ask { font-size: 14px; gap: 6px; padding: 0 12px; height: 40px; }
+  /* A whiteboard's open tools fit a phone's width: Ask agent waits for the fold, the tools are a touch narrower. */
+  .toolbar.wb-toolbar.tools-open > .ask, .toolbar.wb-toolbar.tools-open > .sep { display: none; }
+  .toolbar.wb-toolbar.tools-open .icon-btn:not(.shape-more) { width: 36px; }
   /* fewer things at the top: no play caret on a design, no type mark (the comment caret stays: All comments); Chat as its icon; pinch zooms, so
      no zoom pill over the design (Fit and 100% stay in ... > View); a board's name keeps only Expand */
   body:has(#type-mark[data-type="design"]) #play-more, #type-mark { display: none !important; }   /* a design plays from each board's name */
