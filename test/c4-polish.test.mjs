@@ -22,3 +22,7 @@ test("a slide's <aside> is speaker notes: lifted out of the html an agent writes
   assert.deepEqual(liftAside("<p>no notes</p>"), { html: "<p>no notes</p>", notes: "" });
   assert.match(read("dc-shim.js"), /body\.slide aside\{display:none!important\}/);
 });
+
+test("a doc's number column grows with the text size, so \"10.\" fits inside it on a phone", () => {
+  assert.match(read("doc.css"), /\.mk\.num \{[^}]*width: calc\(1\.75em \+ 5px\)/);
+});
