@@ -640,12 +640,13 @@ export function createGrid(G, stage) {
     ctx.fillStyle = theme.faint; ctx.beginPath(); ctx.moveTo(HW - 6, HH - 13); ctx.lineTo(HW - 6, HH - 6); ctx.lineTo(HW - 13, HH - 6); ctx.closePath(); ctx.fill();
   }
 
-  // the widest text in a column, for a double-click on its edge
-  function fitWidth(c) {
+  // the widest text in a column, for a double-click on its edge; nums: only the numbers (text may run over)
+  function fitWidth(c, nums = false) {
     const S = G.sheet();
     const b = G.engine.bounds(G.sid);
     let w = 30;
     for (let r = 0; r < Math.min(b.rows, 5000); r++) {
+      if (nums && typeof G.engine.value(G.sid, r, c) !== "number") continue;
       const cell = S.cells[addr(r, c)];
       const t = G.engine.show(G.sid, r, c).text;
       if (!t) continue;

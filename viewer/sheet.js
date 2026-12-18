@@ -791,6 +791,7 @@ export async function startSheet(A, ctx) {
   function afterTyped(sid, r, c, g = null) {
     if (sid !== G.sid) return;
     const S = G.sheet();
+    widen(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
     const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
@@ -803,6 +804,13 @@ export async function startSheet(A, ctx) {
     if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
   }
   X.afterTyped = afterTyped;
+
+  // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
+  function widen(S, r, c) {
+    if (S.cols?.[colName(c)]?.w != null || typeof G.engine.value(G.sid, r, c) !== "number") return;
+    const need = grid.fitWidth(c, true);
+    if (need > grid.colW(c)) applyMore([{ op: "cols.resize", at: colName(c), size: need }]);
+  }
 
   function toggleCheck(r, c) {
     if (G.readOnly) return;
