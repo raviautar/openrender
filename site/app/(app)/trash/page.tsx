@@ -25,7 +25,7 @@ async function List() {
 export default function TrashPage() {
   return (
     <main className="app-main">
-      <h1 className="app-h2 app-trash-h">Trash</h1>
+      <h1 className="app-trash-h">Trash</h1>
       <p className="app-trash-lede">Deleted renders wait here {TRASH_DAYS} days, then go for good. Bring one back and it&apos;s in Your renders again, just as it was.</p>
       <Suspense fallback={<ul className="app-list" aria-busy="true" aria-label="Loading the trash">{[0, 1].map((i) => <li key={i} className="app-row"><span className="app-skel app-skel-row" /></li>)}</ul>}>
         <List />

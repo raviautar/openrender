@@ -42,6 +42,7 @@
 }
 
 /* The Trash page: one row per render, Restore and Delete for good on the right. */
+.app-trash-h { margin: 0 0 14px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }   /* as .app-h2, which a phone hides under its tabs */
 .app-trash-lede { margin: -4px 0 18px; color: var(--ink-2); font-size: 15px; max-width: 60ch; }
 .app-trash .app-trash-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; }
 .app-trash .app-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -73,3 +74,10 @@
 }
 @media (hover: none) { .app-cards .app-ren { opacity: 1; } }
 .app-trash-foot { margin: 18px 2px 0; font-size: 13px; color: var(--muted); }
+/* On a phone Rename is a pencil beside the bin, so names keep their room. */
+.app-ren-ico { display: none; }
+@media (max-width: 800px) {
+  .app-ren-word { display: none; }
+  .app-ren-ico { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .app-cards .app-ren { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; color: var(--muted); }
+}
