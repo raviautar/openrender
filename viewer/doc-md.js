@@ -197,7 +197,8 @@ function unescapeUrl(u) {
 // A web address written out in the words (GitHub-style): http(s):// or www., up to a space or <. Punctuation after it
 // isn't part of it; a ")" is only when the address opened one (Wikipedia's do).
 export function bareUrl(s) {
-  const m = /^(?:https?:\/\/|www\.)[^\s<>]+/i.exec(s);
+  // (A [ ends it: a footnote or a link written right after the address.)
+  const m = /^(?:https?:\/\/|www\.)[^\s<>[]+/i.exec(s);
   if (!m) return null;
   let url = m[0];
   while (/[.,;:!?'"\u2019\u201d\]*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)) url = url.slice(0, -1);
@@ -212,8 +213,12 @@ function parseSeg(s, ctx, out) {
   while (i < s.length) {
     const c = s[i];
     if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && (i === 0 || /[\s(]/.test(s[i - 1]))) {
-      const url = bareUrl(s.slice(i, i + 2000));
-      if (url) { flush(); pushRun(out, { ...ctx, text: url, link: urlHref(url) }); i += url.length; continue; }
+      const raw = bareUrl(s.slice(i, i + 2000));
+      if (raw) {
+        // Markdown's escapes and &amp; in it are read, as everywhere else in the words.
+        const url = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/&amp;/g, "&");
+        flush(); pushRun(out, { ...ctx, text: url, link: urlHref(url) }); i += raw.length; continue;
+      }
     }
     if (c === "\\") {
       const n = s[i + 1];
@@ -389,7 +394,7 @@ function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}
     else if (c === "@") o += /^@\d{4}-\d{2}-\d{2}/.test(t.slice(k, k + 11)) ? "\\@" : c;
     // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
     else if (c === ":" && !inLink && t.startsWith("//", k + 1) && /https?$/i.test(t.slice(Math.max(0, k - 5), k))) o += "\\:";
-    else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && !isWord(k > 3 ? t[k - 4] : prev)) o += "\\.";
+    else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && (k === 3 || !isWord(t[k - 4]))) o += "\\.";
     else if (c === "|" && table) o += "\\|";
     else if (c === "\n") o += table ? "<br>" : "\\\n";
     else o += c;
@@ -433,9 +438,15 @@ function serLinks(runs, opts) {
       const url = /[\s()<>]/.test(link) ? `<${link.replace(/>/g, "%3E")}>` : link;
       // A link whose words are its own address is written as the bare address (read back the same).
       const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
-      const next = runs[j]?.atom ? "x" : runs[j]?.text?.[0];
-      if (t && urlHref(t) === r.link && bareUrl(t) === t && !(opts?.table && t.includes("|")) && (!out || /[\s(]$/.test(out))
-        && (next == null || /[\s.,;:!?)]/.test(next))) { out += t; i = j; continue; }
+      // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
+      // break, written with a backslash, nor anything glued on after the punctuation).
+      const nx = runs[j];
+      let fits = !nx;
+      if (nx && !nx.atom && !Object.keys(nx).some((k) => k !== "text")) {
+        const pm = /^([.,;:!?)]*)([ \t]|$)/.exec(nx.text);
+        fits = !!pm && (!!pm[2] || j === runs.length - 1) && bareUrl(t + pm[1]) === t;
+      }
+      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/[\\&]/.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(]$/.test(out))) { out += t; i = j; continue; }
       out += `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${url})`;
       i = j;
       continue;
@@ -639,7 +650,8 @@ function parseLines(lines, from, to, base, top) {
     if ((m = /^<img\s[^>]*>\s*$/i.exec(t)) && /\ssrc="[^"]+"/i.test(t)) {
       const at = (k) => { const x = new RegExp(`\\s${k}="([^"]*)"`, "i").exec(t); return x ? unescHtml(x[1]) : ""; };
       const b = { type: "image", src: at("src"), alt: at("alt"), video: false };
-      const w = /^(\d{1,3})%?$/.exec(at("width"));
+      // Only a share of the page sets the size (a width in pixels, as READMEs have, is left out).
+      const w = /^(\d{1,3})%$/.exec(at("width"));
       if (w && +w[1] > 0 && +w[1] < 100) b.width = +w[1];
       add(b, start, ++i);
       levels = [];
@@ -720,7 +732,7 @@ function parseLines(lines, from, to, base, top) {
 }
 
 function startsBlock(line) {
-  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|<img\s|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
+  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|<img\s[^>]*>\s*$|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
     || /^ {0,3}([-*_])( *\1){2,} *$/.test(line) || /^\s*\{(header|borders|width)=/.test(line);
 }
 

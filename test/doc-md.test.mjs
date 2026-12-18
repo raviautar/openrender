@@ -216,3 +216,17 @@ test("paragraphs under items: wide markers keep them inside; an older {indent} p
   assert.equal(shape(old), "number@0, p@1, number@0 s5");
   assert.equal(canon(old), old);
 });
+
+test("a link written as a bare address only where it reads back the same", () => {
+  const L = (t) => ({ text: t, link: t });
+  const back = (inl) => parseDoc(serializeDoc([{ type: "p", inl, indent: 0, attrs: {} }]))[0].inl.map((r) => [r.text, r.link || "", !!r.b]);
+  assert.deepEqual(back([L("https://a.io"), { text: "\nnext" }]), [["https://a.io", "https://a.io", false], ["\nnext", "", false]]);
+  assert.deepEqual(back([{ text: "(" }, L("https://a.io"), { text: ")" }, { text: "Note", b: true }]), [["(", "", false], ["https://a.io", "https://a.io", false], [")", "", false], ["Note", "", true]]);
+  assert.deepEqual(back([L("https://a.io"), { text: ".com" }]), [["https://a.io", "https://a.io", false], [".com", "", false]]);
+  assert.deepEqual(back([{ text: "x" }, { text: "www.a.io", b: true }]), [["x", "", false], ["www.a.io", "", true]]);
+  const fn = parseDoc("see https://a.io[^1]\n\n[^1]: note\n")[0].inl;
+  assert.equal(fn[1].link, "https://a.io");
+  assert.equal(fn[2].atom, "fn");
+  assert.equal(parseDoc("https://a.io/x\\_y\n")[0].inl[0].link, "https://a.io/x_y");
+  assert.equal(parseDoc('<img src="logo.png" width="50">\n')[0].width, undefined);
+});
