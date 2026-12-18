@@ -859,7 +859,13 @@ function revealChange(ops, before, verb, label) {
     const it = k.startsWith("b:") ? S.shown.boards[k.slice(2)] : S.shown.notes[k.slice(2)];
     return it && pageOf(it) === S.pageId;
   });
-  if (here.length) E?.select(here);
+  // A line that only followed what it is stuck to isn't what was changed: the thing it followed is selected.
+  const followed = (k) => {
+    const n = k.startsWith("n:") ? S.shown.notes[k.slice(2)] : null;
+    return !!n && isLine(n) && [n.from, n.to].some((e) => e && here.includes(e));
+  };
+  const pick = here.filter((k) => !followed(k));
+  if (here.length) E?.select(pick.length ? pick : here);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const k of here) { const b = E?.boundsOf(k); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
   if (!Number.isFinite(x0)) return;
