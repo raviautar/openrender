@@ -510,6 +510,8 @@ export function initEdit(D) {
 
   function moveOps(keys, dx, dy) {
     const c = S.data, ops = [];
+    // Locked things selected too stay put; an arrow moved with them keeps hold of them (its end there stays).
+    const held = new Set([...E.sel].filter((k) => !keys.includes(k) && isLocked(k)));
     for (const k of keys) {
       if (keyType(k) === "board") {
         const b = c.boards[keyName(k)];
@@ -523,6 +525,11 @@ export function initEdit(D) {
         // An arrow moved on its own keeps hold of what its ends still touch (a nudge doesn't let go).
         if (isLine(n)) for (const [end, px, py] of [["from", set.x, set.y], ["to", set.x2 ?? set.x, set.y2 ?? set.y]]) {
           if (!n[end] || keys.includes(n[end])) continue;
+          if (held.has(n[end])) {
+            set[end] = n[end];
+            if (end === "from") { set.x = n.x; set.y = n.y; } else if (typeof n.x2 === "number") { set.x2 = n.x2; set.y2 = n.y2; }
+            continue;
+          }
           // As close as an end's handle may sit (just outside its edge, see startResize).
           const b = boundsOf(n[end]), g = 4 + 6 / S.z;
           if (b && px >= b.x - g && px <= b.x + b.w + g && py >= b.y - g && py <= b.y + b.h + g) set[end] = n[end];
