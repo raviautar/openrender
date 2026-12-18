@@ -1333,6 +1333,16 @@ export function createEditor(root, opts = {}) {
       // Tab never moves a line out, Shift+Tab never in.
       next = d > 0 ? Math.max(next, b.indent || 0) : Math.min(next, b.indent || 0);
       if (next === (b.indent || 0)) continue;
+      // Shift+Tab on a list item takes the items under it along, so none is left two levels deeper than the item
+      // above it (Markdown has no such list: it came back a level up after a reload).
+      if (d < 0 && LIST_TYPES.includes(b.type)) {
+        const was = b.indent || 0, sel0 = new Set(selectedBlocks().map((x) => x.id));
+        for (let j = i + 1; j < E.blocks.length && (E.blocks[j].indent || 0) > was; j++) {
+          const x = E.blocks[j];
+          if (sel0.has(x.id)) continue;
+          x.indent = Math.max(0, (x.indent || 0) - (was - next)); dirty(x); draw(x);
+        }
+      }
       b.indent = next;
       dirty(b); draw(b);
     }
