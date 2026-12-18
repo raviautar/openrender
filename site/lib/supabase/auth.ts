@@ -3,10 +3,12 @@
 import "server-only";
 import { NextResponse } from "next/server";
 
-// Only a path on this site, never another origin ("//evil.com", "/\\evil.com").
+// Only a path on this site, never another origin ("//evil.com", "/\\evil.com", "/\t/evil.com": URL parsing drops tabs
+// and newlines, so any control character or backslash is refused, and the path must still resolve to this site).
 export function safeNext(v: unknown, fallback = "/renders"): string {
   const s = typeof v === "string" ? v.trim() : "";
-  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\") || s.length > 500) return fallback;
+  if (!s.startsWith("/") || s.startsWith("//") || s.length > 500 || /[\u0000-\u001f\u007f\\]/.test(s)) return fallback;
+  try { if (new URL(s, "http://x.invalid").origin !== "http://x.invalid") return fallback; } catch { return fallback; }
   return s;
 }
 

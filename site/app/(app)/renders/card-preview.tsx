@@ -28,7 +28,7 @@ const INK: Record<string, string> = { ink: "#1f2433", terracotta: "#c4623f", bla
 
 // A colour from a render's own files goes into a style only when it's plainly a colour.
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%deg]+\)|[a-z]{3,20})$/i;
-const color = (c?: string) => (c && COLOR.test(c.trim()) ? c.trim() : undefined);
+const color = (c?: unknown) => (typeof c === "string" && COLOR.test(c.trim()) ? c.trim() : undefined);
 
 function boxes(p: Preview): ReactNode {
   const W = p.width || 1, H = p.height || 1;
@@ -43,7 +43,7 @@ function boxes(p: Preview): ReactNode {
         ? <ellipse key={i} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={b.w / 2} ry={b.h / 2} fill={fill} />
         : <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={fill} />;
     }
-    if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) return <path key={i} d={b.d} fill="none" stroke={INK[b.fill || ""] || color(b.fill) || "#2b3245"} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />;
+    if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) return <path key={i} d={b.d} fill="none" stroke={(typeof b.fill === "string" && Object.hasOwn(INK, b.fill) ? INK[b.fill] : color(b.fill)) || "#2b3245"} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />;
     if (b.kind === "arrow" || b.kind === "line") return <line key={i} x1={b.x} y1={b.y} x2={b.x2} y2={b.y2} stroke="var(--prev-arrow)" strokeWidth={0.8} vectorEffect="non-scaling-stroke" />;
     return null;
   });

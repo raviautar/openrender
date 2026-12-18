@@ -264,7 +264,7 @@ function thumb(a) {
     } else if (b.kind === "arrow" || b.kind === "line") {
       parts.push(`<line x1="${b.x}" y1="${b.y}" x2="${b.x2}" y2="${b.y2}" stroke="var(--canvas-arrow)" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
-      parts.push(`<path d="${b.d}" fill="none" stroke="${esc(INK[b.fill] || (/^#[0-9a-f]{3,8}$/i.test(b.fill || "") ? b.fill : "#2b3245"))}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
+      parts.push(`<path d="${b.d}" fill="none" stroke="${esc((typeof b.fill === "string" && Object.hasOwn(INK, b.fill) && INK[b.fill]) || (/^#[0-9a-f]{3,8}$/i.test(b.fill || "") ? b.fill : "#2b3245"))}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
     }
   }
   // A page taller than the sheet fills its width and shows its top, like a page seen from above.

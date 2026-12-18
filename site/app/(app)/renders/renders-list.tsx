@@ -111,9 +111,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   }
 
   // Rename from the list: the name becomes a field; Enter or leaving it saves, Escape keeps the old name.
+  // Keyboard users carry on from the card's Rename button once the field closes.
+  const backToRename = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-rename="${CSS.escape(id)}"]`)?.focus());
+
   async function rename(r: Render, title: string) {
     if (renamingNow.current !== r.id) return;
     setRenaming(null);
+    backToRename(r.id);
     const t = title.replace(/\s+/g, " ").trim();
     if (!t || t === r.title) return;
     setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: t } : x)));
@@ -198,18 +202,18 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
-                          if (e.key === "Escape") { e.preventDefault(); setRenaming(null); }
+                          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backToRename(r.id); }
                         }}
-                        onBlur={(e) => rename(r, e.currentTarget.value)} />
+                        onBlur={(e) => { if (document.hasFocus()) rename(r, e.currentTarget.value); }} />   /* a switch to another window isn't leaving */
                     : <span className="app-title" title={name(r, local)}>{name(r, local)}</span>}
                   {r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>
               </a>
-              <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r)}`} onClick={() => setRenaming(r.id)}>Rename</button>
+              <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r, local)}`} data-rename={r.id} onClick={() => setRenaming(r.id)}>Rename</button>
               <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
-                <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
+                <button type="submit" className="app-link" aria-label={`Delete ${name(r, local)}`}>Delete</button>
               </form>
             </li>
           ); })}

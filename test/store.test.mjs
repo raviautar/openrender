@@ -214,3 +214,14 @@ test("a page drawn with the pen has a card picture: its strokes, a few points ea
   const d = computePreview({ pages: [{ id: "p" }], notes: { n: { kind: "pen", x: 0, y: 0, w: 50, h: 50, d: "M0 0 L50 50", css: { stroke: "#c93535" } } } });
   assert.equal(d.boxes[0].fill, "#c93535");
 });
+
+test("a page drawn all over keeps a small card, and odd colours don't break it", () => {
+  const items = {};
+  for (let i = 0; i < 300; i++) items["s" + i] = { kind: "stroke", page: "p1", x: i, y: i, w: 100, h: 100, d: "M0 0 " + Array.from({ length: 100 }, (_, j) => `L${j} ${j}`).join(" "), color: i ? "blue" : "constructor" };
+  const p = computePreview(boardAsCanvas({ v: 2, pages: [{ id: "p1" }], items, order: Object.keys(items) }));
+  const points = p.boxes.reduce((n, b) => n + b.d.split(" L").length, 0);
+  assert.ok(points <= 2400 + 300, `about 2400 points in all, not ${points}`);
+  assert.ok(JSON.stringify(p).length < 60000, "the card stays small");
+  const d = computePreview({ pages: [{ id: "p" }], notes: { n: { kind: "pen", x: 0, y: 0, w: 5, h: 5, d: "M0 0 L5 5", css: { stroke: 42 } } } });
+  assert.equal(d.boxes[0].fill, undefined, "a colour that isn't text is left out");
+});
