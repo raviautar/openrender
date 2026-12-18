@@ -14,6 +14,7 @@ import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide } from "./doc-side.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
+import { pinchPage, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -52,6 +53,10 @@ export async function startDoc(A, ctx) {
       <div class="doc-margin" aria-label="Comments and suggestions"></div>
     </div>`;
   document.body.insertBefore(stage, $("#toolbar"));
+  // On a phone, two fingers zoom the words (they wrap again to fit) or, on an image, into the image (pinch.js); the
+  // page itself doesn't zoom, so the bars stay as they are.
+  noPageZoom();
+  pinchPage({ scroller: stage, page: stage.querySelector(".doc-page") });
   const left = $(".subbar .left"), right = $(".subbar .right");
   left.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="doc-outline-btn" aria-label="Outline" aria-haspopup="dialog" data-tip="Outline and tabs" data-tip-pos="right">${DI.toc}</button>`);
   right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode">${icon("edit", 15)}<span>Editing</span>${icon("down", 12)}</button>`);

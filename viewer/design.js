@@ -27,6 +27,7 @@ import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps } from "./connectors.js";
 import { rightPress } from "./pan.js";
+import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
@@ -89,6 +90,7 @@ let P = null;                   // play mode (play.js)
 // ---------- start
 
 export async function startDesign(artifact) {
+  noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   S.a = artifact;
   S.readOnly = !!artifact.readOnly;
   S.index = artifact.index || "project/canvas.json";
@@ -1214,6 +1216,12 @@ function bindUi() {
   playMore.addEventListener("click", () => openMenu(playMore, playMenuItems(allBoards(), (f) => P.open(f), pageName), { align: "right" }));
 
   window.addEventListener("resize", () => { S.lz = null; frame(); });
+
+  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
+  pinchGesture({
+    stage, view: () => S, setView: (z, tx, ty) => setView(z, tx, ty), zoomAt, min: MIN_Z, max: MAX_Z,
+    skip: ".note-edit, .pop, .menu, input, textarea, [contenteditable]",
+  });
 
   // Wheel: scroll pans; pinch, or ctrl or cmd with the wheel, zooms around the pointer.
   stage.addEventListener("wheel", (e) => {

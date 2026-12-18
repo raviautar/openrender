@@ -20,6 +20,8 @@ body.oa-noheader .topbar { height: 44px; transform: translateY(-100%); visibilit
 /* Details › Hide bottom toolbar (⌥⌘.) */
 body.oa-hide-toolbar #toolbar, body.oa-hide-toolbar .doc-dock, body.oa-hide-toolbar .sx-dock { display: none !important; }
 html, body { height: 100%; }
+/* A view that zooms itself (pinch.js): no pinch or double-tap zoom of the whole page; touches still scroll. */
+html.no-page-zoom, html.no-page-zoom body { touch-action: pan-x pan-y; }
 body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .ic { display: inline-grid; place-items: center; }
 

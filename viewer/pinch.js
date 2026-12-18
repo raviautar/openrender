@@ -1,0 +1,261 @@
+// Pinch to zoom on a touch screen, shared by the design (design.js), the whiteboard (whiteboard.js) and slides
+// (slides.js); docs zoom their words the same way (doc.js).
+//
+// Two fingers on the canvas zoom the view around the point between them and pan it as that point moves: what is under
+// the fingers stays under them, so a pinch and a two-finger drag are one gesture.
+//
+// Two fingers seldom land at once, so a lone finger's press is held back a moment (HOLD_MS, or until it moves or
+// lifts): when a second finger lands meanwhile, the page never sees the first one (no board selected on the way into a
+// pinch); otherwise the press, and its moves so far, go on to the page as they came. A second finger that lands later
+// still pinches, and what the first one started (select, move, draw) is cancelled: the page gets a pointercancel for
+// it, as when the browser takes a touch over. After a pinch, a finger still down does nothing until it lifts. A third
+// finger is ignored.
+//
+// The browser's own page zoom is turned off on these views (noPageZoom), so a pinch never zooms the bars. On a Mac,
+// Safari's trackpad pinch comes as gesture events, not as a wheel with Ctrl: those zoom the view around the pointer.
+// On a phone, Safari sends the same gesture events for two fingers anywhere (on the bars too): those zoom nothing.
+
+export const HOLD_MS = 90, HOLD_SLOP = 8;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+
+// The view {z, tx, ty} (screen = world × z + t) after two fingers moved from a0, b0 to a1, b1, from the view v0 they
+// started on: the scale follows the distance between them, and the world point under their midpoint stays under it.
+export function pinchView(v0, a0, b0, a1, b1, min = 0, max = Infinity) {
+  const d0 = dist(a0, b0), d1 = dist(a1, b1);
+  const z = clamp(v0.z * (d0 > 0 && d1 > 0 ? d1 / d0 : 1), min, max);
+  const m0 = mid(a0, b0), m1 = mid(a1, b1);
+  const wx = (m0.x - v0.tx) / v0.z, wy = (m0.y - v0.ty) / v0.z;
+  return { z, tx: m1.x - wx * z, ty: m1.y - wy * z };
+}
+
+// stage: the canvas element (its box is the view's origin). view(): {z, tx, ty}; setView(z, tx, ty).
+// start(): a pinch begins; end(): it ended.
+// skip: a selector for places a finger is its own (a text field, a menu).
+// zoomAt(x, y, factor): Safari's trackpad pinch on a Mac, in stage coordinates.
+// win: the window the pointers come through (a test passes its own).
+export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start, end, skip, zoomAt, win = window }) {
+  const touches = new Map();   // touch pointers down on the stage: id → {x, y} (stage coordinates)
+  const owned = new Set();     // touches a pinch has had: theirs until they lift
+  let pinch = null;            // {a, b, v0, a0, b0}: the two fingers and where they and the view started
+  let held = null;             // a lone finger's press held back: {id, target, x, y, events, timer}
+  let firstDown = null;        // the first finger's press, which went on to the page
+  let replaying = false;       // events of ours under way to the page (held ones, or a pointercancel)
+  let lastCtrlWheel = -Infinity;
+  let fingers = 0;             // touches down anywhere: gesture events then come from them, not a trackpad
+
+  const local = (e) => {
+    const r = stage.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const swallow = (e) => { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+
+  function begin() {
+    const [a, b] = [...touches.keys()];
+    const v = view();
+    pinch = { a, b, v0: { z: v.z, tx: v.tx, ty: v.ty }, a0: touches.get(a), b0: touches.get(b) };
+    owned.add(a); owned.add(b);
+  }
+
+  // What the first finger started on the page (a move, a box, a stroke, a drag) is called off.
+  function handOff() {
+    const f = firstDown;
+    firstDown = null;
+    if (!f || typeof PointerEvent === "undefined") return;
+    const target = f.target?.isConnected ? f.target : stage;
+    replaying = true;
+    try {
+      target.dispatchEvent(new PointerEvent("pointercancel", {
+        pointerId: f.id, pointerType: "touch", isPrimary: true, bubbles: true, clientX: f.x, clientY: f.y,
+      }));
+    } finally { replaying = false; }
+  }
+
+  // A held press (and its moves so far) goes on to the page, as it came.
+  const init = (e) => ({
+    pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, button: e.button, buttons: e.buttons,
+    clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, width: e.width, height: e.height,
+    pressure: e.pressure, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
+    bubbles: true, cancelable: true, composed: true,
+  });
+  function release() {
+    const h = held;
+    if (!h) return;
+    held = null;
+    clearTimeout(h.timer);
+    firstDown = { id: h.id, target: h.target, x: h.x, y: h.y };
+    replaying = true;
+    try {
+      for (const ev of h.events) (ev.target?.isConnected ? ev.target : stage).dispatchEvent(new PointerEvent(ev.type, ev.init));
+    } finally { replaying = false; }
+  }
+
+  function down(e) {
+    if (replaying || e.pointerType !== "touch") return;
+    const first = touches.size === 0;
+    if (first && (!stage.contains(e.target) || (skip && e.target.closest?.(skip)))) return;
+    touches.set(e.pointerId, local(e));
+    if (first) {
+      if (typeof PointerEvent === "undefined") { firstDown = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY }; return; }
+      held = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, events: [{ type: e.type, init: init(e), target: e.target }] };
+      held.timer = setTimeout(release, HOLD_MS);
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (pinch || touches.size > 2) { owned.add(e.pointerId); swallow(e); return; }
+    swallow(e);
+    // The first finger is still held: the page never hears of it. Else what it started is called off.
+    if (held) { clearTimeout(held.timer); held = null; } else handOff();
+    begin();
+    start?.();
+  }
+
+  function move(e) {
+    if (replaying || !touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, local(e));
+    if (held?.id === e.pointerId) {
+      held.events.push({ type: e.type, init: init(e), target: e.target });
+      e.stopImmediatePropagation();
+      if (Math.hypot(e.clientX - held.x, e.clientY - held.y) > HOLD_SLOP) release();
+      return;
+    }
+    if (!owned.has(e.pointerId)) return;
+    swallow(e);
+    if (!pinch || (e.pointerId !== pinch.a && e.pointerId !== pinch.b)) return;
+    const v = pinchView(pinch.v0, pinch.a0, pinch.b0, touches.get(pinch.a), touches.get(pinch.b), min, max);
+    setView(v.z, v.tx, v.ty);
+  }
+
+  function up(e) {
+    if (replaying || !touches.has(e.pointerId)) return;
+    touches.delete(e.pointerId);
+    if (held?.id === e.pointerId) {
+      // A tap, or a cancel before anything went on: the press goes on first, then this lift as it came. A cancel the
+      // page never needs to hear of.
+      if (e.type === "pointercancel") { clearTimeout(held.timer); held = null; e.stopImmediatePropagation(); return; }
+      release();
+    }
+    if (firstDown?.id === e.pointerId) firstDown = null;
+    if (!owned.has(e.pointerId)) return;
+    owned.delete(e.pointerId);
+    swallow(e);
+    if (!pinch || (e.pointerId !== pinch.a && e.pointerId !== pinch.b)) return;
+    // A third finger was down: the pinch carries on with the two left, from where the view is now.
+    const left = [...touches.keys()].filter((id) => owned.has(id));
+    if (left.length >= 2) { begin(); return; }
+    pinch = null;
+    end?.();
+  }
+
+  // Safari on a Mac: a trackpad pinch. On a phone the same events come with the touches, which already zoom.
+  let g = null;
+  function gesture(e) {
+    if (!stage.isConnected || stage.hidden) return;
+    e.preventDefault();
+    if (fingers || touches.size || !zoomAt || performance.now() - lastCtrlWheel < 200) return;
+    if (e.type === "gesturestart") { g = { scale: 1 }; return; }
+    if (e.type === "gestureend") { g = null; return; }
+    if (!g || !(e.scale > 0)) return;
+    const r = stage.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, e.scale / g.scale);
+    g.scale = e.scale;
+  }
+
+  const opts = { capture: true, passive: false };
+  win.addEventListener("pointerdown", down, opts);
+  win.addEventListener("pointermove", move, opts);
+  win.addEventListener("pointerup", up, opts);
+  win.addEventListener("pointercancel", up, opts);
+  win.addEventListener("wheel", (e) => { if (e.ctrlKey) lastCtrlWheel = performance.now(); }, { capture: true, passive: true });
+  for (const t of ["gesturestart", "gesturechange", "gestureend"]) win.addEventListener(t, gesture, opts);
+  for (const t of ["touchstart", "touchend", "touchcancel"]) win.addEventListener(t, (e) => { fingers = e.touches.length; }, { capture: true, passive: true });
+
+  return { get active() { return !!pinch; }, get touches() { return touches.size; } };
+}
+
+// The browser's page zoom off, for a view that zooms itself: no pinch zoom of the whole page (bars and all), no
+// double-tap zoom. Touches still scroll whatever scrolls.
+export function noPageZoom(doc = document) {
+  doc.documentElement.classList.add("no-page-zoom");
+  for (const t of ["gesturestart", "gesturechange"]) doc.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+}
+
+// Docs: two fingers make the words bigger or smaller (the page's CSS zoom, so the lines wrap again to fit the
+// screen), and scroll the page as they move; the line under them stays under them. Two fingers on an image zoom
+// into it while they are down, over the page, and it eases back when they lift.
+// scroller: the element that scrolls; page: the one that zooms; image: what counts as an image.
+export function pinchPage({ scroller, page, min = 0.8, max = 2.5, image = ".blk img", win = window }) {
+  const doc = scroller.ownerDocument;
+  let g = null;                 // the gesture: {img, ...} or {anchor, f, z0, d0}
+  let raf = 0, last = null;     // the latest two points, drawn once per frame
+  let z = 1;
+
+  const pts = (t) => [{ x: t[0].clientX, y: t[0].clientY }, { x: t[1].clientX, y: t[1].clientY }];
+
+  function start(e) {
+    const [a, b] = pts(e.touches);
+    const m = mid(a, b), d0 = dist(a, b) || 1;
+    const hit = doc.elementFromPoint(m.x, m.y);
+    const img = hit?.closest?.(image);
+    if (img) {
+      const r = img.getBoundingClientRect(), k = r.width / (img.offsetWidth || r.width) || 1;
+      img.style.transition = "none";
+      img.style.transformOrigin = `${(m.x - r.left) / k}px ${(m.y - r.top) / k}px`;
+      img.style.position = "relative";
+      img.style.zIndex = "60";
+      g = { img, m0: m, d0, k };
+      return;
+    }
+    const anchor = hit?.closest?.(".blk, .doc-title, h1") || null;
+    const r = anchor?.getBoundingClientRect();
+    g = { anchor, f: r && r.height ? (m.y - r.top) / r.height : 0, z0: z, d0 };
+  }
+
+  function draw() {
+    raf = 0;
+    if (!g || !last) return;
+    const [a, b] = last;
+    const m = mid(a, b), s = (dist(a, b) || 1) / g.d0;
+    if (g.img) {
+      const k = g.k;
+      g.img.style.transform = `translate(${(m.x - g.m0.x) / k}px, ${(m.y - g.m0.y) / k}px) scale(${clamp(s, 1, 6)})`;
+      return;
+    }
+    const nz = clamp(g.z0 * s, min, max);
+    if (Math.abs(nz - z) > 0.002) { z = nz; page.style.zoom = z === 1 ? "" : String(z); }
+    if (g.anchor?.isConnected) {
+      const r = g.anchor.getBoundingClientRect();
+      scroller.scrollTop += r.top + g.f * r.height - m.y;
+    }
+  }
+
+  function finish() {
+    if (!g) return;
+    const img = g.img;
+    g = null; last = null;
+    if (raf) { win.cancelAnimationFrame(raf); raf = 0; }
+    if (!img) { if (Math.abs(z - 1) < 0.06) { z = 1; page.style.zoom = ""; } return; }
+    img.style.transition = "transform 0.22s ease";
+    img.style.transform = "";
+    const done = () => { img.style.transition = img.style.transformOrigin = img.style.position = img.style.zIndex = ""; };
+    img.addEventListener("transitionend", done, { once: true });
+    setTimeout(done, 300);
+  }
+
+  scroller.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2) { if (e.cancelable) e.preventDefault(); start(e); }
+  }, { passive: false });
+  scroller.addEventListener("touchmove", (e) => {
+    if (!g || e.touches.length < 2) return;
+    if (e.cancelable) e.preventDefault();
+    last = pts(e.touches);
+    if (!raf) raf = win.requestAnimationFrame(draw);
+  }, { passive: false });
+  const end = (e) => { if (g && e.touches.length < 2) finish(); };
+  scroller.addEventListener("touchend", end);
+  scroller.addEventListener("touchcancel", end);
+
+  return { get zoom() { return z; }, set zoom(v) { z = clamp(v, min, max); page.style.zoom = z === 1 ? "" : String(z); } };
+}

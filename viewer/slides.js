@@ -15,6 +15,7 @@ import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfC
 import { randomId } from "./canvas-ops.js";
 import { singleKeys, K } from "./keys.js";
 import { openPlayer } from "./present.js";
+import { pinchGesture, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -27,6 +28,7 @@ const GRID_LIVE = 12;            // live frames in the grid at most
 export const hooks = {};
 
 export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
+  noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   const stage = $("#stage"), world = $("#world"), overlay = $("#overlay");
   document.body.classList.add("slides-mode");
   const S = {
@@ -298,14 +300,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     fire("view");
   }
   new ResizeObserver(() => { if (S.fit) fit(); else fire("view"); }).observe(stage);
+  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
+  function zoomAt(px, py, factor) {
+    const z = Math.max(0.05, Math.min(4, S.z * factor));
+    const wx = (px - S.tx) / S.z, wy = (py - S.ty) / S.z;
+    S.fit = false;
+    setView(z, px - wx * z, py - wy * z);
+  }
+  pinchGesture({
+    stage, view: () => S, setView: (z, tx, ty) => { S.fit = false; setView(z, tx, ty); }, zoomAt, min: 0.05, max: 4,
+    skip: "#el-bar, .pop, .menu, #layout-bar, input, textarea, [contenteditable]",
+  });
   stage.addEventListener("wheel", (e) => {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      const r = stage.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-      const z = Math.max(0.05, Math.min(4, S.z * Math.exp(-e.deltaY * 0.01)));
-      const wx = (px - S.tx) / S.z, wy = (py - S.ty) / S.z;
-      S.fit = false;
-      setView(z, px - wx * z, py - wy * z);
+      const r = stage.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.01));
     } else if (!S.fit) {
       setView(S.z, S.tx - e.deltaX, S.ty - e.deltaY);
     }
@@ -849,9 +859,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const x0 = e.clientX, y0 = e.clientY, tx = S.tx, ty = S.ty;
     S.fit = false;
     const mv = (ev) => setView(S.z, tx + ev.clientX - x0, ty + ev.clientY - y0);
-    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
   }
 
   // Press, drag to size (or just click), and the thing goes there.
@@ -865,10 +876,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       Object.assign(ghost.style, { left: a.x + "px", top: a.y + "px", width: Math.abs(w1.x - w0.x) * S.z + "px", height: Math.abs(w1.y - w0.y) * S.z + "px" });
     };
     const mv = (ev) => { w1 = D.toWorld(ev.clientX, ev.clientY); draw(); };
-    const up = () => {
+    const up = (ev) => {
       removeEventListener("pointermove", mv);
       removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", up);
       ghost.remove();
+      if (ev.type === "pointercancel") return;
       let x = Math.min(w0.x, w1.x), y = Math.min(w0.y, w1.y), w = Math.abs(w1.x - w0.x), h = Math.abs(w1.y - w0.y);
       const small = w < 12 && h < 12;
       setTool(null);
@@ -876,6 +889,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
   }
 
   const px = (n) => `${Math.round(n)}px`;

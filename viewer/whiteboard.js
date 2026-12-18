@@ -12,6 +12,7 @@ import { initPageList } from "./page-list.js";
 import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
+import { pinchGesture, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");
@@ -43,6 +44,7 @@ let E = null;
 // ---------- start
 
 export async function startWhiteboard(artifact, { user } = {}) {
+  noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   S.a = artifact;
   S.readOnly = !!artifact.readOnly;
   if (user) S.user = user;
@@ -600,6 +602,11 @@ function bindUi() {
     if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
   });
   window.addEventListener("resize", () => frame());
+  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
+  pinchGesture({
+    stage, view: () => S, setView: (z, tx, ty) => setView(z, tx, ty), zoomAt, min: MIN_Z, max: MAX_Z,
+    skip: ".wb-pop, .pop, .menu, input, textarea, [contenteditable]",
+  });
   // Scroll pans; pinch, or ⌘ or Ctrl with the wheel, zooms around the pointer.
   stage.addEventListener("wheel", (e) => {
     if (e.target.closest?.(".wb-pop, [contenteditable='plaintext-only'], [contenteditable='true']")) return;
