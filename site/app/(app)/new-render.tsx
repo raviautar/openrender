@@ -1,6 +1,6 @@
 "use client";
 
-const NAME: Record<string, string> = { design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet" };
+const NAME: Record<string, string> = { design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system" };
 
 // A button that makes a render, named by its kind and the person's own local time ("Design, 17 Dec 16:52") rather
 // than Untitled; a doc stays untitled and Your renders names it the same way. Without script the form still posts and the server names it.
