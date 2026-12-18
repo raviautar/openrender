@@ -39,3 +39,25 @@
   .app-open { flex-wrap: wrap; row-gap: 4px; }
   .app-open .app-when { display: block; order: 3; flex-basis: 100%; padding-left: 0; font-size: 12px; }
 }
+
+/* The Trash page: one row per render, Restore and Delete for good on the right. */
+.app-trash-lede { margin: -4px 0 18px; color: var(--ink-2); font-size: 15px; max-width: 60ch; }
+.app-trash .app-trash-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; }
+.app-trash .app-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.app-trash .app-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-trash-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.app-chip-danger { background: #a32121; border-color: #a32121; color: #fff; }
+.app-chip-danger:hover { background: #8a1f1f; }
+@media (max-width: 560px) {
+  .app-trash .app-trash-row { flex-wrap: wrap; }
+  .app-trash .app-kind { display: none; }
+  .app-trash-acts { width: 100%; }
+}
+
+/* Sort: a quiet select between the search and the kinds. */
+.app-sort { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.app-sort select { height: 34px; padding: 0 28px 0 10px; border: 1px solid var(--hair); border-radius: 999px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.app-sort select:focus-visible { outline: 2px solid var(--blue, #3d6df2); outline-offset: 2px; }
+/* Right after a delete: no card's Delete shows under the pointer for a moment. */
+.app-cards.app-settling .app-del { visibility: hidden; }
+.app-toast a { color: inherit; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }

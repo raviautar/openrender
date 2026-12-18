@@ -23,6 +23,12 @@ function name(r: Render, local = true) {
 const KIND_LABEL: Record<string, string> = {
   design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
 };
+// The kinds in one order everywhere (the laptop's home uses it too), whatever order the renders came in.
+const KIND_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard", "design-system"];
+const byKind = (a: string, b: string) => (KIND_ORDER.indexOf(a) + 1 || 99) - (KIND_ORDER.indexOf(b) + 1 || 99);
+
+const SORTS = { recent: "Last changed", name: "Name", oldest: "Oldest first" } as const;
+type Sort = keyof typeof SORTS;
 
 function when(iso: string, now: number) {
   const d = new Date(iso);
@@ -41,19 +47,28 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
+  const [sort, setSort] = useState<Sort>("recent");
+  // Right after a delete the next card slides under the pointer: its Delete stays hidden a moment, so a second
+  // click (a double-click, an impatient one) can't take that one too.
+  const [settling, setSettling] = useState(false);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toast, setToast] = useState<{ r: Render; at: number; error?: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
 
   const count = (k: string) => items.filter((r) => r.type === k).length;
-  const kinds = useMemo(() => [...new Set(items.map((r) => r.type))], [items]);
+  const kinds = useMemo(() => [...new Set(items.map((r) => r.type))].sort(byKind), [items]);
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const k = kinds.includes(kind) ? kind : "all";   // a kind that's no longer there shows everything
     const found = items.filter((r) => (k === "all" || r.type === k)
       && words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)));
-    return [...found.filter((r) => r.pinned), ...found.filter((r) => !r.pinned)];
-  }, [items, q, kind, kinds]);
+    const t = (r: Render) => new Date(r.updatedAt).getTime() || 0;
+    const sorted = sort === "name" ? [...found].sort((a, b) => name(a, local).localeCompare(name(b, local), "en", { sensitivity: "base", numeric: true }))
+      : sort === "oldest" ? [...found].sort((a, b) => t(a) - t(b))
+      : [...found].sort((a, b) => t(b) - t(a));
+    return [...sorted.filter((r) => r.pinned), ...sorted.filter((r) => !r.pinned)];
+  }, [items, q, kind, kinds, sort, local]);
 
   const flash = (t: typeof toast) => {
     if (timer.current) clearTimeout(timer.current);
@@ -64,8 +79,19 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const hold = () => { if (timer.current) clearTimeout(timer.current); };
   const release = () => { hold(); timer.current = setTimeout(() => setToast(null), 4000); };
 
+  // A render deleted from its own page comes back here with a note of it (viewer/artifact.js), for the same Undo.
+  useEffect(() => {
+    let f: { deleted?: string; id?: string } | null = null;
+    try { f = JSON.parse(sessionStorage.getItem("oa-flash") || "null"); sessionStorage.removeItem("oa-flash"); } catch {}
+    if (f?.id && typeof f.deleted === "string") flash({ r: { id: f.id, type: "", title: f.deleted, updatedAt: new Date().toISOString() }, at: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function remove(r: Render, e: React.FormEvent) {
     e.preventDefault();
+    setSettling(true);
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => setSettling(false), 900);
     const at = items.findIndex((x) => x.id === r.id);
     setItems((list) => list.filter((x) => x.id !== r.id));
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
@@ -83,6 +109,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setToast(null);
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) { flash({ r, at, error: "Couldn't fish it back out just now. Give it a sec and try again." }); return; }
+    // One deleted from its own page isn't in this list: the list comes again, with it.
+    if (!r.type) { const fresh = await fetch("/api/renders").then((x) => x.ok ? x.json() : null).catch(() => null); if (Array.isArray(fresh)) setItems(fresh); return; }
     setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
   }
 
@@ -98,6 +126,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
           <input type="search" placeholder="Find a render…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a render" />
+        </label>
+        <label className="app-sort">
+          <span>Sort</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort renders">
+            {(Object.keys(SORTS) as Sort[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}
+          </select>
         </label>
         {kinds.length > 1 && <div className="app-filter" role="group" aria-label="Show">
           {["all", ...kinds].map((k) => (
@@ -115,7 +149,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <p className="app-empty-help">{items.length ? "Try other words, or show every kind." : "Start a design or a doc up top, or ask your agent to whip something up."}</p>
         </div>
       ) : (
-        <ul className="app-list app-cards">
+        <ul className={`app-list app-cards${settling ? " app-settling" : ""}`}>
           {shown.map((r) => { const prev = CardPreview({ type: r.type, card: r.card ?? null }); return (
             <li key={r.id} className="app-row">
               <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
@@ -140,7 +174,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
-            <span>{toast.error || <>Tossed <strong>{name(toast.r)}</strong> in the trash.</>}</span>
+            <span>{toast.error || <>Moved <strong>{name(toast.r)}</strong> to the <a href="/trash">Trash</a>.</>}</span>
             {!toast.error && <button type="button" onClick={undo}>Undo</button>}
           </div>
         )}

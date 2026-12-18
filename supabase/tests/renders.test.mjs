@@ -213,7 +213,12 @@ test("hosted: a doc's text saves to the row, and a second instance sees it and w
   assert.ok(trashed.deleted_at, "in the trash");
   assert.ok(!(await one.list(A.client, A.user)).some((r) => r.id === made.id), "not in the list");
   assert.equal((await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx)).status, 404, "not found from another instance");
+  const inTrash = (await one.trashed(A.client, A.user)).find((r) => r.id === made.id);
+  assert.equal(inTrash?.title, "Notes, renamed", "the Trash page lists it");
+  assert.equal(new Date(inTrash.goesAt).getTime() - new Date(inTrash.deletedAt).getTime(), 30 * 86400000, "with the day it goes for good");
+  assert.ok(!(await one.trashed(B.client, B.user)).some((r) => r.id === made.id), "never in someone else's Trash");
   await one.restore(A.client, A.user, made.id);
+  assert.ok(!(await one.trashed(A.client, A.user)).some((r) => r.id === made.id), "out of the Trash once it's back");
   const back = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx));
   assert.equal(back.markdown, "# Plan\n\nFirst line.\n\nSecond line.\n", "Undo brings it back whole");
   const listed = (await one.list(A.client, A.user)).find((r) => r.id === made.id);

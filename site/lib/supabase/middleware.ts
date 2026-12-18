@@ -9,7 +9,7 @@ import { FILE_PASS, PASS_HOURS, makePass, readPass } from "./file-pass.mjs";
 
 // Pages that need a signed-in person. The API checks for itself and answers 401.
 // A render's page only: its files answer for themselves (a board's frame has no session; see file-pass.mjs).
-const SIGNED_IN = [/^\/renders(\/|$)/, /^\/connect(\/|$)/, /^\/account(\/|$)/, /^\/a\/[^/]+\/?$/];
+const SIGNED_IN = [/^\/renders(\/|$)/, /^\/trash(\/|$)/, /^\/connect(\/|$)/, /^\/account(\/|$)/, /^\/a\/[^/]+\/?$/];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });

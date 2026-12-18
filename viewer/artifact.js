@@ -482,14 +482,14 @@ async function duplicate() {
 async function togglePin() {
   try {
     Object.assign(A, (await api.patch(A.id, { pinned: !A.pinned })));
-    toast(A.pinned ? "Pinned to the sidebar" : "Unpinned");
+    toast(A.pinned ? (HOSTED ? "Pinned: it shows first in Your renders" : "Pinned to the sidebar") : "Unpinned");
   } catch (e) { toast(e.message, { error: true }); }
 }
 
 async function remove() {
   const ok = await confirmDialog({
     title: `Delete “${A.title}”?`,
-    body: HOSTED ? "It hangs out in the trash for 30 days, in case you change your mind." : "It moves to the Trash, where you can restore it.",
+    body: HOSTED ? "It waits in the Trash for 30 days, in case you change your mind." : "It moves to the Trash, where you can restore it.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;
@@ -497,7 +497,7 @@ async function remove() {
     deleting = true;
     const r = await api.remove(A.id);
     // Home says it went, with an Undo.
-    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null })); } catch {}
+    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null, id: A.id })); } catch {}
     location.href = HOME;
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
@@ -540,7 +540,7 @@ function onEvent(evt) {
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
-    if (!deleting) showGone("This render was deleted", HOSTED ? "It is in the trash now." : "It is in the Trash now, where you can restore it.");
+    if (!deleting) showGone("This render was deleted", HOSTED ? "It's in the Trash now, where you can restore it." : "It is in the Trash now, where you can restore it.");
     return;
   }
   if (evt.type === "renamed" && evt.title) {

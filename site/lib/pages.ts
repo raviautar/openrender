@@ -277,7 +277,7 @@ export const pages: Record<string, Page> = {
         { q: "I can't sign in.", a: "Check the inbox you used and ask for a fresh link: they expire after a while. Still stuck? Open an issue on GitHub and we'll dig in. No password ever needed." },
         { q: "My agent can't see OpenRender.", a: "Hosted: check the token in your agent's config is the one on Connect your agent. Local: make sure the server runs on port 4321, or let the Claude Code plugin start it. Then restart your agent." },
         { q: "Can I move renders between hosted and local?", a: "Yep. They use the same formats. Export from one, import into the other." },
-        { q: "I deleted something by accident.", a: "Phew moment: deleted renders wait in the trash for 30 days. Open Your renders and bring it back." },
+        { q: "I deleted something by accident.", a: "Phew moment: deleted renders wait in the trash for 30 days. Open the Trash (in the sidebar of Your renders) and press Restore." },
       ] },
     ],
   },
@@ -394,7 +394,7 @@ export const pages: Record<string, Page> = {
     blocks: [
       { type: "grid", cols: 3, title: "What you", italic: "can do", items: [
         { icon: "export", title: "Export", body: "Every render exports to its own formats: HTML, JSON, Markdown, PDF and more.", href: "/renders" },
-        { icon: "file", title: "Delete a render", body: "It goes to the trash for 30 days in case you change your mind, then it's gone for good.", href: "/renders" },
+        { icon: "file", title: "Delete a render", body: "It goes to the Trash for 30 days in case you change your mind, then it's gone for good.", href: "/trash" },
         { icon: "users", title: "Delete your account", body: "Your account, renders, files and agent tokens all go together. Sad, but your call.", href: "/account/delete" },
       ] },
     ],

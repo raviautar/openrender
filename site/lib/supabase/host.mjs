@@ -406,6 +406,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
+  // The trash, last deleted first: what can still come back, and the day it goes for good.
+  async function trashed(supabase, user) {
+    if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
+    const { data, error } = await supabase.from("renders").select("id, kind, title, deleted_at").not("deleted_at", "is", null).order("deleted_at", { ascending: false });
+    if (error) throw new HostError(502, error.message);
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
+  }
+
   // Cards not worked out yet (renders made before cards, or brought in by the import): a few at a time, within a few
   // seconds, so the list never waits long; the rest come on a later visit.
   async function fillCards(supabase, user, rows) {
@@ -741,7 +749,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   return {
-    handle, list, create, close, people, restore, forget, settle,
+    handle, list, trashed, create, close, people, restore, forget, settle,
     remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
     purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
   };

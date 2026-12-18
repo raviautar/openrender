@@ -39,6 +39,10 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z" /><path d="M6 8h4M6 10.5h4" /></svg>
               New doc
           </NewRender>
+          <SideLink href="/trash">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+            Trash
+          </SideLink>
         </nav>
         <div className="app-side-card">
           <strong>Point your agent here</strong>
