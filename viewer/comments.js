@@ -32,7 +32,7 @@ export function cardSpot(s, { w, h }, { W, H }) {
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: below };
-  if (above >= GAP) return { x, y: above };
+  if (above >= GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
   // room, covering as little of the pin as it can.
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
@@ -163,7 +163,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const vv = window.visualViewport;
     if (!vv) return { W, H };
     const top = layer.getBoundingClientRect().top;
-    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top)) };
+    // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
+    const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)) };
   }
   window.visualViewport?.addEventListener("resize", () => place());
   window.visualViewport?.addEventListener("scroll", () => place());
