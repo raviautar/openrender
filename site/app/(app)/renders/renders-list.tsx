@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CountUp } from "../count-up";
+import { CardPreview, type Card } from "./card-preview";
 import "./list.css";
 
-export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string };
+export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; card?: Card | null };
 
 // A render without a title of its own goes by its kind and when it was made ("Doc, 17 Dec 17:34").
 // Times are the person's own local time, the same as the name New design gives ("Design, 17 Dec 16:52"). They're
@@ -115,10 +116,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         </div>
       ) : (
         <ul className="app-list app-cards">
-          {shown.map((r) => (
+          {shown.map((r) => { const prev = CardPreview({ type: r.type, card: r.card ?? null }); return (
             <li key={r.id} className="app-row">
               <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
-                <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>
+                {/* The render's own picture (as the laptop's home draws it), else its kind's. */}
+                {prev
+                  ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
+                  : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
                 <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d="M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z" /></svg>}{KIND_LABEL[r.type] || r.type}</span>
                 <span className="app-name">
                   <span className="app-title" title={name(r, local)}>{name(r, local)}</span>
@@ -130,7 +134,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 <button type="submit" className="app-link" aria-label={`Delete ${name(r)}`}>Delete</button>
               </form>
             </li>
-          ))}
+          ); })}
         </ul>
       )}
       <div className="app-toast-wrap" aria-live="polite">

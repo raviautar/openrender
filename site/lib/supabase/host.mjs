@@ -24,9 +24,10 @@ import { pathToFileURL } from "node:url";
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
-const RECONNECT_MS = 5000;
+const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
-export const TRASH_DAYS = 30;          // a deleted render can be brought back this long             // how soon a page asks again for changes made elsewhere
+const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
+export const TRASH_DAYS = 30;          // a deleted render can be brought back this long
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
@@ -277,6 +278,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const gone = [...have.snap.keys()].filter((rel) => !snap.has(rel) && !(rel in content.files)).map((rel) => `${user.id}/${id}/${rel}`);
     if (gone.length) await supabase.storage.from(BUCKET).remove(gone);
     p.loaded.set(id, { rev: have.rev + 1, snap, skipped });
+    await saveCard(supabase, p, id);
     return true;
   }
 
@@ -295,7 +297,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         .insert({ id, kind, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
       if (error) { fs.rmSync(dir, { recursive: true, force: true }); throw new HostError(502, `could not save the new render: ${error.message}`); }
-      p.loaded.set(id, { rev: data.rev, snap });
+      p.loaded.set(id, { rev: data.rev, snap, skipped: new Map() });
+      await saveCard(supabase, p, id);
       made.push(id);
     }
     return made;
@@ -305,12 +308,32 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // The live renders, newest first. Renders in the trash for more than TRASH_DAYS go for good on the way.
   async function list(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
-    const { data, error } = await supabase.from("renders")
-      .select("id, kind, title, summary, pinned, created_at, updated_at, opened_at")
-      .is("deleted_at", null)
-      .order("updated_at", { ascending: false });
+    const cols = "id, kind, title, summary, pinned, created_at, updated_at, opened_at";
+    const read = (c) => supabase.from("renders").select(c).is("deleted_at", null).order("updated_at", { ascending: false });
+    let { data, error } = await read(cardsOff ? cols : `${cols}, card`);
+    if (error && !cardsOff && /card/.test(error.message)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
-    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}` }));
+    if (user && !cardsOff) await fillCards(supabase, user, data.filter((r) => r.card == null));
+    return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
+  }
+
+  // Cards not worked out yet (renders made before cards, or brought in by the import): a few at a time, within a few
+  // seconds, so the list never waits long; the rest come on a later visit.
+  async function fillCards(supabase, user, rows) {
+    if (!rows.length) return;
+    const p = await personOf(user);
+    const until = Date.now() + CARD_BUDGET_MS;
+    await Promise.all(rows.slice(0, 8).map((r) => serial(`${user.id}/${r.id}`, async () => {
+      if (Date.now() > until) return;
+      try {
+        if (!(await ensureLoaded(supabase, user, p, r.id, { full: false }))) return;
+        const card = await cardOf(p, r.id);
+        if (!card) return;
+        r.card = card;
+        const { error } = await supabase.from("renders").update({ card }).eq("id", r.id);
+        if (error) console.error("renders: card", error.message);
+      } catch (e) { console.error("renders: card", e.message); }
+    })));
   }
 
   async function purgeOld(supabase, user) {
@@ -358,10 +381,35 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return JSON.parse(r.body.toString());
   }
 
+  let cardsOff = false;
   const drop = (p, id) => {
     fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
     p.loaded.delete(id);
   };
+
+  // A render's card for Your renders: what the laptop's home shows for it (lib/store.mjs list: preview and thumbnail),
+  // worked out by the person's own app from the folder this instance holds.
+  async function cardOf(p, id) {
+    const r = await runApp(p.app, "GET", "/api/artifacts", { host: "localhost" }, null);
+    let a = null;
+    try { a = JSON.parse(r.body.toString()).find((x) => x.id === id); } catch {}
+    if (!a) return null;
+    const card = { preview: a.preview ?? null, thumbnail: null };
+    if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
+    return card;
+  }
+
+  // Saves a render's card; a database without the column (migration 20261218170000) just has no cards.
+  async function saveCard(supabase, p, id) {
+    if (cardsOff) return;
+    try {
+      const card = await cardOf(p, id);
+      if (!card) return;
+      const { error } = await supabase.from("renders").update({ card }).eq("id", id);
+      if (error && /card/.test(error.message)) cardsOff = true;
+      else if (error) console.error("renders: card", error.message);
+    } catch (e) { console.error("renders: card", e.message); }
+  }
 
   // Another of the person's renders, loaded (not saved back) because this request reads it: a design system that a
   // design or deck uses, or one it's being linked to.

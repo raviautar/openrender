@@ -378,3 +378,29 @@ test("hosted: each open is a view, kept in the row and counted for the render's 
   await one.close();
   await two.close();
 });
+
+test("hosted: Your renders shows each render's card, worked out when it changes and for older ones on the way", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h9a") });
+  const ctx = { supabase: A.client, user: A.user };
+  const design = await one.create(A.client, A.user, { kind: "design", title: "Boxes" });
+  const ops = await one.handle(req("POST", `/api/artifacts/${design.id}/canvas/ops`, { ops: [{ op: "note.add", note: { text: "Hello", x: 0, y: 0, w: 200, h: 200 } }] }), ctx);
+  assert.ok(ops.status < 300, ops.body.toString());
+  const row = (await A.client.from("renders").select("card").eq("id", design.id).single()).data;
+  assert.ok(row.card?.preview?.boxes?.length, `a write leaves a card: ${JSON.stringify(row.card)}`);
+
+  const doc = await one.create(A.client, A.user, { kind: "doc", title: "Plan" });
+  const t1 = asJson(await one.handle(req("GET", `/api/artifacts/${doc.id}/doc/tabs/t1`), ctx));
+  await one.handle(req("PUT", `/api/artifacts/${doc.id}/doc/tabs/t1`, { markdown: "# Plan\n\nShip it.\n", base: t1.hash }), ctx);
+  // An older render without a card (made before cards, or imported): a fresh instance works it out for the list.
+  await admin.from("renders").update({ card: null }).eq("id", doc.id);
+  const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h9b") });
+  const listed = await fresh.list(A.client, A.user);
+  const d = listed.find((r) => r.id === doc.id);
+  assert.ok(d.card?.preview?.doc, JSON.stringify(d.card));
+  assert.ok(d.card.preview.lines.some((l) => l.t === "Ship it."), JSON.stringify(d.card.preview));
+  const saved = (await A.client.from("renders").select("card, rev").eq("id", doc.id).single()).data;
+  assert.ok(saved.card?.preview?.doc, "and keeps it");
+  for (const id of [design.id, doc.id]) await one.purge(A.client, A.user, id);
+  await one.close();
+  await fresh.close();
+});

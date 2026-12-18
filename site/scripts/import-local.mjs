@@ -166,6 +166,7 @@ async function main() {
   const local = collect(opt);
   const probe = await admin.from("renders").select("activity").limit(1);
   const hasActivity = !probe.error;
+  const hasCard = !(await admin.from("renders").select("card").limit(1)).error;   // a changed render's card is redrawn
   if (!hasActivity) console.log("no activity column yet: view counts are left out");
   for (const a of local) a.activity = hasActivity ? readJson(path.join(opt.data, "activity", `${a.id}.json`), null) : null;
   let user = await findUser(admin, opt.email);
@@ -209,6 +210,7 @@ async function main() {
       const { error } = await admin.from("renders").update({
         kind: a.kind, title: a.title, content, pinned: a.pinned, rev: row.rev + 1, deleted_at: a.deletedAt,
         ...(activity ? { activity } : {}),
+        ...(hasCard && !same(row.content, content) ? { card: null } : {}),
         ...(a.openedAt ? { opened_at: a.openedAt } : {}),
       }).eq("id", a.id).eq("owner_id", uid);
       if (error) throw new Error(`update ${a.id}: ${error.message}`);

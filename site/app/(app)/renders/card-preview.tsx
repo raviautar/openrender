@@ -1,0 +1,133 @@
+// A render's card picture in Your renders, drawn from its card (host.mjs works it out with OpenRender's own store),
+// the way the laptop's home draws it (viewer/home.js thumb): a design's or whiteboard's first page as boxes, a doc's
+// first lines, a sheet's top left, a dashboard's outline, a design system's colours, or the board set as its
+// thumbnail, live and scaled down. Nothing to draw: null, and the list shows the kind's own picture.
+
+import type { CSSProperties, ReactNode } from "react";
+
+type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string };
+type Line = { k: string; t?: string; n?: number; c?: boolean };
+type Cell = { t: string; n?: boolean; b?: boolean; fill?: string; color?: string; al?: string } | null;
+type Preview = {
+  boxes?: Box[]; width?: number; height?: number;
+  doc?: boolean; title?: string; lines?: Line[];
+  sheet?: boolean; widths?: number[]; rows?: Cell[][];
+  dash?: boolean; lede?: string; figures?: number; charts?: number; tables?: number;
+  colors?: string[];
+};
+export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null };
+
+// Sticky fills: the design's own colours (viewer/design.js), so a card looks like its design.
+const FILL: Record<string, string> = {
+  yellow: "#fef2a2", gray: "#d6d6d0", red: "#f2c6c0", orange: "#fad8ba", green: "#d0e4c8",
+  teal: "#cce0dc", blue: "#c8daf4", purple: "#dcccf0", pink: "#f6c8de",
+};
+
+// A colour from a render's own files goes into a style only when it's plainly a colour.
+const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%deg]+\)|[a-z]{3,20})$/i;
+const color = (c?: string) => (c && COLOR.test(c.trim()) ? c.trim() : undefined);
+
+function boxes(p: Preview): ReactNode {
+  const W = p.width || 1, H = p.height || 1;
+  const pad = Math.max(W, H) * 0.03;
+  const parts = (p.boxes || []).map((b, i) => {
+    if (b.kind === "board") return <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx={Math.min(b.w, b.h) * 0.04} fill="#fff" stroke="var(--prev-line)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />;
+    if (b.kind === "sticky") return <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={FILL[b.fill || ""] || FILL.yellow} />;
+    if (b.kind === "title") return <rect key={i} x={b.x} y={b.y + b.h * 0.2} width={b.w} height={b.h * 0.6} rx={b.h * 0.1} fill="var(--prev-title)" opacity={0.7} />;
+    if (b.kind === "rect" || b.kind === "oval") {
+      const fill = FILL[b.fill || ""] || color(b.fill) || "#e4e7ee";
+      return b.kind === "oval"
+        ? <ellipse key={i} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={b.w / 2} ry={b.h / 2} fill={fill} />
+        : <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={fill} />;
+    }
+    if (b.kind === "arrow" || b.kind === "line") return <line key={i} x1={b.x} y1={b.y} x2={b.x2} y2={b.y2} stroke="var(--prev-arrow)" strokeWidth={0.8} vectorEffect="non-scaling-stroke" />;
+    return null;
+  });
+  // A page taller than the card fills its width and shows its top, like a page seen from above.
+  return (
+    <span className="app-prev-sheet app-prev-canvas">
+      <svg viewBox={`${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}`} preserveAspectRatio={W / H < 1.6 ? "xMidYMin slice" : "xMidYMin meet"} aria-hidden="true">{parts}</svg>
+    </span>
+  );
+}
+
+function doc(p: Preview): ReactNode {
+  const lines = (p.lines || []).filter((l) => l.t || l.k === "divider");
+  return (
+    <span className="app-prev-sheet app-prev-doc">
+      {p.title && p.title !== "Untitled document" && <span className="dt">{p.title}</span>}
+      {lines.map((l, i) => {
+        if (l.k === "divider") return <hr key={i} />;
+        const mark = l.k === "bullet" ? "• " : l.k === "number" ? "1. " : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
+        return <span key={i} className={`dl dl-${l.k}`} style={l.n ? { marginLeft: l.n * 8 } : undefined}>{mark + (l.t || "")}</span>;
+      })}
+    </span>
+  );
+}
+
+function sheet(p: Preview): ReactNode {
+  const widths = (p.widths || []).map((w) => Math.max(14, Math.round(w * 0.42)));
+  const style = { "--cols": `14px ${widths.map((w) => `${w}px`).join(" ")}` } as CSSProperties;
+  return (
+    <span className="app-prev-sheet app-prev-grid" style={style}>
+      <span className="sr hd"><span />{widths.map((_, i) => <span key={i}>{String.fromCharCode(65 + i)}</span>)}</span>
+      {(p.rows || []).map((r, i) => (
+        <span key={i} className="sr"><span className="rn">{i + 1}</span>
+          {r.map((c, j) => c == null ? <span key={j} /> : (
+            <span key={j} className={`${c.n ? "n" : ""}${c.b ? " b" : ""}`}
+              style={{ background: color(c.fill), color: color(c.color), textAlign: (["left", "right", "center"].includes(c.al || "") ? c.al : undefined) as CSSProperties["textAlign"] }}>{c.t}</span>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function dash(p: Preview): ReactNode {
+  const figs = Math.max(0, Math.min(3, p.figures || 0));
+  if (!p.title && !p.lede && !figs && !p.charts && !p.tables) return null;
+  return (
+    <span className="app-prev-sheet app-prev-dash">
+      <span className="dt">{p.title || ""}</span>
+      <span className="dl">{p.lede || ""}</span>
+      {figs > 0 && <span className="df">{Array.from({ length: figs }, (_, i) => <span key={i}><b /><s /></span>)}</span>}
+      {!!p.charts && <span className="dc">{[5, 8, 6, 11, 9, 13, 10].map((h, i) => <i key={i} style={{ height: h * 2, left: 8 + i * 9 }} />)}</span>}
+      {!!p.tables && <span className="dtb">{[0, 1, 2, 3].map((i) => <u key={i} />)}</span>}
+    </span>
+  );
+}
+
+function system(p: Preview): ReactNode {
+  const cs = (p.colors || []).map(color).filter(Boolean).slice(0, 9) as string[];
+  if (!cs.length) return null;
+  return (
+    <span className="app-prev-sheet app-prev-ds">
+      <span className="dsb">{cs.slice(0, 2).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
+      {cs.length > 2 && <span className="dss">{cs.slice(2).map((c, i) => <i key={i} style={{ background: c }} />)}</span>}
+    </span>
+  );
+}
+
+// The board set as the thumbnail (or a deck's first slide), live and scaled to the card.
+function cover(t: NonNullable<Card["thumbnail"]>, width: number): ReactNode {
+  if (!(t.w > 0 && t.h > 0) || typeof t.src !== "string" || !t.src.startsWith("/a/")) return null;
+  const s = width / t.w;
+  return (
+    <span className="app-prev-sheet app-prev-cover">
+      <iframe src={`/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`} tabIndex={-1} aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin" loading="lazy" title="" />
+    </span>
+  );
+}
+
+export function CardPreview({ type, card }: { type: string; card: Card | null }): ReactNode {
+  if (!card) return null;
+  const p = card.preview;
+  if (card.thumbnail && type !== "design-system") return cover(card.thumbnail, 300);
+  if (!p) return null;
+  if (type === "doc" && p.doc) return doc(p);
+  if (type === "sheet" && p.sheet) return sheet(p);
+  if (type === "data" && p.dash) return dash(p);
+  if (type === "design-system") return system(p);
+  if ((type === "design" || type === "whiteboard") && p.boxes?.length) return boxes(p);
+  return null;
+}
