@@ -404,12 +404,20 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .subbar .right { flex: none; }
   .play-left { min-width: 0; }
   .play-right [data-p="full"], .play-right [data-p="reload"] { display: none; }
+  /* an empty design on a phone: no plugin or shell instructions for a laptop */
+  .stage-empty .how-connect { display: none; }
 }
 /* A phone: one finger already pans and taps select, so the bar drops Select and Hand and starts at the making tools
    (tap one, use it, it puts itself down; tap it again to put it down sooner). */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
   .toolbar [data-tool="select"], .toolbar [data-tool="hand"], .toolbar [data-tool="hand"] + .sep { display: none; }
   .toolbar .icon-btn { width: 40px; height: 40px; }
+  /* fewer things at the top: no builder panel, no option carets, no type mark; Chat as its icon; pinch zooms, so
+     no zoom pill over the design (Fit and 100% stay in ... > View); a board's name keeps only Expand */
+  #panel-btn, #comments-more, #play-split .caret, #type-mark { display: none !important; }
+  .topbar #chat-btn { font-size: 0; gap: 0; }
+  #zoom { display: none; }
+  .board-label [data-act="export"], .board-label [data-act="reload"] { display: none; }
 }
 /* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
