@@ -1329,7 +1329,9 @@ export function commentHost() {
     z: () => S.z,
     pageId: () => S.pageId,
     pages: () => S.shown.pages,
-    go: (pageId) => go(pageId, true, true),
+    // A comment opened from a link (#comment-…) keeps that address; one opened from the list or a pin on another
+    // page moves the address to that page, so a reload or a copied link lands there.
+    go: (pageId) => go(pageId, true, /^#(comment-|chat$)/.test(decodeURIComponent(location.hash || ""))),
     centerOn(x, y, z = S.z) { setView(z, r().width / 2 - x * z, r().height / 2 - y * z, true); },
     board(file) {
       const b = S.shown.boards[file];
