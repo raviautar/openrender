@@ -664,6 +664,8 @@ export function createEditor(root, opts = {}) {
       replaceBlocks(i, 0, [p]); reconcile(); numberAll(); caret(b.id, 0);
       return;
     }
+    // Return inside a heading: both halves stay a heading (at its end the next line is text).
+    if (/^h[123]$/.test(b.type) && off < len && !E.folded.has(b.id)) nt = b.type;
     b.inl = left; dirty(b);
     const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
     if (nt === "check") nb.checked = false;

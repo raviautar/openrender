@@ -153,3 +153,12 @@ test("a ``` line that isn't a fence doesn't keep tabs raw for the rest of the do
   const items = d.filter((b) => b.type === "bullet");
   assert.deepEqual(items.map((b) => b.indent || 0), [0, 1]);
 });
+
+test("a line break in a heading comes back as a line break, not a space", () => {
+  const md = serializeDoc([{ type: "h2", inl: [{ text: "One\ntwo" }], indent: 0, attrs: {} }]);
+  assert.equal(md.trim(), "## One<br>two");
+  const b = parseDoc(md)[0];
+  assert.equal(b.type, "h2");
+  assert.equal(plainOf(b), "One\ntwo");
+  assert.equal(parseDoc(serializeDoc([{ type: "h1", inl: [{ text: "End\n" }], indent: 0, attrs: {} }]))[0].inl.map((r) => r.text).join(""), "End");
+});

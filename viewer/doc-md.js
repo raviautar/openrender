@@ -735,7 +735,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
   const tail = (extra) => attrTail(b, extra);
   switch (b.type) {
     case "h1": case "h2": case "h3": {
-      const t = guardEnd(inlineText(b.inl).replace(/\\\n/g, " ")).replace(/(\s)#(#*)$/, "$1\\#$2");
+      // A heading is one line in Markdown: a line break in it is kept as <br>.
+      const t = guardEnd(inlineText(b.inl)).replace(/\\\n/g, "<br>").replace(/(\s)#(#*)$/, "$1\\#$2");
       return `${"#".repeat(Number(b.type[1]))} ${t}${tail()}`.replace(/ +$/, "");
     }
     case "p": {
