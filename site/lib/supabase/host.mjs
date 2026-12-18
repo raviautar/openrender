@@ -25,6 +25,7 @@ export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
 const RECONNECT_MS = 5000;
+const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 export const TRASH_DAYS = 30;          // a deleted render can be brought back this long             // how soon a page asks again for changes made elsewhere
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
@@ -165,14 +166,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, text);
     }
-    for (const rel of Object.keys(content.blobs || {})) {
-      if (!safePath(rel)) continue;
-      const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${row.id}/${rel}`);
-      if (error || !data) continue;   // a missing asset shows as missing, the render still opens
-      const f = path.join(dir, rel);
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
-    }
+    // Binary files, BLOB_PARALLEL at a time: a big design has hundreds, and one by one takes minutes.
+    const rels = Object.keys(content.blobs || {}).filter((rel) => safePath(rel));
+    let next = 0;
+    const worker = async () => {
+      while (next < rels.length) {
+        const rel = rels[next++];
+        const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${row.id}/${rel}`);
+        if (error || !data) continue;   // a missing asset shows as missing, the render still opens
+        const f = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, rels.length) }, worker));
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
