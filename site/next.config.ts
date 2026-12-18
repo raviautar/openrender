@@ -9,15 +9,10 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, ".."),
   outputFileTracingIncludes: { "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**"] },
   images: { formats: ["image/avif", "image/webp"] },
-  // Pages cut to keep the site simple: their old addresses go home instead of a 404.
+  // Teams, Pricing and Lab are gone for good: their old addresses go home instead of a 404.
   async redirects() {
-    const gone = [
-      "teams", "pricing", "lab", "local", "why-openrender", "developers", "designers", "product-managers", "founders",
-      "writers", "students", "analysts", "accessibility", "showcase", "workflows", "vs-claude-artifacts",
-      "hosted-vs-local", "vibe-designing", "security", "support", "contribute", "trust", "media-kit", "data-controls",
-    ];
     return [
-      ...gone.map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
+      ...["teams", "pricing", "lab"].map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
       { source: "/privacy-policy", destination: "/privacy", permanent: false },
     ];
   },

@@ -13,7 +13,7 @@ async function Steps({ mcpUrl }: { mcpUrl: string }) {
   await io();
   const { supabase, user } = await personAndClient();
   if (!user || !supabase) {
-    return <p className="app-empty-help"><a href="/signin?next=/connect" className="app-side-link">Sign in</a> to make a token.</p>;
+    return <p className="app-empty-help"><a href="/signin?next=/connect" className="app-side-link">Sign in</a> and we&apos;ll make your agent a token.</p>;
   }
   const { data } = await supabase.from("agent_tokens").select("id, name, prefix, created_at, last_used_at").order("created_at", { ascending: false });
   return <Connect mcpUrl={mcpUrl} initial={(data || []) as Token[]} />;
@@ -26,7 +26,7 @@ export default function ConnectPage() {
       <Banner
         before="Connect your"
         italic="agent."
-        body="Give Claude Code, Cursor, Claude Desktop or any MCP client a token, and it makes and edits your renders here. Only yours."
+        body="Hand Claude Code, Cursor, Claude Desktop or any MCP client a token, and it makes and edits your renders right here. Only yours, nobody else's."
       />
       <Suspense fallback={<div className="app-steps"><span className="app-skel app-skel-row" /><span className="app-skel app-skel-row" /></div>}>
         <Steps mcpUrl={mcpUrl} />

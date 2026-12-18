@@ -50,7 +50,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
     const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
     const body = await res?.json().catch(() => null);
     setBusy(false);
-    if (!res?.ok || !body?.token) { setError(body?.error || "Couldn't make a token just now. Try again."); return; }
+    if (!res?.ok || !body?.token) { setError(body?.error || "The token machine hiccuped. Try again?"); return; }
     setMade({ token: body.token, id: body.row.id });
     setTokens((list) => [body.row, ...list]);
   }
@@ -58,7 +58,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
   async function revoke(t: Token) {
     setAsking(null);
     const res = await fetch(`/api/tokens/${encodeURIComponent(t.id)}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok && res?.status !== 404) { setError("Couldn't revoke it just now. Try again."); return; }
+    if (!res?.ok && res?.status !== 404) { setError("Couldn't revoke it just now. Give it another go."); return; }
     setTokens((list) => list.filter((x) => x.id !== t.id));
     if (made?.id === t.id) setMade(null);
   }
@@ -70,7 +70,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
           <h2 className="app-h2">1. Make a token</h2>
           {made ? (
             <div className="app-token-made" role="status">
-              <p className="app-token-note"><strong>Here&apos;s your token.</strong> Copy it now: it won&apos;t be shown again. It&apos;s already filled in under step 2.</p>
+              <p className="app-token-note"><strong>Here&apos;s your token!</strong> Copy it now: it&apos;s shy and won&apos;t show up again. It&apos;s already filled in under step 2.</p>
               <Snippet text={made.token} />
               <button type="button" className="app-link" onClick={() => setMade(null)}>Make another</button>
             </div>
@@ -96,12 +96,12 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
             label={<>Claude Desktop (claude_desktop_config.json: on a Mac in ~/Library/Application Support/Claude, on Windows in %APPDATA%\Claude)</>}
             text={c.desktop}
           />
-          <p className="app-sub app-sub-tight">Then ask it to make a design or a doc. It hands you the link; open it here.</p>
+          <p className="app-sub app-sub-tight">Then ask it for a design or a doc. It hands you a link, you open it here, everybody&apos;s happy.</p>
         </section>
       </div>
 
       <h2 className="app-h2 app-gap">Your tokens</h2>
-      {tokens.length === 0 ? <p className="app-empty-help">No tokens yet.</p> : (
+      {tokens.length === 0 ? <p className="app-empty-help">No tokens yet. Make one above and your agent&apos;s good to go.</p> : (
         <ul className="app-list app-tokens">
           {tokens.map((t) => (
             <li key={t.id} className={asking === t.id ? "app-row app-row-asking" : "app-row"}>
@@ -113,7 +113,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
               <div className="app-del">
                 {asking === t.id ? (
                   <span className="app-ask">
-                    <span>The agent loses access at once.</span>
+                    <span>Sure? The agent loses access right away.</span>
                     <button type="button" className="btn btn-sm btn-dark" onClick={() => revoke(t)}>Revoke</button>
                     <button type="button" className="app-link" onClick={() => setAsking(null)}>Keep</button>
                   </span>

@@ -473,7 +473,7 @@ async function togglePin() {
 async function remove() {
   const ok = await confirmDialog({
     title: `Delete “${A.title}”?`,
-    body: HOSTED ? "It moves to the trash for 30 days." : "It moves to the trash folder in OpenRender' data on this computer.",
+    body: HOSTED ? "It hangs out in the trash for 30 days, in case you change your mind." : "It moves to the trash folder in OpenRender' data on this computer.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;

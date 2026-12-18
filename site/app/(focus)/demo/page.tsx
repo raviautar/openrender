@@ -9,8 +9,8 @@ export const metadata: Metadata = { title: "Demo", description: "Watch an agent 
 /** Focus mode: no nav, no footer, just the run. */
 export default function Demo() {
   return (
-    <main>
-      <header className="wrap demo-top">
+    <main className="demo">
+      <header className="demo-top">
         <Link href="/" className="brand" aria-label="OpenRender home">
           <Mark />
           <span>OpenRender</span>
@@ -21,15 +21,21 @@ export default function Demo() {
       </header>
       <section className="hero" style={{ paddingTop: 40 }}>
         <div className="wrap">
-          <h1 className="h2">
-            Watch an agent <em>render it.</em>
+          <h1 className="display reveal">
+            Sit back. Watch it <em>render.</em>
           </h1>
-          <DemoPlayer />
-          <div className="hero-actions">
-            <CtaLink className="btn btn-primary" href="/signup">
-              Try it yourself <span className="arrow">→</span>
-            </CtaLink>
-          </div>
+          <p className="lead reveal" style={{ ["--d" as string]: "0.1s" }}>
+            Three little runs, each one ask and one comment. Pick your favourite.
+          </p>
+        </div>
+        <DemoPlayer />
+        <div className="hero-ctas reveal" style={{ ["--d" as string]: "0.2s" }}>
+          <CtaLink className="btn btn-primary" href="/signup">
+            Have a go yourself <span className="arrow">→</span>
+          </CtaLink>
+          <Link className="btn btn-ghost" href="/install">
+            Connect your agent
+          </Link>
         </div>
       </section>
     </main>

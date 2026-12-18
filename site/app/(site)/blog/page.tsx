@@ -7,9 +7,9 @@ export const metadata: Metadata = { title: "Blog", description: "Product updates
 export default function Blog() {
   return (
     <>
-      <PageHero hero={{ eyebrow: "Blog", title: "Notes from", italic: "the render loop.", sub: "Product updates, how we build, and working with agents." }} />
-      <section style={{ paddingBottom: "clamp(72px, 9vw, 128px)" }}>
-        <div className="wrap grid grid-3" style={{ rowGap: 48 }}>
+      <PageHero hero={{ eyebrow: "Blog", title: "Notes from", italic: "the render loop.", sub: "Product news, behind-the-scenes bits, and ideas for getting the most out of your agent." }} />
+      <section className="pad-sm">
+        <div className="wrap grid grid-3">
           {posts.map((p, n) => (
             <PostCard key={p.slug} href={`/blog/${p.slug}`} tag={p.tag} title={p.title} meta={`${p.author} · ${p.date} · ${p.mins} min`} seed={n} />
           ))}

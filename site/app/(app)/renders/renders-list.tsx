@@ -68,7 +68,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) {
       setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
-      flash({ r, at, error: "Couldn't delete it just now. Try again." });
+      flash({ r, at, error: "Hmm, that one wouldn't budge. Try deleting it again." });
       return;
     }
     flash({ r, at });
@@ -79,7 +79,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const { r, at } = toast;
     setToast(null);
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
-    if (!res?.ok) { flash({ r, at, error: "Couldn't bring it back. Try again in a moment." }); return; }
+    if (!res?.ok) { flash({ r, at, error: "Couldn't fish it back out just now. Give it a sec and try again." }); return; }
     setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
   }
 
@@ -94,7 +94,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {items.length > 0 && <div className="app-tools">
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-          <input type="search" placeholder="Find a render" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a render" />
+          <input type="search" placeholder="Find a render…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a render" />
         </label>
         {kinds.length > 1 && <div className="app-filter" role="group" aria-label="Show">
           {["all", ...kinds].map((k) => (
@@ -108,8 +108,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
-          <p className="app-empty-title">{items.length ? "Nothing matches" : "No renders yet"}</p>
-          <p className="app-empty-help">{items.length ? "Try other words, or show all kinds." : "Start a design or a doc above, or have your agent make one."}</p>
+          <p className="app-empty-title">{items.length ? "Nothing here, oddly" : "A blank slate!"}</p>
+          <p className="app-empty-help">{items.length ? "Try other words, or show every kind." : "Start a design or a doc up top, or ask your agent to whip something up."}</p>
         </div>
       ) : (
         <ul className="app-list app-cards">
@@ -134,7 +134,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
-            <span>{toast.error || <>Deleted <strong>{name(toast.r)}</strong>.</>}</span>
+            <span>{toast.error || <>Tossed <strong>{name(toast.r)}</strong> in the trash.</>}</span>
             {!toast.error && <button type="button" onClick={undo}>Undo</button>}
           </div>
         )}

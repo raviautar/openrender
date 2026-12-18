@@ -6,16 +6,16 @@ export const news: News[] = [
   {
     date: "17 December 2026",
     items: [
-      "Your renders can live online now: sign in and open them from any device, visible only to you.",
-      "Sign in with Google or a link by email. No password to remember.",
-      "Connect your agent with one personal token and one line, from Connect your agent.",
-      "Deleted renders wait in a trash for 30 days, with Undo right after you delete.",
+      "Your renders can live online now. Sign in and open them from any device, for your eyes only.",
+      "Sign in with Google or a magic link by email. No password to forget.",
+      "Hook up your agent with one personal token and one line, on Connect your agent.",
+      "Deleted renders chill in the trash for 30 days, and there's an Undo right after you delete.",
       "Comments wait for your agent until you ask it to read them, instead of being queued and sent.",
     ],
   },
   {
     date: "16 December 2026",
-    items: ["Open Artifacts is now OpenRender, with a new name for the plugin and the command line. Your work stays where it was."],
+    items: ["Open Artifacts is now OpenRender. New name for the plugin and the command line, same old work right where you left it."],
   },
   {
     date: "15 December 2026",

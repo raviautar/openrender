@@ -30,20 +30,20 @@ async function List({ searchParams }: { searchParams: Query }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="app-empty-art" src="/art/empty/empty-signed-out.svg" alt="" width={160} height={107} />
         <p className="app-empty-title">You&apos;re signed out</p>
-        <p className="app-empty-help"><a href="/signin?next=/renders" className="app-side-link">Sign in</a> to see your renders.</p>
+        <p className="app-empty-help"><a href="/signin?next=/renders" className="app-side-link">Sign in</a> and your renders come right back.</p>
       </div>
     );
   }
   const q = await searchParams;
   // Fixed words per code, never text from the URL.
-  const error = q.error === "create_failed" ? "Couldn't make it just now. Try again."
-    : q.error === "delete_failed" ? "Couldn't delete it just now. Try again."
-    : q.error ? "That didn't work. Try again." : null;
+  const error = q.error === "create_failed" ? "That one didn't take. Try again?"
+    : q.error === "delete_failed" ? "Hmm, that one wouldn't budge. Try deleting it again."
+    : q.error ? "Hmm, that didn't work. Mind trying again?" : null;
   const renders = (await theHost().list(supabase, user)) as Render[];
   return (
     <>
       {error && <p className="app-error" role="alert">{error}</p>}
-      {q.deleted && <p className="app-note" role="status">Moved to the trash.</p>}
+      {q.deleted && <p className="app-note" role="status">In the trash. It waits there 30 days, just in case.</p>}
       <RendersList initial={renders} now={Date.now()} />
     </>
   );
@@ -53,9 +53,9 @@ export default function RendersPage({ searchParams }: { searchParams: Query }) {
   return (
     <main className="app-main">
       <Banner
-        before="Everything you and your agent"
+        before="Look at all the stuff you and your agent"
         italic="made."
-        body="Only you can see these. Open one to edit it in the OpenRender viewer, or start something new."
+        body="For your eyes only. Open one to keep tinkering, or start something brand new."
         primary={{ label: "New design", kind: "design" }}
         chips={[{ label: "New doc", kind: "doc" }]}
       />

@@ -15,18 +15,18 @@ const PENDING = "or-pending";
 
 // Only our own words ever show on the card: the URL carries a code, never text, so a link can't put words in our mouth.
 const ERRORS: Record<string, string> = {
-  rate_limited: "Too many tries just now. Wait a minute and try again.",
-  missing_fields: "Fill in your email.",
-  link_expired: "That link has expired or was already used. Get a new one below.",
-  google_soon: "Google sign-in is coming soon. Use your email for now.",
-  google_failed: "Google sign-in didn't start. Try again, or use your email.",
-  github_soon: "GitHub sign-in is coming soon. Use your email for now.",
-  github_failed: "GitHub sign-in didn't start. Try again, or use your email.",
-  not_configured: "Sign-in isn't switched on yet. Try again soon.",
-  session_ended: "Your session ended. Sign in again to pick up where you left off.",
-  email_unavailable: "We couldn't send the email just now. Try again in a minute.",
+  rate_limited: "Whoa, lots of tries there. Give it a minute and go again.",
+  missing_fields: "We'll need your email for that one.",
+  link_expired: "That link's gone stale or was already used. Grab a fresh one below.",
+  google_soon: "Google sign-in is nearly here. Use your email for now.",
+  google_failed: "Google didn't play along that time. Try again, or use your email.",
+  github_soon: "GitHub sign-in is nearly here. Use your email for now.",
+  github_failed: "GitHub didn't play along that time. Try again, or use your email.",
+  not_configured: "Sign-in is still warming up. Pop back soon.",
+  session_ended: "You've been signed out for a bit. Sign in and pick up right where you left off.",
+  email_unavailable: "Our postie is having a moment. Try again in a minute.",
 };
-const errorText = (code: string) => ERRORS[code] ?? "That didn't work. Try again.";
+const errorText = (code: string) => ERRORS[code] ?? "Hmm, that didn't work. Mind trying again?";
 
 function GoogleG() {
   return (
@@ -51,6 +51,21 @@ function GitHubMark() {
 }
 
 /** One card for signing in and signing up: Google, GitHub, then an emailed sign-in link. */
+/** A little blue friend peeking over the card. */
+function Peeker() {
+  return (
+    <svg className="peeker" viewBox="0 0 120 90" aria-hidden="true">
+      <rect x="14" y="8" width="92" height="92" rx="26" fill="#3d6df2" />
+      <circle cx="46" cy="40" r="11" fill="#fff" />
+      <circle cx="78" cy="40" r="11" fill="#fff" />
+      <circle className="pupil" cx="49" cy="43" r="5" fill="#121a33" />
+      <circle className="pupil" cx="81" cy="43" r="5" fill="#121a33" />
+      <rect x="2" y="64" width="34" height="18" rx="9" fill="#3d6df2" stroke="#121a33" strokeWidth="2" />
+      <rect x="84" y="64" width="34" height="18" rx="9" fill="#3d6df2" stroke="#121a33" strokeWidth="2" />
+    </svg>
+  );
+}
+
 export function AuthForm() {
   const [notice, setNotice] = useState<{ kind: "err" | "ok"; text: string } | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -75,7 +90,7 @@ export function AuthForm() {
     } else if (sp.has("sent")) {
       setSent(pending.email || "");
       if (pending.email) setEmail(pending.email);
-    } else if (sp.has("signedout")) setNotice({ kind: "ok", text: "You're signed out. Your renders are safe until you're back." });
+    } else if (sp.has("signedout")) setNotice({ kind: "ok", text: "You're signed out. Your renders will wait right here for you." });
     // Shown once: a refresh gives a clean card (the sent state stays while this tab is open).
     if (err || sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
     const l = localStorage.getItem(LAST);
@@ -100,14 +115,14 @@ export function AuthForm() {
               <path d="M3 6h18v12H3zM3 7l9 6 9-6" />
             </svg>
           </div>
-          <h1 className="gs-title">Check your email</h1>
+          <h1 className="gs-title">Check your inbox</h1>
           <p className="gs-sub">
             We sent a sign-in link{sent ? (
               <>
                 {" "}to <b style={{ color: "var(--ink)" }}>{sent}</b>
               </>
             ) : null}
-            . Open it on any device to get in. It works once and expires within the hour.
+            . Tap it on any device and you're in. It works once and goes stale within the hour.
           </p>
           <div className="gs-sent-actions">
             <button
@@ -119,14 +134,14 @@ export function AuthForm() {
                 history.replaceState(null, "", location.pathname + q);
               }}
             >
-              Use a different email
+              Oops, different email
             </button>
             {sent && (
               <form method="post" action="/api/auth/magic" onSubmit={() => setBusy(true)}>
                 <input type="hidden" name="email" value={sent} />
                 {next && <input type="hidden" name="next" value={next} />}
                 <button className="linkish" disabled={busy}>
-                  {busy ? "Sending…" : "Send it again"}
+                  {busy ? "Sending…" : "Send another"}
                 </button>
               </form>
             )}
@@ -138,8 +153,9 @@ export function AuthForm() {
 
   return (
     <div className="gs-card">
-      <h1 className="gs-title">Get started</h1>
-      <p className="gs-sub">Sign in or make a free account. Your renders are visible only to you.</p>
+      <Peeker />
+      <h1 className="gs-title">Hey there</h1>
+      <p className="gs-sub">Sign in or make a free account in one go. No passwords, and your renders are for your eyes only.</p>
 
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
@@ -177,21 +193,19 @@ export function AuthForm() {
             {next && <input type="hidden" name="next" value={next} />}
             <label className="field">
               Email
-              <span className="line-field">
-                <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </span>
+              <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
-            <button className={`btn btn-block ${email.trim() ? "btn-dark" : "btn-soft"}`} disabled={busy}>
-              {busy ? "One moment…" : "Email me a sign-in link"}
+            <button className={`btn btn-block gs-submit ${GOOGLE || GITHUB ? "btn-dark" : "btn-primary"}`} disabled={busy}>
+              {busy ? "Hang tight…" : "Email me a magic link"}
             </button>
           </form>
         </>
       )}
 
-      {none && <div className="notice ok">Sign-in opens soon. Check back in a little while.</div>}
+      {none && <div className="notice ok">Sign-in opens very soon. Check back in a little while.</div>}
 
       <p className="gs-fine">
-        By continuing you agree to the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy</Link> notes.
+        Carrying on means you're fine with the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy</Link> notes.
       </p>
     </div>
   );

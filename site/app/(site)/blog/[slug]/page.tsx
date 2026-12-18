@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Doc, FinalCta } from "@/components/Blocks";
+import { FinalCta } from "@/components/Blocks";
 import { Cover } from "@/components/Visuals";
 import { postBySlug, posts } from "@/lib/posts";
+
 
 export function generateStaticParams() {
   return posts.map((p) => ({ slug: p.slug }));
@@ -22,26 +23,30 @@ export default async function PostPage({ params }: PageProps<"/blog/[slug]">) {
   return (
     <>
       <article>
-        <header className="page-hero">
-          <div className="wrap">
-            <Link href="/blog" className="tag">
+        <header className="hero" style={{ paddingBottom: 24 }}>
+          <div className="narrow">
+            <Link href="/blog" className="tag reveal">
               ← {p.tag}
             </Link>
-            <h1 className="h2">{p.title}</h1>
-            <p className="lead">{p.dek}</p>
-            <p className="muted small" style={{ margin: 0 }}>
+            <h1 className="h2 reveal" style={{ marginTop: 18, ["--d" as string]: "0.05s" }}>
+              {p.title}
+            </h1>
+            <p className="lead reveal" style={{ ["--d" as string]: "0.1s" }}>
+              {p.dek}
+            </p>
+            <p className="hero-note reveal">
               {p.author} · {p.date} · {p.mins} min read
             </p>
           </div>
         </header>
-        <div className="wrap">
-          <div className="cover">
-            <Cover seed={seed} />
-          </div>
-          <Doc html={p.html} />
+        <div className="narrow reveal" style={{ position: "relative", aspectRatio: "16 / 8", borderRadius: 22, overflow: "hidden" }}>
+          <Cover seed={seed} />
         </div>
+        <section className="pad-sm">
+          <div className="narrow prose" dangerouslySetInnerHTML={{ __html: p.html }} />
+        </section>
       </article>
-      <FinalCta />
+      <FinalCta title="Ask once." italic="Watch it render." />
     </>
   );
 }
