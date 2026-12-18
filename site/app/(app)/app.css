@@ -186,6 +186,7 @@
   .app-banner-primary, .app-banner-chip { height: 42px; padding: 0 18px; }
   .app-banner-art { display: none; }
   .app-stats { display: none; }
+  .app-main > .app-h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }   /* the tab says it */
   .app-menu { position: fixed; right: 12px; left: auto; top: calc(56px + env(safe-area-inset-top)); width: min(300px, calc(100vw - 24px)); }
   .app-menu-item { padding: 12px 12px; font-size: 15px; }
 }
