@@ -10,7 +10,7 @@
 // decorations: marks over words and inserted words that are not part of the model (doc-side.js makes them).
 
 import {
-  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
+  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
   headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
@@ -914,10 +914,8 @@ export function createEditor(root, opts = {}) {
     if (!isText(b) || !b.inl) return false;
     const m = /(?:^|[\s(\[])((?:https?:\/\/|www\.)[^\s<>]+)$/i.exec(textOf(b).slice(0, end));
     if (!m) return false;
-    // Punctuation after the address isn't part of it; a ")" is only when the address opened one (Wikipedia's do).
-    let url = m[1];
-    for (let k; (k = /[.,;:!?'"\u2019\u201d\]]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)); ) url = url.slice(0, -1);
-    if (!/^(?:https?:\/\/|www\.)[\w-]/i.test(url) || url.includes(ATOM)) return false;
+    const url = bareUrl(m[1]);
+    if (!url || url.includes(ATOM)) return false;
     const start = end - m[1].length, stop = start + url.length;
     let pos = 0;
     for (const r of b.inl) {
@@ -926,7 +924,7 @@ export function createEditor(root, opts = {}) {
       pos += n;
     }
     remember(true);
-    b.inl = markRuns(b.inl, start, stop, "link", /^www\./i.test(url) ? "https://" + url : url);
+    b.inl = markRuns(b.inl, start, stop, "link", urlHref(url));
     dirty(b); draw(b); caret(b.id, caretAt);
     remember(true);
     return true;

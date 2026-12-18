@@ -178,3 +178,18 @@ test("a paragraph under a numbered item is written under the item's words, and t
   assert.match(docHtml(back), /<ol start="2">\s*<li>B/);
   assert.match(docHtml(parseDoc("3. a\n4. b\n")), /<ol start="3">\s*<li>a<\/li>\s*<li>b/);
 });
+
+test("a bare web address reads as a link and is written back bare; one taken off stays plain words", () => {
+  const md = "See https://en.wikipedia.org/wiki/Foo_(bar). and www.a.io/x_y, ok\n";
+  const runs = parseDoc(md)[0].inl;
+  assert.deepEqual(runs.filter((r) => r.link).map((r) => [r.text, r.link]), [
+    ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"],
+    ["www.a.io/x_y", "https://www.a.io/x_y"],
+  ]);
+  assert.equal(canon(md), md);
+  assert.equal(canon("[https://z.io](https://z.io)\n"), "https://z.io\n");
+  assert.equal(canon("`https://code.io` and [words https://no.io](https://l.io)\n"), "`https://code.io` and [words https://no.io](https://l.io)\n");
+  const plain = serializeDoc([{ type: "p", inl: [{ text: "see https://z.io and www.a.io" }], indent: 0, attrs: {} }]);
+  assert.equal(parseDoc(plain)[0].inl.some((r) => r.link), false);
+  assert.equal(plainOf(parseDoc(plain)[0]), "see https://z.io and www.a.io");
+});

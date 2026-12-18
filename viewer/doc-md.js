@@ -194,12 +194,27 @@ function unescapeUrl(u) {
   return u.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 }
 
+// A web address written out in the words (GitHub-style): http(s):// or www., up to a space or <. Punctuation after it
+// isn't part of it; a ")" is only when the address opened one (Wikipedia's do).
+export function bareUrl(s) {
+  const m = /^(?:https?:\/\/|www\.)[^\s<>]+/i.exec(s);
+  if (!m) return null;
+  let url = m[0];
+  while (/[.,;:!?'"\u2019\u201d\]*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)) url = url.slice(0, -1);
+  return /^(?:https?:\/\/|www\.)[\w-]/i.test(url) ? url : null;
+}
+export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
+
 function parseSeg(s, ctx, out) {
   let i = 0, buf = "";
   const flush = () => { if (buf) { pushRun(out, { ...ctx, text: buf }); buf = ""; } };
   const atom = (a) => { flush(); out.push(a); };
   while (i < s.length) {
     const c = s[i];
+    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && (i === 0 || /[\s(]/.test(s[i - 1]))) {
+      const url = bareUrl(s.slice(i, i + 2000));
+      if (url) { flush(); pushRun(out, { ...ctx, text: url, link: urlHref(url) }); i += url.length; continue; }
+    }
     if (c === "\\") {
       const n = s[i + 1];
       if (n === "\n") { buf += "\n"; i += 2; continue; }
@@ -361,7 +376,7 @@ function trimMarks(runs) {
   return normRuns(chars);
 }
 
-function escText(t, { table = false, prev = "", next = "" } = {}) {
+function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}) {
   let o = "";
   for (let k = 0; k < t.length; k++) {
     const c = t[k];
@@ -372,6 +387,9 @@ function escText(t, { table = false, prev = "", next = "" } = {}) {
     else if (c === "<") o += /[A-Za-z/!]/.test(n || "") ? "\\<" : c;
     else if (c === "&") o += /^&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t.slice(k, k + 10)) ? "\\&" : c;
     else if (c === "@") o += /^@\d{4}-\d{2}-\d{2}/.test(t.slice(k, k + 11)) ? "\\@" : c;
+    // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
+    else if (c === ":" && !inLink && t.startsWith("//", k + 1) && /https?$/i.test(t.slice(Math.max(0, k - 5), k))) o += "\\:";
+    else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && !isWord(k > 3 ? t[k - 4] : prev)) o += "\\.";
     else if (c === "|" && table) o += "\\|";
     else if (c === "\n") o += table ? "<br>" : "\\\n";
     else o += c;
@@ -413,7 +431,12 @@ function serLinks(runs, opts) {
       // In a table a | in the address would split the cell: it's written %7C (the same address).
       const link = opts?.table ? r.link.replace(/\|/g, "%7C") : r.link;
       const url = /[\s()<>]/.test(link) ? `<${link.replace(/>/g, "%3E")}>` : link;
-      out += `[${serSpans(normRuns(inner), opts)}](${url})`;
+      // A link whose words are its own address is written as the bare address (read back the same).
+      const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
+      const next = runs[j]?.atom ? "x" : runs[j]?.text?.[0];
+      if (t && urlHref(t) === r.link && bareUrl(t) === t && !(opts?.table && t.includes("|")) && (!out || /[\s(]$/.test(out))
+        && (next == null || /[\s.,;:!?)]/.test(next))) { out += t; i = j; continue; }
+      out += `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${url})`;
       i = j;
       continue;
     }
@@ -473,7 +496,7 @@ function serMarks(runs, opts) {
     }
     if (r.atom) out += atomMd(r);
     else if (r.code) out += codeSpan(r.text.replace(/\n/g, " "));
-    else out += escText(r.text, { table: opts.table, prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
+    else out += escText(r.text, { table: opts.table, inLink: opts.inLink, prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
   }
   while (stack.length) { const t = stack.pop(); out += t.html ? "</i>" : CLOSE[t.m]; }
   return out;
