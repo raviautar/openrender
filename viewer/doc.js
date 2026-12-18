@@ -696,9 +696,8 @@ export async function startDoc(A, ctx) {
     async replaceIn(q, w, all, hit) {
       if (E.readOnly) return null;
       if (D.mode === "suggest") { toast("Switch to Editing to replace words"); return null; }
-      const needle = q.toLowerCase(), n = needle.length;
-      if (!n) return 0;
-      const swap = (b, at) => {
+      if (!q) return 0;
+      const swap = (b, at, n) => {
         if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, w);
         else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
         b.raw = null; b.dirty = true;
@@ -707,8 +706,9 @@ export async function startDoc(A, ctx) {
       if (!all) {
         if (!hit || hit.tab !== D.tab) return 0;
         const b = E.blocks[hit.bi];
-        if (!b || words(b)?.toLowerCase().slice(hit.at, hit.at + n) !== needle) return 0;
-        E.updateBlock(b.id, (x) => swap(x, hit.at));
+        const m = b && matchesIn(words(b) ?? "", q).find(([at]) => at === hit.at);
+        if (!m) return 0;
+        E.updateBlock(b.id, (x) => swap(x, m[0], m[1]));
         return 1;
       }
       let count = 0;
@@ -716,16 +716,14 @@ export async function startDoc(A, ctx) {
       for (const b of E.blocks) {
         const p = words(b);
         if (p == null) continue;
-        const low = p.toLowerCase(), at = [];
-        for (let k = low.indexOf(needle); k >= 0; k = low.indexOf(needle, k + n)) at.push(k);
-        for (const k of at.reverse()) swap(b, k);
+        const at = matchesIn(p, q);
+        for (const [k, n] of at.reverse()) swap(b, k, n);
         count += at.length;
       }
       if (count) { E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); }
       return count;
     },
     async findIn(q) {
-      const needle = q.toLowerCase();
       const out = [];
       const many = D.info.tabs.length > 1;
       for (const t of [D.info.tabs.find((x) => x.id === D.tab), ...D.info.tabs.filter((x) => x.id !== D.tab)]) {
@@ -737,23 +735,21 @@ export async function startDoc(A, ctx) {
         }
         blocks.forEach((b, bi) => {
           const p = plainOf(b);
-          const low = p.toLowerCase();
-          for (let k = low.indexOf(needle); k >= 0 && needle; k = low.indexOf(needle, k + needle.length)) {
-            const at = k;
+          for (const [at, len] of matchesIn(p, q)) {
             out.push({
-              tab: t.id, bi, at,
-              label: p.slice(Math.max(0, at - 24), at + needle.length + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
+              tab: t.id, bi, at, len,
+              label: p.slice(Math.max(0, at - 24), at + len + 40).replace(/￼/g, "·"), pageName: many ? t.title : null,
               go: async () => {
                 if (D.tab !== t.id) await openTab(t.id);
                 if (!TEXT_OK(E.blocks[bi])) { E.els.get(E.blocks[bi]?.id)?.scrollIntoView({ block: "center" }); return; }
-                E.selectText(bi, at, at + needle.length);
+                E.selectText(bi, at, at + len);
                 // The find box takes the focus back, and the selection with it: the match stays marked on the page.
                 const gs = getSelection();
                 if (gs.rangeCount && window.Highlight && CSS.highlights) CSS.highlights.set("or-find", new Highlight(gs.getRangeAt(0).cloneRange()));
               },
               clear: () => CSS.highlights?.delete("or-find"),
               // Closing find: the caret goes to the match, selected, to write over it or carry on from it.
-              land: () => { CSS.highlights?.delete("or-find"); if (D.tab === t.id && TEXT_OK(E.blocks[bi])) { E.root.focus({ preventScroll: true }); E.selectText(bi, at, at + needle.length); } },
+              land: () => { CSS.highlights?.delete("or-find"); if (D.tab === t.id && TEXT_OK(E.blocks[bi])) { E.root.focus({ preventScroll: true }); E.selectText(bi, at, at + len); } },
             });
           }
         });
@@ -821,3 +817,11 @@ export async function startDoc(A, ctx) {
 }
 
 const TEXT_OK = (b) => b && b.inl;
+// Where q is in p, any case: [start, length] in p itself (lower-casing first can change a string's length: İ, ẞ).
+function matchesIn(p, q) {
+  const out = [];
+  if (!q) return out;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  for (let m; (m = re.exec(p)); ) { if (!m[0].length) { re.lastIndex++; continue; } out.push([m.index, m[0].length]); }
+  return out;
+}
