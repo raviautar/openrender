@@ -241,8 +241,11 @@ export function drawItem(id, it, ctx) {
       const p = shapePath(SHAPES.includes(it.shape) ? it.shape : "rect", it.w, it.h);
       const bw = it.border ?? 0;
       const svg = svgEl("svg", { width: it.w, height: it.h, viewBox: `0 0 ${it.w} ${it.h}` });
-      const stroke = bw ? inkOf(it.borderColor) : "none";
-      svg.append(svgEl("path", { d: p.d, fill: fillOf(it.fill, FILLS.grey), stroke, "stroke-width": bw || 0, "vector-effect": "non-scaling-stroke" }));
+      const fill = fillOf(it.fill, FILLS.grey);
+      // A white shape with no border would vanish into the board: it keeps a hairline, as a section does.
+      const hair = !bw && String(fill).toLowerCase() === FILLS.white;
+      const stroke = bw ? inkOf(it.borderColor) : hair ? "#c9cfdb" : "none";
+      svg.append(svgEl("path", { d: p.d, fill, stroke, "stroke-width": bw || (hair ? 1 : 0), "vector-effect": "non-scaling-stroke" }));
       if (p.extra) svg.append(svgEl("path", { d: p.extra, fill: "none", stroke: bw ? stroke : "rgba(31,36,51,0.28)", "stroke-width": bw || 1.2 }));
       el.append(svg);
       const t = textDiv(it.text, it, ctx);
