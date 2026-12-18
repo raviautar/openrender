@@ -53,9 +53,11 @@ function boxes(p: Preview): ReactNode {
 
 function doc(p: Preview): ReactNode {
   const lines = (p.lines || []).filter((l) => l.t || l.k === "divider");
+  const title = p.title && p.title !== "Untitled document" ? p.title : "";
+  if (!title && !lines.some((l) => l.t)) return null;   // an empty doc: the doc picture says more than a blank page
   return (
     <span className="app-prev-sheet app-prev-doc">
-      {p.title && p.title !== "Untitled document" && <span className="dt">{p.title}</span>}
+      {title && <span className="dt">{title}</span>}
       {lines.map((l, i) => {
         if (l.k === "divider") return <hr key={i} />;
         const mark = l.k === "bullet" ? "• " : l.k === "number" ? "1. " : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
