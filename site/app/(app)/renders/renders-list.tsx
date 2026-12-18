@@ -64,8 +64,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const found = items.filter((r) => (k === "all" || r.type === k)
       && words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)));
     const t = (r: Render) => new Date(r.updatedAt).getTime() || 0;
-    const sorted = sort === "name" ? [...found].sort((a, b) => name(a, local).localeCompare(name(b, local), "en", { sensitivity: "base", numeric: true }))
-      : sort === "oldest" ? [...found].sort((a, b) => t(a) - t(b))
+    const made = (r: Render) => new Date(r.createdAt || r.updatedAt).getTime() || 0;
+    // By name: titled ones A to Z, then the untitled ones ("Doc, 17 Dec 17:34") oldest first, as their names read.
+    const titled = (r: Render) => name(r, false) === r.title;
+    const sorted = sort === "name" ? [...found].sort((a, b) => (Number(!titled(a)) - Number(!titled(b)))
+        || (titled(a) ? a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) : made(a) - made(b)))
+      : sort === "oldest" ? [...found].sort((a, b) => made(a) - made(b))
       : [...found].sort((a, b) => t(b) - t(a));
     return [...sorted.filter((r) => r.pinned), ...sorted.filter((r) => !r.pinned)];
   }, [items, q, kind, kinds, sort, local]);
@@ -81,9 +85,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   // A render deleted from its own page comes back here with a note of it (viewer/artifact.js), for the same Undo.
   useEffect(() => {
-    let f: { deleted?: string; id?: string } | null = null;
+    let f: { deleted?: string; id?: string; type?: string; createdAt?: string | null } | null = null;
     try { f = JSON.parse(sessionStorage.getItem("oa-flash") || "null"); sessionStorage.removeItem("oa-flash"); } catch {}
-    if (f?.id && typeof f.deleted === "string") flash({ r: { id: f.id, type: "", title: f.deleted, updatedAt: new Date().toISOString() }, at: 0 });
+    if (f?.id && typeof f.deleted === "string") flash({ r: { id: f.id, type: f.type || "", title: f.deleted, createdAt: f.createdAt || undefined, updatedAt: new Date().toISOString() }, at: -1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -110,7 +114,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) { flash({ r, at, error: "Couldn't fish it back out just now. Give it a sec and try again." }); return; }
     // One deleted from its own page isn't in this list: the list comes again, with it.
-    if (!r.type) { const fresh = await fetch("/api/renders").then((x) => x.ok ? x.json() : null).catch(() => null); if (Array.isArray(fresh)) setItems(fresh); return; }
+    if (at < 0) {
+      const fresh = await fetch("/api/renders").then((x) => x.ok ? x.json() : null).catch(() => null);
+      if (Array.isArray(fresh)) setItems(fresh); else location.reload();
+      return;
+    }
     setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
   }
 

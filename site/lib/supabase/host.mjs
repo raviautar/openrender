@@ -457,8 +457,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // For good: the row and its files.
-  async function purge(supabase, user, p, id) {
-    const { data, error } = await supabase.from("renders").delete().eq("id", id).select("id, content");
+  async function purge(supabase, user, p, id, { trashedOnly = false } = {}) {
+    let q = supabase.from("renders").delete().eq("id", id);
+    if (trashedOnly) q = q.not("deleted_at", "is", null);   // in one step: a render restored meanwhile stays
+    const { data, error } = await q.select("id, content");
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id}`);
     const blobs = Object.keys(data[0].content?.blobs || {}).map((rel) => `${user.id}/${id}/${rel}`);
@@ -751,6 +753,6 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   return {
     handle, list, trashed, create, close, people, restore, forget, settle,
     remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
-    purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
+    purge: (supabase, user, id, opts) => purge(supabase, user, people.get(user.id), id, opts),
   };
 }

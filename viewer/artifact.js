@@ -497,7 +497,7 @@ async function remove() {
     deleting = true;
     const r = await api.remove(A.id);
     // Home says it went, with an Undo.
-    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null, id: A.id })); } catch {}
+    try { sessionStorage.setItem("oa-flash", JSON.stringify({ deleted: A.title, trashId: r?.trashId || null, id: A.id, type: A.type, createdAt: A.createdAt || null })); } catch {}
     location.href = HOME;
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }

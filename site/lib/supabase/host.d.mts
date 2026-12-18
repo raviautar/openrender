@@ -26,7 +26,7 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?:
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
-  purge(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // for good
+  purge(supabase: SupabaseClient, user: HostUser, id: string, opts?: { trashedOnly?: boolean }): Promise<void>;   // for good
   forget(userId: string): Promise<void>;   // a deleted account
   settle(supabase: SupabaseClient | null, user: HostUser | null, waitMs?: number): Promise<void>;   // after a response: board pictures taken and kept
   close(): Promise<void>;
