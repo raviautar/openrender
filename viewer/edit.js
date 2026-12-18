@@ -13,6 +13,7 @@ import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FIL
 import { singleKeys } from "./keys.js";
 import { duplicateSpot } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
+import { isLine, rebind } from "./connectors.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -444,6 +445,10 @@ export function initEdit(D) {
           let [x, y] = [p.x, p.y];
           if (ev.shiftKey) [x, y] = snap45(ox, oy, x, y);
           set = which === "p1" ? { x: round(x), y: round(y) } : { x2: round(x), y2: round(y) };
+          // The end holds on to what it is dropped on, or lets go.
+          const key = stickAt(x, y, keyName(k));
+          set[which === "p1" ? "from" : "to"] = key;
+          showStick(key);
         } else if (which === "l" || which === "r") {
           const right = box.x + box.w;
           let x = box.x, wd;
@@ -461,9 +466,39 @@ export function initEdit(D) {
         ops = [kind === "board" ? { op: "board.update", file: keyName(k), set } : { op: "note.update", id: keyName(k), set }];
         D.preview(ops);
       },
-      up() { if (moved) D.commit(ops, { label: "Resize" }); },
-      cancel() { D.preview(null); },
+      up() { showStick(null); if (moved) D.commit(ops, { label: "Resize" }); },
+      cancel() { showStick(null); D.preview(null); },
     });
+  }
+
+  // ---------- arrows that stick (connectors.js): what an arrow's end dropped at x, y holds on to
+
+  // A note (not another line or arrow) or a board at a canvas point, as "n:<id>" or "b:<file>"; null on empty canvas.
+  function stickAt(x, y, self = null) {
+    const tol = 6 / S.z;
+    const ids = noteIdsOnPage();
+    for (let i = ids.length - 1; i >= 0; i--) {
+      if (ids[i] === self || isLine(cur().notes[ids[i]])) continue;
+      if (hitNote(ids[i], { x, y }, tol)) return "n:" + ids[i];
+    }
+    for (let i = S.boardsOnPage.length - 1; i >= 0; i--) {
+      const { b, file } = S.boardsOnPage[i];
+      if (x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol) return "b:" + file;
+    }
+    return null;
+  }
+  // The outline of what an end being drawn or dragged would hold on to.
+  let stickMark = null;
+  function showStick(key) {
+    stickMark?.remove();
+    stickMark = null;
+    const box = key && boundsOf(key);
+    if (!box) return;
+    const p = D.toScreen(box.x, box.y);
+    stickMark = document.createElement("div");
+    stickMark.className = "stick-box";
+    Object.assign(stickMark.style, { left: p.x + "px", top: p.y + "px", width: box.w * S.z + "px", height: box.h * S.z + "px" });
+    overlay.append(stickMark);
   }
 
   function snap45(ox, oy, x, y) {
@@ -525,6 +560,7 @@ export function initEdit(D) {
         if (!moved && Math.hypot(p.x - w.x, p.y - w.y) * S.z < 3) return;
         moved = true;
         g = geom(p, ev.shiftKey);
+        if (kind === "line" || kind === "arrow") showStick(stickAt(g.x2, g.y2));
         draft?.remove();
         if (kind === "artboard") {
           draft = document.createElement("div");
@@ -535,6 +571,7 @@ export function initEdit(D) {
       },
       up() {
         draft?.remove();
+        showStick(null);
         const tiny = !g || ((kind === "line" || kind === "arrow") ? Math.hypot(g.x2 - g.x, g.y2 - g.y) * S.z < 4 : g.w * S.z < 4 || g.h * S.z < 4);
         if (tiny) {
           // A click: a thing of a standard size, from where it was clicked.
@@ -548,11 +585,18 @@ export function initEdit(D) {
           if (D.commit([{ op: "board.add", file, entry, html: BLANK_BOARD }], { label: "New artboard" })) setSel(["b:" + file]);
         } else {
           const id = newNoteId();
-          if (D.commit([{ op: "note.add", id, note: noteOf(g) }], { label: `New ${SHAPES[kind].label.toLowerCase()}` })) setSel(["n:" + id]);
+          const note = noteOf(g);
+          // An arrow or a line drawn from or to a note or a board sticks to it.
+          if (kind === "line" || kind === "arrow") {
+            const from = stickAt(g.x, g.y), to = stickAt(g.x2, g.y2);
+            if (from) note.from = from;
+            if (to) note.to = to;
+          }
+          if (D.commit([{ op: "note.add", id, note }], { label: `New ${SHAPES[kind].label.toLowerCase()}` })) setSel(["n:" + id]);
         }
         placed();
       },
-      cancel() { draft?.remove(); },
+      cancel() { draft?.remove(); showStick(null); },
     });
   }
 
@@ -1047,16 +1091,20 @@ export function initEdit(D) {
     }
     const used = new Set(Object.keys(S.data.boards));
     const ops = [], keys = [];
+    // A copied arrow sticks to the copies of what it stuck to, and lets go of the rest.
+    const keyMap = new Map(), ids = new Map();
+    for (const { id } of clip.notes) { ids.set(id, newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
     for (const { file, entry, html } of clip.boards) {
       const f = copyName(file, used);
+      keyMap.set("b:" + file, "b:" + f);
       const e = { ...clone(entry), x: round(entry.x + dx), y: round(entry.y + dy), page: S.pageId };
       delete e.locked;
       ops.push({ op: "board.add", file: f, entry: e, html: html ?? BLANK_BOARD });
       keys.push("b:" + f);
     }
-    for (const { note } of clip.notes) {
-      const id = newNoteId();
-      const n = { ...clone(note), x: round(note.x + dx), y: round(note.y + dy), page: S.pageId };
+    for (const { id: was, note } of clip.notes) {
+      const id = ids.get(was);
+      const n = { ...rebind(clone(note), keyMap), x: round(note.x + dx), y: round(note.y + dy), page: S.pageId };
       if (typeof n.x2 === "number") n.x2 = round(note.x2 + dx);
       if (typeof n.y2 === "number") n.y2 = round(note.y2 + dy);
       delete n.locked;

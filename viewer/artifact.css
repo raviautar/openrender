@@ -387,3 +387,5 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .toolbar .ask { flex: none; font-size: 0; gap: 0; padding: 0 7px; }
   #zoom { bottom: 66px; }
 }
+/* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */
+.stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }

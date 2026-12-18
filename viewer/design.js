@@ -25,6 +25,7 @@ import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
+import { followOps } from "./connectors.js";
 import { rightPress } from "./pan.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
@@ -706,6 +707,7 @@ export async function refresh() {
 // Apply ops here and send them. Returns false (and says why) when they don't apply.
 function commit(ops, { record = true, html = {}, label } = {}) {
   if (S.readOnly || !ops.length) return false;
+  ops = followOps(S.data, ops);      // arrows keep hold of what they stick to (connectors.js)
   let out, inverse = null;
   try {
     out = applyOps(S.data, ops, { defaultPage: S.pageId });
@@ -878,7 +880,7 @@ const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { re
 
 // Show ops on top of data without sending them (an edit in progress); null stops.
 function preview(ops) {
-  S.previewOps = ops && ops.length ? ops : null;
+  S.previewOps = ops && ops.length ? followOps(S.data, ops) : null;
   afterData();
 }
 

@@ -61,6 +61,8 @@ const noteFields = {
   fill: str(`sticky: one of ${STICKY_FILLS.join(", ")} (yellow by default). rect, oval: one of those names or a CSS colour (light gray by default).`),
   x2: num("arrow, line: the end point's x (an arrow's head is here)."),
   y2: num("arrow, line: the end point's y."),
+  from: str("arrow, line: what the start (x, y) sticks to, \"n:<note id>\" or \"b:<board file>\". That end then follows it when it moves or is resized."),
+  to: str("arrow, line: what the end (x2, y2) sticks to, \"n:<note id>\" or \"b:<board file>\"."),
   d: str("pen: an SVG path, relative to (x, y), e.g. \"M0 0 L120 40 L200 10\"."),
   color: str("rect, oval: the border colour. pen: the stroke colour. A CSS colour."),
   width: num("arrow, line, pen, rect, oval: stroke width in pixels."),
@@ -346,6 +348,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       set("text", args.text); set("size", args.size); set("maxW", args.maxW);
     } else if (kind === "arrow" || kind === "line") {
       set("x2", args.x2); set("y2", args.y2);
+      for (const k of ["from", "to"]) if (args[k] != null) n[k] = String(args[k]);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "rect" || kind === "oval") {
       set("w", args.w); set("h", args.h); set("fill", args.fill);

@@ -65,7 +65,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 
 - `sticky`: `text`, `w` (240, or the board's width), `size` (16), `fill`: yellow (default), gray, red, orange, green, teal, blue, purple, pink. Lines that start with `• ` become a list.
 - `title`: `text`, `size` (75). One above each row of boards, at about 300 px above the row's top so it clears the board names at every zoom. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
-- `arrow` and `line`: from (`x`, `y`) to (`x2`, `y2`), `width` 4 to 8. An arrow between two boards in a row: from the right edge of the first to the left edge of the next, at half their height.
+- `arrow` and `line`: from (`x`, `y`) to (`x2`, `y2`), `width` 4 to 8. An arrow between two boards in a row: from the right edge of the first to the left edge of the next, at half their height. Give it `from` and `to` (`"b:<board file>"` or `"n:<note id>"`) so its ends stick: they follow the board or note when it moves, as an arrow the user draws does.
 - `rect` and `oval`: `w`, `h`, `fill` (a sticky colour name or a CSS colour), `color` and `width` for a border.
 - `pen`: `d`, an SVG path relative to (`x`, `y`), with `color` and `width`.
 
