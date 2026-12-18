@@ -275,12 +275,12 @@ dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-va
 
 /* ---------- phones and tablets: no hover, so no tooltips that stick after a tap and no keyboard shortcuts */
 @media (hover: none) {
-  [data-tip]::after { display: none !important; }
-  .menu button .hint:not(:has(svg)), #zoom-menu kbd { display: none; }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { display: none !important; }
+  .menu button .hint.key, #zoom-menu kbd { display: none; }
 }
 /* a finger needs bigger targets: header buttons 40 px, menu rows 44 px */
 @media (pointer: coarse), (max-width: 640px) {
   .topbar .icon-btn, .subbar .icon-btn { width: 40px; height: 40px; border-radius: 10px; }
   .topbar .text-btn, .subbar .text-btn { height: 40px; border-radius: 10px; }
-  .menu button { min-height: 44px; font-size: 15px; }
+  .menu button[role^="menuitem"] { min-height: 44px; font-size: 15px; }
 }

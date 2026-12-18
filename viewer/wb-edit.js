@@ -1658,6 +1658,8 @@ export function initBoardEdit(D) {
         const t = b.dataset.tool;
         if (t === "media") { if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; } more.media(b, () => fileInput.click()); return; }
         if (t === "sticker") { toggleStickers(b); return; }
+        // On a phone the bar has no Select button: a tool tapped again puts it down.
+        if (E.tool === t && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
         setTool(t, false);
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true" && !["media", "sticker"].includes(b.dataset.tool)) setTool(b.dataset.tool, true); });
