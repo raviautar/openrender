@@ -585,9 +585,14 @@ export async function startDoc(A, ctx) {
   $("#comments-split").hidden = false;
   cBtn.dataset.tip = "Comments";
   function syncCommentsBtn() { cBtn.setAttribute("aria-pressed", String(side.panelKind === "comments")); }
+  // Words selected when the button is pressed are commented on (the press itself mustn't take the selection away).
+  let selAtPress = null;
+  cBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  cBtn.addEventListener("pointerdown", () => { const s = E.getSel(); selAtPress = s && !s.collapsed ? s : null; });
   cBtn.addEventListener("click", () => {
-    const sel = E.getSel();
-    if (sel && !sel.collapsed) { side.startComment(); return; }
+    const sel = E.getSel() || selAtPress;
+    selAtPress = null;
+    if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } side.startComment(); return; }
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
   });
