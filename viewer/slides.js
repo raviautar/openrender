@@ -564,13 +564,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   async function renderLayoutBar() {
     const s = current();
-    if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (S.toolbarPad !== 56) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
+    if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (s?.id !== S.padFor) S.padFor = null; if (S.toolbarPad !== 56 && !S.padFor) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
     const t = await textOf(s.file);
     if (current() !== s) return;
     const show = untouched(t, s.layout);
     layoutBar.hidden = !show;
-    // Room under the slide for the layouts and the toolbar.
-    const pad = show ? 150 : 56;
+    // Room under the slide for the layouts and the toolbar. Once typing starts the layouts go, but the slide keeps
+    // its size until another slide is shown: it doesn't jump under the pointer while it's being filled in.
+    if (show) S.padFor = s.id;
+    else if (S.padFor !== s.id) S.padFor = null;
+    const pad = show || S.padFor === s.id ? 150 : 56;
     if (S.toolbarPad !== pad) { S.toolbarPad = pad; if (S.fit) fit(); }
     if (!show) return;
     if (layoutBar.dataset.for !== s.id + s.layout) {
