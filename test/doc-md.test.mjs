@@ -120,3 +120,22 @@ test("lists of different kinds stay apart: bulleted, numbered and checklist", ()
   // One kind stays one list.
   assert.equal(serializeDoc([B("check", "a", { checked: false }), B("check", "b", { checked: true })]), "- [ ] a\n- [x] b\n");
 });
+
+test("a numbered item that becomes the first of its list writes the number the editor shows; lazy 1. 1. 1. lists stay as written", () => {
+  const d = parseDoc("1. a\n2. b\n3. c\n");
+  d.splice(0, 1);
+  assert.equal(serializeDoc(d), "1. b\n2. c\n");
+  const d2 = parseDoc("1. a\n2. b\n3. c\n");
+  d2.splice(1, 0, { type: "p", inl: [{ text: "mid" }], indent: 0, attrs: {}, dirty: true });
+  assert.equal(serializeDoc(d2), "1. a\n\nmid\n\n1. b\n2. c\n");
+  assert.equal(serializeDoc(parseDoc("1. a\n1. b\n1. c\n")), "1. a\n1. b\n1. c\n");
+  assert.equal(serializeDoc(parseDoc("3. a\n4. b\n")), "3. a\n4. b\n");
+});
+
+test("a line break at the very end of a paragraph or item doesn't come back as a backslash", () => {
+  for (const type of ["p", "bullet", "quote"]) {
+    const md = serializeDoc([{ type, inl: [{ text: "abc\n" }], indent: 0, attrs: {} }]);
+    assert.equal(plainOf(parseDoc(md)[0]), "abc", type);
+  }
+  assert.equal(plainOf(parseDoc(serializeDoc([{ type: "p", inl: [{ text: "a\\\n" }], indent: 0, attrs: {} }]))[0]), "a\\");
+});

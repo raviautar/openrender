@@ -703,6 +703,8 @@ function guardLine(s) {
 }
 const guardStart = (s) => s.split("\\\n").map(guardLine).join("\\\n");
 function guardEnd(s) {
+  // A line break at the very end of a block has no Markdown: written out it would come back as a stray backslash.
+  s = s.replace(/(?:\\\n)+$/, "");
   s = ATTR_TAIL.test(s) ? s.replace(/\{([^{}]*)\}\s*$/, "\\{$1}") : s;
   return s;
 }
@@ -794,6 +796,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
   let stack = [];       // the content columns of the list items above, by level
   let num = [];         // the next number per level
   let kinds = [];       // the list type last seen per level
+  let renum = [];       // per level: the list's first number changed, so its items write their numbers again
   for (let i = from; i < to; i++) {
     const b = blocks[i];
     const rel = Math.max(0, (b.indent || 0) - base);
@@ -813,7 +816,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
         parts.push({ text });
       }
       i = j - 1;
-      stack = []; num = []; kinds = [];
+      stack = []; num = []; kinds = []; renum = [];
       continue;
     }
     if (LIST_TYPES.includes(b.type)) {
@@ -821,7 +824,9 @@ function serBlocks(blocks, from, to, base, parts, top) {
       stack = stack.slice(0, lvl);
       num = num.slice(0, lvl + 1);
       kinds = kinds.slice(0, lvl + 1);
-      if (b.type === "number" && (kinds[lvl] !== "number" || num[lvl] == null)) num[lvl] = b.start || 1;
+      renum = renum.slice(0, lvl + 1);
+      const first = b.type === "number" && (kinds[lvl] !== "number" || num[lvl] == null);
+      if (first) num[lvl] = b.start || 1;
       // A list of another kind (bulleted, numbered, checklist) right after one starts after a blank line, so the
       // Markdown keeps them apart as the editor does.
       const brk = kinds[lvl] != null && kinds[lvl] !== b.type;
@@ -829,7 +834,11 @@ function serBlocks(blocks, from, to, base, parts, top) {
       const lead = lvl ? " ".repeat(stack[lvl - 1]) : "";
       const n = num[lvl] ?? 1;
       const prev = blocks[i - 1];
-      const reuse = top && b.raw && !b.dirty && lvl === rel && (lvl === 0 || (i > from && prev && !prev.dirty && prev.raw && LIST_TYPES.includes(prev.type)));
+      // The first number of a list is where it counts from. An item that has become first (the one before it gone, or a
+      // paragraph put in between) writes the number the editor shows, not its old one.
+      const reuse = top && b.raw && !b.dirty && lvl === rel && (lvl === 0 || (i > from && prev && !prev.dirty && prev.raw && LIST_TYPES.includes(prev.type)))
+        && !(b.type === "number" && (first || renum[lvl]) && parseInt(b.raw.trimStart(), 10) !== n);
+      if (first) renum[lvl] = !!b.raw && parseInt(b.raw.trimStart(), 10) !== n;
       const text = reuse ? b.raw : serializeBlock(b, { rel, number: n, lead });
       if (b.type === "number") num[lvl] = n + 1;
       const lm = LIST_RE.exec(text.split("\n")[0]);
@@ -837,7 +846,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
       parts.push({ text, tight: true, brk });
       continue;
     }
-    stack = []; num = []; kinds = [];
+    stack = []; num = []; kinds = []; renum = [];
     const reuse = top && b.raw && !b.dirty && rel === 0;
     const text = reuse ? b.raw : serializeBlock(b, { rel });
     if (text) parts.push({ text });
