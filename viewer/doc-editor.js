@@ -653,7 +653,10 @@ export function createEditor(root, opts = {}) {
     if (/^h[123]$/.test(b.type) && off === 0 && len) {
       // Return at the start of a heading opens a line above it.
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
-      replaceBlocks(i, 0, [p]); reconcile(); caret(b.id, 0);
+      replaceBlocks(i, 0, [p]); reconcile();
+      // Right after a folded section the new line belongs to it: the fold opens so it can be seen.
+      if (E.els.get(p.id)?.classList.contains("hidden")) reveal(indexOf(p.id));
+      caret(b.id, 0);
       return;
     }
     if (off === 0 && len) {
@@ -664,7 +667,9 @@ export function createEditor(root, opts = {}) {
       if (nt === "toggle") p.open = true;
       // A numbered list counting from 5 still counts from 5.
       if (b.start) { p.start = b.start; delete b.start; }
-      replaceBlocks(i, 0, [p]); reconcile(); numberAll(); caret(b.id, 0);
+      replaceBlocks(i, 0, [p]); reconcile(); numberAll();
+      if (E.els.get(p.id)?.classList.contains("hidden")) reveal(indexOf(p.id));
+      caret(b.id, 0);
       return;
     }
     // Return inside a heading: both halves stay a heading (at its end the next line is text).
@@ -674,7 +679,8 @@ export function createEditor(root, opts = {}) {
     if (nt === "check") nb.checked = false;
     if (nt === "toggle") nb.open = true;
     draw(b);
-    replaceBlocks(i + 1, 0, [nb]);
+    // Splitting a closed toggle: what it hides stays with the first half.
+    replaceBlocks(b.type === "toggle" && !b.open ? span(i) : i + 1, 0, [nb]);
     reconcile();
     caret(nb.id, 0);
   }
@@ -1344,7 +1350,8 @@ export function createEditor(root, opts = {}) {
         const was = b.indent || 0, sel0 = new Set(selectedBlocks().map((x) => x.id));
         for (let j = i + 1; j < E.blocks.length && (E.blocks[j].indent || 0) > was; j++) {
           const x = E.blocks[j];
-          if (sel0.has(x.id)) continue;
+          // (Selected lines the loop moves itself are left to it; a picture or code under the item comes along.)
+          if (sel0.has(x.id) && isText(x) && !/^h[123]$/.test(x.type)) continue;
           x.indent = Math.max(0, (x.indent || 0) - (was - next)); dirty(x); draw(x);
         }
       }
