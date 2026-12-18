@@ -295,5 +295,8 @@ body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8e
   .strip-item.drop-before::before, .strip-add.drop-before::before { left: -5px; top: 0; bottom: 0; width: 2px; height: auto; }
   .strip-item.drop-after::after { left: auto; right: -5px; top: 0; bottom: 0; width: 2px; height: auto; }
   .layout-pop .lp-grid { grid-template-columns: repeat(3, 1fr); }
+  /* The picker fits a phone: the cards share its width instead of keeping a laptop's 132 px each. */
+  .layout-pop { width: calc(100vw - 16px); max-width: 460px; box-sizing: border-box; }
+  .layout-pop .layout-card { width: auto; min-width: 0; }
   .first-layouts { grid-template-columns: repeat(2, 1fr); }
 }
