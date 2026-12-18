@@ -908,6 +908,30 @@ export function createEditor(root, opts = {}) {
     return false;
   }
 
+  // A web address typed into the words becomes a link when the space or Return after it is typed (www. ones too).
+  // One Undo takes the link back and leaves the words.
+  function autoLink(b, end, caretAt) {
+    if (!isText(b) || !b.inl) return false;
+    const m = /(?:^|[\s(\[])((?:https?:\/\/|www\.)[^\s<>]+)$/i.exec(textOf(b).slice(0, end));
+    if (!m) return false;
+    // Punctuation after the address isn't part of it; a ")" is only when the address opened one (Wikipedia's do).
+    let url = m[1];
+    for (let k; (k = /[.,;:!?'"\u2019\u201d\]]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)); ) url = url.slice(0, -1);
+    if (!/^(?:https?:\/\/|www\.)[\w-]/i.test(url) || url.includes(ATOM)) return false;
+    const start = end - m[1].length, stop = start + url.length;
+    let pos = 0;
+    for (const r of b.inl) {
+      const n = r.atom ? 1 : r.text.length;
+      if (pos < stop && pos + n > start && (r.link || r.code)) return false;
+      pos += n;
+    }
+    remember(true);
+    b.inl = markRuns(b.inl, start, stop, "link", /^www\./i.test(url) ? "https://" + url : url);
+    dirty(b); draw(b); caret(b.id, caretAt);
+    remember(true);
+    return true;
+  }
+
   // ---------- events
 
   root.addEventListener("beforeinput", (e) => {
@@ -969,6 +993,7 @@ export function createEditor(root, opts = {}) {
         e.preventDefault();
         if (fresh === b.id && sel.collapsed && sel.a.off === 0 && !(b.type === "code" ? b.text : textOf(b))) { fresh = null; return; }
         fresh = null;
+        if (sel.collapsed && !sel.a.cell && b.type !== "code") autoLink(b, sel.a.off, sel.a.off);
         remember(true);
         if (!sel.collapsed) deleteSelection(sel);
         enter(getSel() || sel);
@@ -1044,6 +1069,7 @@ export function createEditor(root, opts = {}) {
     el._sig = sigOf(b);
     if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
     if (e.inputType === "insertText" && /[*_`~]$/.test(e.data || "") && !sel.a.cell && inlineShortcut(b, sel.a.off)) { changed("type"); return; }
+    if (e.inputType === "insertText" && e.data === " " && !sel.a.cell && autoLink(b, sel.a.off - 1, sel.a.off)) { changed("type"); return; }
     emptyState();
     if (e.inputType === "insertText" && e.data === "/" && isText(b)) {
       const before = textOf(b).slice(0, sel.a.off - 1);
