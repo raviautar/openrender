@@ -548,11 +548,18 @@ export function initDocSide(ctx) {
   }
 
   // Every suggestion on this tab at once, one after the other; those whose words are gone are left for a look.
+  let deciding = false;
   async function decideAll(what) {
+    if (deciding) return;
+    deciding = true;
+    for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = true;
+    try { await decideAllNow(what); } finally { deciding = false; for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = false; }
+  }
+  async function decideAllNow(what) {
     await flushSuggestions();
     await ctx.flush?.();
     // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
-    const rank = (x) => (x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
+    const rank = (x) => (x.kind === "group" ? Math.min(...(x.parts || []).map(rank), 1) : x.kind === "add" || x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
     let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-")).sort((x, y) => rank(x) - rank(y));
     let done = 0;
     // A second pass for those that couldn't go yet: another one's change may have made their place again.
@@ -565,7 +572,7 @@ export function initDocSide(ctx) {
       list = failed;
     }
     const left = list.length;
-    if (S.active && !S.items.some((y) => y.id === S.active.id)) S.active = null;
+    if (S.active?.kind === "sg" && !S.items.some((y) => y.id === S.active.id)) S.active = null;
     refresh(); renderPanel();
     const verb = what === "accept" ? "Accepted" : "Rejected";
     toast(left ? `${verb} ${done}. ${left} couldn't be (their words changed): open them to look` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
@@ -708,7 +715,7 @@ export function initDocSide(ctx) {
     const bi = E.indexOf(b.id);
     // Words selected inside your own suggested words: typing or deleting changes those words, nothing else.
     const own = !sel.collapsed && sel.a.ins && sel.a.ins === sel.f.ins ? S.items.find((x) => x.id === sel.a.ins && mine(x)) : null;
-    if (own && (/^insert/.test(t) || /^delete/.test(t))) {
+    if (own && (/^(insertText|insertReplacementText|insertFromPaste|insertFromDrop)$/.test(t) || /^delete/.test(t))) {
       e.preventDefault();
       const text = /^insert/.test(t) ? (e.data ?? e.dataTransfer?.getData("text/plain") ?? "") : "";
       const x0 = Math.min(sel.a.insOff, sel.f.insOff), x1 = Math.max(sel.a.insOff, sel.f.insOff);
@@ -748,7 +755,7 @@ export function initDocSide(ctx) {
       }
       // Option/Ctrl+Backspace takes a word, Cmd+Backspace the line up to the caret: one deletion over all of it
       // (joined to the person's deletion right next to it), not one letter.
-      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins && !(back && mineAt(b.id, sel)?.off > 0)) {
+      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins && !(back && /Word/.test(t) && mineAt(b.id, sel)?.off > 0)) {
         const p = plainOf(b), off = sel.a.off;
         let a0 = off, a1 = off;
         if (/Line/.test(t)) { if (back) a0 = 0; else a1 = p.length; }

@@ -897,6 +897,8 @@ export function createEditor(root, opts = {}) {
     if (t.startsWith("format")) { e.preventDefault(); return; }
     const sel = getSel();
     if (!sel) { e.preventDefault(); return; }
+    // While an input method composes, the browser writes the letters; compositionend turns them into a suggestion.
+    if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t))) return;
     if (opts.suggesting?.()) { opts.onSuggestInput?.(e, sel, api); return; }
     const multi = sel.a.bid !== sel.f.bid;
     if (t === "insertFromDrop") { e.preventDefault(); return; }
