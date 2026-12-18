@@ -48,10 +48,11 @@ body.doc-panel-open .subbar { right: 360px; }
 #doc-mode-btn.suggesting { color: var(--doc-ins); }
 
 .doc-wrap {
-  position: relative; display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 680px) minmax(64px, 1fr);
+  position: relative; display: grid; grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(340px, 1fr);
   min-height: 100%;
 }
-body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(64px, 1fr); }
+/* the right column keeps room for a whole margin card (40px + 290px); when the stage narrows, the left side gives way first */
+body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(340px, 1fr); }
 .doc-page {
   grid-column: 2; min-width: 0; padding: 56px 20px 180px;
   --doc-head-font: var(--doc-serif); --doc-body-font: var(--doc-sans);
@@ -88,6 +89,9 @@ body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax
 .blk[data-type="h1"], .blk[data-type="h2"], .blk[data-type="h3"] { display: flex; align-items: baseline; gap: 6px; }
 .blk[data-type="h1"] .tx, .blk[data-type="h2"] .tx, .blk[data-type="h3"] .tx { font-family: var(--doc-head-font); font-weight: 500; line-height: 1.3; color: var(--ink); min-width: 2px; }
 .blk[data-type="h1"] { margin-top: 26px; } .blk[data-type="h1"] .tx { font-size: 25px; }
+body.doc-title-dup .doc-title { display: none; }
+body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child { margin-top: 0; margin-bottom: 10px; }
+body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-size: 34px; line-height: 1.2; letter-spacing: -0.01em; }
 .blk[data-type="h2"] { margin-top: 20px; } .blk[data-type="h2"] .tx { font-size: 20.5px; }
 .blk[data-type="h3"] { margin-top: 14px; } .blk[data-type="h3"] .tx { font-size: 17px; font-weight: 600; }
 .doc-blocks .blk:first-child { margin-top: 0; }
@@ -439,7 +443,8 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 
 @media (max-width: 900px) {
-  .doc-wrap { grid-template-columns: 16px minmax(0, 1fr) 16px; }
+  .doc-wrap, body.doc-outline-on .doc-wrap { grid-template-columns: 16px minmax(0, 1fr) 16px; }
+  .doc-outline-pinned { display: none; }
   .doc-margin { grid-column: 2; grid-row: 2; }
   .mcard { position: relative; left: 0; transform: none !important; margin-bottom: 10px; max-width: none; width: auto; }
   .doc-outline-mark { display: none; }

@@ -67,7 +67,7 @@ export async function startDoc(A, ctx) {
   const E = createEditor(stage.querySelector(".doc-editor"), {
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
     onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); sideSoon(); },
-    onSelection: (sel) => { bars.showBar(sel); bars.slashTyped(sel); },
+    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel) => bars.slashTyped(sel),
     onKey: (e) => {
@@ -118,6 +118,25 @@ export async function startDoc(A, ctx) {
   let sideTimer = null;
   const sideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => side.refresh(), 150); };
 
+  // The dock floats over the bottom of the page: a caret that would sit under it (typing down the page) scrolls the page
+  // up so the line being written stays clear of it.
+  let clearTimer = 0;
+  function keepCaretClear() {
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => {
+      const sel = getSelection();
+      if (!sel.rangeCount || !sel.isCollapsed || !stage.contains(sel.anchorNode)) return;
+      const dock = document.querySelector(".doc-dock");
+      if (!dock || !dock.getClientRects().length) return;
+      const r = sel.getRangeAt(0);
+      let rect = r.getClientRects()[0] || r.getBoundingClientRect();
+      if (!rect || (!rect.height && !rect.top)) { const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement; rect = el?.getBoundingClientRect(); }
+      if (!rect) return;
+      const top = dock.getBoundingClientRect().top - 16;
+      if (rect.bottom > top && rect.top < innerHeight) stage.scrollTop += rect.bottom - top;
+    }, 0);
+  }
+
   // ---------- fonts
 
   function applyFonts() {
@@ -153,7 +172,7 @@ export async function startDoc(A, ctx) {
     if (!v || v === A.title) return;
     try { const a = await api.patch(A.id, { title: v }); A.title = a.title; ctx.renamed?.(a); } catch (e) { toast(e.message, { error: true }); }
   }
-  hooks.renamed = (title) => { A.title = title; showTitle(); };
+  hooks.renamed = (title) => { A.title = title; showTitle(); hooks.dupTitle?.(); };
 
   // ---------- tabs
 
@@ -324,7 +343,17 @@ export async function startDoc(A, ctx) {
     });
     el.querySelector(".ol-pin input")?.addEventListener("change", (e) => { setPinned(e.target.checked); });
   }
+  // A tab whose first block is a # heading that repeats the doc's title (what agents write) shows the title once:
+  // the heading takes the title's place and size.
+  function dupTitle() {
+    const b = E.blocks[0];
+    const dup = !!b && b.type === "h1" && !!A.title && A.title !== DEFAULT_TITLE && plainOf(b).trim() === A.title.trim()
+      && document.activeElement !== titleEl;
+    document.body.classList.toggle("doc-title-dup", dup);
+  }
+  hooks.dupTitle = dupTitle;
   function renderOutline() {
+    dupTitle();
     if (outlineCard) { outlineCard.innerHTML = outlineHtml(true); }
     pinned.hidden = !showOnPage;
     document.body.classList.toggle("doc-outline-on", showOnPage);
@@ -600,7 +629,7 @@ export async function startDoc(A, ctx) {
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      { label: "Rename", icon: "edit", onSelect: () => { titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
+      { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
       { label: "Refresh", icon: "refresh", onSelect: () => H.refresh() },
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [

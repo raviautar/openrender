@@ -29,6 +29,16 @@ export function cloneBlock(b) {
 const isText = (b) => b && TEXT_TYPES.includes(b.type);
 const CHEV = '<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 const INFO = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>';
+// Each kind of callout has its own mark, as in GitHub's alerts: note an i, tip a bulb, important a speech bubble,
+// warning a triangle, caution an octagon.
+const svg16 = (d) => `<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+export const CALLOUT_ICONS = {
+  note: INFO,
+  tip: svg16('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>'),
+  important: svg16('<path d="M4.5 5.5a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h0a1 1 0 0 1-1-1z"/><path d="M12 7.8v4.2M12 14.3v.2"/>'),
+  warning: svg16('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 16.8v.2"/>'),
+  caution: svg16('<path d="M8.3 3.5h7.4l5.3 5.3v7.4l-5.3 5.3H8.3L3 16.2V8.8z"/><path d="M12 8v5M12 15.8v.2"/>'),
+};
 const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
 const LANGS = ["auto", "plain", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
@@ -139,7 +149,7 @@ export function createEditor(root, opts = {}) {
         el.innerHTML = `<span class="mk tg" ${ce} role="button" aria-expanded="${!!b.open}" aria-label="${b.open ? "Close" : "Open"}">${CHEV}</span>${tx()}`;
         if (b.open) el.classList.add("open");
         break;
-      case "callout": el.innerHTML = `<span class="mk co" ${ce}>${INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
+      case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
       case "code": {
         const lang = b.lang || "auto";

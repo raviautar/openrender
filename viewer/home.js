@@ -288,7 +288,7 @@ function docThumb(p) {
   const row = (l) => {
     const ind = l.n ? ` style="margin-left:${l.n * 8}px"` : "";
     if (l.k === "divider") return '<hr>';
-    const mk = l.k === "bullet" ? "• " : l.k === "number" ? "1. " : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
+    const mk = l.k === "bullet" ? "• " : l.k === "number" ? `${l.num || 1}. ` : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
     return `<div class="dl dl-${esc(l.k)}"${ind}>${esc(mk + l.t)}</div>`;
   };
   return `<div class="sheet portrait docsheet"><div class="dt">${esc(p.title && p.title !== "Untitled document" ? p.title : "")}</div>${lines.map(row).join("") || '<div class="dl dl-empty"></div>'}</div>`;

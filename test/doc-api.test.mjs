@@ -360,3 +360,26 @@ test("the gallery preview shows the top of the first tab", async () => {
   assert.equal(item.preview.doc, true);
   assert.deepEqual(item.preview.lines.map((l) => [l.k, l.t]), [["h1", "Heading"], ["p", "First words."]]);
 });
+
+test("the gallery preview numbers a numbered list as the doc does, and shows a title once", async () => {
+  const { a, base } = await newDoc("Gaps");
+  const h = (await j("GET", `${base}/tabs/t1`)).v.hash;
+  await j("PUT", `${base}/tabs/t1`, { markdown: "# Gaps\n\n## Theirs\n\n1. one\n2. two\n\n## Ours\n\n3. three\n4. four\n\n- a\n\n1. again\n", base: h });
+  const item = (await j("GET", "/api/artifacts")).v.find((x) => x.id === a.id);
+  assert.deepEqual(item.preview.lines.map((l) => [l.k, l.num ?? null, l.t]), [
+    ["h2", null, "Theirs"], ["number", 1, "one"], ["number", 2, "two"], ["h2", null, "Ours"], ["number", 3, "three"], ["number", 4, "four"],
+    ["bullet", null, "a"], ["number", 1, "again"],
+  ]);
+});
+
+test("exports show a title once when the tab starts with it as a # heading", async () => {
+  const { base } = await newDoc("Gaps to discuss");
+  const h = (await j("GET", `${base}/tabs/t1`)).v.hash;
+  await j("PUT", `${base}/tabs/t1`, { markdown: "# Gaps to discuss\n\nWords.\n", base: h });
+  const md = await (await fetch(`${S.url}${base}/export?format=md`)).text();
+  assert.equal(md, "# Gaps to discuss\n\nWords.\n");
+  const html = await (await fetch(`${S.url}${base}/export?format=html`)).text();
+  assert.equal(html.match(/Gaps to discuss<\/h1>/g).length, 1);
+  const files = unzipStored(Buffer.from(await (await fetch(`${S.url}${base}/export?format=docx`)).arrayBuffer()));
+  assert.equal(files["word/document.xml"].toString().match(/Gaps to discuss/g).length, 1);
+});
