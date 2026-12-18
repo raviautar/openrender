@@ -10,6 +10,7 @@
 }
 /* Details › Hide header for session: the top bar slides away, the rest moves up; a small button brings it back */
 body.oa-noheader { --top-h: 0px; --bars-h: var(--sub-h); }
+@media (pointer: coarse), (max-width: 640px) { :root { --top-h: 52px; --sub-h: 48px; } }
 body.oa-noheader .topbar { height: 44px; transform: translateY(-100%); visibility: hidden; }
 .topbar { transition: transform 0.18s ease-out, visibility 0.18s; }
 .oa-showheader {
@@ -327,8 +328,8 @@ body.play-open #zoom, body.play-open #labels, body.play-open #overlay { display:
 body.play-open .c-pins { display: none !important; }
 .play-left, .play-right { display: flex; align-items: center; gap: 4px; }
 .play-left[hidden], .play-right[hidden] { display: none; }
-.play-screen { gap: 4px; font-weight: 500; max-width: 46vw; }
-.play-screen .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.play-screen { gap: 4px; font-weight: 500; max-width: 46vw; min-width: 0; flex-shrink: 1; }
+.play-screen .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .play-right .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--surface-2); }
 .play-right .seg button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12.5px; cursor: pointer; }
 .play-right .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
@@ -397,6 +398,12 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .toolbar .icon-btn { flex: none; width: 28px; }
   .toolbar .ask { flex: none; font-size: 0; gap: 0; padding: 0 7px; }
   #zoom { bottom: 66px; }
+  /* a board opened full size: its name gives way to the buttons rather than running under them; iPhone Safari
+     has no full screen for a page, so no button for it */
+  .subbar .left { flex: 1 1 auto; }
+  .subbar .right { flex: none; }
+  .play-left { min-width: 0; }
+  .play-right [data-p="full"], .play-right [data-p="reload"] { display: none; }
 }
 /* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
