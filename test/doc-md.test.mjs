@@ -193,3 +193,12 @@ test("a bare web address reads as a link and is written back bare; one taken off
   assert.equal(parseDoc(plain)[0].inl.some((r) => r.link), false);
   assert.equal(plainOf(parseDoc(plain)[0]), "see https://z.io and www.a.io");
 });
+
+test("a picture made smaller is written as an <img> with its width and read back the same", () => {
+  const md = serializeDoc([{ type: "image", src: "assets/a b.png", alt: 'a "pic" & b', width: 50, indent: 0, attrs: {} }]);
+  assert.equal(md, '<img src="assets/a b.png" alt="a &quot;pic&quot; &amp; b" width="50%">\n');
+  const b = parseDoc(md)[0];
+  assert.deepEqual([b.type, b.src, b.alt, b.width], ["image", "assets/a b.png", 'a "pic" & b', 50]);
+  assert.equal(canon("text\n<img src=\"x.png\" width=\"300\">\nmore\n"), "text\n\n![](x.png)\n\nmore\n");
+  assert.match(docHtml(parseDoc(md)), /style="width:50%/);
+});

@@ -197,6 +197,7 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 .blk[data-type="image"] figure { margin: 8px 0; }
 .blk[data-type="image"] img, .blk[data-type="image"] video { display: block; max-width: 100%; border-radius: 6px; }
 .blk[data-type="image"] figure.broken img { display: none; }
+.blk[data-type="image"] img.sized { margin: 0 auto; height: auto; }
 .img-broken {
   display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 8px; border: 1px dashed var(--line-strong);
   background: var(--surface-2); color: var(--muted); font-size: 13px;

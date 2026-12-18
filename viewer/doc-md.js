@@ -635,6 +635,15 @@ function parseLines(lines, from, to, base, top) {
       levels = [];
       continue;
     }
+    if ((m = /^<img\s[^>]*>\s*$/i.exec(t)) && /\ssrc="[^"]+"/i.test(t)) {
+      const at = (k) => { const x = new RegExp(`\\s${k}="([^"]*)"`, "i").exec(t); return x ? unescHtml(x[1]) : ""; };
+      const b = { type: "image", src: at("src"), alt: at("alt"), video: false };
+      const w = /^(\d{1,3})%?$/.exec(at("width"));
+      if (w && +w[1] > 0 && +w[1] < 100) b.width = +w[1];
+      add(b, start, ++i);
+      levels = [];
+      continue;
+    }
     if ((m = /^!\[((?:\\.|[^\]\\])*)\]\((<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\)\s*$/.exec(t))) {
       const alt = m[1].replace(/\\(.)/g, "$1"), src = unescapeUrl(m[2]);
       add({ type: "image", src, alt, video: alt.toLowerCase() === "video" || VIDEO.test(src) }, start, ++i);
@@ -707,7 +716,7 @@ function parseLines(lines, from, to, base, top) {
 }
 
 function startsBlock(line) {
-  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
+  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|<img\s|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
     || /^ {0,3}([-*_])( *\1){2,} *$/.test(line) || /^\s*\{(header|borders|width)=/.test(line);
 }
 
@@ -792,6 +801,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
     case "divider": return "---";
     case "toc": return "[[toc]]";
     case "image": {
+      // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same.
+      if (b.width && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}" width="${b.width}%">`;
       const alt = b.video ? "video" : String(b.alt || "").replace(/[[\]\\]/g, (c) => "\\" + c);
       const src = /[\s()<>]/.test(b.src) ? `<${b.src}>` : b.src;
       return `![${alt}](${src})`;
@@ -1048,7 +1059,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "divider": out.push("<hr>"); break;
       case "toc": out.push(`<nav class="toc"><ul>${hs.map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
       case "image":
-        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"></figure>`);
+        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"${b.width ? ` style="width:${b.width}%;margin:0 auto;display:block"` : ""}></figure>`);
         break;
       case "toggle": {
         let j = i + 1;
@@ -1108,4 +1119,8 @@ export function docPage(title, blocks, { assetUrl } = {}) {
 ${docHtml(blocks, { assetUrl })}
 </main></body></html>
 `;
+}
+
+function unescHtml(s) {
+  return String(s).replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'" })[e]);
 }
