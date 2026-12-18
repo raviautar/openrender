@@ -6,9 +6,13 @@ import fs from "node:fs";
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
 // server written as localhost.
 const BASE = (process.env.OPENRENDER_URL || "http://127.0.0.1:4321").replace(/\/+$/, "");
+// OPENRENDER_TOKEN: an agent key from the hosted site's Connect page (ort_...), sent as a Bearer token, so the same
+// commands work on a hosted account (OPENRENDER_URL=https://openrender-site.vercel.app).
+const TOKEN = (process.env.OPENRENDER_TOKEN || "").trim();
 const LINK = ((process.env.OPENRENDER_PUBLIC_URL || "").trim() || BASE.replace("//127.0.0.1", "//localhost")).replace(/\/+$/, "");
 
-const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, set OPENRENDER_URL to change; links use OPENRENDER_PUBLIC_URL when set)
+const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, set OPENRENDER_URL to change; links use OPENRENDER_PUBLIC_URL when set;
+  for a hosted account set OPENRENDER_URL to the site and OPENRENDER_TOKEN to an agent key from its Connect page)
 
   openrender help                          this text
   openrender list [--json]                 every artifact: id, type, title, last change
@@ -75,7 +79,7 @@ async function call(method, p, body, { raw = false, type } = {}) {
   try {
     res = await fetch(BASE + p, {
       method,
-      headers: body == null ? {} : { "content-type": type || "application/json" },
+      headers: { ...(body == null ? {} : { "content-type": type || "application/json" }), ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}) },
       body: body == null ? undefined : (type ? body : JSON.stringify(body)),
     });
   } catch (e) {
