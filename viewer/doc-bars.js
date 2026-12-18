@@ -348,6 +348,9 @@ export function initDocBars(ctx) {
   }
   function linkCard(anchor, value) {
     const sel = E.lastSel;
+    // Under the words being linked, not over them.
+    const gs = getSelection(), wr = gs.rangeCount && E.root.contains(gs.anchorNode) ? gs.getRangeAt(0).getBoundingClientRect() : null;
+    if (wr && (wr.width || wr.height)) anchor = { left: wr.left, top: wr.top, bottom: wr.bottom };
     const c = openCard(anchor, `<form class="lk"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste or type a link" value="${esc(value)}" aria-label="Link"><button type="submit" class="btn primary">Apply</button></form>`);
     const input = c.querySelector("input");
     input.focus();
@@ -358,6 +361,8 @@ export function initDocBars(ctx) {
       closeCard();
       if (sel) E.setSel(sel.a, sel.f);
       E.setMark("link", v || null);
+      // Typing goes on after the linked words; they stay as they are.
+      if (sel) E.setSel(sel.f);
     });
   }
 
