@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, tab(), user(), stage, margin, toast, onPanel(which), showVersion}
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
-import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
 import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox } from "./send-box.js";
@@ -37,7 +37,7 @@ export function initDocSide(ctx) {
   { const saved = store.get("new"); if (saved?.anchor) draft = { anchor: saved.anchor, tab: saved.tab, text: saved.text, kept: true }; }
   const margin = ctx.margin;
   const me = () => ({ name: threads.state.user?.name || "You", kind: "person" });
-  const mine = (s) => s.author?.kind === "person" && s.author?.name === me().name;
+  const mine = (s) => s.author?.kind === "person" && sameName(s.author?.name, me().name);
 
   // ---------- loading suggestions
 

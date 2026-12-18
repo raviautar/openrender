@@ -354,6 +354,12 @@ export function shownBottom() {
 // the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the
 // scroller the caret is in, so the words stay where iOS put them and the bars stay.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
+  // iPhone Safari zooms the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a name),
+  // and the bars go off screen. maximum-scale stops that; iOS still lets a person pinch the page bigger.
+  if (/iPhone|iPod/.test(navigator.userAgent)) {
+    const m = document.querySelector('meta[name="viewport"]');
+    if (m && !/maximum-scale/.test(m.content)) m.content += ", maximum-scale=1";
+  }
   window.addEventListener("scroll", () => {
     const d = window.scrollY;
     if (d <= 0 || getComputedStyle(document.body).overflowY !== "hidden") return;   // a page that scrolls (home) keeps it
@@ -365,6 +371,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
       el = el.parentElement;
     }
     if (!el || el === document.body || el === document.documentElement) return;
+    if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear
     window.scrollTo(0, 0);
     el.scrollTop += d;
   }, { passive: true });

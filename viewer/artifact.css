@@ -325,7 +325,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .play-holder iframe { display: block; width: 100%; height: 100%; border: 0; }
 body.play-open .subbar .left > :not(.play-left), body.play-open #play-split { display: none !important; }
 body.play-open #zoom, body.play-open #labels, body.play-open #overlay { display: none !important; }
-body.play-open #pins { display: none !important; }
+body.play-open #pins > .pin, body.play-open #pins > .c-hover { display: none !important; }   /* a thread opened from the list still shows */
 .play-left, .play-right { display: flex; align-items: center; gap: 4px; }
 .play-left[hidden], .play-right[hidden] { display: none; }
 .play-screen { gap: 4px; font-weight: 500; max-width: 46vw; min-width: 0; flex-shrink: 1; }
@@ -431,7 +431,7 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .board-label button { position: relative; }
   .board-label .icon { gap: 12px; }
   /* New doc from inside a doc, and Add slide (the strip under the slide has its +), wait for the laptop */
-  #doc-new-btn, #add-slide-btn { display: none !important; }
+  #doc-new-btn, #add-slide-btn, #sx-new-btn { display: none !important; }
   .board-label button::before { content: ""; position: absolute; inset: -10px -6px; }
 }
 .toolbar .tools-toggle { display: none; }

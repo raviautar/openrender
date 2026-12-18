@@ -181,7 +181,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!p) return;
     const s = host.toScreen(p.x, p.y), A = shownArea(), h = card.offsetHeight;
     const at = cardSpot(s, { w: card.offsetWidth, h }, A);
-    const covers = at.y < s.y && at.y + h > s.y - PIN;
+    const covers = at.y < s.y && at.y + h > s.y - PIN && at.x < s.x + PIN && at.x + card.offsetWidth > s.x;
     if (s.y <= A.H - GAP && s.y - PIN >= 0 && !covers) return;
     const T = h + PIN + 3 * GAP <= A.H ? A.H - 2 * GAP : PIN + 2 * GAP;
     const z = host.z();

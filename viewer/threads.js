@@ -117,9 +117,12 @@ export const me = () => ME;
 const photoUrl = (v) => (typeof v === "string" && /^https:\/\/[^\s"'<>]+$/.test(v) ? v : null);
 // An author as shown: the person on this page when it is them, by name or by "You" (what a person was called
 // before the server knew their name; one person writes on a server, so it is them).
+// A name is the person's own when it matches, or is a whole email address whose name part matches (an email sign-up
+// was called by the whole address before it was called by its name part).
+export const sameName = (a, b) => a === b || (typeof a === "string" && a.includes("@") && a.split("@")[0] === b);
 export function shown(author) {
   if (!author || author.kind === "agent" || !ME) return author;
-  if (author.name !== ME.name && author.name !== "You" && author.name) return author;
+  if (!sameName(author.name, ME.name) && author.name !== "You" && author.name) return author;
   return { ...author, name: ME.name, avatar: photoUrl(author.avatar) || ME.avatar };
 }
 // What goes inside an avatar circle: the person's photo, else the first letter of their name. A photo that won't
