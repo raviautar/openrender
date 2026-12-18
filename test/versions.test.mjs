@@ -219,3 +219,20 @@ test("the one versions path works for every type, and a duplicate starts its own
   assert.deepEqual(await ok("GET", "/api/artifacts/demo/versions"), []);
   assert.equal((await call("POST", "/api/artifacts/demo/versions/v1/restore", {})).status, 403);
 });
+
+test("a change and its undo in the same minute leave no version behind", async () => {
+  const id = await make("design");
+  await ok("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "Home" }, html: board("<h1>Home</h1>") }] });
+  assert.equal((await ok("GET", `/api/artifacts/${id}/versions`)).length, 1);
+  tick(VERSION_MS + 1);
+  await ok("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.update", file: "Home.dc.html", set: { x: 200 } }] });
+  assert.equal((await ok("GET", `/api/artifacts/${id}/versions`)).length, 2, "the move is a version");
+  tick(10e3);
+  await ok("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.update", file: "Home.dc.html", set: { x: 0 } }] });
+  const list = await ok("GET", `/api/artifacts/${id}/versions`);
+  assert.equal(list.length, 1, "undone within the minute: back to one version");
+  assert.equal(list[0].current, true);
+  tick(VERSION_MS + 1);
+  await ok("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.update", file: "Home.dc.html", set: { x: 50 } }] });
+  assert.equal((await ok("GET", `/api/artifacts/${id}/versions`)).length, 2, "later changes still make versions");
+});

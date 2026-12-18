@@ -5,6 +5,7 @@
 // source: {search(q) -> Promise<[{label, pageName?, go()}]>}
 
 import { icon } from "./ui.js";
+import { K } from "./keys.js";
 import * as B from "./board-source.js";
 
 export function initFind(source) {
@@ -17,7 +18,7 @@ export function initFind(source) {
     el.setAttribute("role", "search");
     el.innerHTML = `<span class="fic">${icon("search", 15)}</span><input type="search" placeholder="Find on every page" aria-label="Find on every page" spellcheck="false">
       <span class="count" aria-live="polite"></span>
-      <button type="button" class="icon-btn" data-f="prev" aria-label="Previous" data-tip="Previous  ⇧↵">${icon("up", 15)}</button>
+      <button type="button" class="icon-btn" data-f="prev" aria-label="Previous" data-tip="Previous  ${K("⇧↵")}">${icon("up", 15)}</button>
       <button type="button" class="icon-btn" data-f="next" aria-label="Next" data-tip="Next  ↵">${icon("down", 15)}</button>
       ${source.replace ? `<button type="button" class="icon-btn" data-f="more" aria-label="Replace" aria-expanded="false" data-tip="Replace">${icon("edit", 15)}</button>` : ""}
       <button type="button" class="icon-btn" data-f="close" aria-label="Close find" data-tip="Close  Esc">${icon("x", 15)}</button>`;

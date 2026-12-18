@@ -11,6 +11,7 @@
 
 import { icon, esc, toast, confirmDialog, openMenu, store } from "./ui.js";
 import { pageTree, subtreeIds, siblingsOf, randomId } from "./canvas-ops.js";
+import { K } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -35,6 +36,8 @@ export function initPageList(host) {
 
   function render() {
     if (ul.querySelector("input")) return;   // a name is being typed
+    // The row with the keyboard keeps it through a redraw (a change made meanwhile, here or by the agent).
+    const a = document.activeElement, had = ul.contains(a) ? (a.dataset?.page || (a.classList?.contains("new-page") ? "+" : null)) : null;
     const pages = host.pages();
     const cur = host.current();
     const count = $("#page-count");
@@ -54,6 +57,7 @@ export function initPageList(host) {
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(p.id === cur));
       li.dataset.page = p.id;
+      li.tabIndex = -1;
       if (host.nested) li.style.paddingLeft = 9 + depth * 16 + "px";
       const kids = host.nested && hasKids.has(p.id);
       const fold = host.nested
@@ -85,15 +89,74 @@ export function initPageList(host) {
         openMenu(null, menuItems(p), { x: e.clientX, y: e.clientY });
       });
       if (!host.readOnly()) li.querySelector(".pname").addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(pageClick); rename(p.id); });
+      if (!host.readOnly()) li.addEventListener("pointerdown", (e) => dragRow(e, li, p));
       ul.append(li);
     }
     if (!host.readOnly()) {
       const add = document.createElement("li");
       add.className = "new-page";
+      add.tabIndex = -1;
       add.innerHTML = `<span class="tick">${icon("plus", 14)}</span><span>New page</span>`;
       add.addEventListener("click", (e) => { e.stopPropagation(); addPage(null); });
       ul.append(add);
     }
+    if (had) (had === "+" ? ul.querySelector(".new-page") : [...ul.children].find((li) => li.dataset.page === had))?.focus({ preventScroll: true });
+  }
+
+  // A row dragged up or down among its sibling pages: a line shows where it goes, and it moves there on release
+  // (one undo step, as Move up and Move down). A mouse or pen; a finger scrolls the list.
+  let dragged = false;
+  ul.addEventListener("click", (e) => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  function dragRow(e, li, p) {
+    if (e.button !== 0 || e.pointerType === "touch" || e.target.closest("button, input")) return;
+    const sibs = siblingsOf(host.pages(), p.id);
+    const from = sibs.findIndex((q) => q.id === p.id);
+    if (sibs.length < 2 || from < 0) return;
+    const y0 = e.clientY;
+    let on = false, line = null, slot = from;
+    const rowOf = (id) => [...ul.children].find((x) => x.dataset.page === id);
+    const move = (ev) => {
+      if (!on) {
+        if (Math.abs(ev.clientY - y0) < 5) return;
+        on = true;
+        clearTimeout(pageClick);
+        li.classList.add("pdragging");
+        line = document.createElement("div");
+        line.className = "pdrop";
+        ul.append(line);
+      }
+      ev.preventDefault();
+      // The slot: before the first sibling whose middle is below the pointer (its subpages go with it).
+      const rows = sibs.map((q) => rowOf(q.id));
+      slot = rows.findIndex((r) => r && ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
+      if (slot < 0) slot = sibs.length;
+      const ur = ul.getBoundingClientRect();
+      let y;
+      if (slot < sibs.length) y = rows[slot].getBoundingClientRect().top - 1;
+      else {
+        const last = sibs[sibs.length - 1].id;
+        const block = new Set(subtreeIds(host.pages(), last));
+        const tail = [...ul.children].filter((x) => block.has(x.dataset.page)).pop() || rows[rows.length - 1];
+        y = tail.getBoundingClientRect().bottom + 1;
+      }
+      line.style.top = y - ur.top + ul.scrollTop - 1 + "px";
+    };
+    const end = (ev) => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", end, true);
+      removeEventListener("pointercancel", end, true);
+      if (!on) return;
+      line?.remove();
+      li.classList.remove("pdragging");
+      dragged = true;
+      setTimeout(() => { dragged = false; }, 0);
+      if (ev.type === "pointercancel") return;
+      const at = slot > from ? slot - 1 : slot;
+      if (at !== from) host.commit([{ op: "page.move", id: p.id, at }], { label: "Move page" });
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", end, true);
+    addEventListener("pointercancel", end, true);
   }
 
   function menuItems(p) {
@@ -190,7 +253,7 @@ export function initPageList(host) {
     const subs = ids.length - 1;
     const parts = [];
     if (subs) parts.push(`${subs} subpage${subs === 1 ? "" : "s"}`);
-    if (held.boards) parts.push(`${held.boards} board${held.boards === 1 ? "" : "s"}`);
+    if (held.boards) parts.push(`${held.boards} artboard${held.boards === 1 ? "" : "s"}`);
     if (held.notes) parts.push(`${held.notes} note${held.notes === 1 ? "" : "s"}`);
     if (held.items) parts.push(`${held.items} item${held.items === 1 ? "" : "s"}`);
     if (parts.length) {
@@ -198,7 +261,7 @@ export function initPageList(host) {
       const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
       const many = subs + (held.boards || 0) + (held.notes || 0) + (held.items || 0) > 1;
       const ok = await confirmDialog({
-        title: `Delete “${page.name}”?`, body: `It holds ${what}, which ${many ? "go" : "goes"} with it. ⌘Z brings ${subs ? "them" : "the page"} back.`, confirm: "Delete page", danger: true,
+        title: `Delete “${page.name}”?`, body: `It holds ${what}, which ${many ? "go" : "goes"} with it. ${K("⌘Z")} brings ${subs ? "them" : "the page"} back.`, confirm: "Delete page", danger: true,
       });
       if (!ok) return;
     }
@@ -214,13 +277,42 @@ export function initPageList(host) {
     }
   }
 
+  // The keyboard: ↑ ↓ (Home, End) walk the rows, Enter or Space opens a page (or makes a new one), F2 renames,
+  // Escape closes the list and gives the keyboard back to the page button.
+  ul.addEventListener("keydown", (e) => {
+    const li = e.target.closest?.("li");
+    // A button in a row (its ⋯) has the keyboard: its keys are no design's (Backspace deleted what was selected behind).
+    if (li && e.target !== li) { if (!e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.key !== "Tab") e.stopPropagation(); return; }
+    if (!li) return;
+    const rows = [...ul.querySelectorAll(":scope > li")];
+    const at = rows.indexOf(li);
+    const to = (i) => { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus(); };
+    if (!e.metaKey && !e.ctrlKey) e.stopPropagation();   // arrows would nudge the selection; ⌘Z and the like still work
+    if (e.key === "ArrowDown") to(at + 1);
+    else if (e.key === "ArrowUp") to(at - 1);
+    else if (e.key === "Home") to(0);
+    else if (e.key === "End") to(rows.length - 1);
+    else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (li.classList.contains("new-page")) { addPage(null); return; }
+      toggle(false);
+      host.go(li.dataset.page);
+      $("#page-button").focus();
+    } else if (e.key === "F2" && li.dataset.page && !host.readOnly()) { e.preventDefault(); rename(li.dataset.page); }
+    else if (e.key === "Escape") { e.preventDefault(); toggle(false); $("#page-button").focus(); }
+  });
+
   function toggle(open) {
     open = open ?? ul.hidden;
     ul.hidden = !open;
+    // A closed list keeps no keyboard (some browsers leave it on a hidden row, which would take the design's keys).
+    if (!open && ul.contains(document.activeElement)) document.activeElement.blur();
     $("#page-button").setAttribute("aria-expanded", String(open));
     if (open) {
       render();
-      ul.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+      const sel = ul.querySelector('[aria-selected="true"]');
+      sel?.scrollIntoView({ block: "nearest" });
+      sel?.focus({ preventScroll: true });
     }
   }
 

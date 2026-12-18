@@ -1,8 +1,8 @@
 // OpenRender play mode for a design: one board, live, at #play-<board>. Links inside it to another board open that
 // board here, and the browser's back and forward walk through them. The second bar holds ← (back to the canvas) and
 // the screen's name with a menu of every board on its page, then full screen, Fill | Fit, reload, and the bar's own
-// tweaks, comments and Share. Fit shows the board centred at its own width and the full height; Fill gives it the
-// whole area. Either way the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
+// tweaks, comments and Share. Fit shows the board at its own size, scaled down to the window when it is bigger, centred
+// (playFit); Fill gives it the whole area. Either way the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
 // is_interactive) and the static artboards.
 
 import { icon, esc, openMenu } from "./ui.js";
@@ -29,6 +29,16 @@ export function boardNamed(name, boards) {
   const low = name.toLowerCase();
   return Object.keys(boards).find((f) => (boards[f].title || "").toLowerCase() === low || f.toLowerCase() === low + ".dc.html") || null;
 }
+// Fit: the scale s (never above 1) and the board's height in its own pixels that shows. The whole board fits when
+// that keeps it at least 60% as big as fitting its width; a taller one fits its width and scrolls inside.
+export function playFit(bw, bh, rw, rh) {
+  bw = bw > 0 ? bw : rw; bh = bh > 0 ? bh : rh;
+  const sw = Math.min(1, Math.max(120, rw) / bw);
+  const sAll = Math.min(sw, Math.max(120, rh) / bh);
+  const s = sAll >= sw * 0.6 ? sAll : sw;
+  return { s, w: bw, h: Math.min(bh, Math.max(120, rh) / s) };
+}
+
 export const playHash = (file) => `#play-${enc(String(file).replace(/\.dc\.html$/, ""))}`;
 
 // Boards in reading order: rows top to bottom (boards within 200 px of each other's top share a row), then left to
@@ -72,7 +82,7 @@ export function initPlay(D) {
   const left = document.createElement("div");
   left.className = "play-left";
   left.hidden = true;
-  left.innerHTML = `<button type="button" class="icon-btn" data-p="back" aria-label="Back to the canvas" data-tip="Back to the canvas" data-tip-pos="right">${icon("arrowLeft", 16)}</button>
+  left.innerHTML = `<button type="button" class="icon-btn" data-p="back" aria-label="Back to the design" data-tip="Back to the design" data-tip-pos="right">${icon("arrowLeft", 16)}</button>
     <button type="button" class="text-btn play-screen" data-p="screens" aria-haspopup="menu"><span class="nm"></span>${icon("down", 14)}</button>`;
   $(".subbar .left").append(left);
   const right = document.createElement("div");
@@ -136,7 +146,9 @@ export function initPlay(D) {
     const h = playHash(file);
     if (location.hash !== h) {
       if (!P.file) P.from = location.hash || null;
-      if (replace) history.replaceState(null, "", h); else history.pushState(null, "", h);
+      // Each screen played is a step in the browser's history, counted from the design (back() goes back that far).
+      if (replace) history.replaceState(history.state, "", h);
+      else history.pushState({ play: P.file ? (history.state?.play || 0) + 1 : 1 }, "", h);
     }
     show(file);
   }
@@ -147,6 +159,7 @@ export function initPlay(D) {
     if (!b) { close(); return; }
     const was = P.file;
     P.file = file;
+    P.page = D.pageOf(b);      // where back goes, also once the board is gone (an agent deleted it)
     document.body.classList.add("play-open");
     document.body.classList.toggle("play-fill", P.fill);
     stageEl.hidden = false;
@@ -179,12 +192,15 @@ export function initPlay(D) {
       return;
     }
     holder.className = "play-holder fit";
-    // Its own width (narrower when the window is), the full height.
-    const w = Math.min(b.w, Math.max(120, r.width));
-    holder.style.width = w + "px";
-    holder.style.borderRadius = (b.radius ?? 0) + "px";
-    P.frame.style.width = "100%";
-    P.frame.style.height = "100%";
+    // Its own size, scaled down to the window when it is bigger, centred; a long board scrolls inside.
+    // A margin round it when it is scaled on a wide screen (a phone needs every pixel), so it reads as a screen on the stage, not a stripe.
+    let f = playFit(b.w, b.h, r.width, r.height);
+    if (f.s < 1 && r.width > 640) f = playFit(b.w, b.h, r.width - 48, r.height - 48);
+    const { s, w, h } = f;
+    holder.style.width = w * s + "px";
+    holder.style.height = h * s + "px";
+    holder.style.borderRadius = (b.radius ?? 0) * s + "px";
+    Object.assign(P.frame.style, { width: w + "px", height: h + "px", transform: s < 1 ? `scale(${s})` : "", transformOrigin: "0 0" });
   }
 
   function setFill(on, { save = true } = {}) {
@@ -212,22 +228,46 @@ export function initPlay(D) {
   // ← : back to the canvas, on the board's page.
   function back() {
     const b = P.file && D.canvas.boards[P.file];
-    const page = b ? D.pageOf(b) : null;
-    const file = P.file;
+    const page = b ? D.pageOf(b) : P.page ?? null;
+    const file = b ? P.file : null;
+    const steps = history.state?.play;
     close();
+    // Played from this page: back in the browser's history to it, so Back afterwards doesn't play again.
+    if (steps > 0 && page != null && P.from === `#page-${page}`) {
+      const then = () => { removeEventListener("hashchange", then); if (file) D.showBoard(file); };
+      addEventListener("hashchange", then);
+      history.go(-steps);
+      return;
+    }
     D.go(page, true);
     if (file) D.showBoard(file);
+  }
+
+  // A name a link uses: a board on the same page first (a duplicated page's boards keep their titles), then anywhere.
+  function boardNear(name, file) {
+    const all = D.canvas.boards, b = all[file];
+    if (b) {
+      const page = D.pageOf(b);
+      const here = Object.fromEntries(Object.entries(all).filter(([, x]) => D.pageOf(x) === page));
+      const f = boardNamed(name, here);
+      if (f) return f;
+    }
+    return boardNamed(name, all);
   }
 
   // A link inside the played board: the board it names, here.
   function navigate(source, href) {
     if (!P.frame || source !== P.frame.contentWindow) return false;
-    const target = boardNamed(href, D.canvas.boards);
+    let h = href;
+    try { h = decodeURIComponent(h); } catch {}
+    const target = boardNear(h, P.file);
     if (target) open(target);
     return true;
   }
 
-  addEventListener("resize", layout);
+  // The stage changes size with the window, and also when the header hides or full screen starts.
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => layout()).observe(stageEl);
+  else addEventListener("resize", layout);
   document.addEventListener("keydown", (e) => {
     if (!P.file || e.target.closest?.("input, textarea, select, [contenteditable], dialog, .menu")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;

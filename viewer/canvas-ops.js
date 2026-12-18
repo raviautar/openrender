@@ -326,6 +326,8 @@ function applyOne(c, op, i, ctx) {
         for (const n of Object.values(c.notes)) if (n && n.page === undefined) n.page = first;
       }
       c.pages.splice(at, 0, p);
+      // launch: true makes it the page the design opens on (an undone delete of that page puts it back).
+      if (op.launch === true) c.launch = { ...c.launch, page: p.id };
       return { id: p.id };
     }
     case "page.update": {
@@ -419,10 +421,17 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
         break;
       }
       case "note.remove": {
-        inv.push({ op: "note.add", id: op.id, note: clone(c.notes[op.id]), at: c.noteOrder.indexOf(op.id) });
+        // Back on the page it was on, also when it named none (the first page): not the page being looked at.
+        const n = c.notes[op.id];
+        const pg = n && pageOfItem(c, n);
+        inv.push({ op: "note.add", id: op.id, note: n && pg != null ? { ...clone(n), page: pg } : clone(n), at: c.noteOrder.indexOf(op.id) });
         break;
       }
-      case "board.add": inv.push({ op: "board.remove", file: op.file }); break;
+      // A locked one can't be removed: undoing its add unlocks it first (a duplicated page with a locked board).
+      case "board.add":
+        if (op.entry?.locked) inv.push({ op: "board.update", file: op.file, set: { locked: null } });
+        inv.push({ op: "board.remove", file: op.file });
+        break;
       case "board.update": inv.push({ op: "board.update", file: op.file, set: prevValues(c.boards[op.file] || {}, op.set) }); break;
       case "board.remove": inv.push(boardBack(c, op.file, htmlOf)); break;
       case "board.html": {
@@ -439,7 +448,7 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
       case "page.remove": {
         const idx = c.pages.findIndex((q) => q.id === op.id);
         const held = onPage(c, op.id);
-        inv.push({ op: "page.add", page: clone(c.pages[idx]), at: idx });
+        inv.push({ op: "page.add", page: clone(c.pages[idx]), at: idx, ...(c.launch?.page === op.id ? { launch: true } : {}) });
         for (const f of c.order.filter((f) => held.boards.includes(f))) inv.push(boardBack(c, f, htmlOf, op.id));
         for (const k of c.noteOrder.filter((k) => held.notes.includes(k))) {
           inv.push({ op: "note.add", id: k, note: { ...clone(c.notes[k]), page: op.id }, at: c.noteOrder.indexOf(k) });
@@ -457,7 +466,10 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
     }
     const r = applyOne(c, op, i, ctx);
     if (op?.op === "page.add") inv.push({ op: "page.remove", id: r.id });
-    if (op?.op === "note.add") inv.push({ op: "note.remove", id: r.id });
+    if (op?.op === "note.add") {
+      if (op.note?.locked) inv.push({ op: "note.update", id: r.id, set: { locked: null } });
+      inv.push({ op: "note.remove", id: r.id });
+    }
     undo.push(inv);
   });
   return undo.reverse().flat();
@@ -494,23 +506,34 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
     taken.add(nf);
     renamed.set(f, nf);
   }
-  const relink = (html) => {
-    let s = html;
-    for (const [f, nf] of renamed) s = s.split(f).join(nf);
-    return s;
-  };
+  const relink = (html) => relinkNames(html, renamed);
   for (const f of files) {
+    // A copy keeps the name it showed (an untitled board showed its file's), so a link by name finds it on its page.
     const entry = { ...clone(c.boards[f]), page: pid };
+    if (entry.title == null) entry.title = f.replace(/\.dc\.html$/, "");
     const html = htmls[f];
     ops.push({ op: "board.add", file: renamed.get(f), entry, ...(typeof html === "string" ? { html: relink(html) } : {}) });
   }
   const notes = c.noteOrder.filter((k) => c.notes[k] && pageOfItem(c, c.notes[k]) === pageId)
     .concat(Object.keys(c.notes).filter((k) => c.notes[k] && !c.noteOrder.includes(k) && pageOfItem(c, c.notes[k]) === pageId));
+  // Arrows on the copy stick to the copies (an end on something not copied lets go), and groups are the copy's own.
+  const keyMap = new Map(files.map((f) => ["b:" + f, "b:" + renamed.get(f)]));
+  const nids = new Map();
   for (const k of notes) {
     let nid;
     do nid = noteIdOf(); while (c.notes[nid]);
     c.notes[nid] = true;
-    ops.push({ op: "note.add", id: nid, note: { ...clone(c.notes[k]), page: pid } });
+    nids.set(k, nid);
+    keyMap.set("n:" + k, "n:" + nid);
+  }
+  const groups = new Map();
+  const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
+  for (const op of ops) if (op.op === "board.add") regroup(op.entry);
+  for (const k of notes) {
+    const note = { ...clone(c.notes[k]), page: pid };
+    for (const end of ["from", "to"]) if (note[end] != null) { const to = keyMap.get(note[end]); if (to) note[end] = to; else delete note[end]; }
+    regroup(note);
+    ops.push({ op: "note.add", id: nids.get(k), note });
   }
   return { ops, page: pid };
 }
@@ -518,6 +541,7 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
 function boardBack(c, file, htmlOf, page) {
   const entry = clone(c.boards[file]);
   if (page) entry.page = page;
+  else if (entry && pageOfItem(c, entry) != null) entry.page = pageOfItem(c, entry);
   const op = { op: "board.add", file, entry, at: c.order.indexOf(file) };
   const html = htmlOf(file);
   if (html !== undefined) op.html = html;
@@ -526,6 +550,15 @@ function boardBack(c, file, htmlOf, page) {
 
 // The pages a list of ops touched (in the canvas after them, or before for what they removed) and the boards
 // and notes still there afterwards, as "b:<file>" and "n:<id>" keys.
+// A board's links to boards copied with it follow the copies: renamed is Map(old file -> new file).
+// Whole names only: "a.dc.html" renamed must not touch a link to "data.dc.html" (a #play-a.dc.html link counts).
+export function relinkNames(html, renamed) {
+  if (!renamed.size) return html;
+  // One pass, longest names first: a name a copy was given is never renamed again by a later one.
+  const alt = [...renamed.keys()].sort((a, b) => b.length - a.length).map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return html.replace(new RegExp(`(^|[^\\w.-]|#play-)(${alt})`, "g"), (m, pre, f) => pre + renamed.get(f));
+}
+
 export function changedBy(ops, before, after) {
   const pages = [], keys = [];
   const addPage = (p) => { if (p != null && !pages.includes(p)) pages.push(p); };

@@ -332,3 +332,72 @@ test("MCP: a subpage, a sticky that mentions it and a card, read back; move_page
     await C.end();
   }
 });
+
+test("duplicating a page renames links to its own boards only, never part of another board's name", () => {
+  const canvas = {
+    pages: [{ id: "p2", name: "Two" }, { id: "p3", name: "Three" }],
+    boards: {
+      "a.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p2" },
+      "data.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p3" },
+    },
+    notes: {},
+  };
+  const html = '<a href="data.dc.html">Data</a> <a href="a.dc.html">Me</a>';
+  const { ops } = duplicateDesignPage(canvas, "p2", { "a.dc.html": html }, { pageIdOf: () => "pcopy" });
+  const add = ops.find((o) => o.op === "board.add");
+  assert.equal(add.file, "a-copy.dc.html");
+  assert.equal(add.html, '<a href="data.dc.html">Data</a> <a href="a-copy.dc.html">Me</a>');
+});
+
+test("a #play-<file> link on a duplicated page points at the copy", () => {
+  const canvas = { pages: [{ id: "p2", name: "Two" }], boards: {
+    "a.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p2" }, "b.dc.html": { x: 200, y: 0, w: 100, h: 100, page: "p2" } }, notes: {} };
+  const { ops } = duplicateDesignPage(canvas, "p2", { "a.dc.html": '<a href="#play-b.dc.html">Next</a>' }, { pageIdOf: () => "pc" });
+  assert.equal(ops.find((o) => o.file === "a-copy.dc.html").html, '<a href="#play-b-copy.dc.html">Next</a>');
+});
+
+test("boards pasted together link to each other's copies", async () => {
+  const { relinkNames } = await import("../viewer/canvas-ops.js");
+  const renamed = new Map([["Detail.dc.html", "Detail-copy.dc.html"], ["a.dc.html", "a-copy.dc.html"]]);
+  const html = '<a href="Detail.dc.html">x</a><a href="#play-Detail.dc.html">y</a><a href="data.dc.html">z</a><a href="a.dc.html">w</a>';
+  assert.equal(relinkNames(html, renamed),
+    '<a href="Detail-copy.dc.html">x</a><a href="#play-Detail-copy.dc.html">y</a><a href="data.dc.html">z</a><a href="a-copy.dc.html">w</a>');
+});
+
+test("undoing the delete of the page a design opens on makes it the opening page again", async () => {
+  const { applyOps, invertOps } = await import("../viewer/canvas-ops.js");
+  const c0 = { pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }], launch: { page: "p1" }, boards: {}, order: [], notes: {}, noteOrder: [] };
+  const ops = [{ op: "page.remove", id: "p1" }];
+  const inv = invertOps(c0, ops);
+  const c1 = applyOps(c0, ops).canvas;
+  assert.equal(c1.launch.page, "p2");
+  const back = applyOps(c1, inv).canvas;
+  assert.equal(back.launch.page, "p1");
+  assert.deepEqual(back.pages.map((p) => p.id), ["p1", "p2"]);
+});
+
+test("a duplicated page: undo works with locked things on it, its arrows stick to the copies, its groups are its own", async () => {
+  const O = await import("../viewer/canvas-ops.js");
+  const c = {
+    boards: { "a.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p1", locked: true, group: "g1" }, "b.dc.html": { x: 300, y: 0, w: 100, h: 100, page: "p1" } },
+    notes: { n1: { kind: "arrow", x: 100, y: 50, x2: 300, y2: 50, from: "b:a.dc.html", to: "b:b.dc.html", page: "p1" }, n2: { text: "s", x: 0, y: 200, page: "p1", group: "g1", locked: true } },
+    order: ["a.dc.html", "b.dc.html"], noteOrder: ["n1", "n2"], pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }],
+  };
+  const d = O.duplicatePageOps(c, "p1", {}, {});
+  const out = O.applyOps(c, d.ops, {});
+  const back = O.applyOps(out.canvas, O.invertOps(c, d.ops, () => undefined), {}).canvas;
+  assert.deepEqual(back.pages, c.pages);
+  assert.deepEqual(Object.keys(back.boards).sort(), ["a.dc.html", "b.dc.html"]);
+  const arrow = d.ops.find((o) => o.op === "note.add" && o.note.kind === "arrow").note;
+  assert.deepEqual([arrow.from, arrow.to], ["b:a-copy.dc.html", "b:b-copy.dc.html"]);
+  const g = d.ops.find((o) => o.op === "board.add" && o.file === "a-copy.dc.html").entry.group;
+  assert.notEqual(g, "g1");
+  assert.equal(d.ops.find((o) => o.op === "note.add" && o.note.text === "s").note.group, g);
+});
+
+test("undoing the delete of a note that named no page puts it back on the first page, not the one being looked at", async () => {
+  const O = await import("../viewer/canvas-ops.js");
+  const c = { boards: {}, notes: { n3: { text: "loose", x: 0, y: 0 } }, order: [], noteOrder: ["n3"], pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] };
+  const inv = O.invertOps(c, [{ op: "note.remove", id: "n3" }], () => undefined);
+  assert.equal(inv[0].note.page, "p1");
+});

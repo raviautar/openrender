@@ -89,3 +89,11 @@ test("on a phone the box never covers its pin: under it, or above it when the ke
     }
   }
 });
+
+test("with the page scrolled up under a keyboard, a comment box stays below the top of what shows", async () => {
+  const { cardSpot } = await import("../viewer/comments.js");
+  // 390 wide, 282 high shows, its top 120 px down the layer (iOS scrolled the page up for the keyboard).
+  // No room under or over the pin: the box is clamped into what shows, not to the layer's top (hidden up there).
+  const spot = cardSpot({ x: 180, y: 260 }, { w: 300, h: 200 }, { W: 390, H: 402, Y0: 120 });
+  assert.equal(spot.y, 128);
+});

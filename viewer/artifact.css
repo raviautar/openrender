@@ -58,6 +58,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .subbar .left, .subbar .right { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pages { position: relative; min-width: 0; }
 #page-button { max-width: 360px; gap: 6px; padding: 0 6px; font-size: 13.5px; color: var(--ink); }
+#page-button #page-name { order: -1; }   /* the page's name, then how many pages there are */
 #page-button .count {
   display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 5px;
   background: var(--surface-2); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums;
@@ -65,19 +66,25 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 #page-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-list {
-  position: absolute; top: calc(100% + 4px); left: 0; min-width: 280px; max-height: calc(100vh - 90px); overflow: auto; z-index: 40;
+  position: absolute; top: calc(100% + 4px); left: 0; min-width: 280px; max-width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow: auto; z-index: 40;
   margin: 0; padding: 5px; list-style: none; background: var(--surface); border-radius: 11px; box-shadow: var(--shadow-menu);
 }
 #page-list li {
   display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap;
+  user-select: none; -webkit-user-select: none;
 }
+#page-list li input { user-select: text; -webkit-user-select: text; }
+#page-list li.pdragging { opacity: .5; }
+#page-list .pdrop { position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
 #page-list li:hover, #page-list li.key { background: var(--hover); }
 #page-list li .tick { width: 14px; color: var(--accent); display: grid; place-items: center; }
 #page-list li .count { color: var(--faint); font-size: 12px; margin-left: auto; padding-left: 16px; }
 #page-list li .pmore, #page-list li .padd { width: 24px; height: 24px; margin: -3px -4px -3px 0; visibility: hidden; }
 #page-list li .padd { margin-right: 0; }
-#page-list li:hover .pmore, #page-list li .pmore[aria-expanded="true"], #page-list li:hover .padd { visibility: visible; }
-#page-list li .pname { overflow: hidden; text-overflow: ellipsis; }
+#page-list li:hover .pmore, #page-list li .pmore[aria-expanded="true"], #page-list li:hover .padd,
+#page-list li:focus-within .pmore, #page-list li:focus-within .padd { visibility: visible; }
+#page-list li:focus-visible { background: var(--hover); outline: none; box-shadow: inset 0 0 0 2px var(--accent-soft); }
+#page-list li .pname { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 #page-list li .pfold {
   flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -6px 0 -4px; padding: 0; border: 0; border-radius: 4px;
   background: none; color: var(--muted); cursor: pointer;
@@ -201,6 +208,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   background: #fff; pointer-events: auto; touch-action: none;
 }
 .handle.round { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; cursor: move; }
+.handle.tip { background: transparent; }   /* an arrow's tip handle: a ring, so the head shows through */
 .handle.h-l, .handle.h-r { cursor: ew-resize; }
 .handle.h-nw, .handle.h-se { cursor: nwse-resize; }
 .handle.h-ne, .handle.h-sw { cursor: nesw-resize; }
@@ -293,7 +301,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 
 /* ---------- zoom control, bottom right */
 
-#zoom { position: fixed; right: 12px; bottom: 16px; z-index: 20; }
+#zoom { position: fixed; right: 12px; bottom: 20px; z-index: 20; }   /* centred on the 40 px tool bar */
 #zoom-button {
   display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px 0 11px; border-radius: 9px; border: 0;
   background: var(--surface); box-shadow: var(--shadow-pill); color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums;
@@ -315,13 +323,14 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 
 #play-stage {
   position: fixed; top: var(--bars-h); left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center;
-  background: var(--stage); overflow: hidden;
+  align-items: center; background: var(--stage); overflow: hidden;
 }
 #play-stage[hidden] { display: none; }
 #play-stage:fullscreen { top: 0; }
-.play-holder { position: relative; height: 100%; background: #fff; overflow: hidden; }
+.play-holder { position: relative; flex: none; height: 100%; background: #fff; overflow: hidden; }
 .play-holder.fit { box-shadow: 0 0 0 1px var(--board-edge), 0 6px 24px rgba(21, 32, 56, 0.08); }
 .play-holder.fill { width: 100%; }
+.play-holder.fit iframe { max-width: none; }
 .play-holder iframe { display: block; width: 100%; height: 100%; border: 0; }
 body.play-open .subbar .left > :not(.play-left), body.play-open #play-split { display: none !important; }
 body.play-open #zoom, body.play-open #labels, body.play-open #overlay { display: none !important; }
@@ -397,7 +406,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .toolbar::-webkit-scrollbar { display: none; }
   .toolbar .icon-btn { flex: none; width: 28px; }
   .toolbar .ask { flex: none; font-size: 0; gap: 0; padding: 0 7px; }
-  #zoom { bottom: 66px; }
+  /* Play's screen name keeps its chevron: it opens the screens menu */
+  .subbar .play-screen .i { display: inline-flex; }
   /* a board opened full size: its name gives way to the buttons rather than running under them; iPhone Safari
      has no full screen for a page, so no button for it */
   .subbar .left { flex: 1 1 auto; }
@@ -409,6 +419,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   /* an empty design on a phone: no plugin or shell instructions for a laptop */
   .stage-empty .how-connect { display: none; }
 }
+/* Only where the full tool bar would run into it does the zoom control stand above it. */
+@media (max-width: 560px) { #zoom { bottom: 66px; } }
 /* A phone: one finger already pans and taps select, so the bar drops Select and Hand and starts at the making tools
    (tap one, use it, it puts itself down; tap it again to put it down sooner). */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
@@ -439,3 +451,11 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* A toast sits above the bottom tool bar, not over its tools ("Locked: unlock it to move it", "Moved to …"). */
 body:has(.toolbar) .toasts { bottom: 68px; }
+/* Touch screens: fields at 16px, so a phone doesn't zoom in on them (and a finger can hit them); the buttons that show on
+   hover are always there, as there is no hover (a first tap would only reveal them). */
+@media (pointer: coarse) {
+  .label-input, .page-input, .title-input, #find-bar input, dialog.oa-dialog .oa-field input { font-size: 16px; }
+}
+@media (hover: none) {
+  #page-list li .pmore, #page-list li .padd, .board-label .more { visibility: visible; }
+}

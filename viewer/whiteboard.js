@@ -719,6 +719,7 @@ export function commentHost() {
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => false,
+    clearSelection: () => E?.select([]),
   };
 }
 

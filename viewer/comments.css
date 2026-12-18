@@ -26,6 +26,7 @@
 }
 
 .pin {
+  touch-action: none;   /* a finger drag from a pin goes to the design (comments.js), not the browser */
   --pin: var(--accent);
   width: 28px; height: 28px; padding: 0; border: 2px solid var(--surface); border-radius: 50% 50% 50% 0;
   background: var(--pin); color: #fff; pointer-events: auto; cursor: pointer;
@@ -105,7 +106,7 @@
 /* ---------- All comments */
 
 .c-panel {
-  position: fixed; top: calc(var(--bars-h) + 1px); right: 10px; z-index: 22; width: 340px; max-height: calc(100vh - var(--top-h) - 110px);
+  position: fixed; top: calc(var(--bars-h) + 1px); right: 10px; z-index: 22; width: 340px; max-height: calc(100vh - var(--top-h) - 110px); max-height: calc(100dvh - var(--top-h) - 110px);
   display: flex; flex-direction: column; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu);
   border: 1px solid var(--accent);
 }
@@ -162,6 +163,14 @@ body.chat-open .c-panel { right: 370px; }
   #chat-panel { width: 100%; }
   .c-card { width: calc(100vw - 16px); }   /* a phone: the box spans the screen, under or over its pin */
   .c-panel { left: 10px; width: auto; }
+  /* Chat covers the whole width on a phone, so nothing makes room for it beside */
+  body.chat-open .subbar { right: 0; }
+  body.chat-open .c-panel { right: 10px; }
+  body.chat-open #zoom { right: 12px; }
+}
+/* No hover on a touch screen: a message's edit and more buttons always show */
+@media (hover: none) {
+  .c-who .acts .icon-btn.small { visibility: visible; }
 }
 
 /* A person's photo in an avatar circle or a pin (threads.js face()); the letter shows when there is none. */

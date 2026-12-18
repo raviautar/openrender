@@ -780,14 +780,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const e = S.undo.pop();
     if (!e) { toast("Nothing to undo"); return; }
     undoing = true;
-    try { await e.undo(); S.redo.push(e); } finally { undoing = false; }
+    try { const ok = await e.undo(); if (ok !== false && ok !== null) S.redo.push(e); fire("undid"); } finally { undoing = false; }
   }
   async function redo() {
     if (undoing) return;
     const e = S.redo.pop();
     if (!e) { toast("Nothing to redo"); return; }
     undoing = true;
-    try { await e.redo(); S.undo.push(e); } finally { undoing = false; }
+    try { const ok = await e.redo(); if (ok !== false && ok !== null) S.undo.push(e); fire("undid"); } finally { undoing = false; }
   }
 
   // ---------- slides
@@ -829,7 +829,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const t = toast(`Slide ${i + 1} deleted`, { action: { label: "Undo", onClick: () => { if (S.undo.at(-1) === entry) undo(); } } });
     if (entry) {
       const back = entry.undo;
-      entry.undo = async () => { t.remove(); await back(); const k = indexOf(s.id); if (k >= 0) go(k); };
+      entry.undo = async () => { t.remove(); const r = await back(); const k = indexOf(s.id); if (r && k >= 0) go(k); return r; };
     }
   }
   function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }

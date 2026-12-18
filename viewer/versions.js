@@ -104,6 +104,24 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     frame.title = `The version of ${whenText(v.at)}`;
     frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${where() || ""}`;
     view.append(frame);
+    // The keys go to the version shown (it scrolls), not to the design under it.
+    // Escape there goes back to the current version, as it does from this page.
+    frame.addEventListener("load", () => {
+      try {
+        frame.focus();
+        // An Escape the version used itself (its page list, zoom menu, a menu, a field) stays there. What was open is
+        // read first, in the capture phase: the version's own handlers close it before this listener runs.
+        const win = frame.contentWindow, doc = frame.contentDocument;
+        let wasOpen = false;
+        win.addEventListener("keydown", (e) => { if (e.key === "Escape") wasOpen = !!doc?.querySelector("#page-list:not([hidden]), #zoom-menu:not([hidden]), .menu"); }, true);
+        win.addEventListener("keydown", (e) => {
+          if (e.key !== "Escape" || e.defaultPrevented || S.view !== view || wasOpen) return;
+          if (e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
+          closeVersion(); render();
+          S.el?.querySelector(".dp-item.on, .dp-close")?.focus();
+        });
+      } catch {}
+    });
     view.querySelector(".vh-back").addEventListener("click", () => { closeVersion(); render(); });
     view.querySelector(".vh-restore")?.addEventListener("click", () => restore(v));
     document.body.append(view);
@@ -141,7 +159,10 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
   }
 
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && S.view && !e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) { closeVersion(); render(); }
+    if (e.key !== "Escape" || e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
+    // Escape steps back: from a version shown to the list, from the list to the design.
+    if (S.view) { closeVersion(); render(); }
+    else if (S.el && S.el.contains(document.activeElement) && !document.querySelector(".menu")) close();   // only from the list itself
   });
 
   return { open, close, changed, get isOpen() { return !!S.el; }, get viewing() { return !!S.view; } };

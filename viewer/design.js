@@ -19,13 +19,13 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
+import { icon, typeMark, esc, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
-import { followOps } from "./connectors.js";
+import { followOps, isLine, shownEnds } from "./connectors.js";
 import { rightPress } from "./pan.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initInspect } from "./inspect.js";
@@ -109,6 +109,7 @@ export async function startDesign(artifact) {
   P = initPlay(api);
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
+  if (!EXPORTING && !SHOWN_VERSION) restoreViews();
   fromHash(true);
 }
 
@@ -237,7 +238,9 @@ function showPage(page) {
 
   const saved = S.views[page.id];
   if (saved) setView(saved.z, saved.tx, saved.ty, true);
-  else {
+  // A view kept from before, on a spot where nothing is any more (moved meanwhile, another window size): fitted.
+  if (saved && !somethingInView()) openView();
+  else if (!saved) {
     openView();
     // Text sizes the notes, so fit again once the note font is in, unless the view was moved meanwhile.
     const first = { z: S.z, tx: S.tx, ty: S.ty };
@@ -260,8 +263,13 @@ function showPage(page) {
 // Draw what S.shown holds for the current page: boards, notes, names, the page list, the editor's marks.
 function render() {
   const page = S.shown.pages.find((p) => p.id === S.pageId);
+  // Where the open page sits in the list, so a page that goes (deleted, undone) gives way to its neighbour.
+  if (page) S.pageAt = S.shown.pages.indexOf(page);
+  // A drag, resize or drawing shows on every pointer move: only what moves is drawn then; the page list, the
+  // empty state and Play's target catch up when it lands (commit or cancel render again without it).
+  const moving = !!S.previewOps;
   $("#page-name").textContent = page ? page.name : "No pages";
-  renderPageList();
+  if (!moving) renderPageList();
   if (page) {
     syncBoards();
     syncNotes();
@@ -269,10 +277,9 @@ function render() {
   S.lz = null;
   frame(true);
   scheduleLive(0);
-  updateEmpty();
-  syncPlay();
+  if (!moving) { updateEmpty(); syncPlay(); }
   E?.rendered();
-  fire("render");
+  fire("render", { moving });
 }
 
 // Boards on the current page: new ones are made, moved ones are moved, gone ones are removed. A board
@@ -329,10 +336,19 @@ function syncNotes() {
   const nOrder = S.shown.noteOrder.filter((k) => notes[k]);
   const nSeen = new Set(nOrder);
   const keep = new Set();
-  let i = 0;
-  for (const id of nOrder.concat(Object.keys(notes).filter((k) => !nSeen.has(k)))) {
-    const n = notes[id];
-    if (!n || pageOf(n) !== S.pageId) continue;
+  // A stuck line is drawn after the notes, so its ends can stop at the edges of what they stick to.
+  const ids = nOrder.concat(Object.keys(notes).filter((k) => !nSeen.has(k)));
+  const stuck = (n) => isLine(n) && (n.from || n.to);
+  const boxOf = (k) => {
+    if (k.startsWith("b:")) { const b = S.shown.boards[k.slice(2)]; return b && pageOf(b) === S.pageId ? b : null; }
+    const m = notes[k.slice(2)];
+    return m && pageOf(m) === S.pageId ? noteBox(m, S.notes.get(k.slice(2))?.el || null) : null;
+  };
+  const z = new Map(ids.map((id, j) => [id, j]));
+  for (const id of ids.filter((k) => !stuck(notes[k])).concat(ids.filter((k) => stuck(notes[k])))) {
+    const n0 = notes[id];
+    if (!n0 || pageOf(n0) !== S.pageId) continue;
+    const n = stuck(n0) ? { ...n0, ...shownEnds(n0, boxOf) } : n0;
     const key = JSON.stringify(n);
     let d = S.notes.get(id);
     if (!d || d.key !== key) {
@@ -343,7 +359,7 @@ function syncNotes() {
       d = { el, key };
       S.notes.set(id, d);
     }
-    d.el.style.zIndex = String(NOTE_Z + i++);
+    d.el.style.zIndex = String(NOTE_Z + z.get(id));
     d.el.style.visibility = id === S.hideNote ? "hidden" : "";
     keep.add(id);
   }
@@ -388,9 +404,9 @@ function makeLabel(file, b) {
   el.innerHTML = '<span class="name"></span><span class="icon">'
     + (b.locked ? `<span class="lock" title="Locked">${icon("lock", 12)}</span>` : "")
     + (b.is_interactive
-      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Run the board again") + btn("play", "play", "Play") + btn("open", "expand", "Full window")
-      : btn("open", "expand", "Expand") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Run the board again") : ""))
-    + `<button type="button" class="more" data-act="menu" aria-label="Board menu">${icon("more", 15)}</button></span>`;
+      ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Restart") + btn("play", "play", "Play") + btn("open", "expand", "Full window")
+      : btn("open", "expand", "Expand") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Restart") : ""))
+    + `<button type="button" class="more" data-act="menu" aria-label="Artboard options">${icon("more", 15)}</button></span>`;
   el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
   el.addEventListener("pointerdown", (e) => {
     // A right press pans from the name's buttons too; a left one is theirs.
@@ -403,7 +419,7 @@ function makeLabel(file, b) {
     else if (act === "open") P.open(file, { fill: true });
     else if (act === "menu") E.boardMenu(file, e.target.closest("button"));
     else if (act === "export") hooks.exportBoard?.(file);
-    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Running the board again"); } }
+    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Restarted"); } }
   });
   el.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) E.rename(file); });
   el.addEventListener("contextmenu", (e) => { e.preventDefault(); E.contextMenu(e, { board: file }); });
@@ -412,6 +428,7 @@ function makeLabel(file, b) {
 
 // The names layer moves with the view as a whole; each name is placed again only when the zoom changes.
 function placeLabels() {
+  const shown = [];
   for (const { b, label } of S.boardsOnPage) {
     const w = b.w * S.z;
     // Too narrow on screen for a name worth reading: none (zoomed far out, the page's titles say what is where).
@@ -419,8 +436,14 @@ function placeLabels() {
     label.style.display = "";
     label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
     label.style.width = w + "px";
-    fitName(label, w);
+    shown.push([label, w]);
   }
+  // Icons to measure (a page just opened, fonts loaded, a board got its reload icon): all written, then all read, so
+  // the page is laid out once, not once per board.
+  const fresh = shown.filter(([l]) => l._iconW == null || l._iconN !== l.lastChild.childElementCount);
+  for (const [l] of fresh) l.classList.remove("tight");
+  for (const [l] of fresh) { l._iconW = l.lastChild.getBoundingClientRect().width; l._iconN = l.lastChild.childElementCount; l._room = null; }
+  for (const [l, w] of shown) fitName(l, w);
 }
 
 // A name too long for its board is cut to the longest start that fits, followed by "..."; one that fits is
@@ -431,7 +454,14 @@ const measure = document.createElement("canvas").getContext("2d");
 const LABEL_FONT = '400 13px "Public Sans", system-ui, sans-serif';
 const LABEL_GAP = 8, LABEL_PAD = 4, LABEL_SPACING = "0.2px";   // keep in step with .board-label in artifact.css
 function fitName(label, w) {
-  if (label._iconW == null) { label.classList.remove("tight"); label._iconW = label.lastChild.getBoundingClientRect().width; }
+  // Measured again when its icons change (a board gets its reload icon once it has loaded).
+  const n = label.lastChild.childElementCount;
+  if (label._iconW == null || label._iconN !== n) {
+    label.classList.remove("tight");
+    label._iconW = label.lastChild.getBoundingClientRect().width;
+    label._iconN = n;
+    label._room = null;
+  }
   const tight = w < label._iconW + LABEL_GAP + LABEL_PAD + MIN_NAME;
   label.classList.toggle("tight", tight);
   const icn = tight ? 0 : label._iconW;
@@ -459,8 +489,11 @@ function screenBox(b) {
   return { l: b.x * S.z + S.tx, t: b.y * S.z + S.ty, r: (b.x + b.w) * S.z + S.tx, btm: (b.y + b.h) * S.z + S.ty };
 }
 
+// The stage's size, read once for a whole pass over the boards (updateLive, pump): read between the frames they add
+// and remove, it would lay the page out again for each board.
+let stageWH = null;
 function within(b, margin) {
-  const vw = stage.clientWidth, vh = stage.clientHeight, r = screenBox(b);
+  const vw = stageWH ? stageWH.w : stage.clientWidth, vh = stageWH ? stageWH.h : stage.clientHeight, r = screenBox(b);
   return r.r > -vw * margin && r.l < vw * (1 + margin) && r.btm > -vh * margin && r.t < vh * (1 + margin);
 }
 
@@ -473,6 +506,10 @@ const wantsFrame = (it) => EXPORTING || it.playing || it.pinned || (it.b.w * S.z
 
 function updateLive() {
   if (!S.pageId) return;
+  stageWH = { w: stage.clientWidth, h: stage.clientHeight };
+  try { updateLiveNow(); } finally { stageWH = null; }
+}
+function updateLiveNow() {
   const want = [];
   let live = 0;
   for (const it of S.boardsOnPage) {
@@ -486,13 +523,18 @@ function updateLive() {
   const small = (it) => !EXPORTING && !it.pinned && !it.playing && it.b.w * S.z < liveAt(it);
   let room = IDLE_MAX - live;
   for (let i = want.length - 1; i >= 0; i--) if (small(want[i]) && room-- <= 0) want.splice(i, 1);
-  const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
+  const cx = (stageWH.w / 2 - S.tx) / S.z, cy = (stageWH.h / 2 - S.ty) / S.z;
   const d = (it) => Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy);
   S.queue = want.sort((a, b) => d(a) - d(b));
   pump();
 }
 
 function pump() {
+  const outer = !stageWH;
+  if (outer) stageWH = { w: stage.clientWidth, h: stage.clientHeight };
+  try { pumpNow(); } finally { if (outer) stageWH = null; }
+}
+function pumpNow() {
   const token = S.loadToken;
   while (S.active < (EXPORTING ? 64 : LOAD_AT_ONCE) && S.queue.length) {
     const it = S.queue.shift();
@@ -613,6 +655,8 @@ export function onChange(path, evt = {}) {
     // Our own edits are drawn already; the files they wrote reload when the server answers (a board changed from
     // inside, by inspect.js, is drawn already too).
     if (evt.client === CLIENT) { if (evt.files?.length) thumbsSoon(); return; }
+    // A version restored: the steps before it don't apply to what is there now.
+    if (evt.restored) { S.undo = []; S.redo = []; fire("undo"); keepHistory(); }
     clearTimeout(dataTimer);
     dataTimer = setTimeout(reloadData, 40);
     for (const f of evt.files || []) boardFileChanged(f);
@@ -643,8 +687,17 @@ function boardFileChanged(path) {
   thumbsSoon();          // its picture is taken again; the old one shows until the new one is in
   fire("boardfile", file);
   const it = S.items.get(file);
-  if (it?.frame) reloadFrame(it);
+  // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
+  if (it?.frame && api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file;
+  else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
+}
+// The typing in an artboard is written: a reload it held back now happens (inspect.js edited).
+function editWritten(file) {
+  if (S.reloadAfterEdit !== file) return;
+  S.reloadAfterEdit = null;
+  const it = S.items.get(file);
+  if (it?.frame) reloadFrame(it);
 }
 
 let reloading = false, reloadAgain = false;
@@ -688,7 +741,10 @@ function afterData() {
   } else S.shown = S.data;
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
     S.pageId = null;
-    go(null, false);
+    const left = S.shown.pages;
+    // The board being played went with its page: Play closes (no hash change would tell it).
+    if (P?.file && !S.shown.boards[P.file]) P.close();
+    go(left[Math.min(Math.max(S.pageAt ?? 0, 0), left.length - 1)]?.id ?? null, false);
     return;
   }
   render();
@@ -721,7 +777,10 @@ export async function refresh() {
 // ---------- edits: shown at once, sent in order, undone by their inverse
 
 // Apply ops here and send them. Returns false (and says why) when they don't apply.
-function commit(ops, { record = true, html = {}, label } = {}) {
+// merge: a key; a commit with the same key as the last undo step, within MERGE_MS of it, joins that step (a run of
+// nudges is one undo).
+const MERGE_MS = 1000;
+function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
   if (S.readOnly || !ops.length) return false;
   ops = followOps(S.data, ops);      // arrows keep hold of what they stick to (connectors.js)
   let out, inverse = null;
@@ -730,6 +789,7 @@ function commit(ops, { record = true, html = {}, label } = {}) {
     if (record) inverse = invertOps(S.data, ops, (f) => html[f]);
   } catch (e) {
     toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
+    if (S.previewOps) { S.previewOps = null; afterData(); }     // a drag that can't land: back to how it was, drawn whole
     return false;
   }
   S.data = out.canvas;
@@ -737,9 +797,19 @@ function commit(ops, { record = true, html = {}, label } = {}) {
   for (const f of batch.files) S.waiting.add(f);
   S.pending.push(batch);
   if (record) {
-    batch.entry = { ops, inverse, label };
-    S.undo.push(batch.entry);
-    if (S.undo.length > 200) S.undo.shift();
+    const last = S.undo.at(-1), now = performance.now();
+    // Capped well under applyOps' limit, so the whole run can be undone in one go.
+    if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
+      && last.ops.length + ops.length <= 1000 && last.inverse.length + inverse.length <= 1000) {
+      last.ops = last.ops.concat(ops);
+      last.inverse = inverse.concat(last.inverse);
+      last.at = now;
+      batch.entry = last;
+    } else {
+      batch.entry = { ops, inverse, label, merge, at: now, from: S.pageId };
+      S.undo.push(batch.entry);
+      if (S.undo.length > 200) S.undo.shift();
+    }
     S.redo.length = 0;
   }
   S.previewOps = null;
@@ -789,21 +859,30 @@ async function send() {
 
 // An entry is canvas ops and their inverse, or an edit inside a board (inspect.js), which brings its own
 // undo() and redo().
-function undo() {
+async function undo() {
+  // An edit inside an artboard still being written joins the list in a moment: it is the step to take back.
+  if (api.inside?.settled) await api.inside.settled();
   const e = S.undo.pop();
   if (!e) return;
-  if (e.custom) { S.redo.push(e); e.custom.undo(); fire("undo"); keepHistory(); return; }
-  const before = S.data;
+  fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
+  // An edit inside a board shows its own selection there: what was selected on the design lets go.
+  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
+  const before = S.data, was = S.pageId;
   if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
   S.redo.push(e);
   fire("undo");
+  // Undoing a new or duplicated page while on it goes back to the page it was made from, not the next one along.
+  const gone = !S.shown.pages.some((p) => p.id === was);
+  if (gone && e.from && e.from !== was && S.shown.pages.some((p) => p.id === e.from)) go(e.from, false);
   revealChange(e.inverse, before, "Undid", e.label);
 }
 
-function redo() {
+async function redo() {
+  if (api.inside?.settled) await api.inside.settled();
   const e = S.redo.pop();
   if (!e) return;
-  if (e.custom) { S.undo.push(e); e.custom.redo(); fire("undo"); keepHistory(); return; }
+  fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
+  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
   if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
   S.undo.push(e);
@@ -811,11 +890,35 @@ function redo() {
   revealChange(e.ops, before, "Redid", e.label);
 }
 
+// An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
+// next Cmd+Z takes back the one before it instead of failing on this one again.
+function dropIfRefused(p, list, e) {
+  Promise.resolve(p).then((ok) => {
+    if (ok !== false) return;
+    const i = list.lastIndexOf(e);
+    if (i >= 0) { list.splice(i, 1); fire("undo"); keepHistory(); }
+  }, () => {});
+}
+
+// An edit inside a board on another page: that page opens and says what was undone or redone.
+function showBoardOf(e, verb) {
+  const f = e.custom?.data?.board, b = f && S.shown.boards[f];
+  if (!b || pageOf(b) === S.pageId) return;
+  go(pageOf(b), true);
+  const name = S.shown.pages.find((p) => p.id === pageOf(b))?.name;
+  toast(`${verb} ${e.label ? `“${e.label}”` : "a change"}${name ? ` on ${name}` : ""}`);
+}
+
 // What an undo or redo changed must be seen: when it was on another page, that page opens and says what was
 // undone; what it brought back or moved is selected, and brought into view when it is outside it.
 function revealChange(ops, before, verb, label) {
-  const { pages, keys } = changedBy(ops, before, S.data);
-  if (!pages.length) return;
+  const changed = changedBy(ops, before, S.data), keys = changed.keys;
+  // Only pages still there: undoing a duplicate removes the copy, which is no page to show.
+  const pages = changed.pages.filter((id) => S.shown.pages.some((p) => p.id === id));
+  // A page moved in the list or renamed: the list shows it; the page shown stays.
+  const listOnly = ops.every((o) => o.op === "page.move" || (o.op === "page.update" && Object.keys(o.set || {}).every((k) => k === "name")));
+  if (listOnly) { toast(`${verb} ${label ? `“${label}”` : "a change"}`); return; }
+  if (!pages.length) { if (changed.pages.length) toast(`${verb} ${label ? `“${label}”` : "a change"}`); return; }
   const away = !pages.includes(S.pageId);
   if (away) {
     go(pages[0], true);
@@ -826,7 +929,13 @@ function revealChange(ops, before, verb, label) {
     const it = k.startsWith("b:") ? S.shown.boards[k.slice(2)] : S.shown.notes[k.slice(2)];
     return it && pageOf(it) === S.pageId;
   });
-  if (here.length) E?.select(here);
+  // A line that only followed what it is stuck to isn't what was changed: the thing it followed is selected.
+  const followed = (k) => {
+    const n = k.startsWith("n:") ? S.shown.notes[k.slice(2)] : null;
+    return !!n && isLine(n) && [n.from, n.to].some((e) => e && here.includes(e));
+  };
+  const pick = here.filter((k) => !followed(k));
+  if (here.length) E?.select(pick.length ? pick : here);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const k of here) { const b = E?.boundsOf(k); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
   if (!Number.isFinite(x0)) return;
@@ -835,9 +944,21 @@ function revealChange(ops, before, verb, label) {
 }
 
 // An edit made elsewhere (inside a board) joins the undo list.
-function record(custom, label) {
+// merge: as commit's, for a step inside an artboard (a run of nudges there is one undo); custom.join(last) gives
+// the two as one.
+function record(custom, label, merge = null) {
   if (S.readOnly) return;
-  S.undo.push({ custom, label });
+  const last = S.undo.at(-1), now = performance.now();
+  const joined = merge && last?.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
+    && (last.custom.data?.undo?.length || 0) < 1000 ? custom.join?.(last.custom) : null;
+  if (joined) {
+    last.custom = joined;
+    last.at = now;
+    fire("undo");
+    keepHistory();
+    return;
+  }
+  S.undo.push({ custom, label, merge, at: now });
   if (S.undo.length > 200) S.undo.shift();
   S.redo.length = 0;
   fire("undo");
@@ -867,15 +988,37 @@ function saveHistory(force = false) {
       boards[d.board] = api.inside?.hashOf(d.board) || histHashes[d.board] || null;
       return { board: d, label: e.label };
     }
-    return { ops: e.ops, inverse: e.inverse, label: e.label };
+    return { ops: e.ops, inverse: e.inverse, label: e.label, ...(e.from ? { from: e.from } : {}) };
   };
-  const undo = S.undo.slice(-HISTORY).map(pack).filter(Boolean);
-  const redo = S.redo.slice(-HISTORY).map(pack).filter(Boolean);
+  // Each step is written out once (a deleted page's step carries every board's HTML, megabytes), and the list is
+  // cut from its oldest end to stay well inside the browser's storage.
+  const packed = (e) => {
+    if (e.custom) { const p = pack(e); return p && JSON.stringify(p); }
+    const hit = packedSteps.get(e);
+    if (hit && hit.n === e.ops.length) return hit.s;
+    const str = JSON.stringify(pack(e));
+    packedSteps.set(e, { n: e.ops.length, s: str });
+    return str;
+  };
+  const list = (steps) => {
+    const out = [];
+    let size = 0;
+    for (let i = steps.length - 1; i >= 0 && out.length < HISTORY; i--) {
+      const str = packed(steps[i]);
+      if (!str) continue;
+      if ((size += str.length) > HISTORY_CHARS) break;
+      out.unshift(str);
+    }
+    return out;
+  };
+  const undo = list(S.undo), redo = list(S.redo);
   try {
     if (!undo.length && !redo.length) sessionStorage.removeItem(histKey());
-    else sessionStorage.setItem(histKey(), JSON.stringify({ rev: S.rev, boards, undo, redo }));
+    else sessionStorage.setItem(histKey(), `{"rev":${JSON.stringify(S.rev)},"boards":${JSON.stringify(boards)},"undo":[${undo.join(",")}],"redo":[${redo.join(",")}]}`);
   } catch { /* too big or not allowed: the list lives as long as the page */ }
 }
+const packedSteps = new WeakMap();      // undo step -> {n: its ops when packed, s: its JSON}
+const HISTORY_CHARS = 1_500_000;        // per list: sessionStorage holds about 5 MB
 async function restoreHistory() {
   let h = null;
   try { h = JSON.parse(sessionStorage.getItem(histKey()) || "null"); } catch {}
@@ -886,12 +1029,30 @@ async function restoreHistory() {
     if (text == null || !hash || textHash(text) !== hash) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
     histHashes[file] = hash;
   }
-  const unpack = (e) => (e.board ? { custom: { ...api.inside.restore(e.board), data: e.board }, label: e.label } : { ops: e.ops, inverse: e.inverse, label: e.label });
+  const unpack = (e) => (e.board ? { custom: { ...api.inside.restore(e.board), data: e.board }, label: e.label } : { ops: e.ops, inverse: e.inverse, label: e.label, from: e.from });
   S.undo = (h.undo || []).map(unpack);
   S.redo = (h.redo || []).map(unpack);
   fire("undo");
 }
 addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
+
+// Where each page was looked at, kept over a reload in this tab as the undo list is: a reload opens the page where
+// it was, not fitted again.
+const viewKey = () => `oa-view:${S.a.id}`;
+function restoreViews() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(viewKey()) || "null");
+    if (v && typeof v === "object") for (const [id, w] of Object.entries(v)) {
+      if (w && [w.z, w.tx, w.ty].every(Number.isFinite) && !S.views[id]) S.views[id] = { z: w.z, tx: w.tx, ty: w.ty };
+    }
+  } catch {}
+}
+addEventListener("pagehide", () => {
+  if (!S.a || EXPORTING || SHOWN_VERSION) return;
+  const views = { ...S.views };
+  if (S.pageId) views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  try { sessionStorage.setItem(viewKey(), JSON.stringify(views)); } catch {}
+});
 const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
 
 // Show ops on top of data without sending them (an edit in progress); null stops.
@@ -947,6 +1108,18 @@ function zoomTo(z) {
 }
 
 // The page's extent: boards from the data, notes from their drawn elements (offsets are in canvas units).
+function somethingInView() {
+  if (!S.boardsOnPage.length && !S.notes.size) return true;
+  if (S.boardsOnPage.some(({ b }) => b && within(b, 0))) return true;
+  for (const { el } of S.notes.values()) {
+    const box = el instanceof SVGElement
+      ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.getAttribute("width")) || 0, h: parseFloat(el.getAttribute("height")) || 0 }
+      : { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    if ([box.x, box.y, box.w, box.h].every(Number.isFinite) && within(box, 0)) return true;
+  }
+  return false;
+}
+
 function pageBounds() {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const add = (x, y, w, h) => {
@@ -985,9 +1158,11 @@ function zoomToSelection() {
 }
 
 // N and ⇧N (Page Down and Page Up): the next or the previous board on the page, in reading order.
+const boardsInOrder = () => S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean)
+  .sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+
 function stepBoard(d) {
-  const list = S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean)
-    .sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+  const list = boardsInOrder();
   if (!list.length) return;
   const sel = (E?.selection() || []).find((k) => k.startsWith("b:"))?.slice(2) || (api.inside?.active ? api.inside.state.file : null);
   let i = list.findIndex((x) => x.file === sel);
@@ -1027,7 +1202,10 @@ function openView() {
 function fit() {
   if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
   const { x0, y0, x1, y1 } = pageBounds();
-  const pad = EXPORTING ? 40 : 80, vw = stage.clientWidth, vh = stage.clientHeight;
+  // The page in the room the bars leave: a narrow window pads less, and the bottom tool bar's strip is not room.
+  const pad = EXPORTING ? 40 : Math.min(80, Math.max(24, Math.round(stage.clientWidth * 0.06)));
+  const tb = $("#toolbar"), below = !EXPORTING && tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
+  const vw = stage.clientWidth, vh = stage.clientHeight - below;
   const z = Math.min(1, (vw - 2 * pad) / Math.max(1, x1 - x0), (vh - 2 * pad) / Math.max(1, y1 - y0));
   setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
 }
@@ -1071,10 +1249,13 @@ window.addEventListener("message", (ev) => {
     if (m.type === "ready") { try { ev.source.postMessage({ source: "oa-host", type: "keys", on: true }, "*"); } catch {} }
     if (m.type === "key") P.key(String(m.key), !!m.shift);
   }
+  // A board played in place passes Escape up too, so Escape stops it even after a click inside it took the keyboard.
+  if (m.type === "key" && m.key === "Escape" && S.frames.get(ev.source)?.playing) { stopPlay(); stage.focus?.({ preventScroll: true }); return; }
   if (m.type === "ready") {
     const it = S.frames.get(ev.source);
     if (!it) return;
     try { ev.source.postMessage({ source: "oa-host", type: "pan", on: true }, "*"); } catch {}
+    if (it.playing) playKeys(it, true);
     if (typeof m.bg === "string" && m.bg && S.bg[it.file] !== m.bg) {
       S.bg[it.file] = m.bg;
       it.el.style.background = m.bg;
@@ -1097,7 +1278,9 @@ window.addEventListener("message", (ev) => {
     if (P?.navigate(ev.source, String(m.href))) return;
     let target = String(m.href);
     try { target = decodeURIComponent(target.split("/").pop()); } catch {}
-    target = boardNamed(target, S.shown.boards) || target;
+    // A board on this page first: a duplicated page's boards keep the titles of the ones they copy.
+    const here = Object.fromEntries(Object.entries(S.shown.boards).filter(([, b]) => pageOf(b) === S.pageId));
+    target = boardNamed(target, here) || boardNamed(target, S.shown.boards) || target;
     if (S.frames.get(ev.source)?.playing && S.items.has(target)) {
       playOnCanvas(target);
       showBoard(target);
@@ -1106,6 +1289,10 @@ window.addEventListener("message", (ev) => {
 });
 
 // Play on canvas: the board takes clicks right where it is, until Escape or a click outside it.
+// A letter goes into a selected text of an artboard (edit.js types it there), not to a shortcut. Read-only: nothing is
+// typed, so the keys stay shortcuts (C to comment, the view keys).
+const typingInto = () => !S.readOnly && !!(api.inside?.typable && !api.inside.shape);
+
 function playOnCanvas(file) {
   stopPlay();
   const it = S.items.get(file);
@@ -1114,12 +1301,15 @@ function playOnCanvas(file) {
   it.el.classList.add("playing");
   it.label?.classList.add("playing");
   if (!it.frame) load(it, S.loadToken);
+  else playKeys(it, true);
 }
+const playKeys = (it, on) => { try { it.frame?.contentWindow?.postMessage({ source: "oa-host", type: "keys", on, only: ["Escape"] }, "*"); } catch {} };
 
 function stopPlay() {
   for (const it of S.items.values()) {
     if (!it.playing) continue;
     it.playing = false;
+    playKeys(it, false);
     it.el.classList.remove("playing");
     it.label?.classList.remove("playing");
   }
@@ -1165,7 +1355,7 @@ function pageList() {
     counts() {
       const counts = {};
       for (const b of Object.values(S.shown.boards)) counts[pageOf(b)] = (counts[pageOf(b)] || 0) + 1;
-      return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, `${n} board${n === 1 ? "" : "s"}`]));
+      return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, `${n} artboard${n === 1 ? "" : "s"}`]));
     },
     held(ids) {
       const set = new Set(ids);
@@ -1209,6 +1399,8 @@ function toggleZoomMenu(open) {
 function bindUi() {
   $("#page-button").addEventListener("click", (e) => { e.stopPropagation(); togglePages(); });
   $("#zoom-button").addEventListener("click", (e) => { e.stopPropagation(); toggleZoomMenu(); });
+  // The menu's keys as this computer writes them (Ctrl+ and Shift+ off a Mac).
+  for (const k of document.querySelectorAll("#zoom-menu kbd")) k.textContent = K(k.textContent);
   $("#zoom-menu").addEventListener("click", (e) => {
     const v = e.target.closest("button")?.dataset.zoom;
     if (!v) return;
@@ -1268,6 +1460,12 @@ function bindUi() {
     }
     if (P?.file && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return; }
     if (P?.file || e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
+    if (document.body.classList.contains("vh-viewing")) return;     // an old version over the design: hands off it
+    // A right-click menu open: keys that move the view or the selection would leave it acting on something else.
+    if (menuOpen()) { if ((e.metaKey || e.ctrlKey) && /^[0=+\-_]$/.test(e.key)) e.preventDefault(); return; }    // not the browser's zoom either
+    // A letter typed on a selected text of an artboard goes into it (edit.js), and is no shortcut here as well.
+    // (edit.js may have taken it already: it is editing by now, and said so with preventDefault.)
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && (e.defaultPrevented || typingInto())) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey) {
       if (e.key === "0" || e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
@@ -1329,6 +1527,7 @@ const api = {
   setView, zoomAt, zoomTo, zoomToBox, zoomToSelection, stepBoard, fit, render, commit, preview, undo, redo, boardsFor, pageOf, boardUrl, boardHtmls,
   openFocus, showBoard, go, playOnCanvas, stopPlay, playing,
   get play() { return P; },
+  editWritten,
   noteEl: (id) => S.notes.get(id)?.el || null,
   item: (file) => S.items.get(file) || null,
   hideNote(id) { S.hideNote = id; syncNotes(); },
@@ -1383,6 +1582,10 @@ export function commentHost() {
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,
+    leaveFocus: () => P?.back(),
+    typingInto,
+    panTap: (e, onTap) => E?.panTap(e, onTap),
+    clearSelection: () => { api.inside?.exit(); E?.select([]); },
   };
 }
 

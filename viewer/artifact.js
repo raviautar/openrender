@@ -77,6 +77,7 @@ async function start() {
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
     design.hooks.comment = (key) => comments.commentOn(key);
+    design.hooks.commentAt = (w) => comments.commentAt(w);
     design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
     design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
     design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
@@ -222,7 +223,9 @@ async function findInDesign(q, D) {
       D.inside?.exit();
       D.E.select(["n:" + nid]);
       const b = D.E.boundsOf("n:" + nid);
-      if (b) window.openRender.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.max(D.z, 0.6));
+      // Readable (60% at least), but never bigger than the view: a wide title note shows whole.
+      const st = document.getElementById("stage"), vw = st?.clientWidth || innerWidth, vh = st?.clientHeight || innerHeight;
+      if (b) window.openRender.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.min(Math.max(D.z, 0.6), (vw - 80) / b.w, (vh - 200) / b.h));
     } });
   }
   const boards = pages.flatMap((p) => D.boardsFor(p.id).map((x) => ({ ...x, page: p.id })));
@@ -259,7 +262,7 @@ async function findInDesign(q, D) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f" || !find || e.altKey) return;
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f" || !find || e.altKey || document.body.classList.contains("vh-viewing")) return;
   e.preventDefault();
   find.open();
 }, true);
@@ -273,14 +276,22 @@ function exportCtx() {
   const D = A.type === "design" ? design.editorApi : null;
   return {
     type: A.type,
-    page: () => (D ? D.pageId : window.openRender?.view?.page),
+    // While a board plays, the screen on show is what is exported (its page too: a link may have gone to another).
+    page: () => {
+      if (!D) return window.openRender?.view?.page;
+      const b = D.play?.file && D.canvas.boards[D.play.file];
+      return b ? D.pageOf(b) : D.pageId;
+    },
     board: () => {
       if (!D) return null;
+      if (D.play?.file) return D.play.file;
+      if (D.playing?.()) return D.playing();      // played on the design: the screen it shows now
       if (D.inside?.active) return D.inside.state.file;
       const sel = D.E.selection().filter((k) => k.startsWith("b:"));
       return sel.length === 1 ? sel[0].slice(2) : null;
     },
-    boards: () => (D && !D.inside?.active ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
+    playing: () => !!D?.play?.file,
+    boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
     html: (file) => downloadBoardHtml(D.boardUrl(file), file),
   };
@@ -289,9 +300,10 @@ function exportCtx() {
 async function share() {
   const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};
   const base = pub.publicUrl || location.origin;
-  // A doc with tabs shares the tab being read, as a heading link does.
+  // A doc with tabs shares the tab being read, as a heading link does; a design shares the screen played or the page.
   const tab = A.type === "doc" && design?.tabCount?.() > 1 ? design.currentTab?.() : null;
-  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}${tab ? `#tab=${encodeURIComponent(tab)}` : ""}`, exportCtx: exportCtx() });
+  const at = tab ? `#tab=${encodeURIComponent(tab)}` : /^#(play|page)-/.test(location.hash) ? location.hash : "";
+  openShare({ title: A.title, link: `${base}/a/${encodeURIComponent(A.id)}${at}`, exportCtx: exportCtx() });
 }
 
 // "About Artboard 1, Home: " for the selection, to start a chat message with.
@@ -423,11 +435,11 @@ function viewItems() {
   const wb = A.type === "whiteboard";
   const out = [
     { el: row },
-    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : "⇧1", onSelect: () => v.fit() },
-    { label: "100%", hint: wb ? "⇧0" : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
+    { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
-  if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: "⇧G", onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
+  if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
   out.push("-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts(A.type) });
   return out;
 }
@@ -463,8 +475,8 @@ async function copyArtifactLink() {
   try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url, { ms: 6000 }); }
 }
 
-// Set as thumbnail: the gallery card shows this board.
-async function setThumbnail(file, said = "The gallery card shows this board now") {
+// Set as thumbnail: the gallery card shows this artboard.
+async function setThumbnail(file, said = "The gallery card shows this artboard now") {
   try {
     Object.assign(A, (await api.patch(A.id, { thumbnail: file })));
     toast(said);

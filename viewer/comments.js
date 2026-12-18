@@ -9,7 +9,7 @@
 //   z() -> zoom, pageId() -> the page shown (null on a whiteboard), pages() -> [{id, name}], go(pageId)
 //   centerOn(x, y, z?), board(file) -> {x, y, w, h, title, page} | null, note(id) -> {x, y, box, kind, text, page} | null
 //   item(id) -> {x, y, box, kind, text, page} | null        a whiteboard's item
-//   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool
+//   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
 import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
@@ -24,15 +24,16 @@ const GAP = 8;
 
 // Where a card goes for a pin whose tip is at s (the pin covers s.x..s.x+PIN, s.y-PIN..s.y), in an area W x H.
 // Beside the pin when it fits there, else under or above it, so the card never covers the pin.
-export function cardSpot(s, { w, h }, { W, H }) {
-  const clampY = (y) => Math.max(GAP, Math.min(y, H - h - GAP));
+export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
+  // Y0: the top of what shows (iOS scrolls the page up under a keyboard), so the card's buttons stay in sight.
+  const clampY = (y) => Math.max(Y0 + GAP, Math.min(y, H - h - GAP));
   const right = s.x + PIN + 10, left = s.x - w - 10;
   if (right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
   if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
-  if (below + h <= H - GAP) return { x, y: below };
-  if (above >= GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
+  if (below + h <= H - GAP) return { x, y: clampY(below) };
+  if (above >= Y0 + GAP) return { x, y: Math.min(above, H - h - GAP) };   // a pin under the keyboard: the box stays in sight
   // No room either way (a keyboard up on a short screen): the box stays whole and in sight, on the side with more
   // room, covering as little of the pin as it can.
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
@@ -44,6 +45,43 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   layer.id = "pins";
   document.body.append(layer);
   const pins = new Map();        // thread id -> pin element
+  // A pin sits on top of what it's on and, zoomed out, covers most of a board: a still click opens its thread, but a
+  // drag that starts on it goes to the design (pans, or moves the board or note under it), and so does the wheel.
+  let pinPress = null, handed = null;
+  layer.addEventListener("pointerdown", (e) => {
+    const pin = e.target.closest?.(".pin[data-thread]");
+    if (pin) delete pin.dataset.dragged;
+    pinPress = pin && !C.on && e.button === 0 ? { e, pin } : null;
+  });
+  document.addEventListener("pointermove", (e) => {
+    const p = pinPress;
+    // A finger wobbles: a tap stays a tap up to 10 px.
+    if (!p) return;
+    const slop = p.e.pointerType === "touch" ? 10 : 4;
+    if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
+    pinPress = null;
+    handed = e.pointerId;
+    p.pin.dataset.dragged = "1";
+    stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
+    stage.dispatchEvent(new PointerEvent("pointermove", e));
+  });
+  // A press handed to the design ends there too: a finger's lift still lands on the pin (a touch keeps its first
+  // target), and the design would wait for it for ever.
+  const endPress = (e) => {
+    if (handed != null && e.pointerId === handed) {
+      handed = null;
+      if (!stage.contains(e.target)) stage.dispatchEvent(new PointerEvent(e.type, e));
+    }
+    pinPress = null;
+    setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; });
+  };
+  document.addEventListener("pointerup", endPress, true);
+  document.addEventListener("pointercancel", endPress, true);
+  layer.addEventListener("wheel", (e) => {
+    if (!e.target.closest?.(".pin")) return;
+    e.preventDefault();
+    stage.dispatchEvent(new WheelEvent("wheel", e));
+  }, { passive: false });
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", hover: null, forced: null,
   };
@@ -71,7 +109,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     return { x: a.x, y: a.y };
   }
 
-  const pageOfThread = (t) => anchorTarget(t).it?.page ?? t.page ?? null;
+  // A page that was deleted: its comments show on the first page, where they can still be read and resolved.
+  const pageOfThread = (t) => {
+    const pg = anchorTarget(t).it?.page ?? t.page ?? null;
+    const pages = host.pages?.() || [];
+    return pg != null && pages.length && !pages.some((p) => p.id === pg) ? pages[0].id : pg;
+  };
+  // A draft's page: the board or note it is on, wherever that went since (Move to page), as a posted thread's.
+  const draftPage = (d) => (d ? pageOfThread({ anchor: d.anchor, page: d.page }) : null);
 
   function anchorLabel(t) {
     const a = t.anchor || {};
@@ -89,7 +134,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const kind = { sticky: "Sticky", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
-    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : "Canvas";
+    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : "Design";
   }
 
   // ---------- pins
@@ -107,7 +152,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         el.type = "button";
         el.className = "pin";
         el.dataset.thread = t.id;
-        el.addEventListener("click", (e) => { e.stopPropagation(); if (C.open === t.id) closePop(); else openThread(t.id); });
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (el.dataset.dragged) { delete el.dataset.dragged; return; }
+          if (C.open === t.id) closePop(); else openThread(t.id);
+        });
         layer.append(el);
         pins.set(t.id, el);
       }
@@ -128,17 +177,20 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   function place() {
+    // Where every pin goes first (a pin on a sticky reads the sticky's height), then they move: a read between the
+    // moves would lay the page out again for each pin, on every frame of a pan.
+    const spots = [];
     for (const [tid, el] of pins) {
       const t = threads.thread(tid);
       const p = t && pointOf(t);
-      if (!p) continue;
-      const s = host.toScreen(p.x, p.y);
-      el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
+      if (p) spots.push([el, host.toScreen(p.x, p.y)]);
     }
+    for (const [el, s] of spots) el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
     if (C.draft) {
       const p = draftPoint();
       const s = host.toScreen(p.x, p.y);
-      C.draft.pin.hidden = C.draft.page != null && C.draft.page !== host.pageId();
+      const dp = draftPage(C.draft);
+      C.draft.pin.hidden = dp != null && dp !== host.pageId();
       C.draft.pin.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
       if (!C.draft.kept) placeCard(C.draft.card, s);
     }
@@ -153,19 +205,28 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // A card next to its pin, never over it: to the right, else to the left, and on a narrow screen (a phone) under
   // it or above it. Kept inside the part of the stage that shows, above a phone's keyboard.
   function placeCard(card, s) {
-    const { x, y } = cardSpot(s, { w: card.offsetWidth, h: card.offsetHeight }, shownArea());
+    const area = shownArea();
+    // Never taller than what shows (a phone's keyboard up): its messages scroll, its reply box stays in sight.
+    const mh = Math.round(Math.min(520, area.H - (area.Y0 || 0) - 2 * GAP)) + "px";
+    if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
+    const { x, y } = cardSpot(s, { w: card.offsetWidth, h: card.offsetHeight }, area);
     card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   // The layer's visible part: the visual viewport shrinks when a phone keyboard opens, the layer doesn't.
+  // A comment box also stays above the bottom tool bar and the zoom control, which sit over the layer.
   function shownArea() {
-    const W = layer.clientWidth, H = layer.clientHeight;
+    const W = layer.clientWidth, top = layer.getBoundingClientRect().top;
+    let H = layer.clientHeight;
+    for (const el of document.querySelectorAll("#toolbar:not([hidden]), #zoom:not([hidden])")) {
+      const r = el.getBoundingClientRect?.();
+      if (r && r.height && r.top - top > H / 2) H = Math.min(H, r.top - top);
+    }
     const vv = window.visualViewport;
     if (!vv) return { W, H };
-    const top = layer.getBoundingClientRect().top;
     // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
     const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
-    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)) };
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)), Y0: Math.max(0, vv.offsetTop - top) };
   }
   // A phone keyboard coming up over a low pin: the design moves up once so the pin and its box both show, the box
   // above the pin when there's room, else under it.
@@ -182,10 +243,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const s = host.toScreen(p.x, p.y), A = shownArea(), h = card.offsetHeight;
     const at = cardSpot(s, { w: card.offsetWidth, h }, A);
     const covers = at.y < s.y && at.y + h > s.y - PIN && at.x < s.x + PIN && at.x + card.offsetWidth > s.x;
-    if (s.y <= A.H - GAP && s.y - PIN >= 0 && !covers) return;
+    const y0 = A.Y0 || 0;      // iOS scrolled the page up under the keyboard: the top strip doesn't show
+    if (s.y <= A.H - GAP && s.y - PIN >= y0 && !covers) return;
     // Slides can't scroll to a point (their centerOn fits the slide), so a pinched-in slide is left as it is.
     if (host.kind === "slides") return;
-    const T = h + PIN + 3 * GAP <= A.H ? A.H - 2 * GAP : PIN + 2 * GAP;
+    const T = h + PIN + 3 * GAP <= A.H - y0 ? A.H - 2 * GAP : y0 + PIN + 2 * GAP;
     const z = host.z();
     host.centerOn(p.x, p.y + (stage.clientHeight / 2 - T) / z);
   }
@@ -195,7 +257,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // ---------- the comment tool
 
   function setMode(on) {
-    if (on && host.focusOpen()) return;
+    // Playing a board: commenting goes back to the design, on that board (slides presenting just say no).
+    if (on && host.focusOpen()) { if (!host.leaveFocus) return; host.leaveFocus(); }
+    // Commenting leaves the selection: its handles and bar would sit under the comment boxes, and keys act on it.
+    if (on && !C.on) host.clearSelection?.();
     C.on = on;
     stage.classList.toggle("commenting", on);
     btn?.setAttribute("aria-pressed", String(on));
@@ -228,12 +293,18 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (e.target.closest("#float-bar, .menu, .pop")) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    // A finger: one that moves pans the design (as with Select); one that lifts where it was comments there.
+    if (e.pointerType === "touch" && host.panTap) { host.panTap(e, () => commentPress(e)); return; }
+    commentPress(e);
+  }, true);
+  function commentPress(e) {
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return; }
-    closePop();
+    // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
+    if (C.pop) { closePop(); return; }
     const { w, hit } = hitAt(e);
     startDraft(w, hit);
-  }, true);
+  }
   for (const type of ["dblclick", "contextmenu"]) {
     stage.addEventListener(type, (e) => { if (C.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   }
@@ -349,8 +420,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const d = C.draft;
     if (!d) return;
     closePop();
-    if (d.page != null && d.page !== host.pageId()) host.go?.(d.page);
+    const dp = draftPage(d);
+    if (dp != null && dp !== host.pageId()) host.go?.(dp);
     d.kept = false;
+    d.told = false;     // folded again, the toast offers Discard again: the box itself has no way to drop it
     d.card.hidden = false;
     d.pin.classList.remove("kept");
     place();
@@ -364,6 +437,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       body: `“${text.length > 80 ? text.slice(0, 80) + "…" : text}”. Cancel to go back to it.`,
       confirm: "Discard", danger: true,
     });
+  }
+
+  // A comment at a point of the design (the right-click menu): on what is there, else on the design.
+  function commentAt(w) {
+    startDraft(w, host.hit(w));
   }
 
   // A comment on a note or an item, from the bar above it.
@@ -504,7 +582,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       ed.setSelectionRange(ed.value.length, ed.value.length);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter" && !e.shiftKey) {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           const v = ed.value.trim(), mid = C.pop.editing;
           C.pop.editing = null;
@@ -549,6 +627,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   // Go to a thread: its page, its pin in the middle, its popover open.
   async function focusThread(tid) {
+    // A thread opened while playing (from All comments): back to the design first, where its pin is.
+    if (host.focusOpen()) host.leaveFocus?.();
     if (!threads.state.loaded) await threads.load();
     let t = threads.thread(tid);
     if (!t) { await threads.load(); t = threads.thread(tid); }     // made a moment ago, perhaps
@@ -585,7 +665,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     el.querySelector(".c-resolve-all").addEventListener("click", async () => {
       const n = threads.comments().filter((t) => !t.resolved).length;
       if (n > 1 && !(await confirmDialog({ title: `Resolve all ${n} comments?`, body: "They move to Resolved, where each can be reopened.", confirm: "Resolve all" }))) return;
-      threads.resolveAll().then((r) => toast(r.resolved ? `Resolved ${r.resolved}` : "Nothing to resolve")).catch((er) => toast(er.message, { error: true }));
+      threads.resolveAll().then((r) => toast(r.resolved ? `Resolved ${r.resolved} comment${r.resolved === 1 ? "" : "s"}` : "Nothing to resolve")).catch((er) => toast(er.message, { error: true }));
     });
     el.querySelector(".c-filter").addEventListener("click", (e) => {
       const set = (f) => { C.filter = f; renderPanel(); };
@@ -596,7 +676,19 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     });
     el.querySelector(".c-panel-body").addEventListener("click", (e) => {
       const item = e.target.closest("[data-thread]");
-      if (item) focusThread(item.dataset.thread);
+      if (!item) return;
+      // On a phone the list spans the screen over the comment it opens, so it steps aside.
+      if (window.matchMedia?.("(max-width: 640px)").matches) togglePanel(false);
+      focusThread(item.dataset.thread);
+    });
+    // Enter or Space on an item opens it, as a click does.
+    el.querySelector(".c-panel-body").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const item = e.target.closest("[data-thread]");
+      if (!item || e.target !== item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      item.click();
     });
     renderPanel();
   }
@@ -631,7 +723,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       }
       html += "</section>";
     }
-    const empty = { open: "No open comments. Turn on the comment tool (C) and click the canvas to add one.", resolved: "No resolved comments." }[C.filter];
+    const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere on the design to add one.", resolved: "No resolved comments." }[C.filter];
     body.innerHTML = html || `<p class="c-empty">${esc(empty)}</p>`;
     C.panel.querySelector(".c-resolve-all").disabled = !threads.comments().some((t) => !t.resolved);
   }
@@ -644,17 +736,26 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.isComposing) return;
     if (document.querySelector(".menu")) return;
+    // Playing: a thread opened from the list shows over Play and Escape closes it; else Escape is Play's (the
+    // comment tool or a draft behind it would take it unseen).
+    // (A design's Play only: a deck being presented covers the card, and its Escape ends the show.)
+    if (host.focusOpen()) { if (C.pop && document.body.classList.contains("play-open")) { e.stopImmediatePropagation(); closePop(); } return; }
     if (C.pop?.editing) return;
+    // Escape in a rename, the find box or any other field is that field's (it cancels there), not comment mode's.
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") && !e.target.closest(".c-card")) return;
     if (C.draft && !C.draft.kept) { e.stopImmediatePropagation(); keepDraft(); return; }
     if (C.pop) { e.stopImmediatePropagation(); closePop(); return; }
     if (C.on) { e.stopImmediatePropagation(); setMode(false); }
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen()) return;
+    if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
     if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // (A key another tool took, like R on slides, still ends comment mode below; only C waits for it.)
+    if (e.key.length === 1 && (host.typingInto?.() || (e.defaultPrevented && !C.on))) return;      // a letter typed into a selected text of an artboard
     const k = e.key.toLowerCase();
     if (k === "c" && !e.shiftKey && singleKeys()) { e.preventDefault(); setMode(!C.on); }
     else if (C.on && "vhtasprolf".includes(k) && k.length === 1) setMode(false);
@@ -679,7 +780,19 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }, 0));
 
   host.onView(place);
-  host.onRender(() => { renderPins(); renderPanel(); });
+  // Another page: an open thread or a new comment box from the page left behind closes (a new one's words are kept).
+  // (A thread with no page, made through the API, belongs to every page.)
+  let lastPage = host.pageId();
+  host.onRender((how) => {
+    const cur = host.pageId();
+    const popPage = C.pop && pageOfThread(threads.thread(C.pop.tid) || {});
+    if (C.pop && popPage != null && popPage !== cur) closePop();
+    const dp = draftPage(C.draft);
+    if (C.draft && !C.draft.kept && dp != null && dp !== cur) keepDraft();
+    if (cur !== lastPage) { lastPage = cur; if (C.hover) setHover(null); }
+    renderPins();
+    if (!how?.moving) renderPanel();      // the list doesn't change while something is dragged
+  });
   threads.subscribe(() => { renderPins(); renderPop(); renderPanel(); });
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
@@ -704,7 +817,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   return {
-    setMode, togglePanel, commentOn, commentOnElement, focusThread,
+    setMode, togglePanel, commentOn, commentAt, commentOnElement, focusThread,
     closePanel: () => togglePanel(false),
     get on() { return C.on; },
   };

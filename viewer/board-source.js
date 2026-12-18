@@ -408,9 +408,80 @@ function insertAt(s, root, parentPath, index, html, lead) {
   return { text: out, path: parentPath.concat(i), n: countElements(html), lead: pre };
 }
 
-// One edit: {text, inverse, path}.
+// What an undo or a redo expects to find before it writes: the values a change set (was), or what the elements
+// an edit to the tree takes are (expect: each one's tag, attributes, style and words). The file may have changed
+// since (an agent, another tab): found something else there, it is refused, so it never writes over or removes a
+// neighbour that moved into place. Compared as values, not bytes: an undo of a change gives the same values back
+// written its own way (style spacing, entities, line breaks).
+const GONE = "that element is not in the board any more";
+const words = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+const styleSig = (css) => parseStyle(css || "").map(([p, v]) => p + ":" + v).sort().join(";");
+// The element and everything in it (a picture in a figure counts), so a look-alike neighbour isn't taken for it.
+function shapeOf(k) {
+  const attrs = k.attrs.filter((a) => a.name !== "style").map((a) => a.name + "=" + (a.value ?? "")).sort().join(",");
+  return k.tag + "|" + attrs + "|" + styleSig(attrOf(k, "style")) + "[" + kids(k).map(shapeOf).join(",") + "]";
+}
+const sigOf = (s, k) => shapeOf(k) + "|" + words(textOf(k, s));
+function spanAt(s, path, count = 1) {
+  if (!Array.isArray(path) || !path.length) return null;
+  const p = path.length > 1 ? nodeAt(parse(s), path.slice(0, -1)) : bodyOf(parse(s));
+  const k = p ? kids(p) : [], i = path[path.length - 1], n = Math.max(1, Number(count) || 1);
+  if (!Number.isInteger(i) || i < 0 || i + n > k.length) return null;
+  return k.slice(i, i + n).map((x) => sigOf(s, x)).join("\n");
+}
+function valuesOf(s, e) {
+  const v = inverseChange(s, e);
+  delete v.path; delete v.tag;
+  return v;
+}
+function norm(v) {
+  const o = { ...v };
+  if (o.text != null) o.text = words(o.text);
+  if (o.css != null) o.css = styleSig(o.css);
+  return JSON.stringify(o);
+}
+function check(s, e) {
+  if (e.was && norm(valuesOf(s, { path: e.path, tag: e.tag, ...e.was })) !== norm(e.was)) throw new ChangeError(GONE);
+  if (e.expect != null && e.op !== "insert" && spanAt(s, e.path, e.op === "replace" ? e.count : 1) !== e.expect) throw new ChangeError(GONE);
+}
+
+// The one element with this tag and these words, when the file changed and it is no longer at the path it had
+// (an agent put something before it). null when there is none, or more than one.
+export function findByWords(s, tag, words) {
+  const found = [];
+  const walk = (n) => {
+    for (const k of kids(n)) {
+      if (k.tag === tag && textOf(k, s) === words) found.push(k);
+      if (found.length > 1) return;
+      walk(k);
+    }
+  };
+  walk(bodyOf(parse(s)));
+  return found.length === 1 ? pathOf(found[0]) : null;
+}
+
+// One edit: {text, inverse, path, checked}. The inverse expects what this edit leaves; checked is this edit
+// expecting what it found (for a redo).
 export function applyEdit(s, e) {
   if (!e || typeof e !== "object") throw new ChangeError("an edit is an object");
+  check(s, e);
+  const r = applyEditNow(s, e);
+  const { was, expect, ...plain } = e;
+  if (!e.op) {
+    r.inverse.was = valuesOf(r.text, e);
+    r.checked = { ...plain, was: valuesOf(s, e) };
+    return r;
+  }
+  const inv = r.inverse;
+  if (inv.op === "replace") inv.expect = spanAt(r.text, inv.path, inv.count);
+  else if (inv.op === "move") inv.expect = spanAt(r.text, inv.path);
+  if (inv.expect == null) delete inv.expect;
+  const found = e.op === "remove" || e.op === "move" ? spanAt(s, e.path) : e.op === "replace" ? spanAt(s, e.path, e.count) : null;
+  r.checked = found == null ? plain : { ...plain, expect: found };
+  return r;
+}
+
+function applyEditNow(s, e) {
   if (!e.op) {
     const inverse = inverseChange(s, e);
     return { text: applyChange(s, e), inverse, path: e.path };
@@ -477,14 +548,15 @@ export function applyEdit(s, e) {
 // Edits in order, all or none: {text, inverse (to undo them, in order), paths}.
 export function applyEdits(s, edits) {
   const list = Array.isArray(edits) ? edits : [edits];
-  const inv = [], paths = [];
+  const inv = [], paths = [], checked = [];
   for (const e of list) {
     const r = applyEdit(s, e);
     s = r.text;
     inv.unshift(r.inverse);
     paths.push(r.path);
+    checked.push(r.checked);
   }
-  return { text: s, inverse: inv, paths };
+  return { text: s, inverse: inv, paths, checked };
 }
 
 // ---------- names in the layer list

@@ -122,7 +122,10 @@
     if (!a) return;
     ev.preventDefault();
     var href = a.getAttribute("href") || "";
-    if (/\.dc\.html(?:[?#].*)?$/.test(href)) post({ type: "navigate", href: href.replace(/[?#].*$/, "") });
+    // href="#play-Detail.dc.html" (what a duplicated page's links become) or "#play-Detail": that board.
+    var play = /^#play-(.+)$/.exec(href);
+    if (play) post({ type: "navigate", href: play[1], byName: true });
+    else if (/\.dc\.html(?:[?#].*)?$/.test(href)) post({ type: "navigate", href: href.replace(/[?#].*$/, "") });
     // href="#Detail": another board by its name (the page plays it when there is one by that name).
     else if (/^#[^#\s]+$/.test(href)) post({ type: "navigate", href: href.slice(1), byName: true });
   }, true);
@@ -631,6 +634,25 @@
     return el && el !== document.body ? pathOf(el) : null;
   }
 
+  // The thing drawn straight on the board at x, y: an element placed by position right in the body (or the board's
+  // x-dc wrapper), as the design's tools place shapes and words, and not most of the board. null for the board's own
+  // layout.
+  function drawn(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el && el.ownerSVGElement) el = el.ownerSVGElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      var p = el.parentElement;
+      if (p === document.body || (p && p.tagName === "X-DC" && p.parentElement === document.body)) {
+        var pos = getComputedStyle(el).position, r = el.getBoundingClientRect();
+        if (pos !== "absolute" && pos !== "fixed") return null;
+        if (r.width * r.height > 0.6 * innerWidth * innerHeight) return null;
+        return pathOf(el);
+      }
+      el = p;
+    }
+    return null;
+  }
+
   window.addEventListener("message", function (ev) {
     var m = ev.data;
     if (!m || m.source !== "oa-host" || ev.source !== parent) return;
@@ -638,6 +660,7 @@
     try {
       switch (m.type) {
         case "hit": out = hit(m.x, m.y); break;
+        case "drawn": out = drawn(m.x, m.y); break;
         case "tree": out = tree(); break;
         case "info": out = info(m.path); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
@@ -653,7 +676,7 @@
         case "magic": out = magicList(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;
-        case "keys": KEYS.on = !!m.on; out = true; break;
+        case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "measure": out = measure(); break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
@@ -677,6 +700,7 @@
   var PASSED = { Escape: 1, ArrowLeft: 1, ArrowRight: 1, PageUp: 1, PageDown: 1, n: 1, N: 1 };
   window.addEventListener("keydown", function (e) {
     if (!KEYS.on || e.defaultPrevented || !PASSED[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (KEYS.only && KEYS.only.indexOf(e.key) < 0) return;      // played in place: only Escape goes up
     var t = e.target;
     if (t && t.closest && t.closest("input, textarea, select, [contenteditable]")) return;
     e.preventDefault();

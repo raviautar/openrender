@@ -16,7 +16,7 @@ import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌘", "Ctrl+"));
+const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
 export const TEXT_STYLES = [["Heading 1", 32, 700], ["Heading 2", 24, 700], ["Heading 3", 20, 600], ["Body", 16, 400], ["Small", 13, 400]];
 export const SWATCHES = ["#111827", "#1b2a4a", "#475569", "#94a3b8", "#e2e8f0", "#ffffff", "#2f6bff", "#7b61ff", "#d6409f", "#e5484d", "#f76b15", "#f5b800", "#30a46c", "#0d9488"];
 const TEXT_ROLES = new Set(["Heading", "Text", "Link", "Button"]);
@@ -544,6 +544,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   const refuse = () => {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return true; }
     if (!I.src) { toast("A script made this element: ask your agent to change it"); return true; }
+    // A locked artboard keeps its inside as it is too.
+    if (I.file && D.canvas.boards[I.file]?.locked) { toast("Locked: unlock the artboard to change it"); return true; }
     return false;
   };
 
@@ -555,13 +557,28 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   // An undo step for edits written to a board: data, so the page can keep it over a reload.
-  function record(file, undo, redo, label) {
-    D.record({ undo: () => replay(file, undo), redo: () => replay(file, redo), data: { board: file, undo, redo } }, label);
+  function record(file, undo, redo, label, merge = null) {
+    D.record(step(file, undo, redo), label, merge ? file + "|" + merge : null);
+  }
+  // join: this step after the one before it, as one (undo takes back this one's first).
+  function step(file, undo, redo) {
+    return {
+      undo: () => replay(file, undo), redo: () => replay(file, redo), data: { board: file, undo, redo },
+      join: (prev) => prev.data?.board === file ? step(file, undo.concat(prev.data.undo), prev.data.redo.concat(redo)) : null,
+    };
   }
 
   // Show it, write it, and put it on the undo list. With a table's row or column selected, it goes to every
   // cell in it.
-  async function commit(patch, label = "Edit", { lockToggle = false } = {}) {
+  // Writes on their way: an undo waits for them, so it takes back the step being written, not the one before it
+  // (the step joins the undo list only once the server has it).
+  const inflight = new Set();
+  function track(p) { inflight.add(p); const done = () => inflight.delete(p); p.then(done, done); return p; }
+  async function settled() { while (inflight.size) await Promise.allSettled([...inflight]); }
+  function commit(...a) { return track(commitNow(...a)); }
+  function commitEdits(...a) { return track(commitEditsNow(...a)); }
+
+  async function commitNow(patch, label = "Edit", { lockToggle = false, merge = null } = {}) {
     if (!I.active || refuse()) return false;
     if (I.node?.locked && !lockToggle) { toast("Locked: unlock it to change it"); return false; }
     const file = I.file, run = I.run;
@@ -582,19 +599,20 @@ export function initInspect(D, { readOnly = false } = {}) {
     }
     const res = await write(file, edits);
     if (!res) { D.reloadFrame(file); return false; }
-    if (!res.same) record(file, res.before, res.edits, label);
+    if (!res.same) record(file, res.before, res.checked, label, merge);
     return true;
   }
 
   // Edits to the tree (board-edits.js): written, shown on the live board, one undo step, and the element they say
   // selected afterwards. build: edits, {edits, select}, or text -> either (made again on the file as it is when
   // it is written).
-  async function commitEdits(file, build, label = "Edit", { edit = false } = {}) {
+  async function commitEditsNow(file, build, label = "Edit", { edit = false } = {}) {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return null; }
+    if (D.canvas.boards[file]?.locked) { toast("Locked: unlock the artboard to change it"); return null; }
     const res = await write(file, build);
     if (!res) { D.reloadFrame(file); return null; }
     if (res.same) return res;
-    record(file, res.before, res.edits, label);
+    record(file, res.before, res.checked, label);
     const live = await liveApply(file, res.edits);
     if (res.select === null) exit();
     else if (res.select) {
@@ -614,7 +632,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         const node = m?.bySrc.get(pathKey(ch.path));
         if (!node) { models.delete(file); D.reloadFrame(file); return false; }
         const patch = { ...ch };
-        delete patch.path; delete patch.tag;
+        delete patch.path; delete patch.tag; delete patch.was;
         await ask(file, "apply", { path: node.run, change: patch });
         if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
       }
@@ -629,22 +647,33 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   // An undo or a redo: the edits put on the file as it is now, and on the live board.
-  async function replay(file, edits) {
+  // false when it could not be done (the element changed or went since): the step leaves the undo list.
+  // An undo or redo being written: a nudge pressed meanwhile waits for it (inspect-more.js), and goes on from where
+  // it put the element.
+  let replaying = 0, replayed = Promise.resolve();
+  function replay(file, edits) {
+    replaying++;
+    const p = replayNow(file, edits).finally(() => { replaying--; D.fire?.("undid"); });
+    replayed = p.catch(() => {});
+    return p;
+  }
+  async function replayNow(file, edits) {
     const res = await write(file, edits);
-    if (!res) { toast("Can't undo that: the element is not there any more", { error: true }); return; }
+    if (!res) { toast("Can't undo that: the element changed since", { error: true }); return false; }
     const live = await liveApply(file, res.edits);
     const structural = res.edits.some((e) => e.op);
-    if (!(I.active && I.file === file) && !structural) return;
+    if (!(I.active && I.file === file) && !structural) return true;
     if (structural) {
       const last = res.paths[res.paths.length - 1];
       const keep = res.edits[res.edits.length - 1];
       const gone = keep?.op === "replace" && !keep.html;
-      if (gone || !last) { if (I.file === file) exit(); return; }
+      if (gone || !last) { if (I.file === file) exit(); return true; }
       if (live) await selectBySrc(file, last); else I.after = { file, src: last };
-      return;
+      return true;
     }
     const info = await ask(file, "info", { path: I.run });
     if (info && I.active && I.file === file) { I.info = info; draw(); emit(); }
+    return true;
   }
 
   // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
@@ -661,18 +690,18 @@ export function initInspect(D, { readOnly = false } = {}) {
       for (let i = 0; i < 6; i++) {
         let text;
         try { text = await fetchText(file); } catch (e) { toast(e.message, { error: true }); return null; }
-        let before, next, list, select, paths;
+        let before, next, list, select, paths, checked;
         try {
           const built = typeof build === "function" ? build(text) : build;
           list = Array.isArray(built) ? built : built.edits ? built.edits : [built];
           select = Array.isArray(built) || !built.edits ? undefined : built.select;
           const out = B.applyEdits(text, list);
-          next = out.text; before = out.inverse; paths = out.paths;
+          next = out.text; before = out.inverse; paths = out.paths; checked = out.checked;
         } catch (e) {
           toast(`Not saved: ${e.message}`, { error: true });
           return null;
         }
-        if (next === text) return { before, same: true, edits: list, select, paths, text };
+        if (next === text) return { before, same: true, edits: list, checked, select, paths, text };
         let res, j = null;
         try {
           // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
@@ -685,11 +714,13 @@ export function initInspect(D, { readOnly = false } = {}) {
         if (res?.ok) {
           const m = models.get(file);
           const root = B.parse(next);
-          if (m) m.then((mm) => { mm.text = next; mm.root = root; }).catch(() => {});
+          // The model's paths are the live board's: kept with the file they came from while that board still
+          // shows an older one (its reload held for typing, an agent having written meanwhile).
+          if (m) m.then((mm) => { if (mm.text === text) { mm.text = next; mm.root = root; } }).catch(() => {});
           hashes.set(file, B.textHash(next));
           if (I.active && I.file === file && I.src) { I.srcStyle = srcStyleOf(root, I.src); emit(); }
           D.hooks.boardWritten?.(file);
-          return { before, edits: list, select, paths, text: next };
+          return { before, edits: list, checked, select, paths, text: next };
         }
         if (res?.status === 409) continue;
         toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
@@ -751,8 +782,9 @@ export function initInspect(D, { readOnly = false } = {}) {
     const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
     // since false: the page opened it itself (a new bullet, a new row); the board types in what was pressed while it
     // was being made.
-    ask(I.file, "edit", { path: I.run, ...how, since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
-      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); }
+    const file = I.file;
+    ask(file, "edit", { path: I.run, ...how, since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
+      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); D.editWritten?.(file); }
     });
   }
 
@@ -776,7 +808,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // caret where it was clicked. A table cell the same.
   async function editAt(file, w) {
     const b = D.canvas.boards[file];
-    if (!b || readOnly) return false;
+    if (!b || readOnly || b.locked) return false;
     const x = w.x - b.x, y = w.y - b.y;
     const run = await ask(file, "hit", { x, y });
     if (!run) return false;
@@ -790,9 +822,14 @@ export function initInspect(D, { readOnly = false } = {}) {
   // page may still be a step behind: Tab moves on in the board at once).
   let editedChain = Promise.resolve();
   function onEdited(m) {
-    editedChain = editedChain.then(() => edited(m)).catch((e) => console.error(e));
+    editedChain = track(editedChain.then(() => edited(m)).catch((e) => console.error(e)));
   }
+  // Written, the board's reload held back meanwhile (an agent wrote it) can go, unless it is typing on (Tab in a
+  // table: the next cell).
   async function edited(m) {
+    try { await editedNow(m); } finally { if (!(I.editing && I.file === m.board)) D.editWritten?.(m.board); }
+  }
+  async function editedNow(m) {
     const file = m.board;
     if (!D.canvas.boards[file] || !Array.isArray(m.path)) return;
     const here = I.active && I.file === file && pathKey(I.run) === pathKey(m.path);
@@ -808,8 +845,20 @@ export function initInspect(D, { readOnly = false } = {}) {
       const node = mdl?.byRun.get(pathKey(m.path));
       if (node && node.src && !node.made) {
         node.words = String(m.text).slice(0, 48);
-        const res = await write(file, [{ path: node.src, tag: node.tag, text: m.text }]);
-        if (res && !res.same) record(file, res.before, res.edits, "Edit text");
+        // The words it had when typing began: the file changed meanwhile (an agent) and another element now sits
+        // at that path, it is refused rather than written into that one.
+        let was = null;
+        try { if (mdl.text) was = { text: B.inverseChange(mdl.text, { path: node.src, tag: node.tag, text: "" }).text }; } catch {}
+        const res = await write(file, (text) => {
+          let path = node.src;
+          if (was) {
+            let now = null;
+            try { now = B.inverseChange(text, { path, tag: node.tag, text: "" }).text; } catch {}
+            if (now !== was.text) path = B.findByWords(text, node.tag, was.text) || path;
+          }
+          return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
+        });
+        if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
@@ -876,6 +925,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     D, I, readOnly, marks, overlay, ask, model, models, frameReady, select, selectBySrc, exit, draw, emit, commit,
     commitEdits, write, liveApply, fetchText, textual, refuse, describe, pop, closePop, popItem,
     reselect: () => reselect(),
+    replaying: () => replaying > 0,
+    replayed: () => replayed,
   });
 
   // An undo step kept over a reload (design.js keeps the list): its undo and redo again, while the board is still
@@ -892,13 +943,23 @@ export function initInspect(D, { readOnly = false } = {}) {
     get readOnly() { return readOnly; },
     get editable() { return I.active && !readOnly && !!I.src && !I.node?.locked; },
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
-    get typable() { return I.active && !I.editing && !!textual(); },
+    get typable() { return I.active && !I.editing && !!textual() && !D.canvas?.boards?.[I.file]?.locked; },
+    get shape() { return I.active && I.node?.role === "Shape"; },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
-    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
+    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore, settled,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).
     down: (e, file, w) => more.down(e, file, w),
+    // What is drawn straight on the board at w (edit.js drawnTakes): its path, or null. Only a board already live
+    // answers; one still loading is pressed as a whole.
+    drawnAt: (file, w) => {
+      const b = D.canvas.boards[file];
+      if (!b || !D.frameReady(file)) return Promise.resolve(null);
+      return ask(file, "drawn", { x: w.x - b.x, y: w.y - b.y }, 400);
+    },
+    // Select the element at run of the board; true when it is selected.
+    take: async (file, run) => { await select(file, run); return I.active && I.file === file; },
     onKey: (e) => more.onKey(e),
     menu: (e, file, w) => more.menu(e, file, w),
     addTable: (file, w) => more.addTable(file, w),

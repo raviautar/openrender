@@ -10,18 +10,18 @@
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
-import { randomId, BLANK_BOARD } from "./canvas-ops.js";
+import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
-import { isLine, rebind } from "./connectors.js";
+import { isLine, rebind, shownEnds } from "./connectors.js";
 
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
-const K = (s) => (IS_MAC ? s : s.replace("⇧", "Shift+").replace("⌥", "Alt+").replace("⌘", "Ctrl+").replace("⌫", "Del"));
+const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
 const RO_TIP = "Read-only. Duplicate to edit.";
 const CLIP = "openrender/canvas";
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -150,11 +150,15 @@ export function initEdit(D) {
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
 
+  const lineEnds = (n) => (n.from || n.to ? shownEnds(n, (k) => (onPage(k) ? boundsOf(k) : null)) : { x: n.x, y: n.y, x2: n.x2 ?? n.x, y2: n.y2 ?? n.y });
+
   function hitNote(id, w, tol) {
     const n = cur().notes[id];
     const kind = kindOf(n);
     if (kind === "arrow" || kind === "line") {
-      return distSeg(w.x, w.y, n.x, n.y, n.x2 ?? n.x, n.y2 ?? n.y) <= tol + strokeWidth(n, 4) / 2;
+      // Where it is drawn: an end stuck in a sticky stops at its edge, so the sticky's words are the sticky's.
+      const e = lineEnds(n);
+      return distSeg(w.x, w.y, e.x, e.y, e.x2, e.y2) <= tol + strokeWidth(n, 4) / 2;
     }
     const b = boundsOf("n:" + id);
     if (!b) return false;
@@ -205,23 +209,29 @@ export function initEdit(D) {
     for (const k of [...E.sel]) if (!onPage(k)) E.sel.delete(k);
     const sig = [...E.sel].join("\n");
     if (sig !== selSig) { selSig = sig; D.fire?.("select", [...E.sel]); }
+    // Every size is read before anything is drawn: a read after a write would lay the page out again, once per
+    // selected sticky, on every frame of a drag or a pan.
+    const keys = [...E.sel];
+    const show = keys.length && !E.editing;
+    const boxes = new Map(show ? keys.map((k) => [k, boundsOf(k)]) : []);
+    const ends = new Map(show ? keys.filter((k) => { const it = itemOf(k); return keyType(k) !== "board" && isLine(it); }).map((k) => [k, lineEnds(itemOf(k))]) : []);
     for (const it of S.boardsOnPage) it.label?.classList.toggle("selected", E.sel.has("b:" + it.file));
     marks.replaceChildren();
-    const keys = [...E.sel];
-    if (!keys.length || E.editing) { hideBar(); return; }
+    if (!show) { hideBar(); return; }
     const single = keys.length === 1;
     const editable = !D.readOnly;
     for (const k of keys) {
       const it = itemOf(k), kind = keyType(k) === "board" ? "board" : kindOf(it);
       const locked = !!it.locked;
-      const box = boundsOf(k);
+      const box = boxes.get(k);
       const p = D.toScreen(box.x, box.y), w = box.w * S.z, h = box.h * S.z;
       if (kind === "arrow" || kind === "line") {
-        const a = D.toScreen(it.x, it.y), b = D.toScreen(it.x2 ?? it.x, it.y2 ?? it.y);
+        const e = ends.get(k) || lineEnds(it), a = D.toScreen(e.x, e.y), b = D.toScreen(e.x2, e.y2);
         const len = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
         const ln = mark("sel-line");
         Object.assign(ln.style, { left: a.x + "px", top: a.y + "px", width: len + "px", transform: `rotate(${ang}rad)` });
-        if (single && editable && !locked) { handle(k, "p1", a.x, a.y, true); handle(k, "p2", b.x, b.y, true); }
+        // The tip's handle is a ring, so a selected arrow still shows its head.
+        if (single && editable && !locked) { handle(k, "p1", a.x, a.y, true); handle(k, "p2", b.x, b.y, true, kind === "arrow" ? "tip" : ""); }
         if (locked) lockBadge((a.x + b.x) / 2, Math.min(a.y, b.y) - 18);
         continue;
       }
@@ -237,7 +247,12 @@ export function initEdit(D) {
     }
     // Several things: a box round them all, solid when they are one group.
     if (!single) {
-      const u = union(keys);
+      let u = null;
+      for (const b of boxes.values()) {
+        if (!b) continue;
+        u = u ? { x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), r: Math.max(u.r, b.x + b.w), b: Math.max(u.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h };
+      }
+      if (u) { u.w = u.r - u.x; u.h = u.b - u.y; }
       if (u) {
         const a = D.toScreen(u.x, u.y);
         const g = mark("sel-group-box" + (isOneGroup(keys) ? " grouped" : ""));
@@ -262,8 +277,8 @@ export function initEdit(D) {
     el.style.top = y + "px";
   }
 
-  function handle(k, which, x, y, round = false) {
-    const el = mark("handle" + (round ? " round" : "") + " h-" + which);
+  function handle(k, which, x, y, round = false, cls = "") {
+    const el = mark("handle" + (round ? " round" : "") + " h-" + which + (cls ? " " + cls : ""));
     el.style.left = x + "px";
     el.style.top = y + "px";
     el.addEventListener("pointerdown", (e) => startResize(e, k, which));
@@ -306,6 +321,7 @@ export function initEdit(D) {
   stage.addEventListener("pointercancel", (e) => endAct(e, true));
 
   function begin(e, act) {
+    E.menued = false;
     act.id = e.pointerId;
     E.act = act;
     try { stage.setPointerCapture(e.pointerId); } catch {}
@@ -341,7 +357,7 @@ export function initEdit(D) {
       move() {},
       up() {
         placed();
-        if (!file || !D.inside) { toast("Click inside an artboard to add a table."); return; }
+        if (!file || !D.inside) { toast("Click inside an artboard to add a table"); return; }
         setSel([]);
         D.inside.addTable(file, w);
       },
@@ -437,9 +453,33 @@ export function initEdit(D) {
       const was = keys.every((x) => E.sel.has(x));
       if (!was) setSel(keys);
       if (!D.readOnly) startMove(e, w, k, was, keys);
+      drawnTakes(e, w, hit.content);
       return;
     }
     startMarquee(e, w);
+  }
+
+  // A press on something drawn straight on a board (a shape or words placed with the tools) is that thing's: it is
+  // selected and a drag moves it, like an object on the design. The board's frame says what is there in a moment;
+  // until it does, and on the rest of the board (its own layout, a picture), the press is the board's. Zoomed out
+  // (the board under DRAWN_MIN_PX wide) a press is always the board's, so a far view still picks boards.
+  const DRAWN_MIN_PX = 120;
+  // pressN tells a late answer from the frame that another press has come since: it is that press's, not this one's.
+  let pressed = false, pressN = 0;
+  window.addEventListener("pointerdown", () => { pressed = true; pressN++; }, true);
+  for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { pressed = false; }, true);
+  function drawnTakes(e, w, file) {
+    const b = S.data?.boards?.[file];
+    if (e.shiftKey || !D.inside?.drawnAt || !b || b.locked || b.w * S.z < DRAWN_MIN_PX) return;
+    const act = E.act, n = pressN;
+    D.inside.drawnAt(file, w).then(async (run) => {
+      if (!run || n !== pressN || act?.moved || (E.act && E.act !== act)) return;
+      // The stage keeps the pointer, so its release still comes back here even off the window.
+      if (act && E.act === act) { E.act = null; act.cancel?.(); }
+      setSel([]);
+      if (!(await D.inside.take(file, run)) || n !== pressN) return;
+      if (pressed && !D.readOnly && !E.act) D.inside.down(e, file, w);
+    });
   }
 
   function labelDown(e, file) {
@@ -470,6 +510,8 @@ export function initEdit(D) {
 
   function moveOps(keys, dx, dy) {
     const c = S.data, ops = [];
+    // Locked things selected too stay put; an arrow moved with them keeps hold of them (its end there stays).
+    const held = new Set([...E.sel].filter((k) => !keys.includes(k) && isLocked(k)));
     for (const k of keys) {
       if (keyType(k) === "board") {
         const b = c.boards[keyName(k)];
@@ -480,6 +522,18 @@ export function initEdit(D) {
         const set = { x: round(n.x + dx), y: round(n.y + dy) };
         if (typeof n.x2 === "number") set.x2 = round(n.x2 + dx);
         if (typeof n.y2 === "number") set.y2 = round(n.y2 + dy);
+        // An arrow moved on its own keeps hold of what its ends still touch (a nudge doesn't let go).
+        if (isLine(n)) for (const [end, px, py] of [["from", set.x, set.y], ["to", set.x2 ?? set.x, set.y2 ?? set.y]]) {
+          if (!n[end] || keys.includes(n[end])) continue;
+          if (held.has(n[end])) {
+            set[end] = n[end];
+            if (end === "from") { set.x = n.x; set.y = n.y; } else if (typeof n.x2 === "number") { set.x2 = n.x2; set.y2 = n.y2; }
+            continue;
+          }
+          // As close as an end's handle may sit (just outside its edge, see startResize).
+          const b = boundsOf(n[end]), g = 4 + 6 / S.z;
+          if (b && px >= b.x - g && px <= b.x + b.w + g && py >= b.y - g && py <= b.y + b.h + g) set[end] = n[end];
+        }
         ops.push({ op: "note.update", id: keyName(k), set });
       }
     }
@@ -488,7 +542,9 @@ export function initEdit(D) {
 
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
-    let moved = false, warned = false, ops = [];
+    let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 };
+    // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
+    let clipP = null;
     begin(e, {
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
@@ -497,14 +553,24 @@ export function initEdit(D) {
         if (!keys.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
         moved = true;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        at = { dx: round(dx), dy: round(dy) };
+        // The boards' pages are read as soon as Option shows, so the copy is ready on release.
+        if (ev.altKey && !clipP && !D.readOnly) clipP = clipOf(keys);
         ops = moveOps(keys, dx, dy);
         D.preview(ops);
       },
       up(ev) {
+        if (moved && ops.length && ev.altKey && !D.readOnly) {
+          D.preview(null);
+          const off = at;
+          (clipP || clipOf(keys)).then((clip) => paste(clip, off)).catch((er) => toast(er.message, { error: true }));
+          return;
+        }
         if (moved && ops.length) D.commit(ops, { label: "Move" });
-        else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length) setSel(clickKeys);
+        else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
       },
       cancel() { D.preview(null); },
+      get moved() { return moved; },
     });
   }
 
@@ -555,8 +621,14 @@ export function initEdit(D) {
           if (ev.shiftKey) [x, y] = snap45(ox, oy, x, y);
           set = which === "p1" ? { x: round(x), y: round(y) } : { x2: round(x), y2: round(y) };
           // The end holds on to what it is dropped on, or lets go.
-          const key = stickAt(x, y, keyName(k));
-          set[which === "p1" ? "from" : "to"] = key;
+          // The handle sits just outside what the end is stuck to, so a small adjust keeps hold of it.
+          const endKey = which === "p1" ? "from" : "to", was = it[endKey];
+          let key = stickAt(x, y, keyName(k));
+          if (!key && was) {
+            const b = boundsOf(was), g = 4 + 6 / S.z;
+            if (b && x >= b.x - g && x <= b.x + b.w + g && y >= b.y - g && y <= b.y + b.h + g) key = was;
+          }
+          set[endKey] = key;
           showStick(key);
         } else if (which === "l" || which === "r") {
           const right = box.x + box.w;
@@ -852,7 +924,10 @@ export function initEdit(D) {
           if (D.commit([{ op: "note.add", id, note: { ...ed.note, text } }], { label: ed.kind === "sticky" ? "New sticky" : "New text" })) E.sel = new Set(["n:" + id]);
         }
       } else if (S.data.notes[ed.id]) {
-        if (!text.trim()) D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
+        if (!text.trim()) {
+          if (S.data.notes[ed.id]?.locked) toast("Locked: unlock it to delete it");
+          else D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
+        }
         else if (text !== S.data.notes[ed.id].text) D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" });
       }
     }
@@ -1120,32 +1195,53 @@ export function initEdit(D) {
     const ops = keys.map((k) => keyType(k) === "board"
       ? { op: "board.update", file: keyName(k), set: { locked: lock ? true : null } }
       : { op: "note.update", id: keyName(k), set: { locked: lock ? true : null } });
-    D.commit(ops, { label: lock ? "Lock" : "Unlock" });
+    if (D.commit(ops, { label: lock ? "Lock" : "Unlock" })) toast(lock ? "Locked" : "Unlocked");
   }
 
-  async function del() {
+  async function del(keys = [...E.sel], label = "Delete") {
     if (D.readOnly) return;
-    const keys = [...E.sel];
     const gone = keys.filter((k) => !isLocked(k));
     if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
     const files = gone.filter((k) => keyType(k) === "board").map(keyName);
     const html = files.length ? await D.boardHtmls(files) : {};
     const ops = gone.map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
-    if (D.commit(ops, { html, label: "Delete" })) setSel(keys.filter(isLocked));
+    if (D.commit(ops, { html, label })) setSel(keys.filter(isLocked));
   }
 
   function nudge(dx, dy) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
-    if (keys.length) D.commit(moveOps(keys, dx, dy), { label: "Nudge" });
+    if (keys.length) D.commit(moveOps(keys, dx, dy), { label: "Nudge", merge: "nudge:" + keys.join() });
   }
 
-  function reorder(front) {
+  // step: past the next one on this page only (Bring forward, Send backward), not all the way.
+  // "]" or "[" for a bracket key: by the letter typed, or, when Option on a Mac types another one (‘ “), by the key
+  // itself, except where that key types + or = (German, Nordic layouts: ⌘+ is zoom there, not Bring forward).
+  function bracketOf(e) {
+    if (e.key === "]" || e.key === "[") return e.key;
+    if (!IS_MAC || !e.altKey || /^[+=*~±≠]$/.test(e.key)) return null;
+    return e.code === "BracketRight" ? "]" : e.code === "BracketLeft" ? "[" : null;
+  }
+
+  function reorder(front, step = false) {
     const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
-    if (!ids.length) return;
+    if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
     const c = S.data;
     const all = c.noteOrder.filter((k) => c.notes[k]).concat(Object.keys(c.notes).filter((k) => !c.noteOrder.includes(k)));
-    const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
-    D.commit([{ op: "order.set", noteOrder: front ? rest.concat(picked) : picked.concat(rest) }], { label: front ? "Bring to front" : "Send to back" });
+    let order;
+    if (step) {
+      const slots = [], sub = [];
+      all.forEach((k, i) => { if (D.pageOf(c.notes[k]) === S.pageId) { slots.push(i); sub.push(k); } });
+      const picked = (k) => ids.includes(k);
+      if (front) { for (let i = sub.length - 2; i >= 0; i--) if (picked(sub[i]) && !picked(sub[i + 1])) [sub[i], sub[i + 1]] = [sub[i + 1], sub[i]]; }
+      else { for (let i = 1; i < sub.length; i++) if (picked(sub[i]) && !picked(sub[i - 1])) [sub[i], sub[i - 1]] = [sub[i - 1], sub[i]]; }
+      order = all.slice();
+      slots.forEach((at, j) => { order[at] = sub[j]; });
+    } else {
+      const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
+      order = front ? rest.concat(picked) : picked.concat(rest);
+    }
+    if (order.every((k, i) => k === all[i]) && c.noteOrder.length === all.length) return;
+    D.commit([{ op: "order.set", noteOrder: order }], { label: step ? (front ? "Bring forward" : "Send backward") : front ? "Bring to front" : "Send to back" });
   }
 
   // first: ops before the move (a new page, from "New page").
@@ -1160,6 +1256,16 @@ export function initEdit(D) {
       ? { op: "board.update", file: keyName(k), set: {} }
       : { op: "note.update", id: keyName(k), set: {} }));
     for (const op of ops) op.set.page = pageId;
+    // A line and what it is stuck to on different pages afterwards: that end lets go.
+    const going = new Set(movable);
+    for (const [id, n] of Object.entries(S.data.notes)) {
+      if (!isLine(n) || !(n.from || n.to) || D.pageOf(n) !== S.pageId) continue;
+      const set = {};
+      for (const end of ["from", "to"]) if (n[end] && going.has("n:" + id) !== going.has(n[end])) set[end] = null;
+      if (!Object.keys(set).length) continue;
+      const own = ops.find((o) => o.op === "note.update" && o.id === id);
+      if (own) Object.assign(own.set, set); else ops.push({ op: "note.update", id, set });
+    }
     if (D.commit(first.concat(ops), { label: "Move to page" })) {
       const name = cur().pages.find((p) => p.id === pageId)?.name || pageId;
       toast(`Moved to ${name}`);
@@ -1188,14 +1294,31 @@ export function initEdit(D) {
     };
   }
 
-  async function copy() {
-    const keys = [...E.sel];
+  // cut: what is copied goes next (⌘X), and a paste of it keeps its names (file, ids) where they are free, so links
+  // to the board, comments on it and arrows' ends still find it.
+  async function copy(verb = "Copied", keys = [...E.sel], { cut = false } = {}) {
     if (!keys.length) return;
-    const clip = await clipOf(keys);
+    // A paste pressed while the boards' pages are still on their way waits for them (pasteWhenCopied).
+    const p = clipOf(keys);
+    E.copying = p;
+    let clip;
+    try { clip = await p; } finally { if (E.copying === p) E.copying = null; }
+    if (cut) clip.cut = true;
     E.clip = clip;
-    try { localStorage.setItem("oa-clip", JSON.stringify(clip)); } catch { /* too big for storage: this tab keeps it */ }
+    let here = "";
+    try { localStorage.setItem("oa-clip", JSON.stringify(clip)); }
+    catch { try { localStorage.removeItem("oa-clip"); } catch {} here = ", to paste in this tab"; }    // too big to travel: no older copy pastes elsewhere
     const nb = clip.boards.length, nn = clip.notes.length;
-    toast(`Copied ${[nb ? `${nb} board${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}`);
+    toast(`${verb} ${[nb ? `${nb} artboard${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
+  }
+  async function pasteWhenCopied() {
+    if (E.copying) { try { await E.copying; } catch {} }
+    // An element copied inside an artboard since: that is what was meant, not an older copy from the design.
+    let el = null;
+    try { el = JSON.parse(localStorage.getItem("oa-element-clip") || "null"); } catch {}
+    const clip = readClip();
+    if (el?.at && (!clip || el.at > clip.at)) { toast("Select an element inside an artboard to paste it there"); return; }
+    paste();
   }
 
   function readClip() {
@@ -1270,17 +1393,22 @@ export function initEdit(D) {
     const ops = [], keys = [];
     // A copied arrow sticks to the copies of what it stuck to, and lets go of the rest.
     const keyMap = new Map(), ids = new Map();
-    for (const { id } of clip.notes) { ids.set(id, newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
+    // A cut from this design pasted the first time: its own names back where they are free.
+    const own = clip.cut && clip.from === S.a.id;
+    for (const { id } of clip.notes) { ids.set(id, own && !S.data.notes[id] ? id : newNoteId()); keyMap.set("n:" + id, "n:" + ids.get(id)); }
     // A pasted or duplicated group is a new group of its own.
     const groups = new Map();
     const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
+    // Boards copied together keep linking to each other: their links follow the copies.
+    const renamed = new Map(clip.boards.map(({ file }) => [file, own && !used.has(file) ? (used.add(file), file) : copyName(file, used)]));
+    for (const [file, f] of renamed) { used.add(f); keyMap.set("b:" + file, "b:" + f); }
     for (const { file, entry, html } of clip.boards) {
-      const f = copyName(file, used);
-      keyMap.set("b:" + file, "b:" + f);
+      const f = renamed.get(file);
       const e = { ...clone(entry), x: round(entry.x + dx), y: round(entry.y + dy), page: S.pageId };
+      if (e.title == null) e.title = file.replace(/\.dc\.html$/, "");    // keeps the name it showed (see duplicatePageOps)
       delete e.locked;
       regroup(e);
-      ops.push({ op: "board.add", file: f, entry: e, html: html ?? BLANK_BOARD });
+      ops.push({ op: "board.add", file: f, entry: e, html: typeof html === "string" ? relinkNames(html, renamed) : BLANK_BOARD });
       keys.push("b:" + f);
     }
     for (const { id: was, note } of clip.notes) {
@@ -1335,7 +1463,7 @@ export function initEdit(D) {
 
   function copyLink(file) {
     const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(file)}`;
-    const done = () => toast("Link to the board copied");
+    const done = () => toast("Link to the artboard copied");
     try { navigator.clipboard.writeText(url).then(done, () => toast(url, { ms: 6000 })); } catch { toast(url, { ms: 6000 }); }
   }
 
@@ -1354,7 +1482,7 @@ export function initEdit(D) {
     const input = document.createElement("input");
     input.className = "label-input";
     input.value = it.b.title || file.replace(/\.dc\.html$/, "");
-    input.setAttribute("aria-label", "Board name");
+    input.setAttribute("aria-label", "Artboard name");
     name.replaceWith(input);
     input.focus();
     input.select();
@@ -1393,7 +1521,7 @@ export function initEdit(D) {
     ] };
     if (!ro) {
       items.push(
-        { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
+        { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
         { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
         { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
         groupItem(),
@@ -1407,7 +1535,7 @@ export function initEdit(D) {
       );
     } else items.push("-", copyAs, "-");
     // Play on canvas only for a board that does something when clicked (a prototype, or one with scripts).
-    if (b && (b.is_interactive || S.scripted?.[file])) items.push({ label: "Play on canvas", icon: "play", disabled: many, onSelect: () => D.playOnCanvas(file) });
+    if (b && (b.is_interactive || S.scripted?.[file])) items.push({ label: "Play here", icon: "play", disabled: many, onSelect: () => D.playOnCanvas(file) });
     items.push({ label: "Open full window", icon: "open", disabled: many, onSelect: () => D.openFocus(file) });
     if (!ro) items.push("-", { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del });
     return items;
@@ -1425,7 +1553,7 @@ export function initEdit(D) {
     const locked = [...E.sel].every(isLocked);
     return [
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
-      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
       { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
       groupItem(),
@@ -1443,6 +1571,9 @@ export function initEdit(D) {
     return [
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: D.readOnly || !hasClip(), onSelect: () => paste(readClip(), null, at) },
       { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(allKeysOnPage()) },
+      "-",
+      ...(at && D.hooks.commentAt ? [{ label: "Comment here", icon: "comment", hint: K("C"), onSelect: () => D.hooks.commentAt(at) }] : []),
+      { label: "Fit artboards", icon: "search", hint: K("⇧1"), onSelect: () => D.fit() },
     ];
   }
 
@@ -1468,6 +1599,7 @@ export function initEdit(D) {
   stage.addEventListener("contextmenu", (e) => {
     if (e.target.closest("#float-bar, .note-edit, .label-input, .board-label")) return;
     e.preventDefault();
+    if (E.act) E.menued = true;      // a long press: the lift that follows mustn't narrow what the menu acts on
     panner.menu(e, E.act?.menu || undefined);
   });
 
@@ -1480,10 +1612,16 @@ export function initEdit(D) {
   // ---------- keys
 
   document.addEventListener("keydown", (e) => {
+    // ⌘[ and ⌘] never leave the design for the browser's Back and Forward, a menu or Play open or not.
+    if (mod(e) && bracketOf(e)) e.preventDefault();
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || document.body.classList.contains("play-open")) return;
+    // An old version shown over the design: the design under it, out of sight, takes no keys.
+    if (document.body.classList.contains("vh-viewing")) return;
     // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
     if (D.inside?.takeKey(e)) return;
     const key = e.key;
+    // Space and Enter on a focused button press it (Share, Play, a tool): they are not the design's keys then.
+    if ((key === " " || key === "Enter") && e.target.closest?.("button, a[href], [role=option], [role=menuitem]")) return;
     if (key === " " && !mod(e)) {
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
@@ -1494,14 +1632,21 @@ export function initEdit(D) {
       if (!E.zoomKey) { E.zoomKey = true; stage.classList.add("zooming"); }
       return;
     }
-    // Typing on a selected text or shape of a board: the words go in it, the first key replacing them.
-    if (D.inside?.typable && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1) {
+    // Typing on a selected text of a board: the words go in it, the first key replacing them. On a drawn shape the
+    // letters stay the tools' keys (R, T, P ...); Enter or a double-click labels it.
+    // [ and ] stay the element's front and back keys (no one starts a text with a bracket).
+    if (D.inside?.typable && !D.inside.shape && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1 && key !== "[" && key !== "]") {
       e.preventDefault();
       D.inside.editText(key, performance.timeOrigin + e.timeStamp);
       return;
     }
     // An element of a board selected: its own shortcuts first (inspect-more.js).
     if (D.inside?.active && !E.editing && D.inside.onKey(e)) return;
+    // Read-only: a key that would change what is selected says why nothing happens (once in a while, not per key).
+    if (D.readOnly && E.sel.size && (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")
+      || (mod(e) && !e.altKey && ["d", "g", "l", "x"].includes(key.toLowerCase())))) {
+      if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only: Duplicate to edit in the ⋯ menu makes a copy you can change"); }
+    }
     if (mod(e)) {
       const k = key.toLowerCase();
       // Text shortcuts on a selected sticky or text: bold, italic, bigger and smaller.
@@ -1529,21 +1674,41 @@ export function initEdit(D) {
       if (k === "c" && e.shiftKey) {
         e.preventDefault();
         const boards = [...E.sel].filter((s) => keyType(s) === "board");
-        if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one board to copy it as PNG");
+        if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one artboard to copy it as PNG");
         return;
       }
-      if (k === "c") { e.preventDefault(); copy(); return; }
-      if (k === "v") { e.preventDefault(); paste(); return; }
+      // With Option, C and V are Copy and Paste properties inside an artboard; on the design they are nothing, not a copy.
+      if (k === "c" && !e.altKey) { e.preventDefault(); copy(); return; }
+      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) {
+        e.preventDefault();
+        // Locked ones stay where they are, and out of the copy (it would paste a second of them).
+        const keys = [...E.sel].filter((x) => !isLocked(x));
+        if (!keys.length) { toast("Locked: unlock it to cut it"); return; }
+        // A paste pressed meanwhile waits for the delete too, so the cut's own names are free for it.
+        const p = copy("Cut", keys, { cut: true }).then(() => del(keys, "Cut"));
+        E.copying = p;
+        p.finally(() => { if (E.copying === p) E.copying = null; });
+        return;
+      }
+      if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
       if (k === "l" && e.altKey || e.code === "KeyL" && e.altKey) {
         e.preventDefault();
         const boards = [...E.sel].filter((s) => keyType(s) === "board");
         if (boards.length === 1) copyLink(keyName(boards[0]));
+        else toast("Select one artboard to copy its link");
         return;
       }
       if (k === "l") { e.preventDefault(); toggleLock(); return; }
       if (k === "g" || e.code === "KeyG") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
+      // ⌘] and ⌘[ one step forward or back, with Option all the way; never the browser's Back and Forward here.
+      const br = bracketOf(e);
+      if (br) {
+        e.preventDefault();
+        if (E.sel.size && !D.readOnly) reorder(br === "]", !e.altKey);
+        return;
+      }
       return;
     }
     if (e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) {
@@ -1554,7 +1719,7 @@ export function initEdit(D) {
     if (e.altKey) {
       // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: line up what is selected.
       const a = { KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom" }[e.code];
-      if (a && E.sel.size > 1 && !D.readOnly) { e.preventDefault(); alignSel(a); }
+      if (a && !D.readOnly && E.sel.size) { e.preventDefault(); alignSel(a); }
       return;
     }
     if (key === "Escape") {
@@ -1572,6 +1737,8 @@ export function initEdit(D) {
       if (key !== "Enter" && key !== "Delete" && key !== "Backspace" && !key.startsWith("Arrow")) { /* tool keys below */ } else return;
     }
     if (key === "Delete" || key === "Backspace") { e.preventDefault(); del(); return; }
+    // ] and [ bring a selected sticky, shape or line to the front or send it to the back, as inside an artboard.
+    if ((key === "]" || key === "[") && !mod(e) && !e.altKey && E.sel.size && !D.readOnly && singleKeys()) { e.preventDefault(); reorder(key === "]"); return; }
     if (key.startsWith("Arrow") && E.sel.size) {
       e.preventDefault();
       if (D.readOnly) return;
@@ -1604,13 +1771,30 @@ export function initEdit(D) {
   window.addEventListener("blur", () => { E.space = false; E.zoomKey = false; stage.classList.remove("space", "zooming"); });
 
   // Line up the selected boards and notes by their boxes.
-  function alignSel(which) {
-    const keys = [...E.sel].filter((k) => !isLocked(k));
-    const u = union(keys);
-    if (!u || keys.length < 2) return;
-    const ops = [];
+  // Lining things up leaves the lines stuck to them out: they follow their ends (followOps), not a box of their own.
+  const unstuckLines = (keys) => keys.filter((k) => {
+    const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null;
+    return !(n && isLine(n) && [n.from, n.to].some((e) => e && keys.includes(e)));
+  });
+  // A group selected with other things moves as one (its bounds), so aligning or spacing out keeps its layout; with
+  // only the group selected, its members line up among themselves.
+  function unitsOf(keys) {
+    const by = new Map(), out = [];
     for (const k of keys) {
-      const b = boundsOf(k);
+      const g = groupOf(k);
+      if (g) { if (!by.has(g)) { by.set(g, []); out.push({ g }); } by.get(g).push(k); } else out.push({ keys: [k] });
+    }
+    let units = out.map((u) => (u.g ? { keys: by.get(u.g) } : u));
+    if (units.length < 2) units = keys.map((k) => ({ keys: [k] }));
+    return units.map((u) => ({ ...u, b: union(u.keys) })).filter((u) => u.b);
+  }
+
+  function alignSel(which) {
+    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
+    const u = union(keys);
+    if (!u || keys.length < 2) { if (E.sel.size < 2) toast("Select two or more to line them up"); else if ([...E.sel].some(isLocked)) toast("Locked ones stay where they are"); return; }
+    const ops = [];
+    for (const { keys: ks, b } of unitsOf(keys)) {
       let dx = 0, dy = 0;
       if (which === "left") dx = u.x - b.x;
       if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
@@ -1618,7 +1802,7 @@ export function initEdit(D) {
       if (which === "top") dy = u.y - b.y;
       if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
       if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
-      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps([k], dx, dy));
+      if (Math.round(dx) || Math.round(dy)) ops.push(...moveOps(ks, dx, dy));
     }
     if (ops.length) D.commit(ops, { label: "Align" });
   }
@@ -1626,10 +1810,23 @@ export function initEdit(D) {
   // Space the selected boards and notes out evenly along an axis: the first and the last stay, the gaps between
   // them become equal.
   function distributeSel(axis) {
-    const keys = [...E.sel].filter((k) => !isLocked(k));
-    if (keys.length < 3) { toast("Select three or more to space them out"); return; }
-    const ops = distributeMoves(keys.map((k) => ({ k, b: boundsOf(k) })).filter((x) => x.b), axis)
-      .flatMap(({ k, d }) => moveOps([k], axis === "x" ? d : 0, axis === "y" ? d : 0));
+    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
+    // What sits on another selected item (a sticky on a board) goes with it, not spaced out on its own.
+    const units = unitsOf(keys);
+    const items = units.map((u, i) => ({ k: i, b: u.b }));
+    const inside = (a, c) => a.x >= c.x && a.y >= c.y && a.x + a.w <= c.x + c.w && a.y + a.h <= c.y + c.h && (a.w < c.w || a.h < c.h);
+    const holder = new Map();
+    // On one of a unit's members, not merely within a group's overall box.
+    const on = (x, y) => units[y.k].keys.some((k) => { const b = boundsOf(k); return b && inside(x.b, b); });
+    for (const x of items) {
+      const c = items.filter((y) => y !== x && on(x, y)).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
+      if (c) holder.set(x.k, c.k);
+    }
+    const topOf = (k) => { let t = k; while (holder.has(t)) t = holder.get(t); return t; };
+    const tops = items.filter((x) => !holder.has(x.k));
+    if (tops.length < 3) { toast("Select three or more to space them out"); return; }
+    const ops = distributeMoves(tops, axis)
+      .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).flatMap((x) => units[x.k].keys), axis === "x" ? d : 0, axis === "y" ? d : 0));
     if (ops.length) D.commit(ops, { label: "Space out" });
   }
 
@@ -1639,7 +1836,7 @@ export function initEdit(D) {
     const ro = D.readOnly;
     const btn = (t, spec, extra = "") => {
       const draws = t !== "select" && t !== "hand";
-      const tip = ro && draws ? RO_TIP : `${spec.label}  ${spec.key}`;
+      const tip = ro && draws ? RO_TIP : `${spec.label}  ${K(spec.key)}`;
       return `<button type="button" class="icon-btn" data-tool="${t}" aria-pressed="false" aria-label="${spec.label}" data-tip="${tip}" data-tip-pos="top"${ro && draws ? ' aria-disabled="true"' : ""}${extra}>${icon(spec.icon, 17)}</button>`;
     };
     const sh = SHAPES[E.shape];
@@ -1650,10 +1847,13 @@ export function initEdit(D) {
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar);
     bar.hidden = false;
+    bar.classList.add("design-tools");
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
-      b.addEventListener("click", () => {
+      // Clicked with a pointer, the keyboard goes back to the design: Space pans and Enter edits there, not on the button.
+      b.addEventListener("click", (e) => {
         if (b.getAttribute("aria-disabled") === "true") return;
+        if (e.detail) stage.focus({ preventScroll: true });
         // On a phone the bar has no Select button (a finger pans and taps anyway): a tool tapped again puts it down.
         if (E.tool === t() && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
         setTool(t(), false);
@@ -1670,6 +1870,10 @@ export function initEdit(D) {
     setTool("select");
   }
 
+  // A phone turned back upright hides the drawing tools (artifact.css): one picked while it lay on its side goes too,
+  // or a finger would draw with a tool that can't be seen.
+  const phoneTools = window.matchMedia?.("(max-width: 640px) and (hover: none)");
+  phoneTools?.addEventListener?.("change", (m) => { if (m.matches && !E.editing && E.tool !== "select" && E.tool !== "hand") setTool("select"); });
   function setTool(t, held = false) {
     const draws = t !== "select" && t !== "hand";
     if (D.readOnly && draws) { toast(RO_TIP); return; }
@@ -1687,7 +1891,7 @@ export function initEdit(D) {
       const s = SHAPES[E.shape];
       sb.innerHTML = icon(s.icon, 17);
       sb.setAttribute("aria-label", s.label);
-      if (!D.readOnly) sb.dataset.tip = `${s.label}  ${s.key}`;
+      if (!D.readOnly) sb.dataset.tip = `${s.label}  ${K(s.key)}`;
     }
     stage.dataset.tool = t;
     stage.classList.toggle("hand", t === "hand");
@@ -1708,6 +1912,20 @@ export function initEdit(D) {
       if (!h) return null;
       if (h.content) return { board: h.content };
       return keyType(h.key) === "board" ? { board: keyName(h.key) } : { note: keyName(h.key) };
+    },
+    // A finger in comment mode: it pans when it moves, and onTap() runs when it lifts where it was.
+    panTap(e, onTap) {
+      const pan = panner.act(e), x0 = e.clientX, y0 = e.clientY;
+      let moved = false;
+      begin(e, {
+        move(ev) {
+          if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < TOUCH_SLOP) return;
+          moved = true;
+          pan.move(ev);
+        },
+        up() { pan.up(); if (!moved) onTap(); },
+        cancel() { pan.cancel(); },
+      });
     },
     rendered() { renderOverlay(); },
     viewChanged() { if (E.sel.size) renderOverlay(false); },

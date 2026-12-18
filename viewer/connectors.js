@@ -11,6 +11,27 @@ const round = (v) => Math.round(v * 100) / 100;
 
 export const isLine = (n) => !!n && LINES.has(n.kind);
 
+// Where an end stuck inside its thing shows: on the thing's edge, gap px outside it, on the way from the other end
+// (o) to it (p). An end not inside, or a line whose other end is inside too, shows where it is.
+export function edgePoint(ox, oy, px, py, b, gap = 4) {
+  const inside = (x, y) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h;
+  if (!b || !(b.w > 0) || !(b.h > 0) || !inside(px, py) || inside(ox, oy)) return [px, py];
+  const dx = px - ox, dy = py - oy, len = Math.hypot(dx, dy) || 1;
+  const near = (o, d, lo, hi) => (d > 0 ? (lo - o) / d : d < 0 ? (hi - o) / d : -Infinity);
+  const t = Math.max(0, Math.max(near(ox, dx, b.x, b.x + b.w), near(oy, dy, b.y, b.y + b.h)) - gap / len);
+  return [ox + dx * t, oy + dy * t];
+}
+
+// A line's ends as drawn: an end stuck to a note or a board stops at its edge instead of crossing its words.
+// boxOf("n:<id>" | "b:<file>") -> {x, y, w, h} or null.
+export function shownEnds(n, boxOf) {
+  let x = n.x, y = n.y, x2 = n.x2 ?? n.x, y2 = n.y2 ?? n.y;
+  const fb = n.from ? boxOf(n.from) : null, tb = n.to ? boxOf(n.to) : null;
+  if (fb) [x, y] = edgePoint(x2, y2, x, y, fb);
+  if (tb) [x2, y2] = edgePoint(n.x, n.y, x2, y2, tb);
+  return { x, y, x2, y2 };
+}
+
 // Where a point on a thing goes when the thing goes from a to b: it keeps its place in the box when the box has a
 // size, else it moves as far as the thing did.
 function carry(px, py, a, b) {

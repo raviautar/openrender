@@ -522,3 +522,65 @@ test("design: a still right-click on a board's name opens the board's menu, thou
   assert.deepEqual(E.selection(), ["b:detail.dc.html"]);
   closeMenus();
 });
+
+// A finger on a phone (edit.js selectDown and touchPan).
+const tDown = (x, y) => fire(stage, "pointerdown", { pointerType: "touch", button: 0, buttons: 1, clientX: x, clientY: y, pointerId: ++lastId });
+const tMove = (x, y) => fire(stage, "pointermove", { pointerType: "touch", button: -1, buttons: 1, clientX: x, clientY: y, pointerId: lastId });
+const tUp = (x, y) => fire(stage, "pointerup", { pointerType: "touch", button: 0, clientX: x, clientY: y, pointerId: lastId });
+
+test("design, touch: a drag pans (even from a board), a still tap selects, a tap on empty canvas clears", () => {
+  const { S, E, calls } = designCanvas();
+  tDown(200, 150); tMove(203, 152);
+  assert.deepEqual([S.tx, S.ty], [0, 0], "under the slop: nothing yet");
+  tMove(260, 190); assert.equal(stage.classList.contains("panning"), true);
+  tUp(260, 190);
+  assert.deepEqual([S.tx, S.ty], [60, 40]);
+  assert.equal(stage.classList.contains("panning"), false);
+  assert.deepEqual(E.selection(), []);
+  assert.equal(calls.previews.length + calls.commits.length, 0);
+  tDown(460, 190); tUp(462, 191);
+  assert.deepEqual(E.selection(), ["b:home.dc.html"]);
+  assert.equal(stage.classList.contains("panning"), false, "a tap leaves no grab");
+  tDown(1100, 700); tUp(1100, 700);
+  assert.deepEqual(E.selection(), []);
+});
+
+test("design, touch: a drag from a selected note moves it, from a selected board pans; a second finger ends a pan", () => {
+  const { S, E, calls } = designCanvas();
+  tDown(150, 430); tUp(150, 430); assert.deepEqual(E.selection(), ["n:s1"]);
+  tDown(150, 430); tMove(190, 450); tUp(190, 450);
+  assert.equal(calls.commits.length, 1); assert.deepEqual([S.tx, S.ty], [0, 0]);
+  tDown(200, 150); tUp(200, 150); assert.deepEqual(E.selection(), ["b:home.dc.html"]);
+  tDown(200, 150); tMove(260, 190); tUp(260, 190);
+  assert.equal(calls.commits.length, 1, "the board didn't move");
+  assert.deepEqual([S.tx, S.ty], [60, 40], "the design panned");
+  tDown(1000, 600); tMove(1030, 600);
+  fire(stage, "pointercancel", { pointerType: "touch", pointerId: lastId });
+  assert.equal(stage.classList.contains("panning"), false);
+  tDown(1100, 700); tUp(1100, 700);
+  assert.deepEqual(E.selection(), [], "the pan was let go");
+});
+
+test("design, touch: read-only, a drag from what is selected still pans", () => {
+  const { S, E, calls } = designCanvas({ readOnly: true });
+  tDown(150, 430); tUp(150, 430); assert.deepEqual(E.selection(), ["n:s1"]);
+  tDown(150, 430); tMove(210, 470); tUp(210, 470);
+  assert.deepEqual([S.tx, S.ty], [60, 40]); assert.equal(calls.commits.length, 0);
+});
+
+test("design: Option held when a drag lets go leaves the original and puts a copy there", async () => {
+  const { S, D, calls } = designCanvas();
+  S.a = { id: "art" };
+  D.boardHtmls = async () => ({});
+  closeMenus();
+  down(stage, 150, 430);
+  fire(stage, "pointermove", { buttons: 1, clientX: 190, clientY: 450, pointerId: lastId, altKey: true });
+  fire(stage, "pointerup", { clientX: 190, clientY: 450, pointerId: lastId, altKey: true });
+  await new Promise((r) => setTimeout(r, 20));
+  const last = calls.commits.at(-1);
+  assert.equal(last.length, 1);
+  assert.equal(last[0].op, "note.add", "a copy, not a move");
+  assert.notEqual(last[0].id, "s1");
+  assert.deepEqual([last[0].note.x, last[0].note.y], [140, 420]);
+  assert.ok(!calls.commits.some((ops) => ops.some((o) => o.op === "note.update" && o.id === "s1")), "the original stays");
+});

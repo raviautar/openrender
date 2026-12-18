@@ -20,6 +20,8 @@ export function initInspectMore(X) {
   const { D, I, marks } = X;
   const M = { table: null, srcOf: new Map(), sib: null, guides: [], line: null, ghost: null, menuAt: null, drag: null };
 
+  // An undo or redo moves it back: the next nudge goes on from where the board says it is.
+  D.on?.("undid", () => { M.nudged = null; });
   const board = () => D.canvas.boards[I.file];
   const toScreen = (x, y) => { const b = board(); return D.toScreen(b.x + x, b.y + y); };
   const can = () => !X.readOnly && !!I.src;
@@ -331,6 +333,7 @@ export function initInspectMore(X) {
     if (!I.active) return false;
     if (!can()) { toast(X.readOnly ? RO : "A script made this element: ask your agent to change it"); return false; }
     if (locked()) { toast("Locked: unlock it to change it"); return false; }
+    if (D.canvas.boards[I.file]?.locked) { toast("Locked: unlock the artboard to change it"); return false; }
     return true;
   }
 
@@ -380,12 +383,14 @@ export function initInspectMore(X) {
     try { localStorage.setItem(CLIP, JSON.stringify({ html, at: Date.now() })); } catch {}
     await writeClip({ "text/html": html, "text/plain": html });
     if (cut) await run("delete", "Cut");
-    toast(cut ? "Cut" : `Copied ${X.describe()}`);
+    // In the layer list's words ("Copied heading “Home”"), not the agent's (which name the HTML tag).
+    const n = I.node, name = n ? B.layerName(n.role, n.words) : "";
+    toast(cut ? "Cut" : name ? `Copied ${name[0].toLowerCase()}${name.slice(1)}` : "Copied");
   }
 
   function copyLink() {
     const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(I.file)}`;
-    writeClip({ "text/plain": url }).then((ok) => toast(ok ? "Link to the board copied" : url, { ms: ok ? 2600 : 6000 }));
+    writeClip({ "text/plain": url }).then((ok) => toast(ok ? "Link to the artboard copied" : url, { ms: ok ? 2600 : 6000 }));
   }
 
   // Copy as PNG: the server's Chrome takes the element (lib/export.mjs), and the picture goes on the clipboard.
@@ -506,7 +511,7 @@ export function initInspectMore(X) {
 
   function linkPop() {
     if (!guard()) return;
-    if (I.info.tag !== "a") { toast("Select a link (an <a> element) to set where it goes"); return; }
+    if (I.info.tag !== "a") { toast("Select a link to set where it goes"); return; }
     X.pop(I.bar || document.body, (el) => {
       el.classList.add("form");
       el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;
@@ -717,11 +722,21 @@ export function initInspectMore(X) {
   async function nudge(dx, dy, big) {
     if (!guard()) return;
     if (absolute()) {
+      // An undo being written: the press waits for it, and goes on from where it put the element.
+      if (X.replaying?.()) { await X.replayed(); if (!I.active || !I.info || !absolute()) return; }
       const c = I.info.cs, step = big ? 10 : 1;
+      // Presses quicker than the board answers: each goes on from where the one before put it (the board's
+      // answer still says where it was), and a run of them is one undo.
+      const key = I.file + "|" + I.src.join(".");
+      const now = { left: parseFloat(c.left) || 0, top: parseFloat(c.top) || 0 };
+      const p = M.nudged;
+      const at = p?.key === key && performance.now() - p.t < 1000 ? p : now;
+      const left = Math.round(at.left + dx * step), top = Math.round(at.top + dy * step);
+      M.nudged = { key, left, top, t: performance.now() };
       const style = {};
-      if (dx) style.left = Math.round((parseFloat(c.left) || 0) + dx * step) + "px";
-      if (dy) style.top = Math.round((parseFloat(c.top) || 0) + dy * step) + "px";
-      X.commit({ style }, "Nudge");
+      if (dx) style.left = left + "px";
+      if (dy) style.top = top + "px";
+      X.commit({ style }, "Nudge", { merge: "nudge:" + I.src.join(".") });
       return;
     }
     const src = I.src, from = src[src.length - 1];
