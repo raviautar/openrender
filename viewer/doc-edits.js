@@ -385,7 +385,7 @@ export function locate(blocks, an) {
         // A few words ("the", "phone") are all over a doc: far from where they were, in a block that starts
         // differently, they are the same words only as whole words with the words on both sides of them matching too.
         const need = (s) => Math.min(4, s.length);
-        const far = near > 3 && sameBlock < 8;
+        const far = near > 0 && sameBlock < 8;
         if (far && quote.trim().length < 16 && (sb < need(before) || pa < need(after))) return;
       } else {
         if (bi === an.hint) score += 0.5;

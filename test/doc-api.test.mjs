@@ -427,3 +427,11 @@ test("exports show a title once when the tab starts with it as a # heading", asy
   const files = unzipStored(Buffer.from(await (await fetch(`${S.url}${base}/export?format=docx`)).arrayBuffer()));
   assert.equal(files["word/document.xml"].toString().match(/Gaps to discuss/g).length, 1);
 });
+
+test("a short anchor whose own words were rewritten doesn't land on the same word in the next paragraph", async () => {
+  const { locate } = await import("../viewer/doc-edits.js");
+  const { parseDoc } = await import("../viewer/doc-md.js");
+  const an = { quote: "the", before: "Cut ", after: " cord", hint: 1, blockText: "Cut the cord now." };
+  assert.equal(locate(parseDoc("Intro.\n\nCut the cord now.\n\nKeep the line here.\n"), an)?.bi, 1);
+  assert.equal(locate(parseDoc("Intro.\n\nSnip it now.\n\nKeep the line here.\n"), an), null);
+});
