@@ -264,7 +264,8 @@ export async function startDoc(A, ctx) {
 
   const saved = document.createElement("span");
   saved.className = "doc-saved";
-  $(".topbar .title-wrap").after(saved);
+  // On the right, after the free space: coming and going it moves nothing (beside the title it pushed ⋯ and + about).
+  ($(".topbar .spacer") || $(".topbar .title-wrap")).after(saved);
   let savedTimer = null;
   function setSaved(t) {
     saved.textContent = t;

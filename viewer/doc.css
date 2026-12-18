@@ -43,7 +43,7 @@ body.is-doc .subbar { background: var(--surface); }
 }
 body.chat-open #doc-stage, body.doc-panel-open #doc-stage { right: 360px; }
 body.doc-panel-open .subbar { right: 360px; }
-.doc-saved { color: var(--faint); font-size: 12px; margin-left: 4px; white-space: nowrap; }
+.doc-saved { color: var(--faint); font-size: 12px; margin-right: 6px; white-space: nowrap; }
 #doc-mode-btn { gap: 6px; }
 #doc-mode-btn.suggesting { color: var(--doc-ins); }
 
