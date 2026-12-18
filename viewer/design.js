@@ -404,7 +404,8 @@ function makeLabel(file, b) {
 function placeLabels() {
   for (const { b, label } of S.boardsOnPage) {
     const w = b.w * S.z;
-    if (w < 48) { if (label.style.display !== "none") label.style.display = "none"; continue; }
+    // Too narrow on screen for a name worth reading: none (zoomed far out, the page's titles say what is where).
+    if (w < LABEL_MIN_W) { if (label.style.display !== "none") label.style.display = "none"; continue; }
     label.style.display = "";
     label.style.transform = `translate(${b.x * S.z}px, ${b.y * S.z - 27}px)`;
     label.style.width = w + "px";
@@ -413,12 +414,17 @@ function placeLabels() {
 }
 
 // A name too long for its board is cut to the longest start that fits, followed by "..."; one that fits is
-// shown whole.
+// shown whole. A board too narrow on screen for its icons and a readable name (zoomed out) shows the name alone: the
+// icons would cover the titles above and squeeze the name to "...". Its menu is still on a right-click.
+const MIN_NAME = 72, LABEL_MIN_W = 96;
 const measure = document.createElement("canvas").getContext("2d");
 const LABEL_FONT = '400 13px "Public Sans", system-ui, sans-serif';
 const LABEL_GAP = 8, LABEL_PAD = 4, LABEL_SPACING = "0.2px";   // keep in step with .board-label in artifact.css
 function fitName(label, w) {
-  const icn = label._iconW || (label._iconW = label.lastChild.getBoundingClientRect().width);
+  if (label._iconW == null) { label.classList.remove("tight"); label._iconW = label.lastChild.getBoundingClientRect().width; }
+  const tight = w < label._iconW + LABEL_GAP + LABEL_PAD + MIN_NAME;
+  label.classList.toggle("tight", tight);
+  const icn = tight ? 0 : label._iconW;
   const room = Math.round((w - icn - LABEL_GAP - LABEL_PAD) * 10) / 10;
   if (label._room === room) return;
   label._room = room;

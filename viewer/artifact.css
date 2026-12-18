@@ -170,6 +170,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   border-radius: 5px; font-size: 10px; letter-spacing: 0.02em; line-height: 1;
 }
 .board-label .more { visibility: hidden; }
+.board-label.tight .icon { display: none; }
 .board-label:hover .more, .board-label.selected .more, .board-label .more[aria-expanded="true"] { visibility: visible; }
 .board-label .lock { display: flex; color: var(--faint); }
 .board-label:hover, .board-label.selected { color: var(--accent); }
