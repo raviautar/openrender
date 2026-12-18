@@ -403,7 +403,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     document.body.append(pop);
     const r = anchor.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + "px";
-    pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6) + "px";
+    pop.style.top = Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6)) + "px";
     const close = () => { pop.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc_, true); };
     const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
     const esc_ = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };

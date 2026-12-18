@@ -485,6 +485,10 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-panel { width: 100%; border-left: 0; }
   body.chat-open #doc-stage, body.doc-panel-open #doc-stage, body.doc-panel-open .subbar { right: 0; }
   body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: 50%; }
+  /* A version opened from the list shows on its own, with its Back and Restore; the list comes back with Back. */
+  body.doc-viewing-version .doc-panel, body.sx-viewing .doc-panel { display: none; }
+  .doc-version-bar { flex-wrap: wrap; }
+  .doc-version-bar > div:first-child { flex: 1 0 100%; }
 }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }

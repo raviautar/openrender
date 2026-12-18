@@ -21,10 +21,13 @@ function keepInSight(el: HTMLElement) {
   if (!vv) return;
   const check = () => {
     const r = el.getBoundingClientRect(), bottom = vv.offsetTop + vv.height - 56;
-    if (document.activeElement === el && r.bottom > bottom) window.scrollBy({ top: r.bottom - bottom, behavior: "smooth" });
+    // The list scrolls inside its sheet, not the page (moving the page would slide the header off).
+    const box = el.closest<HTMLElement>(".app-sheet");
+    if (document.activeElement === el && r.bottom > bottom) (box || window).scrollBy({ top: r.bottom - bottom, behavior: "smooth" });
   };
-  vv.addEventListener("resize", check, { once: true });
+  vv.addEventListener("resize", check);
   setTimeout(check, 400);
+  setTimeout(() => vv.removeEventListener("resize", check), 1500);   // the keyboard is up by then
 }
 
 function name(r: Render, local = true) {

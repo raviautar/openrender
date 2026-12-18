@@ -273,3 +273,12 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 /* What an error in a cell means, on hover. */
 .sx-errtip { position: fixed; z-index: 60; max-width: 280px; padding: 6px 9px; border-radius: 7px; background: var(--tip-bg); color: var(--tip-ink); font: 500 12px/1.4 var(--sans); pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); }
 .sx-errtip b { font-weight: 700; margin-right: 4px; }
+
+/* A phone: a side panel (Version history, Chat) covers the sheet instead of leaving it a sliver, and an old version
+   opened from it shows full width. */
+@media (max-width: 640px) {
+  body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage, body.is-sheet.sx-panel-open .subbar, body.is-sheet.chat-open .subbar,
+  body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 0; }
+  .sx-version { left: 8px; right: 8px; transform: none; flex-wrap: wrap; white-space: normal; }
+  .sx-version > span:first-child { flex: 1 0 100%; }
+}

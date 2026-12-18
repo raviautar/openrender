@@ -995,6 +995,7 @@ export async function startSheet(A, ctx) {
     if (e.pointerType === "touch" && !e.shiftKey && !add && one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly) {
       const x0 = e.clientX, y0 = e.clientY, t0 = e.timeStamp, done = new AbortController();
       sc.addEventListener("pointercancel", () => done.abort(), { once: true, signal: done.signal });   // a swipe
+      sc.addEventListener("contextmenu", () => done.abort(), { once: true, signal: done.signal });     // a long press
       sc.addEventListener("pointerup", (u) => {
         done.abort();
         // A long press is the cell's menu (Android), not an edit.
