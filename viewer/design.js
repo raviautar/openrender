@@ -433,7 +433,14 @@ const measure = document.createElement("canvas").getContext("2d");
 const LABEL_FONT = '400 13px "Public Sans", system-ui, sans-serif';
 const LABEL_GAP = 8, LABEL_PAD = 4, LABEL_SPACING = "0.2px";   // keep in step with .board-label in artifact.css
 function fitName(label, w) {
-  if (label._iconW == null) { label.classList.remove("tight"); label._iconW = label.lastChild.getBoundingClientRect().width; }
+  // Measured again when its icons change (a board gets its reload icon once it has loaded).
+  const n = label.lastChild.childElementCount;
+  if (label._iconW == null || label._iconN !== n) {
+    label.classList.remove("tight");
+    label._iconW = label.lastChild.getBoundingClientRect().width;
+    label._iconN = n;
+    label._room = null;
+  }
   const tight = w < label._iconW + LABEL_GAP + LABEL_PAD + MIN_NAME;
   label.classList.toggle("tight", tight);
   const icn = tight ? 0 : label._iconW;
