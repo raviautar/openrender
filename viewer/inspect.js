@@ -893,6 +893,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     // A text element (or a table cell) is selected, not being typed in: a key typed goes into its words.
     get typable() { return I.active && !I.editing && !!textual(); },
     align: (which) => more?.align(which),
+    addPicture: D.addPicture ? () => D.addPicture() : null,
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).

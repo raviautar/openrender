@@ -262,13 +262,15 @@ export function initPanel(host, hooks = {}) {
     p.className = "sp-hint";
     p.textContent = "Double-click inside the board to select one of its elements.";
     s.append(p);
-    const ex = section(body, "Export");
-    const x = document.createElement("button");
-    x.type = "button";
-    x.className = "text-btn sp-row-btn";
-    x.innerHTML = `${icon("download", 15)}Board as PNG`;
-    x.addEventListener("click", () => hooks.exportBoard?.(file));
-    ex.append(x);
+    if (hooks.exportBoard) {
+      const ex = section(body, "Export");
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "text-btn sp-row-btn";
+      x.innerHTML = `${icon("download", 15)}Board as PNG`;
+      x.addEventListener("click", () => hooks.exportBoard(file));
+      ex.append(x);
+    }
   }
 
   // ---------- an element selected inside a board
@@ -303,8 +305,38 @@ export function initPanel(host, hooks = {}) {
     }
     body.append(al);
 
+    // A picture: how it fills its box, a new one, and words for who can't see it. No text settings.
+    const pic = info.attrs?.["data-oa-image"] != null || info.tag === "img";
+    const media = pic || /^(video|svg|canvas|iframe|audio)$/.test(info.tag);
+    if (pic || info.tag === "video") {
+      const s = section(body, info.tag === "video" ? "Video" : "Picture");
+      if (info.tag === "img" || info.tag === "video") {
+        const fit = ["cover", "contain"].includes(c["object-fit"]) ? c["object-fit"] : "fill";
+        s.append(field("Fit", select([["Fill the box, crop", "cover"], ["Show all of it", "contain"], ["Stretch", "fill"]], fit, (v) => inside.commit({ style: { "object-fit": v === "fill" ? null : v } }, "Fit"), ro)));
+      }
+      if (pic && inside.addPicture) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "text-btn sp-row-btn";
+        b.disabled = ro;
+        b.innerHTML = `${icon("image", 15)}${info.tag === "img" ? "Replace picture" : "Add picture"}`;
+        b.addEventListener("click", () => inside.addPicture());
+        s.append(b);
+      }
+      if (info.tag === "img") {
+        const alt = document.createElement("input");
+        alt.className = "sp-input";
+        alt.placeholder = "What the picture shows";
+        alt.value = info.attrs?.alt || "";
+        alt.disabled = ro;
+        alt.setAttribute("aria-label", "Alt text");
+        onCommit(alt, () => inside.commit({ attrs: { alt: alt.value.trim() || null } }, "Alt text"));
+        s.append(field("Alt text", alt));
+      }
+    }
+
     // Text
-    const texty = info.leaf || /^h[1-6]$|^(p|span|a|button|label|li)$/.test(info.tag);
+    const texty = !media && (info.leaf || /^h[1-6]$|^(p|span|a|button|label|li)$/.test(info.tag));
     if (texty) {
       const s = section(body, "Text");
       const size = Math.round(parseFloat(c["font-size"]) || 16), weight = Number(c["font-weight"]) || 400;
@@ -361,14 +393,17 @@ export function initPanel(host, hooks = {}) {
       sz.append(field(label, pair));
     }
     const pos = c.position === "static" ? "static" : c.position;
-    sz.append(field("Position", select([["Inline", "static"], ["Relative", "relative"], ["Absolute", "absolute"], ["Sticky", "sticky"], ["Fixed", "fixed"]], pos, (v) => inside.commit({ style: { position: v === "static" ? null : v } }, "Position"), ro)));
+    // a slide doesn't scroll, so Sticky and Fixed mean nothing there
+    const POS = slides ? [["In the flow", "static"], ["Nudged", "relative"], ["Free", "absolute"]] : [["Inline", "static"], ["Relative", "relative"], ["Absolute", "absolute"], ["Sticky", "sticky"], ["Fixed", "fixed"]];
+    if (!POS.some(([, v]) => v === pos)) POS.push([cap(pos), pos]);
+    sz.append(field("Position", select(POS, pos, (v) => inside.commit({ style: { position: v === "static" ? null : v } }, "Position"), ro)));
     if (c.position === "absolute" || c.position === "relative") {
       const pair = document.createElement("div");
       pair.className = "sp-pair";
       pair.append(numIn(Math.round(parseFloat(c.left) || 0), "x", (v) => inside.commit({ style: { left: v + "px" } }, "Position"), ro), numIn(Math.round(parseFloat(c.top) || 0), "y", (v) => inside.commit({ style: { top: v + "px" } }, "Position"), ro));
       sz.append(field("", pair));
     }
-    sz.append(field("Grow", numIn(Number(c["flex-grow"]) || 0, "", (v) => inside.commit({ style: { "flex-grow": String(v) } }, "Grow"), ro, { min: 0, step: 1 })));
+    if (parentFlex) sz.append(field("Grow", numIn(Number(c["flex-grow"]) || 0, "", (v) => inside.commit({ style: { "flex-grow": String(v) } }, "Grow"), ro, { min: 0, step: 1 })));
 
     // Layout
     const lay = section(body, "Layout");
@@ -436,13 +471,15 @@ export function initPanel(host, hooks = {}) {
     ln.append(field("Destination", href));
 
     // Export
-    const ex = section(body, "Export");
-    const x = document.createElement("button");
-    x.type = "button";
-    x.className = "text-btn sp-row-btn";
-    x.innerHTML = `${icon("download", 15)}Board as PNG`;
-    x.addEventListener("click", () => hooks.exportBoard?.(st.file));
-    ex.append(x);
+    if (hooks.exportBoard) {
+      const ex = section(body, "Export");
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "text-btn sp-row-btn";
+      x.innerHTML = `${icon("download", 15)}Board as PNG`;
+      x.addEventListener("click", () => hooks.exportBoard(st.file));
+      ex.append(x);
+    }
   }
 
   function sidesField(prop, label, c, ro) {

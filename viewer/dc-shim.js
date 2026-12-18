@@ -231,7 +231,7 @@
     "margin-top", "margin-right", "margin-bottom", "margin-left", "background-color", "background-image", "opacity",
     "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
     "border-top-style", "border-top-width", "border-top-color", "list-style-type", "top", "left", "box-shadow", "z-index", "transform", "zoom",
-    "box-sizing", "border-left-width", "border-right-width", "border-bottom-width"];
+    "box-sizing", "border-left-width", "border-right-width", "border-bottom-width", "object-fit"];
   var INHERITED = ["font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "color", "text-align",
     "text-transform", "white-space", "word-spacing", "list-style-type", "cursor", "visibility"];
 
