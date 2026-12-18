@@ -274,8 +274,24 @@ body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8e
 .pr-notes .faint { color: #7d8394; }
 .pr-gone { padding: 40px; }
 
+/* A phone: the slide thumbnails run in a row under the slide (tap one to go there; the current one shows its
+   actions button, since a phone has no hover or right-click), and the speaker notes take less room. */
 @media (max-width: 720px) {
-  body.slides-mode { --strip-w: 0px; }
+  body.slides-mode { --strip-w: 0px; --strip-h: 72px; --notes-h: 88px; }
+  body.slides-mode.strip-off, body.slides-mode.slides-grid { --strip-h: 0px; }
+  body.slides-mode #stage, body.slides-mode #pins { bottom: calc(var(--notes-h) + var(--strip-h)); }
+  body.slides-mode .toolbar { bottom: calc(var(--notes-h) + var(--strip-h) + 12px); }
+  #slide-strip { top: auto; bottom: var(--notes-h); right: var(--right-w); width: auto; height: var(--strip-h);
+    border-right: 0; border-top: 1px solid var(--line); overflow: auto hidden; }
+  .strip-list { flex-direction: row; align-items: center; height: 100%; box-sizing: border-box; padding: 8px 10px; gap: 8px; }
+  .strip-item { flex: none; }
+  .strip-item .num { display: none; }
+  .strip-item .thumb { flex: none; height: 54px; }
+  .strip-item.on .strip-more { opacity: 1; }
+  .strip-add { padding-left: 0; }
+  .strip-add .icon-btn { width: 44px; height: 54px; }
+  .strip-item.drop-before::before, .strip-add.drop-before::before { left: -5px; top: 0; bottom: 0; width: 2px; height: auto; }
+  .strip-item.drop-after::after { left: auto; right: -5px; top: 0; bottom: 0; width: 2px; height: auto; }
   .layout-pop .lp-grid { grid-template-columns: repeat(3, 1fr); }
   .first-layouts { grid-template-columns: repeat(2, 1fr); }
 }

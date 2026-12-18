@@ -495,7 +495,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     e.preventDefault();
     const items = [...stripList.querySelectorAll(".strip-item")];
     let at = items.length;
-    for (let i = 0; i < items.length; i++) { const r = items[i].getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { at = i; break; } }
+    const across = getComputedStyle(stripList).flexDirection === "row";   // a phone shows the strip as a row
+    for (let i = 0; i < items.length; i++) { const r = items[i].getBoundingClientRect(); if (across ? e.clientX < r.left + r.width / 2 : e.clientY < r.top + r.height / 2) { at = i; break; } }
     if (dropAt !== at) {
       clearDrop();
       dropAt = at;

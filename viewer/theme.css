@@ -284,3 +284,17 @@ dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-va
   .topbar .text-btn, .subbar .text-btn { height: 40px; border-radius: 10px; }
   .menu button[role^="menuitem"] { min-height: 44px; font-size: 15px; }
 }
+
+/* A touch screen never reveals anything on hover. iPhone Safari takes the first tap on an element whose :hover would
+   show something as a hover only and drops the click, so a tap on a board's Expand, a slide thumbnail or a doc
+   paragraph needed two. Here what hover would show is either always there (menus a phone can't right-click for) or
+   never there (helpers for a mouse), so hover changes nothing and every tap counts. */
+@media (hover: none) {
+  #page-list li .pmore, #page-list li .padd, .board-label .more, .c-msg .acts .icon-btn.small, .ol-tab .ol-more,
+  .ds-table .ds-tail .ds-ib, .card .more, .strip-item .strip-more, .grid-sec .sec-x, .grid-slide .sec-add {
+    visibility: visible !important; opacity: 1 !important;
+  }
+  .blk:not(.folded) > .hfold, .blk > .hlink, .blk[data-type="table"] .tbl-add, .sx-chart:not(.on) .sx-chart-tools {
+    opacity: 0 !important; pointer-events: none;
+  }
+}

@@ -530,8 +530,11 @@ export function initDocBars(ctx) {
   handle.hidden = true;
   stage.append(handle);
   let hoverId = null;
+  // A touch screen gets no drag handle: Safari sends a tap's mousemove first, and a handle shown then makes it
+  // drop the tap, so the first tap on a paragraph never put the caret there.
+  const touchOnly = matchMedia("(hover: none)");
   stage.addEventListener("mousemove", (e) => {
-    if (ro() || dragging) return;
+    if (ro() || dragging || touchOnly.matches) return;
     const blk = e.target.closest?.(".blk");
     if (blk && blk.parentNode === E.root && !blk.classList.contains("hidden")) {
       hoverId = blk.dataset.bid;
