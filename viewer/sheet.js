@@ -691,6 +691,26 @@ export async function startSheet(A, ctx) {
     }
     if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
+    if (e.key === "F4" && E.formula) {
+      e.preventDefault();
+      const v = el.value, p = el.selectionStart;
+      const re = /(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(])/gi;
+      let m;
+      while ((m = re.exec(v))) {
+        if (p < m.index || p > m.index + m[0].length) continue;
+        if (m.index > 0 && /[\w.]/.test(v[m.index - 1]) && v[m.index - 1] !== "$") continue;
+        const st = (m[1] ? 2 : 0) + (m[3] ? 1 : 0);   // 0 A1, 3 $A$1, 1 A$1, 2 $A1
+        const next = { 0: 3, 3: 1, 1: 2, 2: 0 }[st];
+        const ref = `${next & 2 ? "$" : ""}${m[2]}${next & 1 ? "$" : ""}${m[4]}`;
+        el.value = v.slice(0, m.index) + ref + v.slice(m.index + m[0].length);
+        const at = m.index + ref.length;
+        el.setSelectionRange(at, at);
+        onEditInput(el);
+        break;
+      }
+      return;
+    }
     // In a formula, after = ( , or an operator: the arrows point at a cell and put in its reference, from the cell
     // being typed in; again moves it, Shift+arrow stretches it to a range (as in Excel and Google Sheets).
     const AR = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
@@ -1170,6 +1190,18 @@ export async function startSheet(A, ctx) {
       if (key === "a") { e.preventDefault(); setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); return; }
       if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
       if (key === "v" && e.shiftKey) { pasteValues = true; return; }   // the paste event follows
+      // Fill down and right: the first row (column) of the selection over the rest; one cell takes the one above
+      // (left of) it. Formulas move with it, as the fill handle does.
+      if ((key === "d" || key === "r") && !e.shiftKey && !G.readOnly) {
+        e.preventDefault();
+        const g = X.clip(selRange()), down = key === "d";
+        let from, to;
+        if (down) { from = g.r1 === g.r2 ? { ...g, r1: g.r1 - 1, r2: g.r1 - 1 } : { ...g, r2: g.r1 }; to = { ...g, r1: from.r1 }; }
+        else { from = g.c1 === g.c2 ? { ...g, c1: g.c1 - 1, c2: g.c1 - 1 } : { ...g, c2: g.c1 }; to = { ...g, c1: from.c1 }; }
+        if (from.r1 < 0 || from.c1 < 0) return;
+        guard([to]).then((y) => { if (y) apply([{ op: "cells.fill", from: rangeText(from), to: rangeText(to) }]); });
+        return;
+      }
     }
     if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.commentOn(G.sel.r, G.sel.c); return; }
     if (k === " " && X.cell(G.sel.r, G.sel.c)?.type === "checkbox") { e.preventDefault(); toggleCheck(G.sel.r, G.sel.c); return; }
