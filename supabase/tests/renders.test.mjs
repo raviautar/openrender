@@ -305,3 +305,76 @@ test("hosted: a deck links to a design system and uses its look, from an instanc
   await two.close();
   await fresh.close();
 });
+
+test("hosted: opening reads no version files, a write keeps them, and anything about versions fetches them", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h7a") });
+  const ctx = { supabase: A.client, user: A.user };
+  const made = await one.create(A.client, A.user, { kind: "doc", title: "Versioned" });
+  // A binary version file and a picture, as an imported design has them.
+  const pic = Buffer.from([137, 80, 78, 71, 0, 1, 2, 3]);
+  const old = Buffer.from([0, 9, 8, 7, 6, 5]);
+  for (const [rel, buf] of [["assets/pic.png", pic], [".versions/blobs/old1", old]]) {
+    const { error } = await A.client.storage.from(BUCKET).upload(`${A.user.id}/${made.id}/${rel}`, buf, { upsert: true });
+    assert.ifError(error);
+  }
+  const row0 = (await A.client.from("renders").select("content, rev").eq("id", made.id).single()).data;
+  row0.content.blobs = { "assets/pic.png": { size: pic.length }, ".versions/blobs/old1": { size: old.length } };
+  await A.client.from("renders").update({ content: row0.content, rev: row0.rev + 1 }).eq("id", made.id);
+
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h7b") });
+  const page = await two.handle(req("GET", `/a/${made.id}`), ctx);
+  assert.equal(page.status, 200);
+  assert.ok(!fs.existsSync(path.join(tmp, "h7b", A.user.id, "artifacts", made.id)), "the page itself loads nothing");
+  const got = await two.handle(req("GET", `/a/${made.id}/files/assets/pic.png`), ctx);
+  assert.ok(got.body.equals(pic));
+  const dir = path.join(tmp, "h7b", A.user.id, "artifacts", made.id);
+  assert.ok(!fs.existsSync(path.join(dir, ".versions/blobs/old1")), "a read leaves version files in the bucket");
+  const st = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/storage`), ctx));
+  assert.ok(st.total >= pic.length + old.length, "storage still counts them");
+
+  // A write from this partial copy keeps the version file in the row and the bucket.
+  const t1 = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), ctx));
+  const put = await two.handle(req("PUT", `/api/artifacts/${made.id}/doc/tabs/t1`, { markdown: "# New\n", base: t1.hash }), ctx);
+  assert.equal(put.status, 200, put.body.toString());
+  const row = (await A.client.from("renders").select("content").eq("id", made.id).single()).data;
+  assert.ok(row.content.blobs[".versions/blobs/old1"], "still listed");
+  const { data } = await A.client.storage.from(BUCKET).download(`${A.user.id}/${made.id}/.versions/blobs/old1`);
+  assert.ok(Buffer.from(await data.arrayBuffer()).equals(old), "still in the bucket");
+  assert.ok(fs.existsSync(path.join(dir, ".versions/blobs/old1")), "a write fetched them first");
+
+  // A gone render's page is a 404, not an empty viewer.
+  assert.equal((await two.handle(req("GET", "/a/NoSuchRender1"), ctx)).status, 404);
+  await one.purge(A.client, A.user, made.id);
+  await one.close();
+  await two.close();
+});
+
+test("hosted: each open is a view, kept in the row and counted for the render's Details, never for someone else", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h8a") });
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h8b") });
+  const ctx = { supabase: A.client, user: { ...A.user, name: "Ada" } };
+  const made = await one.create(A.client, A.user, { kind: "doc", title: "Watched" });
+  const rev0 = (await A.client.from("renders").select("rev").eq("id", made.id).single()).data.rev;
+  for (const h of [one, two, one]) {
+    const r = await h.handle(req("POST", `/api/artifacts/${made.id}/opened`, {}), ctx);
+    assert.equal(r.status, 200, r.body.toString());
+  }
+  const row = (await A.client.from("renders").select("rev, opened_at, activity").eq("id", made.id).single()).data;
+  assert.equal(row.rev, rev0, "an open never rewrites the render");
+  assert.ok(row.opened_at);
+  assert.equal(row.activity.views, 3);
+  const sum = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/activity`), ctx));
+  assert.equal(sum.views, 3);
+  assert.equal(sum.viewers, 1);
+  assert.equal(sum.people[0].name, "Ada");
+  assert.equal(sum.days.at(-1).views, 3);
+
+  const theirs = await one.handle(req("POST", `/api/artifacts/${made.id}/opened`, {}), { supabase: B.client, user: B.user });
+  assert.equal(theirs.status, 404, "someone else can't count a view");
+  const { error } = await B.client.rpc("record_view", { render_id: made.id, viewer: "x" });
+  const after = (await A.client.from("renders").select("activity").eq("id", made.id).single()).data;
+  assert.equal(after.activity.views, 3, error ? "refused" : "changed nothing");
+  await one.purge(A.client, A.user, made.id);
+  await one.close();
+  await two.close();
+});

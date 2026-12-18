@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# copied from ../viewer before each build (scripts/copy-viewer.mjs)
+/public/viewer

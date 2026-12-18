@@ -153,10 +153,53 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return data;
   }
 
-  async function hydrate(supabase, user, p, row) {
+  // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
+  // row is megabytes) on every request.
+  async function fetchHead(supabase, id) {
+    const { data, error } = await supabase.from("renders").select("id, rev").eq("id", id).is("deleted_at", null).maybeSingle();
+    if (error) throw new HostError(502, `could not read the render: ${error.message}`);
+    return data;
+  }
+
+  // Binary files from the bucket into a render's folder, BLOB_PARALLEL at a time: a big design has hundreds, and one
+  // by one takes minutes.
+  async function download(supabase, user, id, dir, rels) {
+    let next = 0;
+    const worker = async () => {
+      while (next < rels.length) {
+        const rel = rels[next++];
+        const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${id}/${rel}`);
+        if (error || !data) continue;   // a missing asset shows as missing, the render still opens
+        const f = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, rels.length) }, worker));
+  }
+
+  // The render's folder in this instance, current with its row. A version's binary files (.versions/) wait until a
+  // request needs them (full): opening a design reads none of them, and a big one has hundreds.
+  async function ensureLoaded(supabase, user, p, id, { full = true } = {}) {
+    const head = await fetchHead(supabase, id);
+    if (!head) { drop(p, id); return null; }
+    const have = p.loaded.get(id);
+    const dir = path.join(p.dataDir, "artifacts", id);
+    if (have && have.rev === head.rev && fs.existsSync(dir)) {
+      if (full && have.skipped?.size) {
+        await download(supabase, user, id, dir, [...have.skipped.keys()]);
+        p.loaded.set(id, { rev: have.rev, snap: snapshot(dir), skipped: new Map() });
+      }
+      return head;
+    }
+    const row = await fetchRow(supabase, id);
+    if (!row) { drop(p, id); return null; }
+    await hydrate(supabase, user, p, row, { full });
+    return row;
+  }
+
+  async function hydrate(supabase, user, p, row, { full = true } = {}) {
     const dir = path.join(p.dataDir, "artifacts", row.id);
-    const have = p.loaded.get(row.id);
-    if (have && have.rev === row.rev && fs.existsSync(dir)) return;
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     const content = row.content || {};
@@ -166,24 +209,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, text);
     }
-    // Binary files, BLOB_PARALLEL at a time: a big design has hundreds, and one by one takes minutes.
-    const rels = Object.keys(content.blobs || {}).filter((rel) => safePath(rel));
-    let next = 0;
-    const worker = async () => {
-      while (next < rels.length) {
-        const rel = rels[next++];
-        const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${row.id}/${rel}`);
-        if (error || !data) continue;   // a missing asset shows as missing, the render still opens
-        const f = path.join(dir, rel);
-        fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, rels.length) }, worker));
+    const skipped = new Map();
+    const rels = [];
+    for (const [rel, info] of Object.entries(content.blobs || {})) {
+      if (!safePath(rel)) continue;
+      if (!full && rel.startsWith(".versions/")) skipped.set(rel, info);
+      else rels.push(rel);
+    }
+    await download(supabase, user, row.id, dir, rels);
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
-    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir) });
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), skipped });
   }
 
   function snapshot(dir) {
@@ -222,6 +259,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!have || !fs.existsSync(dir)) return true;
     if (!changed(have.snap, snapshot(dir))) return true;
     const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap);
+    // Version files this instance never fetched are still the render's: they stay in the row and the bucket.
+    const skipped = new Map();
+    for (const [rel, info] of have.skipped || []) {
+      if (rel in content.files || rel in content.blobs) continue;
+      content.blobs[rel] = info;
+      skipped.set(rel, info);
+    }
     const patch = { content, rev: have.rev + 1 };
     if (typeof meta.title === "string") patch.title = meta.title.slice(0, 300);
     if (typeof meta.pinned === "boolean") patch.pinned = meta.pinned;
@@ -232,7 +276,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // Blobs no longer in the folder leave the bucket.
     const gone = [...have.snap.keys()].filter((rel) => !snap.has(rel) && !(rel in content.files)).map((rel) => `${user.id}/${id}/${rel}`);
     if (gone.length) await supabase.storage.from(BUCKET).remove(gone);
-    p.loaded.set(id, { rev: have.rev + 1, snap });
+    p.loaded.set(id, { rev: have.rev + 1, snap, skipped });
     return true;
   }
 
@@ -323,21 +367,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // design or deck uses, or one it's being linked to.
   async function loadAlso(supabase, user, p, id) {
     if (typeof id !== "string" || !ID_RE.test(id)) return;
-    await serial(`${user.id}/${id}`, async () => {
-      const row = await fetchRow(supabase, id);
-      if (row) await hydrate(supabase, user, p, row);
-      else drop(p, id);
-    });
+    await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: false }));
   }
 
   // The design systems a request about a render needs: the one it uses now, and one a PATCH links it to.
-  function systemsFor(row, body) {
+  function systemsFor(p, id, body) {
     const out = new Set();
-    try { const s = JSON.parse(row.content?.files?.["artifact.json"] || "{}").designSystem; if (s) out.add(s); } catch {}
+    try { const s = JSON.parse(fs.readFileSync(path.join(p.dataDir, "artifacts", id, "artifact.json"), "utf8")).designSystem; if (s) out.add(s); } catch {}
     if (body?.length && body.length < 64 * 1024) {
       try { const s = JSON.parse(body.toString()).designSystem; if (typeof s === "string") out.add(s); } catch {}
     }
-    out.delete(row.id);
+    out.delete(id);
     return [...out];
   }
 
@@ -361,14 +401,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = await personOf(user);
     return serial(`${user.id}/${id}`, async () => {
       for (let attempt = 0; ; attempt++) {
-        const row = await fetchRow(supabase, id);
-        if (!row) {
-          fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
-          p.loaded.delete(id);
-          throw new HostError(404, `no artifact ${id}`);
-        }
-        await hydrate(supabase, user, p, row);
-        for (const sys of systemsFor(row, body)) await loadAlso(supabase, user, p, sys);
+        // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
+        const full = !(method === "GET" || method === "HEAD") || /\/(versions|v)(\/|$|\?)/.test(url);
+        const row = await ensureLoaded(supabase, user, p, id, { full });
+        if (!row) throw new HostError(404, `no artifact ${id}`);
+        for (const sys of systemsFor(p, id, body)) await loadAlso(supabase, user, p, sys);
         const r = await runApp(p.app, method, url, headers, body);
         const ok = await flush(supabase, user, p, id);
         await adoptNew(supabase, user, p);
@@ -378,6 +415,36 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it." });
       }
     });
+  }
+
+  // One open of a render's page: a view in its activity and opened_at, in one statement (public.record_view), without
+  // touching its content, so other instances keep their copy.
+  async function opened(supabase, user, id, method, body) {
+    if (method !== "POST") return jsonOut(405, { error: "use POST" });
+    let b = {};
+    try { b = JSON.parse(body?.toString() || "{}") || {}; } catch {}
+    const viewer = typeof b.viewer === "string" && b.viewer.trim() ? b.viewer : user.name || "You";
+    const { data, error } = await supabase.rpc("record_view", { render_id: id, viewer });
+    if (error) throw new HostError(502, `could not count the view: ${error.message}`);
+    if (!data) return jsonOut(404, { error: `no artifact ${id}` });
+    return jsonOut(200, { ok: true, id, openedAt: new Date().toISOString(), views: data.views | 0 });
+  }
+
+  // A render's storage counts the version files this instance hasn't fetched too (they're in the bucket all the same),
+  // sorted the way lib/activity.mjs sorts them.
+  function withSkipped(r, have) {
+    if (!have?.skipped?.size) return r;
+    let j;
+    try { j = JSON.parse(r.body.toString()); } catch { return r; }
+    const parts = new Map((j.parts || []).map((x) => [x.label, x.bytes]));
+    for (const [rel, info] of have.skipped) {
+      const label = /(^|\/)blobs\//.test(rel) ? "Pictures and media" : "Settings";
+      parts.set(label, (parts.get(label) || 0) + (Number(info?.size) || 0));
+    }
+    const known = ["Pictures and media", "Fonts", "Versions", "Comments", "Settings"];
+    const order = [(j.parts || []).find((x) => !known.includes(x.label))?.label, ...known];
+    const out = [...parts].map(([label, bytes]) => ({ label, bytes })).sort((x, y) => order.indexOf(x.label) - order.indexOf(y.label));
+    return jsonOut(200, { ...j, total: out.reduce((n, x) => n + x.bytes, 0), parts: out });
   }
 
   // The site's way in. request: a web Request; supabase: a client acting as the person; user: {id, email, name?}
@@ -417,7 +484,24 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           await trash(supabase, user, people.get(user.id), id);
           return jsonOut(200, { ok: true, id });
         }
-        return await forRender(supabase, user, id, method, pathAndQuery, h, body);
+        // The page itself is the same for every render: say it's there and send it, the render loads while its
+        // scripts do.
+        if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
+          if (!(await fetchHead(supabase, id))) return jsonOut(404, { error: `no artifact ${id}` });
+          return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+        }
+        if (p.startsWith("/api/") && m[2] === "/opened") return await opened(supabase, user, id, method, body);
+        if (p.startsWith("/api/") && m[2] === "/activity" && method === "GET") {
+          const { data, error } = await supabase.from("renders").select("activity").eq("id", id).is("deleted_at", null).maybeSingle();
+          if (error) throw new HostError(502, error.message);
+          if (!data) return jsonOut(404, { error: `no artifact ${id}` });
+          const person = await personOf(user);
+          fs.mkdirSync(path.join(person.dataDir, "activity"), { recursive: true });
+          fs.writeFileSync(path.join(person.dataDir, "activity", `${id}.json`), JSON.stringify(data.activity || {}));
+        }
+        const r = await forRender(supabase, user, id, method, pathAndQuery, h, body);
+        if (p.startsWith("/api/") && m[2] === "/storage" && r.status === 200) return withSkipped(r, people.get(user.id)?.loaded.get(id));
+        return r;
       }
       if (p === "/api/comments") {
         const person = await personOf(user);

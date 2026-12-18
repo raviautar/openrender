@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, ".."),
   outputFileTracingIncludes: { "/**": ["../package.json", "../lib/**", "../viewer/**", "../mcp/**"] },
   images: { formats: ["image/avif", "image/webp"] },
+  // The viewer's files (copied into public/viewer at build) load in boards and frames of any origin, as the laptop
+  // server sends them.
+  async headers() {
+    return [{ source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] }];
+  },
   // Teams, Pricing and Lab are gone for good: their old addresses go home instead of a 404.
   async redirects() {
     return [

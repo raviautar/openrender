@@ -33,11 +33,15 @@ export async function personAndClient(request?: Request): Promise<Person> {
     if (!token) return { supabase: null, user: null };
     return (await personForToken(supabaseUrl(), supabaseAnonKey(), token)) as Person;
   }
+  // getClaims checks the session's token against the project's signing keys here, without a trip to Supabase Auth on
+  // every request (a design's page makes dozens). Row level security checks the same token for every read and write.
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  const u = data.user;
-  if (!u) return { supabase: null, user: null };
-  return { supabase, user: { id: u.id, email: u.email ?? null, name: (u.user_metadata?.name as string) || u.email || "You" } };
+  const { data } = await supabase.auth.getClaims();
+  const c = data?.claims;
+  if (!c?.sub) return { supabase: null, user: null };
+  const email = typeof c.email === "string" ? c.email : null;
+  const meta = (c.user_metadata || {}) as Record<string, unknown>;
+  return { supabase, user: { id: c.sub, email, name: (typeof meta.name === "string" && meta.name) || email || "You" } };
 }
 
 const DROP = new Set(["content-length", "connection", "transfer-encoding", "keep-alive"]);
