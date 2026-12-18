@@ -404,6 +404,11 @@ export function initDocBars(ctx) {
     // Under the words being linked, not over them.
     const gs = getSelection(), wr = gs.rangeCount && E.root.contains(gs.anchorNode) ? gs.getRangeAt(0).getBoundingClientRect() : null;
     if (wr && (wr.width || wr.height)) anchor = { left: wr.left, top: wr.top, bottom: wr.bottom };
+    else {
+      // Nothing selected (Cmd+K on an empty line): under the caret, not in the window's corner.
+      const cr = E.caretRect?.(), ar = anchor?.getBoundingClientRect?.();
+      if (cr && (cr.top || cr.height) && !(ar && (ar.width || ar.height))) anchor = { left: cr.left, top: cr.top, bottom: cr.bottom };
+    }
     const c = openCard(anchor, `<form class="lk"><input type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste or type a link" value="${esc(value)}" aria-label="Link"><button type="submit" class="btn primary">Apply</button></form>`);
     const input = c.querySelector("input");
     input.focus();
@@ -413,6 +418,8 @@ export function initDocBars(ctx) {
       if (v && !/^[a-z][\w+.-]*:|^#|^\//i.test(v)) v = "https://" + v;
       closeCard();
       if (sel) E.setSel(sel.a, sel.f);
+      // With no words selected the address goes in as a link, as a pasted one does.
+      if (sel && sel.a.bid === sel.f.bid && sel.a.off === sel.f.off && String(sel.a.cell || "") === String(sel.f.cell || "")) { if (v) E.insertInline([{ text: v, link: v }]); return; }
       E.setMark("link", v || null);
       // Typing goes on after the linked words; they stay as they are.
       if (sel) E.setSel(sel.f);

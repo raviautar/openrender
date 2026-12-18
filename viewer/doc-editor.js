@@ -583,9 +583,9 @@ export function createEditor(root, opts = {}) {
     }
     if (b.type === "code") {
       const t = b.text || "";
-      if (off >= t.length && t.endsWith("\n")) {
-        // Return on an empty last line leaves the code block.
-        b.text = t.slice(0, -1); dirty(b); draw(b);
+      if (off >= t.length && /\n[ \t]*$/.test(t)) {
+        // Return on an empty last line leaves the code block (an indented one too: its indent goes with it).
+        b.text = t.replace(/\n[ \t]*$/, ""); dirty(b); draw(b);
         const p = { type: "p", inl: [], indent: b.indent || 0, attrs: {} };
         replaceBlocks(i + 1, 0, [p]); reconcile(); caret(p.id, 0);
         return;
@@ -625,7 +625,8 @@ export function createEditor(root, opts = {}) {
     }
     b.inl = left; dirty(b);
     const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
-    if (nt === "check") nb.checked = false;
+    // Return at the start of a ticked to-do opens an empty, unticked one above: the tick stays with its words.
+    if (nt === "check") { nb.checked = !!(off === 0 && len && b.checked); if (nb.checked) b.checked = false; }
     if (nt === "toggle") nb.open = true;
     draw(b);
     replaceBlocks(i + 1, 0, [nb]);
