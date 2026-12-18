@@ -421,10 +421,17 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
         break;
       }
       case "note.remove": {
-        inv.push({ op: "note.add", id: op.id, note: clone(c.notes[op.id]), at: c.noteOrder.indexOf(op.id) });
+        // Back on the page it was on, also when it named none (the first page): not the page being looked at.
+        const n = c.notes[op.id];
+        const pg = n && pageOfItem(c, n);
+        inv.push({ op: "note.add", id: op.id, note: n && pg != null ? { ...clone(n), page: pg } : clone(n), at: c.noteOrder.indexOf(op.id) });
         break;
       }
-      case "board.add": inv.push({ op: "board.remove", file: op.file }); break;
+      // A locked one can't be removed: undoing its add unlocks it first (a duplicated page with a locked board).
+      case "board.add":
+        if (op.entry?.locked) inv.push({ op: "board.update", file: op.file, set: { locked: null } });
+        inv.push({ op: "board.remove", file: op.file });
+        break;
       case "board.update": inv.push({ op: "board.update", file: op.file, set: prevValues(c.boards[op.file] || {}, op.set) }); break;
       case "board.remove": inv.push(boardBack(c, op.file, htmlOf)); break;
       case "board.html": {
@@ -459,7 +466,10 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
     }
     const r = applyOne(c, op, i, ctx);
     if (op?.op === "page.add") inv.push({ op: "page.remove", id: r.id });
-    if (op?.op === "note.add") inv.push({ op: "note.remove", id: r.id });
+    if (op?.op === "note.add") {
+      if (op.note?.locked) inv.push({ op: "note.update", id: r.id, set: { locked: null } });
+      inv.push({ op: "note.remove", id: r.id });
+    }
     undo.push(inv);
   });
   return undo.reverse().flat();
@@ -506,11 +516,24 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
   }
   const notes = c.noteOrder.filter((k) => c.notes[k] && pageOfItem(c, c.notes[k]) === pageId)
     .concat(Object.keys(c.notes).filter((k) => c.notes[k] && !c.noteOrder.includes(k) && pageOfItem(c, c.notes[k]) === pageId));
+  // Arrows on the copy stick to the copies (an end on something not copied lets go), and groups are the copy's own.
+  const keyMap = new Map(files.map((f) => ["b:" + f, "b:" + renamed.get(f)]));
+  const nids = new Map();
   for (const k of notes) {
     let nid;
     do nid = noteIdOf(); while (c.notes[nid]);
     c.notes[nid] = true;
-    ops.push({ op: "note.add", id: nid, note: { ...clone(c.notes[k]), page: pid } });
+    nids.set(k, nid);
+    keyMap.set("n:" + k, "n:" + nid);
+  }
+  const groups = new Map();
+  const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
+  for (const op of ops) if (op.op === "board.add") regroup(op.entry);
+  for (const k of notes) {
+    const note = { ...clone(c.notes[k]), page: pid };
+    for (const end of ["from", "to"]) if (note[end] != null) { const to = keyMap.get(note[end]); if (to) note[end] = to; else delete note[end]; }
+    regroup(note);
+    ops.push({ op: "note.add", id: nids.get(k), note });
   }
   return { ops, page: pid };
 }
@@ -518,6 +541,7 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
 function boardBack(c, file, htmlOf, page) {
   const entry = clone(c.boards[file]);
   if (page) entry.page = page;
+  else if (entry && pageOfItem(c, entry) != null) entry.page = pageOfItem(c, entry);
   const op = { op: "board.add", file, entry, at: c.order.indexOf(file) };
   const html = htmlOf(file);
   if (html !== undefined) op.html = html;

@@ -988,7 +988,7 @@ function saveHistory(force = false) {
       boards[d.board] = api.inside?.hashOf(d.board) || histHashes[d.board] || null;
       return { board: d, label: e.label };
     }
-    return { ops: e.ops, inverse: e.inverse, label: e.label };
+    return { ops: e.ops, inverse: e.inverse, label: e.label, ...(e.from ? { from: e.from } : {}) };
   };
   // Each step is written out once (a deleted page's step carries every board's HTML, megabytes), and the list is
   // cut from its oldest end to stay well inside the browser's storage.
@@ -1029,7 +1029,7 @@ async function restoreHistory() {
     if (text == null || !hash || textHash(text) !== hash) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
     histHashes[file] = hash;
   }
-  const unpack = (e) => (e.board ? { custom: { ...api.inside.restore(e.board), data: e.board }, label: e.label } : { ops: e.ops, inverse: e.inverse, label: e.label });
+  const unpack = (e) => (e.board ? { custom: { ...api.inside.restore(e.board), data: e.board }, label: e.label } : { ops: e.ops, inverse: e.inverse, label: e.label, from: e.from });
   S.undo = (h.undo || []).map(unpack);
   S.redo = (h.redo || []).map(unpack);
   fire("undo");

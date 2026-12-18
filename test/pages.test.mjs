@@ -375,3 +375,29 @@ test("undoing the delete of the page a design opens on makes it the opening page
   assert.equal(back.launch.page, "p1");
   assert.deepEqual(back.pages.map((p) => p.id), ["p1", "p2"]);
 });
+
+test("a duplicated page: undo works with locked things on it, its arrows stick to the copies, its groups are its own", async () => {
+  const O = await import("../viewer/canvas-ops.js");
+  const c = {
+    boards: { "a.dc.html": { x: 0, y: 0, w: 100, h: 100, page: "p1", locked: true, group: "g1" }, "b.dc.html": { x: 300, y: 0, w: 100, h: 100, page: "p1" } },
+    notes: { n1: { kind: "arrow", x: 100, y: 50, x2: 300, y2: 50, from: "b:a.dc.html", to: "b:b.dc.html", page: "p1" }, n2: { text: "s", x: 0, y: 200, page: "p1", group: "g1", locked: true } },
+    order: ["a.dc.html", "b.dc.html"], noteOrder: ["n1", "n2"], pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }],
+  };
+  const d = O.duplicatePageOps(c, "p1", {}, {});
+  const out = O.applyOps(c, d.ops, {});
+  const back = O.applyOps(out.canvas, O.invertOps(c, d.ops, () => undefined), {}).canvas;
+  assert.deepEqual(back.pages, c.pages);
+  assert.deepEqual(Object.keys(back.boards).sort(), ["a.dc.html", "b.dc.html"]);
+  const arrow = d.ops.find((o) => o.op === "note.add" && o.note.kind === "arrow").note;
+  assert.deepEqual([arrow.from, arrow.to], ["b:a-copy.dc.html", "b:b-copy.dc.html"]);
+  const g = d.ops.find((o) => o.op === "board.add" && o.file === "a-copy.dc.html").entry.group;
+  assert.notEqual(g, "g1");
+  assert.equal(d.ops.find((o) => o.op === "note.add" && o.note.text === "s").note.group, g);
+});
+
+test("undoing the delete of a note that named no page puts it back on the first page, not the one being looked at", async () => {
+  const O = await import("../viewer/canvas-ops.js");
+  const c = { boards: {}, notes: { n3: { text: "loose", x: 0, y: 0 } }, order: [], noteOrder: ["n3"], pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] };
+  const inv = O.invertOps(c, [{ op: "note.remove", id: "n3" }], () => undefined);
+  assert.equal(inv[0].note.page, "p1");
+});
