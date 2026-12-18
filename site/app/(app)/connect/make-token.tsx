@@ -41,7 +41,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);   // the token whose Revoke is waiting for a yes
-  const [revoking, setRevoking] = useState<string | null>(null);   // the one on its way out, said so until it's gone
+  const [revoking, setRevoking] = useState<string[]>([]);   // the ones on their way out, said so until they're gone
   const c = commands(mcpUrl, made?.token || "ort_YOUR_TOKEN");
 
   async function make(e: React.FormEvent<HTMLFormElement>) {
@@ -58,9 +58,9 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
 
   async function revoke(t: Token) {
     setAsking(null);
-    setRevoking(t.id);
+    setRevoking((ids) => [...ids, t.id]);
     const res = await fetch(`/api/tokens/${encodeURIComponent(t.id)}`, { method: "DELETE" }).catch(() => null);
-    setRevoking(null);
+    setRevoking((ids) => ids.filter((x) => x !== t.id));
     if (!res?.ok && res?.status !== 404) { setError("Couldn't revoke it just now. Give it another go."); return; }
     setTokens((list) => list.filter((x) => x.id !== t.id));
     if (made?.id === t.id) setMade(null);
@@ -114,7 +114,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
                 <span className="app-when" suppressHydrationWarning>Made {day(t.created_at)} · used {day(t.last_used_at)}</span>
               </div>
               <div className="app-del">
-                {revoking === t.id ? <span className="app-when" role="status">Revoking…</span> : asking === t.id ? (
+                {revoking.includes(t.id) ? <span className="app-when" role="status">Revoking…</span> : asking === t.id ? (
                   <span className="app-ask">
                     <span>Sure? The agent loses access right away.</span>
                     <button type="button" className="btn btn-sm btn-dark" onClick={() => revoke(t)}>Revoke</button>

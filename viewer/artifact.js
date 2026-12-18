@@ -506,7 +506,7 @@ async function reloadMeta() {
   try { Object.assign(A, await api.get(id)); renderBar(); }
   catch (e) {
     // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same.
-    if (HOSTED && !deleting && /^no artifact /.test(e?.message || "")) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", true);
+    if (HOSTED && !deleting && $("#gone").hidden && /^no artifact /.test(e?.message || "")) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", true);
   }
 }
 

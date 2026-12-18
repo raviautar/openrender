@@ -144,8 +144,9 @@ export async function serve(request: Request): Promise<Response> {
       // the account the link may have been meant for.
       if (r.status === 404 && /^\/a\/[^/]+\/?$/.test(url.pathname)) {
         // One of your own, in the Trash (a bookmark, an old tab): say so and offer it back.
-        const id = decodeURIComponent(url.pathname.split("/")[2] || "");
-        if (ctx.user && ctx.supabase && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) {
+        let id = "";
+        try { id = decodeURIComponent(url.pathname.split("/")[2] || ""); } catch {}
+        if (ctx.user && ctx.supabase && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) {
           const { data: gone } = await ctx.supabase.from("renders").select("title, kind").eq("id", id).not("deleted_at", "is", null).maybeSingle();
           if (gone) {
             return page(404, "In the <em>Trash</em>", `You deleted ${gone.title?.trim() && !/^Untitled( \w+)?$/.test(gone.title.trim()) ? `“${gone.title.trim()}”` : `this ${gone.kind === "data" ? "dashboard" : gone.kind === "design-system" ? "design system" : gone.kind || "render"}`}. It waits in the Trash for a while, so you can still bring it back.`, "",

@@ -56,6 +56,25 @@ export function isText(buf) {
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }
 
+// The words a person wrote in a render's text files: a file's text, or a JSON file's string values (not its keys, ids,
+// colours, kinds or dates); old versions left out. For search.
+const SEARCH_ROWS = 40;
+const NOT_WORDS = /^(id|v|type|kind|shape|ink|color|colour|fill|stroke|font\w*|src|href|url|style|align|.*Id|.*At|.*Ids)$/;
+function wordsOf(files) {
+  const out = [];
+  const walk = (v, key) => {
+    if (typeof v === "string") { if (!NOT_WORDS.test(key)) out.push(v); }
+    else if (Array.isArray(v)) for (const x of v) walk(x, key);
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  for (const [rel, text] of Object.entries(files || {})) {
+    if (typeof text !== "string" || rel.startsWith(".versions/")) continue;
+    if (!rel.endsWith(".json")) { out.push(rel.endsWith(".html") ? text.replace(/<[^>]*>/g, " ") : text); continue; }
+    try { walk(JSON.parse(text), ""); } catch { out.push(text); }
+  }
+  return out.join("\n");
+}
+
 // Every file under dir as rel -> bytes, skipping the store's half-written temp files.
 export function readFolder(dir) {
   const out = new Map();
@@ -412,11 +431,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function search(supabase, q) {
     const words = String(q || "").slice(0, 100).trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 5);
     if (!words.length) return [];
-    let query = supabase.from("renders").select("id").is("deleted_at", null);
-    for (const w of words) query = query.ilike("content->>files", `%${w.replace(/[\\%_]/g, (c) => "\\" + c)}%`);
-    const { data, error } = await query.limit(50);
+    // The database narrows it down on the raw files (names, keys and all), newest first; then only the words a person
+    // wrote count, so "art" or "title" doesn't find every render by its artifact.json.
+    let query = supabase.from("renders").select("id, files:content->files").is("deleted_at", null);
+    for (const w of words) query = query.ilike("content->>files", `%${w.replace(/[\\%_*]/g, (c) => c === "*" ? "" : "\\" + c)}%`);
+    const { data, error } = await query.order("updated_at", { ascending: false }).limit(SEARCH_ROWS);
     if (error) throw new HostError(502, error.message);
-    return data.map((r) => r.id);
+    const want = words.map((w) => w.toLowerCase());
+    return data.filter((r) => { const t = wordsOf(r.files).toLowerCase(); return want.every((w) => t.includes(w)); }).map((r) => r.id);
   }
 
   // The trash, last deleted first: what can still come back, and the day it goes for good.

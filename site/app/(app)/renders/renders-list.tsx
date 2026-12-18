@@ -58,8 +58,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const t = setTimeout(() => {
       fetch(`/api/renders?q=${encodeURIComponent(term)}`, { signal: ctl.signal })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => { if (j && Array.isArray(j.ids)) setInside({ q: term, ids: new Set(j.ids) }); })
-        .catch(() => {});
+        .then((j) => setInside({ q: term, ids: new Set(j && Array.isArray(j.ids) ? j.ids : []) }))
+        .catch((e) => { if (e?.name !== "AbortError") setInside({ q: term, ids: new Set() }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [q]);
@@ -198,7 +198,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <p className="app-empty-title">{items.length ? "Nothing here, oddly" : "A blank slate!"}</p>
           <p className="app-empty-help">{!items.length ? "Start a design or a doc up top, or ask your agent to whip something up."
             : kind !== "all" && kinds.includes(kind) ? `No ${(KIND_LABEL[kind] || kind).toLowerCase()} matches. Try other words, or show every kind.`
-            : q.trim().length < 3 ? "Keep typing: from three letters, search looks inside renders too." : "Nothing by that name or inside one. Try other words."}</p>
+            : q.trim().length < 3 ? "Keep typing: from three letters, search looks inside renders too."
+            : inside.q !== q.trim() ? "Nothing by that name. Looking inside renders…" : "Nothing by that name or inside one. Try other words."}</p>
           {items.length > 0 && <button type="button" className="app-chip" onClick={() => { setQ(""); setKind("all"); }}>Show all renders</button>}
         </div>
       ) : (
