@@ -1618,6 +1618,11 @@ export function initEdit(D) {
     }
     // An element of a board selected: its own shortcuts first (inspect-more.js).
     if (D.inside?.active && !E.editing && D.inside.onKey(e)) return;
+    // Read-only: a key that would change what is selected says why nothing happens (once in a while, not per key).
+    if (D.readOnly && E.sel.size && (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")
+      || (mod(e) && ["d", "g", "l", "x"].includes(key.toLowerCase())))) {
+      if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only: Duplicate to edit in the ⋯ menu makes a copy you can change"); }
+    }
     if (mod(e)) {
       const k = key.toLowerCase();
       // Text shortcuts on a selected sticky or text: bold, italic, bigger and smaller.
