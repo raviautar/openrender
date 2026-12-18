@@ -113,14 +113,14 @@ export async function openShare({ title, link, exportCtx }) {
   d.className = "oa-dialog share-dialog";
   d.setAttribute("aria-labelledby", "share-title");
   const where = i.hosted
-    ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> Only you can open this link, after signing in. Sharing with others isn't here yet.</span>`
+    ? `<span class="sh-ic">${icon("lock", 16)}</span><span><strong>Private to you.</strong> Anyone else who opens this link is told it isn't theirs. Sharing with teammates isn't here yet: to show someone, send them an export.</span>`
     : i.local
     ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The server listens on 127.0.0.1, so the link opens here. Set OPENRENDER_PUBLIC_URL to reach it from elsewhere.</span>`
     : `<span class="sh-ic">${icon("globe", 16)}</span><span><strong>Through ${esc(i.publicUrl)}.</strong> Whoever can reach that address can open the link.</span>`;
   d.innerHTML = `<div class="sh-head"><h2 id="share-title">${esc(title)}</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
-    <p class="sh-lead">${i.hosted ? "This link opens it for you on any device." : "Anyone who can reach this server can open this link."}</p>
+    <p class="sh-lead">${i.hosted ? "Your own link: it opens this on any device you're signed in on." : "Anyone who can reach this server can open this link."}</p>
     <div class="sh-where">${where}</div>
-    <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon("link", 15)}Copy link</button></div>
+    <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon("link", 15)}${i.hosted ? "Copy your link" : "Copy link"}</button></div>
     <button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
