@@ -576,7 +576,7 @@ export function initDocBars(ctx) {
     <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert">${icon("plus", 16)}${icon("down", 12)}</button>
     <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts">${icon("more", 16)}</button>
     <span class="sep"></span>
-    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("chat", 15)}Ask agent</button>`;
+    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("sparkle", 15)}Ask agent</button>`;
   document.body.append(dock);
   // On a phone the bar gets out of the way of the words while you read down, and comes back when you scroll up or reach the end.
   const phone = matchMedia("(max-width: 640px)");

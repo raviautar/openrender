@@ -443,7 +443,7 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .board-label button { position: relative; }
   .board-label .icon { gap: 12px; }
   /* New doc from inside a doc, and Add slide (the strip under the slide has its +), wait for the laptop */
-  #doc-new-btn, #add-slide-btn, #sx-new-btn { display: none !important; }
+  #doc-new-btn, #new-btn, #dx-new-btn, #ds-new-btn, #add-slide-btn, #sx-new-btn { display: none !important; }
   .board-label button::before { content: ""; position: absolute; inset: -10px -6px; }
 }
 .toolbar .tools-toggle { display: none; }
