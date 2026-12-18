@@ -130,7 +130,22 @@ export async function startSheet(A, ctx) {
     if (e.target.closest(".caret")) return;
     if (tab.querySelector("input")) return;
     const sid = tab.dataset.sid;
-    if (sid !== G.sid) { commitEdit(); switchSheet(sid); }
+    // Typing a formula with a reference due (after = ( , or an operator): the other sheet opens to point at its
+    // cells, and the formula stays open (Sheet2!A1 goes in); else what was typed is kept first.
+    if (sid !== G.sid) {
+      if (G.editing?.formula && pointable()) {
+        e.preventDefault();
+        // The cell being typed in is on the other sheet: the formula bar holds the typing meanwhile.
+        const at = (G.editing.from === "bar" ? inputEl : edText).selectionStart;
+        inputEl.value = edText.value;
+        G.editing.from = "bar";
+        switchSheet(sid);
+        inputEl.focus();
+        inputEl.setSelectionRange(at, at);
+        return;
+      }
+      commitEdit(); switchSheet(sid);
+    }
     // drag to reorder
     const x0 = e.clientX;
     let moving = false;
@@ -676,6 +691,21 @@ export async function startSheet(A, ctx) {
     }
     if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
+    // In a formula, after = ( , or an operator: the arrows point at a cell and put in its reference, from the cell
+    // being typed in; again moves it, Shift+arrow stretches it to a range (as in Excel and Google Sheets).
+    const AR = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+    if (AR && E.formula && !e.metaKey && !e.ctrlKey && !e.altKey && el.selectionStart === el.selectionEnd && pointable()) {
+      e.preventDefault();
+      const live = !!(E.point && el.selectionStart === E.point.end && E.point.cur);
+      const cur = live ? E.point.cur : { r: E.r, c: E.c };
+      const r = Math.max(0, Math.min(MAX_ROWS - 1, cur.r + AR[0])), c = Math.max(0, Math.min(MAX_COLS - 1, cur.c + AR[1]));
+      if (!live) E.point = { start: el.selectionStart, end: el.selectionEnd, r0: r, c0: c };
+      else if (!e.shiftKey) { E.point.r0 = r; E.point.c0 = c; }
+      E.point.cur = { r, c };
+      pointTo(r, c);
+      X.reveal?.(r, c);
+      return;
+    }
     // arrows leave a cell whose typing replaced it (not a formula, not opened to edit)
     if (E.origin === "type" && !E.formula && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && el === edText) {
       e.preventDefault();
@@ -706,7 +736,7 @@ export async function startSheet(A, ctx) {
         if (ok) afterTyped(E.sid, E.r, E.c);
       }
     }
-    if (E.sid !== G.sid) switchSheet(E.sid, { keepSel: true });
+    if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     focusSink();
     return ok;
@@ -731,7 +761,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
-    if (E.sid !== G.sid) switchSheet(E.sid, { keepSel: true });
+    if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     grid.schedule();
     focusSink();
@@ -1098,6 +1128,7 @@ export async function startSheet(A, ctx) {
     if (G.sid !== E.sid) ref = `${sheetRef(sheetName(G.sid))}!${ref}`;
     el.value = el.value.slice(0, E.point.start) + ref + el.value.slice(E.point.end);
     E.point.end = E.point.start + ref.length;
+    E.point.cur = { r, c };
     el.setSelectionRange(E.point.end, E.point.end);
     const keep = E.point;
     onEditInput(el);
