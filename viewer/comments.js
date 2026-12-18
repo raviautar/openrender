@@ -51,7 +51,20 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   layer.addEventListener("pointerdown", (e) => {
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
+    // A right press (or Ctrl+press on a Mac) on a pin is the design's at once: a right-drag pans, a still one opens
+    // the design's menu, as anywhere else on it.
+    if (pin && (e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey))) {
+      pinPress = null;
+      handed = e.pointerId;
+      stage.dispatchEvent(new PointerEvent("pointerdown", e));
+      return;
+    }
     pinPress = pin && !C.on && e.button === 0 ? { e, pin } : null;
+  });
+  layer.addEventListener("contextmenu", (e) => {
+    if (!e.target.closest?.(".pin[data-thread]")) return;
+    e.preventDefault();
+    stage.dispatchEvent(new MouseEvent("contextmenu", e));
   });
   document.addEventListener("pointermove", (e) => {
     const p = pinPress;

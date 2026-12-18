@@ -469,6 +469,7 @@ export function initEdit(D) {
   window.addEventListener("pointerdown", () => { pressed = true; pressN++; }, true);
   for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { pressed = false; }, true);
   function drawnTakes(e, w, file) {
+    if (D.readOnly) return;
     const b = S.data?.boards?.[file];
     if (e.shiftKey || !D.inside?.drawnAt || !b || b.locked || b.w * S.z < DRAWN_MIN_PX) return;
     const act = E.act, n = pressN;
