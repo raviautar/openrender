@@ -91,7 +91,7 @@ const DROP = new Set(["content-length", "connection", "transfer-encoding", "keep
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 // A plain page for a render that isn't there (or isn't yours) and for errors, in the site's colours.
-function page(status: number, title: string, line: string, before = "", after = ""): Response {
+function page(status: number, title: string, line: string, before = "", after = "", main = `<a href="/renders">Go to your renders</a>`): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title.replace(/<[^>]+>/g, ""))} · OpenRender</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f6fd;color:#121a33;font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -99,9 +99,9 @@ main{max-width:440px;margin:24px;padding:40px 36px;background:#fff;border:1px so
 h1{font:400 38px/1.05 "Iowan Old Style",Georgia,serif;letter-spacing:-.03em;margin:0 0 10px}h1 em{color:#3d6df2}
 p{margin:0 0 24px;color:#55617d}.who{margin:-8px 0 22px;font-size:14px}.who b{color:#121a33;font-weight:600;word-break:break-all}
 .alt{display:block;margin:14px auto 0;padding:0;border:0;background:none;color:#3d6df2;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.alt:focus-visible{outline:2px solid #3d6df2;outline-offset:2px;border-radius:4px}a{display:inline-block;padding:10px 18px;border-radius:999px;background:#121a33;color:#fff;text-decoration:none;font-weight:600}
+.alt:focus-visible{outline:2px solid #3d6df2;outline-offset:2px;border-radius:4px}a,.go{display:inline-block;padding:10px 18px;border:0;border-radius:999px;background:#121a33;color:#fff;text-decoration:none;font:inherit;font-weight:600;cursor:pointer}a.alt{background:none;color:#3d6df2;padding:0;margin-top:14px;font-size:14px}
 a:focus-visible{outline:2px solid #3d6df2;outline-offset:2px}</style></head>
-<body><main><h1>${title}</h1><p>${esc(line)}</p>${before}<a href="/renders">Go to your renders</a>${after}</main></body></html>`;
+<body><main><h1>${title}</h1><p>${esc(line)}</p>${before}${main}${after}</main></body></html>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
@@ -143,6 +143,16 @@ export async function serve(request: Request): Promise<Response> {
       // A link someone sent: renders are private to whoever made them, so say that, say who's signed in here, and offer
       // the account the link may have been meant for.
       if (r.status === 404 && /^\/a\/[^/]+\/?$/.test(url.pathname)) {
+        // One of your own, in the Trash (a bookmark, an old tab): say so and offer it back.
+        const id = decodeURIComponent(url.pathname.split("/")[2] || "");
+        if (ctx.user && ctx.supabase && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) {
+          const { data: gone } = await ctx.supabase.from("renders").select("title, kind").eq("id", id).not("deleted_at", "is", null).maybeSingle();
+          if (gone) {
+            return page(404, "In the <em>Trash</em>", `You deleted ${gone.title?.trim() && !/^Untitled( \w+)?$/.test(gone.title.trim()) ? `“${gone.title.trim()}”` : `this ${gone.kind === "data" ? "dashboard" : gone.kind === "design-system" ? "design system" : gone.kind || "render"}`}. It waits in the Trash for a while, so you can still bring it back.`, "",
+              `<a class="alt" href="/trash">Open the Trash</a>`,
+              `<form method="post" action="/api/renders/${encodeURIComponent(id)}/restore"><button class="go" type="submit">Bring it back</button></form>`);
+          }
+        }
         const who = ctx.user && "email" in ctx.user && ctx.user.email ? ctx.user.email : null;
         const before = who ? `<p class="who">You're signed in as <b>${esc(who)}</b>.</p>` : "";
         const after = who ? `<form method="post" action="/api/auth/signout"><input type="hidden" name="back" value="${esc(url.pathname)}"><button class="alt" type="submit">Use another account</button></form>` : "";
