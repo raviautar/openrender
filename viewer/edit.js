@@ -1538,7 +1538,7 @@ export function initEdit(D) {
       { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(allKeysOnPage()) },
       "-",
       ...(at && D.hooks.commentAt ? [{ label: "Comment here", icon: "comment", hint: K("C"), onSelect: () => D.hooks.commentAt(at) }] : []),
-      { label: "Zoom to fit", icon: "search", hint: K("⇧1"), onSelect: () => D.fit() },
+      { label: "Fit artboards", icon: "search", hint: "⇧1", onSelect: () => D.fit() },
     ];
   }
 
