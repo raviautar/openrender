@@ -1157,7 +1157,9 @@ window.addEventListener("message", (ev) => {
     if (P?.navigate(ev.source, String(m.href))) return;
     let target = String(m.href);
     try { target = decodeURIComponent(target.split("/").pop()); } catch {}
-    target = boardNamed(target, S.shown.boards) || target;
+    // A board on this page first: a duplicated page's boards keep the titles of the ones they copy.
+    const here = Object.fromEntries(Object.entries(S.shown.boards).filter(([, b]) => pageOf(b) === S.pageId));
+    target = boardNamed(target, here) || boardNamed(target, S.shown.boards) || target;
     if (S.frames.get(ev.source)?.playing && S.items.has(target)) {
       playOnCanvas(target);
       showBoard(target);

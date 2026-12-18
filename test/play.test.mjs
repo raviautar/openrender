@@ -182,3 +182,11 @@ test("Fit shows the whole board, scaled down to the window and never up", async 
   assert.equal(f.s, 1);
   assert.equal(f.h, 800);
 });
+
+test("a #play- link in a board names the board to play", async () => {
+  // dc-shim.js posts the board after "#play-"; boardNamed finds it by file or by name.
+  const { boardNamed } = await import("../viewer/play.js");
+  const boards = { "Detail.dc.html": { title: "Detail" }, "Detail-copy.dc.html": { title: "Detail" } };
+  assert.equal(boardNamed("Detail.dc.html", boards), "Detail.dc.html");
+  assert.equal(boardNamed("Detail-copy", boards), "Detail-copy.dc.html");
+});

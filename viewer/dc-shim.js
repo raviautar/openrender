@@ -122,7 +122,10 @@
     if (!a) return;
     ev.preventDefault();
     var href = a.getAttribute("href") || "";
-    if (/\.dc\.html(?:[?#].*)?$/.test(href)) post({ type: "navigate", href: href.replace(/[?#].*$/, "") });
+    // href="#play-Detail.dc.html" (what a duplicated page's links become) or "#play-Detail": that board.
+    var play = /^#play-(.+)$/.exec(href);
+    if (play) post({ type: "navigate", href: play[1], byName: true });
+    else if (/\.dc\.html(?:[?#].*)?$/.test(href)) post({ type: "navigate", href: href.replace(/[?#].*$/, "") });
     // href="#Detail": another board by its name (the page plays it when there is one by that name).
     else if (/^#[^#\s]+$/.test(href)) post({ type: "navigate", href: href.slice(1), byName: true });
   }, true);

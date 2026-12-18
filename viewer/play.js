@@ -232,10 +232,24 @@ export function initPlay(D) {
     if (file) D.showBoard(file);
   }
 
+  // A name a link uses: a board on the same page first (a duplicated page's boards keep their titles), then anywhere.
+  function boardNear(name, file) {
+    const all = D.canvas.boards, b = all[file];
+    if (b) {
+      const page = D.pageOf(b);
+      const here = Object.fromEntries(Object.entries(all).filter(([, x]) => D.pageOf(x) === page));
+      const f = boardNamed(name, here);
+      if (f) return f;
+    }
+    return boardNamed(name, all);
+  }
+
   // A link inside the played board: the board it names, here.
   function navigate(source, href) {
     if (!P.frame || source !== P.frame.contentWindow) return false;
-    const target = boardNamed(href, D.canvas.boards);
+    let h = href;
+    try { h = decodeURIComponent(h); } catch {}
+    const target = boardNear(h, P.file);
     if (target) open(target);
     return true;
   }

@@ -703,6 +703,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen()) return;
+    if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
     if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();

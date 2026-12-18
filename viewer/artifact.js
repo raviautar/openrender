@@ -262,7 +262,7 @@ async function findInDesign(q, D) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f" || !find || e.altKey) return;
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f" || !find || e.altKey || document.body.classList.contains("vh-viewing")) return;
   e.preventDefault();
   find.open();
 }, true);
@@ -276,14 +276,20 @@ function exportCtx() {
   const D = A.type === "design" ? design.editorApi : null;
   return {
     type: A.type,
-    page: () => (D ? D.pageId : window.openRender?.view?.page),
+    // While a board plays, the screen on show is what is exported (its page too: a link may have gone to another).
+    page: () => {
+      if (!D) return window.openRender?.view?.page;
+      const b = D.play?.file && D.canvas.boards[D.play.file];
+      return b ? D.pageOf(b) : D.pageId;
+    },
     board: () => {
       if (!D) return null;
+      if (D.play?.file) return D.play.file;
       if (D.inside?.active) return D.inside.state.file;
       const sel = D.E.selection().filter((k) => k.startsWith("b:"));
       return sel.length === 1 ? sel[0].slice(2) : null;
     },
-    boards: () => (D && !D.inside?.active ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
+    boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
     html: (file) => downloadBoardHtml(D.boardUrl(file), file),
   };

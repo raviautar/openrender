@@ -1280,7 +1280,7 @@ export function initEdit(D) {
     E.clip = clip;
     let here = "";
     try { localStorage.setItem("oa-clip", JSON.stringify(clip)); }
-    catch { localStorage.removeItem("oa-clip"); here = ", to paste in this tab"; }    // too big to travel: no older copy pastes elsewhere
+    catch { try { localStorage.removeItem("oa-clip"); } catch {} here = ", to paste in this tab"; }    // too big to travel: no older copy pastes elsewhere
     const nb = clip.boards.length, nn = clip.notes.length;
     toast(`Copied ${[nb ? `${nb} board${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
   }
@@ -1704,10 +1704,10 @@ export function initEdit(D) {
 
   // Line up the selected boards and notes by their boxes.
   // Lining things up leaves the lines stuck to them out: they follow their ends (followOps), not a box of their own.
-  const unstuckLines = (keys) => {
-    const rest = keys.filter((k) => { const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null; return !(n && isLine(n) && (n.from || n.to)); });
-    return rest.length >= 2 ? rest : keys;
-  };
+  const unstuckLines = (keys) => keys.filter((k) => {
+    const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null;
+    return !(n && isLine(n) && [n.from, n.to].some((e) => e && keys.includes(e)));
+  });
   function alignSel(which) {
     const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     const u = union(keys);

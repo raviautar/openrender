@@ -527,9 +527,10 @@ function boardBack(c, file, htmlOf, page) {
 // A board's links to boards copied with it follow the copies: renamed is Map(old file -> new file).
 // Whole names only: "a.dc.html" renamed must not touch a link to "data.dc.html" (a #play-a.dc.html link counts).
 export function relinkNames(html, renamed) {
-  let s = html;
-  for (const [f, nf] of renamed) s = s.replace(new RegExp(`(^|[^\\w.-]|#play-)${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), `$1${nf}`);
-  return s;
+  if (!renamed.size) return html;
+  // One pass, longest names first: a name a copy was given is never renamed again by a later one.
+  const alt = [...renamed.keys()].sort((a, b) => b.length - a.length).map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return html.replace(new RegExp(`(^|[^\\w.-]|#play-)(${alt})`, "g"), (m, pre, f) => pre + renamed.get(f));
 }
 
 export function changedBy(ops, before, after) {
