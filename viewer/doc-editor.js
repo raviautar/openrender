@@ -1585,11 +1585,24 @@ export function createEditor(root, opts = {}) {
   function setGhosts(list) { E.ghosts = list; placeGhosts(); }
 
   // Select words of a block (find, a comment's words).
+  // Show a hidden block: open only the folded headings and closed toggles it sits under, not every one in the doc.
+  function reveal(i) {
+    let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9;
+    for (let k = i - 1; k >= 0; k--) {
+      const x = E.blocks[k], xi = x.indent || 0;
+      if (x.type === "toggle" && xi < need && !x.open) { x.open = true; dirty(x); draw(x); }
+      need = Math.min(need, xi);
+      const h = /^h[123]$/.test(x.type) ? Number(x.type[1]) : 0;
+      if (h && h < lvl) { E.folded.delete(x.id); lvl = h; }
+    }
+    reconcile(); applyVisibility();
+  }
+
   // Select words from block bi to block bi2 (the same block when bi2 is left out).
   function selectText(bi, start, end, bi2 = bi) {
     const b = E.blocks[bi], b2 = E.blocks[bi2] || b;
     if (!b) return;
-    if ([b, b2].some((x) => E.els.get(x.id)?.classList.contains("hidden"))) { E.folded.clear(); for (const x of E.blocks) if (x.type === "toggle" && !x.open) x.open = true; reconcile(); applyVisibility(); }
+    for (const x of [b, b2]) if (E.els.get(x.id)?.classList.contains("hidden")) reveal(indexOf(x.id));
     setSel({ bid: b.id, off: start }, { bid: b2.id, off: end });
     E.els.get(b.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
