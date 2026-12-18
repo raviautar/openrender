@@ -481,6 +481,10 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.is-doc .doc-page { padding-top: 20px; }
   body.is-doc .doc-title { font-size: 28px; }
   body.is-doc .topbar #chat-btn { font-size: 0; gap: 0; }
+  /* A side panel (Version history, Chat) covers the doc instead of squeezing it into a sliver beside it. */
+  .doc-panel { width: 100%; border-left: 0; }
+  body.chat-open #doc-stage, body.doc-panel-open #doc-stage, body.doc-panel-open .subbar { right: 0; }
+  body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: 50%; }
 }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
