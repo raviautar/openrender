@@ -355,3 +355,11 @@ test("a #play-<file> link on a duplicated page points at the copy", () => {
   const { ops } = duplicateDesignPage(canvas, "p2", { "a.dc.html": '<a href="#play-b.dc.html">Next</a>' }, { pageIdOf: () => "pc" });
   assert.equal(ops.find((o) => o.file === "a-copy.dc.html").html, '<a href="#play-b-copy.dc.html">Next</a>');
 });
+
+test("boards pasted together link to each other's copies", async () => {
+  const { relinkNames } = await import("../viewer/canvas-ops.js");
+  const renamed = new Map([["Detail.dc.html", "Detail-copy.dc.html"], ["a.dc.html", "a-copy.dc.html"]]);
+  const html = '<a href="Detail.dc.html">x</a><a href="#play-Detail.dc.html">y</a><a href="data.dc.html">z</a><a href="a.dc.html">w</a>';
+  assert.equal(relinkNames(html, renamed),
+    '<a href="Detail-copy.dc.html">x</a><a href="#play-Detail-copy.dc.html">y</a><a href="data.dc.html">z</a><a href="a-copy.dc.html">w</a>');
+});

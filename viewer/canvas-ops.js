@@ -494,12 +494,7 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
     taken.add(nf);
     renamed.set(f, nf);
   }
-  const relink = (html) => {
-    let s = html;
-    // Whole names only: "a.dc.html" renamed must not touch a link to "data.dc.html" (a #play-a.dc.html link counts).
-    for (const [f, nf] of renamed) s = s.replace(new RegExp(`(^|[^\\w.-]|#play-)${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), `$1${nf}`);
-    return s;
-  };
+  const relink = (html) => relinkNames(html, renamed);
   for (const f of files) {
     const entry = { ...clone(c.boards[f]), page: pid };
     const html = htmls[f];
@@ -527,6 +522,14 @@ function boardBack(c, file, htmlOf, page) {
 
 // The pages a list of ops touched (in the canvas after them, or before for what they removed) and the boards
 // and notes still there afterwards, as "b:<file>" and "n:<id>" keys.
+// A board's links to boards copied with it follow the copies: renamed is Map(old file -> new file).
+// Whole names only: "a.dc.html" renamed must not touch a link to "data.dc.html" (a #play-a.dc.html link counts).
+export function relinkNames(html, renamed) {
+  let s = html;
+  for (const [f, nf] of renamed) s = s.replace(new RegExp(`(^|[^\\w.-]|#play-)${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"), `$1${nf}`);
+  return s;
+}
+
 export function changedBy(ops, before, after) {
   const pages = [], keys = [];
   const addPage = (p) => { if (p != null && !pages.includes(p)) pages.push(p); };

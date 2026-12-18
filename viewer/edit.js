@@ -10,7 +10,7 @@
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
-import { randomId, BLANK_BOARD } from "./canvas-ops.js";
+import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
@@ -537,8 +537,9 @@ export function initEdit(D) {
         // An arrow moved on its own keeps hold of what its ends still touch (a nudge doesn't let go).
         if (isLine(n)) for (const [end, px, py] of [["from", set.x, set.y], ["to", set.x2 ?? set.x, set.y2 ?? set.y]]) {
           if (!n[end] || keys.includes(n[end])) continue;
-          const b = boundsOf(n[end]);
-          if (b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) set[end] = n[end];
+          // As close as an end's handle may sit (just outside its edge, see startResize).
+          const b = boundsOf(n[end]), g = 4 + 6 / S.z;
+          if (b && px >= b.x - g && px <= b.x + b.w + g && py >= b.y - g && py <= b.y + b.h + g) set[end] = n[end];
         }
         ops.push({ op: "note.update", id: keyName(k), set });
       }
@@ -1230,6 +1231,16 @@ export function initEdit(D) {
       ? { op: "board.update", file: keyName(k), set: {} }
       : { op: "note.update", id: keyName(k), set: {} }));
     for (const op of ops) op.set.page = pageId;
+    // A line and what it is stuck to on different pages afterwards: that end lets go.
+    const going = new Set(movable);
+    for (const [id, n] of Object.entries(S.data.notes)) {
+      if (!isLine(n) || !(n.from || n.to) || D.pageOf(n) !== S.pageId) continue;
+      const set = {};
+      for (const end of ["from", "to"]) if (n[end] && going.has("n:" + id) !== going.has(n[end])) set[end] = null;
+      if (!Object.keys(set).length) continue;
+      const own = ops.find((o) => o.op === "note.update" && o.id === id);
+      if (own) Object.assign(own.set, set); else ops.push({ op: "note.update", id, set });
+    }
     if (D.commit(first.concat(ops), { label: "Move to page" })) {
       const name = cur().pages.find((p) => p.id === pageId)?.name || pageId;
       toast(`Moved to ${name}`);
@@ -1261,11 +1272,21 @@ export function initEdit(D) {
   async function copy() {
     const keys = [...E.sel];
     if (!keys.length) return;
-    const clip = await clipOf(keys);
+    // A paste pressed while the boards' pages are still on their way waits for them (pasteWhenCopied).
+    const p = clipOf(keys);
+    E.copying = p;
+    let clip;
+    try { clip = await p; } finally { if (E.copying === p) E.copying = null; }
     E.clip = clip;
-    try { localStorage.setItem("oa-clip", JSON.stringify(clip)); } catch { /* too big for storage: this tab keeps it */ }
+    let here = "";
+    try { localStorage.setItem("oa-clip", JSON.stringify(clip)); }
+    catch { localStorage.removeItem("oa-clip"); here = ", to paste in this tab"; }    // too big to travel: no older copy pastes elsewhere
     const nb = clip.boards.length, nn = clip.notes.length;
-    toast(`Copied ${[nb ? `${nb} board${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}`);
+    toast(`Copied ${[nb ? `${nb} board${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
+  }
+  async function pasteWhenCopied() {
+    if (E.copying) { try { await E.copying; } catch {} }
+    paste();
   }
 
   function readClip() {
@@ -1344,13 +1365,15 @@ export function initEdit(D) {
     // A pasted or duplicated group is a new group of its own.
     const groups = new Map();
     const regroup = (it) => { if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); } };
+    // Boards copied together keep linking to each other: their links follow the copies.
+    const renamed = new Map(clip.boards.map(({ file }) => [file, copyName(file, used)]));
+    for (const [file, f] of renamed) { used.add(f); keyMap.set("b:" + file, "b:" + f); }
     for (const { file, entry, html } of clip.boards) {
-      const f = copyName(file, used);
-      keyMap.set("b:" + file, "b:" + f);
+      const f = renamed.get(file);
       const e = { ...clone(entry), x: round(entry.x + dx), y: round(entry.y + dy), page: S.pageId };
       delete e.locked;
       regroup(e);
-      ops.push({ op: "board.add", file: f, entry: e, html: html ?? BLANK_BOARD });
+      ops.push({ op: "board.add", file: f, entry: e, html: typeof html === "string" ? relinkNames(html, renamed) : BLANK_BOARD });
       keys.push("b:" + f);
     }
     for (const { id: was, note } of clip.notes) {
@@ -1463,7 +1486,7 @@ export function initEdit(D) {
     ] };
     if (!ro) {
       items.push(
-        { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
+        { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
         { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
         { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
         groupItem(),
@@ -1495,7 +1518,7 @@ export function initEdit(D) {
     const locked = [...E.sel].every(isLocked);
     return [
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
-      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => paste() },
+      { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
       { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⌘L"), onSelect: toggleLock },
       groupItem(),
@@ -1607,7 +1630,7 @@ export function initEdit(D) {
         return;
       }
       if (k === "c") { e.preventDefault(); copy(); return; }
-      if (k === "v") { e.preventDefault(); paste(); return; }
+      if (k === "v") { e.preventDefault(); pasteWhenCopied(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
       if (k === "l" && e.altKey || e.code === "KeyL" && e.altKey) {
@@ -1678,8 +1701,13 @@ export function initEdit(D) {
   window.addEventListener("blur", () => { E.space = false; E.zoomKey = false; stage.classList.remove("space", "zooming"); });
 
   // Line up the selected boards and notes by their boxes.
+  // Lining things up leaves the lines stuck to them out: they follow their ends (followOps), not a box of their own.
+  const unstuckLines = (keys) => {
+    const rest = keys.filter((k) => { const n = keyType(k) === "note" ? S.data.notes[keyName(k)] : null; return !(n && isLine(n) && (n.from || n.to)); });
+    return rest.length >= 2 ? rest : keys;
+  };
   function alignSel(which) {
-    const keys = [...E.sel].filter((k) => !isLocked(k));
+    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     const u = union(keys);
     if (!u || keys.length < 2) return;
     const ops = [];
@@ -1700,7 +1728,7 @@ export function initEdit(D) {
   // Space the selected boards and notes out evenly along an axis: the first and the last stay, the gaps between
   // them become equal.
   function distributeSel(axis) {
-    const keys = [...E.sel].filter((k) => !isLocked(k));
+    const keys = unstuckLines([...E.sel].filter((k) => !isLocked(k)));
     if (keys.length < 3) { toast("Select three or more to space them out"); return; }
     const ops = distributeMoves(keys.map((k) => ({ k, b: boundsOf(k) })).filter((x) => x.b), axis)
       .flatMap(({ k, d }) => moveOps([k], axis === "x" ? d : 0, axis === "y" ? d : 0));

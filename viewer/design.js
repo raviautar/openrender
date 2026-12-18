@@ -760,7 +760,9 @@ function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
   S.pending.push(batch);
   if (record) {
     const last = S.undo.at(-1), now = performance.now();
-    if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length) {
+    // Capped well under applyOps' limit, so the whole run can be undone in one go.
+    if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
+      && last.ops.length + ops.length <= 1000 && last.inverse.length + inverse.length <= 1000) {
       last.ops = last.ops.concat(ops);
       last.inverse = inverse.concat(last.inverse);
       last.at = now;
