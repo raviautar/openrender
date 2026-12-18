@@ -501,7 +501,18 @@ function blockAttrs(a) {
 const isBlank = (l) => !l || !l.trim();
 
 export function parseDoc(md) {
-  const lines = String(md ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
+  // Tabs count as four spaces for the shape of the page (list levels), but code fenced at the left edge keeps its tabs
+  // as they are: Go, a Makefile, or anything indented with tabs comes back the same.
+  let fence = null;
+  const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => {
+    if (fence) {
+      if (new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`).test(l)) fence = null;
+      return l;
+    }
+    const m = /^(`{3,}|~{3,})/.exec(l);
+    if (m) fence = m[1];
+    return l.replace(/\t/g, "    ");
+  });
   return parseLines(lines, 0, lines.length, 0, true);
 }
 

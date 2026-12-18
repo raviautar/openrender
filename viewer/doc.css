@@ -182,7 +182,7 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .code-head { display: flex; justify-content: space-between; align-items: center; height: 22px; user-select: none; }
 .code-head button { border: 0; background: none; color: var(--faint); font-size: 11.5px; padding: 1px 5px; border-radius: 5px; display: inline-grid; place-items: center; }
 .code-head button:hover { background: var(--hover); color: var(--ink); }
-.blk[data-type="code"] pre.tx { margin: 2px 0 0; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); tab-size: 2; }
+.blk[data-type="code"] pre.tx { margin: 2px 0 0; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); tab-size: 4; }
 
 .blk[data-type="divider"] { padding: 12px 0; cursor: default; }
 .blk[data-type="divider"] hr { margin: 0; border: 0; border-top: 1px solid var(--line-strong); }

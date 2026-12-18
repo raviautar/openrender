@@ -637,7 +637,16 @@ export function createEditor(root, opts = {}) {
   function backspaceAtStart(b) {
     const i = indexOf(b.id);
     if (b.type !== "p") {
-      if (b.type === "code") { if (!(b.text || "").length) { setBlockType({ ...b }, "p"); Object.assign(b, { type: "p", inl: [], attrs: {} }); delete b.text; delete b.lang; dirty(b); draw(b); caret(b.id, 0); } return; }
+      if (b.type === "code") {
+        if (!(b.text || "").length) { Object.assign(b, { type: "p", inl: [], attrs: {} }); delete b.text; delete b.lang; dirty(b); draw(b); caret(b.id, 0); return; }
+        // At the start of code with words in it: an empty line above goes; otherwise nothing joins the code to the
+        // line above (the browser would pull the first line out of the block and drop its header).
+        let j = i - 1;
+        while (j >= 0 && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j--;
+        const prev = E.blocks[j];
+        if (prev && isText(prev) && !textOf(prev).length) { E.blocks.splice(j, 1); reconcile(); caret(b.id, 0); }
+        return;
+      }
       setBlockType(b, "p");
       draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
       return;
@@ -687,6 +696,11 @@ export function createEditor(root, opts = {}) {
       E.blocks.splice(i + 1, 1);
       reconcile();
       caret(b.id, textOf(b).length);
+    } else if (next.type === "code" && isText(b) && !textOf(b).length) {
+      // An empty line above code goes; the code stays as it is.
+      E.blocks.splice(i, 1);
+      reconcile();
+      caret(next.id, 0);
     }
   }
 
@@ -902,7 +916,7 @@ export function createEditor(root, opts = {}) {
       case "deleteContentBackward":
       case "deleteWordBackward":
       case "deleteSoftLineBackward":
-        if (sel.collapsed && sel.a.off === 0 && !sel.a.cell && b.type !== "code") {
+        if (sel.collapsed && sel.a.off === 0 && !sel.a.cell) {
           e.preventDefault(); remember(true); backspaceAtStart(b); changed("shape");
         } else if (sel.collapsed && t === "deleteContentBackward" && isText(b) && b.inl && textOf(b)[sel.a.off - 1] === ATOM) {
           e.preventDefault(); remember(true); b.inl = spliceRuns(b.inl, sel.a.off - 1, sel.a.off, ""); dirty(b); draw(b); caret(b.id, sel.a.off - 1); changed();

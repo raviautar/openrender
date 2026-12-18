@@ -139,3 +139,11 @@ test("a line break at the very end of a paragraph or item doesn't come back as a
   }
   assert.equal(plainOf(parseDoc(serializeDoc([{ type: "p", inl: [{ text: "a\\\n" }], indent: 0, attrs: {} }]))[0]), "a\\");
 });
+
+test("code fenced at the left edge keeps its tabs; list levels still read tabs as four spaces", () => {
+  const md = "```go\nfunc f() {\n\treturn\n}\n```\n\n- a\n\t- b\n";
+  const d = parseDoc(md);
+  assert.equal(d[0].text, "func f() {\n\treturn\n}");
+  assert.equal(d[2].indent, 1);
+  assert.equal(canon(md), "```go\nfunc f() {\n\treturn\n}\n```\n\n- a\n  - b\n");
+});
