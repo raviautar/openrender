@@ -985,9 +985,11 @@ function zoomToSelection() {
 }
 
 // N and ⇧N (Page Down and Page Up): the next or the previous board on the page, in reading order.
+const boardsInOrder = () => S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean)
+  .sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+
 function stepBoard(d) {
-  const list = S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean)
-    .sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+  const list = boardsInOrder();
   if (!list.length) return;
   const sel = (E?.selection() || []).find((k) => k.startsWith("b:"))?.slice(2) || (api.inside?.active ? api.inside.state.file : null);
   let i = list.findIndex((x) => x.file === sel);

@@ -285,7 +285,7 @@ export function initEdit(D) {
     if (e.button !== 0) return;
     if (E.zoomKey) { startZoom(e); return; }
     const w = D.toWorld(e.clientX, e.clientY);
-    if (E.tool === "select") { selectDown(e, w); return; }
+    if (E.tool === "select") { if (e.pointerType === "touch") touchDown(e, w); else selectDown(e, w); return; }
     if (D.readOnly) return;
     if (E.tool === "table") { placeTable(e, w); return; }
     if (E.tool === "text" || E.tool === "sticky") startPlace(e, w);
@@ -440,6 +440,26 @@ export function initEdit(D) {
       return;
     }
     startMarquee(e, w);
+  }
+
+  // A finger with the Select tool: a drag pans the design (as on any phone map), a tap selects what is under it, and
+  // a drag that starts on what is already selected moves it.
+  const TOUCH_SLOP = 6;
+  function touchDown(e, w) {
+    const hit = hitTest(w);
+    const key = hit?.key || (hit?.content ? "b:" + hit.content : null);
+    if ((key && E.sel.has(key)) || D.inside?.active) { selectDown(e, w); return; }
+    const pan = panner.act(e), x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
+    begin(e, {
+      move(ev) {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < TOUCH_SLOP) return;
+        moved = true;
+        pan.move(ev);
+      },
+      up() { pan.up(); if (!moved) setSel(key ? pick(key, e) : []); },
+      cancel() { pan.cancel(); },
+    });
   }
 
   function labelDown(e, file) {
@@ -1650,6 +1670,7 @@ export function initEdit(D) {
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar);
     bar.hidden = false;
+    bar.classList.add("design-tools");
     for (const b of bar.querySelectorAll("[data-tool]")) {
       const t = () => (b.dataset.tool === "shape" ? E.shape : b.dataset.tool);
       b.addEventListener("click", () => {
