@@ -1112,7 +1112,7 @@ export function createEditor(root, opts = {}) {
     }
     // Up and Down in a table go to the cell above or below (the browser goes to the next cell in the row), and out of
     // the table from its first or last row.
-    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
       const s = getSel();
       if (s?.collapsed && s.a.cell) {
         const b = byId(s.a.bid), [r, c] = s.a.cell, up = e.key === "ArrowUp";

@@ -74,3 +74,11 @@ test("each numbered list starts again at 1", () => {
   assert.equal(ids[0], ids[1]);
   assert.notEqual(ids[1], ids[2]);
 });
+
+test("a numbered list starts in Word where it starts in the doc, and a paragraph under an item doesn't restart it", () => {
+  const files = unzipStored(docx("N", parseDoc("3. a\n\n   about a\n\n4. b\n\nBetween.\n\n1. c\n")));
+  const num = files["word/numbering.xml"].toString(), doc = files["word/document.xml"].toString();
+  assert.match(num, /<w:num w:numId="2">.*?<w:startOverride w:val="3"\/>/s);
+  assert.match(num, /<w:num w:numId="3">.*?<w:startOverride w:val="1"\/>/s);
+  assert.equal((doc.match(/w:numId w:val="2"/g) || []).length, 2);
+});
