@@ -412,9 +412,9 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
   .toolbar [data-tool="select"], .toolbar [data-tool="hand"], .toolbar [data-tool="hand"] + .sep { display: none; }
   .toolbar .icon-btn { width: 40px; height: 40px; }
-  /* fewer things at the top: no builder panel, no option carets, no type mark; Chat as its icon; pinch zooms, so
+  /* fewer things at the top: no builder panel, no play caret, no type mark (the comment caret stays: All comments); Chat as its icon; pinch zooms, so
      no zoom pill over the design (Fit and 100% stay in ... > View); a board's name keeps only Expand */
-  #panel-btn, #comments-more, #play-split .caret, #type-mark { display: none !important; }
+  #panel-btn, #play-split .caret, #type-mark { display: none !important; }
   .topbar #chat-btn { font-size: 0; gap: 0; }
   #zoom { display: none; }
   .board-label [data-act="export"], .board-label [data-act="reload"] { display: none; }
