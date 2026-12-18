@@ -4,7 +4,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
+import { AUTH_COOKIE, isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { FILE_PASS, PASS_HOURS, makePass, readPass } from "./file-pass.mjs";
 
 // Pages that need a signed-in person. The API checks for itself and answers 401.
@@ -33,8 +33,9 @@ export async function updateSession(request: NextRequest) {
     const to = request.nextUrl.clone();
     to.pathname = "/signin";
     to.search = `?next=${encodeURIComponent(p + request.nextUrl.search)}`;
-    // Had a session that ran out (or was signed out elsewhere): say so instead of a silent bounce.
-    if (request.cookies.getAll().some((c) => /^sb-.+-auth-token/.test(c.name))) {
+    // Had a session that ran out (or was signed out elsewhere): say so instead of a silent bounce. Only this site's
+    // own session cookie counts, not a sign-in's leftover code verifier or another app's cookie on the same host.
+    if (request.cookies.getAll().some((c) => c.name === AUTH_COOKIE || c.name.startsWith(`${AUTH_COOKIE}.`))) {
       to.searchParams.set("error", "session_ended");
     }
     const r = NextResponse.redirect(to);

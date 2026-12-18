@@ -15,6 +15,17 @@ export function supabaseAnonKey(): string {
   return v;
 }
 
+// The session cookie's name, as supabase-js names it: sb-<first label of the project's host>-auth-token (chunked as
+// .0, .1 when long). Matched exactly, so another Supabase app's cookie on the same host (every app on localhost, say)
+// or a sign-in's code verifier never counts as signed in here.
+export const AUTH_COOKIE = (() => {
+  try {
+    return `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "").hostname.split(".")[0]}-auth-token`;
+  } catch {
+    return "sb-auth-token";
+  }
+})();
+
 export function isConfigured(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 }

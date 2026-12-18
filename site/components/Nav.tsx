@@ -7,6 +7,7 @@ import { Mark } from "./Logo";
 import { Wave } from "./Wave";
 import { Swap } from "./Swap";
 import { mainNav, productToggle } from "@/lib/site";
+import { AUTH_COOKIE } from "@/lib/supabase/env";
 
 const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -18,7 +19,7 @@ function readSession(): { email: string } | null {
       return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))];
     }),
   );
-  const base = Object.keys(jar).find((k) => /^sb-.+-auth-token(\.0)?$/.test(k));
+  const base = Object.keys(jar).find((k) => k === AUTH_COOKIE || k === `${AUTH_COOKIE}.0`);
   if (!base) return null;
   const root = base.replace(/\.0$/, "");
   let raw = jar[root] ?? "";

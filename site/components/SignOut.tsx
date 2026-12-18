@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AUTH_COOKIE } from "@/lib/supabase/env";
 
 export function SignOut() {
   const [state, setState] = useState<"loading" | "in" | "out">("loading");
   useEffect(() => {
     const done = new URLSearchParams(location.search).has("done");
-    const has = /(?:^|;\s*)sb-[^=]+-auth-token(?:\.0)?=/.test(document.cookie);
+    const has = document.cookie.split(/;\s*/).some((c) => c.startsWith(`${AUTH_COOKIE}=`) || c.startsWith(`${AUTH_COOKIE}.0=`));
     if (!has && !done) {
       location.replace("/signin");
       return;
