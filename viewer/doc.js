@@ -362,9 +362,9 @@ export async function startDoc(A, ctx) {
       const hs = headsOf(t);
       return `<div class="ol-tab${cur ? " cur" : ""}" data-tab="${esc(t.id)}">
           <button type="button" class="ol-exp${open ? " open" : ""}" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
-          <button type="button" class="ol-name">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
+          <button type="button" class="ol-name" title="${esc(t.title)}">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
           <button type="button" class="icon-btn ol-more" aria-label="Tab options" aria-haspopup="menu">${icon("more", 14)}</button>
-        </div>${open ? hs.map((h) => `<button type="button" class="ol-h l${h.level}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}">${esc(h.text || "Untitled")}</button>`).join("") : ""}`;
+        </div>${open ? hs.map((h) => `<button type="button" class="ol-h l${h.level}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}" title="${esc(h.text || "")}">${esc(h.text || "Untitled")}</button>`).join("") : ""}`;
     }).join("");
     return `${rows}<button type="button" class="ol-new">${icon("plus", 14)}New tab…</button>
       ${inCard ? `<hr><label class="ol-pin"><span>Show on page</span><input type="checkbox" role="switch" ${showOnPage ? "checked" : ""}></label>` : ""}`;
@@ -400,7 +400,25 @@ export async function startDoc(A, ctx) {
     pinned.hidden = !showOnPage;
     document.body.classList.toggle("doc-outline-on", showOnPage);
     if (showOnPage) pinned.innerHTML = outlineHtml(false) + `<button type="button" class="ol-unpin">${icon("x", 12)}Hide outline</button>`;
+    markCurrent();
   }
+  // The outline marks the section being read: the last heading above the top of the page's view.
+  function markCurrent() {
+    const top = stage.getBoundingClientRect().top + 90;
+    let slug = null;
+    for (const h of headings(E.blocks)) {
+      const el = E.els.get(E.blocks[h.index]?.id);
+      if (!el || el.classList.contains("hidden")) continue;
+      if (el.getBoundingClientRect().top <= top) slug = h.slug; else break;
+    }
+    for (const box of [pinned, outlineCard]) {
+      if (!box) continue;
+      for (const b of box.querySelectorAll(".ol-h[aria-current]")) b.removeAttribute("aria-current");
+      if (slug) box.querySelector(`.ol-h[data-tab="${CSS.escape(D.tab)}"][data-slug="${CSS.escape(slug)}"]`)?.setAttribute("aria-current", "true");
+    }
+  }
+  let markRaf = 0;
+  stage.addEventListener("scroll", () => { if (!markRaf && (showOnPage || outlineCard)) markRaf = requestAnimationFrame(() => { markRaf = 0; markCurrent(); }); }, { passive: true });
   wireOutline(pinned);
   pinned.addEventListener("click", (e) => { if (e.target.closest(".ol-unpin")) setPinned(false); });
   function setPinned(v) {
@@ -414,6 +432,7 @@ export async function startDoc(A, ctx) {
     outlineCard.className = "doc-card outline-card";
     outlineCard.innerHTML = outlineHtml(true);
     document.body.append(outlineCard);
+    markCurrent();
     wireOutline(outlineCard);
     const r = anchor.getBoundingClientRect();
     outlineCard.style.left = Math.max(8, r.left) + "px";

@@ -423,6 +423,8 @@ body.doc-outline-on .doc-outline-mark { display: none; }
 .ol-h { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 4px 8px 4px 30px; border-radius: 7px; color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-h.l2 { padding-left: 44px; } .ol-h.l3 { padding-left: 58px; color: var(--muted); }
 .ol-h:hover { background: var(--hover); color: var(--ink); }
+.ol-h[aria-current="true"] { color: var(--accent); font-weight: 500; }
+@media (hover: none) { .ol-tab .ol-more { opacity: 0.6; } }
 .ol-new, .ol-unpin { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 6px 8px; border-radius: 7px; color: var(--muted); font-size: 13px; text-align: left; }
 .ol-new:hover, .ol-unpin:hover { background: var(--hover); color: var(--ink); }
 .ol-pin { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-size: 13.5px; cursor: pointer; }
