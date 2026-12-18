@@ -733,13 +733,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // Another page: an open thread or a new comment box from the page left behind closes (a new one's words are kept).
   // (A thread with no page, made through the API, belongs to every page.)
   let lastPage = host.pageId();
-  host.onRender(() => {
+  host.onRender((how) => {
     const cur = host.pageId();
     const popPage = C.pop && pageOfThread(threads.thread(C.pop.tid) || {});
     if (C.pop && popPage != null && popPage !== cur) closePop();
     if (C.draft && !C.draft.kept && C.draft.page != null && C.draft.page !== cur) keepDraft();
     if (cur !== lastPage) { lastPage = cur; if (C.hover) setHover(null); }
-    renderPins(); renderPanel();
+    renderPins();
+    if (!how?.moving) renderPanel();      // the list doesn't change while something is dragged
   });
   threads.subscribe(() => { renderPins(); renderPop(); renderPanel(); });
   window.addEventListener("resize", place);

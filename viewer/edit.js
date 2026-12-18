@@ -209,19 +209,24 @@ export function initEdit(D) {
     for (const k of [...E.sel]) if (!onPage(k)) E.sel.delete(k);
     const sig = [...E.sel].join("\n");
     if (sig !== selSig) { selSig = sig; D.fire?.("select", [...E.sel]); }
+    // Every size is read before anything is drawn: a read after a write would lay the page out again, once per
+    // selected sticky, on every frame of a drag or a pan.
+    const keys = [...E.sel];
+    const show = keys.length && !E.editing;
+    const boxes = new Map(show ? keys.map((k) => [k, boundsOf(k)]) : []);
+    const ends = new Map(show ? keys.filter((k) => { const it = itemOf(k); return keyType(k) !== "board" && isLine(it); }).map((k) => [k, lineEnds(itemOf(k))]) : []);
     for (const it of S.boardsOnPage) it.label?.classList.toggle("selected", E.sel.has("b:" + it.file));
     marks.replaceChildren();
-    const keys = [...E.sel];
-    if (!keys.length || E.editing) { hideBar(); return; }
+    if (!show) { hideBar(); return; }
     const single = keys.length === 1;
     const editable = !D.readOnly;
     for (const k of keys) {
       const it = itemOf(k), kind = keyType(k) === "board" ? "board" : kindOf(it);
       const locked = !!it.locked;
-      const box = boundsOf(k);
+      const box = boxes.get(k);
       const p = D.toScreen(box.x, box.y), w = box.w * S.z, h = box.h * S.z;
       if (kind === "arrow" || kind === "line") {
-        const e = lineEnds(it), a = D.toScreen(e.x, e.y), b = D.toScreen(e.x2, e.y2);
+        const e = ends.get(k) || lineEnds(it), a = D.toScreen(e.x, e.y), b = D.toScreen(e.x2, e.y2);
         const len = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
         const ln = mark("sel-line");
         Object.assign(ln.style, { left: a.x + "px", top: a.y + "px", width: len + "px", transform: `rotate(${ang}rad)` });
@@ -242,7 +247,12 @@ export function initEdit(D) {
     }
     // Several things: a box round them all, solid when they are one group.
     if (!single) {
-      const u = union(keys);
+      let u = null;
+      for (const b of boxes.values()) {
+        if (!b) continue;
+        u = u ? { x: Math.min(u.x, b.x), y: Math.min(u.y, b.y), r: Math.max(u.r, b.x + b.w), b: Math.max(u.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h };
+      }
+      if (u) { u.w = u.r - u.x; u.h = u.b - u.y; }
       if (u) {
         const a = D.toScreen(u.x, u.y);
         const g = mark("sel-group-box" + (isOneGroup(keys) ? " grouped" : ""));

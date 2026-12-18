@@ -262,8 +262,11 @@ function render() {
   const page = S.shown.pages.find((p) => p.id === S.pageId);
   // Where the open page sits in the list, so a page that goes (deleted, undone) gives way to its neighbour.
   if (page) S.pageAt = S.shown.pages.indexOf(page);
+  // A drag, resize or drawing shows on every pointer move: only what moves is drawn then; the page list, the
+  // empty state and Play's target catch up when it lands (commit or cancel render again without it).
+  const moving = !!S.previewOps;
   $("#page-name").textContent = page ? page.name : "No pages";
-  renderPageList();
+  if (!moving) renderPageList();
   if (page) {
     syncBoards();
     syncNotes();
@@ -271,10 +274,9 @@ function render() {
   S.lz = null;
   frame(true);
   scheduleLive(0);
-  updateEmpty();
-  syncPlay();
+  if (!moving) { updateEmpty(); syncPlay(); }
   E?.rendered();
-  fire("render");
+  fire("render", { moving });
 }
 
 // Boards on the current page: new ones are made, moved ones are moved, gone ones are removed. A board
