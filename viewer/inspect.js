@@ -12,6 +12,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import * as B from "./board-source.js";
+import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -241,7 +242,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     const node = m?.bySrc.get(pathKey(src));
     if (!node) { if (I.file === file) exit(); return; }
     await select(file, node.run);
-    if (edit && I.active && I.file === file) editText();
+    if (edit && I.active && I.file === file) editText(undefined, false);
   }
 
   function exit() {
@@ -690,7 +691,9 @@ export function initInspect(D, { readOnly = false } = {}) {
     try { it.frame.focus(); } catch {}
     draw();
     const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
-    ask(I.file, "edit", { path: I.run, ...how, since: since || performance.timeOrigin + performance.now() }).then((ok) => {
+    // since false: the page opened it itself (a new bullet, a new row); the board types in what was pressed while it
+    // was being made.
+    ask(I.file, "edit", { path: I.run, ...how, since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
       if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); }
     });
   }
@@ -706,7 +709,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     else if (e.key.length === 1 || ["Backspace", "Delete", "Enter", "Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) k = e.key;
     if (!k) return false;
     e.preventDefault();
-    D.frameWindow(I.file)?.postMessage({ source: "oa-host", type: "type", keys: [k] }, "*");
+    D.frameWindow(I.file)?.postMessage({ source: "oa-host", type: "type", keys: [k], t: performance.timeOrigin + e.timeStamp }, "*");
     return true;
   }
 
@@ -757,6 +760,21 @@ export function initInspect(D, { readOnly = false } = {}) {
     draw();
     emit();
     if (!m.nav) return;
+    // Enter at the end of a bullet: a new bullet after it, typed in at once (keys pressed meanwhile wait for it).
+    if (m.nav === "bullet-end") {
+      const mdl = await model(file).catch(() => null);
+      const node = mdl?.byRun.get(pathKey(m.path));
+      D.stage.focus({ preventScroll: true });
+      if (node?.src && !node.made && !readOnly) await commitEdits(file, { edits: [{ op: "remove", path: node.src }], select: null }, "End list");
+      return;
+    }
+    if (m.nav === "bullet") {
+      const mdl = await model(file).catch(() => null);
+      const node = mdl?.byRun.get(pathKey(m.path));
+      if (node?.src && !node.made && !readOnly) await commitEdits(file, (text) => E.bulletAfter(text, node.src), "New bullet", { edit: true });
+      else D.stage.focus({ preventScroll: true });
+      return;
+    }
     // Tab in a table cell: the board is typing in the next cell already (m.to): the page follows. Past the last
     // cell, a new row; Shift-Tab, the one before.
     if (m.to) {

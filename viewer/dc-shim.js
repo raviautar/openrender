@@ -299,11 +299,40 @@
   // A design's board is left alone (its own fields and scripts take keys).
   var early = [];
   var TYPED = { Backspace: 1, Delete: 1, Enter: 1, Escape: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };
+  // Just after typing starts, keys reach this element two ways: the ones the page caught before the slide had the
+  // keyboard come as messages (type), the rest are pressed here. The browser runs a key pressed here before a
+  // message that is already waiting, so for a moment both are held, put in the order they were pressed (each has
+  // its time, a clock both sides share) and typed in that order.
+  var held = [], settleUntil = 0, flushT = null;
+  function nowAbs() { return performance.timeOrigin + performance.now(); }
+  function hold(k, t) {
+    held.push({ k: k, t: t, n: held.length });
+    settleUntil = Math.max(settleUntil, nowAbs() + 150);
+    if (flushT) clearTimeout(flushT);
+    flushT = setTimeout(flushHeld, 40);
+  }
+  function flushHeld() {
+    if (flushT) { clearTimeout(flushT); flushT = null; }
+    if (!held.length) return;
+    var hs = held.sort(function (a, b) { return a.t - b.t || a.n - b.n; });
+    held = [];
+    typeKeys(hs.map(function (x) { return x.k; }), hs.map(function (x) { return x.t; }));
+  }
+  function isTypedKey(e) {
+    if (e.metaKey || e.ctrlKey || e.isComposing || (e.altKey && e.key.length !== 1)) return false;
+    return e.key.length === 1 || !!TYPED[e.key];
+  }
   document.addEventListener("keydown", function (e) {
-    if (editing || !document.body || !document.body.classList.contains("slide")) return;
+    if (!document.body || !document.body.classList.contains("slide")) return;
+    if (editing) {
+      // Typing has just started (or keys are still held): this key waits its turn with the others.
+      if (!held.length && nowAbs() > settleUntil) return;
+      if (isTypedKey(e)) { e.preventDefault(); e.stopPropagation(); hold(e.key, performance.timeOrigin + e.timeStamp); }
+      else flushHeld();
+      return;
+    }
     if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
-    if (e.metaKey || e.ctrlKey || (e.altKey && e.key.length !== 1)) return;
-    if (e.key.length !== 1 && !TYPED[e.key]) return;
+    if (!isTypedKey(e)) return;
     var t = performance.timeOrigin + e.timeStamp;
     early = early.filter(function (x) { return x.t > t - 3000; });
     early.push({ k: e.key, t: t });
@@ -340,15 +369,29 @@
     if (typeof initial === "string" && initial) { try { document.execCommand("insertText", false, initial); } catch (e) {} }
     el.addEventListener("keydown", onEditKey);
     el.addEventListener("blur", onEditBlur);
-    // The keys pressed here since the page asked for this (since), in order.
-    var kept = early.filter(function (x) { return since != null && x.t >= since; });
+    // The keys pressed here since the page asked for this (since), in order with the ones still on their way. With
+    // no since (the page opened the element itself, after a new bullet or a new table row): the ones pressed in the
+    // last moment, while it was being made.
+    var from = since != null ? since : nowAbs() - 2000;
+    var kept = early.filter(function (x) { return x.t >= from; });
     early = [];
-    if (kept.length) typeKeys(kept.map(function (x) { return x.k; }));
+    settleUntil = nowAbs() + 150;
+    for (var i = 0; i < kept.length; i++) hold(kept[i].k, kept[i].t);
     return true;
+  }
+  // Enter: out of the words; on a bullet, a new bullet after it (an empty bullet ends the list instead).
+  // An empty bullet after another one ends the list: it goes.
+  function enterKey() {
+    var ed = editing;
+    var isBullet = ed && ed.el.classList && ed.el.classList.contains("oa-bullet");
+    var empty = isBullet && ed.el.innerText.replace(/\s+/g, "") === "";
+    var prev = isBullet && ed.el.previousElementSibling;
+    var afterBullet = !!(prev && prev.classList.contains("oa-bullet"));
+    stopEdit(true, !isBullet ? null : !empty ? "bullet" : afterBullet ? "bullet-end" : null);
   }
   function onEditKey(e) {
     if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }
-    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); stopEdit(true); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
     // In a table cell, Tab and Shift-Tab go to the next and the previous cell.
     else if (e.key === "Tab" && /^T[DH]$/.test(editing && editing.el.tagName)) {
       e.preventDefault();
@@ -366,12 +409,15 @@
       if (/^[biu]$/i.test(e.key) || e.shiftKey) e.preventDefault();
     }
   }
-  // Keys the page kept while this element was being made ready for typing, typed now, in order.
-  function typeKeys(keys) {
-    for (var i = 0; i < keys.length && editing; i++) {
+  // Keys kept while this element was being made ready for typing, typed now, in order (times: when each was
+  // pressed). After an Enter that ends the words, the rest wait for the next element the page opens (a new bullet).
+  function typeKeys(keys, times) {
+    for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
+      if (!editing) { early.push({ k: k, t: times ? times[i] : nowAbs() }); continue; }
       try {
-        if (k === "Enter" || k === "Escape") { stopEdit(true); return true; }
+        if (k === "Escape") { stopEdit(true); continue; }
+        if (k === "Enter") { enterKey(); continue; }
         if (k === "Backspace") document.execCommand("delete");
         else if (k === "Delete") document.execCommand("forwardDelete");
         else if (k === "SelectAll") document.execCommand("selectAll");
@@ -386,6 +432,8 @@
   function onEditBlur() { stopEdit(true); }
   function stopEdit(keep, nav, to) {
     if (!editing) return;
+    // Keys still held go in first (one of them may end the words itself).
+    if (held.length) { flushHeld(); if (!editing) return; }
     var ed = editing;
     editing = null;
     ed.el.removeEventListener("keydown", onEditKey);
@@ -536,7 +584,13 @@
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
         case "edit": out = edit(m.path, m.initial, m.at, m.since); break;
-        case "type": out = typeKeys(m.keys || []); break;
+        case "type": {
+          var keys = m.keys || [], t = m.t != null ? m.t : nowAbs();
+          if (editing) for (var ki = 0; ki < keys.length; ki++) hold(keys[ki], t);
+          else for (var kj = 0; kj < keys.length; kj++) early.push({ k: keys[kj], t: t });
+          out = true;
+          break;
+        }
         case "magic": out = magicList(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;

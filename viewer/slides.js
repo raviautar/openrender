@@ -837,9 +837,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (S.space) { pan(e); return; }
     if (!onSlide) { inside.exit(); return; }
     const file = curFile();
-    if (inside.active && inside.state.file === file) { if (inside.down(e, file, w)) return; }
-    S.entering = inside.enter(file, w);
+    if (inside.active && inside.state.file === file) {
+      if (inside.down(e, file, w)) { if (inside.state.picking) holdKeysFor(inside.state.picking); return; }
+    }
+    holdKeysFor(inside.enter(file, w));
   });
+  function holdKeysFor(entering) {
+    S.entering = entering;
+    S.heldKeys = [];
+    entering.finally(() => { if (S.entering === entering) { S.entering = null; replayHeldKeys(); } });
+  }
+  // Keys typed while a click's selection is still on its way are held, then pressed again once it is there: on a
+  // text they go into its words, else they act as they would have.
+  function replayHeldKeys() {
+    const keys = S.heldKeys || [];
+    S.heldKeys = [];
+    for (const m of keys) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code, shiftKey: m.shift, bubbles: true, cancelable: true }));
+  }
   // Double-click: the words of the text (or the table cell) there, typed in with the caret where it was clicked.
   // The first click's selection may still be on its way: it is waited for.
   stage.addEventListener("dblclick", async (e) => {
@@ -1012,6 +1026,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const k = e.key;
     // Typing in a text that is not ready yet (or has not got the keyboard yet): the key is kept for it.
     if (inside.takeKey(e)) return;
+    // A click's selection still on its way: the key waits for it.
+    if (S.entering && !mod && !e.altKey && (k.length === 1 || k === "Backspace" || k === "Delete" || k === "Enter") && !readOnly) {
+      e.preventDefault();
+      (S.heldKeys ||= []).push({ key: k, code: e.code, shift: e.shiftKey });
+      return;
+    }
     // ⌘A: every element of the slide, never the page's own words.
     if (mod && !e.altKey && !e.shiftKey && k.toLowerCase() === "a") { e.preventDefault(); if (S.view === "one" && current()) selectAll(); return; }
     if (S.all && !mod) {

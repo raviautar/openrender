@@ -57,7 +57,7 @@ export async function startSheet(A, ctx) {
   document.body.insertBefore(stage, $("#toolbar"));
   const foot = document.createElement("footer");
   foot.className = "sx-tabs";
-  foot.innerHTML = `<button type="button" class="icon-btn sx-add" aria-label="Add sheet" data-tip="Add sheet" data-tip-pos="top">${icon("plus", 16)}</button>
+  foot.innerHTML = `<button type="button" class="icon-btn sx-add" aria-label="Add sheet" data-tip="Add sheet" data-tip-pos="top-start">${icon("plus", 16)}</button>
     <button type="button" class="icon-btn wide sx-list" aria-label="All sheets" aria-haspopup="menu" data-tip="All sheets" data-tip-pos="top">${icon("list", 16)}${icon("down", 12)}</button>
     <div class="sx-tablist" role="tablist" aria-label="Sheets"></div><span class="grow"></span>
     <button type="button" class="text-btn sx-sum" aria-haspopup="menu" hidden></button>`;
@@ -166,7 +166,10 @@ export async function startSheet(A, ctx) {
     if (c) { const tab = c.closest(".sx-tab"); if (tab.dataset.sid !== G.sid) switchSheet(tab.dataset.sid); menus.tabMenu(c, tab.dataset.sid); }
   });
   foot.querySelector(".sx-tablist").addEventListener("dblclick", (e) => { const tab = e.target.closest(".sx-tab"); if (tab && !G.readOnly) renameTab(tab.dataset.sid); });
-  foot.querySelector(".sx-tablist").addEventListener("contextmenu", (e) => { const tab = e.target.closest(".sx-tab"); if (!tab) return; e.preventDefault(); if (tab.dataset.sid !== G.sid) switchSheet(tab.dataset.sid); menus.tabMenu(tab.querySelector(".caret"), tab.dataset.sid); });
+  foot.querySelector(".sx-tablist").addEventListener("contextmenu", (e) => { const tab = e.target.closest(".sx-tab"); if (!tab) return; e.preventDefault(); const sid = tab.dataset.sid; if (sid !== G.sid) switchSheet(sid);
+    // Switching draws the tabs again: the menu hangs from the tab as it is now, else it lands in the corner.
+    const now = [...foot.querySelectorAll(".sx-tab")].find((t) => t.dataset.sid === sid);
+    menus.tabMenu(now?.querySelector(".caret") || now || null, sid); });
   function renameTab(sid) {
     const tab = foot.querySelector(`.sx-tab[data-sid="${sid}"]`);
     if (!tab) return;
@@ -190,7 +193,8 @@ export async function startSheet(A, ctx) {
   foot.querySelector(".sx-add").addEventListener("click", () => {
     if (G.readOnly) return;
     const id = nextSheetId();
-    if (apply([{ op: "sheet.add", id }])) switchSheet(id);
+    // The new sheet takes the keyboard, so what is typed next goes in its A1 (not another click on +).
+    if (apply([{ op: "sheet.add", id }])) { switchSheet(id); focusSink(); }
   });
   foot.querySelector(".sx-list").addEventListener("click", (e) => menus.sheetList(e.currentTarget));
   function nextSheetId() { let n = G.model.book.sheets.length + 1, id; do id = `s${n++}`; while (G.model.book.sheets.some((s) => s.id === id) || G.model.sheets[id]); return id + Math.random().toString(36).slice(2, 5); }
@@ -657,7 +661,8 @@ export async function startSheet(A, ctx) {
     const list = !sugg.hidden && sugg.classList.contains("list") ? [...sugg.querySelectorAll("[data-fn]")] : null;
     if (list && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); suggestIndex = (suggestIndex + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; suggest(); return; }
     if (list && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickFn(list[suggestIndex].dataset.fn); return; }
-    if (e.key === "Escape") { e.preventDefault(); if (!sugg.hidden) { sugg.hidden = true; return; } cancelEdit(); return; }
+    // Escape leaves the cell as it was, suggestions open or not (as in Excel and Google Sheets).
+    if (e.key === "Escape") { e.preventDefault(); cancelEdit(); return; }
     if (e.key === "Enter" && (e.altKey || e.ctrlKey && !MAC)) {
       e.preventDefault();
       const p = el.selectionStart;
@@ -681,7 +686,7 @@ export async function startSheet(A, ctx) {
   function commitEdit() {
     const E = G.editing;
     if (!E) return true;
-    const text = edText.value;
+    const text = closeBrackets(edText.value);
     G.editing = null;
     ed.hidden = true;
     sugg.hidden = true;
@@ -702,6 +707,17 @@ export async function startSheet(A, ctx) {
     updateBars();
     focusSink();
     return ok;
+  }
+  // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes does not count.
+  function closeBrackets(text) {
+    if (!text.startsWith("=")) return text;
+    let open = 0, q = false;
+    for (const ch of text) {
+      if (ch === '"') q = !q;
+      else if (!q && ch === "(") open++;
+      else if (!q && ch === ")") open--;
+    }
+    return !q && open > 0 ? text + ")".repeat(open) : text;
   }
   function cancelEdit() {
     if (!G.editing) return;
@@ -913,8 +929,10 @@ export async function startSheet(A, ctx) {
     if (!drag) {
       sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
+      errTip(h, e);
       return;
     }
+    errTip(null);
     dragTo(e.clientX, e.clientY);
     // scroll when the pointer leaves the grid
     const b = sc.getBoundingClientRect();
@@ -922,6 +940,39 @@ export async function startSheet(A, ctx) {
     clearInterval(autoScroll);
     if (dx || dy) autoScroll = setInterval(() => { sc.scrollLeft += dx * 24; sc.scrollTop += dy * 24; dragTo(e.clientX, e.clientY); }, 30);
   });
+  // Hovering a cell that shows an error: what the error means, in a line.
+  const ERR_SAYS = {
+    "#DIV/0!": "It divides by zero, or by an empty cell.",
+    "#NAME?": "It uses a name the sheet doesn't know: check the function's spelling.",
+    "#REF!": "It points to a cell, row, column or tab that was deleted.",
+    "#VALUE!": "A value of the wrong kind, like text where a number goes.",
+    "#N/A": "The lookup found nothing.",
+    "#NUM!": "A number out of range.",
+    "#SPILL!": "Its result needs the cells below and to the right to be empty.",
+    "#CYCLE!": "The formula leads back to its own cell.",
+    "#ERROR!": "The formula can't be read: check its brackets, commas and quotes.",
+    "#NULL!": "Two ranges that don't meet.",
+  };
+  let errTipEl = null;
+  function errTip(h, e) {
+    const v = h && h.area === "cell" && !G.editing ? G.engine.value(G.sid, h.r, h.c) : null;
+    const code = v && typeof v === "object" && v.error;
+    if (!code) { errTipEl?.remove(); errTipEl = null; return; }
+    let say = ERR_SAYS[code] || "The formula gives an error.";
+    if (code === "#NAME?") {
+      const f = String(X.cell(h.r, h.c)?.f || "");
+      const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n]);
+      if (unknown) {
+        const like = { AVG: "AVERAGE", MEAN: "AVERAGE", CONCATENATE: "CONCAT", LEN: "LEN", COUNTA: "COUNTA", AVERAGEA: "AVERAGE" }[unknown] || FUNC_NAMES.find((n) => n.startsWith(unknown.slice(0, 3)));
+        say = `There's no function called ${unknown}.` + (like ? ` Did you mean ${like}?` : "");
+      }
+    }
+    if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
+    errTipEl.innerHTML = `<b>${esc(code)}</b> ${esc(say)}`;
+    errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
+    errTipEl.style.top = (e.clientY + 18) + "px";
+  }
+  sc.addEventListener("pointerleave", () => errTip(null));
   function dragTo(x, y) {
     const h = grid.hit(x, y);
     if (!drag) return;

@@ -539,7 +539,10 @@ export function initInspectMore(X) {
     const x = w.x - b.x, y = w.y - b.y, r = I.info.rect;
     const on = x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     if (!on) {
-      X.ask(file, "hit", { x, y }).then((run) => { if (run && I.active && I.file === file) X.select(file, run); });
+      // The pick is on its way (keys typed meanwhile wait for it: I.picking).
+      const picking = X.ask(file, "hit", { x, y }).then((run) => (run && I.active && I.file === file ? X.select(file, run) : null));
+      I.picking = picking;
+      picking.finally(() => { if (I.picking === picking) I.picking = null; });
       return true;
     }
     if (!can() || locked() || I.info.tag === "x-dc" || !I.src.length) return true;
