@@ -737,8 +737,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     if (document.querySelector(".menu")) return;
-    // Playing: Escape is Play's (the comment tool or a card behind it would take it unseen).
-    if (host.focusOpen()) return;
+    // Playing: a thread opened from the list shows over Play and Escape closes it; else Escape is Play's (the
+    // comment tool or a draft behind it would take it unseen).
+    if (host.focusOpen()) { if (C.pop) { e.stopImmediatePropagation(); closePop(); } return; }
     if (C.pop?.editing) return;
     // Escape in a rename, the find box or any other field is that field's (it cancels there), not comment mode's.
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") && !e.target.closest(".c-card")) return;
