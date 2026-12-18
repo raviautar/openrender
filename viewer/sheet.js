@@ -66,6 +66,8 @@ export async function startSheet(A, ctx) {
   sink.className = "sx-sink";
   sink.setAttribute("aria-label", "Sheet");
   sink.tabIndex = 0;
+  // It holds the focus for typing, not for a phone's keyboard: that comes up when a cell is edited.
+  sink.inputMode = "none";
   stage.append(sink);
 
   const nameEl = $(".sx-name"), inputEl = $(".sx-input"), hlEl = $(".sx-hl"), savingEl = $(".sx-saving");
