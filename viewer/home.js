@@ -12,6 +12,7 @@ import { systemItem } from "./ds-choose.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
+import { stickerSvg } from "./stickers.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -402,6 +403,10 @@ function thumb(a) {
       parts.push(b.kind === "oval"
         ? `<ellipse cx="${b.x + b.w / 2}" cy="${b.y + b.h / 2}" rx="${b.w / 2}" ry="${b.h / 2}" fill="${fill}"/>`
         : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`);
+    } else if (b.kind === "sticker") {
+      parts.push(stickerSvg(b.name, "").replace("<svg ", `<svg x="${Number(b.x)}" y="${Number(b.y)}" width="${Number(b.w)}" height="${Number(b.h)}" `));
+    } else if (b.kind === "line" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
+      parts.push(`<path d="${b.d}" fill="none" stroke="var(--canvas-arrow)" stroke-width="0.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "arrow" || b.kind === "line") {
       parts.push(`<line x1="${b.x}" y1="${b.y}" x2="${b.x2}" y2="${b.y2}" stroke="var(--canvas-arrow)" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {

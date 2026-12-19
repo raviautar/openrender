@@ -226,6 +226,21 @@ test("a page drawn with the pen has a card picture: its strokes, a few points ea
   assert.equal(d.boxes[0].fill, "#c93535");
 });
 
+test("a whiteboard's card draws its connectors the way they go, and its stickers", () => {
+  const box = (x, y) => ({ kind: "shape", page: "p1", x, y, w: 100, h: 100 });
+  const items = { a: box(0, 0), b: box(300, 200), mid: box(150, 400),
+    c: { kind: "connector", page: "p1", from: { item: "a" }, to: { item: "b" } },
+    s: { kind: "connector", page: "p1", route: "straight", from: { item: "a", side: "bottom" }, to: { item: "mid", side: "top" } },
+    vote: { kind: "sticker", page: "p1", x: 340, y: 20, size: 40, name: "heart" }, t: { kind: "table", page: "p1", x: 0, y: 400, w: 100, h: 100, rows: [["A"]] } };
+  const p = computePreview(boardAsCanvas({ v: 2, pages: [{ id: "p1" }], items, order: Object.keys(items) }));
+  const kinds = p.boxes.map((b) => b.kind);
+  assert.deepEqual(kinds, ["rect", "rect", "rect", "line", "line", "sticker", "rect"]);
+  // Out of a's right side, down the middle, into b's left side: 500 wide and high.
+  assert.equal(p.boxes[3].d, "M0.2 0.1 L0.4 0.1 L0.4 0.5 L0.6 0.5");
+  assert.deepEqual([p.boxes[4].d, p.boxes[4].x, p.boxes[4].y, p.boxes[4].x2, p.boxes[4].y2], [undefined, 0.1, 0.2, 0.4, 0.8]);
+  assert.deepEqual(p.boxes[5], { kind: "sticker", x: 0.68, y: 0.04, w: 0.08, h: 0.08, name: "heart" });
+});
+
 test("a page drawn all over keeps a small card, and odd colours don't break it", () => {
   const items = {};
   for (let i = 0; i < 300; i++) items["s" + i] = { kind: "stroke", page: "p1", x: i, y: i, w: 100, h: 100, d: "M0 0 " + Array.from({ length: 100 }, (_, j) => `L${j} ${j}`).join(" "), color: i ? "blue" : "constructor" };
