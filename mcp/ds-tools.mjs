@@ -83,12 +83,12 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, seen = mak
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
       for (const p of Object.keys(files).map(rel)) bases[p] ??= seen.get(aid, `project/${p}`) ?? undefined;
       // Text files replaced with no base: fine when they aren't there, or nobody has written in this system yet.
-      const unknown = Object.entries(files).filter(([p, v]) => v !== null && bases[rel(p)] == null && TEXT_EXT.test(rel(p)) && !GENERATED(rel(p))).map(([p]) => rel(p));
+      const unknown = Object.entries(files).filter(([p]) => bases[rel(p)] == null && TEXT_EXT.test(rel(p)) && !GENERATED(rel(p))).map(([p]) => rel(p));
       const how = "Read it with read_design_system_file";
       if (unknown.length) {
         const now = await client.call("GET", base(aid));
         const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
-        const unread = unknown.filter((p) => there.get(p)?.trim());
+        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p));
         if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
         for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
       }
@@ -98,7 +98,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, seen = mak
         throw e;
       }
       for (const [p, h] of Object.entries(r.hashes || {})) {
-        if (r.wrote.includes(p)) seen.note(aid, `project/${p}`, h); else seen.advance(aid, `project/${p}`, r.before?.[p], h);
+        if (r.wrote.includes(p)) seen.wrote(aid, `project/${p}`, h); else seen.advance(aid, `project/${p}`, r.before?.[p], h);
       }
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);

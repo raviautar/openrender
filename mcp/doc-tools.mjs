@@ -95,13 +95,13 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const a = await docOf(aid);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       const r = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
-      seen.note(aid, `doc/${r.tab}.md`, r.hash);
+      const hash = seen.note(aid, `doc/${r.tab}.md`, contentHash(r.markdown));
       const tabs = r.tabs.map((x) => `${x.id} “${x.title}”${x.id === r.tab ? " (this one)" : ""}`).join(", ");
       const sg = await client.call("GET", `${base(aid)}/suggestions?describe=1&tab=${enc(r.tab)}`);
       const head = [
         `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Tab ${r.tab} “${r.title}”; tabs: ${tabs}`,
-        `base: ${r.hash}`,
+        `base: ${hash}`,
         sg.length ? `${sg.length} suggestion${sg.length === 1 ? "" : "s"} waiting for the user${suggestions ? " (listed after the text)" : " (get_doc with suggestions: true lists them)"}` : null,
         "---",
       ].filter(Boolean).join("\n");
@@ -135,8 +135,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
         if (isStale(e)) throw new ToolError(staleText(`tab ${tid}`, how, "write_doc", alt));
         throw e;
       }
-      seen.note(aid, `doc/${tid}.md`, r.hash);
-      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: r.hash, url: artifactLink(aid) });
+      const hash = seen.wrote(aid, `doc/${tid}.md`, contentHash(markdown));
+      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, url: artifactLink(aid) });
     },
 
     async edit_doc({ id: aid, tab: t, edits: list }) {
@@ -144,7 +144,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       checkEdits(list);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, client: "mcp", ...as() });
-      seen.advance(aid, `doc/${tid}.md`, r.before, r.hash);
+      seen.advance(aid, `doc/${tid}.md`, r.before, r.base);
       return pretty({ tab: tid, changed: r.changed, version: r.version, url: artifactLink(aid) });
     },
 

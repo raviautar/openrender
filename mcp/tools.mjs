@@ -8,6 +8,7 @@
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
 import crypto from "node:crypto";
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
@@ -492,7 +493,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       need(aid, "id"); need(path, "path");
       const buf = await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(path)}`, null, { raw: true });
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
-      if (buf.includes(0)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      // Text that isn't UTF-8 would come back changed: as bytes, like a picture.
+      if (buf.includes(0) || !isUtf8(buf)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
       return { text: buf.toString("utf8"), note };
     },
 
@@ -514,7 +516,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         throw e;
       }
       const { hash, ...rest } = r;
-      return pretty({ ...rest, base: seen.note(aid, path, contentHash(body)), url: artifactLink(aid) });
+      return pretty({ ...rest, base: seen.wrote(aid, path, contentHash(body)), url: artifactLink(aid) });
     },
 
     async get_canvas({ id: aid, page }) {
@@ -535,14 +537,17 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (typeof args.html !== "string" || !args.html.trim()) throw new ToolError("html is needed: the board's markup");
       for (const k of ["w", "h"]) if (!isNum(args[k]) || args[k] <= 0) throw new ToolError(`${k} is needed: a number of pixels`);
       const { c, a, dir } = await loadCanvas(args.id);
-      if (c.boards[file]) throw new ToolError(`board ${file} is already there; use update_board to change it`);
+      // "HOME" is "Home" on a Mac's disk, and a file nobody placed on the canvas may be there too.
+      const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
+      if (same) throw new ToolError(`board ${same} is already there; use update_board to change it`);
+      if ((await readBytes(args.id, dir + file))?.length) throw new ToolError(`${dir + file} is already there, though not on the canvas; read it with read_file, or pick another name`);
       const page = pageFor(c, args.page);
       const spot = freeSpot(c, page);
       const b = boardPatch({ ...args, x: args.x ?? spot.x, y: args.y ?? spot.y }, { page });
       if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
       const html = boardHtml(args.html, b.w, b.h);
       await ops(a.id, [{ op: "board.add", file, entry: b, html }]);
-      seen.note(a.id, dir + file, contentHash(html));
+      seen.wrote(a.id, dir + file, contentHash(html));
       return pretty({ board: file, ...b, url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
     },
 
@@ -573,7 +578,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         if (isStale(e)) throw new ToolError(staleText(`board ${file}`, how, "update_board"));
         throw e;
       }
-      const base = html != null ? seen.note(a.id, path, contentHash(html)) : null;
+      const base = html != null ? seen.wrote(a.id, path, contentHash(html)) : null;
       return pretty({ board: file, ...b, ...set, ...(base ? { base } : {}), url: artifactLink(a.id, `#artboard-${enc(file)}`) });
     },
 
@@ -735,7 +740,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    const r = await h(args);
+    const r = await seen.call(() => h(args));
     return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
   }
   // The first part alone, as text.

@@ -3,7 +3,7 @@
 // as small operations on the latest deck, so a person editing the same deck keeps their work and sees each change.
 
 import crypto from "node:crypto";
-import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
+import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 
@@ -136,7 +136,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const r = await ops(aid, [op]);
       const made = r.results[0];
       const s = r.deck.slides.find((x) => x.id === made.id);
-      if (s) { seen.note(aid, slidePath(s.file), r.hashes[s.file]); seen.note(aid, notesPath(s.id), contentHash(s.notes || "")); }
+      if (s) { seen.wrote(aid, slidePath(s.file), r.bases?.[s.file]); seen.wrote(aid, notesPath(s.id), contentHash(s.notes || "")); }
       return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, url: `${artifactLink(aid)}#slide-${made.id}` });
     },
 
@@ -147,8 +147,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const how = `Read it with get_deck (html: true, slide: "${s.id}")`;
       const from = given ?? seen.get(aid, slidePath(s.file));
       if (from == null) {
-        const cur = await readSlide(aid, s.file).catch(() => "");
-        if (slideParts(cur).some((p) => p.words || p.image || p.shape)) throw new ToolError(unreadText(`slide ${s.id}`, how, "write_slide"));
+        // Only a slide as its layout left it, or an empty one, has nothing to lose (a chart drawn in svg has no words).
+        const cur = await readSlide(aid, s.file);
+        const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(cur))?.[1];
+        const plain = LAYOUT_IDS.includes(layout) ? layoutHtml(layout) : null;
+        if (cur.trim() && cur !== plain && cur !== layoutHtml("blank")) throw new ToolError(unreadText(`slide ${s.id}`, how, "write_slide"));
       }
       const l = liftAside(html);
       let r;
@@ -164,7 +167,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
           throw new ToolError(staleText(`slide ${s.id}`, how, "write_slide"));
         }
       }
-      const hash = seen.note(aid, slidePath(s.file), r.hashes[s.file]);
+      const hash = seen.wrote(aid, slidePath(s.file), r.bases?.[s.file] ?? r.hashes[s.file]);
+      if (l.notes) seen.note(aid, notesPath(s.id), null);
       return pretty({ written: s.id, number: r.deck.slides.findIndex((x) => x.id === s.id) + 1, base: hash, url: `${artifactLink(aid)}#slide-${s.id}` });
     },
 
@@ -195,7 +199,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         if (isStale(e)) throw new ToolError(staleText(`slide ${s.id}'s notes`, how, "update_slide"));
         throw e;
       }
-      const base = notes != null ? seen.note(aid, notesPath(s.id), contentHash(r.deck.slides.find((x) => x.id === s.id)?.notes || "")) : null;
+      const base = notes != null ? seen.wrote(aid, notesPath(s.id), contentHash(r.deck.slides.find((x) => x.id === s.id)?.notes || "")) : null;
       return pretty({ updated: s.id, ...(made ? { new_section: made } : {}), ...(base ? { notes_base: base } : {}) });
     },
 
@@ -248,7 +252,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
           throw new ToolError(e.message + said);
         }
         out.theme = "written";
-        out.theme_base = seen.note(aid, THEME, contentHash(theme_css));
+        out.theme_base = seen.wrote(aid, THEME, contentHash(theme_css));
       }
       if (!Object.keys(out).length) throw new ToolError("give size, background or theme_css");
       return pretty({ ...out, url: artifactLink(aid) });

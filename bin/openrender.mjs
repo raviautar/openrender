@@ -40,7 +40,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            --force writes over it, --empty lets an empty one through
   openrender kept <id> [key]               files replaced or deleted by their path, kept for 30 days; with a key, put back
   openrender ops <id> [file|-]             apply canvas edits to a design, from JSON: [{"op": "note.add", ...}]
-                                           (the ops are listed at the top of viewer/canvas-ops.js)
+                                           (the ops are listed at the top of viewer/canvas-ops.js; board.html takes the base
+                                           that get printed)
   openrender board <id> [page]             a whiteboard's items, one per line (--json for the whole whiteboard.json)
   openrender board-ops <id> [file|-]       apply edits to a whiteboard, from JSON: [{"op": "item.add", ...}]
                                            (the ops are listed at the top of viewer/board-ops.js)
@@ -54,7 +55,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            "markdown": "..."}, {"append": "..."}]; --suggest makes them suggestions
   openrender deck <id>                     a deck's slides, one per line: number, id, layout, words (--json for deck.json)
   openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
-                                           (the ops are listed at the top of viewer/deck-ops.js)
+                                           (the ops are listed at the top of viewer/deck-ops.js; slide.html takes the base
+                                           that get printed)
   openrender versions <id>                 an artifact's versions, newest first: id, when, who (any type)
   openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks)
   openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
@@ -152,6 +154,23 @@ async function fileBytes(id, p) {
   }
 }
 
+// An op that writes a whole board, slide or a slide's notes over says what it was made from, as put does.
+async function knowsWhat(id, list, kind) {
+  if (!Array.isArray(list)) return;
+  const deck = kind === "deck" && list.some((o) => o?.op === "slide.html" || o?.op === "slide.update") ? (await call("GET", `/api/artifacts/${enc(id)}/deck`)).deck : null;
+  const made = new Set(list.filter((o) => o?.op === "board.add").map((o) => o.file));
+  for (const o of list) {
+    const s = deck?.slides.find((x) => [x.id, x.file].includes(o?.slide ?? o?.file));
+    if (s && o.op === "slide.update" && "notes" in o && s.notes && s.notes !== o.notes && o.notesBase == null) {
+      throw new CliError(`nothing was written: slide ${s.id} has notes, and the user may have changed them. Read them with: openrender deck ${id} --json, and add "notesBase": "${contentHash(s.notes)}" to the op when they read: ${JSON.stringify(s.notes.slice(0, 200))}. --force writes over them`);
+    }
+    const file = o?.op === "board.html" && !made.has(o.file) ? o.file : s && o.op === "slide.html" ? s.file : null;
+    if (!file || o.base != null) continue;
+    const now = await fileBytes(id, `project/${file}`);
+    if (now?.length && now.toString("utf8") !== o.html) throw new CliError(`nothing was written: ${file} already has something in it, and the user may have changed it. Read it with: openrender get ${id} project/${file}, make your change on that, and add "base": "<the base it prints>" to the op. --force writes over it as it is now`);
+  }
+}
+
 // What was read, for the write after it: on stderr, so the text on stdout stays exactly the file.
 const sayBase = (base, cmd) => process.stderr.write(`(base ${base}: give it to openrender ${cmd} as --base, so your write is refused if this changed meanwhile)\n`);
 const unread = (what, read) => `nothing was written: ${what} already has something in it, and the user may have changed it. Read it with: ${read}, make your change on that, and write it with --base <the base it prints>. --force writes over it as it is now`;
@@ -162,7 +181,7 @@ function option(args, name, { flag = false } = {}) {
   if (i < 0) return flag ? false : null;
   if (flag) { args.splice(i, 1); return true; }
   const v = args[i + 1];
-  if (v == null) throw new CliError(`${name} needs a value`);
+  if (v == null || v === "") throw new CliError(`${name} needs a value${v === "" ? " (it came in empty)" : ""}`);
   args.splice(i, 2);
   return v;
 }
@@ -352,7 +371,7 @@ async function main(argv) {
       const body = await input(from, { empty });
       if (base == null) {
         const now = await fileBytes(id, p);
-        if (now?.length && !now.equals(body) && !force) throw new CliError(unread(p, `openrender get ${id} ${p}`));
+        if (now?.length && !now.equals(body) && !force) throw new CliError(unread(p, `openrender get ${id} ${/^[\w./@+-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`}`));
         if (!force) base = contentHash(now);
       }
       const q = new URLSearchParams({ as: "agent", name: AGENT, ...(base ? { base } : {}) });
@@ -361,12 +380,14 @@ async function main(argv) {
     }
 
     case "ops": {
-      need(args, 1, "openrender ops <id> [file|-]");
+      const force = option(args, "--force", { flag: true });
+      need(args, 1, "openrender ops <id> [file|-] [--force]");
       const [id, from = "-"] = args;
       const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
+      if (!force) await knowsWhat(id, list, "canvas");
       const r = await call("POST", `/api/artifacts/${enc(id)}/canvas/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
       return show(r, `${r.id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
     }
@@ -424,12 +445,14 @@ async function main(argv) {
     }
 
     case "deck-ops": {
-      need(args, 1, "openrender deck-ops <id> [file|-]");
+      const force = option(args, "--force", { flag: true });
+      need(args, 1, "openrender deck-ops <id> [file|-] [--force]");
       const [id, from = "-"] = args;
       const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
+      if (!force) await knowsWhat(id, list, "deck");
       const r = await call("POST", `/api/artifacts/${enc(id)}/deck/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
       return show(r, `${r.id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
     }
@@ -554,7 +577,7 @@ async function main(argv) {
         const now = await call("GET", `/api/artifacts/${enc(id)}/ds`);
         const there = new Set(now.version ? now.files.filter((x) => x.text?.trim()).map((x) => x.path) : []);
         const same = (p) => now.files.find((x) => x.path === p)?.text === files[p];
-        const blind = Object.keys(files).filter((p) => files[p] !== null && bases[p] == null && there.has(p.replace(/^(\.\/|project\/)/, "")) && !same(p) && !GENERATED(p.replace(/^(\.\/|project\/)/, "")));
+        const blind = Object.keys(files).filter((p) => bases[p] == null && there.has(p.replace(/^(\.\/|project\/)/, "")) && !same(p) && !GENERATED(p.replace(/^(\.\/|project\/)/, "")));
         if (blind.length) throw new CliError(`nothing was written: ${blind.join(", ")} ${blind.length === 1 ? "is" : "are"} already there, and the user may have changed ${blind.length === 1 ? "it" : "them"}. Read each with: openrender ds ${id} <path>, make your change on that, and give the base it prints: {"files": {...}, "bases": {${JSON.stringify(blind[0])}: "<base>"}}. --force writes over ${blind.length === 1 ? "it" : "them"}`);
       }
       const r = await call("POST", `/api/artifacts/${enc(id)}/ds/files`, { files, bases, note, client: "cli", as: "agent", name: AGENT });

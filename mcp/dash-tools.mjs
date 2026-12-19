@@ -147,7 +147,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
       const r = await client.call("POST", `${base(aid)}/write`, { writes: await based(aid, writes), client: "mcp", ...as() });
       // a whole write is what this agent knows now; an update only when it was made on what it had read
       for (const [p, h] of Object.entries(r.bases || {})) {
-        if (writes.filter((w) => pathOf(w) === p).some((w) => w.op !== "update")) seen.note(aid, p, h);
+        if (writes.filter((w) => pathOf(w) === p).some((w) => w.op !== "update")) seen.wrote(aid, p, h);
         else seen.advance(aid, p, r.before?.[p], h);
       }
       const page = writes.some((w) => /^(drafts\/[^/]+\/)?(files|datasets)\//.test(w?.path || ""));
@@ -182,7 +182,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
     async get_dashboard_report({ id: aid, wait_s = 20, page = true }) {
       await dashOf(aid);
       const s = Math.max(0, Math.min(120, Number(wait_s) || 0));
-      const r = await client.call("GET", `${base(aid)}/report?wait=${s}`);
+      const r = await client.call("GET", `${base(aid)}/report?wait=${s}`, null, { ms: (s + 60) * 1000 });
       return reportText(r, { page });
     },
   };

@@ -7,33 +7,52 @@
 //            where every request is on its own), it goes through only when there is nothing there to lose; else it is
 //            refused, and the refusal says how to read it and write again.
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
 const MAX = 5000;
 
+// Agents that work side by side (a main one and its helpers) share one connection, so what is noted here may be what
+// another of them read. A base nobody can be sure of doesn't count, and the write has to bring its own:
+//   a file read twice with different words in it, with no write of this connection's between
+//   a read that came in while the write was already on its way (calls sent side by side)
 export function makeSeen() {
-  const map = new Map();
+  const map = new Map();      // key -> {hash, at, unsure}
   const key = (aid, path) => `${aid}\0${path}`;
+  const calls = new AsyncLocalStorage();
+  let clock = 0;
+  const put = (k, v) => { map.delete(k); map.set(k, v); if (map.size > MAX) map.delete(map.keys().next().value); };
   return {
-    get: (aid, path) => map.get(key(aid, path)) ?? null,
+    // Each tool call runs in one of these, so get knows what was read before the call began.
+    call: (fn) => calls.run({ at: ++clock }, fn),
+    get(aid, path) {
+      const v = map.get(key(aid, path)), now = calls.getStore();
+      return !v || v.unsure || (now && v.at > now.at && v.by !== now) ? null : v.hash;
+    },
     note(aid, path, hash) {
-      const k = key(aid, path);
-      map.delete(k);
-      if (hash != null) map.set(k, String(hash));
-      if (map.size > MAX) map.delete(map.keys().next().value);
+      const k = key(aid, path), was = map.get(k), by = calls.getStore();
+      if (hash == null) map.delete(k);
+      else if (was?.hash !== String(hash)) put(k, { hash: String(hash), at: ++clock, by, unsure: !!was });
+      return hash;
+    },
+    // After a write of its own: what is there now is what this connection put there.
+    wrote(aid, path, hash) {
+      if (hash != null) put(key(aid, path), { hash: String(hash), at: ++clock, by: calls.getStore(), unsure: false });
       return hash;
     },
     // After a change made on the latest text without reading it (edit_doc, a file's generated part): the base only moves
     // on when that text was the one read.
     advance(aid, path, before, after) {
-      if (before != null && map.get(key(aid, path)) === String(before)) this.note(aid, path, after);
+      const was = map.get(key(aid, path));
+      if (before != null && was?.hash === String(before) && !was.unsure) this.wrote(aid, path, after);
     },
   };
 }
 
-export const baseArg = (what, read) => ({ type: "string", description: `The base ${read} printed with ${what}: what you made your change from. The write is refused when the user changed it since. Left out, it is the one from your last read in this session.` });
+export const baseArg = (what, read) => ({ type: "string", description: `The base ${read} printed with ${what}: what you made your change from. The write is refused when the user changed it since. Always give it; left out, it is taken from this connection's last read, and when that isn't clear the write is refused.` });
 
 // The server refused a write because what it replaces changed since the base.
 export const isStale = (e) => /changed since (it was|they were) read/.test(String(e?.message));
 
 // What the agent is told. how: how to read it, e.g. `Read it with get_doc`; alt: another way to make the change.
 export const staleText = (what, how, tool, alt = "") => `Nothing was written: ${what} changed since you read it, and your version would undo that change. ${how}, redo your change on what it says now, and call ${tool} again with the new base.${alt ? ` ${alt}` : ""}`;
-export const unreadText = (what, how, tool, alt = "") => `Nothing was written: there is already something in ${what}, and this connection hasn't read it (or it reconnected since), so the user's work could be lost. ${how}, make your change on what it says, and call ${tool} again with the base it prints.${alt ? ` ${alt}` : ""}`;
+export const unreadText = (what, how, tool, alt = "") => `Nothing was written: there is already something in ${what}, and it isn't clear which state of it you worked from (this connection hasn't read it, has read it in two states, or reconnected since), so the user's work could be lost. If you just read it, call ${tool} again with the base that read printed. Else: ${how}, make your change on what it says, and call ${tool} again with the base it prints.${alt ? ` ${alt}` : ""}`;

@@ -68,8 +68,10 @@ test("write_doc: what the person typed after the agent read is never written ove
   await A.refused("write_doc", { id, markdown: "# Agent's plan\n" }, STALE);
   await A.refused("write_doc", { id, markdown: "# Agent's plan\n" }, /get_doc \(tab: "t1"\).*edit_doc/);
   assert.equal(disk(id, "doc/t1.md"), "# Plan\n\nMine.\n\nTyped meanwhile.\n");
-  await A.ok("get_doc", { id });
-  const w = await A.ok("write_doc", { id, markdown: "# Plan\n\nMine, tidied.\n\nTyped meanwhile.\n" });
+  // Read in two states on this connection (a helper agent may have done the second read): the write says which.
+  const now = baseOf(await A.ok("get_doc", { id }));
+  await A.refused("write_doc", { id, markdown: "# Agent's plan\n" }, /call write_doc again with the base that read printed/);
+  const w = await A.ok("write_doc", { id, markdown: "# Plan\n\nMine, tidied.\n\nTyped meanwhile.\n", base: now });
   assert.equal(w.written, true);
   // Its own write is what it read last: a second one needs no read between.
   await A.ok("write_doc", { id, markdown: "# Plan 2\n" });
@@ -99,9 +101,10 @@ test("edit_doc works on the latest text, and doesn't count as having read what i
   assert.match(disk(id, "doc/t1.md"), /Uno\.[\s\S]*Three, by hand/);
   await A.refused("write_doc", { id, markdown: "Uno.\n\nTwo.\n" }, STALE);
   // Read, edited, written: nothing came between, so it goes through.
-  await A.ok("get_doc", { id });
-  await A.ok("edit_doc", { id, edits: [{ find: "Two.", replace: "Dos." }] });
-  await A.ok("write_doc", { id, markdown: "Uno.\n\nDos.\n\nThree, by hand.\n\nEnd.\n" });
+  const B = connect();
+  await B.ok("get_doc", { id });
+  await B.ok("edit_doc", { id, edits: [{ find: "Two.", replace: "Dos." }] });
+  await B.ok("write_doc", { id, markdown: "Uno.\n\nDos.\n\nThree, by hand.\n\nEnd.\n" });
 });
 
 test("a person's words from the last minute stay a version of their own when an agent writes the whole tab", async () => {
@@ -140,6 +143,13 @@ test("write_file: refused over a file it hasn't read or that changed, at the API
   const r = await api("PUT", `/api/artifacts/${id}/files/notes/a.txt?base=none`, "x", "text/plain");
   assert.equal(r.status, 409);
   assert.equal(r.body.hash, contentHash("three"));
+  // Text that isn't UTF-8 comes back as its bytes, and goes back the same way.
+  const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+  await api("PUT", `/api/artifacts/${id}/files/notes/l.txt`, latin, "text/plain");
+  const [bin, bnote] = await connect().run("read_file", { id, path: "notes/l.txt" });
+  assert.match(bin.text, /^\(binary, 4 bytes, base64\)\nY2Fm6Q==/);
+  await connect().ok("write_file", { id, path: "notes/l.txt", content: "café", base: baseOf(bnote.text) });
+  assert.equal((await fetch(`${S.url}/api/artifacts/${id}/files/notes/l.txt`, { method: "PUT", headers: { "if-match": "*" }, body: "x" })).status, 200);
   const im = await fetch(`${S.url}/api/artifacts/${id}/files/notes/a.txt`, { method: "PUT", headers: { "if-match": `"${contentHash("nope")}"` }, body: "x" });
   assert.equal(im.status, 409);
 });
@@ -163,8 +173,13 @@ test("update_board: html over a board the person edited is refused", async () =>
   assert.equal(disk(id, "project/Home.dc.html"), edited);
   assert.equal(JSON.parse(disk(id, "project/canvas.json")).boards["Home.dc.html"].title, "Home", "nothing of it was done");
   await connect().ok("update_board", { id, name: "Home", x: 40 });
-  await A.ok("read_file", { id, path: "project/Home.dc.html" });
-  await A.ok("update_board", { id, name: "Home", html: "<p>Three</p>" });
+  const C = connect();
+  await C.ok("read_file", { id, path: "project/Home.dc.html" });
+  await C.ok("update_board", { id, name: "Home", html: "<p>Three</p>" });
+  // The same name to a Mac's disk, and a file that is there though not on the canvas.
+  await C.refused("add_board", { id, name: "HOME", w: 10, h: 10, html: "<p>x</p>" }, /Home\.dc\.html is already there/);
+  await api("PUT", `/api/artifacts/${id}/files/project/Loose.dc.html`, "<p>By hand</p>", "text/html");
+  await C.refused("add_board", { id, name: "Loose", w: 10, h: 10, html: "<p>x</p>" }, /already there, though not on the canvas/);
 });
 
 // ---------- slides
@@ -201,6 +216,72 @@ test("write_slide, a slide's notes and the theme: each says what it read", async
   const [, note] = await C.run("read_file", { id, path: theme });
   await connect().ok("set_deck", { id, theme_css: ":root{--ink:#333}", theme_base: baseOf(note.text) });
   assert.equal(disk(id, theme), ":root{--ink:#333}");
+});
+
+test("write_slide: a slide drawn without words is not an empty one", async () => {
+  const id = await make("slides"), A = connect();
+  for (const body of ["<svg><text>By hand</text></svg>", '<div style="background:url(a.png)"></div>', "<canvas></canvas><script>draw()</script>"]) {
+    const s = (await A.ok("add_slide", { id, layout: "blank" })).added;
+    const file = JSON.parse(disk(id, "project/deck.json")).slides.find((x) => x.id === s).file;
+    await connect().ok("write_slide", { id, slide: s, html: disk(id, `project/${file}`) });
+    await api("POST", `/api/artifacts/${id}/deck/ops`, { ops: [{ op: "slide.html", slide: s, html: disk(id, `project/${file}`).replace("</body>", body + "</body>") }] });
+    await connect().refused("write_slide", { id, slide: s, html: "<h1>Agent</h1>" }, UNREAD);
+  }
+});
+
+test("reads and writes sent side by side, and two agents on one connection, don't vouch for each other", async () => {
+  const id = await make("doc"), A = connect();
+  await person.tab(id, "One.\n");
+  const [, w] = await Promise.allSettled([A.ok("get_doc", { id }), A.ok("write_doc", { id, markdown: "Agent.\n" })]);
+  assert.equal(w.status, "rejected");
+  const main = connect();
+  await main.ok("get_doc", { id });
+  await person.tab(id, "One, by hand.\n");
+  await main.ok("get_doc", { id });              // the helper's read
+  await main.refused("write_doc", { id, markdown: "From the first read.\n" }, UNREAD);
+  assert.equal(disk(id, "doc/t1.md"), "One, by hand.\n");
+});
+
+test("what a person did in the last minute can always be brought back after an agent's write or removal", async () => {
+  const at = (id, rel) => path.join(S.dataDir, "artifacts", id, rel);
+  const holds = (id, words) => fs.readdirSync(at(id, ""), { recursive: true, withFileTypes: true }).some((e) => e.isFile() && fs.readFileSync(path.join(e.parentPath ?? e.path, e.name)).includes(words));
+  const agent = { as: "agent", name: "Tester" };
+  const A = connect();
+  // a design: a board and a note
+  const d = await make("design");
+  await api("POST", `/api/artifacts/${d}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 0, y: 0, w: 10, h: 10 }, html: "<p>BOARDWORDS</p>" }, { op: "note.add", id: "n", note: { x: 0, y: 0, text: "NOTEWORDS" } }] });
+  await A.ok("update_note", { id: d, note: "n", text: "Agent" });
+  assert.ok(holds(d, "NOTEWORDS"));
+  await A.ok("remove_board", { id: d, name: "A" });
+  assert.ok(holds(d, "BOARDWORDS"));
+  // an older client with no base, not even saying it is an agent
+  const d2 = await make("design");
+  await api("POST", `/api/artifacts/${d2}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 0, y: 0, w: 10, h: 10 }, html: "<p>BOARDWORDS</p>" }] });
+  await api("POST", `/api/artifacts/${d2}/canvas/ops`, { ops: [{ op: "board.html", file: "A.dc.html", html: "<p>x</p>" }] });
+  assert.ok(holds(d2, "BOARDWORDS"));
+  const doc = await make("doc");
+  await person.tab(doc, "TABWORDS\n");
+  await api("PUT", `/api/artifacts/${doc}/files/doc/t1.md`, "x", "text/plain");
+  assert.ok(holds(doc, "TABWORDS"));
+  await person.tab(doc, "MOREWORDS\n", hashText("x"));
+  await A.ok("edit_doc", { id: doc, edits: [{ find: "MOREWORDS", replace: "" }] });
+  assert.ok(holds(doc, "MOREWORDS"));
+  // a whiteboard, a deck, a design system
+  const w = await make("whiteboard");
+  await api("POST", `/api/artifacts/${w}/board/ops`, { ops: [{ op: "item.add", id: "a", item: { kind: "sticky", x: 0, y: 0, w: 10, h: 10, text: "STICKYWORDS" } }] });
+  await api("POST", `/api/artifacts/${w}/board/ops`, { ops: [{ op: "item.update", id: "a", set: { text: "Agent" } }], ...agent });
+  assert.ok(holds(w, "STICKYWORDS"));
+  const s = await make("slides");
+  const r = await api("POST", `/api/artifacts/${s}/deck/ops`, { ops: [{ op: "slide.add", html: "<h1>SLIDEWORDS</h1>", notes: "NOTESWORDS" }] });
+  await api("POST", `/api/artifacts/${s}/deck/ops`, { ops: [{ op: "slide.update", slide: r.body.results[0].id, notes: "x" }], ...agent });
+  assert.ok(holds(s, "NOTESWORDS"));
+  await A.ok("remove_slide", { id: s, slide: r.body.results[0].id });
+  assert.ok(holds(s, "SLIDEWORDS"));
+  const ds = await make("design-system");
+  await api("POST", `/api/artifacts/${ds}/ds/files`, { files: { "voice.md": "VOICEWORDS\n" } });
+  await connect().refused("write_design_system", { id: ds, files: { "voice.md": null } }, UNREAD);
+  await api("POST", `/api/artifacts/${ds}/ds/files`, { files: { "voice.md": null }, ...agent });
+  assert.ok(holds(ds, "VOICEWORDS"));
 });
 
 // ---------- a design system's files
@@ -251,6 +332,7 @@ test("a canvas, deck, board or sheet file that isn't one is refused, and can't b
     assert.equal((await api("PUT", `/api/artifacts/${id}/files/${rel}`, was, "text/plain")).status, 200, rel);
   }
   assert.match(whyNotWrite("design", "project/canvas.json", '{"pages": [{"name": "no id"}]}').message, /every page has an id/);
+  for (const bad of ['{"v":2,"pages":[null]}', '{"v":2,"items":{"a":null}}']) assert.ok(whyNotWrite("whiteboard", "whiteboard.json", bad), bad);
   assert.equal(whyNotWrite("doc", "project/canvas.json", "anything"), null, "only where it means something");
 });
 
@@ -273,6 +355,12 @@ test("a file replaced or deleted by its path comes back", async () => {
   assert.ok(!list.some((p) => p.includes(".kept")), "they aren't the artifact's files");
   const copy = (await api("POST", `/api/artifacts/${id}/duplicate`)).body.id;
   assert.deepEqual((await api("GET", `/api/artifacts/${copy}/files?kept=1`)).body, []);
+  // Kept up to 50 MB, the newest always.
+  const big = Buffer.alloc(12 << 20, 1);
+  for (let i = 0; i < 7; i++) { big[0] = i; await api("PUT", `/api/artifacts/${id}/files/assets/big.bin`, big, "application/octet-stream"); }
+  const held = (await api("GET", `/api/artifacts/${id}/files?kept=1`)).body;
+  assert.ok(held.reduce((n, k) => n + k.size, 0) <= 50 * 1048576 && held[0].path === "assets/big.bin");
+  assert.ok((await api("GET", `/api/artifacts/${id}/storage`)).body.parts.some((p) => p.label === "Kept files"));
   // A delete says what it read too.
   assert.equal((await api("DELETE", `/api/artifacts/${id}/files/notes/list.txt?base=${contentHash("one")}`)).status, 409);
 });
@@ -340,6 +428,32 @@ test("a file that can't be read is never taken for an empty one and written over
   await person.tab(id, "Two.\n");
   const now = (await api("GET", `/api/artifacts/${id}/doc/versions`)).body.map((v) => v.id);
   for (const v of r.body) assert.ok(now.includes(v.id), `${v.id} in ${now}`);
+  // Reading broken suggestions makes no copies of them; writing them again keeps one.
+  fs.writeFileSync(path.join(root, "doc/suggestions.json"), "[{");
+  const copies = () => fs.readdirSync(path.join(root, "doc")).filter((n) => n.startsWith(".suggestions.json.unreadable-")).length;
+  for (let i = 0; i < 3; i++) await api("GET", `/api/artifacts/${id}/doc/suggestions`);
+  assert.equal(copies(), 0);
+  await api("POST", `/api/artifacts/${id}/doc/tabs/t1/edits`, { edits: [{ find: "Two", replace: "Deux" }], suggest: true, as: "agent" });
+  assert.equal(copies(), 1);
+  fs.writeFileSync(path.join(root, "doc.json"), '{"tabs": [{"id": "t1", "title": "My Plan"');
+  await api("POST", `/api/artifacts/${id}/doc/tabs`, { title: "More" });
+  const tabs = fs.readdirSync(root).find((n) => n.startsWith(".doc.json.unreadable-"));
+  assert.match(fs.readFileSync(path.join(root, tabs), "utf8"), /My Plan/);
+  // A design system's history and a sheet's: their newest version is the files themselves.
+  const ds = await make("design-system"), dw = (t) => api("POST", `/api/artifacts/${ds}/ds/files`, { files: { "voice.md": t } });
+  await dw("ONE\n");
+  const hist = path.join(S.dataDir, "artifacts", ds, ".ds-history");
+  const ix = JSON.parse(fs.readFileSync(path.join(hist, "index.json"), "utf8"));
+  for (const v of ix) v.at = v.startedAt = new Date(Date.now() - 3600e3).toISOString();
+  fs.writeFileSync(path.join(hist, "index.json"), JSON.stringify(ix));
+  await dw("TWO\n");
+  fs.writeFileSync(path.join(hist, "index.json"), "[{");
+  const list = (await api("GET", `/api/artifacts/${ds}/ds/versions`)).body;
+  assert.equal(list.length, 2);
+  await dw("THREE\n");
+  const back = await api("POST", `/api/artifacts/${ds}/ds/versions/${list[1].id}/restore`, {});
+  assert.equal(back.status, 200, back.text);
+  assert.equal(disk(ds, "project/voice.md"), "ONE\n");
   // A tab that can't be read is an error, not "" (which the open page would merge in as "everything was deleted").
   if (process.getuid?.() !== 0) {
     const f = path.join(root, "doc/t1.md");
@@ -452,6 +566,26 @@ test("the CLI: doc-write and put say what they read, and never write nothing by 
   assert.equal(disk(id, "notes.txt"), "a");
   r = await cli(["put", id, "../../other/files/x"], { input: "a" });
   assert.match(r.err, /no "\." or "\.\." parts/);
+});
+
+test("the CLI: an empty --base is refused, and ops that write a board or notes over say what they read", async () => {
+  const id = await make("design");
+  await api("PUT", `/api/artifacts/${id}/files/notes.txt`, "By hand", "text/plain");
+  let r = await cli(["put", id, "notes.txt", "--base", ""], { input: "agent" });
+  assert.match(r.err, /--base needs a value \(it came in empty\)/);
+  assert.equal(disk(id, "notes.txt"), "By hand");
+  await cli(["ops", id], { input: JSON.stringify([{ op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 0, y: 0, w: 10, h: 10 }, html: "<p>1</p>" }]) });
+  const op = { op: "board.html", file: "A.dc.html", html: "<p>2</p>" };
+  r = await cli(["ops", id], { input: JSON.stringify([op]) });
+  assert.match(r.err, /nothing was written: A\.dc\.html.*"base"/);
+  r = await cli(["ops", id], { input: JSON.stringify([{ ...op, base: contentHash("<p>1</p>") }]) });
+  assert.equal(r.code, 0, r.err);
+  const s = await make("slides");
+  const made = await api("POST", `/api/artifacts/${s}/deck/ops`, { ops: [{ op: "slide.add", layout: "title", notes: "By hand" }] });
+  const upd = { op: "slide.update", slide: made.body.results[0].id, notes: "x" };
+  r = await cli(["deck-ops", s], { input: JSON.stringify([upd]) });
+  const notesBase = /"notesBase": "(\w+)"/.exec(r.err)[1];
+  assert.equal((await cli(["deck-ops", s], { input: JSON.stringify([{ ...upd, notesBase }]) })).code, 0);
 });
 
 test("the CLI: one word after doc-write is a tab or a file, never a guess", async () => {
