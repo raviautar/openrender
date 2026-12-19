@@ -4,9 +4,12 @@
 // it, a remix of an earlier version starts as that version's page, and the report says which version it describes.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { startServer, ROOT, collectEvents } from "./helpers.mjs";
+import { openDash, viewerKey } from "../lib/dash.mjs";
 
 let S, id;
 const api = async (method, p, body) => {
@@ -179,4 +182,30 @@ test("an agent sees drafts in get_dashboard, writes into one with edit_dashboard
     assert.equal(bad.isError, true);
     assert.match(bad.text, /no draft dGone12/);
   } finally { await C.end(); }
+});
+
+const SRC = (p) => ({ kind: "store", path: p });
+
+// ---------- each viewer's own rows
+
+test("rows saved when the person's name was their whole address are still theirs; an agent can't write them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-dash-rows-"));
+  try {
+    const store = { get: () => ({ id: "x", type: "data", title: "T" }), rootOf: () => dir, noteWrite() {}, touch() {} };
+    const was = openDash({ store, user: { name: "jane.doe@example.com", kind: "person" } });
+    for (const [n, text] of [["a", "first"], ["b", "second"]]) was.rowWrite("x", { path: `users/me/notes/${n}`, data: { text } });
+    was.rowWrite("x", { path: "users/me/notes/z", data: { text: "an agent's" } }, { name: "Writer", kind: "agent" });
+    const now = openDash({ store, user: { name: "jane.doe", kind: "person" } });
+    assert.equal(viewerKey(now.person), "jane-doe");
+    const rows = async (dash) => { const r = await dash.run("x", "n", { source: SRC("data/users/me/notes") }); assert.equal(r.status, "ok", r.message); return r.rows.map((x) => `${x.id} ${x.text}`); };
+    assert.deepEqual(await rows(now), ["a first", "b second"]);
+    now.rowWrite("x", { op: "update", path: "users/me/notes/a", data: { done: true } });
+    now.rowWrite("x", { op: "delete", path: "users/me/notes/b" });
+    assert.deepEqual(await rows(now), ["a first"]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "project", "rows", "data", "users", "jane-doe", "notes", "a.json"), "utf8")), { text: "first", done: true });
+    const agent = { name: "Writer", kind: "agent" };
+    assert.throws(() => now.write("x", [{ op: "set", path: "data/users/jane-doe/notes/a", data: { text: "gone" } }], { author: agent }), (e) => e.status === 403);
+    now.write("x", [{ op: "set", path: "data/users/me/notes/y", data: { text: "its own" } }], { author: agent });
+    assert.ok(fs.existsSync(path.join(dir, "project", "rows", "data", "users", "agent-writer", "notes", "y.json")));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
