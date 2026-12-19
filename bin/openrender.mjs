@@ -2,6 +2,8 @@
 // oa: drive OpenRender from a shell or an agent. Talks to the server's HTTP API. No dependencies.
 
 import fs from "node:fs";
+import { contentHash } from "../lib/base.mjs";
+import { GENERATED } from "../viewer/ds-compile.js";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
 // server written as localhost.
@@ -33,14 +35,19 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender rm <id>                       move it to the trash
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
-  openrender put <id> <path> [file|-]      write a file from a file or stdin (- or nothing)
+  openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
+                                           there, give the base get printed (stderr): refused when it changed since.
+                                           --force writes over it, --empty lets an empty one through
+  openrender kept <id> [key]               files replaced or deleted by their path, kept for 30 days; with a key, put back
   openrender ops <id> [file|-]             apply canvas edits to a design, from JSON: [{"op": "note.add", ...}]
                                            (the ops are listed at the top of viewer/canvas-ops.js)
   openrender board <id> [page]             a whiteboard's items, one per line (--json for the whole whiteboard.json)
   openrender board-ops <id> [file|-]       apply edits to a whiteboard, from JSON: [{"op": "item.add", ...}]
                                            (the ops are listed at the top of viewer/board-ops.js)
   openrender doc <id> [tab]                a doc's tab as Markdown (--json for the tabs and the hash too)
-  openrender doc-write <id> [tab] [file|-] replace a tab with Markdown from a file or stdin
+  openrender doc-write <id> [tab] [file|-] [--base b]   replace a tab with Markdown from a file or stdin; give the base
+                                           doc printed (stderr), so it is refused when the user changed the tab since
+                                           (--tab t names the tab; --force and --empty as for put)
   openrender doc-edit <id> [--tab t] [--suggest] [file|-]
                                            targeted edits from JSON: [{"find": "old", "replace": "new"},
                                            {"after_heading": "Risks", "insert": "- more"}, {"replace_section": "Goals",
@@ -63,7 +70,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
                                            skipped (--json for every file); with a path, that file under project/
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
-                                           {"README.md": "...", "tokens.json": "{...}", "old.md": null} (or {"files": {...}})
+                                           {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
+                                           "bases": {"README.md": "<the base ds <id> README.md printed>"}}
   openrender ds-upload <id> <file> <path>  store a font (fonts/...) or an asset (assets/<Group>/...) in a design system
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
@@ -81,16 +89,25 @@ A design system is project/tokens.json, README.md, components/ and more: see ski
 
 class CliError extends Error {}
 
+// The longest one call may take: a PDF of a long deck needs its time, a server that hangs doesn't get for ever.
+const CALL_MS = Number(process.env.OPENRENDER_CALL_MS) > 0 ? Number(process.env.OPENRENDER_CALL_MS) : 300000;
+const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes((() => { try { return new URL(BASE).hostname; } catch { return ""; } })());
+
 async function call(method, p, body, { raw = false, type } = {}) {
+  const at = p.split(/[?#]/)[0];
+  if (new URL(p, "http://x").pathname !== at) throw new CliError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
+  if (TOKEN && !LOCAL && BASE.startsWith("http:")) throw new CliError(`OPENRENDER_TOKEN would go to ${BASE} unencrypted; use its https address`);
   let res;
   try {
     res = await fetch(BASE + p, {
       method,
       headers: { ...(body == null ? {} : { "content-type": type || "application/json" }), ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}) },
       body: body == null ? undefined : (type ? body : JSON.stringify(body)),
+      signal: AbortSignal.timeout(CALL_MS),
     });
   } catch (e) {
-    throw new CliError(`cannot reach OpenRender at ${BASE} (${e.cause?.code || e.message}); start it with: node server.mjs (or openrender)`);
+    if (e.name === "TimeoutError") throw new CliError(`OpenRender at ${BASE} gave no answer in ${Math.round(CALL_MS / 1000)} seconds${method === "GET" ? "" : "; the change may or may not have been made, so look before you repeat it"}`);
+    throw new CliError(`cannot reach OpenRender at ${BASE} (${e.cause?.code || e.message}); ${LOCAL ? "start it with: node server.mjs (or openrender)" : "check OPENRENDER_URL and your connection"}`);
   }
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
@@ -114,6 +131,30 @@ async function readStdin() {
   for await (const c of process.stdin) chunks.push(c);
   return Buffer.concat(chunks);
 }
+
+// The bytes to write, from a file or stdin (-). Nothing at all is a mistake more often than a wish (an agent's shell
+// has an empty stdin, a command before the pipe failed), so it is refused unless --empty says it is meant.
+async function input(from, { empty = false } = {}) {
+  let buf;
+  if (from === "-") buf = await readStdin();
+  else {
+    try { buf = fs.readFileSync(from); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+  }
+  if (!buf.length && !empty) throw new CliError(`${from === "-" ? "nothing came in on stdin" : `${from} is empty`}, so nothing was written; name a file, pipe the text in, or add --empty to write it empty`);
+  return buf;
+}
+
+// A file's bytes now, or null when there is none.
+async function fileBytes(id, p) {
+  try { return await call("GET", `/api/artifacts/${enc(id)}/files/${encPath(p)}`, null, { raw: true }); } catch (e) {
+    if (e instanceof CliError && /^no file /.test(e.message)) return null;
+    throw e;
+  }
+}
+
+// What was read, for the write after it: on stderr, so the text on stdout stays exactly the file.
+const sayBase = (base, cmd) => process.stderr.write(`(base ${base}: give it to openrender ${cmd} as --base, so your write is refused if this changed meanwhile)\n`);
+const unread = (what, read) => `nothing was written: ${what} already has something in it, and the user may have changed it. Read it with: ${read}, make your change on that, and write it with --base <the base it prints>. --force writes over it as it is now`;
 
 // --name value pairs out of the arguments.
 function option(args, name, { flag = false } = {}) {
@@ -288,29 +329,41 @@ async function main(argv) {
       need(args, 2, "openrender get <id> <path>");
       const buf = await call("GET", `/api/artifacts/${enc(args[0])}/files/${encPath(args[1])}`, null, { raw: true });
       process.stdout.write(buf);
+      sayBase(contentHash(buf), "put");
       return;
     }
 
-    case "put": {
-      need(args, 2, "openrender put <id> <path> [file|-]");
-      const [id, p, from = "-"] = args;
-      let body;
-      if (from === "-") body = await readStdin();
-      else {
-        try { body = fs.readFileSync(from); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+    case "kept": {
+      need(args, 1, "openrender kept <id> [key]");
+      const [id, key] = args;
+      if (key) {
+        const r = await call("POST", `/api/artifacts/${enc(id)}/files?restore=${enc(key)}&as=agent&name=${enc(AGENT)}`);
+        return show(r, `${r.path}\tput back`);
       }
-      const r = await call("PUT", `/api/artifacts/${enc(id)}/files/${encPath(p)}?as=agent&name=${enc(AGENT)}`, body, { type: "application/octet-stream" });
-      return show(r, `${r.id}\t${r.path}\t${r.size} bytes`);
+      const list = await call("GET", `/api/artifacts/${enc(id)}/files?kept=1`);
+      return show(list, list.map((k) => `${k.key}\t${k.why}\t${k.at.slice(0, 16).replace("T", " ")}\t${k.path}\t${k.size}`).join("\n") || "nothing kept");
+    }
+
+    case "put": {
+      let base = option(args, "--base");
+      const force = option(args, "--force", { flag: true }), empty = option(args, "--empty", { flag: true });
+      need(args, 2, "openrender put <id> <path> [file|-] [--base b]");
+      const [id, p, from = "-"] = args;
+      const body = await input(from, { empty });
+      if (base == null) {
+        const now = await fileBytes(id, p);
+        if (now?.length && !now.equals(body) && !force) throw new CliError(unread(p, `openrender get ${id} ${p}`));
+        if (!force) base = contentHash(now);
+      }
+      const q = new URLSearchParams({ as: "agent", name: AGENT, ...(base ? { base } : {}) });
+      const r = await call("PUT", `/api/artifacts/${enc(id)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
+      return show(r, `${r.id}\t${r.path}\t${r.size} bytes\tbase ${r.hash}`);
     }
 
     case "ops": {
       need(args, 1, "openrender ops <id> [file|-]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
@@ -346,11 +399,7 @@ async function main(argv) {
     case "board-ops": {
       need(args, 1, "openrender board-ops <id> [file|-]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
@@ -377,11 +426,7 @@ async function main(argv) {
     case "deck-ops": {
       need(args, 1, "openrender deck-ops <id> [file|-]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
@@ -428,11 +473,7 @@ async function main(argv) {
     case "sheet-ops": {
       need(args, 1, "openrender sheet-ops <id> [file|-]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
@@ -464,11 +505,7 @@ async function main(argv) {
     case "dash-write": {
       need(args, 1, "openrender dash-write <id> [file|-]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the writes must be JSON: a list of writes, or {\"writes\": [...]}"); }
       if (!Array.isArray(list)) list = list?.writes;
@@ -493,6 +530,7 @@ async function main(argv) {
       if (file) {
         const buf = await call("GET", `/api/artifacts/${enc(id)}/ds/file?path=${enc(file.replace(/^project\//, ""))}`, null, { raw: true });
         process.stdout.write(buf);
+        sayBase(contentHash(buf), "ds-write");
         return;
       }
       if (asJson) return out(JSON.stringify(await call("GET", `/api/artifacts/${enc(id)}/ds`), null, 2));
@@ -502,19 +540,24 @@ async function main(argv) {
     }
 
     case "ds-write": {
-      need(args, 1, "openrender ds-write <id> [file|-]");
+      const force = option(args, "--force", { flag: true });
+      need(args, 1, "openrender ds-write <id> [file|-] [--force]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let files;
       try { files = JSON.parse(text); } catch { throw new CliError("the files must be JSON: {\"README.md\": \"...\", \"old.md\": null}"); }
       const note = files && typeof files.note === "string" ? files.note : undefined;
+      const bases = files && typeof files.files === "object" && files.bases && typeof files.bases === "object" ? files.bases : {};
       if (files && typeof files.files === "object" && !Array.isArray(files.files)) files = files.files;
       if (!files || typeof files !== "object" || Array.isArray(files) || !Object.keys(files).length) throw new CliError("the files are {path: text | {\"base64\": \"...\"} | null}");
-      const r = await call("POST", `/api/artifacts/${enc(id)}/ds/files`, { files, note, client: "cli", as: "agent", name: AGENT });
+      if (!force) {
+        const now = await call("GET", `/api/artifacts/${enc(id)}/ds`);
+        const there = new Set(now.version ? now.files.filter((x) => x.text?.trim()).map((x) => x.path) : []);
+        const same = (p) => now.files.find((x) => x.path === p)?.text === files[p];
+        const blind = Object.keys(files).filter((p) => files[p] !== null && bases[p] == null && there.has(p.replace(/^(\.\/|project\/)/, "")) && !same(p) && !GENERATED(p.replace(/^(\.\/|project\/)/, "")));
+        if (blind.length) throw new CliError(`nothing was written: ${blind.join(", ")} ${blind.length === 1 ? "is" : "are"} already there, and the user may have changed ${blind.length === 1 ? "it" : "them"}. Read each with: openrender ds ${id} <path>, make your change on that, and give the base it prints: {"files": {...}, "bases": {${JSON.stringify(blind[0])}: "<base>"}}. --force writes over ${blind.length === 1 ? "it" : "them"}`);
+      }
+      const r = await call("POST", `/api/artifacts/${enc(id)}/ds/files`, { files, bases, note, client: "cli", as: "agent", name: AGENT });
       const lines = [`wrote ${r.wrote.length}, removed ${r.removed.length}${r.skipped?.length ? `, not kept ${r.skipped.length}` : ""}`];
       for (const x of r.skipped || []) lines.push(`  ${x.path}: ${x.reason}`);
       lines.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:` : "nothing skipped");
@@ -542,25 +585,39 @@ async function main(argv) {
       if (asJson) return out(JSON.stringify(r, null, 2));
       process.stdout.write(r.markdown);
       if (info.tabs.length > 1) process.stderr.write(`(tab ${r.tab} of ${info.tabs.map((x) => x.id).join(", ")})\n`);
+      sayBase(r.hash, "doc-write");
       return;
     }
 
     case "doc-write": {
-      need(args, 1, "openrender doc-write <id> [tab] [file|-]");
+      const usage = "openrender doc-write <id> [tab] [file|-] [--tab t] [--base b]";
+      let tab = option(args, "--tab");
+      const base = option(args, "--base");
+      const force = option(args, "--force", { flag: true }), empty = option(args, "--empty", { flag: true });
+      need(args, 1, usage);
       const [id, ...rest] = args;
-      let tab = null, from = "-";
-      if (rest.length === 2) [tab, from] = rest;
-      else if (rest.length === 1) { if (rest[0] === "-" || fs.existsSync(rest[0])) from = rest[0]; else tab = rest[0]; }
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      if (rest.length > (tab == null ? 2 : 1)) throw new CliError(`too many words; usage: ${usage}`);
+      // The tab is settled first, so a word that is neither a tab nor a file says so instead of waiting on stdin.
       const info = await call("GET", `/api/artifacts/${enc(id)}/doc`);
-      const t = tab ? info.tabs.find((x) => x.id === tab || x.title.toLowerCase() === tab.toLowerCase()) : info.tabs[0];
-      if (!t) throw new CliError(`no tab ${tab}; the tabs are ${info.tabs.map((x) => x.id).join(", ")}`);
-      const r = await call("PUT", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`, { markdown: text, client: "cli", as: "agent", name: AGENT });
-      return show(r, `${id}\t${t.id}\t${r.unchanged ? "unchanged" : "written"}`);
+      const tabOf = (name) => info.tabs.find((x) => x.id === name || x.title.toLowerCase() === String(name).toLowerCase());
+      const tabs = info.tabs.map((x) => `${x.id} (${x.title})`).join(", ");
+      let from = "-";
+      if (tab != null) from = rest[0] ?? "-";
+      else if (rest.length === 2) [tab, from] = rest;
+      else if (rest.length === 1 && rest[0] !== "-") {
+        const isTab = !!tabOf(rest[0]), isFile = fs.existsSync(rest[0]);
+        if (isTab && isFile) throw new CliError(`${rest[0]} is a tab of this doc and a file here; say which: --tab ${JSON.stringify(rest[0])} writes into that tab, and <tab> <file> takes the text from a file`);
+        if (!isTab && !isFile) throw new CliError(`${rest[0]} is neither a tab of this doc nor a file here; the tabs are ${tabs}`);
+        if (isTab) tab = rest[0]; else from = rest[0];
+        if (isFile && info.tabs.length > 1) throw new CliError(`which tab does ${rest[0]} go in? The tabs are ${tabs}: openrender doc-write ${id} <tab> ${rest[0]}`);
+      }
+      const t = tab ? tabOf(tab) : info.tabs[0];
+      if (!t) throw new CliError(`no tab ${tab}; the tabs are ${tabs}`);
+      const text = (await input(from, { empty })).toString("utf8");
+      const now = await call("GET", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`);
+      if (base == null && !force && now.markdown.trim() && now.markdown !== text) throw new CliError(unread(`tab ${t.id}`, `openrender doc ${id} ${t.id}`));
+      const r = await call("PUT", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`, { markdown: text, base: base ?? (force ? undefined : now.hash), client: "cli", as: "agent", name: AGENT });
+      return show(r, `${id}\t${t.id}\t${r.unchanged ? "unchanged" : "written"}\tbase ${r.hash}`);
     }
 
     case "doc-edit": {
@@ -568,11 +625,7 @@ async function main(argv) {
       const suggest = option(args, "--suggest", { flag: true });
       need(args, 1, "openrender doc-edit <id> [--tab t] [--suggest] [file|-]");
       const [id, from = "-"] = args;
-      let text;
-      if (from === "-") text = (await readStdin()).toString("utf8");
-      else {
-        try { text = fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
-      }
+      const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the edits must be JSON: a list of edits, or {\"edits\": [...]}"); }
       if (!Array.isArray(list)) list = list?.edits;
