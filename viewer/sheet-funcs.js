@@ -120,6 +120,16 @@ function lift(fn, argc = 1) {
     return out;
   };
 }
+// The same for a function that takes ranges and one value side by side: an array where at(i) holds gives one result per
+// item (=SUMIF(A:A,{"x","y"},B:B), =LARGE(A:A,{1,2,3})). The ranges are read once.
+const spread = (at, fn) => (args, X) => {
+  const lifted = args.map((a, i) => at(i) && many(a) && toArr(a, X)), arrs = lifted.filter(Boolean);
+  if (!arrs.length) return fn(args, X);
+  const reads = new Map();
+  const once = Object.create(X, { read: { value: (ref) => { let v = reads.get(ref); if (!v) reads.set(ref, (v = X.read(ref))); return v; } } });
+  const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
+  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), once), X)));
+};
 const firstErr = (...v) => v.find(isErr);
 const num1 = (fn) => lift(([a]) => { const n = toNum(a); return isErr(n) ? n : fn(n); });
 const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
@@ -237,8 +247,8 @@ def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) 
 def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => { let k = 0; for (const { v } of each(a.slice(0, 1), X)) if (v == null || v === "") k++; return k; });
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; });
 def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
-def("LARGE", "range, k", "The k-th largest number.", (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; });
-def("SMALL", "range, k", "The k-th smallest number.", (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; n.sort((x, y) => x - y); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; });
+def("LARGE", "range, k", "The k-th largest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
+def("SMALL", "range, k", "The k-th smallest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; n.sort((x, y) => x - y); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
 def("SUMPRODUCT", "array1, [array2, …]", "Multiplies the arrays item by item and adds the results.", (a, X) => {
   const arrs = a.map((x) => toArr(x, X));
   const R = arrs[0].length, C = arrs[0][0]?.length || 0;
@@ -261,47 +271,48 @@ def("LOG10", "value", "The base-10 logarithm.", num1((n) => (n <= 0 ? E.NUM : Ma
 def("PI", "", "The number π.", () => Math.PI);
 
 // Conditional sums and counts
-def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", (a, X) => {
+def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   const r = toArr(a[0], X), test = criterion(scalar(a[1], X)), s = a[2] != null ? toArr(a[2], X) : r;
   let t = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") t += v; }
   return t;
-});
-def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds the cells that meet every condition.", (a, X) => {
+}));
+def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds the cells that meet every condition.", spread((i) => i > 0 && i % 2 === 0, (a, X) => {
   const s = toArr(a[0], X), pairs = ifsCollect(a, X, 1);
   let t = 0;
   for (let i = 0; i < s.length; i++) for (let j = 0; j < s[i].length; j++) if (matchAll(pairs, i, j)) { const v = s[i][j]; if (isErr(v)) return v; if (typeof v === "number") t += v; }
   return t;
-});
-def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", (a, X) => {
+}));
+def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   const r = toArr(a[0], X), test = criterion(scalar(a[1], X));
   let k = 0;
   for (const row of r) for (const v of row) if (test(v)) k++;
   return k;
-});
-def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cells that meet every condition.", (a, X) => {
+}));
+def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cells that meet every condition.", spread((i) => i % 2 === 1, (a, X) => {
   const pairs = ifsCollect(a, X, 0);
   if (!pairs.length) return E.VALUE;
   let k = 0;
   const R = pairs[0][0].length, C = pairs[0][0][0]?.length || 0;
   for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) if (matchAll(pairs, i, j)) k++;
   return k;
-});
-def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells that meet a condition.", (a, X) => {
+}));
+def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   const r = toArr(a[0], X), test = criterion(scalar(a[1], X)), s = a[2] != null ? toArr(a[2], X) : r;
   let t = 0, k = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") { t += v; k++; } }
   return k ? t / k : E.DIV0;
-});
+}));
 
 // Logic
-def("IF", "condition, value_if_true, [value_if_false]", "One value when the condition holds, another when not.", lift(([c, y, n]) => { const b = toBool(c); if (isErr(b)) return b; return b ? (y === undefined ? true : y) : (n === undefined ? false : n); }, 1));
+const choose = ([c, y, n]) => { const b = toBool(c); if (isErr(b)) return b; return b ? (y === undefined ? true : y) : (n === undefined ? false : n); };
+def("IF", "condition, value_if_true, [value_if_false]", "One value when the condition holds, another when not.", (a, X) => (many(a[0]) ? lift(choose, 3)(a, X) : choose([scalar(a[0], X), a[1], a[2]])));
 def("IFS", "condition1, value1, [condition2, value2, …]", "The value for the first condition that holds.", (a, X) => {
   for (let i = 0; i + 1 < a.length; i += 2) { const b = toBool(scalar(a[i], X)); if (isErr(b)) return b; if (b) return a[i + 1]; }
   return E.NA;
 });
-def("IFERROR", "value, value_if_error", "The value, or another when it is an error.", (a, X) => { const v = a[0]; if (isArr(v) || (isRef(v) && !v.single)) return toArr(v, X).map((row) => row.map((x) => (isErr(x) ? scalar(a[1], X) ?? 0 : x))); const s = scalar(v, X); return isErr(s) ? (a[1] === undefined ? 0 : a[1]) : v; });
-def("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", (a, X) => { const s = scalar(a[0], X); return s === E.NA ? a[1] : a[0]; });
+def("IFERROR", "value, value_if_error", "The value, or another when it is an error.", (a, X) => { const v = a[0]; if (many(v)) return lift(([x, y]) => (isErr(x) ? y ?? 0 : x), 2)([v, a[1]], X); const s = scalar(v, X); return isErr(s) ? (a[1] === undefined ? 0 : a[1]) : v; });
+def("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", (a, X) => { if (many(a[0])) return lift(([x, y]) => (x === E.NA ? y ?? 0 : x), 2)(a, X); return scalar(a[0], X) === E.NA ? a[1] : a[0]; });
 const bools = (a, X) => { const out = []; for (const { v, ref } of each(a, X)) { if (isErr(v)) return v; if (ref && (v == null || typeof v === "string")) continue; const b = toBool(v); if (isErr(b)) return b; out.push(b); } return out; };
 def("AND", "logical1, [logical2, …]", "TRUE when every argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.every(Boolean) : E.VALUE; });
 def("OR", "logical1, [logical2, …]", "TRUE when any argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.some(Boolean) : E.VALUE; });
@@ -320,11 +331,11 @@ def("ISNA", "value", "TRUE for #N/A.", lift(([v]) => v === E.NA));
 def("NA", "", "The error #N/A.", () => E.NA);
 def("ROWS", "range", "How many rows the range has.", (a, X) => (isRef(a[0]) ? a[0].rows : toArr(a[0], X).length));
 def("COLUMNS", "range", "How many columns the range has.", (a, X) => (isRef(a[0]) ? a[0].cols : toArr(a[0], X)[0]?.length || 0));
-def("ROW", "[cell]", "The row number.", (a, X) => (a[0] && isRef(a[0]) ? a[0].r1 + 1 : X.here.r + 1));
-def("COLUMN", "[cell]", "The column number.", (a, X) => (a[0] && isRef(a[0]) ? a[0].c1 + 1 : X.here.c + 1));
+def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : toArr(a[0], X).map((_, r) => [a[0].r1 + r + 1])));
+def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [toArr(a[0], X)[0].map((_, c) => a[0].c1 + c + 1)]));
 
 // Lookups
-def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first column and gives the value in another column.", (a, X) => {
+def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first column and gives the value in another column.", spread((i) => i === 0 || i === 2, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const t = toArr(a[1], X), idx = toNum(scalar(a[2], X)); if (isErr(idx)) return idx;
   const sorted = a[3] === undefined ? true : toBool(scalar(a[3], X));
@@ -333,8 +344,8 @@ def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first co
   if (Math.trunc(idx) > (t[0]?.length || 0)) return E.REF;
   const i = lookupIn(t.map((r) => r[0]), key, sorted ? 1 : 0);
   return i < 0 ? E.NA : t[i][Math.trunc(idx) - 1] ?? null;
-});
-def("HLOOKUP", "search_key, range, index, [is_sorted]", "Looks along the first row and gives the value in another row.", (a, X) => {
+}));
+def("HLOOKUP", "search_key, range, index, [is_sorted]", "Looks along the first row and gives the value in another row.", spread((i) => i === 0 || i === 2, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const t = toArr(a[1], X), idx = toNum(scalar(a[2], X)); if (isErr(idx)) return idx;
   const sorted = a[3] === undefined ? true : toBool(scalar(a[3], X));
@@ -343,8 +354,8 @@ def("HLOOKUP", "search_key, range, index, [is_sorted]", "Looks along the first r
   if (Math.trunc(idx) > t.length) return E.REF;
   const i = lookupIn(t[0] || [], key, sorted ? 1 : 0);
   return i < 0 ? E.NA : t[Math.trunc(idx) - 1][i] ?? null;
-});
-def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_mode], [search_mode]", "Finds a value and gives what sits beside it.", (a, X) => {
+}));
+def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_mode], [search_mode]", "Finds a value and gives what sits beside it.", spread((i) => i === 0, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const look = toArr(a[1], X), res = toArr(a[2], X);
   const vertical = look.length > 1 || (look[0]?.length || 0) === 1;
@@ -369,16 +380,16 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
   if (i < 0) return a[3] != null ? a[3] : E.NA;
   if (vertical) return res.length === 1 && list.length > 1 ? E.VALUE : res[i]?.length === 1 ? res[i][0] : [res[i] || []];
   return res.map((r) => [r[i] ?? null]).length === 1 ? res[0][i] ?? null : res.map((r) => [r[i] ?? null]);
-});
-def("MATCH", "search_key, range, [type]", "The position of a value in a row or column.", (a, X) => {
+}));
+def("MATCH", "search_key, range, [type]", "The position of a value in a row or column.", spread((i) => i === 0, (a, X) => {
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const t = toArr(a[1], X);
   const list = t.length > 1 ? t.map((r) => r[0]) : t[0] || [];
   const type = a[2] === undefined ? 1 : toNum(scalar(a[2], X)); if (isErr(type)) return type;
   const i = lookupIn(list, key, type > 0 ? 1 : type < 0 ? -1 : 0);
   return i < 0 ? E.NA : i + 1;
-});
-def("INDEX", "range, row, [column]", "The value at a row and column of the range.", (a, X) => {
+}));
+def("INDEX", "range, row, [column]", "The value at a row and column of the range.", spread((i) => i === 1 || i === 2, (a, X) => {
   const r = a[1] == null ? 0 : toNum(scalar(a[1], X)), c = a[2] == null ? 0 : toNum(scalar(a[2], X));
   if (firstErr(r, c)) return firstErr(r, c);
   if (isRef(a[0])) {
@@ -394,11 +405,10 @@ def("INDEX", "range, row, [column]", "The value at a row and column of the range
   const t = toArr(a[0], X);
   let row = Math.trunc(r), col = Math.trunc(c);
   if (t.length === 1 && a[2] == null) { col = row; row = 1; }
-  if (row < 1 && t.length === 1) row = 1;
-  if (col < 1 && (t[0]?.length || 0) === 1) col = 1;
-  const v = t[row - 1]?.[col - 1];
-  return v === undefined ? E.REF : v;
-});
+  if (row < 0 || col < 0 || row > t.length || col > (t[0]?.length || 0)) return E.REF;
+  const rows = row ? [t[row - 1]] : t;
+  return col ? rows.map((x) => [x[col - 1]]) : rows;
+}));
 
 // Text
 def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X)) { if (isErr(v)) return v; s += toStr(v, X.locale); } return s; });

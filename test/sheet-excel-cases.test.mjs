@@ -121,3 +121,13 @@ test("an empty cell in a range is empty in array math, not #N/A", () => table([[
   ['=SUMPRODUCT((A1:A4="x")*B1:B4)', 17], ["=SUM(B1:B4*2)", 44], ["=SUM(LEN(A1:A4))", 3], ["=SUMPRODUCT(--ISBLANK(B1:B4))", 1], ["=SUM(-B1:B4)", -22],
   ['=SUMPRODUCT(--(A1:A4<>""))', 3], ["=SUM({1,2}*{1;2;3})", 18], ["=ISNA(INDEX({1,2,3}*{1,2},1,3))", true],
 ]));
+
+test("an array or a range where a function takes one value gives a result for each item", () => table([["x", 1], ["y", 2], ["z", 4], ["x", 8], [null, null]], [
+  ['=SUM(SUMIF(A1:A5,{"x","y"},B1:B5))', 11], ['=SUM(COUNTIF(A1:A5,{"x","z"}))', 3], ['=SUM(SUMIFS(B1:B5,A1:A5,{"x","y"},B1:B5,">1"))', 10], ['=SUM(COUNTIFS(A1:A5,{"x","y"}))', 3],
+  ["=SUMPRODUCT(1/COUNTIF(A1:A4,A1:A4))", 3], ["=SUM(LARGE(B1:B5,{1,2}))", 12], ["=SUM(SMALL(B1:B5,{1,2}))", 3],
+  ["=SUM(VLOOKUP({\"y\",\"z\"},A1:B5,2,FALSE))", 6], ["=SUM(XLOOKUP({\"y\",\"z\"},A1:A5,B1:B5))", 6], ["=SUM(MATCH({2,4},B1:B4,0))", 5], ["=SUM(INDEX(B1:B5,{1,3}))", 5],
+  ['=SUM(IF(A1:A5="x",B1:B5,0))', 9], ["=SUM(IF(B1:B4>1,1))", 3], ["=SUM(IFERROR(1/{1,0,2},9))", 10.5], ["=COUNT(IFNA(MATCH({1,3},B1:B4,0),0))", 2],
+  ["=SUMPRODUCT((MOD(ROW(B1:B4),2)=0)*B1:B4)", 10], ["=SUM(COLUMN(A1:C1))", 6], ["=ROW(B3)", 3],
+  ["=SUM(INDEX({1,2;3,4},0,2))", 6], ["=SUM(INDEX({1,2;3,4},2))", 7], ["=INDEX({1,2;3,4},3,1)", "#REF!"], ["=INDEX({5,6,7},2)", 6],
+  ["=IF(TRUE,B2,0)", 2], ["=SUM(IF(TRUE,B1:B4,0))", 15],
+]));
