@@ -295,7 +295,12 @@ export function initEdit(D) {
     // A right press pans from anywhere on the canvas, a selection's handles included.
     const right = rightPress(e);
     if (e.target.closest(right ? "#float-bar, .pop, .board-label, .note-edit, .menu" : "#float-bar, .handle, .pop, .board-label, .note-edit, .menu")) return;
-    if (E.editing) { finishEdit(); return; }
+    if (E.editing) {
+      // A double-tap on a note: its first tap opened it, the second lands on it too, and typing goes on.
+      if (e.pointerType === "touch" && E.editing.id && hitTest(D.toWorld(e.clientX, e.clientY))?.key === "n:" + E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.ta); return; }
+      finishEdit();
+      return;
+    }
     if (E.act) return;
     closePop();
     const playing = D.playing();
@@ -873,6 +878,7 @@ export function initEdit(D) {
     if (hit?.key && keyType(hit.key) === "note") {
       const id = keyName(hit.key), n = S.data.notes[id];
       const kind = kindOf(n);
+      if (E.editing?.id === id) return;      // a double-tap's first tap opened it already
       if ((kind === "sticky" || kind === "title1") && !D.readOnly) startEdit({ id, note: n });
       return;
     }

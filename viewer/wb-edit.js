@@ -260,7 +260,13 @@ export function initBoardEdit(D) {
     const right = rightPress(e);
     if (e.target.closest(right ? "#float-bar, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']"
       : "#float-bar, .handle, .wb-dot, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']")) return;
-    if (E.editing) { finishEdit(); return; }
+    if (E.editing) {
+      // A double-tap: its first tap opened the words, the second lands on the same item, and typing goes on. (Ending it
+      // there left iPhone Safari with half a page: it had begun to make room for the keyboard.)
+      if (e.pointerType === "touch" && hitTest(D.toWorld(e.clientX, e.clientY)) === E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.target); return; }
+      finishEdit();
+      return;
+    }
     if (E.act) return;
     closePop();
     closeTrays();
@@ -923,6 +929,7 @@ export function initBoardEdit(D) {
     const it = item(hit);
     if (it.locked) return;
     if (it.kind === "table") { const c = more.cellAt(hit, w); if (c) { setSel([hit]); more.editCell(hit, c.r, c.c); } return; }
+    if (E.editing?.id === hit) return;      // a double-tap's first tap opened it already
     if (TEXTY.has(it.kind) || it.kind === "connector") { setSel([hit]); startEdit(hit); }
     else if (it.kind === "section" && inBox(w, titleBox(it))) { setSel([hit]); startEdit(hit); }
   });

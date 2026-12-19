@@ -114,6 +114,21 @@ test("the sticker picker doesn't raise the keyboard on a phone, and its words ar
   net.touch = true;
 });
 
+test("a double-tap on a sticky opens it once: the second tap, on the sticky, goes on typing", () => {
+  key("Escape");
+  globalThis.openRender.setView(1, 0, 0);
+  const tap = (x, y) => { for (const t of ["pointerdown", "pointerup"]) fire(stage, t, { ...at(x, y), pointerType: "touch" }); };
+  tap(20, 20);
+  assert.equal(open(), undefined, "the first tap selects");
+  tap(20, 20);
+  const t = open();
+  assert.ok(t, "a tap on the selected one opens it");
+  tap(20, 20); fire(stage, "dblclick", at(20, 20));
+  assert.equal(open(), t);
+  tap(500, 20);
+  assert.equal(open(), undefined, "a tap elsewhere ends it");
+});
+
 test("two fingers zoom the board also when the first one lands on the words being typed, which stay open", () => {
   globalThis.openRender.setView(1, 0, 0);
   fire(stage, "dblclick", at(310, 610));
