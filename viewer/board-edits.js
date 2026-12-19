@@ -212,7 +212,7 @@ const change = (text, path, style) => ({ path, tag: B.nodeAt(B.parse(text), path
 export function elementEdits(text, path, action, arg = {}) {
   const root = B.parse(text);
   const n = B.nodeAt(root, path);
-  if (!n) throw new B.ChangeError("that element is not in the board any more");
+  if (!n) throw new B.ChangeError("that element isn't there any more");
   const parent = path.slice(0, -1), i = path[path.length - 1];
   const outer = text.slice(n.start, n.end);
   const st = decls(text, path);
@@ -279,7 +279,7 @@ export function elementEdits(text, path, action, arg = {}) {
 export function insertAt(text, parent, html, { at = null } = {}) {
   const root = B.parse(text);
   const p = parent.length ? B.nodeAt(root, parent) : B.bodyOf(root);
-  if (!p) throw new B.ChangeError("that element is not in the board any more");
+  if (!p) throw new B.ChangeError("that element isn't there any more");
   const index = B.kids(p).length;
   const edits = [{ op: "insert", parent, index, html }];
   const path = parent.concat(index);

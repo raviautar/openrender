@@ -120,7 +120,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   async function fetchText(file, how) {
     if (D.boardText) return D.boardText(file, how);   // a deck's: words the server doesn't have yet are in it (slides.js)
     const res = await fetch(D.boardUrl(file), { cache: "no-store" });
-    await checkFile(res, `could not read ${file}`);
+    await checkFile(res, "Couldn't read the artboard just now");
     return res.text();
   }
 
@@ -217,7 +217,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   async function enter(file, w) {
     const b = D.canvas.boards[file];
     if (!b) return;
-    if (!(await frameReady(file))) { toast("That board did not load"); return; }
+    if (!(await frameReady(file))) { toast("That didn't load. Try again in a moment."); return; }
     const run = await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y });
     if (!run) { if (!I.active) select(file, null); return; }
     if (I.active && I.file === file && pathKey(run) === pathKey(I.run) && I.node && textual()) { editText(); return; }
@@ -245,7 +245,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       D.item(I.file)?.el.classList.remove("inspect-editing");
       touchKeyboard.drop();
     }
-    if (!(await frameReady(file))) { toast("That board did not load"); return; }
+    if (!(await frameReady(file))) { toast("That didn't load. Try again in a moment."); return; }
     let m;
     try { m = await model(file); } catch (e) { toast(e.message, { error: true }); return; }
     if (!run) { const first = shown(m.nodes)[0]; if (!first) return; run = first.run; }
@@ -363,7 +363,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
   let nth = null;
   async function enterFirst(file) {
-    if (!(await frameReady(file))) { toast("That board did not load"); return false; }
+    if (!(await frameReady(file))) { toast("That didn't load. Try again in a moment."); return false; }
     const m = await model(file).catch(() => null);
     const items = m ? await inOrder(file, firstLevel(m.nodes)) : [];
     if (!items.length) return false;
@@ -575,7 +575,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     pop(anchor, (el) => {
       el.classList.add("form");
       if (I.info.tag !== "a") {
-        el.innerHTML = `<p class="pop-note">Select a link (an &lt;a&gt; element) to set where it goes.</p>`;
+        el.innerHTML = `<p class="pop-note">Select a link to set where it goes.</p>`;
         return;
       }
       el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;
@@ -846,9 +846,9 @@ export function initInspect(D, { readOnly = false } = {}) {
       at.last = e;
       if (res?.status === 409) continue;
       if (later(res?.ok ? 0 : res?.status, j?.error)) { at.sent = e; return { later: j?.error || null }; }
-      return no(`Not saved: ${j?.error || "the server said no"}`, res?.status >= 500);
+      return no(`Not saved: ${j?.error || "something went wrong"}`, res?.status >= 500);
     }
-    return no("Not saved: the board keeps changing; try again", true);
+    return no("Not saved: it keeps changing. Try again.", true);
   }
   function written(file, { text, next, before, edits, checked, select, paths }) {
     const m = models.get(file);
@@ -1147,7 +1147,7 @@ export function initInspect(D, { readOnly = false } = {}) {
 export function linkTyped(v) {
   const typed = String(v || "").trim(), to = htmlHref(typed);
   if (!typed || to) return to;
-  toast("That is not a web address", { error: true });
+  toast("That isn't a web address. Paste the whole link.", { error: true });
   return false;
 }
 

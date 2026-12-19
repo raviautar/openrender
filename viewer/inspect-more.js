@@ -173,12 +173,12 @@ export function initInspectMore(X) {
   async function addTable(file, w, width = null) {
     if (X.readOnly) { toast(RO); return; }
     const b = D.canvas.boards[file];
-    if (!b || !(await X.frameReady(file))) { toast("That board did not load"); return; }
+    if (!b || !(await X.frameReady(file))) { toast("That artboard didn't load. Try again in a moment."); return; }
     const x = w.x - b.x, y = w.y - b.y;
     const drop = await X.ask(file, "drop", { x, y });
-    if (!drop) { toast("That board did not answer: ask your agent to add the table"); return; }
+    if (!drop) { toast("That artboard didn't answer. Try again, or ask your agent to add the table."); return; }
     const parent = await srcOfRun(file, drop.path);
-    if (!parent) { toast("A script made that part of the board: ask your agent to change it"); return; }
+    if (!parent) { toast("A script made that part: ask your agent to change it"); return; }
     const at = drop.abs ? { left: x - drop.rect.x, top: y - drop.rect.y } : null;
     await X.commitEdits(file, (text) => {
       const r = T.insertAt(text, parent, T.tableHtml({ at, width }));
@@ -192,7 +192,7 @@ export function initInspectMore(X) {
   async function addDrawn(file, kind, g) {
     if (X.readOnly) { toast(RO); return false; }
     const b = D.canvas.boards[file];
-    if (!b || !(await X.frameReady(file))) { toast("That board did not load"); return false; }
+    if (!b || !(await X.frameReady(file))) { toast("That artboard didn't load. Try again in a moment."); return false; }
     const html = T.drawnHtml(kind, { left: g.x - b.x, top: g.y - b.y, w: g.w, h: g.h });
     const label = kind === "text" ? "New text" : kind === "oval" ? "New ellipse" : "New rectangle";
     const res = await X.commitEdits(file, (text) => T.insertAt(text, T.topParent(text), html), label, { edit: kind === "text" });
@@ -357,7 +357,7 @@ export function initInspectMore(X) {
   async function run(action, label, arg = {}) {
     if (!guard()) return;
     const src = I.src;
-    if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("That is the board itself"); return; }
+    if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("Select something inside it first"); return; }
     await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
   }
 
@@ -414,18 +414,18 @@ export function initInspectMore(X) {
   async function copyPng() {
     if (!I.active) return;
     const i = await serverInfo();
-    if (!i.export) { toast("Copy as PNG needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+    if (!i.export) { toast("Copy as PNG needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
     const r = I.info.rect;
     const busy = toast("Taking the picture…", { ms: 60000 });
     const png = fetch(`/api/artifacts/${encodeURIComponent(D.id)}/export`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ board: I.file, rect: { x: r.x, y: r.y, w: r.w, h: r.h } }),
-    }).then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText); return res.blob(); });
+    }).then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "something went wrong"); return res.blob(); });
     let ok = false;
     try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); ok = true; } catch (e) { ok = false; }
     busy.remove();
     if (ok) toast("Copied as PNG");
-    else png.then(() => toast("The picture is taken, but this browser did not let it onto the clipboard", { error: true }), (e) => toast(`Not copied: ${e.message}`, { error: true }));
+    else png.then(() => toast("This browser didn't let the picture onto the clipboard. Use Export instead.", { error: true }), (e) => toast(`Couldn't copy it: ${e.message}`, { error: true }));
   }
 
   async function copySvg() {
@@ -434,13 +434,13 @@ export function initInspectMore(X) {
     if (!s) return;
     const svg = T.svgOf(s.html, s.w, s.h);
     const ok = await writeClip({ "text/plain": svg });
-    toast(ok ? "Copied as SVG" : "Not copied", { error: !ok });
+    toast(ok ? "Copied as SVG" : "Couldn't copy it: this browser didn't allow it", { error: !ok });
   }
 
   async function copyHtml() {
     const html = await outer();
     const ok = await writeClip({ "text/plain": html, "text/html": html });
-    toast(ok ? "Copied as HTML" : "Not copied", { error: !ok });
+    toast(ok ? "Copied as HTML" : "Couldn't copy it: this browser didn't allow it", { error: !ok });
   }
 
   function copyProps() {
@@ -463,7 +463,7 @@ export function initInspectMore(X) {
       const drop = await X.ask(file, "drop", M.menuAt);
       if (!drop) return;
       const parent = await srcOfRun(file, drop.path);
-      if (!parent) { toast("A script made that part of the board: ask your agent to change it"); return; }
+      if (!parent) { toast("A script made that part: ask your agent to change it"); return; }
       const at = drop.abs ? { left: M.menuAt.x - drop.rect.x, top: M.menuAt.y - drop.rect.y } : null;
       await X.commitEdits(file, (text) => T.insertAt(text, parent, html, { at }), "Paste");
       return;

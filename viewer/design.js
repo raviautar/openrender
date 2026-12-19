@@ -140,7 +140,7 @@ export async function startDesign(artifact) {
 
 async function fetchCanvas() {
   const res = await fetch(artifactReadUrl(S.a.id, "canvas"));
-  if (!res.ok) throw new Error(`could not read ${S.index} (${res.status})`);
+  if (!res.ok) throw new Error("OpenRender couldn't read the design. Reload the page to try again.");
   return res.json();
 }
 
@@ -404,7 +404,7 @@ function updateEmpty() {
   el.innerHTML = anything
     ? `<div class="card"><p>Nothing on this page yet.</p>${draw}</div>`
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
-        <p class="how-connect">Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p></div>`;
+        <p class="how-connect">No agent connected yet? Claude Code has an OpenRender plugin. Any other agent can start with <code>openrender help</code> in a terminal.</p></div>`;
   if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
 }
 
@@ -412,7 +412,7 @@ function updateEmpty() {
 const onHosted = fetch("/api/info").then((r) => r.json()).then((i) => !!i.hosted).catch(() => false);
 function connectHere(el) {
   const how = el.querySelector(".card code")?.closest("p");
-  if (how) how.innerHTML = `Give your agent a token on <a href="/connect">Connect your agent</a> and it builds right here.`;
+  if (how) how.innerHTML = `No agent connected yet? <a href="/connect">Connect your agent</a> and it builds right here.`;
 }
 
 // ---------- board names: the board's title above it, at a size that does not change with the zoom
@@ -1455,7 +1455,7 @@ async function boardHtmls(files) {
   await Promise.all(files.map(async (f) => {
     let r;
     try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
-    try { await checkFile(r, "an artboard could not be read"); } catch (e) { if (e.status === 404 && !isLater(e.status, e.message)) return; throw e; }
+    try { await checkFile(r, "an artboard couldn't be read"); } catch (e) { if (e.status === 404 && !isLater(e.status, e.message)) return; throw e; }
     out[f] = await r.text();
   }));
   return out;

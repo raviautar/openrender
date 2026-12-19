@@ -233,7 +233,7 @@ export function initPanel(host, hooks = {}) {
     const w = String(words || "").replace(/\s+/g, " ").trim();
     el.innerHTML = `<span class="lcaret">${caret ? icon(caret === "open" ? "down" : "right", 12) : ""}</span><span class="lic">${icon(ic, 13)}</span>`
       + `<span class="lname">${esc(label)}</span>${w ? `<span class="lwords">“${esc(w.length > 40 ? w.slice(0, 39) + "…" : w)}”</span>` : ""}`
-      + (made ? '<span class="ltag" title="Made by a script: not in the file">script</span>' : "")
+      + (made ? '<span class="ltag" title="Made by a script: ask your agent to change it">script</span>' : "")
       + (locked ? `<span class="llock" role="img" aria-label="Locked">${icon("lock", 11)}</span>` : "");
     return el;
   }
@@ -347,7 +347,7 @@ export function initPanel(host, hooks = {}) {
       const x = document.createElement("button");
       x.type = "button";
       x.className = "text-btn sp-row-btn";
-      x.innerHTML = `${icon("download", 15)}Board as PNG`;
+      x.innerHTML = `${icon("download", 15)}Artboard as PNG`;
       x.addEventListener("click", () => hooks.exportBoard(file));
       ex.append(x);
     }
@@ -361,7 +361,7 @@ export function initPanel(host, hooks = {}) {
     const head = document.createElement("div");
     head.className = "sp-banner-wrap";
     if (inside.readOnly) head.append(banner("Read-only. Duplicate to edit.", "Duplicate to edit", () => hooks.duplicate?.()));
-    else if (!st.src) head.append(banner("Made by a script: it is not in the board's file.", "Ask agent", () => hooks.ask?.(`About ${inside.describe()} in ${boardName(st.file)}: `)));
+    else if (!st.src) head.append(banner("A script made this. Ask your agent to change it.", "Ask agent", () => hooks.ask?.(`About ${inside.describe()} in ${boardName(st.file)}: `)));
     else if (n?.locked) head.append(banner("Locked.", "Unlock", () => inside.commit({ attrs: { "data-oa-locked": null } }, "Unlock", { lockToggle: true })));
     if (head.childNodes.length) body.append(head);
 
@@ -437,7 +437,7 @@ export function initPanel(host, hooks = {}) {
         wordIn(c["letter-spacing"] === "normal" ? "normal" : c["letter-spacing"], "letter spacing", (v) => inside.commit({ style: { "letter-spacing": v || null } }, "Letter spacing"), ro, "letterSpacing"),
       );
       s.append(field("Spacing", sp));
-      s.append(field("Color", colorIn(c.color, (v) => inside.commit({ style: { color: v } }, "Text colour"), ro)));
+      s.append(field("Colour", colorIn(c.color, (v) => inside.commit({ style: { color: v } }, "Text colour"), ro)));
       const ta = document.createElement("div");
       ta.className = "sp-seg";
       for (const [ic, v, label] of [["alignLeft", "left", "Left"], ["alignCenter", "center", "Centre"], ["alignRight", "right", "Right"], ["alignJustify", "justify", "Justify"]]) {
@@ -556,7 +556,7 @@ export function initPanel(host, hooks = {}) {
       const x = document.createElement("button");
       x.type = "button";
       x.className = "text-btn sp-row-btn";
-      x.innerHTML = `${icon("download", 15)}Board as PNG`;
+      x.innerHTML = `${icon("download", 15)}Artboard as PNG`;
       x.addEventListener("click", () => hooks.exportBoard(st.file));
       ex.append(x);
     }
@@ -568,7 +568,7 @@ export function initPanel(host, hooks = {}) {
     const apart = P.sides[prop] ?? !same;
     const wrap = document.createElement("div");
     wrap.className = "sp-sides";
-    const toggle = iconBtn("sides", "Set the sides apart", () => { P.sides[prop] = !apart; render(); }, false);
+    const toggle = iconBtn("sides", "Set each side separately", () => { P.sides[prop] = !apart; render(); }, false);
     toggle.setAttribute("aria-pressed", String(apart));
     if (!apart) {
       wrap.append(numIn(vals[0], "px", (v) => inside.commit({ style: { [prop]: v + "px", ...Object.fromEntries(["top", "right", "bottom", "left"].map((s) => [`${prop}-${s}`, null])) } }, label), ro, { min: prop === "padding" ? 0 : -9999 }), toggle);
@@ -588,7 +588,7 @@ export function initPanel(host, hooks = {}) {
     const apart = P.sides.radius ?? !same;
     const wrap = document.createElement("div");
     wrap.className = "sp-sides";
-    const toggle = iconBtn("corners", "Set the corners apart", () => { P.sides.radius = !apart; render(); }, false);
+    const toggle = iconBtn("corners", "Set each corner separately", () => { P.sides.radius = !apart; render(); }, false);
     toggle.setAttribute("aria-pressed", String(apart));
     if (!apart) wrap.append(numIn(vals[0], "px", (v) => inside.commit({ style: { "border-radius": v + "px", ...Object.fromEntries(corners.map((k) => [`border-${k}-radius`, null])) } }, "Radius"), ro, { min: 0 }), toggle);
     else {
@@ -617,7 +617,7 @@ export function initPanel(host, hooks = {}) {
     const words = String(info.text || "").replace(/\s+/g, " ").trim();
     head.innerHTML = `<code>&lt;${esc(info.tag)}&gt;</code>${words ? ` <span class="faint">“${esc(words.length > 40 ? words.slice(0, 39) + "…" : words)}”</span>` : ""}`;
     body.append(head);
-    if (!st.src) body.append(banner("Made by a script: it is not in the board's file.", "Ask agent", () => hooks.ask?.(`About ${inside.describe()} in ${boardName(st.file)}: `)));
+    if (!st.src) body.append(banner("A script made this. Ask your agent to change it.", "Ask agent", () => hooks.ask?.(`About ${inside.describe()} in ${boardName(st.file)}: `)));
     else if (inside.readOnly) body.append(banner("Read-only. Duplicate to edit.", "Duplicate to edit", () => hooks.duplicate?.()));
     if (info.leaf) {
       const w = document.createElement("textarea");
@@ -625,16 +625,16 @@ export function initPanel(host, hooks = {}) {
       w.value = info.text || "";
       w.rows = Math.min(6, Math.max(1, w.value.split("\n").length));
       w.readOnly = ro;
-      w.setAttribute("aria-label", "Words");
+      w.setAttribute("aria-label", "Text");
       onCommit(w, () => { if (w.value !== info.text) inside.commit({ text: w.value }, "Edit text"); }, true);
       const lab = document.createElement("div");
       lab.className = "sp-code-label";
-      lab.textContent = "Words";
+      lab.textContent = "Text";
       body.append(lab, w);
     }
     const lab = document.createElement("div");
     lab.className = "sp-code-label";
-    lab.innerHTML = `Style <span class="faint">${ro ? "" : "· applies on blur or " + (navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+") + "Enter"}</span>`;
+    lab.innerHTML = `Style <span class="faint">${ro ? "" : "· saved when you click away or press " + (navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+") + "Enter"}</span>`;
     const css = document.createElement("textarea");
     css.className = "sp-code";
     css.spellcheck = false;
@@ -730,7 +730,7 @@ export function initPanel(host, hooks = {}) {
     const foot = document.createElement("div");
     foot.className = "sp-tweaks-foot";
     const changed = Object.keys(T.values).length > 0;
-    foot.innerHTML = `<span class="faint">${changed ? "Your values show on every board" : "The agent's values"}</span>`;
+    foot.innerHTML = `<span class="faint">${changed ? "Your values show on every artboard" : "Your agent's values"}</span>`;
     const reset = document.createElement("button");
     reset.type = "button";
     reset.className = "text-btn";
@@ -771,13 +771,13 @@ export function initPanel(host, hooks = {}) {
     }
     if (P.sys.loading) { s.append(note("Loading…", 0)); return; }
     const opts = [["None", ""], ...P.sys.list.map((a) => [a.title, a.id])];
-    if (P.sys.cur && !P.sys.list.some((a) => a.id === P.sys.cur)) opts.push([`${P.sys.cur} (gone)`, P.sys.cur]);
+    if (P.sys.cur && !P.sys.list.some((a) => a.id === P.sys.cur)) opts.push([`${P.sys.cur} (deleted)`, P.sys.cur]);
     s.append(field("Uses", select(opts, P.sys.cur, async (v) => {
       try {
         const r = await fetch(`/api/artifacts/${encodeURIComponent(artifactId())}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ designSystem: v || null }) });
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not change it");
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Couldn't change it. Try again.");
         P.sys.cur = v;
-        toast(v ? `Uses ${opts.find((o) => o[1] === v)[0]} now: its tokens load in every ${slides ? "slide" : "board"}` : "Uses no design system now");
+        toast(v ? `Uses “${opts.find((o) => o[1] === v)[0]}” now: its colours and type are ready in every ${slides ? "slide" : "artboard"}` : "Uses no design system now");
         hooks.systemChanged?.(v);
       } catch (e) { toast(e.message, { error: true }); }
     }, P.sys.ro || !!inside?.readOnly, "design-system")));
