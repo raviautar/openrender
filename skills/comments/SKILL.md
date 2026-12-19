@@ -38,7 +38,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 
 - A comment whose premise is wrong (the number is right, the button is already there) gets what you found, with where to see it, and stays open. Don't change the work to fit it.
 - `note` in the answer of `list_comments` says when another agent is at work on the same artifact: take the threads it hasn't answered, and read the thread again before you reply.
-- Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question; `resolved: false` opens one again.
+- Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question; `resolved: false` opens one again. A resolved one leaves the open list and its pin; the user finds it under Resolved.
 - One reply per thread per round. Don't reply only to say you read it.
 - Chat messages are answered with `reply_to_comment` too; there is nothing to resolve.
 - `list_comments {id?, status}`: `open` (default: comments not resolved, and chat messages you haven't answered), `resolved` or `all`.

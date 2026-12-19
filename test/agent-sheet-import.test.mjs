@@ -79,6 +79,27 @@ test("a CSV becomes a new sheet named after the file, typed as a person would ty
   assert.equal((await client.call("GET", `/api/artifacts/${id}/sheet/versions`))[0].author.name, "Importer");
 });
 
+test("cells that stayed text among numbers are named, and a file from another country is told how to come in right", async () => {
+  const few = put("few.csv", "Item,Amount,Phone\nRent,12.50,06-1234\nBikes,-  3,06-1235\nTax,n/a,06-1236\nTea,2,06-1237\nJam,4,06-1238\nOil,5,06-1239\nBell,6,06-1240\nTyre,7,06-1241\n");
+  const said = await ok("import_sheet", { path: few });
+  assert.match(said, /so a sum leaves them out: B3 “-  3”, B4 “n\/a”\./);
+  assert.doesNotMatch(said, /country/);
+  const plain = await ok("import_sheet", { path: put("plain.csv", "Item,Amount\nRent,1\nTotal,n/a\n") });
+  assert.doesNotMatch(plain, /leaves|country/);
+
+  // A Dutch file: with the sheet's own country, 03/01 is the first of March and 1.250,00 a text.
+  const dutch = put("dutch.csv", "Export workshop\nDate;Item;Amount\n03/01/2026;Rent;-1.250,00\n18/01/2026;Bikes;1.875,50\n22/01/2026;Tea;22,10\n30/01/2026;Jam;1.412,75\n");
+  const first = await ok("import_sheet", { path: dutch }), id = idIn(first);
+  assert.match(first, /another country's way.*“18\/01\/2026”.*book\.update/s);
+  await ok("edit_sheet", { id, ops: [{ op: "book.update", locale: "nl-NL" }] });
+  const again = await ok("import_sheet", { path: dutch, id });
+  assert.doesNotMatch(again, /country|leaves/);
+  const tabs = Object.values((await client.call("GET", `/api/artifacts/${id}/sheet`)).sheets).map((s) => ["C3", "C4"].map((a) => s.cells[a].v));
+  assert.deepEqual(tabs, [["-1.250,00", "1.875,50"], [-1250, 1875.5]]);
+  // Kept as text because it was asked for: nothing to say.
+  assert.doesNotMatch(await ok("import_sheet", { path: dutch, text: true }), /country|leaves/);
+});
+
 test("text: true keeps every field as it is written", async () => {
   const id = idIn(await ok("import_sheet", { path: put("codes.tsv", "Code\tNote\n007\t=1+2\n12%\t'=SUM(A1)\n"), text: true, title: "Codes" }));
   const v = await values(id);

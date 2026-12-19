@@ -43,7 +43,7 @@ A table: `{"kind": "table", "rows": [["Option", "Votes"], ["A", "4"], ["B", "9"]
 
 ## Change
 
-- `update_items {id, items: [{id, ...fields}]}`; `null` takes a field off. A section that moves takes its items along. An item moved onto a section joins it and one moved off leaves it, and `notes` says so; `section` says it outright, `null` takes it out. The rest of a group doesn't move along: move each.
+- `update_items {id, items: [{id, ...fields}]}`; `null` takes a field off. A section that moves takes its items along. An item moved onto a section joins it and one moved off leaves it, and `notes` says so; `section` says it outright and, without `x` and `y`, puts the item in the section's grid (so a messy board is sorted with one call), `null` takes it out. Stickers lie loose: move one with what it was put on. The rest of a group doesn't move along: move each.
 - `page` moves an item to another page; a section takes what it holds. An item leaves a section that stays behind (give `section` too to put it in one there), and a connector whose ends are then on two pages goes. What would cover something there is placed clear of it.
 - A table takes all its `rows`: read them first, the user types in cells too. `whiteboard_ops` leaves the other cells alone: `{op: "table.cells", id, cells: {"1,0": "Ada"}}`, `{op: "row.add", id, at: 1, cells: ["Cy", "9"]}`, `row.remove`, `col.add`, `col.remove`. The fills and the heat map move along.
 - `connect {id, from, to, label?}` joins two items that are there. Leave sides out and it picks the ones that face each other. Connectors follow their items and keep clear of each other; leave 80 px or more between items for a label.

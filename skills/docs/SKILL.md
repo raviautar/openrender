@@ -41,7 +41,7 @@ CommonMark with GitHub task lists and tables, plus:
 
 | Block | Markdown |
 | --- | --- |
-| Callout | `> [!note] text` (also tip, important, warning, caution) |
+| Callout | `> [!note] text` (also tip, important, warning, caution); it has no title line, so start with **bold words** for one |
 | Toggle | `<details><summary>Title</summary>` then the inside, then `</details>`; `<details open>` starts it open |
 | Footnote | `words[^1]` and, at the end, `[^1]: the note` |
 | Table of contents | `[[toc]]` on its own line; `[[toc: 2]]` lists the headings down to `##` only (1 to 6), for a long doc |

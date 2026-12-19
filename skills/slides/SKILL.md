@@ -49,13 +49,16 @@ Other classes the theme has: `oa-bullet` (a bullet point on a `<p>`), `oa-cols` 
 
 For Magic move, set `transition: "magic"` on the second of two slides. An element both slides show moves and resizes from where it was (and stays put when its box is the same); the rest fade in. Elements are matched by the same `id`; without one, a text or a table by the same words, and shapes and pictures by the same kind or source in the same order (the second ellipse with the second ellipse). A duplicated slide matches everything, so move what should move.
 
+## Charts
+
+A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is bar (upright), column (lying across), stacked, line, area, pie or scatter. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`.
+
 ## From a PowerPoint file
 
 `import_deck {path, title?}` (or `openrender import <file.pptx>`) makes a deck from a .pptx on this computer: ordinary slides, placed as they were, with words, styles, bullets, pictures, shapes, tables, notes, sections, skipped slides, links and transitions. On the hosted site the user imports it: New, Import a PowerPoint.
 
 - Tell the user what the answer lists: what differs from the file, and on which slide.
 - `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
-- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series: [{name, values}], unit, colours}`; type is bar, column, stacked, line, area, pie or scatter). To change it, draw a new one from those numbers and keep the attribute up to date.
 - `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
 
 ## Using a design system
