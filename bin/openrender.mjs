@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { contentHash } from "../lib/base.mjs";
-import { overlapText } from "../mcp/change-tools.mjs";
+import { overlapText, stillText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
 import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
@@ -102,9 +102,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks; a code render needs --base <hash>)
   openrender changes <id> [change]         what agents changed, newest first (writes less than a minute apart are one);
                                            with a change's id, each part before and after
-  openrender undo <id> [change] [--last n] [--only a,b] [--keep | --undo-theirs]   take back just that change, only its last n writes, or only those boards, notes, items or slides
-                                           (writes less than a minute apart are one; OPENRENDER_AGENT's latest when none is
-                                           named) and keep everything done since. Where someone edited the same place after
+  openrender undo <id> [change] [--last n] [--only a,b] [--keep | --undo-theirs]   take back what OPENRENDER_AGENT's last command wrote, or all of that change, its last n writes,
+                                           or only those boards, notes, items or slides, and keep everything done since; it
+                                           says what of that agent's still stands. Where someone edited the same place after
                                            it, nothing is written until --keep (leave those parts) or --undo-theirs
   openrender turn-into <id> <type>         a new render of another type made from this one, which stays: slides into doc or
                                            design, doc into slides, whiteboard into doc or slides, sheet into data (a
@@ -173,16 +173,18 @@ const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes((() => { try { return
 
 // Every command is a process of its own, so the agent it works for is told by what runs it: what one command read, the next
 // one may write over, and what somebody changed in between it may not (lib/unseen.mjs). Only a hash of it is sent.
+const CALL = crypto.randomUUID();
 const SESSION = `c${crypto.createHash("sha256").update([process.env.OPENRENDER_SESSION, process.env.CLAUDE_CODE_SESSION_ID, process.env.CODEX_THREAD_ID, process.env.TERM_SESSION_ID].find(Boolean) || `shell ${os.userInfo().username}`).digest("hex").slice(0, 20)}`;
 const flagOf = (argv, name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1] || ""; };
 let confirm = null, force = false;      // --confirm <code>: what a refusal gave, to go ahead; --force goes ahead over anything
 
 async function call(method, p, body, { raw = false, type, file = false } = {}) {
-  const ask = method !== "GET" && confirm ? `${p}${p.includes("?") ? "&" : "?"}confirm=${encodeURIComponent(confirm)}` : p;
+  // call: what one command writes is one write to openrender undo.
+  const ask = method !== "GET" ? `${p}${p.includes("?") ? "&" : "?"}call=${CALL}${confirm ? `&confirm=${encodeURIComponent(confirm)}` : ""}` : p;
   try { return await callOnce(method, ask, body, { raw, type, file }); } catch (e) {
     const code = method !== "GET" && e.data?.confirm;
     if (!code) throw e;
-    if (force) { const r = await callOnce(method, `${p}${p.includes("?") ? "&" : "?"}confirm=${code}`, body, { raw, type, file }); process.stderr.write(`(--force wrote over: ${e.data.unseen.map((x) => `${x.part}${x.now ? ` (“${x.now}”)` : ""}`).join("; ")})\n`); return r; }
+    if (force) { const r = await callOnce(method, `${p}${p.includes("?") ? "&" : "?"}call=${CALL}&confirm=${code}`, body, { raw, type, file }); process.stderr.write(`(--force wrote over: ${e.data.unseen.map((x) => `${x.part}${x.now ? ` (“${x.now}”)` : ""}`).join("; ")})\n`); return r; }
     throw new CliError(e.message.replace(/send the same again with confirm: "(.*?)"/, "run the same again with --confirm $1"));
   }
 }
@@ -768,10 +770,10 @@ async function main(argv) {
       const [id, c = "latest"] = args;
       try {
         const r = await call("POST", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}/undo`, { as: "agent", name: AGENT, client: "cli", ...(last != null ? { writes: Number(last) } : {}), ...(only ? { only: only.split(",").map((x) => x.trim()).filter(Boolean) } : {}), ...(keep || all ? { overlaps: all ? "undo" : "keep" } : {}) });
-        return show(r, [`undone ${r.undone}${r.version ? `: a new version ${r.version}` : ""}${r.change ? ` (openrender undo ${id} ${r.change} puts it back)` : ""}`, ...(r.kept.length ? [`kept as edited since: ${r.kept.join("; ")}`] : []), ...r.notes].join("\n"));
+        return show(r, [`undone ${r.undone}${r.version ? `: a new version ${r.version}` : ""}${r.change ? ` (openrender undo ${id} ${r.change} puts it back)` : ""}`, ...(r.kept.length ? [`kept as edited since: ${r.kept.join("; ")}`] : []), ...r.notes, ...(r.still ? [`still there: ${stillText(r.still, { all: `openrender undo ${id} ${r.still.change}`, one: `openrender undo ${id}` })}`] : [])].join("\n"));
       } catch (e) {
         if (!e.data?.overlaps) throw e;
-        throw new CliError(`${e.message}:\n${overlapText(e.data.overlaps)}\n--keep leaves those parts as they are now, --undo-theirs undoes them too (ask the user)`);
+        throw new CliError(`${e.message}:\n${overlapText(e.data.overlaps)}\n${e.data.change && c === "latest" ? `openrender undo ${id} ${e.data.change}${e.data.writes ? ` --last ${e.data.writes}` : ""} with ` : ""}--keep leaves those parts as they are now, --undo-theirs undoes them too (ask the user)`);
       }
     }
 

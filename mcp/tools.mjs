@@ -290,7 +290,8 @@ function checkedClient(client, calls) {
   return { ...client, async call(method, p, ...rest) {
     const at = p.split(/[?#]/)[0], c = calls.getStore();
     if (new URL(p, "http://x").pathname !== at) throw new ToolError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
-    if (c?.confirm && method !== "GET") p += `${p.includes("?") ? "&" : "?"}confirm=${enc(c.confirm)}`;
+    // call: all a tool writes in one go is one write to undo_change.
+    if (c && method !== "GET") p += `${p.includes("?") ? "&" : "?"}call=${c.call}${c.confirm ? `&confirm=${enc(c.confirm)}` : ""}`;
     try {
       const r = await client.call(method, p, ...rest);
       if (c && Array.isArray(r?.replaced)) c.replaced.push(...r.replaced);
@@ -945,7 +946,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    const { confirm, ...given } = readArgs(byName.get(name), args, ToolError), c = { confirm, replaced: [], refused: null };
+    const { confirm, ...given } = readArgs(byName.get(name), args, ToolError), c = { call: crypto.randomUUID(), confirm, replaced: [], refused: null };
     const r = await calls.run(c, () => seen.call(() => h(given))).catch((e) => {
       if (c.refused) throw new ToolError(c.refused.replace("send the same again with confirm", `call ${name} again as before, with confirm`));
       if (e instanceof ToolError) e.message = otherType(e.message);

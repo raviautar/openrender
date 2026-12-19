@@ -269,7 +269,8 @@ async function served(first, ...batches) {
     const r = await call("POST", `${at}/sheet/ops`, { ops, ...(who === "me" ? {} : { as: "agent", name: who }) });
     assert.equal(r.status, 200, JSON.stringify(r.v));
   }
-  const { status, v } = await call("POST", `${at}/agent/changes/latest/undo`, { as: "agent", name: "agent" });
+  const whole = (await call("GET", `${at}/agent`)).v.changes.find((c) => c.agent.name === "agent").id;
+  const { status, v } = await call("POST", `${at}/agent/changes/${whole}/undo`, { as: "agent", name: "agent" });
   const { book, sheets } = (await call("GET", `${at}/sheet`)).v;
   return { status, v, m: { book, sheets }, cells: sheets.s1?.cells };
 }
@@ -280,6 +281,18 @@ test("rows the agent puts in after a cell it wrote, in the same change: both go 
   const r = await served(LIST, ["agent", set("B4", "agent")], ["agent", { op: "rows.insert", sheet: "s1", at: 2 }], ["me", { op: "rows.insert", sheet: "s1", at: 1 }]);
   assert.equal(r.status, 200, JSON.stringify(r.v));
   assert.deepEqual([r.cells.B5.v, r.cells.A6.v, r.cells.A7], [3, "d", undefined]);
+});
+
+test("the last of two writes goes back alone, also after somebody put a row in above", async () => {
+  const at = `/api/artifacts/${(await call("POST", "/api/artifacts", { type: "sheet", title: "T" })).v.id}`, by = { as: "agent", name: "agent" };
+  const ops = async (list, who = {}) => assert.equal((await call("POST", `${at}/sheet/ops`, { ops: list, ...who })).status, 200);
+  await ops(LIST); await ops([set("B4", "one")], by); await ops([set("B5", "two")], by); await ops([{ op: "rows.insert", sheet: "s1", at: 1 }]);
+  const cells = async () => (await call("GET", `${at}/sheet`)).v.sheets.s1.cells, undo = () => call("POST", `${at}/agent/changes/latest/undo`, by);
+  const r = await undo();
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  assert.deepEqual([(await cells()).B5.v, (await cells()).B6.v, r.v.still.writes], ["one", 4, 1]);
+  assert.equal((await undo()).status, 200);
+  assert.deepEqual([(await cells()).B5.v, (await cells()).B6.v], [3, 4]);
 });
 
 test("a table the agent sorted: what the person writes in a row goes back with that row", async () => {

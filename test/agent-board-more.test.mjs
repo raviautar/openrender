@@ -55,6 +55,9 @@ test("a section is copied with what it holds and the connectors in it, clear of 
   assert.equal(b.items[two.co].to.item, undefined);
   await refused("whiteboard_ops", { id, ops: [{ op: "item.copy", ids: ["nope"] }] }, /no item "nope"/);
   await refused("whiteboard_ops", { id, ops: [{ op: "item.copy", ids: ["s"], page: "nope" }] }, /no page "nope"/);
+  const { stillThere } = await ok("undo_change", { id });
+  assert.match(stillThere, /^One earlier write of yours/);
+  assert.equal(Object.keys((await board(id)).items).length, 10);
   await ok("undo_change", { id });
   assert.deepEqual(Object.keys((await board(id)).items).sort(), ["a", "b", "c", "co", "o", "s"]);
 });

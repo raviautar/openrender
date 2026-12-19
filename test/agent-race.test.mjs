@@ -205,7 +205,10 @@ async function run(kind, seed) {
     if (does === "undo") {
       what = ["undo_change", {}];
       res = await call(...what);
-      if (res.no && /call undo_change again with change/.test(res.s)) { what = ["undo_change", { ...(/change: "(\w+)"/.exec(res.s) ? { change: /change: "(\w+)"/.exec(res.s)[1] } : {}), overlaps: "keep" }]; res = await call(...what); }
+      const m = res.no && /again with change: "(\w+)"(?:, writes: (\d+))?/.exec(res.s);
+      if (m) { what = ["undo_change", { change: m[1], ...(m[2] ? { writes: +m[2] } : {}), overlaps: "keep" }]; res = await call(...what); }
+      const more = /change: "(\w+)" takes back all/.exec(res.s);
+      if (!res.no && more && r() < 0.3) { what = ["undo_change", { change: more[1], overlaps: "keep" }]; res = await call(...what); }
     } else {
       what = pick(kind.agent)({ mem: a.mem, w: w(who), pick, n });
       if (!what || (what[1].ids && !what[1].ids.length)) continue;

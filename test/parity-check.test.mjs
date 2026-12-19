@@ -365,7 +365,7 @@ test("a doc's fonts, width and a tab's name set by an agent are a change of its 
   assert.notEqual(changes[0].id, edit);
   assert.match(changes[0].summary, /page width changed/);
   assert.match(changes[0].summary, /tab renamed/);
-  const r = await ok("POST", `${A.at}/agent/changes/latest/undo`, other);
+  const r = await ok("POST", `${A.at}/agent/changes/${changes[0].id}/undo`, other);
   assert.match(r.what, /page width changed/);
   const d = await ok("GET", q);
   assert.equal(!!d.wide, false); assert.notEqual(d.fonts?.body, "mono"); assert.notEqual(d.tabs[0].title, "Pots");
