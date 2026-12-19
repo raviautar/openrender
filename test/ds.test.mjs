@@ -365,6 +365,13 @@ const TOKENS = {
 };
 const FONT = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(60)]);   // not a real font: the first bytes are enough
 
+// Makes the last version look older than a minute, so the next write starts another.
+function ageVersion(id) {
+  const f = path.join(S.dataDir, "artifacts", id, ".ds-history", "index.json");
+  const idx = JSON.parse(fs.readFileSync(f, "utf8"));
+  idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  fs.writeFileSync(f, JSON.stringify(idx));
+}
 async function newSystem(title = "Harbor") {
   const a = await call("POST", "/api/artifacts", { type: "design-system", title });
   assert.equal(a.status, 201);
@@ -460,6 +467,21 @@ test("uploads: a font joins type.fonts, an asset its group; the index title rena
   await call("PATCH", `/api/artifacts/${id}`, { title: "Again" });
   t = JSON.parse((await call("GET", `/api/artifacts/${id}/ds/file?path=design-system.json`, null, { raw: true })).buf.toString());
   assert.equal(t.title, "Again");
+});
+
+test("a new capital in a file's name keeps the file, whichever of the two is named first; so does going back", async () => {
+  const id = await newSystem("Capitals");
+  const A = { base64: Buffer.from("one").toString("base64") };
+  const at = async () => (await call("GET", `/api/artifacts/${id}/ds`)).files.map((f) => f.path).filter((p) => p.startsWith("assets/"));
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/logo.png": A } });
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/Logo.png": A, "assets/Logos/logo.png": null } });
+  assert.deepEqual(await at(), ["assets/Logos/Logo.png"]);
+  ageVersion(id);
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/Logo.png": null, "assets/Logos/LOGO.png": A } });
+  assert.deepEqual(await at(), ["assets/Logos/LOGO.png"]);
+  const vs = (await call("GET", `/api/artifacts/${id}/ds/versions`)).list;
+  await call("POST", `/api/artifacts/${id}/ds/versions/${vs.at(-1).id}/restore`, {});
+  assert.deepEqual(await at(), ["assets/Logos/Logo.png"]);
 });
 
 test("a README too long to show is kept whole on a save", async () => {
