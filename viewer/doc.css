@@ -188,6 +188,23 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .blk[data-type="divider"] { padding: 12px 0; cursor: default; }
 .blk[data-type="divider"] hr { margin: 0; border: 0; border-top: 1px solid var(--line-strong); }
 
+/* A placeholder: a part the agent still has to write. */
+.blk.doc-pending { clear: both; margin: 8px 0 8px calc(var(--ind, 0) * 26px); padding: 0; cursor: default; }
+.pd-box {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 8px 7px 14px; border-radius: 8px;
+  border: 1px dashed var(--line-strong); color: var(--muted); font-size: 14px; line-height: 1.45;
+}
+.pd-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pd-label { display: block; font-size: 12px; }
+.pd-intent { color: var(--ink-2); }
+.pd-x {
+  flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  background: none; color: var(--muted); cursor: pointer; user-select: none;
+}
+.pd-x:hover { background: var(--hover); color: var(--ink); }
+.doc-blocks[contenteditable="false"] .pd-x { display: none; }
+@media (pointer: coarse), (max-width: 640px) { .pd-box { padding-right: 2px; } .pd-x { width: 44px; height: 44px; } }
+
 .blk[data-type="toc"] { margin: 8px 0; }
 nav.toc { display: flex; flex-direction: column; gap: 2px; padding: 8px 0 8px 12px; border-left: 2px solid var(--line); }
 nav.toc a { color: var(--ink-2); text-decoration: none; font-size: 14px; cursor: pointer; }

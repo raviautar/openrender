@@ -1,0 +1,609 @@
+// OpenRender: an agent at work, on every type's page. While its writes arrive the top bar says who is writing and where,
+// and what it just changed is outlined for a moment. When it stops, a card says "<Agent> changed this", with Undo (that
+// change only: lib/agent-changes.mjs) and a way to look at what changed.
+//
+//   const live = initAgentLive(A, {design, hosted})   once the artifact's page has started
+//   live.onEvent(evt)     an "agent" event from /api/events
+//   live.load()           after the stream came back: what it missed
+//   live.openChanges()    the list of changes, for the title's menu
+//
+// What is shown when is createLive(), with no page around it. Where things are on each kind of page is in outliner().
+
+import { esc, icon, relTime, toast } from "./ui.js";
+
+export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
+const MARK_MS = 2600;                 // how long an outline stays
+const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
+const ANEW_MS = 10 * 60 * 1000;       // one this recent gets its card again after a reload
+const enc = encodeURIComponent;
+
+// ---------- words
+
+export const nameOf = (a) => String(a?.name || "Agent").trim().slice(0, 40) || "Agent";
+const clip = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+const listOf = (names) => (names.length < 2 ? names[0] || "" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+// Where an agent is, from the last thing it wrote: the section of a doc, else the thing itself.
+export const whereOf = (places) => { const p = places?.at(-1); return p ? clip(p.section || p.label, 48) : ""; };
+
+// ---------- what is shown when
+
+// seen: {get(), set(v)}, kept in this browser: {gone: {change: at}, shown: {change: at}}.
+export function createLive({ now = () => Date.now(), seen = { get: () => null, set: () => {} } } = {}) {
+  let changes = [];                   // newest first, as the server lists them
+  const writing = new Map();          // change id -> {agent, places, until}
+  const fresh = new Set();            // the changes whose card may show
+  let loaded = false;
+  let undone = null;                  // {change, by, mine}: the undo just seen, shown instead of the card
+  const kept = () => { const v = seen.get() || {}; return { gone: v.gone || {}, shown: v.shown || {} }; };
+  const few = (o) => Object.fromEntries(Object.entries(o).slice(-80));
+  const keep = (k, ids) => {
+    const v = kept();
+    for (const id of ids) { const c = changes.find((x) => x.id === id); delete v[k][id]; v[k][id] = c?.at || new Date(now()).toISOString(); }
+    seen.set({ gone: few(v.gone), shown: few(v.shown) });
+  };
+  const byAgent = (c) => !c.undoes && c.agent?.kind === "agent";
+  const open = (c) => byAgent(c) && !c.undone;
+
+  function put(c) {
+    const i = changes.findIndex((x) => x.id === c.id);
+    if (i >= 0) changes.splice(i, 1);
+    changes.unshift(c);
+    changes.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }
+
+  // Returns where an agent wrote since the last time it was read, on a page that hears no events (the hosted site).
+  function load(list) {
+    const was = loaded && new Map(changes.map((c) => [c.id, c.at]));
+    loaded = true;
+    const t = now(), ahead = Date.parse(list.now) - t || 0;      // the server's clock, where it differs from this one
+    changes = list.changes || [];
+    writing.clear();
+    for (const w of list.writing || []) writing.set(w.change, { agent: w.agent, places: w.places || [], until: t + WRITING_MS - (w.ago || 0) });
+    const { gone, shown } = kept();
+    for (const c of changes) {
+      const age = t + ahead - Date.parse(c.at);
+      if (!open(c) || gone[c.id] === c.at || age > FRESH_MS || (shown[c.id] === c.at && age > ANEW_MS && !fresh.has(c.id))) { if (!open(c) || gone[c.id] === c.at) fresh.delete(c.id); continue; }
+      fresh.add(c.id);
+    }
+    for (const id of [...fresh]) if (!changes.some((c) => c.id === id)) fresh.delete(id);
+    return was ? (list.writing || []).filter((w) => was.get(w.change) !== changes.find((c) => c.id === w.change)?.at).flatMap((w) => w.places || []) : [];
+  }
+
+  function event(evt, { mine = false } = {}) {
+    const c = evt.change;
+    if (!c?.id) return;
+    if (evt.state === "undone") {
+      put(c);
+      writing.delete(c.id);
+      fresh.delete(c.id);
+      undone = { change: c, by: evt.by || c.undone?.by || null, mine };
+      return;
+    }
+    put(c);
+    fresh.add(c.id);
+    undone = null;
+    if (evt.state === "wrote") writing.set(c.id, { agent: evt.agent || c.agent, places: evt.places?.length ? evt.places : c.places || [], until: now() + WRITING_MS });
+  }
+
+  function view() {
+    const t = now();
+    for (const [id, w] of writing) if (w.until <= t) writing.delete(id);
+    const at = [...writing.values()];
+    const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id));
+    return {
+      writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
+      undone,
+      card: waiting[0] || null,
+      more: Math.max(0, waiting.length - 1),
+    };
+  }
+
+  return {
+    load, event, view, put,
+    get changes() { return changes.filter(byAgent); },
+    // When view() next changes by itself, in ms, or null.
+    next() { const t = now(); const until = [...writing.values()].map((w) => w.until - t); return until.length ? Math.max(0, Math.min(...until)) : null; },
+    shown(ids) { keep("shown", ids); },
+    // The card was closed: it and the ones waiting behind it stay away until they grow.
+    dismiss() { const ids = [...fresh]; if (ids.length) keep("gone", ids); fresh.clear(); undone = null; },
+  };
+}
+
+// What differs between two texts, with the same start and end around it: [start, before, after, end].
+export function middle(a, b) {
+  a = String(a ?? ""); b = String(b ?? "");
+  const A = a.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) || [], B = b.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) || [];
+  let s = 0, e = 0;
+  while (s < A.length && s < B.length && A[s] === B[s]) s++;
+  while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
+  return [A.slice(0, s).join(""), A.slice(s, A.length - e).join(""), B.slice(s, B.length - e).join(""), A.slice(A.length - e).join("")];
+}
+
+// The block a place in a doc names: where it was written, or where those words are by now. -1: not there.
+export function blockAt(texts, place) {
+  if (place.block == null) return -1;
+  const words = String(place.words || "").replace(/…$/, "").trim();
+  const is = (i) => { const t = String(texts[i] ?? "").replace(/\s+/g, " ").trim(); return words ? t.startsWith(words) : true; };
+  if (place.block < texts.length && is(place.block)) return place.block;
+  for (let d = 1; d < texts.length; d++) for (const i of [place.block - d, place.block + d]) if (words && i >= 0 && i < texts.length && is(i)) return i;
+  return -1;
+}
+
+// The parts of a dashboard's page that differ: the innermost elements with an id or a data-source whose markup isn't
+// in the page before. null: something changed that no such part holds.
+export function partsChanged(before, after, doc = (html) => new DOMParser().parseFromString(html, "text/html")) {
+  if (before === after) return { ids: [], sources: [] };
+  const A = doc(before || ""), B = doc(after || "");
+  const old = new Map();
+  const key = (el) => (el.id ? `#${el.id}` : `~${el.getAttribute("data-source")}`);
+  const all = (d) => [...d.querySelectorAll("[id], [data-source]")].filter((el) => !/^(SCRIPT|STYLE|HEAD|HTML|BODY)$/i.test(el.tagName));
+  for (const el of all(A)) { const k = key(el); if (!old.has(k)) old.set(k, new Set()); old.get(k).add(el.outerHTML); }
+  const differ = all(B).filter((el) => !old.get(key(el))?.has(el.outerHTML));
+  const inner = differ.filter((el) => !differ.some((x) => x !== el && el.contains(x)));
+  if (!inner.length) return null;
+  return { ids: inner.filter((el) => el.id).map((el) => el.id).slice(0, 20), sources: inner.filter((el) => !el.id).map((el) => el.getAttribute("data-source")).slice(0, 20) };
+}
+
+// ---------- where things are: one per kind of page
+//
+//   ready()         called when an event arrives, before the page has taken it in: what to compare with later
+//   mark(places)    outlines them for a moment; true when it found one. Asked again while the page still draws.
+//   go(place)       shows it on screen
+//   can(place)      whether it can be shown
+//   settled()       resolves true once this page's own edits are saved, false when they aren't after a while
+
+const still = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+
+// Elements of the page itself: a class for a moment.
+function flash(els) {
+  let n = 0;
+  for (const el of els) {
+    if (!el) continue;
+    n++;
+    el.classList.remove("al-mark");
+    void el.offsetWidth;              // so an outline still there starts over
+    el.classList.add("al-mark");
+    clearTimeout(el._alTimer);
+    el._alTimer = setTimeout(() => el.classList.remove("al-mark"), MARK_MS);
+  }
+  return n > 0;
+}
+
+// Boxes over a page that pans, zooms or is drawn on a canvas: rectOf(item) gives where each is now, or null.
+function boxes(layer, onMove) {
+  let list = [];
+  const put = () => {
+    for (const b of list) {
+      const r = b.rect();
+      b.el.hidden = !r;
+      if (r) Object.assign(b.el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+    }
+  };
+  onMove(put);
+  return (rects) => {
+    const here = rects.filter((rect) => rect());
+    for (const rect of here.slice(0, 40)) {
+      const el = document.createElement("div");
+      el.className = "al-box";
+      el.setAttribute("aria-hidden", "true");
+      layer.append(el);
+      const b = { el, rect };
+      list.push(b);
+      setTimeout(() => { el.remove(); list = list.filter((x) => x !== b); }, MARK_MS);
+    }
+    put();
+    return here.length > 0;
+  };
+}
+
+const waitFor = async (ok, ms = 5000) => { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) return false; await new Promise((r) => setTimeout(r, 80)); } return true; };
+
+export function outliner(type, design) {
+  const none = { ready: () => null, mark: () => true, go() {}, can: () => false, settled: async () => true };
+  if (!design) return none;
+  const scroll = (el) => { el?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" }); };
+
+  if (type === "doc") {
+    const E = design.E;
+    const texts = () => E.blocks.map((b) => E.els.get(b.id)?.querySelector(".tx")?.textContent ?? E.els.get(b.id)?.textContent ?? "");
+    // Under a folded heading or in a hidden part: the nearest thing above it that shows.
+    const elOf = (p) => { let i = blockAt(texts(), p); while (i > 0 && E.els.get(E.blocks[i].id)?.classList.contains("hidden")) i--; return i < 0 ? null : E.els.get(E.blocks[i].id); };
+    const here = (p) => !p.tab || p.tab === design.currentTab();
+    return {
+      ...none,
+      mark(places) { const own = places.filter((p) => here(p) && p.block != null); if (!own.length) return true; return flash(new Set(own.map(elOf).filter(Boolean))); },
+      can: (p) => p.block != null || (!!p.tab && p.noun === "tab" && p.what !== "removed"),
+      async go(p) {
+        if (!here(p)) { location.hash = `#tab=${enc(p.tab)}`; await waitFor(() => here(p), 4000); await new Promise((r) => setTimeout(r, 120)); }
+        const el = elOf(p);
+        scroll(el);
+        flash([el]);
+      },
+      // What is typed goes up first; when it can't, nothing is undone under it.
+      async settled() { try { await design.flush?.(); } catch { return false; } return !design.unsaved?.(); },
+    };
+  }
+
+  if (type === "design" || type === "whiteboard" || type === "slides") {
+    const host = design.commentHost();
+    const layer = document.createElement("div");
+    layer.className = "al-layer";
+    document.querySelector("#overlay")?.append(layer);
+    const show = boxes(layer, (fn) => { host.onView(fn); host.onRender(fn); });
+    const world = (b) => { const a = host.toScreen(b.x, b.y), z = host.z(); return { x: a.x - 3, y: a.y - 3, w: b.w * z + 6, h: b.h * z + 6 }; };
+    const boxOf = (p) => {
+      if (type === "slides") return p.file ? host.board(p.file) : null;
+      const at = p.board ? host.board(p.board) : p.note ? host.note(p.note) : p.item ? host.item(p.item) : null;
+      if (!at) return null;
+      return { ...(p.board ? at : { ...at.box, page: at.page }), page: at.page };
+    };
+    const settled = () => waitFor(() => !design.saving?.());
+    if (type === "slides") {
+      const strip = (f) => [...document.querySelectorAll(`#slide-strip .strip-item[data-file="${CSS.escape(f)}"] .thumb, #slide-grid .grid-slide[data-file="${CSS.escape(f)}"]`)];
+      return {
+        ...none, settled,
+        mark(places) {
+          const files = [...new Set(places.filter((p) => p.file && p.what !== "removed").map((p) => p.file))];
+          if (!files.length) return true;
+          const a = flash(files.flatMap(strip));
+          const cur = files.find((f) => boxOf({ file: f })?.page === host.pageId());
+          const b = cur ? show([() => { const x = host.board(cur); return x && x.page === host.pageId() && !host.focusOpen() ? world(x) : null; }]) : false;
+          return a || b;
+        },
+        can: (p) => !!p.file && p.what !== "removed" && !!host.board(p.file),
+        go(p) { const b = host.board(p.file); if (!b) return; host.go(b.page); host.centerOn(); strip(p.file)[0]?.scrollIntoView({ block: "nearest" }); setTimeout(() => this.mark([p]), 80); },
+      };
+    }
+    return {
+      ...none, settled,
+      mark(places) {
+        const own = places.filter((p) => (p.board || p.note || p.item) && p.what !== "removed");
+        if (!own.length) return true;
+        const found = own.filter((p) => boxOf(p));
+        if (!found.length) return false;
+        show(found.map((p) => () => { const b = boxOf(p); return b && b.page === host.pageId() && !host.focusOpen() ? world(b) : null; }));
+        return true;
+      },
+      can: (p) => p.what !== "removed" && (!!boxOf(p) || (p.noun === "page" && !!p.page)),
+      go(p) {
+        const b = boxOf(p);
+        if (!b) { if (p.page) host.go(p.page); return; }
+        if (host.focusOpen()) host.leaveFocus?.();
+        if (b.page !== host.pageId()) host.go(b.page);
+        const r = host.stage.getBoundingClientRect();
+        const z = Math.min(1, Math.max(0.05, Math.min((r.width - 80) / Math.max(1, b.w), (r.height - 120) / Math.max(1, b.h))));
+        host.centerOn(b.x + b.w / 2, b.y + b.h / 2, Math.min(z, Math.max(host.z(), z * 0.6)));
+        setTimeout(() => this.mark([p]), 80);
+      },
+    };
+  }
+
+  if (type === "sheet") {
+    const V = design.agentView;
+    if (!V) return none;
+    const show = boxes(V.over, (fn) => V.onDraw(fn));
+    const rect = (sid, text) => () => { if (V.sid() !== sid) return null; const g = V.range(text); if (!g) return null; const b = V.box(g); return b.w > 0 && b.h > 0 ? { x: b.x - 1, y: b.y - 1, w: b.w + 1, h: b.h + 1 } : null; };
+    return {
+      ...none,
+      mark(places) {
+        const own = places.filter((p) => p.sheet);
+        if (!own.length) return true;
+        flash([...new Set(own.map((p) => p.sheet))].filter((s) => s !== V.sid()).map(V.tab));
+        show(own.flatMap((p) => (p.ranges || []).map((r) => rect(p.sheet, r))));
+        return true;
+      },
+      can: (p) => !!p.sheet && V.has(p.sheet),
+      go(p) {
+        if (V.sid() !== p.sheet) V.open(p.sheet);
+        const g = p.ranges?.length ? V.range(p.ranges[0]) : null;
+        if (g) V.reveal(g.r1, g.c1);
+        this.mark([p]);
+      },
+      settled: () => V.settled(),
+    };
+  }
+
+  if (type === "data") {
+    const S = design._state;
+    const frame = () => S.frame?.el?.contentWindow;
+    const busy = () => !!S.next || !S.frame?.ready;
+    const tell = (m) => frame()?.postMessage({ oa: "dash", t: "agent", ms: MARK_MS, ...m }, "*");
+    let html = S.docs?.files?.["index.html"] ?? null;
+    const isPage = (p) => p.path === "project/files/index.html";
+    const parts = (was) => { const cur = S.docs?.files?.["index.html"] ?? null; if (cur == null || cur === was) return null; html = cur; try { return partsChanged(was, cur) || { ids: [], sources: [], all: true }; } catch { return { ids: [], sources: [], all: true }; } };
+    return {
+      ...none,
+      ready: () => ({ html }),
+      mark(places, was) {
+        const sources = [...new Set(places.filter((p) => p.source).map((p) => p.source))];
+        const page = places.some(isPage);
+        if (!sources.length && !page) { html = S.docs?.files?.["index.html"] ?? html; return true; }
+        if (busy() || (page && was && S.docs?.files?.["index.html"] === was.html)) return false;
+        const d = page ? parts(was?.html) : null;
+        tell({ sources: [...sources, ...(d?.sources || [])], ids: d?.ids || [], all: !!d?.all && !sources.length });
+        return true;
+      },
+      can: (p) => !!p.source && p.what !== "removed",
+      go(p) { tell({ sources: [p.source], ids: [], go: true }); },
+    };
+  }
+
+  if (type === "design-system") {
+    const col = () => document.querySelector(".ds-col");
+    const rows = () => new Map([...(col()?.querySelectorAll("[data-row]") || [])].map((r) => [`${r.closest("[data-sec]")?.dataset.sec}|${r.dataset.row}`, r]));
+    const text = (r) => `${r.dataset.find}|${[...r.querySelectorAll("input")].map((i) => i.value).join("|")}|${r.querySelector("[style]")?.getAttribute("style") || ""}`;
+    const snap = () => new Map([...rows()].map(([k, r]) => [k, text(r)]));
+    const sec = (p) => {
+      const rel = String(p.path || "").replace(/^project\//, "");
+      const md = col()?.querySelector(`[data-md="${CSS.escape(rel)}"]`)?.closest("[data-sec]");
+      const id = rel === "README.md" ? "readme" : /^components\//.test(rel) ? "components" : /^(assets|fonts)\//.test(rel) ? "assets" : null;
+      return md || (id && col()?.querySelector(`[data-sec="${id}"]`)) || null;
+    };
+    return {
+      ...none,
+      ready: snap,
+      mark(places, was) {
+        const cur = rows(), tokens = places.some((p) => /tokens\.json$/.test(p.path || ""));
+        const own = was ? [...cur].filter(([k, r]) => was.get(k) !== text(r)).map(([, r]) => r) : [];
+        const secs = places.map(sec).filter((s) => s && !own.some((r) => s.contains(r)));
+        if (!own.length && tokens) return false;              // still the rows from before: asked again
+        return flash([...own.slice(0, 40), ...new Set(secs)]);
+      },
+      can: (p) => p.what !== "removed" && (!!sec(p) || /tokens\.json$/.test(p.path || "")),
+      go(p) { const el = sec(p) || col()?.querySelector('[data-sec="colors"]'); scroll(el); flash([el]); },
+    };
+  }
+  return none;
+}
+
+// ---------- the page
+
+const WHAT = { added: "Added", removed: "Removed", changed: "Changed", sorted: "Sorted" };
+
+export function initAgentLive(A, { design = null, undo = !A.readOnly } = {}) {
+  const base = `/api/artifacts/${enc(A.id)}/agent`;
+  const CLIENT = "al-" + Math.random().toString(36).slice(2, 10);
+  const key = `oa-agent-seen-${A.id}`;
+  const seen = {
+    get: () => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } },
+    set: (v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} },
+  };
+  const L = createLive({ seen });
+  const out = outliner(A.type, design);
+  let busy = false, timer = null, undoneTimer = null, drawn = "";
+
+  const req = async (method, path, body) => {
+    const r = await fetch(base + path, { method, headers: body ? { "content-type": "application/json" } : {}, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error(j?.error || `${r.status} ${r.statusText}`.trim()), { status: r.status, data: j });
+    return j;
+  };
+
+  // The sign in the top bar; a click shows where.
+  const sign = document.createElement("button");
+  sign.type = "button";
+  sign.className = "al-sign";
+  sign.hidden = true;
+  sign.innerHTML = `<span class="al-dot" aria-hidden="true"></span><span class="al-who"></span><span class="al-where"></span>`;
+  document.querySelector(".topbar .spacer")?.after(sign);
+  sign.addEventListener("click", () => { const p = L.view().writing?.place; if (p && out.can(p)) out.go(p); });
+  // Said once for who can't see it, not at every write.
+  const said = document.createElement("div");
+  said.className = "al-said";
+  said.setAttribute("role", "status");
+  const card = document.createElement("section");
+  card.className = "al-card";
+  card.hidden = true;
+  card.setAttribute("aria-label", "What an agent changed");
+  document.body.append(said, card);
+
+  function render() {
+    const v = L.view();
+    clearTimeout(timer);
+    const next = L.next();
+    if (next != null) timer = setTimeout(render, next + 20);
+    sign.hidden = !v.writing;
+    document.body.classList.toggle("al-writing", !!v.writing);
+    if (v.writing) {
+      const who = listOf(v.writing.names);
+      sign.querySelector(".al-who").textContent = who;
+      sign.querySelector(".al-where").textContent = `${v.writing.names.length > 1 ? "are" : "is"} writing${v.writing.where ? ` in ${v.writing.where}` : ""}`;
+      sign.setAttribute("aria-label", `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing${v.writing.where ? ` in ${v.writing.where}` : ""}. Show where`);
+      if (said.dataset.who !== who) { said.dataset.who = who; said.textContent = `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing`; }
+    } else if (said.dataset.who) { said.dataset.who = ""; said.textContent = v.card ? `${nameOf(v.card.agent)} changed this: ${v.card.summary}` : ""; }
+    renderCard(v);
+  }
+
+  const BTN = (act, label, cls = "") => `<button type="button" class="${cls}" data-al="${act}" ${busy ? "disabled" : ""}>${esc(label)}</button>`;
+  const close = `<button type="button" class="icon-btn al-x" data-al="close" aria-label="Close">${icon("x", 14)}</button>`;
+  function renderCard(v) {
+    let html = "";
+    if (v.undone) {
+      const c = v.undone.change, by = v.undone.by;
+      const who = v.undone.mine ? "You" : by?.kind === "agent" && by.name === c.agent.name ? nameOf(c.agent) : by?.kind === "agent" ? nameOf(by) : by?.name || "Someone";
+      const its = who === nameOf(c.agent) ? "its own" : `${nameOf(c.agent)}’s`;
+      html = `<div class="al-t"><strong>${esc(`${who} undid ${its} change`)}</strong></div>${close}<div class="al-b">${undo && c.undone?.change ? BTN("back", "Put back", "btn") : ""}</div>`;
+    } else if (v.card) {
+      const c = v.card;
+      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}’s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span></div>${close}
+        <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${BTN("look", "See what changed", "text-btn")}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
+    }
+    card.hidden = !html;
+    document.body.classList.toggle("al-carded", !!html);
+    if (html === drawn) return;
+    drawn = html;
+    const had = card.contains(document.activeElement) ? document.activeElement.dataset.al : null;
+    card.innerHTML = html;
+    if (had && html) (card.querySelector(`[data-al="${had}"]`) || card.querySelector("[data-al]"))?.focus();
+    if (v.card && !v.undone) L.shown([v.card.id]);
+    clearTimeout(undoneTimer);
+    if (v.undone) undoneTimer = setTimeout(() => { if (!card.matches(":hover, :focus-within")) { L.dismiss(); render(); } }, 12000);
+  }
+  card.addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-al]");
+    if (!b || busy) return;
+    const v = L.view();
+    if (b.dataset.al === "close") { L.dismiss(); render(); }
+    else if (b.dataset.al === "undo" && v.card) takeBack(v.card);
+    else if (b.dataset.al === "back" && v.undone) putBack(v.undone.change);
+    else if (b.dataset.al === "look") openChanges(v.card?.id);
+  });
+  card.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { L.dismiss(); render(); } });
+
+  // ---------- undoing
+
+  // True when it was undone. Later edits in the same place are asked about, one by one; nothing is undone meanwhile.
+  async function post(c, { put = false } = {}) {
+    if (busy) return false;
+    busy = true;
+    render();
+    try {
+      if (!(await out.settled())) { toast("Some of your own edits aren't saved yet. Try again once they are.", { error: true }); return false; }
+      let overlaps = null, again = false;
+      for (;;) {
+        try {
+          const r = await req("POST", `/changes/${enc(c.id)}/undo`, { client: CLIENT, ...(overlaps ? { overlaps } : {}) });
+          const said = r.unchanged ? (put ? "Nothing was left to put back" : "Nothing was left of it to undo") : r.notes?.length ? r.notes.join(". ") : r.kept?.length ? `Undone, except what was edited since: ${clip(r.kept.join(", "), 120)}` : null;
+          if (said) toast(said, { ms: 6000 });
+          return true;
+        } catch (e) {
+          if (!e.data?.overlaps) throw e;
+          overlaps = await choose(c, e.data, { put, again });
+          if (!overlaps) return false;
+          again = true;
+        }
+      }
+    } catch (e) { toast(e.status ? e.message : "Couldn't reach OpenRender, so nothing was undone. Try again?", { error: true, ms: 6000 }); return false; }
+    finally {
+      busy = false;
+      await load();
+      // Where no event says so (the hosted site), the card does.
+      const mine = !put && L.changes.find((x) => x.id === c.id);
+      if (mine?.undone && !L.view().undone && mine.undone.by?.kind !== "agent") { L.event({ state: "undone", change: mine, by: mine.undone.by }, { mine: true }); render(); }
+    }
+  }
+  const takeBack = (c) => post(c);
+  const putBack = (c) => (c.undone?.change ? post({ ...c, id: c.undone.change }, { put: true }) : false);
+
+  // Somebody edited the same words, cells or things after the change: keep that or undo it too, for each.
+  function choose(c, { overlaps }, { put, again }) {
+    const who = nameOf(c.agent);
+    return new Promise((resolve) => {
+      const d = document.createElement("dialog");
+      d.className = "oa-dialog al-dialog";
+      d.setAttribute("aria-labelledby", "al-ask-t");
+      const line = (k, v, none) => `<div class="al-v"><span>${esc(k)}</span><p>${v == null || v === "" ? `<em>${esc(none)}</em>` : esc(clip(v, 400))}</p></div>`;
+      d.innerHTML = `<form method="dialog"><h2 id="al-ask-t">${esc(again ? "It changed again meanwhile" : put ? "Some of this was edited since" : `Some of this was edited after ${who}`)}</h2>
+        <p>${overlaps.length === 1 ? "Keep the later edit here" : `Keep the later edits in these ${overlaps.length} places`}, or go back there too? Everything else edited since stays either way.</p>
+        ${overlaps.length > 1 ? `<div class="al-all"><button type="button" class="text-btn" data-all="keep">Keep all</button><button type="button" class="text-btn" data-all="undo">Go back on all</button></div>` : ""}
+        <ul class="al-list">${overlaps.map((o, i) => `<li><fieldset><legend>${esc(o.label || "A part of it")}</legend>
+          ${line("Now", o.now, "It's gone")}${line(put ? "Put back" : "Before", o.before, "It wasn't there")}
+          <div class="al-pick"><label><input type="radio" name="o${i}" value="keep" checked> Keep what's there now</label><label><input type="radio" name="o${i}" value="undo"> ${put ? "Put back here too" : "Go back here too"}</label></div></fieldset></li>`).join("")}</ul>
+        <div class="actions"><button type="button" class="btn" data-no>Cancel</button><button type="submit" class="btn primary">${put ? "Put back" : "Undo"}</button></div></form>`;
+      document.body.append(d);
+      let answer = null;
+      d.querySelector("[data-no]").addEventListener("click", () => d.close());
+      for (const b of d.querySelectorAll("[data-all]")) b.addEventListener("click", () => { for (const r of d.querySelectorAll(`input[value="${b.dataset.all}"]`)) r.checked = true; });
+      d.querySelector("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        answer = Object.fromEntries(overlaps.map((o, i) => [o.key, d.querySelector(`input[name="o${i}"][value="undo"]`).checked ? "undo" : "keep"]));
+        d.close();
+      });
+      d.addEventListener("keydown", (e) => e.stopPropagation());
+      d.addEventListener("close", () => { d.remove(); resolve(answer); });
+      d.showModal();
+      d.querySelector("input")?.focus();
+    });
+  }
+
+  // ---------- what changed
+
+  async function openChanges(cid = null) {
+    if (!L.changes.length) await load();
+    const all = L.changes;
+    if (!all.length) { toast("No agent has changed this yet"); return; }
+    let at = Math.max(0, cid ? all.findIndex((c) => c.id === cid) : 0);
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog al-dialog al-look";
+    d.setAttribute("aria-labelledby", "al-look-t");
+    document.body.append(d);
+    d.addEventListener("close", () => d.remove());
+    d.addEventListener("keydown", (e) => e.stopPropagation());
+    d.addEventListener("click", async (e) => {
+      if (e.target === d) return d.close();
+      const b = e.target.closest?.("button");
+      if (!b) return;
+      if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
+      else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); out.go(p); }
+      else if (b.dataset.do) {
+        const c = L.changes[at];
+        d.close();
+        if (b.dataset.do === "undo") await takeBack(c); else if (b.dataset.do === "back") await putBack(c);
+      }
+    });
+    let parts = [];
+    const text = (p) => {
+      if (p.before == null && p.after == null) return "";
+      if (p.before == null) return `<p class="al-text"><ins>${esc(p.after)}</ins></p>`;
+      if (p.after == null) return `<p class="al-text"><del>${esc(p.before)}</del></p>`;
+      const [s, was, now, end] = middle(p.before, p.after);
+      const head = s.length > 160 ? "…" + s.slice(-150) : s, tail = end.length > 160 ? end.slice(0, 150) + "…" : end;
+      return `<p class="al-text">${esc(head)}${was ? `<del>${esc(was)}</del>` : ""}${now ? `<ins>${esc(now)}</ins>` : ""}${esc(tail)}</p>`;
+    };
+    async function draw() {
+      const c = L.changes[at];
+      if (!c) return d.close();
+      const n = L.changes.length;
+      const top = `<div class="al-h"><h2 id="al-look-t">${esc(`What ${nameOf(c.agent)} changed`)}</h2>${n > 1 ? `<span class="al-nav"><button type="button" class="icon-btn" data-step="-1" aria-label="Newer change" ${at ? "" : "disabled"}>${icon("left", 14)}</button><span>${at + 1} of ${n}</span><button type="button" class="icon-btn" data-step="1" aria-label="Older change" ${at < n - 1 ? "" : "disabled"}>${icon("right", 14)}</button></span>` : ""}</div>
+        <p class="al-sub">${esc([relTime(c.at) === "now" ? "Just now" : relTime(c.at), c.summary].filter(Boolean).join(" · "))}</p>`;
+      const state = c.undone ? `Undone by ${c.undone.by?.name || "someone"}` : c.lost ? `Can't be undone on its own any more: ${c.lost}` : "";
+      const foot = `<div class="actions"><span class="al-state">${esc(state)}</span><button type="button" class="btn" data-do="close">Close</button>${undo && c.undone?.change ? `<button type="button" class="btn primary" data-do="back">Put back</button>` : undo && !c.undone && !c.lost ? `<button type="button" class="btn primary" data-do="undo">Undo this change</button>` : ""}</div>`;
+      const body = (html) => { d.innerHTML = `${top}${html}${foot}`; };
+      if (!d.childNodes.length) body(`<p class="al-wait">Loading…</p>`);
+      let full = null;
+      try { full = await req("GET", `/changes/${enc(c.id)}`); } catch (e) { if (L.changes[at]?.id === c.id) body(`<p class="al-wait">${esc(e.message)}</p>`); return; }
+      if (L.changes[at]?.id !== c.id) return;
+      parts = full.parts || [];
+      body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+    }
+    d.showModal();
+    await draw();
+  }
+
+  // ---------- events
+
+  // The page reads what changed after the event, so the outline waits for it to be there.
+  function outline(places) {
+    if (!places?.length || document.visibilityState === "hidden") return;
+    const was = out.ready();
+    let tries = 0;
+    const go = () => { let ok = true; try { ok = out.mark(places, was); } catch (e) { console.error(e); } if (!ok && ++tries < 10) setTimeout(go, 300); };
+    setTimeout(go, 350);
+  }
+  function onEvent(evt) {
+    heard++;
+    L.event(evt, { mine: evt.client === CLIENT });
+    if (evt.state !== "undone") outline(evt.places);
+    render();
+  }
+  let heard = 0;
+  async function load() {
+    for (let i = 0; i < 3; i++) {
+      const at = heard;
+      let list;
+      try { list = await req("GET", ""); } catch { break; }
+      if (at !== heard) continue;                 // an event came in meanwhile: what was read may be older
+      outline(L.load(list));
+      break;
+    }
+    render();
+  }
+
+  // With a phone's keyboard up there is no room for the card: it comes back when the keyboard goes.
+  const vv = globalThis.visualViewport;
+  vv?.addEventListener("resize", () => card.classList.toggle("al-kb", innerWidth <= 640 && vv.height < innerHeight - 120));
+
+  load();
+  return { onEvent, load, openChanges, get has() { return L.changes.length > 0; }, _live: L };
+}

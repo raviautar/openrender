@@ -1572,7 +1572,8 @@ export async function startSheet(A, ctx) {
     return { x: b.x + b.w - 1, y: b.y + b.h - 1 };
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => t.filters || t.query).map((t) => parseRange(t.range)).filter(Boolean);
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); menus.place(); };
+  const drawn = [];
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); menus.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only
@@ -1652,5 +1653,13 @@ export async function startSheet(A, ctx) {
     findIn: (q) => side.findIn(q),
     exportItems: () => side.exportItems(),
     moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
+    // What agent-live.js outlines an agent's cells with.
+    agentView: {
+      over: grid.over, onDraw: (fn) => drawn.push(fn), box: grid.boxOf, reveal: grid.reveal,
+      sid: () => (G.viewing ? null : G.sid), has: (sid) => !!G.model.sheets[sid], open: (sid) => switchSheet(sid),
+      range: (t) => { try { return parseRange(t); } catch { return null; } },
+      tab: (sid) => document.querySelector(`.sx-tab[data-sid="${CSS.escape(sid)}"]`),
+      settled: async () => { if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); } return !Q.size; },
+    },
   };
 }

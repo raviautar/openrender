@@ -1271,7 +1271,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }
         try { const data = await req("GET", `${base}/versions/${enc(v.id)}`); p.open = v.id; showVersion(v, data); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -1369,6 +1369,7 @@ export async function startDash(A, ctx = {}) {
     openMenu(anchor, [
       { head: `Edited ${ago(A.updatedAt) === "now" ? "just now" : ago(A.updatedAt)}` },
       { label: "Version history", icon: "history", onSelect: () => openHistory() },
+      ...(Hh.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => Hh.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: exportItems() },
       handoffItem(A),

@@ -13,6 +13,7 @@
 // replies to comments are signed with; else the MCP client's name).
 
 import readline from "node:readline";
+import crypto from "node:crypto";
 import { start, publicBase, DEFAULT_PORT, defaultDataDir, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
 import { downloaded } from "./file-tools.mjs";
@@ -33,7 +34,8 @@ const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheet
   + "A dashboard is datasets (a file you upload, a sheet, a url, a sqlite query or saved rows) and an HTML page that draws them with dash and d3, every number marked with data-source: edit_dashboard writes them all or none, get_dashboard_report says how the page ran. "
   + "A design system is a brand's files (README.md, tokens.json, components with previews, fonts, assets): get_design_system reads it (README first), write_design_system writes many files at once and lists every value it skipped; a design, a deck or a dashboard can use one. "
   + "On a whiteboard, add_items places stickies, shapes, sections and connectors for you when you leave out x, y; layout flow draws a process left to right. "
-  + "The user can pin comments on an artifact and chat beside it: when they ask you to, list_comments reads them and reply_to_comment answers.";
+  + "The user can pin comments on an artifact and chat beside it: when they ask you to, list_comments reads them and reply_to_comment answers. "
+  + "Your change was wrong or the user wants it undone: undo_change takes back just that and keeps what they did since.";
 
 // ---------- the server we talk to
 
@@ -135,20 +137,22 @@ const timedOut = (e) => e?.name === "TimeoutError" || e?.cause?.name === "Timeou
 const neverSent = (e) => ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(e?.cause?.code || e?.code);
 const broke = (e, ms = CALL_MS) => (timedOut(e) ? `OpenRender at ${base} gave no answer in ${Math.round(ms / 1000)} seconds` : `the connection to OpenRender at ${base} broke`);
 
+// One run of this server is one agent at work: two agents of one name keep their changes apart.
+const SESSION = "s" + crypto.randomBytes(8).toString("hex");
 const client = {
   async call(method, p, body, { raw = false, type, file = false, ms = CALL_MS } = {}) {
     await whenReady();
     const send = async () => {
       const res = await fetch(base + p, {
         method,
-        headers: { ...AUTH, ...(body == null ? {} : { "content-type": type || "application/json" }) },
+        headers: { ...AUTH, "x-openrender-session": SESSION, ...(body == null ? {} : { "content-type": type || "application/json" }) },
         body: body == null ? undefined : (type ? body : JSON.stringify(body)),
         signal: AbortSignal.timeout(ms),
       });
       if (!res.ok) {
-        let msg = `${res.status} ${res.statusText}`;
-        try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-        throw new ToolError(msg);
+        let data = null, msg = `${res.status} ${res.statusText}`;
+        try { data = await res.json(); if (data.error) msg = data.error; } catch {}
+        throw Object.assign(new ToolError(msg), { data });
       }
       if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
       return raw ? Buffer.from(await res.arrayBuffer()) : await res.json();
