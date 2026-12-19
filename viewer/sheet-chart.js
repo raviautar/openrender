@@ -79,7 +79,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       labelCol = all > 0 && text >= all / 2;
     }
   }
-  const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show) : null;
+  const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show, null) : null;
   const rowsIn = [];
   for (let i = i0; i < n; i++) if (!hid || !hid.has(first.at[i])) rowsIn.push(i);
   const labels = rowsIn.map((i) => (labelCol ? txt(first, i) : String(i - i0 + 1)));

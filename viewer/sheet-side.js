@@ -10,6 +10,7 @@ import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, replacements } from "./sheet-ops.js";
 import { editText } from "./sheet-format.js";
+import { toDelimited } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 
 const enc = encodeURIComponent;
@@ -35,6 +36,7 @@ export function createSide(X) {
     const keep = new Set(list.map((c) => c.id));
     for (const [id, o] of els) if (!keep.has(id)) { o.el.remove(); els.delete(id); }
     const th = themeColors();
+    const hidden = X.hiddenForAll();
     for (const ch of list) {
       let o = els.get(ch.id);
       if (!o) {
@@ -48,7 +50,7 @@ export function createSide(X) {
         els.set(ch.id, o);
         bindChart(el);
       }
-      const d = chartData(G.engine, G.sid, ch, G.hiddenRows, G.sheet(), G.model.sheets);
+      const d = chartData(G.engine, G.sid, ch, hidden, G.sheet(), G.model.sheets);
       const key = JSON.stringify([ch, d.labels, d.series, th]);
       if (key !== o.key || dirty) {
         o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h, ...th });
@@ -64,7 +66,7 @@ export function createSide(X) {
       const o = els.get(ch.id);
       if (!o) continue;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
-      const b = grid.cellBox(p.r, p.c);
+      const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });        // a chart stays put when someone sorts for themselves
       o.el.style.transform = `translate(${b.x + (ch.dx || 0)}px, ${b.y + (ch.dy || 0)}px)`;
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
@@ -74,8 +76,8 @@ export function createSide(X) {
   function anchorAt(x, y) {
     const rect = grid.canvas.getBoundingClientRect();
     const h = grid.hit(rect.left + Math.max(47, x), rect.top + Math.max(25, y));
-    const r = Math.max(0, h.r ?? 0), c = Math.max(0, h.c ?? 0);
-    const b = grid.cellBox(r, c);
+    const r = Math.max(0, h.place ?? h.r ?? 0), c = Math.max(0, h.c ?? 0);
+    const b = grid.placeBox({ r1: r, c1: c, r2: r, c2: c });
     return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
   }
   function bindChart(el) {
@@ -91,7 +93,7 @@ export function createSide(X) {
       if (G.readOnly) return;
       const hnd = e.target.closest("[data-h]")?.dataset.h;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
-      const b0 = grid.cellBox(p.r, p.c);
+      const b0 = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });
       const x0 = b0.x + (ch.dx || 0), y0 = b0.y + (ch.dy || 0);
       const sx = e.clientX, sy = e.clientY;
       let box = { x: x0, y: y0, w: ch.w, h: ch.h }, moved = false;
@@ -239,7 +241,8 @@ export function createSide(X) {
       const r = g.r1, c = g.c2 + 1, cell = X.cell(r, c);
       const busy = (cell && (cell.v != null && cell.v !== "" || cell.f)) || (G.sel.r === r && G.sel.c === c) || (G.editing && G.editing.r === r && G.editing.c === c);
       b.hidden = box.y < 22 || box.x + box.w < 46 || !!busy;
-      b.classList.toggle("on", !!(t.filters || t.query));
+      const now = X.mine.seen(t);
+      b.classList.toggle("on", !!(now.query || now.sort?.length || Object.keys(now.filters || {}).length));
       b.style.transform = `translate(${box.x + box.w + 6}px, ${box.y + (box.h - 22) / 2}px)`;
     });
   }
@@ -539,7 +542,25 @@ export function createSide(X) {
     });
     input.click();
   }
+  // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
+  // in the sheet's order.
+  function seenNow() {
+    const S = G.sheet(), n = G.engine.bounds(G.sid).rows, mine = S.mine?.tables && Object.keys(S.mine.tables).length ? S.mine : null, rows = [];
+    for (let p = 0; p < n; p++) { const r = G.order.row(p); if (!G.hiddenRows.has(r)) rows.push(r); }
+    if (rows.length === n && rows.every((r, i) => r === i)) return null;
+    const v = (S.views || []).find((x) => x.id === S.mine?.view);
+    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length} of ${n} rows` };
+  }
+  function downloadSeen() {
+    const seen = seenNow(), cols = G.engine.bounds(G.sid).cols, body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => G.engine.show(G.sid, r, c).text)));
+    const clean = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_"), name = `${clean(X.A.title || "Spreadsheet").slice(0, 120)} - ${clean(X.sheetName())} - ${clean(seen.name)}.csv`, a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" })); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Downloaded ${name}`);
+  }
   async function download(format) {
+    if (format === "seen") return downloadSeen();
     const busy = toast("Exporting…", { ms: 60000 });
     try {
       const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}`);
@@ -555,12 +576,14 @@ export function createSide(X) {
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
   function openExport() {
+    const seen = seenNow();
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
     d.innerHTML = `<div class="dx-head"><h2>Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dx-sec">Download as</div>
-      <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet, with formulas and formats</span></span>${icon("download", 16)}</button>
-      <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”</span></span>${icon("download", 16)}</button>`;
+      <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet and every row, with formulas and formats${seen ? ". Filters and views stay here" : ""}</span></span>${icon("download", 16)}</button>
+      <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”${seen ? ", every row in the sheet's order" : ""}</span></span>${icon("download", 16)}</button>
+      ${seen ? `<button type="button" class="dx-row" data-f="seen"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV as you see it<span class="dx-note">${esc(seen.says)}</span></span>${icon("download", 16)}</button>` : ""}`;
     document.body.append(d);
     d.querySelector(".dx-close").addEventListener("click", () => d.close());
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); const b = e.target.closest("[data-f]"); if (b) { d.close(); download(b.dataset.f); } });
@@ -571,6 +594,7 @@ export function createSide(X) {
     return [
       { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
       { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
+      ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }] : []),
     ];
   }
 

@@ -299,6 +299,7 @@ export function createMenus(X) {
   function toggleMerge() {
     const g = sel();
     if (mergedHere()) { apply([{ op: "unmerge", range: rangeText(mergeAt(G.sheet(), G.sel.r, G.sel.c)) }]); return; }
+    if (X.blockRuns().length > 1) { toast("You sorted these rows just for you, and in the sheet they don't lie together, so they can't be merged.", { error: true }); return; }
     if (g.r1 === g.r2 && g.c1 === g.c2) { toast("Select two or more cells to merge"); return; }
     const filled = [];
     for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 50); c++) if ((r !== g.r1 || c !== g.c1) && G.engine.value(G.sid, r, c) != null) filled.push(1);
@@ -575,6 +576,9 @@ export function createMenus(X) {
 
   // ---------- insert and delete rows and columns
 
+  // The rows of the block at hand; several runs of them when this person sorted and they lie apart in the sheet.
+  const rowRuns = () => X.blockRuns().map((g) => ({ at: g.r1 + 1, n: Math.min(g.r2, g.r1 + 99999) - g.r1 + 1 }));
+  const goRows = (op) => rowRuns().sort((a, b) => b.at - a.at).map(({ at, n }) => ({ ...op, at, count: n }));      // from the bottom up
   function rowsSel() { const g = sel(); return { at: g.r1 + 1, n: Math.min(g.r2, g.r1 + 999) - g.r1 + 1 }; }
   function colsSel() { const g = sel(); return { at: g.c1, n: Math.min(g.c2, g.c1 + 199) - g.c1 + 1 }; }
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -595,9 +599,9 @@ export function createMenus(X) {
   function deleteItems() {
     const { at, n } = rowsSel(), cs = colsSel();
     const g = sel();
-    const del = (op) => async () => { if (await X.guard([g])) { if (apply([op])) X.setSel(Math.min(g.r1, FULL_R), Math.min(g.c1, FULL_C)); } };
+    const del = (...ops) => async () => { if (await X.guard(ops[0].op === "rows.delete" ? X.blockRuns() : [g])) { if (apply(ops)) X.setSel(Math.min(g.r1, FULL_R), Math.min(g.c1, FULL_C)); } };
     return [
-      { label: `Delete ${n === 1 ? `row ${at}` : `rows ${at} to ${at + n - 1}`}`, onSelect: del({ op: "rows.delete", at, count: n }) },
+      { label: rowRuns().length > 1 ? `Delete these ${X.blockRows().length} rows` : `Delete ${n === 1 ? `row ${at}` : `rows ${at} to ${at + n - 1}`}`, onSelect: del(...goRows({ op: "rows.delete" })) },
       { label: `Delete ${cs.n === 1 ? `column ${colName(cs.at)}` : `columns ${colName(cs.at)} to ${colName(cs.at + cs.n - 1)}`}`, onSelect: del({ op: "cols.delete", at: colName(cs.at), count: cs.n }) },
     ];
   }
@@ -623,6 +627,7 @@ export function createMenus(X) {
   }
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
+    if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
     apply([{ op: "sort", ...(b.table ? { table: b.table.id } : { range: b.range, header: b.header }), by: [{ col, desc }] }]);
   }
   function freezeItems() {
@@ -673,11 +678,13 @@ export function createMenus(X) {
         { label: `Sort by column ${colName(G.sel.c)}: Smallest first`, iconHtml: si("sortUp"), onSelect: () => sortBy(false) },
         { label: `Sort by column ${colName(G.sel.c)}: Largest first`, iconHtml: si("sortDown"), onSelect: () => sortBy(true) },
         { label: "Custom sort", onSelect: () => customSort() },
+        ...(t ? [{ head: "Sort and filter" }, ...X.mine.whoItems(t)] : []),
       ] },
       { label: "Filter", icon: "filter", items: t ? [
-        { label: `Show only “${G.engine.show(G.sid, G.sel.r, G.sel.c).text || "(empty)"}” in this column`, onSelect: () => apply([{ op: "filter.set", table: t.id, col: colName(G.sel.c), values: [G.engine.show(G.sid, G.sel.r, G.sel.c).text] }]) },
+        { label: `Show only “${G.engine.show(G.sid, G.sel.r, G.sel.c).text || "(empty)"}” in this column`, onSelect: () => X.mine.set(t, { col: colName(G.sel.c), filter: { values: [G.engine.show(G.sid, G.sel.r, G.sel.c).text] } }) },
         { label: "Filter by this column", onSelect: () => filterColumn(t, G.sel.c - parseRange(t.range).c1) },
-        { label: "Clear filters", disabled: !(t.filters || t.query), onSelect: () => apply([{ op: "filter.clear", table: t.id }]) },
+        { label: "Clear filters", disabled: !Object.keys(X.mine.seen(t).filters || {}).length && !X.mine.seen(t).query, onSelect: () => X.mine.set(t, { clear: true }) },
+        { head: "Sort and filter" }, ...X.mine.whoItems(t),
       ] : [{ label: "Make a table to filter it", onSelect: () => makeTable() }] },
       { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
       "-",
@@ -713,7 +720,7 @@ export function createMenus(X) {
     const S = G.sheet();
     const isCol = kind === "col";
     const n = isCol ? g.c2 - g.c1 + 1 : Math.min(g.r2, g.r1 + 999) - g.r1 + 1;
-    const name = isCol ? (n === 1 ? `column ${colName(g.c1)}` : `columns ${colName(g.c1)} to ${colName(g.c2)}`) : (n === 1 ? `row ${g.r1 + 1}` : `rows ${g.r1 + 1} to ${g.r2 + 1}`);
+    const name = isCol ? (n === 1 ? `column ${colName(g.c1)}` : `columns ${colName(g.c1)} to ${colName(g.c2)}`) : X.blockRuns().length > 1 ? `these ${X.blockRows().length} rows` : (n === 1 ? `row ${g.r1 + 1}` : `rows ${g.r1 + 1} to ${g.r2 + 1}`);
     const hiddenNear = isCol ? [g.c1 - 1, g.c2 + 1].some((c) => c >= 0 && S.cols?.[colName(c)]?.hidden) || [...Array(n).keys()].some((i) => S.cols?.[colName(g.c1 + i)]?.hidden)
       : [g.r1 - 1, g.r2 + 1].some((r) => r >= 0 && S.rows?.[r + 1]?.hidden);
     const items = isCol ? [
@@ -725,6 +732,7 @@ export function createMenus(X) {
       { label: "Resize column", icon: "sizeText", onSelect: async () => { const v = await promptDialog({ title: `Width of ${name}`, label: "Pixels", value: String(grid.colW(g.c1) || 92), confirm: "Resize" }); if (v && Number(v) > 0) apply([{ op: "cols.resize", at: colName(g.c1), count: n, size: Math.round(Number(v)) }]); } },
       { label: "Fit to data", onSelect: () => { const ops = []; for (let c = g.c1; c <= g.c2; c++) ops.push({ op: "cols.resize", at: colName(c), size: grid.fitWidth(c) }); apply(ops); } },
       "-",
+      ...X.groups.items("cols"),
       { label: "Sort sheet: Smallest first", iconHtml: si("sortUp"), onSelect: () => sortSheet(g.c1, false) },
       { label: "Sort sheet: Largest first", iconHtml: si("sortDown"), onSelect: () => sortSheet(g.c1, true) },
       "-",
@@ -732,12 +740,13 @@ export function createMenus(X) {
     ] : [
       { label: `Insert ${plural(n, "row")} above`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r1 + 1, count: n }]) },
       { label: `Insert ${plural(n, "row")} below`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r2 + 2, count: n }]) },
-      { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard([g])) apply([{ op: "rows.delete", at: g.r1 + 1, count: n }]); } },
-      { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply([{ op: "rows.hide", at: g.r1 + 1, count: n, hidden: true }]) },
+      { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard(X.blockRuns())) apply(goRows({ op: "rows.delete" })); } },
+      { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply(goRows({ op: "rows.hide", hidden: true })) },
       ...(hiddenNear ? [{ label: "Show hidden rows", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let r = Math.max(0, g.r1 - 1); r <= g.r2 + 1; r++) if (S.rows?.[r + 1]?.hidden) ops.push({ op: "rows.hide", at: r + 1, hidden: false }); apply(ops); } }] : []),
       { label: "Resize row", icon: "sizeText", onSelect: async () => { const v = await promptDialog({ title: `Height of ${name}`, label: "Pixels", value: String(grid.rowH(g.r1) || 23), confirm: "Resize" }); if (v && Number(v) > 0) apply([{ op: "rows.resize", at: g.r1 + 1, count: n, size: Math.round(Number(v)) }]); } },
       { label: "Fit to data", onSelect: () => { const ops = []; for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) ops.push({ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }); apply(ops); } },
       "-",
+      ...X.groups.items("rows"),
       { label: S.frozen?.rows === g.r2 + 1 ? "Unfreeze rows" : `Freeze up to row ${g.r2 + 1}`, iconHtml: si("freeze"), onSelect: () => apply([{ op: "freeze", rows: S.frozen?.rows === g.r2 + 1 ? 0 : g.r2 + 1 }]) },
     ];
     openMenu(null, items, { x, y });
@@ -778,26 +787,31 @@ export function createMenus(X) {
     const g = parseRange(t.range);
     const col = Math.max(g.c1, Math.min(g.c2, G.sel.c));
     const head = (c) => (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
-    P.el.innerHTML = `<input type="search" class="sx-search" placeholder="Which rows to show" value="${esc(t.query || "")}" aria-label="Which rows to show"><div class="sx-list"></div>`;
+    const now = X.mine.seen(t);
+    P.el.innerHTML = `${X.mine.switchHtml(X.mine.who(t))}<input type="search" class="sx-search" placeholder="Which rows to show" value="${esc(now.query || "")}" aria-label="Which rows to show"><div class="sx-list"></div>`;
     const list = P.el.querySelector(".sx-list");
     const input = P.el.querySelector("input");
+    X.mine.bindSwitch(P.el.querySelector(".sx-who"), (w) => { closePop(); X.mine.turn(t, w); tableMenu(anchor, t, at); });
     const add = (el, fn) => { if (fn) el.addEventListener("click", fn); list.append(el); return el; };
     list.append(headEl("Sort"));
-    add(row({ label: `Sort by ${head(col)}: Smallest first`, iconHtml: si("sortUp") }), () => { closePop(); apply([{ op: "sort", table: t.id, by: [{ col: colName(col) }] }]); });
-    add(row({ label: `Sort by ${head(col)}: Largest first`, iconHtml: si("sortDown") }), () => { closePop(); apply([{ op: "sort", table: t.id, by: [{ col: colName(col), desc: true }] }]); });
+    add(row({ label: `Sort by ${head(col)}: Smallest first`, iconHtml: si("sortUp") }), () => { closePop(); X.mine.set(t, { sort: [{ col: colName(col) }] }); });
+    add(row({ label: `Sort by ${head(col)}: Largest first`, iconHtml: si("sortDown") }), () => { closePop(); X.mine.set(t, { sort: [{ col: colName(col), desc: true }] }); });
+    if (now.sort?.length) add(row({ label: "Back to the sheet's order", icon: "x" }), () => { closePop(); X.mine.set(t, { sort: [] }, "me"); });
     list.append(hr());
     add(row({ label: "Custom sort" }), () => { closePop(); customSort(t); });
     list.append(headEl("Filter by column"));
     for (let c = g.c1; c <= g.c2; c++) {
-      const on = t.filters?.[c - g.c1];
+      const on = now.filters?.[colName(c)];
       add(row({ label: head(c), icon: on ? "filter" : null, hint: on ? "Filtered" : "" }), () => { closePop(); filterColumn(t, c - g.c1); });
     }
-    if (t.filters || t.query) add(row({ label: "Clear every filter", icon: "x" }), () => { closePop(); apply([{ op: "filter.clear", table: t.id }]); });
+    if (Object.keys(now.filters || {}).length || now.query) add(row({ label: "Clear every filter", icon: "x" }), () => { closePop(); X.mine.set(t, { clear: true }); });
     list.append(hr());
+    if (!G.readOnly) add(row({ label: "Save as a view", icon: "plus" }), () => { closePop(); X.mine.saveAs(); });
+    if (G.readOnly) { P.place(); input.addEventListener("input", () => X.mine.set(t, { query: input.value.trim() || null })); return; }
     add(row({ label: t.header !== false ? "First row is not a header" : "First row is a header" }), () => { closePop(); apply([{ op: "table.update", table: t.id, header: t.header === false }]); });
     add(row({ label: "Remove table", icon: "trash", danger: true }), () => { closePop(); apply([{ op: "table.remove", table: t.id }]); });
     let qt = null;
-    input.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => apply([{ op: "filter.set", table: t.id, query: input.value.trim() || null }]), 250); });
+    input.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => X.mine.set(t, { query: input.value.trim() || null }), 250); });
     input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" || e.key === "Escape") { closePop(); X.focusSink(); } });
     P.place();
     input.focus();
@@ -813,12 +827,12 @@ export function createMenus(X) {
     const counts = new Map();
     for (let r = r0; r <= g.r2; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
     const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    const f = t.filters?.[k] || {};
+    const f = X.mine.seen(t).filters?.[colName(c)] || {};
     const shown = new Set(f.values || values);
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-filter";
     const title = (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
-    d.innerHTML = `<h2>Filter by ${esc(title)}</h2>
+    d.innerHTML = `<h2>Filter by ${esc(title)}</h2>${X.mine.switchHtml(X.mine.who(t))}
       <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-t="values" aria-selected="${!f.op}">Values</button><button type="button" role="tab" data-t="cond" aria-selected="${!!f.op}">Condition</button></div>
       <div class="sx-fv" ${f.op ? "hidden" : ""}><div class="sx-fbtns"><button type="button" class="link-btn" data-all="1">Select all</button> · <button type="button" class="link-btn" data-all="0">Clear</button></div>
         <div class="sx-vals">${values.map((v, i) => `<label><input type="checkbox" data-i="${i}" ${shown.has(v) ? "checked" : ""}><span>${esc(v || "(empty)")}</span><span class="n">${counts.get(v)}</span></label>`).join("")}</div></div>
@@ -826,6 +840,7 @@ export function createMenus(X) {
         <input class="v1" aria-label="Value" value="${esc(f.value ?? "")}"><input class="v2" aria-label="And" placeholder="and" value="${esc(f.value2 ?? "")}"></div>
       <div class="actions"><button type="button" class="btn" value="clear">Clear filter</button><span class="grow"></span><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Apply</button></div>`;
     document.body.append(d);
+    X.mine.bindSwitch(d.querySelector(".sx-who"));
     const sync = () => { const op = d.querySelector("select").value; d.querySelector(".v2").hidden = op !== "between"; d.querySelector(".v1").hidden = op === "empty" || op === "notEmpty"; };
     sync();
     d.querySelector("select").addEventListener("change", sync);
@@ -837,17 +852,17 @@ export function createMenus(X) {
       if (all) { d.querySelectorAll(".sx-vals input").forEach((x) => { x.checked = all.dataset.all === "1"; }); return; }
       const b = e.target.closest(".actions button");
       if (!b) return;
+      const w = X.mine.readSwitch(d), set = (filter) => X.mine.set(t, { col: colName(c), filter }, w);
       d.close();
-      if (b.value === "clear") { apply([{ op: "filter.clear", table: t.id, col: colName(c) }]); return; }
+      if (b.value === "clear") { set(null); return; }
       if (b.value !== "yes") return;
       if (!d.querySelector(".sx-fc").hidden) {
         const op = d.querySelector("select").value;
         const num = (s) => (s !== "" && !isNaN(Number(s)) ? Number(s) : s);
-        apply([{ op: "filter.set", table: t.id, col: colName(c), test: op, value: num(d.querySelector(".v1").value), ...(op === "between" ? { value2: num(d.querySelector(".v2").value) } : {}) }]);
+        set({ op, value: num(d.querySelector(".v1").value), ...(op === "between" ? { value2: num(d.querySelector(".v2").value) } : {}) });
       } else {
         const keep = [...d.querySelectorAll(".sx-vals input")].filter((x) => x.checked).map((x) => values[Number(x.dataset.i)]);
-        if (keep.length === values.length) apply([{ op: "filter.clear", table: t.id, col: colName(c) }]);
-        else apply([{ op: "filter.set", table: t.id, col: colName(c), values: keep }]);
+        set(keep.length === values.length ? null : { values: keep });
       }
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
@@ -861,16 +876,18 @@ export function createMenus(X) {
     const header = t ? t.header !== false : b.header;
     const name = (c) => (header ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
     const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
-    let by = [{ col: Math.max(g.c1, Math.min(g.c2, G.sel.c)), desc: false }];
+    const was = t ? (X.mine.seen(t).sort || []).map((s) => ({ col: colIndex(s.col), desc: !!s.desc })).filter((s) => s.col >= g.c1 && s.col <= g.c2) : [];
+    let by = was.length ? was : [{ col: Math.max(g.c1, Math.min(g.c2, G.sel.c)), desc: false }], w = t ? X.mine.who(t) : "all";
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-sort";
     const render = () => {
-      d.innerHTML = `<h2>Custom sort</h2><div class="sx-sortrows">${by.map((s, i) => `<div class="sx-srow" data-i="${i}"><span class="k">${i ? "Then by" : "Sort by"}</span><select class="c">${cols.map((c) => `<option value="${c}" ${c === s.col ? "selected" : ""}>${esc(name(c))}</option>`).join("")}</select><select class="o"><option value="a" ${!s.desc ? "selected" : ""}>Smallest first</option><option value="d" ${s.desc ? "selected" : ""}>Largest first</option></select>${i ? `<button type="button" class="icon-btn" data-del="${i}" aria-label="Remove">${icon("x", 14)}</button>` : ""}</div>`).join("")}</div>
+      d.innerHTML = `<h2>Custom sort</h2>${t ? X.mine.switchHtml(w) : ""}<div class="sx-sortrows">${by.map((s, i) => `<div class="sx-srow" data-i="${i}"><span class="k">${i ? "Then by" : "Sort by"}</span><select class="c">${cols.map((c) => `<option value="${c}" ${c === s.col ? "selected" : ""}>${esc(name(c))}</option>`).join("")}</select><select class="o"><option value="a" ${!s.desc ? "selected" : ""}>Smallest first</option><option value="d" ${s.desc ? "selected" : ""}>Largest first</option></select>${i ? `<button type="button" class="icon-btn" data-del="${i}" aria-label="Remove">${icon("x", 14)}</button>` : ""}</div>`).join("")}</div>
         ${by.length < cols.length ? `<button type="button" class="text-btn sx-addsort">${icon("plus", 14)}Add another column</button>` : ""}
         <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Sort</button></div>`;
     };
-    const read = () => { by = [...d.querySelectorAll(".sx-srow")].map((el) => ({ col: Number(el.querySelector(".c").value), desc: el.querySelector(".o").value === "d" })); };
+    const read = () => { if (t) w = X.mine.readSwitch(d); by = [...d.querySelectorAll(".sx-srow")].map((el) => ({ col: Number(el.querySelector(".c").value), desc: el.querySelector(".o").value === "d" })); };
     render();
+    if (t) X.mine.bindSwitch(d);
     document.body.append(d);
     d.addEventListener("keydown", (e) => e.stopPropagation());
     d.addEventListener("click", (e) => {
@@ -878,7 +895,8 @@ export function createMenus(X) {
       const del = e.target.closest("[data-del]"); if (del) { read(); by.splice(Number(del.dataset.del), 1); render(); return; }
       const bt = e.target.closest(".actions button"); if (!bt) return;
       read(); d.close();
-      if (bt.value === "yes") apply([{ op: "sort", ...(t ? { table: t.id } : { range: b.range, header }), by: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }]);
+      if (bt.value === "yes" && t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
+      else if (bt.value === "yes") apply([{ op: "sort", ...(t ? { table: t.id } : { range: b.range, header }), by: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }]);
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
     d.showModal();

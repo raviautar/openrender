@@ -2080,13 +2080,19 @@ export function viewOrder(sheet, value, view = sheet.mine) {
   for (const t of sheet.tables || []) {
     const x = view?.tables?.[t.id], g = x && parseRange(t.range);
     if (!g) continue;
-    const { sort } = viewOf(x, g), r1 = g.r1 + (t.header !== false ? 1 : 0), r2 = lastDataRow(sheet, g, r1);
-    if (!sort.length || r2 <= r1 || sortBlocked(sheet, t)) continue;
+    const { sort } = viewOf(x, g), span = sortedSpan(sheet, t);
+    if (!sort.length || !span) continue;
+    const [r1, r2] = span;
     const rows = upTo(r1, r2), order = sortedRows(rows, sort, value);
     if (out.some((o) => o.at <= r2 && o.at + o.rows.length > r1)) continue;    // a row can't follow two tables side by side
     if (order.some((r, i) => r !== rows[i])) out.push({ table: t.id, at: r1, rows: order });
   }
   return out;
+}
+// The first and last row of a table that sorting it for one person puts in order (total rows stay below), or null.
+export function sortedSpan(sheet, t) {
+  const g = parseRange(t.range), r1 = g.r1 + (t.header !== false ? 1 : 0), r2 = lastDataRow(sheet, g, r1);
+  return r2 <= r1 || sortBlocked(sheet, t) ? null : [r1, r2];
 }
 // Why a table can't be sorted for one person: the rows move on the screen, and so does all that is beside it on them.
 export function sortBlocked(sheet, t) {

@@ -28,6 +28,8 @@ export const FILE_TOOLS = [
       page: str("A design or a whiteboard: only this page, by its id (html, pptx, png)."),
       slide: str("Slides, png: the slide's id or file. The first one by default."),
       fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: the design's own fonts (default), fonts every computer has, or each slide as one picture." },
+      sheet: str("A sheet as csv or tsv: which tab, by its id or name. The first one by default."),
+      view: str("A sheet as csv or tsv: only the rows a saved view shows, in its order, or \"shared\" for what the filters everyone sees show. Every row by default."),
       path: str("Where to save it: a folder or a file path. The user's Downloads folder by default. A file that is there is never written over; the new one gets a number."),
     }, ["id"]),
   },
@@ -39,7 +41,7 @@ export const FILE_TOOLS = [
 ];
 
 // The address that exports an artifact: {url, format}. a: {id, type}. Throws a plain message for a format it doesn't have.
-export function exportUrl(a, { format, board, page, slide, fonts } = {}) {
+export function exportUrl(a, { format, board, page, slide, fonts, sheet, view } = {}) {
   const has = FORMATS[a.type];
   if (!has) throw new Error(`${a.type} can't be exported to a file`);
   format = String(format || has[0]).toLowerCase();
@@ -50,6 +52,7 @@ export function exportUrl(a, { format, board, page, slide, fonts } = {}) {
   if (board && a.type === "design") q.set("board", board);
   if (page && (a.type === "design" || a.type === "whiteboard")) q.set("page", page);
   if (slide && a.type === "slides") q.set("slide", slide);
+  if (a.type === "sheet" && format !== "xlsx") { if (sheet) q.set("sheet", sheet); if (view) q.set("view", view); }
   if (fonts && format === "pptx") q.set("fonts", fonts);
   const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format };

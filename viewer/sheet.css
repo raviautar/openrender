@@ -285,3 +285,43 @@ dialog.oa-dialog .actions .grow { flex: 1; }
   .sx-version { left: 8px; right: 8px; transform: none; flex-wrap: wrap; white-space: normal; }
   .sx-version > span:first-child { flex: 1 0 100%; }
 }
+
+/* ---------- just you or everyone, and the saved views */
+.sx-who { display: flex; gap: 2px; margin: 0 0 8px; padding: 2px; border-radius: 8px; background: var(--surface-2); }
+.sx-who button { flex: 1; min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 500 13px var(--sx-font); cursor: pointer; }
+.sx-who button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.12)); }
+.sx-who button:disabled { opacity: 0.5; cursor: default; }
+.sx-views { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; flex: none; font-size: 13px; color: var(--ink-2); }
+.sx-views[hidden] { display: none; }
+.sx-views .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-views.on { color: var(--accent); }
+
+/* ---------- groups that fold: the strips beside the row numbers and above the column letters */
+.sx-strip { position: absolute; z-index: 3; overflow: hidden; background: var(--stage); }
+.sx-strip[hidden] { display: none; }
+.sx-strip.rows { left: 0; top: 0; bottom: 0; border-right: 1px solid var(--line); }
+.sx-strip.cols { left: 0; right: 0; top: 0; border-bottom: 1px solid var(--line); }
+.sx-strip i { position: absolute; box-sizing: border-box; pointer-events: none; }
+.sx-strip.rows i { border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); }
+.sx-strip.cols i { border-top: 1.5px solid var(--line-strong); border-right: 1.5px solid var(--line-strong); }
+.sx-strip button {
+  position: absolute; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface);
+  color: var(--ink-2); font: 600 12px/1 var(--sx-font); cursor: pointer;
+}
+.sx-strip button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- rows and columns carried by their headers */
+.sx-drop, .sx-ghost { position: absolute; pointer-events: none; z-index: 4; }
+.sx-drop { background: var(--accent); }
+.sx-drop.row { left: 0; right: 0; height: 2px; }
+.sx-drop.col { top: 0; bottom: 0; width: 2px; }
+.sx-drop.none { opacity: 0.25; }
+.sx-ghost { background: var(--accent); opacity: 0.12; }
+.sx-ghost.row { left: 0; right: 0; }
+.sx-ghost.col { top: 0; bottom: 0; }
+body.sx-moving .sg-scroll { cursor: grabbing !important; }
+
+@media (max-width: 640px) {
+  .sx-who button { min-height: 36px; }
+  .sx-views { min-height: 36px; max-width: 130px; }
+}

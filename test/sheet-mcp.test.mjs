@@ -188,3 +188,28 @@ test("list_versions and restore_version work on a sheet", async () => {
   assert.deepEqual(v.rows, [["first"]]);
   assert.equal((await C.ok("list_versions", { id: a.id })).length, 3);
 });
+
+test("views, groups, moves and find and replace through the tools; a view read and exported in its own order", async () => {
+  const { id } = await C.ok("create_artifact", { type: "sheet", title: "Tasks" });
+  const edit = (...ops) => C.tool("edit_sheet", { id, ops });
+  await C.tool("set_cells", { id, at: "A1", values: [["Task", "State", "Points"], ["write", "open", 3], ["test", "done", 1], ["ship", "open", 8], ["rest", "done", 2]] });
+  let r = await edit({ op: "table.add", range: "A1:C5", id: "t1" }, { op: "view.add", name: "Still open", table: "t1", filters: [{ col: "B", values: ["open"] }], sort: [{ col: "C", desc: true }] });
+  assert.ok(!r.isError, r.text);
+  const at = (text) => text.split("\n").filter((l) => /^\s*\d+ \| /.test(l)).map((l) => l.trim().split(/\s*\|\s*/).slice(0, 2).join(" "));
+  r = await C.tool("get_sheet", { id, view: "still open" });
+  assert.deepEqual(at(r.text), ["1 Task", "4 ship", "2 write"], r.text);
+  assert.match(r.text, /as the view “Still open” shows it/);
+  assert.equal(at((await C.tool("get_sheet", { id })).text).length, 5);
+  assert.match((await C.tool("get_sheet", { id, view: "nope" })).text, /no view "nope".*Still open/);
+  const csv = async (q) => { const x = await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=csv${q}`); return [decodeURIComponent(x.headers.get("content-disposition").split("''")[1]), (await x.text()).replace(/\r\n/g, " ").trim()]; };
+  assert.deepEqual(await csv("&view=Still%20open"), ["Tasks - Still open.csv", "Task,State,Points ship,open,8 write,open,3"]);
+  assert.equal((await csv(""))[1].split(" ").length, 5);
+  r = await edit({ op: "rows.move", at: 5, to: 2 }, { op: "rows.group", at: 3, count: 2 }, { op: "rows.fold", at: 3, closed: true }, { op: "cells.replace", find: "open", replace: "todo" });
+  assert.ok(!r.isError, r.text);
+  r = await C.tool("get_sheet", { id });
+  assert.deepEqual(at(r.text), ["1 Task", "2 rest", "3 write", "4 test", "5 ship"]);
+  assert.match(r.text, /Groups: 3:4 \(closed\)/);
+  assert.match(r.text, /Views .*“Still open”/);
+  assert.match((await C.tool("sheet_functions", { search: "XLOOKUP" })).text, /^XLOOKUP\(/);
+  assert.match((await C.tool("sheet_functions", { search: "no such thing" })).text, /no function has/);
+});

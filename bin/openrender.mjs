@@ -81,8 +81,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            named) and keep everything done since. Where someone edited the same place after
                                            it, nothing is written until --keep (leave those parts) or --undo-theirs
   openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
-  openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
+  openrender sheet <id> [sheet] [--range A1:F20] [--formulas] [--view v]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
+  openrender sheet-functions [word]        the functions a formula can use, with what they take and do
   openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
                                            (the ops are listed at the top of viewer/sheet-ops.js)
   openrender dash <id>                     a dashboard: its meta, filters, look, datasets, files and the last report
@@ -444,8 +445,8 @@ async function main(argv) {
     }
 
     case "export": {
-      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "to"].map((k) => [k, option(args, `--${k}`)]));
-      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]");
+      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "view", "to"].map((k) => [k, option(args, `--${k}`)]));
+      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--sheet s] [--view v] [--to path]");
       const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
       let at, r;
       try { r = await call("GET", exportUrl(a, { ...opt, format: args[1] }).url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
@@ -614,16 +615,23 @@ async function main(argv) {
 
     case "sheet": {
       const range = option(args, "--range");
-      const formulas = option(args, "--formulas", { flag: true });
-      need(args, 1, "openrender sheet <id> [sheet] [--range A1:F20] [--formulas]");
+      const formulas = option(args, "--formulas", { flag: true }), view = option(args, "--view");
+      need(args, 1, "openrender sheet <id> [sheet] [--range A1:F20] [--formulas] [--view v]");
       const [id, sheet] = args;
-      const q = new URLSearchParams({ formats: "1", ...(sheet ? { sheet } : {}), ...(range ? { range } : {}), ...(formulas || asJson ? { formulas: "1" } : {}) });
+      const q = new URLSearchParams({ formats: "1", ...(sheet ? { sheet } : {}), ...(range ? { range } : {}), ...(view ? { view } : {}), ...(formulas || asJson ? { formulas: "1" } : {}) });
       const v = await call("GET", `/api/artifacts/${enc(id)}/sheet/values?${q}`);
       if (asJson) return out(JSON.stringify(v, null, 2));
       const { sheetTable } = await import("../mcp/sheet-tools.mjs");
       const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}`, sheetTable(v)];
       if (formulas && Object.keys(v.formulas || {}).length) lines.push("", ...Object.entries(v.formulas).map(([k, f]) => `${k}\t${f}`));
       return out(lines.join("\n"));
+    }
+
+    case "sheet-functions": {
+      const { functionHelp } = await import("../mcp/sheet-tools.mjs");
+      const list = functionHelp(args.join(" "));
+      if (!list.length) throw new CliError(`no function has "${args.join(" ")}" in its name or its line of help`);
+      return show(list, list.map((f) => `${f.name}(${f.args})\t${f.about}`).join("\n"));
     }
 
     case "sheet-ops": {
