@@ -113,6 +113,7 @@ class Element0 extends Node0 {
   getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 200, width: 600, height: 200, x: 0, y: 0 }; }
   scrollIntoView() {}
   focus() {}
+  click() { this.dispatchEvent({ type: "click", bubbles: true, detail: 0, button: 0, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this._stopped ||= 1; }, stopImmediatePropagation() { this._stopped = 2; } }); }
   // A text box's value: what was set, else its text (a <textarea>) or its value attribute.
   get value() { return this._value ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""); }
   set value(v) { this._value = String(v); }
@@ -135,6 +136,10 @@ class Element0 extends Node0 {
   matches(sel) { return parseList(sel).some((s) => matchComplex(this, s)); }
   closest(sel) { const list = parseList(sel); for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (list.some((s) => matchComplex(n, s))) return n; return null; }
   querySelectorAll(sel) {
+    if (sel.includes(":scope")) {       // the element asked is marked, and found by the mark
+      this.attributes.push({ name: "data-scope-x", value: "" });
+      try { return this.querySelectorAll(sel.replace(/:scope/g, "[data-scope-x]")); } finally { this.attributes = this.attributes.filter((a) => a.name !== "data-scope-x"); }
+    }
     const list = parseList(sel), out = [];
     (function walk(n) { for (const c of n.childNodes) if (c.nodeType === 1) { if (list.some((s) => matchComplex(c, s))) out.push(c); walk(c); } })(this);
     return out;
@@ -332,6 +337,6 @@ export function pressKey(document, key, o = {}, { target = document.activeElemen
   let on = run(doc.filter((f) => f._first));
   for (let n = target; on && n && n !== document; n = n.parentNode) on = run(n._listeners?.get("keydown") || []);
   if (on) run([...doc.filter((f) => !f._first), ...rest]);
-  if (!e.defaultPrevented && (key === "Enter" || key === " ") && target.localName === "button" && !e.metaKey && !e.ctrlKey) target.dispatchEvent({ type: "click", bubbles: true, detail: 0, target, preventDefault() {}, stopPropagation() {} });
+  if (!e.defaultPrevented && (key === "Enter" || key === " ") && target.localName === "button" && !e.metaKey && !e.ctrlKey) target.click();
   return e;
 }

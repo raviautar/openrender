@@ -58,6 +58,8 @@ export const ev = (type, o = {}) => ({ type, bubbles: true, cancelable: true, de
 
 // ---------- a slide's frame
 
+const LOOK = { position: "static", display: "block", "font-size": "16px", "font-weight": "400", "font-family": "Arial", "line-height": "20px", color: "rgb(0, 0, 0)", "text-align": "left", "background-color": "rgba(0, 0, 0, 0)", opacity: "1" };
+
 function slideFrame(page, frame) {
   const win = { editing: null, path: null };
   let body = null, loads = 0;
@@ -68,7 +70,7 @@ function slideFrame(page, frame) {
     const n = at(path);
     if (!n) return null;
     const attrs = Object.fromEntries(["class", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].map((k) => [k, B.attrOf(n, k)]).filter(([, v]) => v != null));
-    return { path, tag: n.tag, rect: { x: 10, y: 10, w: 100, h: 40 }, style: B.attrOf(n, "style") || "", leaf: !B.kids(n).length, text: wordsAt(path), cs: {}, attrs, inherited: [], kids: B.kids(n).length };
+    return { path, tag: n.tag, rect: { x: 10, y: 10, w: 100, h: 40 }, style: B.attrOf(n, "style") || "", leaf: !B.kids(n).length, text: wordsAt(path), cs: { ...LOOK }, attrs, inherited: [], kids: B.kids(n).length };
   };
   function stop(keep = true) {
     const e = win.editing;
@@ -85,6 +87,10 @@ function slideFrame(page, frame) {
     if (m.type === "tree") out = B.kids(body).map(tree);
     else if (m.type === "info") out = info(m.path);
     else if (m.type === "rects") out = m.paths.map((p) => info(p)?.rect || null);
+    else if (m.type === "siblings") {
+      const p = m.path.slice(0, -1), kids = p.length ? B.kids(at(p)) : B.kids(body), rect = { x: 10, y: 10, w: 100, h: 40 };
+      out = at(m.path) ? { index: m.path.at(-1), kids: kids.map(() => ({ rect, z: 0, position: "static", display: "block" })), parent: { rect, display: "block", dir: "row", wrap: "nowrap", padding: [0, 0, 0, 0], border: [0, 0], cols: "none" } } : null;
+    }
     else if (m.type === "hit") out = [0];
     else if (m.type === "apply") { if (m.change.text != null) win.words.set(String(m.path), m.change.text); out = info(m.path); }
     else if (m.type === "edit") { stop(); win.editing = { path: m.path, before: wordsAt(m.path) || "" }; if (m.initial) win.type(m.initial); out = true; }
@@ -116,7 +122,7 @@ function slideFrame(page, frame) {
 
 // ---------- the page
 
-const SKELETON = `<div class="subbar"><div class="left"></div><div class="right"><button id="play-btn" hidden=""></button></div></div>
+const SKELETON = `<div class="subbar"><div class="left"></div><div class="right"><button id="play-btn" hidden=""></button><button id="panel-btn" hidden=""></button></div></div>
 <main id="stage"><div id="world"></div><div id="overlay"></div></main><div id="empty" hidden=""></div><div id="toolbar"></div>`;
 let visits = 0;
 

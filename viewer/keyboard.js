@@ -112,7 +112,9 @@ export function initKeyboard(host) {
     const from = opener.get(holder(gone));
     // The bar over a selection is drawn anew after each change: the same button of the new one.
     const again = i === 3 && gone.dataset?.b ? all(document, AREAS[3]).filter(shown).flatMap((b) => all(b, "button")).find((b) => b.dataset.b === gone.dataset.b) : null;
-    const to = again || (shown(from) && canFocus(from) ? from : shown(stage) ? stage : null);
+    // So is the panel: the same layer of the new list.
+    const row = from && !from.isConnected && from.dataset?.key ? all(document, '[role="treeitem"]').find((x) => x.dataset.key === from.dataset.key) : null;
+    const to = again || row || (shown(from) && canFocus(from) ? from : shown(stage) ? stage : null);
     to?.focus({ preventScroll: true });
   }
   if (typeof MutationObserver === "function") new MutationObserver(back).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });

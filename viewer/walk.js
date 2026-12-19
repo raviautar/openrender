@@ -49,7 +49,9 @@ export function placeOf(nodes, run) {
   const top = firstLevel(nodes), has = (list) => list.some((x) => same(x.run, run));
   if (has(top)) return { node, list: top, parent: null };
   for (let i = chain.length - 2; i >= 0; i--) {
-    const p = chain[i], list = kidsOf(p);
+    const p = chain[i];
+    if (INNER.test(p.tag)) continue;        // a cell's level is the whole table's
+    const list = kidsOf(p);
     if (has(list)) return { node, list, parent: p };
   }
   // A row of a table, or the frame round everything: on its own, under what holds it.

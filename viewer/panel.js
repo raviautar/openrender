@@ -36,7 +36,7 @@ export function initPanel(host, hooks = {}) {
   const design = host.kind === "design" || slides;
   const D = host.D;
   const inside = design ? D.inside : null;
-  const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Set(), tweaks: null, sides: {} };
+  const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Map(), tweaks: null, sides: {} };
 
   btn.hidden = false;
   btn.addEventListener("click", () => (P.el ? close() : open()));
@@ -118,11 +118,13 @@ export function initPanel(host, hooks = {}) {
     if (!at || at === body || !body.contains(at)) return () => {};
     if (at.closest(".sp-layers")) {
       const r = at.closest(".layer[data-key]");
-      const was = r ? { key: r.dataset.key, on: r.classList.contains("on") } : P.layerAt;
+      // (An element that moved is selected again a moment later than the list is there: until then it is still the one.)
+      const still = P.layerAt && (!r || (P.layerAt.on && Date.now() < P.layerAt.until && P.layerAt.put === r.dataset.key && !r.classList.contains("on")));
+      const was = still ? P.layerAt : r ? { key: r.dataset.key, on: r.classList.contains("on"), until: Date.now() + 2000 } : null;
       return () => {
         const rows = [...body.querySelectorAll(".layer[data-key]")], list = body.querySelector(".sp-layers");
-        const to = (was?.on && rows.find((x) => x.classList.contains("on"))) || rows.find((x) => x.dataset.key === was?.key);
-        P.layerAt = was;
+        const to = (was?.on && rows.find((x) => x.classList.contains("on") && x.dataset.key[0] === was.key[0])) || rows.find((x) => x.dataset.key === was?.key);
+        P.layerAt = was && { ...was, put: to?.dataset.key };
         if (to) { rove(list, to); to.focus({ preventScroll: true }); } else { list?.setAttribute("tabindex", "-1"); list?.focus({ preventScroll: true }); }   // (its rows are on their way)
       };
     }
@@ -280,9 +282,13 @@ export function initPanel(host, hooks = {}) {
 
   async function loadLayers(file) {
     if (P.loading.has(file)) return;
-    P.loading.add(file);
-    try { P.layers.set(file, await inside.layers(file)); } catch { P.layers.set(file, []); }
+    const ask = {};
+    P.loading.set(file, ask);
+    let got = [];
+    try { got = await inside.layers(file); } catch {}
+    if (P.loading.get(file) !== ask) return;        // asked again since: the board was loaded anew
     P.loading.delete(file);
+    P.layers.set(file, got);
     soon();
   }
 
@@ -947,7 +953,7 @@ export function initPanel(host, hooks = {}) {
     D.on("select", soon);
     D.on("render", () => { if (P.el && P.tab === "properties") soon(); });
     D.on("page", () => { P.layers.clear(); soon(); });
-    D.on("frame", (file) => { if (P.layers.has(file)) { P.layers.delete(file); soon(); } });
+    D.on("frame", (file) => { if (P.layers.has(file) || P.loading.has(file)) { P.layers.delete(file); P.loading.delete(file); soon(); } });
     D.on("boardfile", (file) => { if (P.layers.has(file)) { P.layers.delete(file); soon(); } });
     if (!slides) {
       D.on("tweaks", (evt) => { if (evt.client !== D.CLIENT) { P.tweaks = null; loadTweaks(); } });
