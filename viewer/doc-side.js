@@ -5,7 +5,7 @@
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
-import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
@@ -646,6 +646,9 @@ export function initDocSide(ctx) {
     return el;
   }
 
+  // Text the server writes because the person asked (a suggestion accepted, a version restored) is theirs to undo.
+  const own = ctx.own || ((fn) => fn(() => {}));
+
   async function decide(s, what) {
     await flushSuggestions();
     const real = S.items.find((x) => x === s || x.id === s.id);
@@ -653,7 +656,7 @@ export function initDocSide(ctx) {
     if (real.id.startsWith("tmp-")) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
     await ctx.flush?.();
     try {
-      await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {});
+      await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {}))?.hash));
       S.items = S.items.filter((x) => x.id !== real.id);
       if (S.active?.id === real.id) S.active = null;
       refresh();
@@ -667,9 +670,9 @@ export function initDocSide(ctx) {
     if (deciding) return;
     deciding = true;
     for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = true;
-    try { await decideAllNow(what); } finally { deciding = false; for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = false; }
+    try { await own((made) => decideAllNow(what, made)); } finally { deciding = false; for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = false; }
   }
-  async function decideAllNow(what) {
+  async function decideAllNow(what, made) {
     await flushSuggestions();
     await ctx.flush?.();
     // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
@@ -680,7 +683,7 @@ export function initDocSide(ctx) {
     for (let pass = 0; pass < 2 && list.length; pass++) {
       const failed = [];
       for (const x of list) {
-        try { await req("POST", `${base}/suggestions/${enc(x.id)}/${what}`, {}); S.items = S.items.filter((y) => y.id !== x.id); done++; } catch { failed.push(x); }
+        try { made((await req("POST", `${base}/suggestions/${enc(x.id)}/${what}`, {}))?.hash); S.items = S.items.filter((y) => y.id !== x.id); done++; } catch { failed.push(x); }
       }
       if (failed.length === list.length) { list = failed; break; }
       list = failed;
@@ -1172,7 +1175,7 @@ export function initDocSide(ctx) {
         v, tab, html: E.renderStatic(blocks, (b) => cls.get(b) || ""),
         summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
         restore: async () => {
-          try { await ctx.flush?.(); await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
+          try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
           catch (er) { toast(er.message, { error: true }); }
         },
       });

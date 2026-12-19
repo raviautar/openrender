@@ -605,6 +605,37 @@ test("page: an agent's write waits until the letters being composed are done", a
   await until(() => S.text.get("t1") === "One, agent. a\u00e9\n\nTwo.\n\nThree.\n");
 });
 
+test("page: Accept, Restore this version and Replace all are each one Cmd+Z, which leaves an agent's later words", async () => {
+  const S = server({ t1: "One old.\n\nTwo old.\n" });
+  S.suggestions = [{ id: "s1", tab: "t1", kind: "text", before: "One ", quote: "old", after: ".", text: "new", hint: 0, blockText: "One old.", author: { name: "Agent", kind: "agent" }, replies: [] }];
+  const d = await openPage(S);
+  d.write(1, " Typed.");
+  await until(() => /Typed/.test(S.text.get("t1")));
+  fire(document.querySelector(".mc-accept"), "click");
+  await until(() => d.lines()[0] === "One new.");
+  await S.agent("t1", (md) => md + "\nAgent.\n");
+  zed(d);
+  assert.deepEqual(d.lines(), ["One old.", "Two old. Typed.", "Agent."]);
+  zed(d, true);
+  assert.deepEqual(d.lines(), ["One new.", "Two old. Typed.", "Agent."]);
+  await until(() => S.text.get("t1") === "One new.\n\nTwo old. Typed.\n\nAgent.\n");
+
+  assert.equal(await d.page.replaceIn("o", "0", true), 3);
+  await S.agent("t1", (md) => md.replace("Agent.", "Agent, later."));
+  zed(d);
+  assert.deepEqual(d.lines(), ["One new.", "Two old. Typed.", "Agent, later."]);
+  await until(() => S.text.get("t1") === "One new.\n\nTwo old. Typed.\n\nAgent, later.\n");
+
+  S.versions.set("v1", { t1: "The very first text.\n" });
+  await d.page.openHistory();
+  fire(document.querySelector(".dp-item.ver"), "click");
+  await until(() => document.querySelector(".vb-restore"));
+  fire(document.querySelector(".vb-restore"), "click");
+  await until(() => d.lines()[0] === "The very first text.");
+  d.E.undo();
+  assert.deepEqual(d.lines(), ["One new.", "Two old. Typed.", "Agent, later."]);
+});
+
 test("page: words a save never got through for are there when the page is opened again", async () => {
   const S = server({ t1: "One.\n\nTwo.\n" }), d = await openPage(S);
   S.net = (c) => { if (c.method === "PUT") offline(); };
