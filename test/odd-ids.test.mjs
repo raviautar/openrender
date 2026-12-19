@@ -358,3 +358,30 @@ test("names in files that pick from a list of ours", () => {
   assert.equal(look.font, "Public Sans");
   assert.deepEqual(j(look), j(resolveLook({ theme: {} })));
 });
+
+// ---------- the agent's tools
+
+test("the tools: a note, an item, a draft that isn't there", async () => {
+  const client = { async call(method, p, body, { raw = false } = {}) {
+    const r = await fetch(S.url + p, { method, ...(body == null ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    if (!r.ok) throw new ToolError((await r.json()).error);
+    return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
+  } };
+  const tools = makeTools({ client, link: (p) => p, agent: () => "Tester" });
+  const call = (name, args) => tools.call(name, args);
+  const d = await make("design"), b = await make("whiteboard"), dash = await make("data");
+  for (const w of ALL) {
+    for (const [name, args, re] of [
+      ["update_note", { id: d, note: w, text: "x" }, /no note/], ["remove_note", { id: d, note: w }, /no note/],
+      ["update_items", { id: b, items: [{ id: w, text: "x" }] }, /no item/], ["remove_items", { id: b, ids: [w] }, /no item/],
+      ["connect", { id: b, from: w, to: { x: 1, y: 1 } }, /no item/], ["get_dashboard", { id: dash, draft: w }, /No draft/],
+    ]) {
+      let said;
+      try { const r = await call(name, args); said = typeof r === "string" ? r : JSON.stringify(r); } catch (e) { said = e.message; }
+      assert.match(said, re, `${name} ${w}`);
+    }
+  }
+  ok(await api("POST", `artifacts/${d}/canvas/ops`, { ops: [{ op: "note.add", id: "constructor", note: note() }] }));
+  await call("update_note", { id: d, note: "constructor", text: "By the agent" });
+  assert.equal((await api("GET", `artifacts/${d}/canvas`)).data.canvas.notes.constructor.text, "By the agent");
+});
