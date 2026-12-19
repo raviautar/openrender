@@ -213,3 +213,39 @@ test("views, groups, moves and find and replace through the tools; a view read a
   assert.match((await C.tool("sheet_functions", { search: "XLOOKUP" })).text, /^XLOOKUP\(/);
   assert.match((await C.tool("sheet_functions", { search: "no such thing" })).text, /no function has/);
 });
+
+test("an agent fills a range from a file, refreshes it, is told what it would write over, and the CLI does the same", async () => {
+  const fs = await import("node:fs"), os = await import("node:os"), { execFile } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-src-")), file = path.join(dir, "people.csv");
+  const { id } = await C.ok("create_artifact", { type: "sheet", title: "Feed" });
+  const at = async (a) => (await (await fetch(`${S.url}/api/artifacts/${id}/sheet/values?range=${a}`)).json()).rows[0][0];
+  fs.writeFileSync(file, "Name,Amount\nAnn,12\n");
+  let r = await C.tool("fill_from_source", { id, path: file, at: "B2" });
+  assert.ok(!r.isError, r.text);
+  assert.match(r.text, /Filled B2:C3 with 1 row;/);
+  const src = /source id is (\S+)\./.exec(r.text)[1];
+  assert.match((await C.tool("get_sheet", { id })).text, new RegExp(`Filled from elsewhere.*${src} B2:C3 from the file people.csv, last read 20`));
+  await C.tool("set_cells", { id, at: "B4", values: [["mine"]] });
+  fs.writeFileSync(file, "Name,Amount\nAnn,12\nBo,13\n");
+  r = await C.tool("fill_from_source", { id, source: src, path: file });
+  assert.ok(r.isError);
+  assert.match(r.text, /B4 holds something/);
+  assert.equal(await at("B4"), "mine");
+  r = await C.tool("fill_from_source", { id, source: src, path: file, over: true });
+  assert.match(r.text, /Refreshed B2:C4 with 2 rows/);
+  for (const [args, why] of [[{ id }, /give url or path/], [{ id, path: path.join(dir, "x.xlsx") }, /Excel file is imported/], [{ id, path: path.join(dir, "no.csv") }, /cannot read.*ENOENT/], [{ id, url: "http://127.0.0.1:1/" }, /private or local/], [{ id, source: "zz", url: "https://example.invalid" }, /no source "zz"/]]) {
+    r = await C.tool("fill_from_source", args);
+    assert.ok(r.isError);
+    assert.match(r.text, why);
+  }
+  const cli = (...a) => new Promise((ok) => execFile(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), ...a], { env: { ...process.env, OPENRENDER_URL: S.url } }, (e, out, err) => ok({ code: e?.code || 0, out, err })));
+  fs.writeFileSync(file, "Name,Amount\nCy,1\n");
+  let c = await cli("sheet-refresh", id, "--file", file);
+  assert.match(c.out, /\tB2:C3\t1 row\t/, c.err);
+  assert.equal(await at("B4"), "");
+  c = await cli("sheet-fill", id, file, "--at", "H1");
+  assert.match(c.out, /\tH1:I2\t1 row\t/, c.err);
+  c = await cli("sheet-refresh", id);
+  assert.match(c.err, /say which/);
+  fs.rmSync(dir, { recursive: true });
+});

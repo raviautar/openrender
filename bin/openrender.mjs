@@ -83,6 +83,10 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas] [--view v]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
+  openrender sheet-fill <id> <url|file> [--sheet s] [--at A1] [--over]   fill a range from a web address or a .csv, .tsv or
+                                           .json file; the sheet remembers where it came from
+  openrender sheet-refresh <id> [source] [--file path] [--over]   read it again (one from a file: give the file); --over
+                                           writes over cells outside its range that hold something
   openrender sheet-functions [word]        the functions a formula can use, with what they take and do
   openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
                                            (the ops are listed at the top of viewer/sheet-ops.js)
@@ -625,6 +629,26 @@ async function main(argv) {
       const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}`, sheetTable(v)];
       if (formulas && Object.keys(v.formulas || {}).length) lines.push("", ...Object.entries(v.formulas).map(([k, f]) => `${k}\t${f}`));
       return out(lines.join("\n"));
+    }
+
+    case "sheet-fill": case "sheet-refresh": {
+      const sheet = option(args, "--sheet"), at = option(args, "--at"), file = option(args, "--file"), over = option(args, "--over", { flag: true }), fresh = cmd === "sheet-refresh";
+      need(args, fresh ? 1 : 2, fresh ? "openrender sheet-refresh <id> [source] [--file path] [--over]" : "openrender sheet-fill <id> <url|file> [--sheet s] [--at A1] [--over]");
+      const { readSource } = await import("../mcp/sheet-tools.mjs");
+      const id = args[0], body = { client: "cli", as: "agent", name: AGENT, ...(sheet ? { sheet } : {}), ...(at ? { at } : {}), ...(over ? { over: true } : {}) };
+      let to = "";
+      if (fresh) {
+        let src = args[1];
+        if (!src) {
+          const list = (await call("GET", `/api/artifacts/${enc(id)}/sheet/values${sheet ? `?sheet=${enc(sheet)}` : ""}`)).sources || [];
+          if (list.length !== 1) throw new CliError(list.length ? `say which: ${list.map((x) => `${x.id} (${x.range} from ${x.url || x.name})`).join(", ")}` : "nothing on this sheet fills from an address or a file; --sheet names another sheet");
+          src = list[0].id;
+        }
+        to = `/${enc(src)}/refresh`;
+        if (file) Object.assign(body, readSource(file, CliError));
+      } else Object.assign(body, /^https?:/i.test(args[1]) ? { url: args[1] } : readSource(args[1], CliError));
+      const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/sources${to}`, body);
+      return show(r, `${id}\t${r.range}\t${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more)" : ""}\t${r.source}`);
     }
 
     case "sheet-functions": {

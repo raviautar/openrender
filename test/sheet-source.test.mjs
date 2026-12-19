@@ -16,7 +16,7 @@ const fill = (values, more) => ({ op: "source.fill", source: "i1", time: T, valu
 test("a source fills its range: names as text, the rest read as typed, never a formula", () => {
   const m = book();
   const { results } = applySheetOps(m, [add({ values: [["2024", "=A1"], ["12", "=1+1"], ["2026-01-05", "'quoted"], [null, "true"]] })]);
-  assert.deepEqual(results[0], { id: "i1", range: "B2:C5" });
+  assert.deepEqual(results[0], { sheet: "s1", id: "i1", range: "B2:C5" });
   assert.equal(at(m, "B2"), "2024");
   assert.equal(at(m, "C2"), "=A1");
   assert.equal(S(m).cells.C2.f, undefined);
@@ -174,14 +174,14 @@ test("private addresses, passwords and other people's files are refused", async 
     assert.equal(r.status, 403, `${url} ${JSON.stringify(r.body)}`);
   }
   assert.equal((await post("sources", { url: "https://a:b@example.invalid/x", at: "H1" })).status >= 400, true);
-  assert.equal((await post("pull", { name: "/etc/passwd" })).status, 400);
+  assert.equal((await post("pull", { file: "/etc/passwd" })).status, 400);
 });
 
 test("a file fills a range too, and is given again to refresh it", async () => {
-  const r = await post("sources", { text: "x\ty\n1\t2\n", name: "n.tsv", at: "K1" });
+  const r = await post("sources", { text: "x\ty\n1\t2\n", file: "n.tsv", at: "K1" });
   assert.equal(r.body.range, "K1:L2", JSON.stringify(r.body));
   assert.equal((await post(`sources/${r.body.source}/refresh`, {})).status, 400);
-  const f = await post(`sources/${r.body.source}/refresh`, { text: "x\ty\n3\t4\n5\t6\n", name: "n.tsv" });
+  const f = await post(`sources/${r.body.source}/refresh`, { text: "x\ty\n3\t4\n5\t6\n", file: "n.tsv" });
   assert.equal(f.body.range, "K1:L3", JSON.stringify(f.body));
 });
 

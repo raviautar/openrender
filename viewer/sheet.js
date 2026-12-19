@@ -22,6 +22,7 @@ import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
+import { createSources } from "./sheet-source.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 
@@ -150,6 +151,7 @@ export async function startSheet(A, ctx) {
   seeRows({ sort: true });
   grid.layout();
   const groups = createGroups(X);
+  X.sources = createSources(X, { redraw: () => { seeRows({ sort: true }); grid.layout(); updateBars(); } });
   const menus = createMenus(X);
   const side = createSide(X);
   const pivot = createPivotPanel(X);
@@ -292,6 +294,7 @@ export async function startSheet(A, ctx) {
   function withIds(ops) {
     return ops.map((o) => (o.sheet == null && !BOOK_OPS.test(o.op) ? { ...o, sheet: G.sid } : o)).map((o) => {
       if (/^(rows|cols)\.group$/.test(o.op) && !o.id) return { ...o, id: rid("g") };
+      if (o.op === "source.add" && !o.id) return { ...o, id: rid("i") };
       if ((o.op === "chart.add" || o.op === "table.add" || o.op === "cf.add") && !o.id) return { ...o, id: rid(o.op[0]) };
       if ((o.op === "sheet.add" || o.op === "sheet.duplicate" || (o.op === "pivot.add" && !o.at)) && !o.id) return { ...o, id: nextSheetId() };
       return o;

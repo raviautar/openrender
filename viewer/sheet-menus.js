@@ -665,6 +665,7 @@ export function createMenus(X) {
       { label: "Insert rows or columns", iconHtml: si("insRow"), items: [...insertRowItems(), "-", ...insertColItems()] },
       { label: "Make chart", iconHtml: si("chart"), onSelect: () => quickChart() },
       { label: "Pivot table", iconHtml: si("pivot"), disabled: G.readOnly, onSelect: () => X.pivot.make() },
+      ...X.sources.items(G.sel.r, G.sel.c),
       t ? { label: "Table settings", iconHtml: si("table"), onSelect: () => tableMenuAt(t) } : { label: "Make table", iconHtml: si("table"), onSelect: () => makeTable() },
       "-",
       { label: "Clear", icon: "x", items: [

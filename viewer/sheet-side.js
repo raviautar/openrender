@@ -650,9 +650,9 @@ export function createSide(X) {
 
   // ---------- what the page tells us
 
-  function place() { placeCharts(); placeTables(); placeCard(); }
-  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); }
-  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); if (cardFor) { renderCard(); placeCard(); } }
+  function place() { placeCharts(); placeTables(); X.sources.place(); placeCard(); }
+  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); X.sources.place(); }
+  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); if (cardFor) { renderCard(); placeCard(); } }
   function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
   function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }
   // Delete or ⌘C on a selected chart

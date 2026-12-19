@@ -3,6 +3,9 @@
 // merges, freezing, named ranges, conditional formats). Every call goes through the server's HTTP API as the agent,
 // so the person's open page shows each change at once and keeps what they are typing.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { FUNCS } from "../viewer/sheet-funcs.js";
 
 const enc = encodeURIComponent;
@@ -56,13 +59,32 @@ export const SHEET_TOOLS = [
     }, ["id", "range"]),
   },
   {
+    name: "fill_from_source",
+    description: "Fill a range of a sheet from a web address (url) or a file on this computer (path): CSV, TSV, or JSON that is a list of objects, the columns' names in the first row. The sheet remembers where it came from, so the user and you can refresh it: give source (its id or range, as get_sheet lists them) to read it again; for one from a file, path again too. It is read only when asked, never by itself. A refresh replaces what is in its range and keeps the formats. When it would write over cells outside the range that hold something, or rows or columns someone put inside it, nothing is written and you are told which: ask the user before you give over: true. Private and local addresses are refused, and an address with a password or key in it would be seen by everyone who can open the sheet. source.remove in edit_sheet stops it and keeps the cells.",
+    inputSchema: obj({
+      id, sheet, url: str("A web address, http or https."), path: str("A file on this computer: .csv, .tsv or .json."),
+      at: str("The top left cell for a new one, e.g. A1 (the default)."), source: str("One the sheet has, to refresh: its id or its range."),
+      format: { type: "string", enum: ["csv", "tsv", "json"], description: "Only when it can't be told from the file or the answer." },
+      over: { type: "boolean", description: "Write over the cells named in the refusal. Only with the user's yes." },
+    }, ["id"]),
+  },
+  {
     name: "edit_sheet",
-    description: "Any sheet op, applied in order, all or none, to the latest files. The ops (sheet is an id or a name; leave it out for the first sheet): cells.set {at, values, raw?}, cells.clear {range, what?: all|contents|formats}, cells.format {range, fmt?, style?: {b, i, u, st, al, va, color, fill, size, wrap}, type?, options?}, cells.borders {range, kind, color?}, cells.fill {from, to} (the fill handle: series of numbers, dates, weekdays, months or copies, formulas moving), cells.copy {from, to, fromSheet?, cut?}, cells.replace {find, replace, all?: true (every sheet), range?, matchCase?, whole? (only cells that are all of it), in?: values|formulas|both}, rows.insert | rows.delete {at: row number, count?}, cols.insert | cols.delete {at: \"C\", count?} (formulas everywhere follow), rows.resize | cols.resize {at, count?, size}, rows.hide | cols.hide {at, count?, hidden}, rows.move | cols.move {at, count?, to: the row or column they go in front of} (formulas, merges, charts, tables and rules follow), rows.group | cols.group {at, count?} (a group to fold; one over another is a level deeper), rows.ungroup | cols.ungroup {at, count?}, rows.fold | cols.fold {at? | group?, closed} (with neither, every group), sheet.add {name?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet}, sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}, freeze {rows?, cols?}, merge | unmerge {range}, table.add {range, name?}, table.update {table, range?, name?, header?}, table.remove {table}, sort {range | table, by: [{col: \"B\", desc?}], header?}, filter.set {table, col: \"B\", values? (the values to show) | test: gt|lt|gte|lte|eq|ne|between|contains|empty|notEmpty, value?, value2?, query? (show rows holding this text)}, filter.clear {table, col?} (sort and filter.set are for everyone who opens the sheet), view.add {name, table?, filters?: [{col, values? | test?, value?}], sort?: [{col, desc?}], query?} (a saved filter and order that only shows for who opens it; it moves nothing), view.update {view, ...}, view.remove {view}, view.apply {view} (shows it to everyone), chart.add {type: bar|line|stacked|column|area|pie|scatter, range (may name another sheet and leave columns out: \"Data!A1:A9,Data!C1:C9\"), title?, at?, w?, h?, legend?}, chart.update {chart, ...}, chart.remove {chart}, name.set {name, ref: \"Sheet1!A1:B9\" or a formula: \"=LAMBDA(x, x*1.21)\" then works as =Name(5)}, name.remove {name}, cf.add {range, rule: {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}}, cf.remove {id}, protect.range {range, on}, book.update {locale?, timeZone?}, pivot.add {from: \"Sheet1!A1:C9\" (the data with its header row; leave out a Total row under it), rows: [\"Day\" | {field, order?: asc|desc, heading?}], cols?: [field] (one at most, and then one value), values: [{field, by: sum|count|counta|countunique|average|min|max|percent, sort?: asc|desc (rows by this value), heading?}], filters?: [{field, keep: [values]} | {field, match: \">=10\"}], at? (a cell like \"Sheet2!E1\"; left out, a new sheet “Pivot table” after the data's sheet gets it in A1)} (fields go by their header text or column letter; the pivot is one PIVOT formula that spills and follows its data), pivot.update {sheet, at?: \"A1\", from?, rows?, cols?, values?, filters?} (what you give replaces that part).",
+    description: "Any sheet op, applied in order, all or none, to the latest files. The ops (sheet is an id or a name; leave it out for the first sheet): cells.set {at, values, raw?}, cells.clear {range, what?: all|contents|formats}, cells.format {range, fmt?, style?: {b, i, u, st, al, va, color, fill, size, wrap}, type?, options?}, cells.borders {range, kind, color?}, cells.fill {from, to} (the fill handle: series of numbers, dates, weekdays, months or copies, formulas moving), cells.copy {from, to, fromSheet?, cut?}, cells.replace {find, replace, all?: true (every sheet), range?, matchCase?, whole? (only cells that are all of it), in?: values|formulas|both}, rows.insert | rows.delete {at: row number, count?}, cols.insert | cols.delete {at: \"C\", count?} (formulas everywhere follow), rows.resize | cols.resize {at, count?, size}, rows.hide | cols.hide {at, count?, hidden}, rows.move | cols.move {at, count?, to: the row or column they go in front of} (formulas, merges, charts, tables and rules follow), rows.group | cols.group {at, count?} (a group to fold; one over another is a level deeper), rows.ungroup | cols.ungroup {at, count?}, rows.fold | cols.fold {at? | group?, closed} (with neither, every group), sheet.add {name?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet}, sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}, freeze {rows?, cols?}, merge | unmerge {range}, table.add {range, name?}, table.update {table, range?, name?, header?}, table.remove {table}, sort {range | table, by: [{col: \"B\", desc?}], header?}, filter.set {table, col: \"B\", values? (the values to show) | test: gt|lt|gte|lte|eq|ne|between|contains|empty|notEmpty, value?, value2?, query? (show rows holding this text)}, filter.clear {table, col?} (sort and filter.set are for everyone who opens the sheet), view.add {name, table?, filters?: [{col, values? | test?, value?}], sort?: [{col, desc?}], query?} (a saved filter and order that only shows for who opens it; it moves nothing), view.update {view, ...}, view.remove {view}, view.apply {view} (shows it to everyone), source.update {source, url} | source.remove {source} (a range that fills from somewhere; fill_from_source makes and refreshes one), chart.add {type: bar|line|stacked|column|area|pie|scatter, range (may name another sheet and leave columns out: \"Data!A1:A9,Data!C1:C9\"), title?, at?, w?, h?, legend?}, chart.update {chart, ...}, chart.remove {chart}, name.set {name, ref: \"Sheet1!A1:B9\" or a formula: \"=LAMBDA(x, x*1.21)\" then works as =Name(5)}, name.remove {name}, cf.add {range, rule: {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}}, cf.remove {id}, protect.range {range, on}, book.update {locale?, timeZone?}, pivot.add {from: \"Sheet1!A1:C9\" (the data with its header row; leave out a Total row under it), rows: [\"Day\" | {field, order?: asc|desc, heading?}], cols?: [field] (one at most, and then one value), values: [{field, by: sum|count|counta|countunique|average|min|max|percent, sort?: asc|desc (rows by this value), heading?}], filters?: [{field, keep: [values]} | {field, match: \">=10\"}], at? (a cell like \"Sheet2!E1\"; left out, a new sheet “Pivot table” after the data's sheet gets it in A1)} (fields go by their header text or column letter; the pivot is one PIVOT formula that spills and follows its data), pivot.update {sheet, at?: \"A1\", from?, rows?, cols?, values?, filters?} (what you give replaces that part).",
     inputSchema: obj({ id, ops: { type: "array", description: "The ops, e.g. [{\"op\": \"rows.insert\", \"at\": 5}, {\"op\": \"chart.add\", \"type\": \"line\", \"range\": \"A1:C13\"}].", items: { type: "object" } } }, ["id", "ops"]),
   },
 ];
 
 // A table of shown values with column letters and row numbers, cut to a readable width.
+// A file on this computer as what the server takes: {text, file}.
+export function readSource(file, Err = Error) {
+  const p = path.resolve(String(file).replace(/^~(?=$|\/)/, os.homedir()));
+  if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; an Excel file is imported whole instead" : ""}`);
+  let text;
+  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(`cannot read ${file}: ${e.code || e.message}`); }
+  return { text, file: path.basename(p) };
+}
+
 export function sheetTable(v) {
   if (!v.rows.length) return "(empty)";
   const m = /^([A-Z]+)(\d+)/.exec(v.range);
@@ -79,7 +101,7 @@ export function sheetTable(v) {
 function colIdx(s) { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
 function colName(c) { let s = ""; c += 1; while (c > 0) { const k = (c - 1) % 26; s = String.fromCharCode(65 + k) + s; c = Math.floor((c - 1) / 26); } return s; }
 
-export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
+export function makeSheetTools({ client, artifactLink, agent, platform, ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/sheet`;
   const pretty = (x) => JSON.stringify(x, null, 2);
@@ -116,6 +138,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       if (v.tables?.length) out.push("", "Tables: " + v.tables.map((t) => `${t.id}${t.name ? ` “${t.name}”` : ""} ${t.range}${t.filters ? ` filters ${JSON.stringify(t.filters)}` : ""}${t.query ? ` showing rows with “${t.query}”` : ""}`).join("; "));
       if (v.filteredRows?.length) out.push(`Rows hidden by filters: ${v.filteredRows.join(", ")}`);
       if (v.views?.length) out.push("Views (a saved filter and order, for who opens it): " + v.views.map((x) => `${x.id} “${x.name}” ${JSON.stringify(x.tables)}`).join("; "));
+      if (v.sources?.length) out.push("Filled from elsewhere (fill_from_source with source refreshes one): " + v.sources.map((x) => `${x.id} ${x.range} from ${x.url || `the file ${x.name}`}, last read ${x.at}`).join("; "));
       if (v.groups?.length) out.push("Groups: " + v.groups.map((g) => `${g.range}${g.closed ? " (closed)" : ""}`).join(", "));
       if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${c.type} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}`).join("; "));
       if (v.merges?.length) out.push("Merged: " + v.merges.join(", "));
@@ -165,6 +188,21 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       if (!list.length) throw new ToolError("nothing to change: give fmt, a style, borders or a type");
       await ops(aid, list);
       return `Formatted ${range}. ${artifactLink(aid)}`;
+    },
+
+    async fill_from_source({ id: aid, sheet: s, url, path: file, at, source, format, over }) {
+      await sheetOf(aid);
+      if (url && file) throw new ToolError("give url or path, not both");
+      if (!url && !file && !source) throw new ToolError("give url or path, or source to refresh one the sheet has");
+      let from = url ? { url } : {};
+      if (file) {
+        if (platform === "hosted") throw new ToolError("a file can't be read from here; give its rows to set_cells, or a web address");
+        from = readSource(file, ToolError);
+      }
+      const r = await client.call("POST", `${base(aid)}/sources${source ? `/${enc(source)}/refresh` : ""}`, { ...(s ? { sheet: s } : {}), ...(at ? { at } : {}), ...from, ...(format ? { format } : {}), ...(over ? { over: true } : {}), client: "mcp", ...as() });
+      const sheetId = r.results[0].sheet, g = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(r.range), last = Math.min(Number(g[4] || g[2]), Number(g[2]) + 10);
+      const v = await values(aid, { sheet: sheetId, range: `${g[1]}${g[2]}:${g[3] || g[1]}${last}` });
+      return `${source ? "Refreshed" : "Filled"} ${r.range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""} with ${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more; it stops at 50,000)" : ""}; its source id is ${r.source}. It starts:\n${sheetTable(v)}\n${artifactLink(aid)}`;
     },
 
     async edit_sheet({ id: aid, ops: list }) {

@@ -154,6 +154,11 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-tbtn:hover { color: var(--ink); background: var(--hover); }
 .sx-tbtn.on { color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sx-tbtn[hidden] { display: none; }
+.sx-tbtn.busy svg { animation: sx-turn 1s linear infinite; }
+@keyframes sx-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sx-tbtn.busy svg { animation: none; opacity: .5; } }
+/* a finger gets more room than the button shows */
+@media (pointer: coarse) { .sx-tbtn::before { content: ""; position: absolute; inset: -11px; } }
 
 .sx-chartset {
   position: fixed; top: calc(var(--bars-h) + 10px); right: 14px; z-index: 30; width: 260px; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px;

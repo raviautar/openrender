@@ -1350,12 +1350,12 @@ const OPS = {
     if (list.some((x) => x.id === id)) fail(`there is a source ${id} already`);
     if (list.length >= 50) fail("a sheet has at most 50 ranges that fill from somewhere");
     fillOp(model, s, op, { id, range: addr(p.r, p.c), ...originOf(op, {}) }, R);
-    return { id, range: model.sheets[s.id].sources.at(-1).range };
+    return { sheet: s.id, id, range: model.sheets[s.id].sources.at(-1).range };
   },
   "source.fill"(model, op, R) {
     const { s, x } = sourceOp(model, op);
     fillOp(model, s, op, { ...x, ...originOf(op, x) }, R, x);
-    return { id: x.id, range: model.sheets[s.id].sources.find((y) => y.id === x.id).range };
+    return { sheet: s.id, id: x.id, range: model.sheets[s.id].sources.find((y) => y.id === x.id).range };
   },
   "source.update"(model, op, R) {
     const { s, S, x } = sourceOp(model, op), next = { ...x, ...originOf(op, x) };
