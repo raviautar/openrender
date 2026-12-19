@@ -17,6 +17,7 @@ import { openShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
 import { initTimer } from "./timer.js";
+import { copiedWords } from "./render-call.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
@@ -100,6 +101,7 @@ async function start() {
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
+  try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: 6000 }); } } catch {}
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
   if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
   if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
@@ -625,7 +627,9 @@ function startRename() {
 
 async function duplicate() {
   try {
-    const c = await api.duplicate(A.id);
+    const c = await api.duplicate(A.id), says = copiedWords(c.files);
+    // Said on the copy's own page: this one is left at once.
+    if (says) try { sessionStorage.setItem("oa-copied", JSON.stringify({ id: c.id, says })); } catch {}
     location.href = c.url;
   } catch (e) { toast(e.message, { error: true }); }
 }

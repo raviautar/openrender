@@ -361,3 +361,157 @@ test("previewOf: 320 px, null for an SVG, for what isn't a picture and for one t
   assert.equal(drawn.length, 0, "never drawn");
   assert.equal(await previewOf(new Blob(["not a picture"])), null);
 });
+
+// ---------- Details
+
+const flat = (el) => el.textContent.replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+async function details(t, fill, opts = {}) {
+  const s = useServer(new FakeServer(`d${++n}`));
+  fill(s);
+  const { openFiles } = await import("../viewer/files-panel.js");
+  await openFiles({ id: s.id, title: "Receipts", ...opts });
+  const d = page.dialogs[0];
+  t.after(() => d?.close());
+  const done = () => until(() => d.getAttribute("aria-busy") !== "true");
+  return { s, d, done, said: () => flat(d.querySelector('[role="status"]')), rows: () => d.querySelectorAll(".oa-files li") };
+}
+
+test("Details lists every file with its kind, size, who and when, and what room is left", async (t) => {
+  const { d, rows, s } = await details(t, (s) => {
+    s.put("Lunch 4 May.jpg", { type: "image/jpeg", size: 2.1 * MB, preview: new Blob(["x"]) });
+    s.put("prices.csv", { type: "text/csv", size: 14 * 1024, shared: true, by: "agent" });
+    s.put("theirs.pdf", { type: "application/pdf", size: 3 * MB, by: "visitor" });
+  });
+  assert.match(flat(d), /^Files this render keeps ?3 files, 5\.1 MB of 1 GB\. This computer has 11 GB free\./);
+  assert.deepEqual(rows().map((r) => flat(r.querySelector("small"))), ["JPEG, 2.1 MB · You, May 4", "CSV, 14 KB · Shared · Claude, May 4", "PDF, 3 MB · Visitor, May 4"]);
+  const id = [...s.files.keys()][0], [a] = d.querySelectorAll("a[download]");
+  assert.equal(a.getAttribute("href"), `/api/artifacts/${s.id}/runtime/files/${id}`);
+  assert.equal(a.getAttribute("aria-label"), "Download Lunch 4 May.jpg");
+  assert.equal(d.querySelectorAll("img").length, 1, "a picture only where there is one");
+  assert.equal(d.querySelector("img").getAttribute("src"), `/api/artifacts/${s.id}/runtime/files/${id}/preview`);
+  assert.ok(d.querySelectorAll("button, a").every((b) => flat(b) || b.getAttribute("aria-label")), "every button has a name");
+  assert.ok(s.log.every(([, u]) => !/client=|hash=/.test(u)));
+});
+
+test("a file's name is text, whatever is in it", async (t) => {
+  const { d } = await details(t, (s) => s.put('<img src=x onerror=alert(1)>"\u202egpj.exe', { by: "agent", byName: '<b onclick="x">“Claude”</b>' }));
+  assert.equal(d.querySelector("img, b[onclick]"), null);
+  assert.match(flat(d.querySelector("bdi")), /^<img src=x onerror=alert\(1\)>/);
+  assert.doesNotMatch(d.innerHTML, /\u202e/);
+});
+
+test("Delete asks first, says what went, and the next file's button has the focus", async (t) => {
+  const { s, d, rows, said, done } = await details(t, (s) => { for (const x of ["a.txt", "b.txt", "c.txt"]) s.put(x); });
+  const bin = (i) => rows()[i].querySelector("button");
+  page.reply = () => "no";
+  press(bin(1));
+  await wait(20);
+  assert.match(flat(page.dialogs[1]), /Delete “b\.txt”\?.*can't be undone/);
+  assert.equal(s.files.size, 3);
+  page.reply = () => "yes";
+  press(bin(1));
+  await until(() => rows().length === 2);
+  await done();
+  assert.equal(said(), "Deleted b.txt.");
+  assert.equal(document.activeElement, bin(1));
+  const [, url] = s.seen("DELETE", /./)[0];
+  assert.doesNotMatch(url, /client=/, "so the open render hears of it");
+  press(d.querySelector('[data-do="all"]'));
+  await until(() => s.files.size === 0);
+  assert.match(flat(page.dialogs.at(-1)), /Delete all 2 files\?/);
+  await done();
+  assert.match(flat(d), /No files are kept\./);
+});
+
+test("cleared sets: who, how much, until when, put back or deleted for good one by one", async (t) => {
+  const { s, d, said, done } = await details(t, (s) => {
+    s.put("a.txt");
+    s.cleared = [{ set: "newest00", files: 4, bytes: 9 * MB, at: "2026-12-03T10:00:00Z", until: "2027-01-02T10:00:00Z", by: "Claude" }, { set: "older000", files: 1, bytes: 1 * MB, at: "2026-12-01T10:00:00Z", until: "2026-12-31T10:00:00Z", by: "<i>X" }];
+  });
+  const sets = () => d.querySelectorAll(".oa-cleared li");
+  assert.match(flat(sets()[0]), /^Claude cleared 4 files \(9 MB\) on Dec 3\. They can be put back until Jan 2(, 2027)?\./);
+  assert.match(flat(sets()[1]), /^<i>X cleared 1 file \(1 MB\) on Dec 1\. It can be put back until Dec 31\./);
+  assert.match(flat(d), /1 file, 1 byte of 1 GB, and 10 MB cleared\./);
+  press(sets()[1].querySelector('[data-do="back"]'));
+  await until(() => sets().length === 1);
+  await done();
+  assert.deepEqual(JSON.parse(s.seen("PUT", /files$/)[0][2]), { restore: true, set: "older000" });
+  assert.equal(said(), "1 file is back.");
+  press(sets()[0].querySelector('[data-do="gone"]'));
+  await until(() => sets().length === 0);
+  assert.match(s.seen("DELETE", /./)[0][1], /files\?cleared=newest00$/);
+});
+
+test("5,000 files: never more than 100 rows at a time, with a way through them", async (t) => {
+  const { d, rows } = await details(t, (s) => { for (let i = 0; i < 250; i++) s.put(`f${i}.txt`); });
+  const go = (w) => press(d.querySelector(`[data-do="${w}"]`)), at = () => flat(d.querySelector(".oa-files-pages span"));
+  assert.deepEqual([rows().length, at()], [100, "1 to 100 of 250"]);
+  go("next"); go("next");
+  assert.deepEqual([rows().length, at()], [50, "201 to 250 of 250"]);
+  assert.equal(d.querySelector('[data-do="next"]').getAttribute("aria-disabled"), "true");
+  go("next"); go("prev");
+  assert.equal(at(), "101 to 200 of 250");
+});
+
+test("a list that didn't load says so, and an error on a delete stays on the screen", async (t) => {
+  const { s, d, rows, said, done } = await details(t, (s) => s.put("a.txt"));
+  const was = s.route;
+  s.route = async () => s.no(500, "failed", "That didn't work.");
+  press(rows()[0].querySelector("button"));
+  await until(() => said());
+  await done();
+  assert.equal(said(), "That didn't work.");
+  assert.equal(rows().length, 1);
+  d.close();
+  const { openFiles } = await import("../viewer/files-panel.js");
+  await openFiles({ id: s.id });
+  assert.match(flat(page.dialogs.at(-1)), /That didn't work/);
+  page.dialogs.at(-1).close();
+  s.route = was;
+});
+
+test("what this render may do has a row for files, taken back there; the files stay", async (t) => {
+  const { openRuntimePermissions } = await import("../viewer/render-host.js");
+  const s = useServer(new FakeServer(`d${++n}`));
+  s.put("a"); s.put("b", { shared: true });
+  await openRuntimePermissions({ id: s.id, title: "T" });
+  const [d] = page.dialogs;
+  t.after(() => d.close());
+  assert.match(flat(d), /Keep files 2 files, which stay when you take this back ?Take back/);
+  press(d.querySelector("[data-n]"));
+  await until(() => !s.allowed);
+  assert.deepEqual(JSON.parse(s.seen("DELETE", /allow$/)[0][2]), { what: "files" });
+  await until(() => /Nothing yet/.test(flat(d)));
+  assert.equal(s.files.size, 2);
+});
+
+test("the Storage menu: files have their row and their list, and clearing data says they stay", async (t) => {
+  const { detailsItems, loadStorage } = await import("../viewer/details.js");
+  const s = useServer(new FakeServer(`d${++n}`));
+  s.put("a");
+  const { fetch } = globalThis;
+  t.after(() => { globalThis.fetch = fetch; });
+  globalThis.fetch = async (u, o) => (/\/storage$/.test(u) && !/runtime/.test(u) ? Response.json({ total: 48e6, parts: [{ label: "Saved data", bytes: 100 }, { label: "Files", bytes: 48e6 }] }) : fetch(u, o));
+  const A = { id: s.id, type: "code", title: "T" };
+  await loadStorage(s.id);
+  const menu = () => detailsItems(A).find((i) => i.label === "Storage").items.filter((i) => i !== "-");
+  assert.deepEqual(menu().map((i) => [i.label, i.hint]), [["Saved data", "100 B"], ["Files", "1, 48 MB"], ["Show the files it keeps", undefined], ["Clear saved data", undefined]]);
+  menu()[2].onSelect();
+  await until(() => page.dialogs.length);
+  assert.match(flat(page.dialogs[0]), /Files this render keeps/);
+  page.dialogs[0].close();
+  s.overview = () => ({ storage: { personal: { keys: 2, bytes: 10 }, shared: { keys: 0, bytes: 0 } }, files: { personal: { files: 11 }, shared: { files: 1 } } });
+  page.reply = () => "no";
+  menu().at(-1).onSelect();
+  await until(() => page.dialogs.length > 1);
+  assert.match(flat(page.dialogs[1]), /The 12 files it keeps stay\./);
+});
+
+test("a copy says which files came along", async () => {
+  const { copiedWords } = await import("../viewer/render-call.js");
+  assert.equal(copiedWords(null), "");
+  assert.equal(copiedWords({ copied: 0, left: 0 }), "");
+  assert.equal(copiedWords({ copied: 3, left: 9 }), "3 shared files came along. Your own 9 stay with the original.");
+  assert.equal(copiedWords({ copied: 1, left: 1 }), "1 shared file came along. Your own 1 stays with the original.");
+  assert.equal(copiedWords({ copied: 0, left: 2 }), "The 2 files it keeps stay with the original.");
+});

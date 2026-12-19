@@ -14,6 +14,7 @@ import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
 import { stickerSvg } from "./stickers.js";
+import { copiedWords, many } from "./render-call.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -362,7 +363,7 @@ function dropUnsaved(id) {
 async function purge(a) {
   const ok = await confirmDialog({
     title: `Delete “${a.title}” for good?`,
-    body: "It's gone for good, with its versions and comments. This can't be undone.",
+    body: `It's gone for good, with its versions and comments.${a.files ? ` The ${many(a.files, "file")} it keeps ${a.files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
     confirm: "Delete for good", danger: true,
   });
   if (!ok) return;
@@ -570,7 +571,8 @@ async function duplicate(a) {
   try {
     const c = await api.duplicate(a.id);
     S.flash = c.id;
-    toast(`Made “${c.title}”`);
+    const says = copiedWords(c.files);
+    toast(`Made “${c.title}”${says ? `. ${says}` : ""}`, says ? { ms: 6000 } : {});
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
 }

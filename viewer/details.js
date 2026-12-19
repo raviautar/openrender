@@ -7,6 +7,7 @@
 
 import { icon, esc, toast, store, confirmDialog } from "./ui.js";
 import { K, pressed } from "./keys.js";
+import { keptCount, many, runtimeInfo } from "./render-call.js";
 
 const enc = encodeURIComponent;
 
@@ -149,32 +150,40 @@ export function sparkline(days = []) {
 
 const storage = new Map();   // id -> {total, parts}
 export function loadStorage(id) {
-  return fetch(`/api/artifacts/${enc(id)}/storage`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) storage.set(id, j); return j; }).catch(() => null);
+  return fetch(`/api/artifacts/${enc(id)}/storage`).then((r) => (r.ok ? r.json() : null)).then(async (j) => {
+    const files = j?.parts?.find((p) => p.label === "Files");
+    if (files) files.count = keptCount((await runtimeInfo(id)).files);
+    if (j) storage.set(id, j);
+    return j;
+  }).catch(() => null);
 }
 
 function storageItem(A) {
   const s = storage.get(A.id);
   loadStorage(A.id);
   const parts = s?.parts?.length ? s.parts : [{ label: "Nothing yet", bytes: 0 }];
+  const has = (label) => !A.readOnly && parts.some((p) => p.label === label);
+  const files = () => import("./files-panel.js").then((m) => m.openFiles({ id: A.id, changed: () => loadStorage(A.id) }));
+  const more = [...(has("Files") ? [{ label: "Show the files it keeps", icon: "doc", onSelect: files }] : []), ...(has("Saved data") ? [{ label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : [])];
   return {
     label: "Storage", icon: "storage", hint: s ? sizeText(s.total) : "…",
     items: [
-      ...parts.map((p) => ({ label: p.label, hint: sizeText(p.bytes), onSelect: () => {} })),
-      ...(parts.some((p) => p.label === "Saved data") && !A.readOnly ? ["-", { label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : []),
+      ...parts.map((p) => ({ label: p.label, hint: `${p.count ? `${p.count.toLocaleString("en-US")}, ` : ""}${sizeText(p.bytes)}`, onSelect: p.label === "Files" && has("Files") ? files : () => {} })),
+      ...(more.length ? ["-", ...more] : []),
     ],
   };
 }
 
 // What the render saved between visits (lib/runtime-storage.mjs): yours and everyone's, cleared after a yes.
 async function clearSaved(A) {
-  const { runtimeInfo, clearRuntimeStorage } = await import("./render-host.js");
-  const s = (await runtimeInfo(A.id))?.storage;
+  const { clearRuntimeStorage } = await import("./render-host.js");
+  const i = await runtimeInfo(A.id), s = i?.storage, kept = keptCount(i?.files);
   if (!s) { toast("The saved data didn't load", { error: true }); return; }
   const n = s.personal.keys + s.shared.keys;
   if (!n) { toast("Nothing is saved"); return; }
   const ok = await confirmDialog({
     title: "Clear saved data?",
-    body: `“${A.title}” saved ${n} item${n === 1 ? "" : "s"} (${sizeText(s.personal.bytes + s.shared.bytes)})${s.shared.keys ? ", some of it shared with everyone who opens it" : ""}. This can't be undone.`,
+    body: `“${A.title}” saved ${n} item${n === 1 ? "" : "s"} (${sizeText(s.personal.bytes + s.shared.bytes)})${s.shared.keys ? ", some of it shared with everyone who opens it" : ""}. This can't be undone.${kept ? ` The ${many(kept, "file")} it keeps ${kept === 1 ? "stays" : "stay"}.` : ""}`,
     confirm: "Clear", danger: true,
   });
   if (!ok) return;
