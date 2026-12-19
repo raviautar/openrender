@@ -107,7 +107,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
   openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
-                                           (openrender sheet-ops --help lists them)
+                                           (openrender sheet-ops --help lists them); --over changes protected cells too,
+                                           only when the user asked
   openrender dash <id>                     a dashboard: its meta, filters, look, datasets, files and the last report
                                            (--json for every document; --report waits up to 20 s for a fresh report)
   openrender dash-write <id> [file|-]      write a dashboard's documents in one batch, all or none, from JSON:
@@ -763,19 +764,21 @@ async function main(argv) {
       const v = await call("GET", `/api/artifacts/${enc(id)}/sheet/values?${q}`);
       if (asJson) return out(JSON.stringify(v, null, 2));
       const { sheetTable } = await import("../mcp/sheet-tools.mjs");
-      const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}`, sheetTable(v)];
+      const p = v.protection, locked = p?.sheet ? " · protected, the whole tab" : p?.ranges.length ? ` · protected: ${p.ranges.join(", ")}` : "";
+      const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}${locked}`, sheetTable(v)];
       if (formulas && Object.keys(v.formulas || {}).length) lines.push("", ...Object.entries(v.formulas).map(([k, f]) => `${k}\t${f}`));
       return out(lines.join("\n"));
     }
 
     case "sheet-ops": {
-      need(args, 1, "openrender sheet-ops <id> [file|-]");
+      const over = option(args, "--over", { flag: true });
+      need(args, 1, "openrender sheet-ops <id> [file|-] [--over]");
       const [id, from = "-"] = args;
       const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
-      const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
+      const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/ops`, { ops: list, client: "cli", ...(over ? { over: true } : {}), as: "agent", name: AGENT });
       return show(r, `${id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
     }
 
