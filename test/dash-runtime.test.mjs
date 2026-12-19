@@ -326,3 +326,10 @@ test("a downloaded copy: a source fed by a filter says which value it was saved 
   assert.equal(text("p"), "EMEA: 10");
   assert.equal(dom.document.getElementById("p").hasAttribute("data-dash-source-state"), false);
 });
+
+test("muted chart marks are a colour whatever way the look writes it", async () => {
+  const { lookCss, DEFAULT_LOOK } = await import("../viewer/dash-looks.js");
+  const muted = (c) => /--cds-chart-muted:([^;}]*)/.exec(lookCss({ light: { ...DEFAULT_LOOK.light, muted: c }, dark: DEFAULT_LOOK.dark }))[1];
+  assert.equal(muted("#5b6880"), "#5b688099");
+  for (const c of ["#567", "#5b6880ff", "oklch(0.5 0.02 250)", "gray"]) assert.equal(muted(c), `color-mix(in srgb, ${c} 60%, transparent)`);
+});
