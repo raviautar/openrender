@@ -10,8 +10,8 @@ import { spawn } from "node:child_process";
 import { startServer, ROOT, ageLastVersion } from "./helpers.mjs";
 import { findBrowser } from "../lib/thumbs.mjs";
 import { docx, unzipStored } from "../lib/docx.mjs";
-import { parseDoc } from "../viewer/doc-md.js";
-import { plainText, outwardLinks } from "../viewer/doc-text.js";
+import { parseDoc, serializeDoc } from "../viewer/doc-md.js";
+import { plainText, outwardLinks, plainMarkdown } from "../viewer/doc-text.js";
 import { frameHtml } from "../viewer/doc-diagram.js";
 
 const CHART = "```chart\ntype: bar\ntitle: Signups by month\ncaption: From the sign-up form.\nid: ch1\n\nMonth,People\nJan,40\nFeb,60\n```";
@@ -61,6 +61,11 @@ test("Markdown out is the file as it was, so it comes back as the same blocks", 
   const md = (await out(base, "md")).body.toString();
   assert.equal(md, MD);
   assert.deepEqual(parseDoc(md).map((b) => b.type), ["h1", "p", "chart", "bullet", "bullet", "diagram", "h6"]);
+});
+
+test("a forced new page goes out to Markdown as the comment readers hide, however it was written, and a contents list with a depth goes", () => {
+  const out = serializeDoc(plainMarkdown(parseDoc("[[toc: 2]]\n\na\n\n\\newpage\n\nb\n\n<!-- pagebreak -->\n\nc\n\n---\n\nd\n")));
+  assert.equal(out.trim(), "a\n\n<!-- pagebreak -->\n\nb\n\n<!-- pagebreak -->\n\nc\n\n---\n\nd");
 });
 
 test("Markdown out reads as plain Markdown anywhere: dates and choices are words, the contents list and settings are gone; the doc keeps them", async () => {

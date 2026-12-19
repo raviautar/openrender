@@ -97,6 +97,8 @@ export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
   const out = [], said = (b) => JSON.stringify([b.type, b.inl, b.rows]);
   for (const b of blocks) {
     if (b.type === "toc") continue;
+    // (A new page is the comment every reader hides; \newpage would stand there as text.)
+    if (b.page && !/^\s*<!--/.test(b.raw || "<!--")) { out.push({ ...b, raw: null, dirty: true }); continue; }
     const x = { ...outwardLinks([b], origin)[0] };
     if (x.inl) x.inl = words(x.inl);
     if (x.rows) x.rows = x.rows.map((r) => r.map(words));
