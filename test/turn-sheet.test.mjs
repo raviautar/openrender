@@ -8,6 +8,12 @@ import { makeWindow } from "./fake-dom.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+// The page's report after what was just sent: it comes a moment after the last drawing, later on a busy computer.
+async function settled(dom, from) {
+  const said = () => dom.posted.slice(from).some((m) => m.t === "report" && m.check);
+  for (const end = Date.now() + 20000; !said() && Date.now() < end;) await tick(20);
+  await tick(150);
+}
 let srv, T, app;
 before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
 after(async () => { await srv?.stop(); });
@@ -26,7 +32,7 @@ async function open(id, params = {}) {
   const results = {};
   for (const k of Object.keys(d.datasets)) results[k] = await app.dash.run(id, k);
   dom.win.send({ t: "data", results });
-  await tick(450);
+  await settled(dom, dom.posted.length);
   const text = (sel) => dom.document.querySelector(sel)?.textContent.replace(/\s+/g, " ").trim();
   return { dom, d, text, results, report: () => dom.posted.filter((m) => m.t === "report").at(-1) };
 }
@@ -65,7 +71,7 @@ test("a sheet into a dashboard: the filter changes the figures, the chart and th
   const pick = p.dom.document.querySelector("#filters select");
   assert.deepEqual(pick.querySelectorAll("option").map((o) => o.textContent), ["All", "North", "South"]);
   p.dom.run(`dash.setParams({pick1: "North"})`);
-  await tick(450);
+  await settled(p.dom, p.dom.posted.length);
   assert.equal(p.text("#figure1 .big"), "€450");
   assert.equal(p.dom.document.querySelectorAll("#table1 tbody tr").length, 3);
   assert.equal(p.report().check.state, "passed", JSON.stringify(p.report().check.page));
