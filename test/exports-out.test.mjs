@@ -168,6 +168,11 @@ test("a deck's PDF has no mask that Preview draws as a grey block, keeps its wor
   assert.doesNotMatch(plain, /\/Subtype \/Image/, "a slide without one has no picture in it");
 });
 
+test("a slide's pictures in a .zip are numbered as they come, without the hidden one's number", chrome, async () => {
+  const id = await deckOf([{ html: "<p>a</p>" }, { html: "<p>b</p>", skip: true }, { html: "<p>c</p>" }]), has = S.app.store.readDeck(id).deck.slides.filter((s) => !s.skip).length;
+  assert.deepEqual(parts(await bytes(`/api/artifacts/${id}/export?format=zip`)), Array.from({ length: has }, (_, i) => `${i + 1}.png`));
+});
+
 test("PowerPoint: an item with a list in it keeps its number and its styled words together", chrome, async () => {
   const id = await deckOf([{ html: '<ol style="font-size:30px"><li>One</li><li>Two <b>bold</b> words<ul><li>In</li></ul></li><li><b>Three</b> too<ul><li>In</li></ul></li></ol>' }]);
   const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), all = parts(z).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => part(z, n)).join("");
