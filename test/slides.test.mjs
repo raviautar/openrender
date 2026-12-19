@@ -347,6 +347,8 @@ for (const token of [null, "a-token-for-the-export-test"]) test(`exports with a 
   let knocks = 0;
   const other = http.createServer((q, r) => { knocks++; r.end("no"); });
   await new Promise((r) => other.listen(0, "127.0.0.1", r));
+  const said = [], error = console.error;
+  console.error = (...a) => { said.push(a.join(" ")); error(...a); };
   try {
     const post = (p, body) => fetch(B.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
     const a = await post("/api/artifacts", { type: "slides", title: "Export deck" });
@@ -393,7 +395,8 @@ for (const token of [null, "a-token-for-the-export-test"]) test(`exports with a 
       }
       assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString(), /Notes one/);
     }
-  } finally { other.close(); await B.stop(); }
+    assert.deepEqual(said.filter((l) => /export failed/.test(l)), [], "a browser stopped once it has answered is no failure");
+  } finally { console.error = error; other.close(); await B.stop(); }
 });
 
 test("a dark background takes light text; a light one changes nothing", () => {
