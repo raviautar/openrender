@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { safeNext } from "@/lib/supabase/next-path.mjs";
 
 type Method = "google" | "github" | "email";
 
@@ -16,6 +17,7 @@ const PENDING = "or-pending";
 // Only our own words ever show on the card: the URL carries a code, never text, so a link can't put words in our mouth.
 const ERRORS: Record<string, string> = {
   rate_limited: "Whoa, lots of tries there. Give it a minute and go again.",
+  bad_email: "That email looks a bit off. Mind checking it?",
   missing_fields: "We'll need your email for that one.",
   link_expired: "That link's gone stale or was already used. Grab a fresh one below.",
   google_soon: "Google sign-in is nearly here. Use your email for now.",
@@ -76,8 +78,7 @@ export function AuthForm() {
 
   useEffect(() => {
     const sp = new URLSearchParams(location.search);
-    const n = sp.get("next");
-    const nextOk = n && /^\/(?![\/\\])/.test(n) ? n : null;
+    const nextOk = safeNext(sp.get("next"), "") || null;
     if (nextOk) setNext(nextOk);
     let pending: { email?: string; method?: Method } = {};
     try {

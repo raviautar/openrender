@@ -18,7 +18,7 @@ const REPO = path.resolve(HERE, "..", "..");
 const require = createRequire(path.join(REPO, "site", "package.json"));
 const { createClient } = require("@supabase/supabase-js");
 const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
-const { newToken, personForToken, tokenOf, createMcp } = await import(path.join(REPO, "site", "lib", "supabase", "agent.mjs"));
+const { newToken, personForToken, tokenOf, createMcp, MAX_BATCH } = await import(path.join(REPO, "site", "lib", "supabase", "agent.mjs"));
 
 const out = execFileSync("supabase", ["status", "-o", "json"], { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const S = JSON.parse(out.slice(out.indexOf("{")));
@@ -164,5 +164,15 @@ test("hosted MCP: OpenRender's own tools make and edit the token's person's rend
   assert.equal(peek.result.isError, true, "B's agent can't read A's doc");
   const listB = await rpc(ctxB, "tools/call", { name: "list_artifacts", arguments: {} });
   assert.ok(!listB.result.content[0].text.includes(id), "nor list it");
+
+  // A batch: answered in order, notes left out, and only so long a one.
+  const ping = (n) => ({ jsonrpc: "2.0", id: n, method: "ping" });
+  const some = await mcp.handle([ping(1), { jsonrpc: "2.0", method: "notifications/initialized" }, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_artifacts", arguments: {} } }, ping(3)], ctxA);
+  assert.deepEqual(some.json.map((m) => m.id), [1, 2, 3]);
+  assert.equal((await mcp.handle(Array.from({ length: MAX_BATCH }, (_, i) => ping(i + 1)), ctxA)).json.length, MAX_BATCH);
+  const many = await mcp.handle(Array.from({ length: 500 }, (_, i) => ping(i + 1)), ctxA);
+  assert.equal(many.status, 400);
+  assert.match(many.json.error.message, /at most 20/);
+  assert.equal((await mcp.handle([], ctxA)).status, 400);
   await host.close();
 });

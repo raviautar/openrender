@@ -1050,7 +1050,7 @@ export function initBoardEdit(D) {
       if (TEXTY.has(k)) {
         const size = one.kind === "shape" ? (one.textSize || 16) : (one.size || 16);
         const named = TEXT_SIZES.find((s) => s[1] === size);
-        parts.push(`<button type="button" class="text-btn size-btn" data-b="size" aria-haspopup="menu" aria-label="Text size">${named ? `<span>${named[0]}</span>` : ""}<span class="num">${size}</span>${icon("down", 12)}</button>`,
+        parts.push(`<button type="button" class="text-btn size-btn" data-b="size" aria-haspopup="menu" aria-label="Text size">${named ? `<span>${named[0]}</span>` : ""}<span class="num">${esc(size)}</span>${icon("down", 12)}</button>`,
           B("bold", icon("bold", 16), "Bold", ` aria-pressed="${!!one.bold}"`),
           B("italic", icon("italic", 16), "Italic", ` aria-pressed="${!!one.italic}"`),
           B("underline", icon("underline", 16), "Underline", ` aria-pressed="${!!one.underline}"`),
@@ -1073,7 +1073,7 @@ export function initBoardEdit(D) {
         parts.push(B("linecolor", `<span class="swatch" style="background:${esc(inkOf(one.color))}"></span>`, "Colour", ' aria-haspopup="menu"'),
           B("width", icon("weight", 16), "Width", ' aria-haspopup="menu"'));
       }
-      if (k === "sticker") parts.push(`<button type="button" class="text-btn size-btn" data-b="stickersize" aria-haspopup="menu" aria-label="Size"><span class="num">${one.size || 64}</span>${icon("down", 12)}</button>`);
+      if (k === "sticker") parts.push(`<button type="button" class="text-btn size-btn" data-b="stickersize" aria-haspopup="menu" aria-label="Size"><span class="num">${esc(one.size || 64)}</span>${icon("down", 12)}</button>`);
       if (parts.length) parts.push(SEP);
       parts.push(lockBtn);
       if (k !== "stroke" && k !== "connector") parts.push(commentBtn);
@@ -1266,7 +1266,7 @@ export function initBoardEdit(D) {
   function numRow(el, label, value, min, max, onSet) {
     const row = document.createElement("label");
     row.className = "num-row";
-    row.innerHTML = `<span>${esc(label)}</span><input type="number" min="${min}" max="${max}" step="1" value="${value}" aria-label="${esc(label)} size in pixels">`;
+    row.innerHTML = `<span>${esc(label)}</span><input type="number" min="${min}" max="${max}" step="1" value="${esc(value)}" aria-label="${esc(label)} size in pixels">`;
     const input = row.querySelector("input");
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();

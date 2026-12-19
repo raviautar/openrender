@@ -13,6 +13,7 @@ import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
+import { webHref } from "./links.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
 const $ = (s) => document.querySelector(s);
@@ -759,7 +760,7 @@ export async function startDash(A, ctx = {}) {
     const any = Object.values(groups).some((g) => g.length);
     p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-list">${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
-        ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${m.k}">${esc(offText(m))}<span>Show it on the page</span></button>`
+        ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${esc(m.k)}">${esc(offText(m))}<span>Show it on the page</span></button>`
         : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
       ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">A CSV, TSV or JSON file. Or ask your agent to add data: a file, a sheet, a URL or a SQLite query.</p>`}</div>`}</div>`;
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);
@@ -787,7 +788,7 @@ export async function startDash(A, ctx = {}) {
     const head = `<div class="dp-head"><button type="button" class="icon-btn dx-back" aria-label="All sources">${icon("back", 16)}</button><span class="title dx-title">${esc(ds?.title || calc?.title || id)}</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
     const desc = ds?.description || calc?.description || "";
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
-    body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${ds?.link ? ` · <a href="${esc(ds.link)}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
+    body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
       body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
@@ -1003,7 +1004,7 @@ export async function startDash(A, ctx = {}) {
     if (custom?.light && !out.some((l) => l.system.name === custom.system?.name)) out.splice(1, 0, { ...custom, note: "The agent's look for this dashboard" });
     return out;
   };
-  const swatches = (l, n = 4) => { const r = resolveLook({ ...l, tweaks: curLook()?.tweaks }); const pal = frameTheme() === "dark" ? r.dark : r.light; return `<span class="dx-sw" style="background:${pal.ground}">${pal.charts.slice(0, n).map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  const swatches = (l, n = 4) => { const r = resolveLook({ ...l, tweaks: curLook()?.tweaks }); const pal = frameTheme() === "dark" ? r.dark : r.light; return `<span class="dx-sw" style="background:${esc(pal.ground)}">${pal.charts.slice(0, n).map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span>`; };
   function renderProps() {
     const p = S.panel;
     if (!p || p.kind !== "props") return;

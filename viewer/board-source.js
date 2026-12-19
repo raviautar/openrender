@@ -25,6 +25,8 @@
 //   applyEdits(text, edits) -> {text, inverse: [edits], paths: [path each edit left]}
 //   outerOf(text, path) -> the element's text, as the file has it
 
+import { safeHref, runsScript } from "./links.js";
+
 export class ChangeError extends Error {}
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
@@ -312,6 +314,14 @@ function target(root, change) {
   return node;
 }
 
+// An address that may not be set: a link to anything but the web, mail, a phone or a page, or any other address that
+// runs script.
+export function badUrl(name, value) {
+  const n = String(name).toLowerCase(), v = String(value);
+  if (n === "href" || n === "xlink:href") return !!v.trim() && !safeHref(v);
+  return (n === "src" || n === "action" || n === "formaction" || n === "data") && runsScript(v);
+}
+
 // One change to one element; the rest of the text is left as it was.
 export function applyChange(s, change) {
   let root = parse(s);
@@ -335,6 +345,7 @@ export function applyChange(s, change) {
   const names = Object.keys(attrs).sort((a, b) => (posOf(node, b) - posOf(node, a)));
   for (const name of names) {
     if (!/^[a-z_:][a-z0-9_.:-]*$/i.test(name) || /^on/i.test(name)) throw new ChangeError(`can't set ${name}`);
+    if (attrs[name] != null && badUrl(name, attrs[name])) throw new ChangeError(`${name} must be a web address or a page, not a script`);
     s = withAttr(s, node, name, attrs[name]);
   }
   return s;

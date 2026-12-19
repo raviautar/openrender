@@ -5,6 +5,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const BUCKET: string;
 export const KINDS: string[];
 export const TRASH_DAYS: number;
+export function filesUnder(storage: ReturnType<SupabaseClient["storage"]["from"]>, prefix: string): Promise<string[]>;
+export function blobPaths(userId: string, id: string, blobs: Record<string, unknown> | null | undefined): string[];
+export function purgeRow(supabase: SupabaseClient, ownerId: string, id: string, opts?: { trashedOnly?: boolean; before?: string | null }): Promise<boolean>;
+export function purgeExpired(supabase: SupabaseClient, ownerId?: string | null, opts?: { limit?: number; until?: number }): Promise<string[]>;
 export class HostError extends Error { status: number; constructor(status: number, message: string); }
 export function safePath(rel: string): string | null;
 export function readFolder(dir: string): Map<string, Buffer>;
@@ -19,7 +23,7 @@ export type HostCard = { v?: number; preview: Record<string, unknown> | null; th
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
 export type HostBrowser = { path: string; ready(): Promise<unknown> };
-export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean }): {
+export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean; hashedFiles?: boolean }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
   search(supabase: SupabaseClient, q: string): Promise<string[]>;   // ids of your renders whose text holds every word

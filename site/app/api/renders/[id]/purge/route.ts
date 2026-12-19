@@ -11,6 +11,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await theHost().purge(supabase, user, id, { trashedOnly: true });
     return Response.json({ ok: true, id });
   } catch (e) {
+    if ((e as { status?: number })?.status === 404) return Response.json({ error: "not_in_trash" }, { status: 404 });
     console.error("renders: purge", e instanceof Error ? e.message : e);
     return Response.json({ error: "purge_failed" }, { status: 400 });
   }

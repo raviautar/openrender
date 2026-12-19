@@ -6,6 +6,7 @@
 import { icon, esc, openMenu, closeMenu, toast } from "./ui.js";
 import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
 import { K } from "./keys.js";
+import { safeHref, typedHref } from "./links.js";
 
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
@@ -393,7 +394,7 @@ export function initDocBars(ctx) {
   }
   // A link in the doc (#heading, #tab=..&h=..) goes there in this doc; any other opens in a new tab.
   function openLink(href) {
-    if (!href) return;
+    if (!safeHref(href)) return;
     if (href.startsWith("#")) { page.follow?.(href); return; }
     // A link to a heading or tab of this same doc (a heading's Copy link) stays in this page.
     try { const u = new URL(href, location.href); if ((u.origin === location.origin || u.origin === page.origin?.()) && u.pathname === page.docPath && u.hash && page.follow?.(u.hash)) return; } catch {}
@@ -425,7 +426,7 @@ export function initDocBars(ctx) {
       if (name) shown = name;
     }
     const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
-        <a class="lp-url" href="${esc(href)}" title="${esc(href)}">${esc(shown)}</a>
+        <a class="lp-url" href="${esc(safeHref(href) || "#")}" title="${esc(href)}">${esc(shown)}</a>
         <button type="button" class="icon-btn" data-a="copy" aria-label="Copy link" data-tip="Copy link">${icon("copy", 14)}</button>
         ${linkEl.dataset.bare ? "" : `<button type="button" class="icon-btn" data-a="edit" aria-label="Edit link" data-tip="Edit link">${icon("edit", 14)}</button>
         <button type="button" class="icon-btn" data-a="remove" aria-label="Remove link" data-tip="Remove link">${icon("x", 14)}</button>`}</div>`, "lk-card");
@@ -457,8 +458,8 @@ export function initDocBars(ctx) {
     input.focus();
     c.querySelector("form").addEventListener("submit", (e) => {
       e.preventDefault();
-      let v = input.value.trim();
-      if (v && !/^[a-z][\w+.-]*:|^#|^\//i.test(v)) v = "https://" + v;
+      const typed = input.value.trim(), v = typedHref(typed);
+      if (typed && !v) { toast("That is not a web address", { error: true }); input.focus(); return; }
       closeCard();
       if (sel) E.setSel(sel.a, sel.f);
       // With no words selected the address goes in as a link, as a pasted one does.

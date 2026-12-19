@@ -15,12 +15,20 @@ Sign-in and per-person renders for the hosted site (`site/`).
 ```sh
 colima start
 supabase start
-node --test supabase/tests/renders.test.mjs
+node --test supabase/tests/
 supabase stop && colima stop
 ```
 
+`supabase/tests/site-http.test.mjs` asks the running site over HTTP; it's skipped without `SITE_URL=http://localhost:3000`.
+
 For `next dev` in `site/`, put the local URL and anon key in `site/.env.development.local`
 (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`).
+
+## The daily Trash job
+
+`site/vercel.json` runs `/api/cron/trash` once a day: renders past their 30 days in the Trash go for good, also those of
+people who don't come back. It only answers Vercel's own call, so set `CRON_SECRET` (any long random text) in the Vercel
+project; without it nothing runs, and old Trash is emptied when its owner next opens their list.
 
 ## How a hosted render opens
 

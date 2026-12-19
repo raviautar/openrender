@@ -38,7 +38,7 @@ const itemFields = {
   heat: { type: "array", items: { type: "number" }, description: "A table: the columns (from 0) that colour their numbers as a heat map." },
   fills: { type: "object", description: "A table: cell colours as {\"row,column\": fill}, rows and columns from 0." },
   list: { type: "string", enum: ["bullet", "number"], description: "A sticky's, shape's or text's lines as a bulleted or numbered list." },
-  link: str("A sticky's, shape's or text's link: an http(s) address it opens."),
+  link: str("A sticky's, shape's or text's link: the http(s), mailto: or tel: address it opens."),
   poster: str("A video's poster picture (assets/…)."),
   text: str("The words on a sticky, a shape or a text. Mention a page as @[Page name](page:<id>) (a chip) or link one as [Page name](page:<id>); a click opens the page. Table cells take the same."),
   title: str("A section's title."),

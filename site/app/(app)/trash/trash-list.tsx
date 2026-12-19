@@ -17,14 +17,21 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   useEffect(() => setLocal(true), []);
   const [sure, setSure] = useState<string | null>(null);
   const armed = useRef(0);   // when "Sure?" showed up: the second click of a double-click isn't a yes
-  const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<{ text: string; href?: string; error?: boolean } | null>(null);
+  const [busy, setBusy] = useState<string[]>([]);   // every row with an answer still to come
+  const [note, setNote] = useState<{ text: string; href?: string; link?: string; error?: boolean } | null>(null);
 
   async function act(r: Trashed, what: "restore" | "purge") {
-    setBusy(r.id);
+    if (busy.includes(r.id)) return;
+    setBusy((ids) => [...ids, r.id]);
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/${what}`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
-    setBusy(null);
-    setSure(null);
+    setBusy((ids) => ids.filter((x) => x !== r.id));
+    setSure((id) => (id === r.id ? null : id));
+    // Restored or deleted somewhere else meanwhile (another tab, its time was up): it isn't here any more.
+    if (res?.status === 404) {
+      setItems((list) => list.filter((x) => x.id !== r.id));
+      setNote({ text: `${r.title || KIND_LABEL[r.type] || "It"} isn't in the Trash any more: it was restored or deleted somewhere else.`, href: "/renders", link: "See your renders" });
+      return;
+    }
     if (!res?.ok) {
       setNote({ text: what === "restore" ? "Couldn't bring that one back just now. Try again?" : "Couldn't delete that one just now. Try again?", error: true });
       return;
@@ -39,7 +46,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     <>
       {note && (
         <p className={note.error ? "app-error" : "app-note"} role={note.error ? "alert" : "status"}>
-          {note.text}{note.href && <> <a href={note.href} className="app-side-link">Open it</a></>}
+          {note.text}{note.href && <> <a href={note.href} className="app-side-link">{note.link || "Open it"}</a></>}
         </p>
       )}
       {items.length === 0 ? (
@@ -59,10 +66,10 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
                 <span className="app-summary">{local ? `Deleted ${day(r.deletedAt)} · goes for good ${day(r.goesAt)}` : "\u00a0"}</span>
               </span>
               <span className="app-trash-acts">
-                <button type="button" className="app-chip" disabled={busy === r.id} onClick={() => act(r, "restore")}>Restore</button>
+                <button type="button" className="app-chip" disabled={busy.includes(r.id)} onClick={() => act(r, "restore")}>Restore</button>
                 {sure === r.id
-                  ? <button type="button" className="app-chip app-chip-danger" disabled={busy === r.id} onClick={() => { if (Date.now() - armed.current > 500) act(r, "purge"); }} onMouseDown={(e) => e.preventDefault()} onBlur={() => setSure(null)} autoFocus>Sure? Delete for good</button>
-                  : <button type="button" className="app-link" disabled={busy === r.id} onClick={() => { armed.current = Date.now(); setSure(r.id); }}>Delete for good</button>}
+                  ? <button type="button" className="app-chip app-chip-danger" disabled={busy.includes(r.id)} onClick={() => { if (Date.now() - armed.current > 500) act(r, "purge"); }} onMouseDown={(e) => e.preventDefault()} onBlur={() => setSure(null)} autoFocus>Sure? Delete for good</button>
+                  : <button type="button" className="app-link" disabled={busy.includes(r.id)} onClick={() => { armed.current = Date.now(); setSure(r.id); }}>Delete for good</button>}
               </span>
             </li>
           ))}

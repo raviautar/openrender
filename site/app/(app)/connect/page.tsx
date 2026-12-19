@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { io } from "next/cache";
+import { headers } from "next/headers";
 import { personAndClient } from "@/lib/supabase/hosted";
 import { siteUrl } from "@/lib/supabase/env";
 import { Banner } from "../banner";
@@ -9,8 +10,10 @@ import "./connect.css";
 
 export const metadata: Metadata = { title: "Connect your agent" };
 
-async function Steps({ mcpUrl }: { mcpUrl: string }) {
+async function Steps() {
   await io();
+  // Without NEXT_PUBLIC_SITE_URL (a preview deploy) the address is the one this page was opened at.
+  const mcpUrl = `${siteUrl(undefined, await headers())}/api/mcp`;
   const { supabase, user } = await personAndClient();
   if (!user || !supabase) {
     return <p className="app-empty-help"><a href="/signin?next=/connect" className="app-side-link">Sign in</a> and we&apos;ll make your agent a token.</p>;
@@ -20,7 +23,6 @@ async function Steps({ mcpUrl }: { mcpUrl: string }) {
 }
 
 export default function ConnectPage() {
-  const mcpUrl = `${siteUrl()}/api/mcp`;
   return (
     <main className="app-main">
       <Banner
@@ -29,7 +31,7 @@ export default function ConnectPage() {
         body="Hand Claude Code, Cursor, Claude Desktop or any MCP client a token, and it makes and edits your renders right here. Only yours, nobody else's."
       />
       <Suspense fallback={<div className="app-steps"><span className="app-skel app-skel-row" /><span className="app-skel app-skel-row" /></div>}>
-        <Steps mcpUrl={mcpUrl} />
+        <Steps />
       </Suspense>
     </main>
   );
