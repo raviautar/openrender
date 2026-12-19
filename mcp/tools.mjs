@@ -947,7 +947,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    const { confirm, ...given } = readArgs(byName.get(name), args, ToolError), c = { call: crypto.randomUUID(), confirm, replaced: [], refused: null };
+    // A refusal may come to any tool that writes, also one whose arguments don't list confirm.
+    const { confirm, ...more } = args, def = byName.get(name), given = readArgs(def, "confirm" in def.inputSchema.properties || typeof confirm !== "string" ? (confirm == null ? more : args) : more, ToolError), c = { call: crypto.randomUUID(), confirm, replaced: [], refused: null };
     const r = await calls.run(c, () => seen.call(() => h(given))).catch((e) => {
       if (c.refused) throw new ToolError(c.refused.replace("send the same again with confirm", `call ${name} again as before, with confirm`));
       if (e instanceof ToolError) e.message = otherType(e.message);
@@ -955,7 +956,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     });
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // The write went through, and what it replaced may be the user's newest.
-    if (c.replaced.length) parts.push({ type: "text", text: `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
+    if (c.replaced.length) parts.push({ type: "text", text: platform === "hosted" ? `This wrote over: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` : `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
     return parts;
   }
   // The first part alone, as text.
@@ -972,13 +973,13 @@ const lean = (s) => {
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
 };
 // The tools that write into what is there: a refusal of theirs may ask for confirm.
-const ASKED = ["rename_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
+const ASKED = ["rename_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "move_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "add_items", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
   "restore_version", "update_slide", "remove_slide", "write_slide", "set_deck", "set_cells", "format_cells", "edit_sheet", "edit_dashboard"];
 for (const t of TOOLS) if (ASKED.includes(t.name)) t.inputSchema.properties.confirm = {};
 const LIST = TOOLS.map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
-// And there are no files of the person's computer to take.
-const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; return t; });
+// And there are no files of the person's computer to take, and no refusal that a confirm would answer.
+const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; delete t.inputSchema.properties.confirm; return t; });
 
 // A tool used on another type of artifact: what that one is, in words, and the tool that reads it.
 const KIND = { data: ["dashboard", "get_dashboard"], code: ["code render", "get_code"], slides: ["deck of slides", "get_deck"], design: ["design", "get_canvas"], whiteboard: ["whiteboard", "get_whiteboard"], doc: ["doc", "get_doc"], sheet: ["sheet", "get_sheet"], "design-system": ["design system", "get_design_system"] };

@@ -10,7 +10,7 @@ import { startServer, collectEvents } from "./helpers.mjs";
 import { unzip } from "../lib/zip.mjs";
 import {
   parseTokens, compileCss, checkColor, toRgb, contrast, contrastBadge, groundsOf, checkPath, parseMarker, componentsOf,
-  assetsOf, sectionsOf, authorPart, withGenerated, tokensCard, componentCard, propsOf, manifestOf, lookFromSystem, colorIn,
+  assetsOf, sectionsOf, authorPart, rescueLines, withGenerated, tokensCard, componentCard, propsOf, manifestOf, lookFromSystem, colorIn,
 } from "../viewer/ds-compile.js";
 import { fontKind, fontFromName } from "../lib/ds.mjs";
 
@@ -344,6 +344,12 @@ test("the README keeps the author's part and gets the generated sections; cards 
   assert.equal(man.manifestVersion, 3);
   assert.deepEqual(man.components, [{ name: "Button", group: "Actions", summary: "S" }]);
   assert.deepEqual(man.storage, { x: 1 }, "islands carried over");
+});
+
+test("a README taken from an export and put back keeps the words written in it, and no generated line", () => {
+  const was = withGenerated("Calm and plain.", { title: "H", namespace: "H", components: [], fonts: [], sections: [], assets: [], hasBundle: true });
+  const r = rescueLines(was.replaceAll("project/", "").replace("- Use the tokens by name", "- Never on black.\n- Use the tokens by name"), was);
+  assert.deepEqual(r.lines, ["- Never on black."]);
 });
 
 test("the README's author text stays, before the generated part, under a rule of its own and after the generated part", () => {

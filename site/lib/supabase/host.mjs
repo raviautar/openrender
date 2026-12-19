@@ -1020,7 +1020,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     scan(read("artifact.json"), "designSystem");
     scan(read("project/dash/look.json"), "designSystem");
     scan(sent, "designSystem");
-    if (/\/dash\/source\//.test(url)) {
+    // A dashboard made from a sheet says whether that sheet is still here, and is made again from it.
+    const made = /\/dash(\/remake)?\/?(\?|$)/.test(url) && read("project/files/parts.js").startsWith("// The parts this page is drawn with.");
+    if (made || /\/dash\/source\//.test(url)) {
       for (const folder of ["project/datasets", "project/drafts"]) for (const [rel, buf] of readFolder(path.join(dir, folder))) if (rel.endsWith(".json")) scan(buf.toString("utf8"), "artifact");
       const from = new URL(url, "http://localhost").searchParams.get("from") || /"from"\s*:\s*"([\w-]{1,40})"/.exec(sent)?.[1];
       if (from && /^[\w-]{1,40}$/.test(from)) scan(read(`.dash-history/${from}.json`), "artifact");

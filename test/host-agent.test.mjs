@@ -4,6 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import { register } from "node:module";
 import { hosted } from "./fake-supabase.mjs";
@@ -130,6 +131,24 @@ test("hosted: an agent's own words stay its own when its next call reaches anoth
   // A sheet's cells too.
   const sid = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Numbers" })).body.id;
   for (const [mcp, v] of [[one, "a"], [two, "b"], [one, "c"]]) { r = await call(mcp, ctx, "edit_sheet", { id: sid, ops: [{ op: "cells.set", sheet: "s1", at: "A1", values: [[v]] }] }); assert.ok(!r.error, r.text); }
+  // What it wrote over is said, and not that it hadn't read it. There is nothing a confirm would answer.
+  assert.match(r.text, /This wrote over: A1 \(“b”\)/);
+  assert.doesNotMatch(r.text, /hadn't read/);
+  const { tools } = (await one.handle({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ctx)).json.result;
+  assert.deepEqual(tools.filter((x) => x.inputSchema.properties.confirm).map((x) => x.name), []);
+});
+
+test("hosted: a dashboard made from a sheet by an older OpenRender knows its sheet on a server that never opened it", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), two = w.newHost();
+  const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Sales" })).body.id;
+  await ann.call("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Region", "Shop", "Sales"], ["North", "A", 100], ["North", "B", 200], ["Total", null, 300]] }] });
+  const id = (await ann.call("POST", "/api/artifacts", { type: "data", title: "Old" })).body.id, at = `/api/artifacts/${id}/dash`;
+  const d = JSON.parse(fs.readFileSync(new URL("./fixtures/old-sheet-dashboard.json", import.meta.url), "utf8").replaceAll("SHEET", sheet));
+  const made = await ann.call("POST", `${at}/write`, { writes: [{ op: "set", path: "dash/params", data: d.params }, ...Object.entries(d.datasets).map(([k, x]) => ({ op: "set", path: `datasets/${k}`, data: x })), { op: "set", path: "files/parts.js", data: { text: d.parts } }, { op: "set", path: "files/index.html", data: { text: d.page } }] });
+  assert.equal(made.status, 200);
+  assert.deepEqual((await ann.call("GET", at, null, two)).body.old, { sheet, title: "Sales" });
+  const three = w.newHost(), r = await ann.call("POST", `${at}/remake`, {}, three);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
 });
 
 test("hosted: a new logo goes into a design system, and one that is there is asked about", async (t) => {
