@@ -11,6 +11,7 @@ import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
 import { LANGUAGES, languageOf } from "./code-langs.js";
+import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
 
 const enc = encodeURIComponent;
@@ -321,7 +322,7 @@ export async function startCode(A, ctx = {}) {
     if (window.top !== window && !bare) return;
     try {
       const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
-      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true, trial: bare ? (own.get("saved") === "1" ? "saved" : "empty") : null });
+      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true, save: saveKept, trial: bare ? (own.get("saved") === "1" ? "saved" : "empty") : null });
     } catch {}
   }
   function show(f) {
@@ -434,6 +435,14 @@ export async function startCode(A, ctx = {}) {
     if (await permit({ title: `Save “${name}”?`, body: `The render made this file (${sizeText(m.blob.size)}). Save it only if you asked for it.`, confirm: "Save" })) saveBlob(new Blob([m.blob], { type: "application/octet-stream" }), name);
   }
 
+  // A file the render keeps (render-files.js): whether the person has it now.
+  async function saveKept(file) {
+    const name = safeFileName(file.name);
+    if (!(await permit({ title: `Save “${name}”?`, body: `The render keeps this file (${sizeText(file.size)}). Save it only if you asked for it.`, confirm: "Save" }))) return false;
+    saveBlob(new Blob([file], { type: "application/octet-stream" }), name);
+    return true;
+  }
+
   // ---------- errors
 
   function addError(e) {
@@ -539,9 +548,15 @@ export async function startCode(A, ctx = {}) {
     }
     return { error: words(r?.error, 200) || "the picture isn't drawn: fix the render's error first" };
   };
+  // The file holds the code only: said when the render keeps files.
+  async function filesStay() {
+    if (!K1().runs) return;
+    const f = (await runtimeInfo(A.id)).files, n = keptCount(f);
+    if (n) toast(`The ${many(n, "file")} it keeps ${n === 1 ? "isn't" : "aren't"} in it.${f.personal ? ` Find ${n === 1 ? "it" : "them"} in Details, Storage.` : ""}`, { ms: 6000 });
+  }
   function exportItems() {
     const ext = extOf(S.c.kind, S.c.language);
-    const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; } };
+    const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; filesStay(); } };
     if (kind() === "svg") return [own, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }];
     if (kind() === "mermaid") return [{ label: "Download as SVG", icon: "image", onSelect: () => picture("svg") }, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }, own];
     return [own];

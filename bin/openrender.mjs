@@ -49,11 +49,14 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender tools [name] | openrender tool <name> ['<json>' | file | -]   every tool the MCP server has, and running one
   openrender rename <id> <title>           a new title
   openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
-  openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
+  openrender storage <id> [key] [--shared]     what a render saved between visits: its keys and the files it keeps, or one value
   openrender storage-set <id> <key> [file|-] [--shared] [--base b]   save text under a key, as the render's own code would.
                                            Over a key that holds something, give the base storage printed (stderr): saved
                                            data has no versions. --force writes over it, --empty saves an empty text
-  openrender storage-clear <id> personal|shared|all | --undo   delete what it saved (only when the user asks), or bring it back
+  openrender storage-clear <id> personal|shared|all [--files] | --undo   delete what it saved (only when the user asks), or with
+                                           --files the files it keeps; --undo brings back what was cleared last, within 30 days
+  openrender storage-file <id> <file id> [to|-]   save a file it keeps (in Downloads when no path is given; - prints it)
+  openrender storage-add <id> <path> [--shared] [--name n]   give it a file to keep; --shared: everyone who opens it sees it
   openrender folders                       the folders on the home page: id, how many are in it, name
   openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
                                            never deletes what is in it
@@ -579,10 +582,28 @@ async function main(argv) {
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
     }
 
+    case "storage-file": case "storage-add": {
+      const shared = option(args, "--shared", { flag: true }), name = option(args, "--name");
+      need(args, 2, cmd === "storage-add" ? "openrender storage-add <id> <path> [--shared] [--name n]" : "openrender storage-file <id> <file id> [to|-]");
+      const base = `/api/artifacts/${enc(args[0])}/runtime/files`;
+      if (cmd === "storage-add") {
+        const q = new URLSearchParams({ scope: shared ? "shared" : "personal", name: name || path.basename(args[1]), as: "agent", agent: AGENT });
+        const r = await call("POST", `${base}?${q}`, await input(args[1]), { type: "application/octet-stream" });
+        return show(r, `${r.id}\t${r.name}\t${r.shared ? "shared" : "personal"}${r.already ? "\twas there already" : ""}`);
+      }
+      const f = (await call("GET", `${base}?scope=all`)).files.find((x) => x.id === args[1]);
+      if (!f) throw new CliError(`no file ${args[1]} here; openrender storage ${args[0]} lists them`);
+      const buf = await call("GET", `${base}/${enc(f.id)}`, null, { raw: true });
+      if (args[2] === "-") return process.stdout.write(buf);
+      let at;
+      try { at = saveAs(buf, f.name, args[2] || null); } catch (e) { throw new CliError(e.message); }
+      return show({ ...f, path: at }, at);
+    }
+
     case "storage": case "storage-set": case "storage-clear": {
       const from = cmd === "storage-set" ? option(args, "--base") : null;
       const force = cmd === "storage-set" && option(args, "--force", { flag: true }), empty = cmd === "storage-set" && option(args, "--empty", { flag: true });
-      const shared = args.includes("--shared");
+      const shared = args.includes("--shared"), files = cmd === "storage-clear" && option(args, "--files", { flag: true });
       const a = args.filter((x) => x !== "--shared");
       const base = `/api/artifacts/${enc(a[0] || "")}/runtime/storage`;
       const scope = shared ? "shared" : "personal";
@@ -591,7 +612,9 @@ async function main(argv) {
         if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); sayBase(r.hash, "storage-set"); return show(r, r.value); }
         const all = shared ? [await call("GET", `${base}?scope=shared`)] : [await call("GET", `${base}?scope=personal`), await call("GET", `${base}?scope=shared`)];
         const rows = all.flatMap((l) => l.entries.map((e) => ({ scope: l.shared ? "shared" : "personal", ...e })));
-        return show(rows, rows.length ? rows.map((e) => `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`).join("\n") : "nothing saved");
+        const kept = (await call("GET", `${base.replace(/storage$/, "files")}?scope=all`)).files.filter((f) => !shared || f.shared);
+        rows.push(...kept.map((f) => ({ scope: f.scope, file: f.id, name: f.name, type: f.type, bytes: f.size, at: f.at, by: f.byName || f.by })));
+        return show(rows, rows.length ? rows.map((e) => (e.file ? `${e.scope}\tfile ${e.file}\t${e.name}\t${e.bytes} bytes\t${e.at}\t${e.by}` : `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`)).join("\n") : "nothing saved");
       }
       if (cmd === "storage-set") {
         need(a, 2, "openrender storage-set <id> <key> [file|-] [--shared]");
@@ -603,10 +626,14 @@ async function main(argv) {
       }
       if (option(a, "--undo", { flag: true })) {
         need(a, 1, "openrender storage-clear <id> --undo");
-        const r = await call("PUT", base, { restore: true });
-        return show(r, `brought back ${r.back}${r.kept ? `; ${r.kept} saved again since stay as they are` : ""}`);
+        const r = await call("PUT", base.replace(/storage$/, "cleared"), { restore: true });
+        return show(r, `brought back ${[...(r.data ? [`${r.data.back} saved entr${r.data.back === 1 ? "y" : "ies"}`] : []), ...(r.files ? [`${r.files.back} file${r.files.back === 1 ? "" : "s"}`] : [])].join(" and ")}${r.data?.kept ? `; ${r.data.kept} saved again since stay as they are` : ""}${r.left ? "; run it again for what was cleared before that" : ""}`);
       }
-      need(a, 2, "openrender storage-clear <id> personal|shared|all");
+      need(a, 2, "openrender storage-clear <id> personal|shared|all [--files]");
+      if (files) {
+        const r = await call("DELETE", `${base.replace(/storage$/, "files")}?${new URLSearchParams({ scope: a[1], keep: "1", as: "agent", agent: AGENT })}`);
+        return show(r, `cleared ${r.cleared} file${r.cleared === 1 ? "" : "s"}${r.cleared ? "; storage-clear --undo brings them back, for 30 days" : ""}`);
+      }
       const r = await call("DELETE", `${base}?scope=${enc(a[1])}&keep=1`);
       return show(r, `cleared ${r.cleared}`);
     }

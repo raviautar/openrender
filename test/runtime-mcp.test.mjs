@@ -26,7 +26,7 @@ test("an agent reads, loads and clears a render's saved data", async (t) => {
   await tools.call("set_render_storage", { id, entries: { votes: "{}" }, scope: "shared" });
   const o = JSON.parse(await tools.call("get_render_storage", { id }));
   assert.deepEqual([o.personal.map((e) => e.key), o.shared.map((e) => e.key)], [["todo:old", "todos"], ["votes"]]);
-  assert.deepEqual(o.allowed, { claude: false, servers: [] });
+  assert.deepEqual(o.allowed, { claude: false, files: false, servers: [] });
   assert.equal(await tools.call("get_render_storage", { id, key: "todos" }), "[1,2]");
   await tools.call("set_render_storage", { id, entries: { "todo:old": null } });
   assert.deepEqual(JSON.parse(await tools.call("get_render_storage", { id, scope: "personal" })).personal.map((e) => e.key), ["todos"]);
@@ -39,6 +39,9 @@ test("an agent reads, loads and clears a render's saved data", async (t) => {
   assert.match(await tools.call("clear_render_storage", { id, undo: true }), /Brought back 1 saved entry\. 1 had been saved again/);
   assert.equal(await tools.call("get_render_storage", { id, key: "votes", scope: "shared" }), "{}");
   assert.equal(await tools.call("get_render_storage", { id, key: "todos" }), "[9]");
+  // and what it took out before that, then nothing
+  assert.equal(await tools.call("clear_render_storage", { id, undo: true }), "Brought back 1 saved entry.");
+  assert.equal(await tools.call("get_render_storage", { id, key: "todo:old" }), "x");
   await assert.rejects(tools.call("clear_render_storage", { id, undo: true }), /Nothing that was cleared/);
   await assert.rejects(tools.call("clear_render_storage", { id }), /scope is personal, shared or all/);
 });
@@ -64,4 +67,6 @@ test("the CLI: storage, storage-set, storage-clear", async (t) => {
   assert.equal((await oa(["storage", id, "votes", "--shared"])).out.trim(), "{\"a\":1}");
   assert.match((await oa(["storage-clear", id, "all"])).out, /cleared 1/);
   assert.match((await oa(["storage", id])).out, /nothing saved/);
+  assert.match((await oa(["storage-clear", id, "--undo"])).out, /brought back 1 saved entry$/m);
+  assert.match((await oa(["storage", id])).out, /shared\tvotes/);
 });

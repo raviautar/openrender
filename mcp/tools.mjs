@@ -897,7 +897,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
-  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
+  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeMotionTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   async function typeOf(aid) { return (await getArtifact(aid)).type; }
