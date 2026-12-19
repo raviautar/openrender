@@ -423,7 +423,7 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 }
 .doc-outline-mark:hover { background: var(--hover); color: var(--ink); }
 body.doc-outline-on .doc-outline-mark { display: none; }
-.outline-card { width: 280px; max-height: calc(100vh - 140px); overflow: auto; }
+.outline-card { width: 280px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
 .ol-tab { display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: 7px; padding-right: 2px; }
 .ol-tab:hover { background: var(--hover); }
 .ol-tab .ol-more { width: 24px; height: 24px; opacity: 0; }
@@ -449,7 +449,7 @@ body.doc-outline-on .doc-outline-mark { display: none; }
 .ol-pin input:checked::after { transform: translateX(12px); }
 .ol-input { width: 100%; margin: 2px 0; }
 .doc-outline-pinned {
-  position: fixed; left: 16px; top: calc(var(--bars-h) + 40px); z-index: 14; width: 230px; max-height: calc(100vh - var(--bars-h) - 120px); overflow: auto;
+  position: fixed; left: 16px; top: calc(var(--bars-h) + 40px); z-index: 14; width: 230px; max-height: calc(100vh - var(--bars-h) - 120px); max-height: calc(100dvh - var(--bars-h) - 120px); overflow: auto;
   padding: 4px;
 }
 .doc-outline-pinned[hidden] { display: none; }

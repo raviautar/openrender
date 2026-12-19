@@ -162,6 +162,7 @@
 .app-skel { background: linear-gradient(90deg, var(--soft) 0%, #f7f9fe 50%, var(--soft) 100%); background-size: 200% 100%; animation: app-shimmer 1.2s linear infinite; }
 .app-skel-row { display: block; height: 22px; margin: 16px; border-radius: 6px; flex: 1; }
 @keyframes app-shimmer { to { background-position: -200% 0; } }
+@media (max-width: 480px) { .app-side-item svg { display: none; } }   /* three tabs and their icons are wider than a phone */
 @media (prefers-reduced-motion: reduce) { .app-skel { animation: none; } .app-new-card { transition: none; } }
 
 /* Phone: one column, edge to edge. The top bar keeps the brand and the account; the two places (Your renders,
@@ -173,7 +174,9 @@
   .app-avatar { width: 36px; height: 36px; }
   .app-side { padding: 0 12px 8px; min-width: 0; }
   .app-micro, .app-side-card, .app-side-nav > form { display: none; }
-  .app-side-nav { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: #e6ecf8; }
+  /* each tab as wide as its words, sharing what is left; the narrowest phones scroll them */
+  .app-side-nav { grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); overflow-x: auto; scrollbar-width: none; gap: 4px; padding: 3px; border-radius: 12px; background: #e6ecf8; }
+  .app-side-nav::-webkit-scrollbar { display: none; }
   .app-side-item { white-space: nowrap; justify-content: center; height: 36px; font-size: 14px; }
   .app-side-item[aria-current="page"] { background: var(--paper); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); }
   .app-sheet { margin: 0; border-width: 1px 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }

@@ -3,7 +3,7 @@
 //
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
-import { icon, esc, openMenu, closeMenu, toast } from "./ui.js";
+import { icon, esc, openMenu, closeMenu, toast, shownBottom } from "./ui.js";
 import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
@@ -206,7 +206,7 @@ export function initDocBars(ctx) {
     if (!slash.items.length && q.length > 3) closeSlash();
   }
   function slashKey(e) {
-    if (!slash) return false;
+    if (!slash || e.isComposing || e.keyCode === 229) return false;      // a word being composed has the keys
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const n = slash.items.length;
@@ -233,7 +233,7 @@ export function initDocBars(ctx) {
     const w = el.offsetWidth, h = el.offsetHeight;
     let x = Math.max(8, Math.min(r.left, innerWidth - w - 8));
     let y = below ? r.bottom + 6 : r.top - h - 6;
-    if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
+    if (y + h > shownBottom() - 8) y = Math.max(8, r.top - h - 6);
     el.style.left = x + "px";
     el.style.top = y + "px";
   }
@@ -340,7 +340,7 @@ export function initDocBars(ctx) {
     const w = card.offsetWidth, h = card.offsetHeight;
     card.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
     let y = r.bottom + 6;
-    if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
+    if (y + h > shownBottom() - 8) y = Math.max(8, r.top - h - 6);
     card.style.top = y + "px";
     setTimeout(() => document.addEventListener("pointerdown", outside, true));
     card.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeCard(); E.restoreSel(); } });

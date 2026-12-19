@@ -461,6 +461,8 @@
     return out;
   }
   function onEditKey(e) {
+    // A word being composed (Japanese, Chinese, Korean): its Enter and Escape are the keyboard's. (touch-press.js composedKey)
+    if (e.keyCode === 229 || (e.isComposing && e.keyCode !== 13)) return;
     if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
     // Tab goes cell to cell in a table and text to text on a slide; in a design's other text it is the browser's, so

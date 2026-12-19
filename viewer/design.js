@@ -26,7 +26,9 @@ import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
+import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
+import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
@@ -197,8 +199,8 @@ function showBoard(file) {
   const it = S.items.get(file);
   if (!it) return;
   const { b } = it;
-  const pad = 80, vw = stage.clientWidth, vh = stage.clientHeight;
-  const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - 2 * pad) / b.h);
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const z = zoomFor(b.w, b.h, vw, vh, 80, 1, MIN_Z);
   setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z);
   it.el.classList.remove("flash");
   void it.el.offsetWidth;
@@ -219,7 +221,7 @@ function boardsFor(pageId, c = S.shown) {
 }
 
 function showPage(page) {
-  if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   S.pageId = page?.id ?? null;
   world.replaceChildren();
   labelsEl.replaceChildren();
@@ -236,7 +238,7 @@ function showPage(page) {
   render();
   if (!page) return;
 
-  const saved = S.views[page.id];
+  const saved = S.views[page.id] && recentred(S.views[page.id], sizeNow());
   if (saved) setView(saved.z, saved.tx, saved.ty, true);
   // A view kept from before, on a spot where nothing is any more (moved meanwhile, another window size): fitted.
   if (saved && !somethingInView()) openView();
@@ -736,7 +738,9 @@ async function reloadData() {
 function rebuildData() {
   let d = S.server;
   for (const batch of S.pending) {
-    try { d = applyOps(d, batch.ops, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
+    // What of it can't land is gone from the server's copy too: the rest shows, and send() saves it.
+    const left = batch.undoing ? batch.ops : withoutGone(d, batch.ops);
+    if (left.length) try { d = applyEdits(d, left, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
   }
   S.data = d;
   S.shown = d;
@@ -745,6 +749,8 @@ function rebuildData() {
 // Something in data changed: redraw, keeping an edit in progress on top if it still applies.
 function afterData() {
   if (S.previewOps) {
+    const left = withoutGone(S.data, S.previewOps);      // one of several things being dragged was deleted: the rest go on
+    if (left.length) S.previewOps = left;
     try { S.shown = applyOps(S.data, S.previewOps, { defaultPage: S.pageId }).canvas; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
   } else S.shown = S.data;
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
@@ -775,7 +781,7 @@ export async function refresh() {
   S.ackSeq = 0;
   S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
   await loadData();
-  const view = { z: S.z, tx: S.tx, ty: S.ty };
+  const view = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   const id = S.pageId;
   S.pageId = null;
   S.views = { ...S.views, [id]: view };
@@ -788,33 +794,37 @@ export async function refresh() {
 // merge: a key; a commit with the same key as the last undo step, within MERGE_MS of it, joins that step (a run of
 // nudges is one undo).
 const MERGE_MS = 1000;
-function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
+// step: the undo step an undo or redo is taking (ops are its undo.step, canvas-undo.js): its refusal says nothing here.
+function commit(ops, { record = true, html = {}, label, merge = null, step = null } = {}) {
   if (S.readOnly || !ops.length) return false;
-  ops = followOps(S.data, ops);      // arrows keep hold of what they stick to (connectors.js)
   let out, inverse = null;
   try {
-    out = applyOps(S.data, ops, { defaultPage: S.pageId });
+    out = applyEdits(S.data, ops, { defaultPage: S.pageId });      // arrows keep hold of what they stick to (connectors.js)
+    if (!step) ops = out.ops;
     if (record) inverse = invertOps(S.data, ops, (f) => html[f]);
   } catch (e) {
-    toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
+    if (!step) toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
     if (S.previewOps) { S.previewOps = null; afterData(); }     // a drag that can't land: back to how it was, drawn whole
     return false;
   }
   S.data = out.canvas;
-  const batch = { ops, files: [...out.files.write.keys()], sent: false };
+  const batch = { ops, files: [...out.files.write.keys()], sent: false, entry: step, undoing: !!step, kept: out.kept };
   for (const f of batch.files) S.waiting.add(f);
   S.pending.push(batch);
   if (record) {
     const last = S.undo.at(-1), now = performance.now();
     // Capped well under applyOps' limit, so the whole run can be undone in one go.
-    if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
+    if (merge && last && !last.custom && last.merge === merge && followsOn(last.ops, inverse) && now - last.at < MERGE_MS && !S.redo.length
       && last.ops.length + ops.length <= 1000 && last.inverse.length + inverse.length <= 1000) {
-      last.ops = last.ops.concat(ops);
-      last.inverse = inverse.concat(last.inverse);
+      // Each part is its own save: one the server refuses leaves the step, the others can still be undone.
+      batch.part = { ops, inverse };
+      last.parts = [...(last.parts || [{ ops: last.ops, inverse: last.inverse }]), batch.part];
+      joinParts(last);
       last.at = now;
       batch.entry = last;
     } else {
       batch.entry = { ops, inverse, label, merge, at: now, from: S.pageId };
+      if (merge) batch.entry.parts = [batch.part = { ops, inverse }];
       S.undo.push(batch.entry);
       if (S.undo.length > 200) S.undo.shift();
     }
@@ -826,6 +836,44 @@ function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
   return out;
 }
 
+function joinParts(e) {
+  e.ops = e.parts.flatMap((p) => p.ops);
+  e.inverse = [...e.parts].reverse().flatMap((p) => p.inverse);
+}
+// A save the server refused: its step leaves the undo list, or only its part of a run of nudges.
+function dropBatch(batch) {
+  const e = batch.entry;
+  if (!e) return;
+  if (batch.part && e.parts?.length > 1) { e.parts = e.parts.filter((p) => p !== batch.part); joinParts(e); return; }
+  S.undo = S.undo.filter((x) => x !== e);
+  S.redo = S.redo.filter((x) => x !== e);
+}
+
+// The same id goes along each time, so one that went through before its answer was lost is not done twice (lib/batches.mjs).
+const postOps = (batch) => {
+  const body = JSON.stringify({ ops: batch.ops, batch: (batch.id ||= "b" + randomId(16)), base: S.rev, client: CLIENT });
+  return fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
+    method: "POST", headers: { "content-type": "application/json" }, body,
+    keepalive: body.length < 30000,      // it goes on when the page closes (a browser allows 64 KB of these at once)
+  });
+};
+// No answer, or a broken server: the batch stays, and is sent again after 1 s, then up to every 15 s, at once when the
+// browser is back online. A server that keeps failing on it (a 500 of its own) is asked a few times only.
+const LATER = [401, 408, 425, 429, 502, 503, 504], MAX_BROKEN = 5;
+let wake = null, waitToast = null;
+function waitABit(batch, why) {
+  waitToast?.remove();
+  waitToast = toast(why ? `Not saved yet: ${why}. Your changes are kept here and tried again.` : "OpenRender can't be reached. Your changes are kept here and saved when it's back.",
+    { error: true, ms: 2 ** 31 - 1, action: /signed out/i.test(why || "") ? null : { label: "Try now", onClick: () => wake?.() } });
+  return new Promise((r) => { const t = setTimeout(r, Math.min(15000, 1000 * 2 ** (batch.tries - 1))); wake = () => { clearTimeout(t); r(); }; });
+}
+function waitOver(saved) {
+  if (!waitToast) return;
+  waitToast.remove();
+  waitToast = null;
+  if (saved) toast("Saved. Your changes are all in.");
+}
+
 async function send() {
   if (S.sending) return;
   S.sending = true;
@@ -834,74 +882,111 @@ async function send() {
       const batch = S.pending.find((b) => !b.sent);
       if (!batch) break;
       batch.sent = true;
-      let res, j = null;
-      try {
-        res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT }),
-        });
-        j = await res.json().catch(() => null);
-      } catch (e) { j = { error: `OpenRender did not answer (${e.message})` }; }
+      let res = null, j = null;
+      try { res = await postOps(batch); j = await res.json().catch(() => null); } catch { /* no answer */ }
+      if (!res || LATER.includes(res.status) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
+        batch.tries = (batch.tries || 0) + 1;
+        batch.sent = false;
+        await waitABit(batch, j?.error);
+        continue;
+      }
+      if (res.status === 400 && !batch.undoing && !batch.again) {
+        batch.again = true;
+        await reloadData();
+        const left = withoutGone(S.server, batch.ops);
+        if (left.length && left.length < batch.ops.length) {
+          batch.ops = left;
+          batch.sent = false;
+          toast("Part of that was deleted meanwhile; the rest is saved");
+          continue;
+        }
+      }
       S.pending.splice(S.pending.indexOf(batch), 1);
       for (const f of batch.files) S.waiting.delete(f);
-      if (res?.ok) {
+      if (res.ok) {
         S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
         S.rev = j.rev;
         keepHistory();
-        try { S.server = applyOps(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
+        if (j.repeated) await reloadData();      // it went through before, and others may have gone on since
+        else try { S.server = applyEdits(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
+        // The server left something as it is that this page took for its own: an agent wrote it a moment before.
+        if (batch.undoing && (j.kept || []).some((k) => !batch.kept.includes(k))) { toast(KEPT); await reloadData(); }
         for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
         scheduleLive();
       } else {
-        toast(`Not saved: ${(j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "")}`, { error: true });
-        if (batch.entry) {
-          S.undo = S.undo.filter((e) => e !== batch.entry);
-          S.redo = S.redo.filter((e) => e !== batch.entry);
-        }
+        const why = (j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "");
+        toast(batch.undoing ? `Couldn't undo or redo that: ${why}` : `Not saved: ${why}`, { error: true });
+        dropBatch(batch);
+        fire("undo");
         await reloadData();
       }
+      if (!S.pending.length) waitOver(res.ok);
     }
   } finally {
     S.sending = false;
   }
 }
+addEventListener("online", () => wake?.());
+// Closed while edits wait for the server: the browser asks first.
+addEventListener("beforeunload", (e) => { if (S.pending.some((b) => b.tries)) e.preventDefault(); });
+// The words being typed are written, and what has not gone yet goes, in requests that outlive the page.
+addEventListener("pagehide", () => {
+  if (!S.a || S.readOnly) return;
+  E?.finishTyping();
+  for (const b of S.pending) if (!b.sent) { b.tries ||= 1; postOps(b).catch(() => {}); }
+});
 
+// Only what the step itself did is taken back: what an agent or another tab changed since stays (canvas-undo.js).
+const KEPT = "What was changed since stays as it is";
 // An entry is canvas ops and their inverse, or an edit inside a board (inspect.js), which brings its own
 // undo() and redo().
-async function undo() {
+// Steps go one after another. A step that removes or adds a board waits for the edits inside boards being taken back
+// just before it: the board's file has to be as the step left it.
+let steps = Promise.resolve(), insideWrites = Promise.resolve();
+const undo = () => (steps = steps.then(undoNow, undoNow));
+const redo = () => (steps = steps.then(redoNow, redoNow));
+const ready = (e) => (e && !e.custom && e.ops?.some((o) => /^(board|page)\./.test(o.op)) ? insideWrites : null);
+async function undoNow() {
   // An edit inside an artboard still being written joins the list in a moment: it is the step to take back.
   if (api.inside?.settled) await api.inside.settled();
+  await ready(S.undo.at(-1));
   const e = S.undo.pop();
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
   if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
-  if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
+  const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops, S.pageId)], { record: false, step: e });
+  if (!out) { toast("Can't undo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
   S.redo.push(e);
   fire("undo");
+  if (out.kept.length) toast(KEPT);
   // Undoing a new or duplicated page while on it goes back to the page it was made from, not the next one along.
   const gone = !S.shown.pages.some((p) => p.id === was);
   if (gone && e.from && e.from !== was && S.shown.pages.some((p) => p.id === e.from)) go(e.from, false);
-  revealChange(e.inverse, before, "Undid", e.label);
+  revealChange(out.ops, before, "Undid", e.label);
 }
 
-async function redo() {
+async function redoNow() {
   if (api.inside?.settled) await api.inside.settled();
+  await ready(S.redo.at(-1));
   const e = S.redo.pop();
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
-  if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
+  const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse, S.pageId)], { record: false, step: e });
+  if (!out) { toast("Can't redo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
   S.undo.push(e);
   fire("undo");
-  revealChange(e.ops, before, "Redid", e.label);
+  if (out.kept.length) toast(KEPT);
+  revealChange(out.ops, before, "Redid", e.label);
 }
 
 // An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
 // next Cmd+Z takes back the one before it instead of failing on this one again.
 function dropIfRefused(p, list, e) {
-  Promise.resolve(p).then((ok) => {
+  insideWrites = Promise.resolve(p).then((ok) => {
     if (ok !== false) return;
     const i = list.lastIndexOf(e);
     if (i >= 0) { list.splice(i, 1); fire("undo"); keepHistory(); }
@@ -1051,14 +1136,14 @@ function restoreViews() {
   try {
     const v = JSON.parse(sessionStorage.getItem(viewKey()) || "null");
     if (v && typeof v === "object") for (const [id, w] of Object.entries(v)) {
-      if (w && [w.z, w.tx, w.ty].every(Number.isFinite) && !S.views[id]) S.views[id] = { z: w.z, tx: w.tx, ty: w.ty };
+      if (w && [w.z, w.tx, w.ty].every(Number.isFinite) && !S.views[id]) S.views[id] = { z: w.z, tx: w.tx, ty: w.ty, w: w.w, h: w.h };
     }
   } catch {}
 }
 addEventListener("pagehide", () => {
   if (!S.a || EXPORTING || SHOWN_VERSION) return;
   const views = { ...S.views };
-  if (S.pageId) views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  if (S.pageId) views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   try { sessionStorage.setItem(viewKey(), JSON.stringify(views)); } catch {}
 });
 const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
@@ -1086,6 +1171,15 @@ function setView(z, tx, ty, now = false) {
   frame(now);
 }
 
+// A phone turned, or a window made wider or narrower: what was in the middle stays in the middle.
+const sizeNow = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+let shownAt = null;      // the stage's size the view was last placed for
+function keepCentre() {
+  const was = shownAt, now = shownAt = sizeNow();
+  if (!was || !was.w || !now.w || was.w === now.w) return;      // (only the height: a phone's bars or keyboard)
+  const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now);
+  setView(v.z, v.tx, v.ty, true);
+}
 let frameReq = 0;
 function frame(now = false) {
   if (now) { cancelAnimationFrame(frameReq); frameReq = 0; onFrame(); return; }
@@ -1147,7 +1241,7 @@ function pageBounds() {
 function zoomToBox(b, pad = 80, max = 1) {
   if (!b || !(b.w > 0) || !(b.h > 0)) return;
   const vw = stage.clientWidth, vh = stage.clientHeight;
-  const z = Math.min(pad ? max : MAX_Z, (vw - 2 * pad) / b.w, (vh - 2 * pad) / b.h);
+  const z = zoomFor(b.w, b.h, vw, vh, pad, pad ? max : MAX_Z, MIN_Z);
   setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z, true);
 }
 
@@ -1203,7 +1297,7 @@ function openView() {
   const it = !EXPORTING && vw < NARROW && vh > 240 && matchMedia("(pointer: coarse)").matches ? firstBoard() : null;
   if (!it) return fit();
   const { b } = it, pad = 12, top = 56;   // room for the board's name above it
-  const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - top - 96) / b.h);
+  const z = Math.min(1, Math.max(MIN_Z, Math.min((vw - 2 * pad) / b.w, (vh - top - 96) / b.h)));
   setView(z, vw / 2 - (b.x + b.w / 2) * z, top - b.y * z, true);
 }
 
@@ -1214,7 +1308,7 @@ function fit() {
   const pad = EXPORTING ? 40 : Math.min(80, Math.max(24, Math.round(stage.clientWidth * 0.06)));
   const tb = $("#toolbar"), below = !EXPORTING && tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
   const vw = stage.clientWidth, vh = stage.clientHeight - below;
-  const z = Math.min(1, (vw - 2 * pad) / Math.max(1, x1 - x0), (vh - 2 * pad) / Math.max(1, y1 - y0));
+  const z = zoomFor(Math.max(1, x1 - x0), Math.max(1, y1 - y0), vw, vh, pad, 1, MIN_Z);
   setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
 }
 
@@ -1391,8 +1485,11 @@ function togglePages(open) { pageList().toggle(open); }
 // The board files, for undoing their removal.
 async function boardHtmls(files) {
   const out = {};
+  // One that can't be read (the server away) stops it: undone, the artboard would come back empty.
   await Promise.all(files.map(async (f) => {
-    try { const r = await fetch(boardUrl(f)); if (r.ok) out[f] = await r.text(); } catch {}
+    let r;
+    try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
+    if (r.ok) out[f] = await r.text(); else if (r.status !== 404) throw new Error(`an artboard could not be read (${r.status})`);
   }));
   return out;
 }
@@ -1443,12 +1540,16 @@ function bindUi() {
   });
   playMore.addEventListener("click", () => openMenu(playMore, playMenuItems(allBoards(), (f) => P.open(f), pageName), { align: "right" }));
 
-  window.addEventListener("resize", () => { S.lz = null; frame(); });
+  const resized = () => { keepCentre(); S.lz = null; frame(); };
+  window.addEventListener("resize", resized);
+  if (typeof ResizeObserver === "function") new ResizeObserver(resized).observe(stage);
+  keepCentre();
 
   // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => setView(z, tx, ty), zoomAt, min: MIN_Z, max: MAX_Z,
-    skip: ".note-edit, .pop, .menu, input, textarea, [contenteditable]",
+    // (Not the note being typed in: one finger there is the text's, its press goes on to it; two zoom.)
+    skip: ".pop, .menu, input, textarea:not(.note-edit), [contenteditable]",
   });
 
   // Wheel: scroll pans; pinch, or ctrl or cmd with the wheel, zooms around the pointer.
@@ -1456,7 +1557,7 @@ function bindUi() {
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1;
     const r = stage.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, wheelZoom(e, stage.clientHeight));
     else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
     E?.scrolled?.();
   }, { passive: false });
@@ -1469,6 +1570,8 @@ function bindUi() {
     if (P?.file && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return; }
     if (P?.file || e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version over the design: hands off it
+    // Something is being dragged or drawn: the view stays still under it (only the browser's own zoom is kept off).
+    if (E?.dragging()) { if ((e.metaKey || e.ctrlKey) && /^[0=+\-_]$/.test(e.key)) e.preventDefault(); return; }
     // A right-click menu open: keys that move the view or the selection would leave it acting on something else.
     if (menuOpen()) { if ((e.metaKey || e.ctrlKey) && /^[0=+\-_]$/.test(e.key)) e.preventDefault(); return; }    // not the browser's zoom either
     // A letter typed on a selected text of an artboard goes into it (edit.js), and is no shortcut here as well.
@@ -1484,6 +1587,8 @@ function bindUi() {
       return;
     }
     if (mod || e.altKey) return;
+    // Single-key shortcuts turned off: the zoom keys wait for Cmd or Ctrl too; Page Up and Down aren't letters.
+    if (!singleKeys() && e.key !== "PageDown" && e.key !== "PageUp") return;
     if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
     else if (e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); }
     else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
@@ -1592,6 +1697,7 @@ export function commentHost() {
     focusOpen: () => !!P?.file,
     leaveFocus: () => P?.back(),
     typingInto,
+    dragging: () => !!E?.dragging(),
     panTap: (e, onTap) => E?.panTap(e, onTap),
     clearSelection: () => { api.inside?.exit(); E?.select([]); },
   };

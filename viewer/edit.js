@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
@@ -405,16 +405,19 @@ export function initEdit(D) {
   // can't shift a note or a board by accident.
   const TOUCH_SLOP = 8;
   function touchPan(e, tap) {
-    const a = panner.act(e, false), sx = e.clientX, sy = e.clientY;
-    let moved = false;
+    const sx = e.clientX, sy = e.clientY;
+    let a = null;      // the pan, from where the finger began to count as moving, so the view doesn't jump there
     begin(e, {
       move(ev) {
-        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < TOUCH_SLOP) return;
-        moved = true;
+        if (!a) {
+          const dx = ev.clientX - sx, dy = ev.clientY - sy, k = TOUCH_SLOP / Math.hypot(dx, dy);
+          if (!(k <= 1)) return;
+          a = panner.act({ button: 0, clientX: sx + dx * k, clientY: sy + dy * k }, false);
+        }
         a.move(ev);
       },
-      up(ev) { a.up(ev); if (!moved) tap?.(); },
-      cancel() { a.cancel(); },
+      up(ev) { if (a) a.up(ev); else tap?.(); },
+      cancel() { a?.cancel(); },
     });
   }
 
@@ -546,7 +549,7 @@ export function initEdit(D) {
 
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
-    let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 };
+    let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
     // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
     let clipP = null;
     begin(e, {
@@ -558,6 +561,7 @@ export function initEdit(D) {
         moved = true;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         at = { dx: round(dx), dy: round(dy) };
+        by = { dx, dy };
         // The boards' pages are read as soon as Option shows, so the copy is ready on release.
         if (ev.altKey && !clipP && !D.readOnly) clipP = clipOf(keys);
         ops = moveOps(keys, dx, dy);
@@ -570,7 +574,8 @@ export function initEdit(D) {
           (clipP || clipOf(keys)).then((clip) => paste(clip, off)).catch((er) => toast(er.message, { error: true }));
           return;
         }
-        if (moved && ops.length) D.commit(ops, { label: "Move" });
+        // (From what is there now: an agent may have moved or deleted one of them since the pointer last did.)
+        if (moved && ops.length) { ops = moveOps(keys, by.dx, by.dy); if (ops.length) D.commit(ops, { label: "Move" }); else D.preview(null); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
         // A finger's tap on the one selected sticky or text types in it (a phone has no double-click), in the tap
         // itself so the phone raises its keyboard.
@@ -585,7 +590,7 @@ export function initEdit(D) {
   }
 
   function startMarquee(e, w) {
-    const base = e.shiftKey ? new Set(E.sel) : new Set();
+    const before = new Set(E.sel), base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
     let box = null, moved = false;
@@ -605,7 +610,7 @@ export function initEdit(D) {
         renderOverlay(false);
       },
       up() { box?.remove(); if (!moved && !base.size) setSel([]); },
-      cancel() { box?.remove(); },
+      cancel() { box?.remove(); E.sel = before; },      // called off: what was selected before it
     });
   }
 
@@ -657,7 +662,11 @@ export function initEdit(D) {
         ops = [kind === "board" ? { op: "board.update", file: keyName(k), set } : { op: "note.update", id: keyName(k), set }];
         D.preview(ops);
       },
-      up() { showStick(null); if (moved) D.commit(ops, { label: "Resize" }); },
+      up() {
+        showStick(null);
+        if (!moved) return;
+        if (itemOf(k, S.data)) D.commit(ops, { label: "Resize" }); else { D.preview(null); toast("It was deleted meanwhile"); }
+      },
       cancel() { showStick(null); D.preview(null); },
     });
   }
@@ -956,12 +965,28 @@ export function initEdit(D) {
           const id = newNoteId();
           if (D.commit([{ op: "note.add", id, note: { ...ed.note, text } }], { label: ed.kind === "sticky" ? "New sticky" : "New text" })) E.sel = new Set(["n:" + id]);
         }
-      } else if (S.data.notes[ed.id]) {
-        if (!text.trim()) {
-          if (S.data.notes[ed.id]?.locked) toast("Locked: unlock it to delete it");
+      } else {
+        const was = ed.note.text || "", now = S.data.notes[ed.id];
+        // Nothing typed: whatever it says by now (an agent may have written in it) stays.
+        if (text === was.replace(/\s+$/, "")) { /* as it is */ }
+        else if (!now) {
+          // Deleted meanwhile, by an agent or another tab: the words typed go in a note of their own.
+          if (text.trim()) {
+            const id = newNoteId(), page = cur().pages.some((p) => p.id === ed.note.page) ? ed.note.page : S.pageId;
+            const { locked, group, ...note } = ed.note;
+            if (D.commit([{ op: "note.add", id, note: { ...note, page, text } }], { label: "Edit text" })) {
+              E.sel = new Set(["n:" + id]);
+              toast("It was deleted while you typed, so your words are in a new one");
+            }
+          }
+        } else if (!text.trim()) {
+          if (now.locked) toast("Locked: unlock it to delete it");
+          else if ((now.text || "") !== was) toast("It was changed while you typed, so it stays");
           else D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
+        } else if (text !== now.text) {
+          const theirs = (now.text || "") !== was;
+          if (D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" }) && theirs) toast(`It was changed while you typed. Yours shows now; ${K("⌘Z")} brings the other words back`, { ms: 6000 });
         }
-        else if (text !== S.data.notes[ed.id].text) D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" });
       }
     }
     renderOverlay();
@@ -1176,11 +1201,7 @@ export function initEdit(D) {
   function placePop() {
     const { el, anchor } = E.pop;
     if (!anchor.isConnected) { closePop(); return; }
-    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
-    let top = r.bottom + 6;
-    if (top + h > innerHeight - 8) top = r.top - h - 6;
-    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-    el.style.top = Math.max(8, top) + "px";
+    placeUnder(el, anchor);
   }
   function closePop() {
     if (!E.pop) return;
@@ -1236,9 +1257,12 @@ export function initEdit(D) {
     const gone = keys.filter((k) => !isLocked(k));
     if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
     const files = gone.filter((k) => keyType(k) === "board").map(keyName);
-    const html = files.length ? await D.boardHtmls(files) : {};
-    const ops = gone.map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
-    if (D.commit(ops, { html, label })) setSel(keys.filter(isLocked));
+    let html;
+    try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Not deleted: ${e.message}`, { error: true }); return; }
+    // What went meanwhile (an agent deleted it) needs no op.
+    const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
+    // (The boards' files took a moment: what was selected meanwhile stays.)
+    if (ops.length && D.commit(ops, { html, label })) setSel([...E.sel].filter((k) => !gone.includes(k)));
   }
 
   function nudge(dx, dy) {
@@ -1319,11 +1343,12 @@ export function initEdit(D) {
     const files = keys.filter((k) => keyType(k) === "board").map(keyName).filter((f) => S.data.boards[f]);
     const ids = keys.filter((k) => keyType(k) === "note").map(keyName).filter((id) => S.data.notes[id]);
     const html = await D.boardHtmls(files);
-    const boxes = Object.fromEntries(ids.map((id) => [id, noteBox(S.data.notes[id], D.noteEl(id))]));
+    const here = files.filter((f) => S.data.boards[f]), notes = ids.filter((id) => S.data.notes[id]);      // gone meanwhile: not copied
+    const boxes = Object.fromEntries(notes.map((id) => [id, noteBox(S.data.notes[id], D.noteEl(id))]));
     return {
       kind: CLIP, v: 1, at: Date.now(), from: S.a.id, page: S.pageId,
-      boards: files.map((f) => ({ file: f, entry: clone(S.data.boards[f]), html: html[f] ?? BLANK_BOARD })),
-      notes: ids.map((id) => ({ id, note: clone(S.data.notes[id]), box: boxes[id] })),
+      boards: here.map((f) => ({ file: f, entry: clone(S.data.boards[f]), html: html[f] ?? BLANK_BOARD })),
+      notes: notes.map((id) => ({ id, note: clone(S.data.notes[id]), box: boxes[id] })),
     };
   }
 
@@ -1335,7 +1360,8 @@ export function initEdit(D) {
     const p = clipOf(keys);
     E.copying = p;
     let clip;
-    try { clip = await p; } finally { if (E.copying === p) E.copying = null; }
+    // (Not read: nothing is copied, and a cut deletes nothing.)
+    try { clip = await p; } catch (e) { toast(`Not copied: ${e.message}`, { error: true }); throw e; } finally { if (E.copying === p) E.copying = null; }
     if (cut) clip.cut = true;
     E.clip = clip;
     let here = "";
@@ -1468,7 +1494,9 @@ export function initEdit(D) {
     if (D.readOnly) return;
     const keys = [...E.sel];
     if (!keys.length) return;
-    const clip = await clipOf(keys);
+    let clip;
+    try { clip = await clipOf(keys); } catch (e) { toast(`Not duplicated: ${e.message}`, { error: true }); return; }
+    if (!clip.boards.length && !clip.notes.length) return;
     const u = clipBounds(clip);
     // Boards: in free space, right of the original when that is clear (board-edits.js, duplicateSpot).
     const others = Object.values(S.data.boards).filter((b) => D.pageOf(b) === S.pageId).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
@@ -1514,7 +1542,7 @@ export function initEdit(D) {
     if (!name) return;
     const input = document.createElement("input");
     input.className = "label-input";
-    input.value = it.b.title || file.replace(/\.dc\.html$/, "");
+    const was = input.value = it.b.title || file.replace(/\.dc\.html$/, "");
     input.setAttribute("aria-label", "Artboard name");
     name.replaceWith(input);
     input.focus();
@@ -1525,7 +1553,7 @@ export function initEdit(D) {
       done = true;
       const v = input.value.replace(/\s+/g, " ").trim();
       if (input.isConnected) input.replaceWith(name);
-      if (save && v && v !== (it.b.title || "")) D.commit([{ op: "board.update", file, set: { title: v } }], { label: "Rename" });
+      if (save && v && v !== was) D.commit([{ op: "board.update", file, set: { title: v } }], { label: "Rename" });
       stage.focus({ preventScroll: true });
     };
     input.addEventListener("keydown", (e) => {
@@ -1632,7 +1660,10 @@ export function initEdit(D) {
   stage.addEventListener("contextmenu", (e) => {
     if (e.target.closest("#float-bar, .note-edit, .label-input, .board-label")) return;
     e.preventDefault();
+    if (E.act && lastPointer === "touch" && E.tool !== "select" && E.tool !== "hand") return;      // a finger drawing holds still
     if (E.act) E.menued = true;      // a long press: the lift that follows mustn't narrow what the menu acts on
+    // From a finger, the press is the menu's now: its lift is no tap (which typed in the note behind the menu).
+    if (E.act && lastPointer === "touch" && !E.act.right) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} a.cancel?.(); }
     panner.menu(e, E.act?.menu || undefined);
   });
 
@@ -1663,6 +1694,12 @@ export function initEdit(D) {
     // Z held: click or drag to zoom.
     if ((key === "z" || key === "Z") && !mod(e) && !e.altKey && !e.shiftKey && singleKeys()) {
       if (!E.zoomKey) { E.zoomKey = true; stage.classList.add("zooming"); }
+      return;
+    }
+    // A drag, a resize or a drawing under way: its thing isn't deleted, nudged, copied or undone from under the pointer.
+    // Escape calls the drag off (below).
+    if (E.act && key !== "Escape") {
+      if (key === "Backspace" || key === "Delete" || key.startsWith("Arrow") || (mod(e) && "zydgaxcvl".includes(key.toLowerCase()) && !(key.toLowerCase() === "l" && !e.shiftKey && !e.altKey))) e.preventDefault();
       return;
     }
     // Typing on a selected text of a board: the words go in it, the first key replacing them. On a drawn shape the
@@ -1700,7 +1737,6 @@ export function initEdit(D) {
       }
       if (k === "z" || (k === "y" && !IS_MAC)) {
         e.preventDefault();
-        if (E.act) return;
         if (k === "y" || e.shiftKey) D.redo(); else D.undo();
         return;
       }
@@ -1949,19 +1985,11 @@ export function initEdit(D) {
     },
     // A finger in comment mode: it pans when it moves, and onTap() runs when it lifts where it was.
     panTap(e, onTap) {
-      const pan = panner.act(e), x0 = e.clientX, y0 = e.clientY;
-      let moved = false;
-      begin(e, {
-        move(ev) {
-          if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < TOUCH_SLOP) return;
-          moved = true;
-          pan.move(ev);
-        },
-        up() { pan.up(); if (!moved) onTap(); },
-        cancel() { pan.cancel(); },
-      });
+      touchPan(e, onTap);
     },
     rendered() { renderOverlay(); },
+    dragging: () => !!E.act,
+    finishTyping() { if (E.editing) finishEdit(); },
     viewChanged() { if (E.sel.size) renderOverlay(false); },
     pageChanged() {
       if (E.editing) finishEdit();

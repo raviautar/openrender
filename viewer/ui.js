@@ -1,6 +1,8 @@
 // OpenRender shared UI: icons, the API, live events, menus, a confirm dialog, toasts, times, the theme.
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
+import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
+
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
 // A single-key shortcut (C, K, ], ⇧A): not shown while single-key shortcuts are off (keys.js), as the key does nothing then.
@@ -297,6 +299,17 @@ export function closeMenu() {
 }
 export const menuOpen = () => !!openMenuEl;
 
+// Where a submenu goes for the row r it opens from: beside it, else (a phone) under it or over it, so the row shows.
+export function subSpot(r, { w, h }, { W, H }) {
+  const y = Math.max(8, Math.min(r.top - 5, H - h - 8));
+  if (r.right + 4 + w <= W - 8) return { x: r.right + 4, y };
+  if (r.left - w - 4 >= 8) return { x: r.left - w - 4, y };
+  const x = Math.max(8, Math.min(r.left + 16, W - w - 8));
+  if (r.bottom + 2 + h <= H - 8) return { x, y: r.bottom + 2 };
+  if (r.top - 2 - h >= 8) return { x, y: r.top - 2 - h };
+  return { x, y: Math.max(8, H - h - 8) };
+}
+
 // One panel of buttons. An item with items opens them as a submenu to its side.
 // depth: 0 for the menu, 1 for its submenu, 2 for a submenu of that (Details › Storage ›).
 function menuPanel(items, depth = 0) {
@@ -332,10 +345,9 @@ function menuPanel(items, depth = 0) {
       document.body.append(s);
       const r = b.getBoundingClientRect();
       const w = s.offsetWidth, h = s.offsetHeight;
-      let left = r.right + 4;
-      if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
-      s.style.left = left + "px";
-      s.style.top = Math.max(8, Math.min(r.top - 5, shownBottom() - h - 8)) + "px";
+      const at = subSpot(r, { w, h }, { W: innerWidth, H: shownBottom() });
+      s.style.left = at.x + "px";
+      s.style.top = at.y + "px";
     };
     b.addEventListener("pointerenter", () => { if (!sub || it.items) openSub(); else document.querySelectorAll(".menu.sub").forEach((s) => { if (Number(s.dataset.depth) > depth) s.remove(); }); });
     b.addEventListener("click", (e) => {
@@ -350,6 +362,29 @@ function menuPanel(items, depth = 0) {
   return el;
 }
 
+// A small panel under the button it came from, over it when there is no room below, and always whole in what can be
+// seen: a phone's keyboard coming up for a field in it moves it out of the way. align: "center" or "right".
+const placed = new WeakSet();
+export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
+  const put = () => {
+    if (!anchor.isConnected) return;
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    const top0 = Math.round(window.visualViewport?.offsetTop || 0) + 8, bottom = shownBottom() - 8;
+    let top = r.bottom + gap;
+    if (top + h > bottom) top = r.top - h - gap >= top0 ? r.top - h - gap : bottom - h;
+    const left = align === "right" ? r.right - w : r.left + r.width / 2 - w / 2;
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, left)) + "px";
+    el.style.top = Math.max(top0, top) + "px";
+  };
+  put();
+  const vv = window.visualViewport;
+  if (!vv || placed.has(el)) return;
+  placed.add(el);
+  const again = () => { if (el.isConnected) put(); else { vv.removeEventListener("resize", again); vv.removeEventListener("scroll", again); } };
+  vv.addEventListener("resize", again);
+  vv.addEventListener("scroll", again);
+}
+
 // The bottom of what can be seen: above a phone's keyboard when one is up (iPhone Safari also counts its keyboard's
 // ^ v Done bar as visible), else the window's.
 export function shownBottom() {
@@ -357,6 +392,8 @@ export function shownBottom() {
   if (!vv || vv.height >= innerHeight - 120) return innerHeight;
   return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
 }
+
+if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
 // The page itself never scrolls (each view scrolls inside), but with a phone keyboard up iOS scrolls it anyway to keep
 // the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the
