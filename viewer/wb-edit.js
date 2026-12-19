@@ -936,14 +936,14 @@ export function initBoardEdit(D) {
     } else { target = el.querySelector(".wb-txt"); field = "text"; }
     if (!target) return;
     D.setEditing(id);
-    const before = it[field] || "";
     target.contentEditable = "plaintext-only";
     target.spellcheck = true;
-    if (replace != null) target.textContent = replace;
-    else if (field === "text" && hasRefs(it.text)) { target.replaceChildren(); fillRich(target, it.text, D.pageInfo); }
+    if (field === "text" && hasRefs(it.text)) { target.replaceChildren(); fillRich(target, it.text, D.pageInfo); }
     else if (it.list || it.link) target.textContent = it[field] || "";
+    const from = typed(target);
+    if (replace != null) target.textContent = replace;
     el.classList.add("editing");
-    E.editing = { id, field, target, el, before, isNew };
+    E.editing = { id, field, target, el, from, isNew, was: clone(it) };
     renderOverlay();
     target.focus({ preventScroll: true });
     if (lastPointer === "touch") keepTouchFocus(target);
@@ -985,29 +985,46 @@ export function initBoardEdit(D) {
     return pts[0];
   }
 
+  // The words in an element being typed in, as they are stored.
+  const typed = (target) => readRich(target).replace(/\n+$/, "").replace(/\u00a0/g, " ");
+
+  // What was typed, as ops: none when the words are as they were (someone else's since then stay).
+  function wordsOps(ed, text) {
+    if (text === ed.from) return [];
+    const it = S.data.items[ed.id];
+    const value = ed.field === "label" && !text.trim() ? null : text;
+    if (it) return text === (it[ed.field] || "") ? [] : [{ op: "item.update", id: ed.id, set: { [ed.field]: value } }];
+    return text.trim() ? backWith(ed.id, ed.was, { [ed.field]: value }) : [];
+  }
+  // An item that was deleted while someone typed in it comes back with their words, unless what it stood on is gone too.
+  function backWith(id, was, set) {
+    const b = S.data, it = { ...clone(was), ...set };
+    if (!b.pages.some((p) => p.id === (it.page ?? b.pages[0].id)) || [it.from, it.to].some((e) => e?.item != null && !b.items[e.item])) return [];
+    if (it.parent && b.items[it.parent]?.kind !== "section") delete it.parent;
+    return [{ op: "item.add", id, item: it }];
+  }
+
   function finishEdit() {
     const ed = E.editing;
     if (!ed) return;
     E.editing = null;
     E.at?.close(); E.at = null;
-    const text = readRich(ed.target).replace(/\n+$/, "").replace(/ /g, " ");
+    const text = typed(ed.target);
     ed.target.contentEditable = "false";
     ed.target.removeAttribute("contenteditable");
     ed.el.classList.remove("editing");
     D.setEditing(null);
     const d = S.els.get(ed.id);
     if (d) d.key = null;
-    const it = S.data.items[ed.id];
-    if (it) {
-      if (ed.isNew && !text.trim()) {
-        D.commit([{ op: "item.remove", id: ed.id }], { record: false });
-        D.dropLastUndo(ed.isNew);
-        E.sel.delete(ed.id);
-      } else if (text !== (it[ed.field] || "")) {
-        const value = ed.field === "label" && !text.trim() ? null : text;
-        D.commit([{ op: "item.update", id: ed.id, set: { [ed.field]: value } }], { label: "Edit text" });
-      } else D.render();
-    } else D.render();
+    const there = !!S.data.items[ed.id];
+    const ops = wordsOps(ed, text);
+    if (ed.isNew && !text.trim()) {
+      if (there) D.commit([{ op: "item.remove", id: ed.id }], { record: false }); else D.render();
+      D.dropLastUndo(ed.isNew);
+      E.sel.delete(ed.id);
+    } else if (ops.length) D.commit(ops, { label: "Edit text" });
+    else D.render();
+    if (!there && text !== ed.from && text.trim()) toast(ops.length ? "It was deleted while you typed. It's back, with your words." : "It was deleted while you typed", { error: !ops.length });
     renderOverlay();
     stage.focus({ preventScroll: true });
   }
@@ -1270,6 +1287,7 @@ export function initBoardEdit(D) {
     const input = row.querySelector("input");
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
+     
       if (e.key === "Enter") { const v = Math.round(Number(input.value)); if (v >= min && v <= max) { closePop(); onSet(v); } }
       if (e.key === "Escape") closePop();
     });
@@ -1771,6 +1789,7 @@ export function initBoardEdit(D) {
       input.addEventListener("input", fill);
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
+       
         if (e.key === "Escape") closeTrays(false);
         if (e.key === "Enter") grid.querySelector(".wb-st")?.click();
       });
@@ -1815,7 +1834,7 @@ export function initBoardEdit(D) {
     else if (E.tray?.kind === "draw") closeTrays(false);
   }
 
-  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard });
+  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith });
 
   buildToolbar();
 
@@ -1834,6 +1853,12 @@ export function initBoardEdit(D) {
       E.sel = new Set();
       hideBar();
       marks.replaceChildren();
+    },
+    // What is being typed: finished, as a click elsewhere does, or as ops with the typing left open (null: nothing new).
+    finishTyping() { finishEdit(); more.finishCell(); },
+    typedOps() {
+      const ops = E.editing ? wordsOps(E.editing, typed(E.editing.target)) : more.typedOps();
+      return ops.length ? ops : null;
     },
     cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
     selection: () => [...E.sel],

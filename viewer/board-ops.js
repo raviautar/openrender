@@ -32,6 +32,7 @@
 //   item.add     {id?, item, at?}       an id is made when none is given; at = place in order (a section goes to
 //                                       the bottom and everything else to the top when left out)
 //   item.update  {id, set}              shallow merge; a null value removes the key; the kind can't change
+//   table.cells  {id, cells}            the words of some cells, {"row,column": text}, from 0; the others stay
 //   item.remove  {id}                   also removes the connectors attached to it, and frees its children
 //   page.add     {page, at?}            page = {id?, name, parent?}; a subpage goes after its parent's last one
 //   page.update  {id, set}              set.parent moves it under another page (null: to the top); a loop is refused
@@ -63,7 +64,7 @@ export const ROUTES = ["elbow", "straight"];
 export const HEADS = ["end", "both", "none"];
 export const PEN_TOOLS = ["pen", "marker", "highlighter"];
 export const ALIGNS = ["left", "center", "right"];
-export const OP_NAMES = ["item.add", "item.update", "item.remove", "page.add", "page.update", "page.remove", "page.move", "order.set", "group", "ungroup"];
+export const OP_NAMES = ["item.add", "item.update", "table.cells", "item.remove", "page.add", "page.update", "page.remove", "page.move", "order.set", "group", "ungroup"];
 
 // Block colours (stickies, shapes, sections) and line colours (drawing, connectors, text).
 export const FILLS = {
@@ -290,6 +291,23 @@ function applyOne(b, op, i, ctx) {
       if (lockRefuses(it, op.set)) fail(i, op, `item ${op.id} is locked`);
       const next = clone(it);
       merge(next, op.set);
+      checkItem(i, op, b, next, op.id);
+      b.items[op.id] = next;
+      return { id: op.id };
+    }
+    case "table.cells": {
+      const it = b.items[op.id];
+      if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
+      if (it.kind !== "table") fail(i, op, `item ${op.id} is not a table`);
+      if (!isObj(op.cells)) fail(i, op, 'cells is {"row,column": text}, from 0');
+      const next = { ...it, rows: it.rows.map((r) => r.slice()) };
+      const cols = Math.max(...next.rows.map((r) => r.length));
+      for (const [k, text] of Object.entries(op.cells)) {
+        const [r, c] = /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [];
+        if (!next.rows[r] || !(c < cols)) fail(i, op, `no cell ${k}`);
+        while (next.rows[r].length <= c) next.rows[r].push("");
+        next.rows[r][c] = text;
+      }
       checkItem(i, op, b, next, op.id);
       b.items[op.id] = next;
       return { id: op.id };

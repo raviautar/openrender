@@ -142,7 +142,7 @@ export function initBoardMore(X) {
     // "@" mentions, links or cards a page here too (wb-refs.js); its keys come first.
     const at = atMenu(td, { pages: () => pagesForAt(S.shown.pages, S.pageId), onCard: (pid) => { finishCell(); X.addPageCard?.(id, pid); } });
     td.addEventListener("keydown", (ev) => { if (at.keydown(ev)) ev.stopPropagation(); });
-    M.edit = { id, r, c, td, before, at };
+    M.edit = { id, r, c, td, from: typed(td), at, was: JSON.parse(JSON.stringify(it)) };
     renderOverlay();
     td.focus({ preventScroll: true });
     const range = document.createRange();
@@ -153,7 +153,7 @@ export function initBoardMore(X) {
     s.addRange(range);
     td.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
-      if (ev.key === "Escape") { ev.preventDefault(); td.textContent = before; finishCell(); return; }
+      if (ev.key === "Escape") { ev.preventDefault(); finishCell(true, false); return; }
       if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); move(0, 1); return; }
       if (ev.key === "Tab") { ev.preventDefault(); move(ev.shiftKey ? -1 : 1, 0, true); }
     });
@@ -168,6 +168,7 @@ export function initBoardMore(X) {
     let { r, c } = ed;
     finishCell(false);
     const it = item(id);
+    if (!it) return;
     const rows = rowsOf(it).length, cols = colsOf(it);
     if (wrap) {
       c += dc;
@@ -178,20 +179,37 @@ export function initBoardMore(X) {
     if (r >= rows) { if (!addRow(id)) return; }
     requestAnimationFrame(() => editCell(id, r, Math.max(0, c), true));
   }
-  function finishCell(focusStage = true) {
+  const typed = (td) => readRich(td).replace(/\n+$/, "").replace(/\n/g, " ").slice(0, TABLE_MAX.cell);
+  // The words typed in a cell, as ops. Rows or columns added or taken away meanwhile: the cell is looked up by the row
+  // or the column it was in. A table that was deleted comes back with the words.
+  function cellOps(ed, text) {
+    if (text === ed.from) return [];
+    const it = S.data.items[ed.id], old = square(rowsOf(ed.was), colsOf(ed.was));
+    if (!it) { old[ed.r][ed.c] = text; return X.backWith(ed.id, ed.was, { rows: old }); }
+    const rows = square(rowsOf(it), colsOf(it));
+    const find = (now, was, i) => {
+      if (now.length === was.length) return i;
+      const line = JSON.stringify(was[i]);
+      return now.map((x, k) => (JSON.stringify(x) === line ? k : -1)).filter((k) => k >= 0).sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0] ?? -1;
+    };
+    const across = (t) => t[0].map((_, c) => t.map((r) => r[c]));
+    const r = find(rows, old, ed.r), c = find(across(rows), across(old), ed.c);
+    return rows[r]?.[c] === undefined ? [] : [{ op: "table.cells", id: ed.id, cells: { [`${r},${c}`]: text } }];
+  }
+  // keep: false leaves the cell as it was.
+  function finishCell(focusStage = true, keep = true) {
     const ed = M.edit;
     if (!ed) return;
     M.edit = null;
     ed.at?.close();
-    const text = readRich(ed.td).replace(/\n+$/, "").replace(/\n/g, " ").slice(0, TABLE_MAX.cell);
+    const text = keep ? typed(ed.td) : ed.from;
     ed.td.removeAttribute("contenteditable");
     D.setEditing(null);
-    const it = item(ed.id);
-    if (it && text !== ed.before) {
-      const rows = square(rowsOf(it), colsOf(it));
-      rows[ed.r][ed.c] = text;
-      setTable(ed.id, { rows }, "Edit cell");
-    } else D.render();
+    const d = S.els.get(ed.id);
+    if (d) d.key = null;
+    const ops = cellOps(ed, text);
+    if (ops.length) D.commit(ops, { label: "Edit cell" }); else D.render();
+    if (!ops.length && text !== ed.from) toast("That cell was deleted while you typed", { error: true });
     if (focusStage) stage.focus({ preventScroll: true });
     renderOverlay();
     markCell();
@@ -397,7 +415,7 @@ export function initBoardMore(X) {
   }
 
   return {
-    cellAt, editCell, finishCell, overlay, barParts, barAction, addVideos, addTable, media,
+    cellAt, editCell, finishCell, typedOps: () => (M.edit ? cellOps(M.edit, typed(M.edit.td)) : []), overlay, barParts, barAction, addVideos, addTable, media,
     get editing() { return !!M.edit; },
     deselect() { M.cell = null; },
   };

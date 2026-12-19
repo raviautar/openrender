@@ -65,7 +65,8 @@ export async function startWhiteboard(artifact, { user } = {}) {
   S.shown = S.data;
   E = initBoardEdit(api);
   bindUi();
-  if (!S.readOnly) bindSaveQueue(sync.Q);
+  // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
+  if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => E.finishTyping(), draft: () => E.typedOps() });
   if (missed) sync.reread();
   addEventListener("pagehide", () => sync.saveHistory());
   if (new URLSearchParams(location.search).has("perf")) startPerf();

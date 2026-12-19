@@ -37,11 +37,20 @@ export function fillRich(host, text, pageOf) {
 
 export { hasRefs };
 
-// The words typed in el, with its refs written back in their stored form.
+// The words typed in el, with its refs in their stored form; el stays as it is, so typing can go on.
 export function readRich(el) {
-  for (const ch of el.querySelectorAll("[data-md]")) ch.replaceWith(document.createTextNode(ch.dataset.md));
+  let words = "";
+  const read = (n) => {
+    for (const ch of n.childNodes) {
+      if (ch.nodeType === 3) words += ch.data;
+      else if (ch.dataset?.md) words += ch.dataset.md;
+      else if (ch.tagName === "BR") words += "\n";
+      else if (ch.childNodes) read(ch);
+    }
+  };
+  if (el.querySelector("[data-md]")) read(el); else words = el.innerText;
   // The space put after a page picked last is not kept at the end.
-  return el.innerText.replace(/(\]\(page:[A-Za-z0-9_.-]+\))[ \u00a0]$/, "$1");
+  return words.replace(/(\]\(page:[A-Za-z0-9_.-]+\))[ \u00a0]$/, "$1");
 }
 
 // The "@" popover on an element being typed in. opts: {pages() -> [{id, name, parentName}], onCard(pageId)}.
