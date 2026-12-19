@@ -98,3 +98,18 @@ test("a finger's tap beside an item, within a dot's reach, selects what shows th
   const c = Object.values(shown().items).find((it) => it.kind === "connector");
   assert.deepEqual([c.from, c.to], [{ item: "a", side: "bottom" }, { item: "b" }]);
 });
+
+test("the sticker picker doesn't raise the keyboard on a phone, and its words are for a finger; with a mouse the search has the focus", () => {
+  const button = () => document.querySelector('[data-tool="sticker"]');
+  for (const [touch, words] of [[true, /: tap the board to place it/], [false, /: click the board to place it/]]) {
+    net.touch = touch;
+    document.activeElement = document.body;
+    fire(button(), "click");
+    const tray = document.querySelector(".wb-tray-stickers");
+    assert.equal(document.activeElement === tray.querySelector("input"), !touch);
+    fire(tray.querySelector(".wb-st"), "click");
+    assert.match(toasts().at(-1), words);
+    key("Escape");
+  }
+  net.touch = true;
+});

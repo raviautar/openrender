@@ -30,6 +30,8 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const round = (v) => Math.round(v);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const DRAFT = "draft-connector";
+// A phone or a tablet: a finger, no mouse, and a keyboard that covers half of what shows.
+const touchOnly = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 
 const TOOLS = {
   select: { label: "Select", key: "V", icon: "cursor" },
@@ -810,7 +812,7 @@ export function initBoardEdit(D) {
     const el = document.createElement("div");
     el.className = "wb-ghost";
     Object.assign(el.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
-    el.innerHTML = "<span>Click or Return</span>";
+    el.innerHTML = `<span>${touchOnly() ? "Tap to add" : "Click or Return"}</span>`;
     world.append(el);
     E.ghost = { el, src, from, g, side };
     el.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); makeGhost(); });
@@ -892,7 +894,7 @@ export function initBoardEdit(D) {
     if (!src) return;
     E.connectFrom = src;
     stage.classList.add("connecting");
-    toast("Click the item to connect to. Esc to stop.");
+    toast(touchOnly() ? "Tap the item to connect to" : "Click the item to connect to. Esc to stop.");
   }
   function finishConnectTo(w) {
     const src = E.connectFrom;
@@ -1702,7 +1704,7 @@ export function initBoardEdit(D) {
         if (t === "media") { if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; } more.media(b, () => fileInput.click()); return; }
         if (t === "sticker") { toggleStickers(b); return; }
         // On a phone the bar has no Select button: a tool tapped again puts it down.
-        if (E.tool === t && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
+        if (E.tool === t && b.getAttribute("aria-pressed") === "true" && touchOnly()) { setTool("select"); return; }
         setTool(t, false);
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true" && !["media", "sticker"].includes(b.dataset.tool)) setTool(b.dataset.tool, true); });
@@ -1814,10 +1816,10 @@ export function initBoardEdit(D) {
         closeTrays(false);
         E.sticker = name;
         setTool("sticker");
-        toast(`${stickerLabel(name)}: click the board to place it`);
+        toast(`${stickerLabel(name)}: ${touchOnly() ? "tap" : "click"} the board to place it`);
       });
     });
-    el?.querySelector("input")?.focus();
+    if (!touchOnly()) el?.querySelector("input")?.focus();
   }
 
   // One tool lit at a time: the sticker picker's button while it is open, else the tool in use. While any tray
