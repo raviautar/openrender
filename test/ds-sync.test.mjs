@@ -204,6 +204,20 @@ test("an earlier version put back stays through the next sync, and the folder st
   await assert.rejects(go(), /changed both here and in the code/);
 }));
 
+test("an agent's sync taken back stays taken back through the next sync, until the code changes the same thing again", () => inFolder(async ({ go, code }) => {
+  const { id } = await go();
+  code(css("#654321"));
+  await go({ who: { as: "agent", name: "Other" } });      // a change of its own
+  const { changes } = await call("GET", `/api/artifacts/${id}/agent`);
+  await call("POST", `/api/artifacts/${id}/agent/changes/${changes[0].id}/undo`, {});
+  assert.match(colour(await tokens(id), "accent"), /#123456/);
+  const r = await go();
+  assert.ok(r.kept.includes("tokens.json"), JSON.stringify(r.kept));
+  assert.match(colour(await tokens(id), "accent"), /#123456/);
+  code(css("#777777"));
+  await assert.rejects(go(), /changed both here and in the code/);
+}));
+
 test("a sync with nothing new writes nothing; an index that can't be read stops it; a look that fails makes no second system", () => inFolder(async ({ go, folder }) => {
   const first = await go(), n = (await versionsOf(first.id)).length, at = (await call("GET", `/api/artifacts/${first.id}`)).updatedAt;
   const r = await go();
