@@ -1068,7 +1068,7 @@ export async function startDash(A, ctx = {}) {
         <label class="dx-row"><span>Chart colors</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
         <label class="dx-row"><span>Page color</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
         <label class="dx-row"><span>Font</span>${sel("font", [["", "Default"], ...Object.keys(FONTS).filter((f) => f !== "Public Sans").map((k) => [k, k])], t.font || "")}</label>
-        <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? 8)}" ${A.readOnly ? "disabled" : ""}></label>
+        <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? ownCorners(cur))}" ${A.readOnly ? "disabled" : ""}></label>
         <label class="dx-row"><span>Text size</span>${sel("textSize", [["", "Default 14"], ...TEXT_SIZES.filter((s) => s !== 14).map((s) => [String(s), String(s)])], t.textSize ?? "")}</label>
         ${Object.keys(t).length && !A.readOnly ? `<button type="button" class="text-btn dx-reset" data-a="reset">${icon("undo", 14)}Reset style</button>` : ""}
         <div class="dx-gh">Format</div>
@@ -1184,7 +1184,7 @@ export async function startDash(A, ctx = {}) {
   }
   // change(look) -> look: the one thing the person changed. It shows at once, and is made again on whatever look the
   // dashboard has by the time it is saved.
-  let lookQ = Promise.resolve(), looksWaiting = 0;
+  let lookQ = Promise.resolve(), looksWaiting = 0, lookThere = null;   // lookThere: the look the server has, while changes are on their way
   function saveLook(change) {
     const build = (docs) => {
       const cur = docs.look;
@@ -1196,19 +1196,24 @@ export async function startDash(A, ctx = {}) {
     };
     const show = (look) => { S.docs.look = look || null; sendLook(); renderProps(); };
     const before = { ...S.docs }, first = !looksWaiting++;
+    if (first) lookThere = S.docs.look;
     show(build(before)[0].data);
     const read = () => req("GET", base);
     lookQ = lookQ.then(async () => {
       try {
         // one after another: the second stands on what the first made
         const { r, docs } = await saveOn({ post: postDash, read, docs: first ? before : await read(), build });
+        const made = build(docs);
+        lookThere = made[0].data || null;
         if (--looksWaiting) return;
         S.docs.bases = { ...S.docs.bases, ...r.bases };
-        const made = build(docs);
         if (made[1]) S.docs.settings = made[1].data;
         show(made[0].data);
       } catch (e) {
-        if (!--looksWaiting) show(before.look);
+        // the look the server has, also when it changed meanwhile
+        const there = await read().catch(() => null);
+        if (there) { lookThere = there.look; if (looksWaiting === 1) S.docs.bases = { ...S.docs.bases, "dash/look": there.bases?.["dash/look"] }; }
+        if (!--looksWaiting) show(lookThere);
         toast(e.message, { error: true });
       }
     });
@@ -1223,18 +1228,20 @@ export async function startDash(A, ctx = {}) {
     if (l.system.designSystem) return { system: { name: l.system.name, designSystem: l.system.designSystem }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) };
     return { system: { name: l.system.name }, light: l.light, dark: l.dark, ...(tweaks ? { tweaks } : {}) };
   }
+  // a look's corners without a tweak: the design system's, else 8
+  const ownCorners = (look) => resolveLook({ ...look, tweaks: undefined }).corners;
   function setTweak(k, v) {
     saveLook((look) => {
       const t = { ...(look.tweaks || {}) };
       if (v === "" || v == null) delete t[k];
       else t[k] = k === "corners" || k === "textSize" ? Number(v) : v;
-      if (k === "corners" && Number(v) === 8) delete t[k];
+      if (k === "corners" && Number(v) === ownCorners(look)) delete t[k];
       return { ...look, tweaks: t };
     });
   }
   function sendLook() {
     const css = lookCss(sysLook(S.docs.look)), theme = frameTheme();
-    for (const f of frames) post(f, { t: "look", css: f.version ? lookCss(f.docs.look) : css, theme });
+    for (const f of frames) post(f, { t: "look", css: f.version && !f.draft ? lookCss(sysLook(f.docs.look)) : css, theme });
   }
 
   // ---------- the comments panel
