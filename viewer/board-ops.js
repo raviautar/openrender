@@ -50,6 +50,7 @@
 import { OpError, randomId, merge, insertAt, pageTree, subtreeIds, tidyPages, movePageIn } from "./canvas-ops.js";
 import { renameRefs, mapItemWords, REF } from "./page-refs.js";
 import { webHref, runsScript } from "./links.js";
+import { dict, own, badKey } from "./own.js";
 import { undoOf, undoBoard } from "./board-undo.js";
 
 export { OpError, randomId, pageTree, subtreeIds };
@@ -67,15 +68,14 @@ export const ALIGNS = ["left", "center", "right"];
 export const OP_NAMES = ["item.add", "item.update", "table.cells", "item.remove", "page.add", "page.update", "page.remove", "page.move", "order.set", "group", "ungroup"];
 
 // Block colours (stickies, shapes, sections) and line colours (drawing, connectors, text).
-export const FILLS = {
+export const FILLS = dict({
   yellow: "#fdeea0", orange: "#fbd3b0", pink: "#f8cbdc", green: "#cfe8c6", blue: "#c9dcfa", purple: "#ddd0f6",
   grey: "#dfe2e8", white: "#ffffff",
-};
-export const INKS = { ink: "#1f2433", terracotta: "#c4623f", blue: "#2f6fe0", green: "#2e8a57", purple: "#7a4fd6" };
+});
+export const INKS = dict({ ink: "#1f2433", terracotta: "#c4623f", blue: "#2f6fe0", green: "#2e8a57", purple: "#7a4fd6" });
 export const STICKY_SIZE = 180;
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MOVE_KEYS = ["x", "y", "w", "h", "d", "page", "from", "to", "size", "rot"];
 const NUM_KEYS = ["x", "y", "w", "h", "rot", "size", "textSize", "width", "border"];
 const TEXT_KEYS = ["text", "fill", "author", "color", "title", "label", "name", "initial", "src", "d", "group", "parent", "poster", "link", "target"];
@@ -95,7 +95,7 @@ export function normalize(b) {
   if (!isObj(b)) b = {};
   if (b.v !== 2 || Array.isArray(b.items)) {
     const old = Array.isArray(b.items) ? b.items : [];
-    const items = {}, order = [];
+    const items = dict({}), order = [];
     for (const it of old) {
       if (!isObj(it)) continue;
       let id = typeof it.id === "string" && ID.test(it.id) && !items[it.id] ? it.id : null;
@@ -107,7 +107,7 @@ export function normalize(b) {
     b = { ...b, v: 2, items, order };
   }
   if (!Array.isArray(b.pages)) b.pages = [];
-  if (!isObj(b.items)) b.items = {};
+  b.items = dict(isObj(b.items) ? b.items : {});      // looked up by their ids alone
   if (!Array.isArray(b.order)) b.order = [];
   if (!b.pages.length) b.pages.push({ id: "p1", name: "Page 1" });
   b.pages = tidyPages(b.pages);
@@ -141,7 +141,7 @@ function fail(i, op, msg) {
 }
 
 function checkKeys(i, op, obj, what) {
-  for (const k of Object.keys(obj)) if (BAD_KEYS.has(k)) fail(i, op, `${what} can't have a key named ${k}`);
+  for (const k of Object.keys(obj)) if (badKey(k)) fail(i, op, `${what} can't have a key named ${k}`);
 }
 
 function checkEnd(i, op, b, end, which, selfId) {
@@ -437,14 +437,14 @@ function checkUndo(i, op) {
       if (part[k] === undefined) continue;
       if (!isObj(part[k])) fail(i, op, `${k} is an object`);
       for (const [id, v] of Object.entries(part[k])) {
-        if (!ID.test(id) || BAD_KEYS.has(id)) fail(i, op, `bad id ${JSON.stringify(id)}`);
+        if (!ID.test(id)) fail(i, op, `bad id ${JSON.stringify(id)}`);
         if (!isObj(v)) fail(i, op, `${k}.${id} is an object`);
         checkKeys(i, op, v, k);
         if (k === "set") for (const side of ["was", "now"]) { if (!isObj(v[side])) fail(i, op, `${k}.${id} is {was, now}`); checkKeys(i, op, v[side], k); }
         if (k === "place" && (!isObj(v.was) || !isNum(v.was.at))) fail(i, op, `${k}.${id} is {was: {below, above, at}, now?}`);
       }
     }
-    for (const id of Object.keys(part.back || {})) if (!part.place?.[id]) fail(i, op, `place.${id} is missing`);
+    for (const id of Object.keys(part.back || {})) if (!own(part.place, id)) fail(i, op, `place.${id} is missing`);
     if (part !== op) for (const p of Object.values(part.back || {})) if (typeof p.name !== "string" || !p.name.trim()) fail(i, op, "a page needs a name");
   }
 }

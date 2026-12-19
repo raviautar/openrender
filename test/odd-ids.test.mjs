@@ -1,0 +1,177 @@
+// Ids, names and keys that are also words every object has (constructor, toString, __proto__): one that isn't there is
+// refused like any other missing one, one that is there works, and nothing writes to Object.prototype.
+import { test, before, after, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { startServer } from "./helpers.mjs";
+import { applyOps, invertOps } from "../viewer/canvas-ops.js";
+import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
+import { applyBoardOps, invertBoardOps, pasteOps, duplicatePageOps as copyBoardPage } from "../viewer/board-ops.js";
+import { readTweaksFile, cssOf } from "../viewer/tweaks.js";
+import { backgroundOf } from "../lib/store.mjs";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { deepMerge } from "../lib/dash.mjs";
+import { valuesFor, parseCsv, parseAs, toCsv } from "../lib/dash-sources.mjs";
+import { parseTokens, compileCss, assetsOf } from "../viewer/ds-compile.js";
+import { decode } from "../viewer/board-source.js";
+import { safeHref } from "../viewer/links.js";
+import { cssColor } from "../viewer/doc-md.js";
+import { resolveLook } from "../viewer/dash-looks.js";
+import { makeTools, ToolError } from "../mcp/tools.mjs";
+
+const WORDS = ["constructor", "toString", "hasOwnProperty", "valueOf", "isPrototypeOf"];      // ids the pages may give
+const ALL = [...WORDS, "__proto__"];
+const j = (v) => JSON.parse(JSON.stringify(v));
+// A body with a key called __proto__, as it comes off the wire (an object written out in code would set the prototype).
+const wire = (text) => JSON.parse(text);
+
+let S;
+before(async () => { S = await startServer({ watch: false }); });
+after(() => S.stop());
+const clean = Object.getOwnPropertyNames(Object.prototype).sort().join();
+afterEach(() => assert.equal(Object.getOwnPropertyNames(Object.prototype).sort().join(), clean, "Object.prototype is as it was"));
+
+async function api(method, url, body) {
+  const r = await fetch(S.url + "/api/" + url, { method, ...(body !== undefined ? { headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
+  const text = await r.text();
+  let data = text;
+  try { data = JSON.parse(text); } catch {}
+  return { status: r.status, data };
+}
+const make = async (type) => (await api("POST", "artifacts", { type })).data.id;
+const ok = (r, what = "") => { assert.ok(r.status < 300, `${what} ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
+const refused = (r, re, status = 400) => { assert.equal(r.status, status, JSON.stringify(r.data)); assert.match(r.data.error, re); };
+const note = (text = "Hi") => ({ x: 0, y: 0, w: 200, text });
+const sticky = (over = {}) => ({ kind: "sticky", x: 0, y: 0, w: 100, h: 100, text: "Hi", ...over });
+
+// The last version in an index, made long enough ago that the next write starts one of its own.
+function olderVersion(index) {
+  const x = JSON.parse(fs.readFileSync(index, "utf8"));
+  x.at(-1).at = x.at(-1).startedAt = new Date(Date.now() - 3600e3).toISOString();
+  fs.writeFileSync(index, JSON.stringify(x));
+}
+
+// ---------- designs
+
+test("a design: a note that isn't there is refused, whatever its id", async () => {
+  const id = await make("design"), ops = (...list) => api("POST", `artifacts/${id}/canvas/ops`, { ops: list });
+  for (const w of ALL) {
+    refused(await ops({ op: "note.update", id: w, set: { text: "x" } }), /no note/);
+    refused(await ops({ op: "note.remove", id: w }), /no note/);
+    refused(await ops({ op: "board.update", file: w, set: { x: 1 } }), /bad board file/);
+    refused(await ops({ op: "page.update", id: w, set: { name: "x" } }), /no page/);
+    refused(await api("PATCH", `artifacts/${id}`, { thumbnail: w }), /thumbnail/);
+    refused(await api("POST", `artifacts/${id}/export`, { board: w, format: "html" }), /no board/, 404);
+  }
+  refused(await ops({ op: "note.add", id: "__proto__", note: note() }), /bad note id/);
+  ok(await ops({ op: "note.add", id: "n1", note: note() }, { op: "order.set", noteOrder: ["constructor", "n1"] }));
+  assert.deepEqual((await api("GET", `artifacts/${id}/canvas`)).data.canvas.noteOrder, ["n1"], "a name that isn't there is skipped");
+});
+
+test("a design: a note and a page called constructor work, and their undo", async () => {
+  const id = await make("design"), ops = (...list) => api("POST", `artifacts/${id}/canvas/ops`, { ops: list });
+  const read = async () => (await api("GET", `artifacts/${id}/canvas`)).data.canvas;
+  for (const w of WORDS) {
+    const was = await read();
+    ok(await ops({ op: "page.add", page: { id: w, name: "Odd" } }), w);
+    const add = [{ op: "note.add", id: w, note: note() }];
+    ok(await ops(...add), w);
+    refused(await ops(...add), /already there/);
+    ok(await ops({ op: "note.update", id: w, set: { text: "Changed", page: w } }), w);
+    const now = await read();
+    assert.equal(now.notes[w].text, "Changed");
+    assert.ok(now.noteOrder.includes(w));
+    // the step that removes it, taken back as a page does it
+    const step = [{ op: "note.remove", id: w }];
+    const back = undoOp(invertOps(now, step), step);
+    ok(await ops(...step), w);
+    assert.ok(!Object.hasOwn((await read()).notes, w));
+    const un = await ops(back);
+    ok(un, w);
+    assert.equal(un.data.kept, undefined, "nothing kept it from coming back");
+    assert.deepEqual((await read()).notes[w], now.notes[w]);
+    ok(await ops({ op: "page.remove", id: w, force: true }), w);
+    assert.deepEqual(Object.keys((await read()).notes), Object.keys(was.notes));
+  }
+});
+
+test("a design: the fields of a note have names of their own", async () => {
+  const id = await make("design"), ops = (...list) => api("POST", `artifacts/${id}/canvas/ops`, { ops: list });
+  ok(await ops({ op: "note.add", id: "n1", note: note() }));
+  for (const w of ALL) {
+    refused(await ops(wire(`{"op":"note.update","id":"n1","set":{"${w}":"x"}}`)), new RegExp(`key named ${w}`));
+    assert.throws(() => invertOps(applyOps({}, [{ op: "note.add", id: "n1", note: note() }]).canvas, [wire(`{"op":"note.update","id":"n1","set":{"${w}":"x"}}`)]), /key named/);
+  }
+});
+
+test("a design: versions count a note called constructor as added", async () => {
+  const id = await make("design"), ops = (...list) => api("POST", `artifacts/${id}/canvas/ops`, { ops: list });
+  ok(await ops({ op: "note.add", id: "n1", note: note() }));
+  olderVersion(path.join(S.dataDir, "artifacts", id, ".versions", "index.json"));
+  ok(await ops({ op: "note.add", id: "constructor", note: note() }));
+  assert.match(ok(await api("GET", `artifacts/${id}/versions`))[0].changes, /^1 note added/);
+});
+
+test("a design: a tweak called constructor has the value it is given", async () => {
+  const id = await make("design"), tweaks = (method, body) => api(method, `artifacts/${id}/tweaks`, body);
+  const list = (value) => [{ id: "constructor", type: "text", value }, { id: "valueOf", type: "toggle", value: true }, { id: "n", type: "number", value: 1 }];
+  assert.deepEqual(ok(await tweaks("PUT", { tweaks: list("a") })).values, {});
+  for (const w of ["toString", "hasOwnProperty", "__proto__"]) refused(await tweaks("PATCH", `{"values":{"${w}":"x"}}`), /no tweak/);
+  const t = readTweaksFile({ tweaks: list("a") });
+  assert.deepEqual([t.values, cssOf(t.tweaks, t.values).vars], [{}, { constructor: "a", valueOf: "1", n: "1" }]);
+  ok(await tweaks("PATCH", { values: { constructor: "b" } }));
+  assert.deepEqual(ok(await tweaks("PUT", { tweaks: list("a") })).values, { constructor: "b" }, "what the person turned stays");
+  assert.equal(backgroundOf("<body><helmet><style>body{background:var(--constructor, #123456)}</style></helmet></body>", {}), "#123456");
+});
+
+// ---------- whiteboards
+
+test("a whiteboard: what isn't there is refused", async () => {
+  const id = await make("whiteboard"), ops = (...list) => api("POST", `artifacts/${id}/board/ops`, { ops: list });
+  ok(await ops({ op: "item.add", id: "a", item: sticky() }));
+  for (const w of ALL) {
+    refused(await ops({ op: "item.update", id: w, set: { text: "x" } }), /no item/);
+    refused(await ops({ op: "item.remove", id: w }), /no item/);
+    refused(await ops({ op: "table.cells", id: w, cells: {} }), /no item/);
+    refused(await ops({ op: "group", ids: ["a", w] }), /no item/);
+    refused(await ops({ op: "ungroup", ids: [w] }), /no item/);
+    refused(await ops({ op: "item.add", item: { kind: "connector", from: { item: "a" }, to: { item: w } } }), /no item/);
+    refused(await ops({ op: "item.update", id: "a", set: { parent: w } }), /not a section/);
+    refused(await ops(wire(`{"op":"item.update","id":"a","set":{"${w}":"x"}}`)), /key named/);
+    refused(await ops(wire(`{"op":"undo.board","back":{"${w}":{"kind":"sticky","x":0,"y":0}}}`)), /place|bad id/);
+  }
+  ok(await ops({ op: "order.set", order: ["constructor", "a"] }));
+  assert.deepEqual((await api("GET", `artifacts/${id}/board`)).data.board.order, ["a"]);
+});
+
+test("a whiteboard: an item and a page called constructor work, and their undo and redo", async () => {
+  const id = await make("whiteboard"), ops = (...list) => api("POST", `artifacts/${id}/board/ops`, { ops: list });
+  const read = async () => (await api("GET", `artifacts/${id}/board`)).data.board;
+  for (const w of WORDS) {
+    const was = await read();
+    const add = [{ op: "page.add", page: { id: w, name: "Odd" } }, { op: "item.add", id: w, item: sticky({ page: w }) }, { op: "item.add", id: "z" + w, item: { kind: "connector", page: w, from: { item: w }, to: { x: 9, y: 9 } } }];
+    const undo = invertBoardOps(was, add);
+    ok(await ops(...add), w);
+    ok(await ops({ op: "item.update", id: w, set: { text: "Changed" } }, { op: "item.update", id: w, set: { text: "Hi" } }), w);
+    const now = await read();
+    assert.equal(now.items[w].text, "Hi");
+    const redo = invertBoardOps(now, undo);
+    ok(await ops(...undo), w);
+    assert.deepEqual(await read(), was, `${w} is undone`);
+    ok(await ops(...redo), w);
+    assert.deepEqual(await read(), now, `${w} is redone`);
+    ok(await ops({ op: "item.remove", id: w }, { op: "page.remove", id: w, force: true }), w);
+    assert.deepEqual(await read(), was);
+  }
+});
+
+test("a whiteboard: copies of an item called constructor, and a file from before with one", () => {
+  const b = applyBoardOps({}, [{ op: "item.add", id: "constructor", item: sticky() }]).board;
+  const p = pasteOps(b, [{ id: "constructor", item: b.items.constructor }], { page: "p1", dx: 10, dy: 10 });
+  assert.equal(applyBoardOps(b, p.ops).board.order.length, 2);
+  assert.equal(Object.keys(applyBoardOps(b, copyBoardPage(b, "p1").ops).board.items).length, 2);
+  const v1 = applyBoardOps({ v: 1, items: [{ id: "constructor", ...sticky() }] }, [{ op: "item.update", id: "constructor", set: { text: "Kept its id" } }]).board;
+  assert.equal(v1.items.constructor.text, "Kept its id");
+});

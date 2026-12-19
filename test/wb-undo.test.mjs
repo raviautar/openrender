@@ -127,7 +127,7 @@ test("an item locked since doesn't move, its words still go back", () => {
 test("items that name no page stay on their page when the pages' order is undone", () => {
   const b = { v: 2, pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }], items: { a: { kind: "sticky", x: 0, y: 0, w: 9, h: 9, text: "" } }, order: ["a"] };
   const r = undone(b, [{ op: "page.move", id: "p1", at: 1 }]);
-  assert.deepEqual(r.c, b);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.c)), b);
   const theirs = undone(b, [{ op: "item.remove", id: "a" }], [{ op: "page.move", id: "p1", at: 1 }]);
   assert.equal(pageOfItem(theirs.c, theirs.c.items.a), "p1");
 });
