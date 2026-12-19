@@ -14,7 +14,7 @@ export const TURN_TOOLS = [{
     type: "object", additionalProperties: false, required: ["id", "to"],
     properties: {
       id: { type: "string", description: "The artifact's id." },
-      to: { type: "string", enum: TURN_INTO, description: "The type to make. data is a dashboard." },
+      to: { type: "string", enum: [...TURN_INTO, "dashboard"], description: "The type to make. data is a dashboard." },
       params: { type: "object", description: "A dashboard only: the filters to read it with, e.g. {\"region\": \"EMEA\"}." },
     },
   },
@@ -24,6 +24,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
   return { handlers: {
     async turn_into({ id, to, params }) {
       if (id == null || id === "") throw new ToolError("id is needed");
+      if (to === "dashboard") to = "data";
       const a = await client.call("GET", `/api/artifacts/${enc(id)}`);
       const no = cantTurn(a.type, to);
       if (no) throw new ToolError(no);

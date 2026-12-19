@@ -14,13 +14,13 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 
 const FORMATS = {
   design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip"], whiteboard: ["png"],
-  doc: ["docx", "pdf", "html", "md"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
+  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
 };
 
 export const FILE_TOOLS = [
   {
     name: "export_artifact",
-    description: "Save an artifact as a file the user can send or open elsewhere, and get its path (on the hosted site: a link the user opens to download it). A design: html (one file that opens with no network, pictures and fonts inside and links between artboards working; the whole design, one page or one board), source (a .zip import_design brings back as the same design), pptx (one slide per artboard, text you can edit, notes in the speaker notes), pdf (a page each) or png (one board or one page). Slides: pdf, pptx, png (one slide) or zip (every slide as PNG). A whiteboard: png. A doc: docx, pdf, html or md. A sheet: xlsx, csv or tsv. A design system: zip or css. The answer also lists what could not come along: tell the user.",
+    description: "Save an artifact as a file the user can send or open elsewhere, and get its path (on the hosted site: a link the user opens to download it). A design: html (one file that opens with no network, pictures and fonts inside and links between artboards working; the whole design, one page or one board), source (a .zip import_design brings back as the same design), pptx (one slide per artboard, text you can edit, notes in the speaker notes), pdf (a page each) or png (one board or one page). Slides: pdf, pptx, png (one slide) or zip (every slide as PNG). A whiteboard: png. A doc: docx, pdf, html, md or txt (plain text). A sheet: xlsx, csv or tsv. A design system: zip or css. The answer also lists what could not come along: tell the user.",
     inputSchema: obj({
       id: str("The artifact's id."),
       format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The kind of file; which ones depends on the artifact (see above). The first one listed for its type when left out." },

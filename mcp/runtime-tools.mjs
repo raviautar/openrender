@@ -17,7 +17,7 @@ export const RUNTIME_TOOLS = [
   },
   {
     name: "set_render_storage",
-    description: "Write entries into a render's saved data, as its own code would with window.storage.set: use it to load rows the person gave you or to fix an entry. Read the key first and keep the shape the render's code expects. Values are text (JSON.stringify for anything else), at most 5 MB each; null removes a key.",
+    description: "Write entries into a render's saved data, as its own code would with window.storage.set: use it to load rows the person gave you or to fix an entry. Read the key first and keep the shape the render's code expects. Values are text (JSON.stringify for anything else), at most 5 MB each; null removes a key. A key that holds something you haven't read, or that changed since you read it, is refused: saved data has no versions, so what is written over is gone.",
     inputSchema: obj({ id, entries: { type: "object", description: "{\"todos\": \"[{\\\"text\\\":\\\"Buy milk\\\"}]\", \"old-key\": null}" }, scope }, ["id", "entries"]),
   },
   {
@@ -30,10 +30,18 @@ export const RUNTIME_TOOLS = [
 export function makeRuntimeTools({ client, artifactLink, ToolError }) {
   const base = (aid) => `/api/artifacts/${enc(aid)}/runtime`;
   const need = (aid) => { if (typeof aid !== "string" || !aid) throw new ToolError("id is needed"); };
+  // What this connection last read or wrote under each key: the base its next write carries.
+  const last = new Map();
+  const at = (aid, s, k) => `${aid}\0${s}\0${k}`;
+  const note = (aid, s, k, hash) => { const q = at(aid, s, k); last.delete(q); last.set(q, hash); if (last.size > 5000) last.delete(last.keys().next().value); };
   const handlers = {
     async get_render_storage({ id: aid, key, prefix, scope: s }) {
       need(aid);
-      if (key != null) return (await client.call("GET", `${base(aid)}/storage?scope=${s || "personal"}&key=${enc(key)}`)).value;
+      if (key != null) {
+        const r = await client.call("GET", `${base(aid)}/storage?scope=${s || "personal"}&key=${enc(key)}`);
+        note(aid, s || "personal", key, r.hash);
+        return r.value;
+      }
       const o = await client.call("GET", base(aid));
       const out = { url: artifactLink(aid), allowed: { claude: o.claude, servers: o.servers }, usedBytes: o.storage.personal.bytes + o.storage.shared.bytes, limitBytes: o.storage.limit };
       for (const k of s ? [s] : ["personal", "shared"]) out[k] = (await client.call("GET", `${base(aid)}/storage?scope=${k}&prefix=${enc(prefix || "")}`)).entries;
@@ -46,10 +54,15 @@ export function makeRuntimeTools({ client, artifactLink, ToolError }) {
       for (const [k, v] of Object.entries(entries)) if (v !== null && typeof v !== "string") throw new ToolError(`${k} isn't text: pass JSON as a string`);
       const done = [];
       for (const [k, v] of Object.entries(entries)) {
+        const from = last.get(at(aid, s, k)) ?? "none";
         try {
-          if (v === null) await client.call("DELETE", `${base(aid)}/storage?scope=${enc(s)}&key=${enc(k)}`);
-          else await client.call("PUT", `${base(aid)}/storage`, { scope: s, key: k, value: v });
-        } catch (e) { throw new ToolError(`${k}: ${e.message}${done.length ? ` (written before it: ${done.join(", ")})` : ""}`); }
+          const r = v === null ? await client.call("DELETE", `${base(aid)}/storage?scope=${enc(s)}&key=${enc(k)}&base=${enc(from)}`)
+            : await client.call("PUT", `${base(aid)}/storage`, { scope: s, key: k, value: v, base: from });
+          note(aid, s, k, v === null ? "none" : r.hash);
+        } catch (e) {
+          if (/changed since it was read/.test(e.message)) e = new Error(`${from === "none" ? "there is something saved there that you haven't read" : "it changed since you read it"}, and writing over it would lose it for good. Read it with get_render_storage {key}, make your change on what it says, and write again`);
+          throw new ToolError(`${k}: ${e.message}${done.length ? ` (written before it: ${done.join(", ")})` : ""}`);
+        }
         done.push(k);
       }
       return `Wrote ${done.length} ${s} entr${done.length === 1 ? "y" : "ies"} of ${artifactLink(aid)}`;
@@ -58,6 +71,7 @@ export function makeRuntimeTools({ client, artifactLink, ToolError }) {
       need(aid);
       if (!["personal", "shared", "all"].includes(s)) throw new ToolError("scope is personal, shared or all");
       const r = await client.call("DELETE", `${base(aid)}/storage?scope=${s}`);
+      for (const k of last.keys()) if (k.startsWith(`${aid}\0`)) last.delete(k);
       return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes).`;
     },
   };
