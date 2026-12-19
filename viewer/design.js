@@ -26,6 +26,7 @@ import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
+import { applyEdits, undoOp } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initInspect } from "./inspect.js";
@@ -736,7 +737,7 @@ async function reloadData() {
 function rebuildData() {
   let d = S.server;
   for (const batch of S.pending) {
-    try { d = applyOps(d, batch.ops, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
+    try { d = applyEdits(d, batch.ops, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
   }
   S.data = d;
   S.shown = d;
@@ -788,20 +789,21 @@ export async function refresh() {
 // merge: a key; a commit with the same key as the last undo step, within MERGE_MS of it, joins that step (a run of
 // nudges is one undo).
 const MERGE_MS = 1000;
-function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
+// step: the undo step an undo or redo is taking (ops are its undo.step, canvas-undo.js): its refusal says nothing here.
+function commit(ops, { record = true, html = {}, label, merge = null, step = null } = {}) {
   if (S.readOnly || !ops.length) return false;
-  ops = followOps(S.data, ops);      // arrows keep hold of what they stick to (connectors.js)
   let out, inverse = null;
   try {
-    out = applyOps(S.data, ops, { defaultPage: S.pageId });
+    out = applyEdits(S.data, ops, { defaultPage: S.pageId });      // arrows keep hold of what they stick to (connectors.js)
+    if (!step) ops = out.ops;
     if (record) inverse = invertOps(S.data, ops, (f) => html[f]);
   } catch (e) {
-    toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
+    if (!step) toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
     if (S.previewOps) { S.previewOps = null; afterData(); }     // a drag that can't land: back to how it was, drawn whole
     return false;
   }
   S.data = out.canvas;
-  const batch = { ops, files: [...out.files.write.keys()], sent: false };
+  const batch = { ops, files: [...out.files.write.keys()], sent: false, entry: step, undoing: !!step, kept: out.kept };
   for (const f of batch.files) S.waiting.add(f);
   S.pending.push(batch);
   if (record) {
@@ -809,12 +811,15 @@ function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
     // Capped well under applyOps' limit, so the whole run can be undone in one go.
     if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
       && last.ops.length + ops.length <= 1000 && last.inverse.length + inverse.length <= 1000) {
-      last.ops = last.ops.concat(ops);
-      last.inverse = inverse.concat(last.inverse);
+      // Each part is its own save: one the server refuses leaves the step, the others can still be undone.
+      batch.part = { ops, inverse };
+      last.parts = [...(last.parts || [{ ops: last.ops, inverse: last.inverse }]), batch.part];
+      joinParts(last);
       last.at = now;
       batch.entry = last;
     } else {
       batch.entry = { ops, inverse, label, merge, at: now, from: S.pageId };
+      if (merge) batch.entry.parts = [batch.part = { ops, inverse }];
       S.undo.push(batch.entry);
       if (S.undo.length > 200) S.undo.shift();
     }
@@ -824,6 +829,19 @@ function commit(ops, { record = true, html = {}, label, merge = null } = {}) {
   afterData();
   send();
   return out;
+}
+
+function joinParts(e) {
+  e.ops = e.parts.flatMap((p) => p.ops);
+  e.inverse = [...e.parts].reverse().flatMap((p) => p.inverse);
+}
+// A save the server refused: its step leaves the undo list, or only its part of a run of nudges.
+function dropBatch(batch) {
+  const e = batch.entry;
+  if (!e) return;
+  if (batch.part && e.parts?.length > 1) { e.parts = e.parts.filter((p) => p !== batch.part); joinParts(e); return; }
+  S.undo = S.undo.filter((x) => x !== e);
+  S.redo = S.redo.filter((x) => x !== e);
 }
 
 async function send() {
@@ -848,15 +866,16 @@ async function send() {
         S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
         S.rev = j.rev;
         keepHistory();
-        try { S.server = applyOps(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
+        try { S.server = applyEdits(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
+        // The server left something as it is that this page took for its own: an agent wrote it a moment before.
+        if (batch.undoing && (j.kept || []).some((k) => !batch.kept.includes(k))) { toast(KEPT); await reloadData(); }
         for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
         scheduleLive();
       } else {
-        toast(`Not saved: ${(j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "")}`, { error: true });
-        if (batch.entry) {
-          S.undo = S.undo.filter((e) => e !== batch.entry);
-          S.redo = S.redo.filter((e) => e !== batch.entry);
-        }
+        const why = (j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "");
+        toast(batch.undoing ? `Couldn't undo or redo that: ${why}` : `Not saved: ${why}`, { error: true });
+        dropBatch(batch);
+        fire("undo");
         await reloadData();
       }
     }
@@ -865,43 +884,57 @@ async function send() {
   }
 }
 
+// Only what the step itself did is taken back: what an agent or another tab changed since stays (canvas-undo.js).
+const KEPT = "What was changed since stays as it is";
 // An entry is canvas ops and their inverse, or an edit inside a board (inspect.js), which brings its own
 // undo() and redo().
-async function undo() {
+// Steps go one after another. A step that removes or adds a board waits for the edits inside boards being taken back
+// just before it: the board's file has to be as the step left it.
+let steps = Promise.resolve(), insideWrites = Promise.resolve();
+const undo = () => (steps = steps.then(undoNow, undoNow));
+const redo = () => (steps = steps.then(redoNow, redoNow));
+const ready = (e) => (e && !e.custom && e.ops?.some((o) => /^(board|page)\./.test(o.op)) ? insideWrites : null);
+async function undoNow() {
   // An edit inside an artboard still being written joins the list in a moment: it is the step to take back.
   if (api.inside?.settled) await api.inside.settled();
+  await ready(S.undo.at(-1));
   const e = S.undo.pop();
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
   if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
-  if (!e.inverse?.length || !commit(e.inverse, { record: false })) { toast("Can't undo that: it was changed since", { error: true }); return; }
+  const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops)], { record: false, step: e });
+  if (!out) { toast("Can't undo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
   S.redo.push(e);
   fire("undo");
+  if (out.kept.length) toast(KEPT);
   // Undoing a new or duplicated page while on it goes back to the page it was made from, not the next one along.
   const gone = !S.shown.pages.some((p) => p.id === was);
   if (gone && e.from && e.from !== was && S.shown.pages.some((p) => p.id === e.from)) go(e.from, false);
-  revealChange(e.inverse, before, "Undid", e.label);
+  revealChange(out.ops, before, "Undid", e.label);
 }
 
-async function redo() {
+async function redoNow() {
   if (api.inside?.settled) await api.inside.settled();
+  await ready(S.redo.at(-1));
   const e = S.redo.pop();
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
-  if (!commit(e.ops, { record: false })) { toast("Can't redo that: it was changed since", { error: true }); return; }
+  const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse)], { record: false, step: e });
+  if (!out) { toast("Can't redo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
   S.undo.push(e);
   fire("undo");
-  revealChange(e.ops, before, "Redid", e.label);
+  if (out.kept.length) toast(KEPT);
+  revealChange(out.ops, before, "Redid", e.label);
 }
 
 // An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
 // next Cmd+Z takes back the one before it instead of failing on this one again.
 function dropIfRefused(p, list, e) {
-  Promise.resolve(p).then((ok) => {
+  insideWrites = Promise.resolve(p).then((ok) => {
     if (ok !== false) return;
     const i = list.lastIndexOf(e);
     if (i >= 0) { list.splice(i, 1); fire("undo"); keepHistory(); }

@@ -18,6 +18,8 @@
 //   order.set    {order?, noteOrder?}      stacking, bottom to top; names that aren't there are skipped,
 //                                           ones left out keep their place after the given ones
 //
+//   undo.step    {ops, left}               a page's undo or redo, which leaves what others changed since (canvas-undo.js)
+//
 // Boards and notes with the same `group` (any text) are selected and moved together; ungrouping removes it.
 // A locked board or note (locked: true) can't be moved, resized or removed: an update that touches its place
 // or size is refused unless it only sets `locked`.
@@ -395,6 +397,9 @@ function applyOne(c, op, i, ctx) {
       fail(i, op, `unknown op; one of ${OP_NAMES.join(", ")}`);
   }
 }
+
+// One op on c in place, as applyOps does it; ctx = {files: {write: Map, remove: Set}, defaultPage} (canvas-undo.js).
+export const applyInPlace = (c, op, ctx) => applyOne(c, op, 0, ctx);
 
 // Apply ops in order to a copy of the canvas. All or nothing: the first bad op throws an OpError and the
 // canvas given is left as it was. Returns {canvas, results, files: {write: Map, remove: Set}}.
