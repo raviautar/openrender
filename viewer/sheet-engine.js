@@ -469,10 +469,17 @@ export function createEngine(model, opts = {}) {
     if (rec?.raw?.fmt) return rec.raw.fmt;
     if (!rec) {
       const o = S?.spills.get(KEY(r, c));
-      return o ? (o.arr?.meta ? metaFmt(o, r, c) : autoFmt(o)) : null;
+      return o ? (o.arr?.meta ? metaFmt(o, r, c) : spillFmt(o, c)) : null;
     }
     if (rec.f && rec.arr?.meta) return metaFmt(rec, r, c);
-    return rec.f ? autoFmt(rec) : null;
+    return rec.f ? (rec.arr ? spillFmt(rec, c) : autoFmt(rec)) : null;
+  }
+  // Cells listed again (SORT, FILTER, UNIQUE, or a range as it is): each column looks as the one it comes from.
+  function spillFmt(o, c) {
+    let n = o.ast;
+    while (n?.t === "fn" && ["SORT", "FILTER", "UNIQUE"].includes(n.name)) n = n.args[0];
+    const g = n && ["range", "ref", "name"].includes(n.t) ? areaOf(n, o) : null, at = g ? g.c1 + c - o.c : 0;
+    return g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) : autoFmt(o);
   }
   // a pivot table's formats: its header row, then each column's
   function metaFmt(o, r, c) {

@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
 import { formatValue, changeDecimals, editText } from "../viewer/sheet-format.js";
 
@@ -254,3 +255,10 @@ test("the plain math functions over blanks, text numbers, booleans and errors", 
   ["=COUNT(A1:A6)", 2], ["=COUNTA(A1:A6)", 5], ["=SUM(B5:B1)", 15], ["=SUM(B3:A1)", 9], ["=SQRT(-1)", "#NUM!"], ["=LN(0)", "#NUM!"], ["=POWER(-8,2)", 64], ["=ABS(A2)", 4], ["=EXP(1000)", "#NUM!"],
   ['=IFERROR(A6,"e")', "e"], ['=IFERROR(A3,"e")&"|"', "|"], ['=IFNA(A6,"e")', "#DIV/0!"], ['=AND(A1:A5)', true], ['=OR(A3:A3)', "#VALUE!"], ['=XOR(TRUE,TRUE,TRUE)', true], ['=NOT("x")', "#VALUE!"], ['=IF("true",1,2)', 1], ["=IF(A3,1,2)", 2], ["=IF(A6,1,2)", "#DIV/0!"], ['=IFS(FALSE,1)', "#N/A"], ["=CHOOSE(2.9,1,2,3)", 2], ["=CHOOSE(4,1,2,3)", "#VALUE!"],
 ]));
+
+test("cells listed again by SORT, FILTER or UNIQUE keep each column's look: dates stay dates", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["2026-12-05", "$5.00", 1], ["2026-12-01", "$7.00", 2]] }, { op: "cells.set", at: "E1", values: [["=SORT(FILTER(A1:C2,C1:C2>0),1)"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([0, 1].map((r) => [4, 5, 6].map((c) => e.show("s1", r, c).text)), [["2026-12-01", "$7.00", "2"], ["2026-12-05", "$5.00", "1"]]);
+});
