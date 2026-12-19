@@ -175,7 +175,7 @@ export const TOOLS = [
   {
     name: "remove_board",
     description: "Remove a board from a design, its file too.",
-    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal because the board changed, when the user still wants it gone: the base it gave.") }, ["id", "name"]),
+    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal because the board changed, when the user still wants it gone: the base read_file prints.") }, ["id", "name"]),
   },
   {
     name: "add_note",

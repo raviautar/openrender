@@ -7,6 +7,7 @@ import path from "node:path";
 import { contentHash } from "../lib/base.mjs";
 import { overlapText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
+import { asMeant } from "../viewer/deck-ops.js";
 import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
@@ -229,6 +230,7 @@ async function dsFile(id, p) {
 // An op that writes a whole board, slide or a slide's notes over says what it was made from, as put does.
 async function knowsWhat(id, list, kind) {
   if (!Array.isArray(list)) return;
+  if (kind === "deck") list = list.map(asMeant);
   const deck = kind === "deck" && list.some((o) => o?.op === "slide.html" || o?.op === "slide.update") ? (await call("GET", `/api/artifacts/${enc(id)}/deck`)).deck : null;
   const made = new Set(list.filter((o) => o?.op === "board.add").map((o) => o.file));
   for (const o of list) {

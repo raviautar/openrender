@@ -57,7 +57,7 @@ export const SLIDE_TOOLS = [
   {
     name: "remove_slide",
     description: "Remove a slide. Only when the user asks, or one you made yourself.",
-    inputSchema: obj({ id, slide, base: str("Only after a refusal because the slide changed, when the user still wants it gone: the base it gave.") }, ["id", "slide"]),
+    inputSchema: obj({ id, slide, base: str("Only after a refusal because the slide changed, when the user still wants it gone: the base get_deck prints with html: true.") }, ["id", "slide"]),
   },
   {
     name: "set_deck",
@@ -220,7 +220,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const s = find(d, ref), from = given ?? seen.get(aid, slidePath(s.file));
       let r;
       try { r = await ops(aid, [{ op: "slide.remove", slide: s.id, ...(from != null ? { base: from } : {}) }]); } catch (e) {
-        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed slide ${s.id} since you read it. Read it with get_slide, ask whether it can still go, then call remove_slide with the base that read prints.`);
+        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed slide ${s.id} since you read it. Read it with get_deck (slide, html: true), ask whether it can still go, then call remove_slide with the base that read prints.`);
         throw e;
       }
       return pretty({ removed: s.id, left: r.deck.slides.length });

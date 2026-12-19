@@ -446,6 +446,41 @@ test("an artboard or a slide the person changed since the agent read it isn't re
   assert.match(file(P, `project/${s.file}`), /Mine/);
 });
 
+test("a base counts however the op names its slide, and words in a set are the slide's notes", async () => {
+  const P = await make("slides");
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.add", html: "<div><h1>One</h1></div><aside>Old words</aside>", notes: "Old words" }] });
+  const s = (await ok("GET", `${P.at}/deck`)).deck.slides.at(-1), was = contentHash(file(P, `project/${s.file}`)), notes = contentHash(s.notes);
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.html", slide: s.id, html: "<div><h1>Mine</h1></div>" }, { op: "slide.update", slide: s.id, notes: "My words" }] });
+  const refused = async (op) => assert.equal((await j("POST", `${P.at}/deck/ops`, { ops: [op], ...AG })).status, 409, JSON.stringify(op));
+  await refused({ op: "slide.remove", id: s.id, base: was });
+  await refused({ op: "slide.html", id: s.id, html: "<p>Theirs</p>", base: was });
+  await refused({ op: "slide.update", id: s.id, set: { notes: "Theirs", notesBase: notes } });
+  assert.match(file(P, `project/${s.file}`), /Mine/);
+  assert.equal((await deck(P)).at(-1).notes, "My words");
+});
+
+test("a design system's file deleted by its path is in a version, and a file that has no place there is refused", async () => {
+  const A = await make("design-system"), at = `${A.at}/files/project/assets/Logos/m.svg`, svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 2"/></svg>';
+  const put = (p, body) => fetch(S.url + p, { method: "PUT", body });
+  assert.equal((await put(at, svg)).status, 200);
+  const r = await fetch(S.url + at, { method: "DELETE" });      // the same person, the same minute
+  assert.equal(r.status, 200);
+  assert.equal(file(A, "project/assets/Logos/m.svg"), null);
+  const list = await ok("GET", `${A.at}/versions`), with_ = [];
+  for (const v of list) { await ok("POST", `${A.at}/versions/${v.id}/restore`, {}); if (file(A, "project/assets/Logos/m.svg")) with_.push(v.id); }
+  assert.ok(with_.length, "a version still has the logo");
+  const no = await put(`${A.at}/files/project/SKILL.md`, "# Mine");
+  assert.equal(no.status, 400);
+  assert.match((await no.json()).error, /the type.s own file/);
+  assert.equal(file(A, "project/SKILL.md"), null);
+  // a file that can be kept with a remark is kept, and its answer is the base of the next write
+  const js = await put(`${A.at}/files/project/components/bundle.js`, "var a = '</script>';");
+  assert.equal(js.status, 200, "kept, with a remark");
+  const idx = `${A.at}/files/project/design-system.json`, was = await (await fetch(S.url + idx)).json();
+  const one = await (await put(idx, JSON.stringify({ ...was, title: "Two" }))).json();
+  assert.equal((await put(`${idx}?base=${one.hash}`, JSON.stringify({ ...was, title: "Three" }))).status, 200);
+});
+
 test("undo of an agent's change of kind asks about the kind, not the same text twice", async () => {
   const A = await make("code", { kind: "html" }), text = "<p>Tea</p>\n";
   const hash = async () => (await ok("GET", `${A.at}/code`)).hash;
