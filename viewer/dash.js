@@ -70,7 +70,19 @@ const SYS_LOOKS = new Map();
 const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); return l ? { ...l, ...(look.tweaks ? { tweaks: look.tweaks } : {}) } : look; };
 
 // The frame's whole document: the look, the libraries, what the page needs to start, and the page.
-export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null, look = sysLook(docs.look) }) {
+// The same to draw with: on the hosted site a frame can't read a font from its address (it is nobody there), so the page
+// reads it and the look holds it. Never saved: what is saved comes from sysLook.
+const FONTS_IN = new Map();    // a look's font rules -> the same with the fonts in them
+const drawLook = (look) => { const l = sysLook(look), f = FONTS_IN.get(l?.fontFaces); return f == null ? l : { ...l, fontFaces: f }; };
+const readFont = async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; };
+async function dataUrl(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return `data:${blob.type || "font/woff2"};base64,${btoa(s)}`;
+}
+
+export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null, look = drawLook(docs.look) }) {
   const files = docs.files || {};
   const prep = preparePage(files["index.html"] || "", files);
   const init = {
@@ -144,7 +156,17 @@ export async function startDash(A, ctx = {}) {
     const id = S.docs.look?.system?.designSystem;
     if (!id) return;
     try { SYS_LOOKS.set(id, await req("GET", `/api/artifacts/${enc(id)}/ds/look`)); } catch { return; }
+    fontsIn(id);
     if (send) { sendLook(); renderProps(); }
+  }
+  async function fontsIn(id) {
+    const look = SYS_LOOKS.get(id), rules = look?.fontFaces;
+    if (!ctx.hosted?.() || !rules || FONTS_IN.has(rules)) return;
+    // A font that doesn't load now is asked for the next time the system is read.
+    let all = true;
+    const got = await withFonts(look, async (url) => { const d = await readFont(url).catch(() => null); all &&= !!d; return d; });
+    if (all) FONTS_IN.set(rules, got.fontFaces);
+    if (all && S.docs.look?.system?.designSystem === id) sendLook();
   }
   await followSystem(false);
   const H = new URLSearchParams(location.search);
@@ -472,16 +494,24 @@ export async function startDash(A, ctx = {}) {
   }
 
   // A row the page adds. Its answer can be lost after it was saved: it is sent again as the same row (once), also when
-  // the person presses the page's own button again. The page hears within ROW_WAIT, before it stops waiting itself.
-  const unsure = new Map();      // a row nobody answered for -> its mark
+  // the person presses the page's own button again soon after, unless word came that the row is there. The page hears
+  // within ROW_WAIT, before it stops waiting itself.
+  const adding = new Map();      // a row's mark -> {what, until: a failed one is taken up again, row: it, once word of it came}
+  const newMark = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+  function rowsHeard(evt) {
+    for (const p of evt.paths || []) { const a = adding.get(/-([0-9a-f]{16})$/.exec(p)?.[1]); if (a) a.row = { id: p.split("/").at(-1), path: p, seq: evt.seq, prev: evt.prev }; }
+  }
   async function addRow(body) {
-    const what = JSON.stringify([body.path, body.data]), once = unsure.get(what) || Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, "0")).join("");
-    unsure.delete(what);
+    for (const [k, a] of adding) if (a.until && (a.until < Date.now() || a.row)) adding.delete(k);
+    const what = JSON.stringify([body.path, body.data]);
+    const once = [...adding].find(([, a]) => a.until && a.what === what)?.[0] || newMark(), a = { what };
+    adding.set(once, a);
     for (const end = Date.now() + ROW_WAIT, pause = [500, 1500, 4000]; ;) {
-      try { return await req("POST", `${base}/rows`, { ...body, once, client: CLIENT }, undefined, Math.max(1000, end - Date.now())); } catch (e) {
-        const ms = e.status && ![408, 502, 503, 504].includes(e.status) ? 0 : pause.shift();
-        if (!ms || Date.now() + ms > end - 1000) { unsure.set(what, once); throw e; }
-        await new Promise((r) => setTimeout(r, ms));
+      try { const r = await req("POST", `${base}/rows`, { ...body, once, client: CLIENT }, undefined, Math.max(1000, end - Date.now())); adding.delete(once); return r; } catch (e) {
+        const ms = e.status && ![408, 502, 503, 504].includes(e.status) ? 0 : pause.shift(), more = ms && Date.now() + ms < end - 1000;
+        if (more && !a.row) await new Promise((r) => setTimeout(r, ms));
+        if (a.row) { adding.delete(once); return a.row; }
+        if (!more) { a.until = Date.now() + 60000; throw e; }
       }
     }
   }
@@ -526,6 +556,7 @@ export async function startDash(A, ctx = {}) {
   async function apply(evt) {
     const paths = evt.paths || [];
     const rows = paths.some((p) => p.startsWith("data/"));
+    if (rows) rowsHeard(evt);
     const content = paths.some((p) => !p.startsWith("data/"));
     if (rows) { rowsSeen = Math.max(rowsSeen, evt.seq || 0); redeliver(isStore); }
     if (!content) { noteSeq(evt.seq, evt.prev); return; }
@@ -818,7 +849,7 @@ export async function startDash(A, ctx = {}) {
         return;
       }
       const t = threads.thread(cardFor.thread);
-      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); drafts.delete(t.id); if (cardFor?.thread === t.id) renderCard(); } }
+      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); if (drafts.get(t.id)?.trim() === text) drafts.delete(t.id); if (cardFor?.thread === t.id) renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
       if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); drafts.delete(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
@@ -925,7 +956,10 @@ export async function startDash(A, ctx = {}) {
         await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, tries: 20, build: (docs) => {
           id = freeId(f.name, docs.datasets);
           return [{ op: "set", path: `datasets/${id}`, data: { title: f.name.replace(/\.[^.]+$/, ""), source: { kind: "file", url: up.url, name: up.name, format: up.format } } }];
-        } });
+        } }).catch(async (e) => {
+          // no answer: it may have been saved all the same
+          if (e.status || !id || (await req("GET", base).catch(() => null))?.datasets?.[id]?.source?.url !== up.url) throw e;
+        });
         S.docs = await req("GET", base).catch(() => S.docs);
         added.push(id);
       } catch (e) { toast(`${f.name} wasn't added: ${e.message}`, { ms: 5000 }); }
@@ -1195,6 +1229,7 @@ export async function startDash(A, ctx = {}) {
     const words = () => ta.value !== original;
     // a click beside the box or Escape: what was typed or uploaded isn't dropped without asking
     const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file are not saved.", confirm: "Close", danger: true })) d.close(); };
+    d.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } }, true);
     d.addEventListener("cancel", (e) => { if (e.target === d && words()) { e.preventDefault(); leave(); } });
     openFile = words;
     d.showModal();
@@ -1417,8 +1452,8 @@ export async function startDash(A, ctx = {}) {
     });
   }
   function sendLook() {
-    const css = lookCss(sysLook(S.docs.look)), theme = frameTheme();
-    for (const f of frames) post(f, { t: "look", css: f.version && !f.draft ? lookCss(sysLook(f.docs.look)) : css, theme });
+    const css = lookCss(drawLook(S.docs.look)), theme = frameTheme();
+    for (const f of frames) post(f, { t: "look", css: f.version && !f.draft ? lookCss(drawLook(f.docs.look)) : css, theme });
   }
 
   // ---------- the comments panel
@@ -1488,7 +1523,11 @@ export async function startDash(A, ctx = {}) {
     bar.querySelector(".dx-remix")?.addEventListener("click", (e) => remixMenu(e.currentTarget, v));
     bar.querySelector(".dx-back-cur").addEventListener("click", () => { closeVersion(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } });
     bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
-      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) { toast(e.message, { error: true }); }
+      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) {
+        if (e.status) { toast(e.message, { error: true }); return; }
+        toast("OpenRender didn't answer, so this may have been restored or not. The history says which.", { error: true, ms: 8000 });
+        closeVersion(); catchUp(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); }
+      }
     });
   }
   function closeVersion() {
@@ -1523,12 +1562,6 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("afterprint", afterPrint);
 
-  async function dataUrl(blob) {
-    const b = new Uint8Array(await blob.arrayBuffer());
-    let s = "";
-    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-    return `data:${blob.type || "font/woff2"};base64,${btoa(s)}`;
-  }
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
@@ -1539,7 +1572,7 @@ export async function startDash(A, ctx = {}) {
         const e = S.cache.get(keyFor(f, id));
         results[id] = e ? await e.p : await fetchSource(f, id);
       }));
-      const look = await withFonts(sysLook(S.docs.look), async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; });
+      const look = await withFonts(sysLook(S.docs.look), readFont);
       const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");

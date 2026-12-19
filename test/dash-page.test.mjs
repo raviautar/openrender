@@ -69,7 +69,7 @@ function fill(P) {
 }
 // live: the server's events reach the page. Without them it reads again when told to (page.poll()).
 // kept: what the browser kept from before (localStorage).
-async function openPage(d, { live = true, kept = new Map() } = {}) {
+async function openPage(d, { live = true, kept = new Map(), hosted = false } = {}) {
   const doc = makeWindow().document;
   const P = Object.getPrototypeOf(doc.createElement("div"));
   fill(P);
@@ -119,7 +119,7 @@ async function openPage(d, { live = true, kept = new Map() } = {}) {
   put("setTimeout", (f, ms, ...a) => { const t = later(f, ms, ...a); if (ms > 5000) t.unref?.(); return t; });
   put("setInterval", (f, ms) => { const t = slow(f, ms); t.unref?.(); timers.push(t); return t; });
   const threads = { state: { user: { name: "You" } }, list: [], comments() { return this.list; }, thread() { return null; }, subscribe(f) { this.heard = f; }, load: async () => {} };
-  const page = await (await import("../viewer/dash.js")).startDash(A, { threads, onPanel() {}, chat: () => null });
+  const page = await (await import("../viewer/dash.js")).startDash(A, { threads, onPanel() {}, hosted: () => hosted, chat: () => null });
   put("setInterval", slow);
   const ctrl = new AbortController();
   if (live) {
@@ -395,6 +395,11 @@ test("a comment's words and a reply's are there again after Escape, not after Ca
   p.input(box(), "Because"); esc();
   p.fire("message", { source: p.st.frame.el.contentWindow, data: { oa: "dash", t: "openthread", id: "t1" } });
   assert.equal(box().value, "Because", "the reply");
+  let sent; p.threads.reply = () => new Promise((r) => { sent = r; });
+  p.q('.sx-card [data-k="reply"]').click(); await sleep(10);
+  p.input(box(), "Because, and one more thing"); sent(); await sleep(10);
+  assert.equal(box().value, "Because, and one more thing", "typed while the first was on its way");
+  p.threads.reply = async () => {};
   p.q('.sx-card [data-k="reply"]').click(); await sleep(10);
   assert.equal(box().value || "", "", "sent");
   assert.equal([...kept.keys()].filter((k) => /drafts/.test(k)).length, 0, "nothing kept once posted");
@@ -415,7 +420,7 @@ test("a pencil edit the server never answers is sent again, and the ones after i
 const ADD = `<p id="p">x</p><script>window.go = async () => { const db = await claude.use("db"); try { const r = await db.collection("notes").add({ text: "one" }); window.did = r.id; } catch (e) { window.did = "failed: " + e.message; } };</script>`;
 test("a row the page adds is there once when its answer was lost, also when its button is pressed again", async () => {
   const d = await board([html(ADD), { op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } }]);
-  const p = await openPage(d);
+  const p = await openPage(d, { live: false });
   const rows = async () => (await api("POST", `${d.b}/source/notes`, { params: {} })).rows;
   const add = async () => { p.run("window.did = null; go()"); return until(() => p.st.frame.el.frame.win.did, "the page to hear", 9000); };
   let n = 0;
@@ -431,6 +436,19 @@ test("a row the page adds is there once when its answer was lost, also when its 
   // pressed once more it is a row of its own
   await add();
   assert.equal((await rows()).length, 3);
+});
+
+test("a row the page heard of by itself is saved, whatever came of its answer, and the same one added later is another", async () => {
+  const d = await board([html(ADD), { op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } }]);
+  const p = await openPage(d);
+  const rows = async () => (await api("POST", `${d.b}/source/notes`, { params: {} })).rows;
+  const add = async () => { p.run("window.did = null; go()"); return until(() => p.st.frame.el.frame.win.did, "the page to hear", 9000); };
+  net.fault = (m, u) => (/dash\/rows/.test(u) ? "lost" : null);
+  const id = await add();
+  assert.deepEqual(await rows(), [{ id, text: "one" }], "no failure is told: word of the row came");
+  net.fault = null;
+  const next = await add();
+  assert.deepEqual((await rows()).map((r) => r.id), [id, next]);
 });
 
 test("an agent isn't told its page was checked by a page that saved something since and still shows the one before", async () => {
@@ -633,6 +651,31 @@ test("a light or dark switch keeps the linked system's look, as it is now, in a 
   assert.deepEqual(got, [now, now]);
 });
 
+test("on the hosted site a dashboard's frame is given its system's fonts, and they are never saved into its look", async () => {
+  const sys = await api("POST", "/api/artifacts", { type: "design-system", title: "Tangerine" });
+  const font = Buffer.from("wOF2 not really a font, but bytes"), at = `/api/artifacts/${sys.id}/ds`;
+  assert.ok((await realFetch(`${S.url}${at}/upload?path=fonts/brand.woff2`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: font })).ok);
+  await api("POST", `${at}/files`, { files: { "tokens.json": JSON.stringify({ color: { themes: [{ id: "light" }], tokens: [{ name: "ink", value: "#112233" }] }, type: { families: { body: "Brand, sans-serif" }, fonts: [{ family: "Brand", file: "fonts/brand.woff2", weight: 400 }] } }) } });
+  const raw = (await api("GET", `${at}/look`)).fontFaces;
+  assert.match(raw, /url\(["']?\/a\//);
+  const d = await board([html(WORDS), { op: "set", path: "dash/look", data: { ...LOOK("Tangerine"), system: { name: "Tangerine", designSystem: sys.id } } }]);
+  const inside = `;base64,${font.toString("base64")}`, got = [];
+  const local = await openPage(d);
+  assert.ok(local.st.frame.el.markup.includes("brand.woff2") && !local.st.frame.el.markup.includes(inside), "on a computer the address does");
+  local.close();
+  const p = await openPage(d, { hosted: true });
+  const w = p.st.frame.el.contentWindow, post = w.postMessage;
+  w.postMessage = (m) => { if (m.t === "look") got.push(m.css); post(m); };
+  p.q("#dx-props").click(); await sleep(60);
+  p.all("[data-ap]").find((b) => b.getAttribute("data-ap") === "dark").click();
+  await until(() => got.some((css) => css.includes(inside)), "the font in the look");
+  p.change(p.q(".dx-num"), "12"); await sleep(200);
+  assert.ok(!JSON.stringify((await d.get()).look).includes("base64"));
+  await d.write([html(WORDS + "<i>x</i>")]);
+  await until(() => p.text("i") === "x", "the new page");
+  assert.ok(p.st.frame.el.markup.includes(inside), "a page drawn later has it from the start");
+});
+
 test("a downloaded page holds its brand font and which filters each source uses", async () => {
   const look = { fontFaces: '@font-face{font-family:"Brand";src:url("/a/x/files/b.woff2") format("woff2")}\n@font-face{font-family:"Gone";src:url(/a/x/files/no.woff2)}' };
   const out = await withFonts(look, async (u) => (/b\.woff2/.test(u) ? "data:font/woff2;base64,AAAA" : null));
@@ -660,11 +703,27 @@ test("Edit file: a click beside it or Escape asks before it drops what was typed
   p.q("dialog.dx-edit").click();
   await p.answer("Cancel"); await sleep(20);
   assert.equal(p.q(".dx-edit-text")?.value, "town,n\nKiel,2\n", "beside it");
-  let held = false;
-  p.q("dialog.dx-edit").dispatchEvent({ type: "cancel", preventDefault() { held = true; } });
-  assert.ok(held, "Escape doesn't close it by itself");
-  await p.answer("Close"); await sleep(20);
-  assert.ok(!p.q("dialog.dx-edit"));
+  for (const e of [{ type: "cancel" }, { type: "keydown", key: "Escape", stopPropagation() {} }]) {
+    let held = false;
+    p.q("dialog.dx-edit").dispatchEvent({ ...e, preventDefault() { held = true; } });
+    assert.ok(held, "Escape doesn't close it by itself");
+    await p.answer("Cancel"); await sleep(20);
+  }
+  // saved, and the answer lost: Save again asks nothing
+  let n = 0;
+  net.fault = (m, u) => (/dash\/write/.test(u) && !n++ ? "lost" : null);
+  const save = () => p.q("dialog.dx-edit").querySelector('[data-a="save"]').click();
+  save(); await until(() => /Failed to fetch/.test(p.q(".dx-req-out").textContent), "word of it");
+  save(); await until(() => !p.q("dialog.dx-edit"), "saved");
+  // the same for a file added
+  n = 0;
+  const i = p.doc.getElementById("dx-file") || (p.q("#dx-sources").click(), p.doc.getElementById("dx-file"));
+  if (i) {
+    i.files = [Object.assign(new Blob(["a,b\n1,2\n"]), { name: "runs.csv" })]; i.dispatchEvent({ type: "change" });
+    await until(() => p.toasts().some((t) => /File added/.test(t)), "added");
+    assert.deepEqual(Object.keys((await d.get()).datasets).filter((k) => /runs/.test(k)), ["runs"]);
+  }
+  assert.ok(i, "there is a file input");
 });
 
 test("a script that throws, and what a source that loaded has to say, are in Sources", async () => {

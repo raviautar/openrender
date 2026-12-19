@@ -621,7 +621,7 @@ export async function startDs(A, ctx = {}) {
         return;
       }
       const t = threads.thread(cardFor.thread);
-      if (k === "reply") { const text = cardEl.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); drafts.delete(t.id); if (cardFor?.thread === t.id) renderCard(); } }
+      if (k === "reply") { const text = cardEl.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); if (drafts.get(t.id)?.trim() === text) drafts.delete(t.id); if (cardFor?.thread === t.id) renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
       if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); drafts.delete(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
@@ -736,7 +736,11 @@ export async function startDs(A, ctx = {}) {
     bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span><button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
     bar.querySelector(".ds-back").addEventListener("click", () => { closeVersion(); loadHistory(); });
     bar.querySelector(".ds-restore")?.addEventListener("click", async () => {
-      try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. The system before is kept as a version too."); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
+      try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. The system before is kept as a version too."); loadHistory(); } catch (e) {
+        if (e.status) { toast(e.message, { error: true }); return; }
+        toast("OpenRender didn't answer, so this may have been restored or not. The history says which.", { error: true, ms: 8000 });
+        closeVersion(); await refresh(); loadHistory();
+      }
     });
     render();
   }

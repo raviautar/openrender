@@ -402,6 +402,21 @@ test("a save the server never answers is sent again, with what was changed after
   await p.saved("ink #333333, sea #444444");
 });
 
+test("words saved without an answer, then typed on or changed, are there once", async () => {
+  for (const [first, then, want] of [["Be calm and kind.", "Be calm and gentle.", "Be calm and gentle."], ["Hello", "Hello there", "Hello there"]]) {
+    const p = await open({ "components/Button/README.md": "Old.\n", "components/Button/preview.html": "<b>hi</b>" });
+    let n = 0;
+    p.net.fault = (m) => (m === "POST" && !n++ ? "lost" : null);
+    const write = async (text) => { if (!p.$(".ds-pop textarea")) { p.act("note", '[data-key="comp:Button"]'); p.click(p.$(".ds-pop [data-edit]")); } p.$(".ds-pop textarea").value = text; p.click(p.$(".ds-pop [data-save]")); };
+    await write(first);
+    await until(() => n === 1 && p.toasts().length, "the first one sent");
+    await write(then);
+    await until(() => !p.$(".ds-pop"), "saved");
+    assert.equal(p.read("components/Button/README.md").trim(), want);
+    assert.ok(!p.toasts().some((t) => /Both versions/.test(t)));
+  }
+});
+
 test("leaving the page with something unsaved sends it and asks; with nothing unsaved it doesn't", async () => {
   const p = await open({ "README.md": "Be calm.\n" });
   assert.equal(p.window("beforeunload").defaultPrevented, false);
