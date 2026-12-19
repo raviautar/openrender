@@ -44,6 +44,13 @@ const META_FROM_ROW = (row) => ({
   createdAt: row.created_at, updatedAt: row.updated_at, openedAt: row.opened_at ?? null,
 });
 
+// What a file brought in may unpack to (lib/zip.mjs, lib/xlsx.mjs): far less than on a laptop, as one instance has 2 GB for
+// everybody on it and every file of a design is stored by itself.
+export const UPLOADS = {
+  zip: { max: 40 << 20, one: 20 << 20, files: 500, times: 40 },
+  xlsx: { max: 64 << 20, one: 64 << 20, files: 2000, cells: 500000, tags: 4e6 },
+};
+
 export class HostError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -257,7 +264,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
       const secret = newSecret();
-      const app = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), loading: new Set(), thumbsSeen: null, thumbsSent: new Set() };
@@ -549,6 +556,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       p.loaded.set(id, { rev: data.rev, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, retryAt: 0 });
     } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
     await saveCard(supabase, p, id);
+  }
+
+  // What an import made before it failed: its row, if it got one, and the files already in the bucket.
+  async function unmake(supabase, user, p, id) {
+    drop(p, id);
+    if (await purgeRow(supabase, user.id, id)) return;
+    const bucket = supabase.storage.from(BUCKET), left = await filesUnder(bucket, `${user.id}/${id}`);
+    for (let i = 0; i < left.length; i += 500) {
+      const { error } = await bucket.remove(left.slice(i, i + 500));
+      if (error) throw new HostError(502, error.message);
+    }
   }
 
   // The renders list in the shape the viewer's /api/artifacts gives.
@@ -845,6 +863,51 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
   }
 
+  // The render that holds assets/<hash>.<ext>, loaded: a board or a picture copied from another design names it, and the
+  // app finds it by its hash in any render of this person's that is here (lib/http.mjs). Only ever this person's.
+  // misses: names nobody had a moment ago, so a page with broken pictures doesn't search all of a person's renders for each.
+  const misses = new WeakMap();
+  async function loadForAsset(supabase, user, p, file) {
+    const hash = file.split(".")[0];
+    if (!misses.has(p)) misses.set(p, new Map());
+    const missed = misses.get(p);
+    if (Date.now() - (missed.get(file) || 0) < RETRY_MS) return;
+    // As the name of a file in the row, not just a word in a board that shows it.
+    for (const where of ["content->>blobs", "content->>files"]) {
+      if (p.app.store.sharedBlob(hash)) return;
+      const { data, error } = await supabase.from("renders").select("id").eq("owner_id", user.id).is("deleted_at", null).ilike(where, `%"assets/${file}":%`).order("updated_at", { ascending: false }).limit(3);
+      if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
+      for (const r of data) {
+        await loadAlso(supabase, user, p, r.id);
+        if (p.app.store.sharedBlob(hash)) return;
+      }
+    }
+    if (missed.size > 2000) missed.clear();
+    missed.set(file, Date.now());
+  }
+
+  // Before a request that shows pictures a design doesn't hold itself: one of them, or all, for an export or thumbnails,
+  // which read them without asking here. Not in the design's own turn (serial): two designs with each other's pictures
+  // would wait for each other for good.
+  const ASSET = /^(?:\/v\/[A-Za-z0-9_-]{1,40})?\/files\/assets\/([0-9a-f]{32}\.[a-z0-9]{1,5})$/, SHOWS_ALL = /^\/(export|thumbs)\/?$/;
+  async function loadCopied(supabase, user, id, pathname, rest) {
+    const one = pathname.startsWith("/a/") && ASSET.exec(rest || "")?.[1];
+    if (!one && !(pathname.startsWith("/api/") && SHOWS_ALL.test(rest || ""))) return;
+    const p = await personOf(user), dir = path.join(p.dataDir, "artifacts", id);
+    const here = (file) => fs.existsSync(path.join(dir, "assets", file)) || !!p.app.store.sharedBlob(file.split(".")[0]);
+    if (one && here(one)) return;
+    await loadAlso(supabase, user, p, id);
+    if (!p.loaded.has(id)) return;             // not this person's, or gone: the answer is a 404
+    if (one) { if (!here(one)) await loadForAsset(supabase, user, p, one); return; }
+    const files = new Set(), names = new Set();
+    for (const [rel, buf] of readFolder(path.join(dir, "project"))) {
+      if (!/\.(html|json|css|js|svg)$/i.test(rel) || /(^|\/)\./.test(rel)) continue;
+      for (const m of buf.toString("utf8").matchAll(/(?:\/_blob\/([0-9a-f]{32})|assets\/([0-9a-f]{32}\.[a-z0-9]{1,5}))(?![\w-])/g)) m[1] ? names.add(m[1]) : files.add(m[2]);
+    }
+    for (const file of [...files].slice(0, 200)) if (!here(file)) await loadForAsset(supabase, user, p, file);
+    for (const name of [...names].slice(0, 200)) await loadForBlob(supabase, user, p, name);
+  }
+
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
@@ -988,8 +1051,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const r = await runApp(person.app, method, pathAndQuery, h, body);
         // The design system that came with it first, so the design's row never names one that isn't there.
         const sys = r.status === 201 ? JSON.parse(r.body.toString()).designSystem : null;
-        if (sys) await adoptNew(supabase, user, person, { status: 201, body: Buffer.from(JSON.stringify({ id: sys })) });
-        await adoptNew(supabase, user, person, r);
+        try {
+          if (sys) await adoptNew(supabase, user, person, { status: 201, body: Buffer.from(JSON.stringify({ id: sys })) });
+          await adoptNew(supabase, user, person, r);
+        } catch (e) {
+          for (const id of JSON.parse(r.body.toString()).made || []) await unmake(supabase, user, person, id).catch((x) => console.error("renders: import", id, x.message));
+          throw e;
+        }
         return r;
       }
       let m = p.match(/^\/api\/artifacts\/([^/]+)(\/.*)?$/) || p.match(/^\/a\/([^/]+)(\/.*)?$/);
@@ -1026,6 +1094,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           fs.mkdirSync(path.join(person.dataDir, "activity"), { recursive: true });
           fs.writeFileSync(path.join(person.dataDir, "activity", `${id}.json`), JSON.stringify(data.activity || {}));
         }
+        await loadCopied(supabase, user, id, p, m[2]);
         if (browser && NEEDS_BROWSER.test(p)) {
           try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
           if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));

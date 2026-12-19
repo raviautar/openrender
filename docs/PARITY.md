@@ -64,7 +64,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Comments pinned to an artboard or a point, threads, resolve, send to the agent | ✅ |
 | Undo and redo | ✅ |
 | Export as one HTML file: an artboard, a page or the whole design, with links between artboards, pictures and fonts inside, working with no network | ✅ the dialog and the file say what couldn't come along |
-| Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI |
+| Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI; up to 5,000 files and 300 MB unpacked, 500 and 40 MB on the hosted site |
 | Export as PowerPoint, a slide per artboard, with text you can edit and notes | ✅ what PowerPoint can't draw goes in as a picture; no Google Slides |
 | Drop, paste or pick a picture onto a design or into an artboard | ✅ up to 20 MB (4 MB on the hosted site, larger ones are made smaller) |
 | A broken artboard says so, with Ask the agent to fix it | ✅ slides and dashboards too; never in Play, Present or an export |

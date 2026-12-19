@@ -63,6 +63,9 @@
 - The hosted site on a phone: the three tabs of your renders fit, and the menu scrolls when the phone is held sideways and closes on a tap.
 - A design goes out as one HTML file: an artboard, a page or the whole design. Links between artboards work, pictures and fonts are inside, and it opens from disk with no network. What couldn't come along is listed in the dialog and in the file.
 - A design's source comes out as a .zip, and Import a design (home, New or ⌘K) makes the same design from it. A folder of .dc.html artboards zipped by hand works too.
+- An artboard or a picture pasted from another design keeps its picture on the hosted site, also in an export, and in an earlier version of the design everywhere.
+- A .zip or an Excel file that would unpack to far more than its size is refused before it is unpacked, and says why. An import holds at most 5,000 files and 300 MB (500 files and 40 MB on the hosted site), a workbook about 3 million cells (500,000 there). One that fails leaves nothing behind, not in the trash either.
+- Importing a design with thousands of pictures takes a second or two instead of half a minute, and an Excel formula said to fill a whole sheet no longer holds everything up.
 - Designs export to PowerPoint: a slide per artboard, text you can edit, notes kept. What PowerPoint can't draw goes in as a picture. Slides gained by it too: gradients, shadows, right-to-left text and pictures stored once.
 - Pictures go into a design: drop them, paste them or pick them, beside the artboards or into one. Works on a phone, with its photo library. ⌘Z takes them out.
 - When a script in an artboard, a slide or a dashboard breaks, a small panel on it shows the message, with Ask the agent to fix it, which puts the details in the chat for you to send.
