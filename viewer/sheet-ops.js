@@ -76,6 +76,9 @@ export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
+// A sheet's id: a word that is not one every object has (constructor, __proto__).
+const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
+
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
 export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [] }; }
 
@@ -83,7 +86,7 @@ export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
-    if (!s || typeof s.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(s.id) || seen.has(s.id)) continue;
+    if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
     out.sheets.push({ id: s.id, name: String(s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}) });
   }
@@ -98,8 +101,10 @@ export function normalizeSheet(s) {
   if (s.cols && typeof s.cols === "object") out.cols = s.cols;
   if (s.rows && typeof s.rows === "object") out.rows = s.rows;
   if (s.frozen) out.frozen = { rows: Math.max(0, Number(s.frozen.rows) || 0), cols: Math.max(0, Number(s.frozen.cols) || 0) };
-  for (const k of ["merges", "tables", "charts", "cf", "protectedRanges"]) if (Array.isArray(s[k])) out[k] = s[k].filter(Boolean);
-  out.charts = out.charts.filter((c) => typeof c === "object").map(cleanChart);
+  // one whose range can't be read is nowhere on the sheet
+  const place = { merges: (x) => typeof x === "string" && x, tables: (x) => x.range, cf: (x) => x.rule && x.range, protectedRanges: (x) => typeof x === "string" && x };
+  for (const [k, at] of Object.entries(place)) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => x && parseRange(at(x)));
+  if (Array.isArray(s.charts)) out.charts = s.charts.filter((x) => x && typeof x === "object").map(cleanChart);
   return out;
 }
 // A chart from a file written by hand or by an agent, which skips the checks chart.add makes: its place and size are
@@ -107,6 +112,30 @@ export function normalizeSheet(s) {
 function cleanChart(c) {
   const n = (v, d) => { const x = typeof v === "string" && v.trim() ? Number(v) : v; return typeof x === "number" && Number.isFinite(x) ? x : d; };
   return { ...c, dx: n(c.dx, 0), dy: n(c.dy, 0), w: clamp(n(c.w, 400), 160, 2400), h: clamp(n(c.h, 240), 120, 1600) };
+}
+// What is wrong with a part of a sheet as undo.sheet names it (cols: {B: {w: 80}}, merges: {"A1:B2": true}), or null.
+function wrongPart(kind, k, x) {
+  const num = (v) => v == null || (typeof v === "number" && Number.isFinite(v)), text = (v) => v == null || typeof v === "string";
+  const range = (v) => typeof v === "string" && !!parseRange(v);
+  const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  switch (kind) {
+    case "cols": case "rows":
+      if (kind === "cols" ? !(colIndex(k) >= 0 && colIndex(k) < MAX_COLS) : !(/^\d{1,7}$/.test(k) && Number(k) >= 1 && Number(k) <= MAX_ROWS)) return `${JSON.stringify(k)} is not one of the ${kind}`;
+      return obj(x) && num(x.w) && num(x.h) ? null : `${k}'s size is a number`;
+    case "frozen": return (k === "rows" || k === "cols") && Number.isInteger(x) && x >= 0 && x < MAX_ROWS ? null : "frozen is {rows, cols}, whole numbers";
+    case "merges": case "protectedRanges": return x === true && range(k) ? null : `${JSON.stringify(k)} is not a range like A1:C3`;
+    case "cf": return obj(x) && range(x.range) && obj(x.rule) ? null : "a conditional format has a range like A1:C3 and a rule";
+    case "tables":
+      if (!obj(x) || !range(x.range)) return "a table has a range like A1:C3";
+      if (!text(x.name) || !text(x.query)) return "a table's name and query are text";
+      return x.filters == null || (obj(x.filters) && Object.values(x.filters).every((f) => obj(f) && (f.values == null || Array.isArray(f.values)))) ? null : "a table's filters are {<column>: {values: [...]}}";
+    case "charts":
+      if (!obj(x) || !CHART_TYPES.includes(x.type)) return `a chart's type is one of ${CHART_TYPES.join(", ")}`;
+      for (const f of ["w", "h", "dx", "dy"]) if (!num(x[f])) return `a chart's ${f} is a number`;
+      if (!text(x.title) || !text(x.range) || (x.at != null && !parseAddr(x.at))) return "a chart's title and range are text, and at is a cell like B4";
+      return null;
+    default: return null;
+  }
 }
 
 // A sheet's file, one cell per line, so a person or an agent can read it and a diff shows what changed.
@@ -330,7 +359,11 @@ export function shiftRangeText(text, axis, at, count) {
   const whole = axis === "rows" ? (g.r1 === 0 && g.r2 === MAX_ROWS - 1) : (g.c1 === 0 && g.c2 === MAX_COLS - 1);
   if (whole) return text;
   let a = g[k1], b = g[k2];
-  if (count > 0) { if (a >= at) a += count; if (b >= at) b += count; }
+  if (count > 0) {
+    if (a >= at) a += count;
+    if (b >= at) b = Math.min(b + count, (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1);
+    if (a > b) return null;
+  }
   else {
     const n = -count, end = at + n;
     if (a >= at && b < end) return null;
@@ -359,6 +392,8 @@ function shiftSheet(model, sid, axis, at, count, R) {
   R.undoWith({ op: "undo.shift", sheet: sid, axis, at, count: -count });
   const S = model.sheets[sid];
   const name = model.book.sheets.find((s) => s.id === sid).name;
+  const last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1;
+  if (count > 0) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
   const cells = {};
   for (const [a, cell] of Object.entries(S.cells)) {
     const p = parseAddr(a);
@@ -388,7 +423,7 @@ function shiftSheet(model, sid, axis, at, count, R) {
   S.charts = (S.charts || []).map((ch) => {
     const out = { ...ch };
     const p = parseAddr(ch.at || "A1");
-    if (p) { const r = axis === "rows" ? shiftIndex(p.r, at, count) ?? at : p.r; const c = axis === "cols" ? shiftIndex(p.c, at, count) ?? at : p.c; out.at = addr(Math.max(0, r), Math.max(0, c)); }
+    if (p) { const r = axis === "rows" ? shiftIndex(p.r, at, count) ?? at : p.r; const c = axis === "cols" ? shiftIndex(p.c, at, count) ?? at : p.c; out.at = addr(Math.min(MAX_ROWS - 1, Math.max(0, r)), Math.min(MAX_COLS - 1, Math.max(0, c))); }
     return out;
   });
   // the cells each chart plots, on any sheet: a chart with none left says so ("#REF!") and stays
@@ -829,7 +864,7 @@ const OPS = {
   "sheet.add"(model, op, R) {
     R.book();
     let id = op.id;
-    if (id != null && (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(id) || model.book.sheets.some((s) => s.id === id))) fail("id is new: letters, digits, dash, underscore");
+    if (id != null && (!isSheetId(id) || model.book.sheets.some((s) => s.id === id))) fail("id is new: letters, digits, dash, underscore");
     if (!id) { let n = model.book.sheets.length + 1; do id = `s${n++}`; while (model.book.sheets.some((s) => s.id === id) || model.sheets[id]); }
     const name = uniqueName(model, op.name ? cleanName(op.name) : `Sheet${model.book.sheets.length + 1}`);
     const at = op.at == null ? model.book.sheets.length : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
@@ -1202,6 +1237,7 @@ const OPS = {
   "undo.sheet"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
+    for (const [kind, parts] of Object.entries(op.was || {})) for (const [k, x] of Object.entries(parts || {})) { const wrong = x != null && wrongPart(kind, k, x); if (wrong) fail(wrong); }
     const apart = (a, b) => !a || !b || a.r2 < b.r1 || a.r1 > b.r2 || a.c2 < b.c1 || a.c1 > b.c2;
     undoSheet(S, op, {
       setCell(a, cell) {
@@ -1216,13 +1252,12 @@ const OPS = {
         return true;
       },
     });
-    for (const ch of S.charts || []) {
-      if (!CHART_TYPES.includes(ch.type)) fail(`type is one of ${CHART_TYPES.join(", ")}`);
-      for (const k of ["w", "h", "dx", "dy"]) if (ch[k] != null && typeof ch[k] !== "number") fail(`a chart's ${k} is a number`);
-    }
   },
   "undo.book"(model, op, R) {
     const book = clone(model.book);
+    for (const [id, s] of Object.entries(op.was?.sheets || {})) if (s?.name != null && s.name !== model.book.sheets.find((x) => x.id === id)?.name) cleanName(s.name);
+    for (const ref of Object.values(op.was?.names || {})) if (ref != null) rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
+    if (typeof (op.was?.locale ?? "") !== "string" || typeof (op.was?.timeZone ?? "") !== "string") fail("locale and timeZone are text");
     if (!undoBook(book, op, (name, id) => typeof name === "string" && !model.book.sheets.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase()))) return;
     if (!book.sheets.some((s) => !s.hidden)) fail("a workbook keeps at least one sheet shown");
     R.book();
@@ -1254,7 +1289,7 @@ const OPS = {
   },
   "undo.deleted"(model, op, R) {
     const { sheet: id, entry } = op;
-    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(id) || model.book.sheets.some((x) => x.id === id)) fail("that sheet is there already");
+    if (!isSheetId(id) || model.book.sheets.some((x) => x.id === id)) fail("that sheet is there already");
     R.book();
     R.sheet(id);
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);

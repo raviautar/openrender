@@ -214,3 +214,18 @@ test("a step of mine that landed after someone else's rows stays where it is, an
   shiftSteps(m, [one, two, three], { sheet: "s1", axis: "rows", at: 0, count: 2 }, 2);
   assert.deepEqual([one, three].map((s) => Object.keys(s.undo[0].was.cells)), [["C5"], ["C9"]]);
 });
+
+test("undo ops put back only what a sheet can hold", () => {
+  const was = (part) => ({ op: "undo.sheet", sheet: "s1", was: part, now: {} });
+  const bad = [
+    was({ cols: { B: { w: "200px" } } }), was(JSON.parse('{"cols":{"__proto__":{"w":1}}}')), was({ rows: { zz: { h: 5 } } }), was({ frozen: { rows: "9" } }), was({ merges: { nope: true } }), was({ protectedRanges: { "A1:B2": 5 } }),
+    was({ tables: { t: { id: "t", range: "nope" } } }), was({ tables: { t: { id: "t", range: "G1:H3", filters: { 0: { values: "x" } } } } }), was({ cf: { f: { id: "f", range: "A1:B2" } } }),
+    was({ charts: { c: { id: "c", type: "bar", range: "A1:B3", at: "C1", w: "<b>" } } }), was({ charts: { c: { id: "c", type: "bar", range: "A1:B3", at: "nope" } } }), was({ charts: { c: "x" } }),
+    { op: "undo.book", was: { sheets: { s1: { name: "a/b" } } }, now: { sheets: { s1: { name: "Sheet1" } } } }, { op: "undo.book", was: { names: { Foo: "nope" } }, now: {} }, { op: "undo.book", was: { locale: {} }, now: { locale: "en-US" } },
+    JSON.parse('{"op":"undo.deleted","sheet":"__proto__","entry":{"name":"x"},"data":{}}'), { op: "sheet.add", id: "constructor" },
+  ];
+  for (const op of bad) { const m = book(), before = clone(m); assert.throws(() => applySheetOps(m, [op]), SheetOpError, JSON.stringify(op)); assert.deepEqual(m, before); }
+  const m = book();
+  applySheetOps(m, [{ op: "undo.book", was: { sheets: { s1: null } }, now: { sheets: { s1: { name: "Sheet1" } } } }]);
+  assert.equal(m.book.sheets[0].name, "Sheet1");
+});

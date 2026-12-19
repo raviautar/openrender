@@ -1,7 +1,7 @@
 // Sheet ops: a list applies all or none, the undo list puts things back, and the ops a person and an agent use most.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
+import { applySheetOps, normalizeSheet, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, withUnit } from "../viewer/sheet-chart.js";
 
@@ -246,4 +246,22 @@ test("a sort goes by the values the ops before it in the same batch leave, and a
   engine.rebuild();
   assert.throws(() => applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[100]] }, { op: "sort", range: "A1:A3", by: [{ col: "A" }] }, { op: "merge", range: "A1" }], { engine }));
   assert.equal(engine.value("s1", 0, 0), 7);
+});
+
+test("rows and columns put in never push cells off the sheet, and a chart or table that would go is gone, not broken", () => {
+  const m = book([[1, 2], [3, 4]]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1048576", values: [["last"]] }]);
+  const before = clone(m);
+  assert.throws(() => applySheetOps(m, [{ op: "rows.insert", at: 1 }]), (e) => e instanceof SheetOpError && /push A1048576 off/.test(e.message));
+  assert.deepEqual(m, before);
+  const e = book();
+  const { undo } = applySheetOps(e, [{ op: "chart.add", id: "c1", range: "A1:B3" }, { op: "table.add", id: "t1", range: "A1:B3" }, { op: "merge", range: "XFC1:XFD2" }]) && applySheetOps(e, [{ op: "cols.insert", at: "A", count: 16384 }]);
+  assert.deepEqual([e.sheets.s1.charts[0].range, e.sheets.s1.tables, e.sheets.s1.merges], ["#REF!", [], []]);
+  applySheetOps(e, undo);
+  assert.deepEqual([e.sheets.s1.charts[0].range, e.sheets.s1.tables[0].range, e.sheets.s1.merges], ["A1:B3", "A1:B3", ["XFC1:XFD2"]]);
+});
+
+test("a sheet's file with ranges that can't be read opens without those parts", () => {
+  const S = normalizeSheet({ tables: [{ id: "t", range: "zz" }, { id: "u", range: "A1:B2" }, 5], merges: ["x", 5, "A1:B1"], cf: [{ range: "A1" }, { range: "A1", rule: { kind: "scale" } }], protectedRanges: [{}], charts: ["x", { id: "c" }] });
+  assert.deepEqual([S.tables.length, S.merges, S.cf.length, S.protectedRanges, S.charts.length], [1, ["A1:B1"], 1, [], 1]);
 });

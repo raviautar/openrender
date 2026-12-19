@@ -141,7 +141,7 @@ export function undoBook(book, op, nameFree) {
     if (i < 0) return;
     const { id: _, ...cur } = book.sheets[i];
     const next = revert(cur, w, n);
-    if (same(cur, next) || (next.name !== cur.name && !nameFree(next.name, id))) return;
+    if (!next || same(cur, next) || (next.name !== cur.name && !nameFree(next.name, id))) return;
     any = true;
     book.sheets[i] = { id, ...next };
   });
