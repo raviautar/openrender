@@ -237,11 +237,13 @@ const MODES = {
   other: "read, the person wrote, another agent read",
   cut: "read another part of it",
 };
+// What an agent read that looked at another part of it.
+const ELSEWHERE = { whiteboard: ["get_whiteboard", { page: "p2" }], design: ["get_tweaks", {}], slides: ["get_deck", {}], sheet: ["get_sheet", { range: "J20:K21" }], data: ["get_dashboard", { files: false }], "design-system": ["get_design_system", {}] };
 export async function runCase(S, c, change, mode = "stale", { none = false } = {}) {
   const { me, agent, holds } = people(S), id = await c.start(me), A = agent({ none });
   const reads = async (a, list) => { for (const [t, args] of list) await a.run(t, { id, ...args }); };
   if (mode === "stale" || mode === "other") await reads(A, c.read);
-  if (mode === "cut") await reads(A, c.cutRead);
+  if (mode === "cut") await reads(A, c.cutRead || [ELSEWHERE[c.kind] || ["list_versions", {}]]).catch(() => reads(A, [["list_versions", {}]]));      // not every board has a second page
   await c[change](me, id);
   if (mode === "other") await reads(agent(), c.read);
   const seek = change === "gone" ? c.seekGone || G : (change === "beside" ? c.seekBeside : c.seek) || W;
@@ -260,11 +262,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   const { startServer } = await import("./helpers.mjs");
   const S = await startServer({ watch: false, browser: null }), only = process.argv[2];
   const say = async (...a) => { try { return (await runCase(S, ...a)).out; } catch (e) { return `(${e.message.slice(0, 120)})`; } };
-  console.log("| Kind | Tool | What | Same thing | Beside it | Deleted | Never read | Another agent read it | A client that says nothing of itself |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+  console.log("| Kind | Tool | What | Same thing | Beside it | Deleted | Never read | Another agent read it | It read another part | A client that says nothing of itself |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const c of CASES) {
     if (only && !`${c.kind} ${c.tool}`.includes(only)) continue;
     const gone = c.gone ? await say(c, "gone") : "";
-    console.log(`| ${c.kind} | ${c.tool} | ${c.what} | ${await say(c, "same")} | ${await say(c, "beside")} | ${gone} | ${await say(c, "same", "unread")} | ${await say(c, "same", "other")} | ${await say(c, "same", "stale", { none: true })} |`);
+    console.log(`| ${c.kind} | ${c.tool} | ${c.what} | ${await say(c, "same")} | ${await say(c, "beside")} | ${gone} | ${await say(c, "same", "unread")} | ${await say(c, "same", "other")} | ${await say(c, "same", "cut")} | ${await say(c, "same", "stale", { none: true })} |`);
   }
   await S.stop();
 }

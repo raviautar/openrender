@@ -233,6 +233,7 @@ async function run(kind, seed) {
       const file = ahead === "file" || /what is (in|on) /.test(res.s);      // a file is named, not quoted
       if (does === "undo" ? x[0] !== who && !a.put.has(x) : x[0] !== who && !a.known.has(x) && !told.has(x) && !file) bad(`${x} went with ${who}'s ${does}, and ${who} was never shown it`);
       took.set(x, { who, t });
+      if (file) a.known.add(x);
     }
     for (const x of back) {
       const last = took.get(x);
@@ -242,6 +243,7 @@ async function run(kind, seed) {
       if (!ahead && last.who !== who && last.t > a.readAt && !(a.known.has(x) && told.has(x))) bad(`${x} came back with ${who}'s write, after ${last.who} took it out`);
     }
     for (const x of told) a.known.add(x);
+    if (ahead && !res.no) a.readAt = t;      // it was told what changed there
   }
   fs.rmSync(path.join(S.dataDir, "artifacts", id), { recursive: true, force: true });      // thousands of them would fill a disk
 }
