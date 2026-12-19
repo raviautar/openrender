@@ -8,7 +8,8 @@
 
 import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { wheelZoom } from "./view.js";
-import { applyBoardOps, invertBoardOps, normalize, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { applyBoardOps, normalize, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { undoOf } from "./board-undo.js";
 import { initPageList } from "./page-list.js";
 import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
@@ -376,31 +377,32 @@ function afterData() {
   render();
 }
 
-// ---------- edits: shown at once, sent in order, undone by their inverse
+// ---------- edits: shown at once, sent in order, undone by what takes back just them (board-undo.js)
 
 function commit(ops, { record = true, label, quiet = false } = {}) {
   if (S.readOnly || !ops.length) return false;
-  let out, inverse = null;
+  let out;
   try {
     out = applyBoardOps(S.data, ops, { defaultPage: S.pageId });
-    if (record) inverse = invertBoardOps(S.data, ops);
   } catch (e) {
     if (!quiet) toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
     return false;
   }
-  S.data = out.board;
-  const batch = { ops, sent: false };
-  S.pending.push(batch);
-  if (record) {
-    batch.entry = { ops, inverse, label };
-    S.undo.push(batch.entry);
+  const undo = record && undoOf(S.data, out.board);
+  put(ops, out.board, undo ? { undo, label, ops } : null);
+  if (undo) {
+    S.undo.push(S.pending.at(-1).entry);
     if (S.undo.length > 300) S.undo.shift();
     S.redo.length = 0;
   }
+  return out;
+}
+function put(ops, board, entry) {
+  S.data = board;
+  S.pending.push({ ops, entry, sent: false });
   S.previewOps = null;
   afterData();
   send();
-  return out;
 }
 
 async function send() {
@@ -434,21 +436,22 @@ async function send() {
   } finally { S.sending = false; }
 }
 
-function undo() {
-  const e = S.undo.pop();
+// A step back or forward: it takes back what the step changed and is still so, and what it took back is the way back.
+function step(from, to, verb) {
+  const e = from.pop();
   if (!e) return;
-  if (!e.inverse?.length || !commit(e.inverse, { record: false, quiet: true })) { toast("Can't undo that: it was changed since", { error: true }); return; }
-  S.redo.push(e);
+  let board = null;
+  try { board = applyBoardOps(S.data, [e.undo]).board; } catch {}
+  const back = board && undoOf(S.data, board);
+  if (back) {
+    const entry = { undo: back, label: e.label };
+    to.push(entry);
+    put([e.undo], board, entry);
+  } else toast(`Can't ${verb} that: it was changed since`, { error: true });
   keepHistory();
 }
-
-function redo() {
-  const e = S.redo.pop();
-  if (!e) return;
-  if (!commit(e.ops, { record: false, quiet: true })) { toast("Can't redo that: it was changed since", { error: true }); return; }
-  S.undo.push(e);
-  keepHistory();
-}
+const undo = () => step(S.undo, S.redo, "undo");
+const redo = () => step(S.redo, S.undo, "redo");
 
 // The undo list kept over a reload: the last 100 steps, in this tab's session storage, with the revision of
 // whiteboard.json they lead to. Read back only while the file is still at that revision (a change made
@@ -462,7 +465,7 @@ function keepHistory() {
 }
 function saveHistory(force = false) {
   if (S.pending.length && !force) { keepHistory(); return; }
-  const pack = (e) => ({ ops: e.ops, inverse: e.inverse, label: e.label });
+  const pack = (e) => ({ undo: e.undo, label: e.label });
   try {
     if (!S.undo.length && !S.redo.length) sessionStorage.removeItem(histKey());
     else sessionStorage.setItem(histKey(), JSON.stringify({ rev: S.rev, undo: S.undo.slice(-100).map(pack), redo: S.redo.slice(-100).map(pack) }));
@@ -474,8 +477,9 @@ function restoreHistory() {
   try { h = JSON.parse(sessionStorage.getItem(histKey()) || "null"); } catch {}
   if (!h) return;
   if (h.rev !== S.rev) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
-  S.undo = h.undo || [];
-  S.redo = h.redo || [];
+  const ok = (l) => (Array.isArray(l) ? l.filter((e) => e?.undo) : []);
+  S.undo = ok(h.undo);
+  S.redo = ok(h.redo);
 }
 addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
 
