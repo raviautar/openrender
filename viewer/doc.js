@@ -121,7 +121,7 @@ export async function startDoc(A, ctx) {
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
     onSuggestTyped: (sel) => side.onSuggestTyped(sel),
     onSuggestCompose: (sel, text) => side.onSuggestCompose(sel, text),
-    onComposed: () => sync.composed(),
+    onComposed: (late) => { if (late) side.refresh(); sync.composed(); },
   });
 
   const bars = initDocBars({

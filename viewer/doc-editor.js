@@ -1194,9 +1194,11 @@ export function createEditor(root, opts = {}) {
     remember();          // the pause that ends a step may have come while composing
     onInput({ inputType: "insertCompositionText" });
   });
-  // What waited for the composing to end (an agent's words to merge in: drawing the line again would break it off).
-  root.addEventListener("compositionend", () => opts.onComposed?.());
-  root.addEventListener("focusout", () => setTimeout(() => { if (E.composing && !root.contains(document.activeElement)) { E.composing = false; opts.onComposed?.(); } }, 0));
+  // What waited for the composing to end: an agent's words to merge in, and the line's new marks (late). Drawing the
+  // line again would break it off.
+  const composed = () => { const late = E.late; E.late = false; opts.onComposed?.(late); };
+  root.addEventListener("compositionend", composed);
+  root.addEventListener("focusout", () => setTimeout(() => { if (E.composing && !root.contains(document.activeElement)) { E.composing = false; composed(); } }, 0));
   root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
 
   function onInput(e) {
@@ -1976,15 +1978,24 @@ export function createEditor(root, opts = {}) {
   }
 
   function setDecorations(map) {
+    // The line letters are being composed in stays as it is drawn, marks and all, until they are done (composed).
+    const here = E.composing ? (E.compStart || E.lastSel)?.a.bid : null;
+    if (here) { const was = E.decos.get(here); map = new Map(map); if (was) map.set(here, was); else map.delete(here); E.late = true; }
     E.decos = map;
     const sel = getSel();
     const focused = sel && (root.contains(document.activeElement) || document.activeElement === root);
     let touched = false;
     for (const b of E.blocks) {
       const el = E.els.get(b.id);
-      if (el && el._sig !== sigOf(b)) { draw(b); touched = true; }
+      if (el && b.id !== here && el._sig !== sigOf(b)) { draw(b); touched = true; }
     }
-    if (touched) { numberAll(); applyVisibility(); if (focused) setSel(sel.a, sel.f); }
+    if (touched) { numberAll(); applyVisibility(); if (focused && !here) setSel(sel.a, sel.f); }
+  }
+  // A suggestion has its id from the server: its words on the page go by it at once, so the caret in them is found by it.
+  function renameMark(old, id) {
+    for (const el of root.querySelectorAll(`[data-sg="${CSS.escape(old)}"]`)) el.dataset.sg = id;
+    for (const d of E.decos.values()) for (const m of [...(d.marks || []), ...(d.inserts || [])]) if (m.data.sg === old) m.data.sg = id;
+    for (const p of [E.compStart?.a, E.compStart?.f]) { if (p?.ins === old) p.ins = id; if (p?.past) p.past = p.past.map((x) => (x === old ? id : x)); }
   }
   function setGhosts(list) { E.ghosts = list; placeGhosts(); }
 
@@ -2031,7 +2042,7 @@ export function createEditor(root, opts = {}) {
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
+    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },

@@ -1075,8 +1075,7 @@ export function initDocSide(ctx) {
           if (r.removed) { if (!S.sync.has(old)) S.items = S.items.filter((x) => x !== s); continue; }
           if (had) continue;
           s.id = r.id;
-          // Its words on the page go by the new id at once: the caret in them is found by it.
-          for (const el of E.root.querySelectorAll(`[data-sg="${CSS.escape(old)}"]`)) el.dataset.sg = r.id;
+          E.renameMark(old, r.id);
           // Taken back while it was being sent.
           if (!S.items.includes(s)) { S.gone.delete(s.cid); takeBack(s.id); continue; }
           if (S.active?.id === old) S.active.id = r.id;

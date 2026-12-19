@@ -46,7 +46,7 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
   // Every function the editor hands out is either one of these, which change nothing, or is called below.
   const SAFE = {
     byId: 1, indexOf: 1, markdown: 1, getSel: 1, setSel: 1, caret: 1, caretRect: 1, restoreSel: 1, plainLen: 1, readRuns: 1, txOf: 1, state: 1, span: 1,
-    selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1,
+    selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1, renameMark: 1,
     // Loading a tab or an edit from elsewhere, and the plumbing around a change.
     setBlocks: 1, leave: 1, leave: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, changed: 1,
   };
@@ -375,6 +375,27 @@ test("Android: composing that began with no known caret is still a suggestion, a
   assert.ok(d.input("insertParagraph", null, { isComposing: true }).defaultPrevented);
   fire(d.root, "compositionend", { data: "" });
   assert.equal(d.md(), "hello\n");
+});
+test("Android: a word being composed stays when the save of the words before it comes back", async () => {
+  const d = suggesting("Say\n");
+  d.caret(0, 3); d.type(" "); d.compose(0, 4, 4, ["hey"]); d.type(" ");
+  await d.compose(0, 8, 8, ["y", "yo"], { during: () => d.side.flushSuggestions() });
+  assert.deepEqual([d.shown(), d.suggestions(), d.caretAt()], ["Say[ hey yo]", [["", " hey yo"]], 10]);
+});
+test("a word being composed stays when a comment or a suggestion lands on its line, and they show once it is done", () => {
+  for (const suggest of [false, true]) {
+    const d = openDoc("Say hello\n\nNext\n", { suggest });
+    d.caret(0, 9);
+    d.compose(0, 9, 9, [" yo"], { during: () => {
+      d.threads.comments().push({ id: "c9", resolved: false, messages: [{ id: "m", author: { name: "Bo", kind: "person" }, text: "hm" }], anchor: { tab: "t1", quote: "Say", before: "", after: " hello" } });
+      d.theirs({ text: " well", before: "Say", after: " hello" });
+      d.theirs({ text: " one", before: "Next", after: "" });
+      assert.equal(d.shown(1), "Next[ one]", "another line shows it at once");
+    } });
+    assert.equal(d.shown(), suggest ? "Say[ well] hello[ yo]" : "Say[ well] hello yo");
+    assert.ok(d.root.querySelector("[data-thread=c9]"));
+    assert.equal(d.md(), suggest ? "Say hello\n\nNext\n" : "Say hello yo\n\nNext\n");
+  }
 });
 
 // ---------- any order of typing, deleting and selecting: the line without its struck words reads as if it had been
