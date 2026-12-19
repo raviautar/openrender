@@ -483,11 +483,10 @@ function chartFlags(ch, op) {
   if (op.byRows !== undefined) { if (op.byRows) ch.byRows = true; else delete ch.byRows; }
 }
 
-// Undo ops waiting while someone else puts in or takes out rows or columns (changed.shifts), or gives a sheet another
-// name ({sheet, from, to}): the same ops for where everything is now. What was in deleted rows or columns drops out.
-export const shiftUndo = (model, ops, move) => carry([move], ops, namesIn(model)).ops;
-// The same for a list of steps {undo}, the next one to undo last. Each step is about the sheet as undoing the ones
-// after it leaves it, so the move is seen from there: below rows I put in, it was higher up before they were.
+// Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
+// (changed.shifts), or gives a sheet another name ({sheet, from, to}): their ops go to where everything is now, and what
+// was in deleted rows or columns drops out. Each step is about the sheet as undoing the ones after it leaves it, so the
+// move is seen from there: below rows I put in, it was higher up before they were.
 // since: how many of the last steps were made after the move; those stay.
 export function shiftSteps(model, steps, move, since = 0) {
   const names = namesIn(model);

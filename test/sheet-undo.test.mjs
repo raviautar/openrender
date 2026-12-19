@@ -1,7 +1,7 @@
 // Undo in sheets takes back the person's own change and nothing an agent or someone else did meanwhile.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, shiftUndo, shiftSteps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
+import { applySheetOps, shiftSteps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 function book() {
@@ -144,9 +144,9 @@ test("undo goes to where my cells are after someone else put in or took out rows
       const m = book();
       const done = applySheetOps(m, mine);
       const { changed } = applySheetOps(m, theirs);
-      let undo = done.undo;
-      for (const sh of changed.shifts) undo = shiftUndo(m, undo, sh);
-      applySheetOps(m, clone(undo));
+      const step = { undo: done.undo };
+      for (const sh of changed.shifts) shiftSteps(m, [step], sh);
+      applySheetOps(m, clone(step.undo));
       const want = book();
       applySheetOps(want, theirs);
       assert.deepEqual(sorted(m), sorted(want), `${name}, after ${theirs[0].op}`);
