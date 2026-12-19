@@ -26,7 +26,7 @@
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
+import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
 import { OpError, randomId } from "./canvas-ops.js";
@@ -241,7 +241,7 @@ function applyOne(d, op, ctx, undo) {
     case "slide.html": {
       const s = slideOf(d, op.slide ?? op.file);
       if (typeof op.html !== "string") throw new Error("html is the slide's whole file");
-      const was = text(s.file), html = slideFromHtml(op.html);
+      const was = text(s.file), html = slideFromHtml(op.html, bodyClass(was));
       write.set(s.file, html);
       // A whole slide written with another layout's body is that layout now.
       const layout = LAYOUT_IDS.find((l) => new RegExp(`<body[^>]*\\blayout-${l}(?![\\w-])`, "i").test(html));

@@ -343,9 +343,9 @@ export function layoutHtml(id, text = null) {
 }
 
 // html given for a slide: a whole file is kept (support.js added when it has none); a fragment of markup is put in
-// a slide's body.
-export function slideFromHtml(html) {
-  const s = String(html ?? "");
+// a slide's body, which keeps the classes given (its layout's: those the slide had) when the markup has no <body> of its own.
+export function slideFromHtml(html, classes = "") {
+  const s = String(html ?? ""), bare = (cls) => cls.split(/\s+/).filter((c) => c && !/["<>]/.test(c) && c !== "slide").join(" ") || null;
   if (/<!doctype\s|<html[\s>]/i.test(s)) {
     if (/support\.js/.test(s)) return s;
     if (/<\/head>/i.test(s)) return s.replace(/<\/head>/i, `<script src="./support.js"></script>\n</head>`);
@@ -354,9 +354,9 @@ export function slideFromHtml(html) {
   const body = /<body([^>]*)>([\s\S]*?)(?:<\/body>|$)/i.exec(s);
   if (body) {
     const cls = /class\s*=\s*"([^"]*)"/i.exec(body[1])?.[1] || "";
-    return slideDoc(body[2], { cls: cls.split(/\s+/).filter((c) => c && c !== "slide").join(" ") || null });
+    return slideDoc(body[2], { cls: bare(cls) });
   }
-  return slideDoc(s.trim());
+  return slideDoc(s.trim(), { cls: bare(classes) });
 }
 
 // Whether a slide's text is its layout as it was made (nobody has typed in it yet).
