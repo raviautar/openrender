@@ -143,9 +143,29 @@ test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview
   assert.ok(s.includes(`<a:path w="${cx}" h="${cy}">`) && s.includes(`<a:pt x="${cx}" y="${cy / 2}"/>`), s.slice(s.indexOf("<a:custGeom>"), s.indexOf("<a:custGeom>") + 300));
 });
 
+test("a PDF of pictures: as big on paper however sharp, and its title in any letters", () => {
+  const pdf = (scale) => pdfOfPngs([{ png: png(200, 100), scale }], { title: "Plan für Köln 🚀" }).toString("latin1");
+  assert.match(pdf(1), /MediaBox \[0 0 150 75\]/);
+  assert.match(pdf(2), /MediaBox \[0 0 75 37\.5\]/);
+  const hex = /\/Title <feff([0-9a-f]+)>/.exec(pdf(1))[1];
+  assert.equal(Buffer.from(hex, "hex").swap16().toString("utf16le"), "Plan für Köln 🚀");
+  assert.match(pdfOfPngs([{ png: png(2, 2) }], { title: "A (b) \\ c" }).toString("latin1"), /\/Title \(A \\\(b\\\) \\\\ c\)/);
+});
+
+const deckOf = async (slides) => { const a = await api("POST", "/api/artifacts", { type: "slides", title: "Deck für alle" }); await api("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: slides.map((s) => ({ op: "slide.add", ...s })) }); return a.id; };
+const box = (css, text = "Words") => `<div style="position:absolute;left:100px;top:100px;width:600px;height:300px;font-size:40px;${css}">${text}</div>`;
+
 test("PowerPoint: an item with a list in it keeps its number and its styled words together", chrome, async () => {
   const id = await deckOf([{ html: '<ol style="font-size:30px"><li>One</li><li>Two <b>bold</b> words<ul><li>In</li></ul></li><li><b>Three</b> too<ul><li>In</li></ul></li></ol>' }]);
   const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), all = parts(z).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => part(z, n)).join("");
   const said = [...all.matchAll(/<p:sp>.*?<\/p:sp>/gs)].map(([s]) => [(/buAutoNum type="arabicPeriod"(?: startAt="(\d+)")?/.exec(s) || []).slice(0, 2).map((v, i) => (i ? v || "1" : "n"))[1] || "", [...s.matchAll(/<a:t>(.*?)<\/a:t>/gs)].map((m) => m[1]).join("")]);
   for (const [n, t] of [["1", "One"], ["2", "Two bold words"], ["3", "Three too"]]) assert.ok(said.some(([a, b]) => a === n && b === t), `${n}. ${t} in ${JSON.stringify(said)}`);
+});
+
+test("a design's PDF is twice as sharp as the screen", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "design", title: "D" });
+  await api("POST", `/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "One.dc.html", html: "<main>Hi</main>", entry: { x: 0, y: 0, w: 390, h: 400, title: "One" } }] });
+  const pdf = (await bytes(`/api/artifacts/${a.id}/export?format=pdf`)).toString("latin1");
+  const w = Number(/\/Subtype \/Image \/Width (\d+)/.exec(pdf)[1]), paper = Number(/MediaBox \[0 0 ([\d.]+)/.exec(pdf)[1]);
+  assert.equal(Math.round(w / (paper / 0.75)), 2);
 });
