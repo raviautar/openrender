@@ -182,7 +182,9 @@ const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes((() => { try { return
 // Every command is a process of its own, so the agent it works for is told by what runs it: what one command read, the next
 // one may write over, and what somebody changed in between it may not (lib/unseen.mjs). Only a hash of it is sent.
 const CALL = crypto.randomUUID();
-const SESSION = `c${crypto.createHash("sha256").update([process.env.OPENRENDER_SESSION, process.env.CLAUDE_CODE_SESSION_ID, process.env.CODEX_THREAD_ID, process.env.TERM_SESSION_ID].find(Boolean) || `shell ${os.userInfo().username}`).digest("hex").slice(0, 20)}`;
+const AGENT_OF = [process.env.OPENRENDER_SESSION, process.env.CLAUDE_CODE_SESSION_ID, process.env.CODEX_THREAD_ID].find(Boolean);
+// A shell that names no agent session is told from another one, but what it makes isn't said to be made together: shell-.
+const SESSION = `${AGENT_OF ? "c" : "shell-"}${crypto.createHash("sha256").update(AGENT_OF || process.env.TERM_SESSION_ID || `shell ${os.userInfo().username}`).digest("hex").slice(0, 20)}`;
 const flagOf = (argv, name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1] || ""; };
 let confirm = null, force = false;      // --confirm <code>: what a refusal gave, to go ahead; --force goes ahead over anything
 

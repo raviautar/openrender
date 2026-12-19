@@ -851,7 +851,8 @@ export function authorPart(md) {
 }
 
 // A generated line that changes with the system's files: one that isn't known may be from before they did, so it isn't kept.
-const GEN_LINE = /^- (`(api\/)?[^`]+`: |Components: |Font: )/;
+// (An export names the files without project/, so its line on code isn't one that is known either.)
+const GEN_LINE = /^- (`(api\/)?[^`]+`: |Components: |Font: |In code: load `(project\/)?tokens\.css`)/;
 // The lines of somebody's own among the generated ones: one written in there, or a generated one whose words were changed.
 // was: the README before this write, which holds what was generated. Without one to go by, none are known. They go in front
 // with the rest of what is the author's, for the generated part is written anew on every save.

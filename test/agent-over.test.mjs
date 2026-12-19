@@ -65,3 +65,78 @@ test("a render made from another, from a file or as a copy is the agent's own un
     await assert.rejects(write("Again"), (e) => { assert.equal(e.status, 409, `${tool}: ${e.message}`); assert.match(e.message, type === "slides" ? /what is on the slide/ : new RegExp(W)); return true; });
   }
 });
+
+const why = (p) => p.then(() => "", (e) => e.message);
+test("a sheet's columns moved since the read: a formula, a sort and a filter that name them are asked about too", async () => {
+  const P = people(S), { me } = P;
+  for (const [what, write, now] of [
+    ["a formula", (id) => ["set_cells", { id, range: "A6", values: [["=SUM(B2:B4)"]] }], /=SUM\(B2:B4\) is =SUM\(C2:C4\) now/],
+    ["a formula put in one cell", (id) => ["edit_sheet", { id, ops: [{ op: "cells.put", sheet: "s1", cells: { A6: { f: "=SUM(B2:B4)" } } }] }], /is =SUM\(C2:C4\) now/],
+    ["a sort", (id) => ["edit_sheet", { id, ops: [{ op: "sort", sheet: "s1", range: "A1:C4", header: true, by: [{ col: "B" }] }] }], /B is C now/],
+    ["a filter", (id, t) => ["edit_sheet", { id, ops: [{ op: "filter.set", table: t, col: "B", test: "gt", value: 1 }] }], /B is C now/],
+  ]) {
+    const a = P.agent(), id = await me.make("sheet");
+    await me.sheet(id, { op: "cells.set", at: "A1", values: [["Name", "Price", "Qty"], ["a", 1, 5], ["b", 2, 6], ["c", 3, 7]] }, { op: "table.add", range: "A1:C4", name: "T" });
+    const table = (await me.call("GET", `${me.at(id)}/sheet`)).sheets.s1.tables[0].id;
+    await a.run("get_sheet", { id });
+    await me.sheet(id, { op: "cols.insert", at: "B", count: 1 }, { op: "cells.set", at: "B1", values: [["Code"], [7], [8], [9]] });
+    const [tool, args] = write(id, table), said = await why(a.run(tool, args));
+    assert.match(said, now, `${what}: ${said}`);
+    assert.match(said, /Read it again/, what);
+  }
+  // A row put in below all of it moves nothing the agent names.
+  const a = P.agent(), id = await me.make("sheet");
+  await me.sheet(id, { op: "cells.set", at: "A1", values: [["Price"], [1], [2]] });
+  await a.run("get_sheet", { id });
+  await me.sheet(id, { op: "rows.insert", at: 20, count: 1 });
+  await a.run("set_cells", { id, range: "B2", values: [["=SUM(A2:A3)"]] });
+});
+
+test("an agent's undo of its own rows isn't somebody else moving them", async () => {
+  const P = people(S), { me } = P, a = P.agent(), id = await me.make("sheet");
+  await me.sheet(id, { op: "cells.set", at: "A1", values: [["Price"], [1], [2]] });
+  await a.run("get_sheet", { id });
+  await a.run("edit_sheet", { id, ops: [{ op: "rows.insert", sheet: "s1", at: 2, count: 1 }] });
+  await a.run("undo_change", { id });
+  await a.run("set_cells", { id, range: "B2", values: [["one"]] });
+});
+
+test("a width the sheet chose itself is nobody's; one a person set is asked about", async () => {
+  const P = people(S), { me } = P, a = P.agent(), b = P.agent({ name: "Other" }), id = await me.make("sheet");
+  await me.sheet(id, { op: "cells.set", at: "A1", values: [["Note", "Item"], ["x", "Tea"], ["y", "Jam"], ["z", "Oil"], ["u", "Nut"]] });
+  await a.run("get_sheet", { id });
+  await b.run("get_sheet", { id });
+  await b.run("set_cells", { id, range: "A4", values: [["a note longer than the column"]] });
+  assert.equal(Object.values((await me.call("GET", `${me.at(id)}/sheet`)).sheets.s1.cols)[0]?.fit, true, "A was widened by itself");
+  await a.run("set_cells", { id, range: "A5", values: [["a note that is longer again than the other"]] });
+  await me.sheet(id, { op: "cols.resize", at: "B", count: 1, size: 333 });
+  assert.match(await why(a.run("edit_sheet", { id, ops: [{ op: "cols.resize", sheet: "s1", at: "B", count: 1, size: 90 }] })), /the size of col B/);
+});
+
+test("a refusal's confirm is taken by the very tool that was refused", async () => {
+  const P = people(S), { me } = P, a = P.agent(), id = await me.make("whiteboard");
+  await me.board(id, { op: "page.add", page: { id: "p2", name: "Two" } }, { op: "page.add", page: { id: "p3", name: "Three" } });
+  await a.run("get_whiteboard", { id });
+  await me.board(id, { op: "page.update", id: "p3", set: { parent: "p2" } });
+  const said = await why(a.run("move_page", { id, page: "p3", parent: "p1" })), code = /confirm: "(\w+)"/.exec(said)?.[1];
+  assert.ok(code, said);
+  await a.run("move_page", { id, page: "p3", parent: "p1", confirm: code });
+  // A tool whose arguments don't list it takes one all the same; a read has no use for it.
+  await a.run("add_page", { id, name: "Four", confirm: "abcdef123456" });
+});
+
+test("query_source: only the rows that were shown in full count as read", async () => {
+  const P = people(S), { me } = P, set = (id, n, v) => me.call("POST", `${me.at(id)}/dash/rows`, { path: `notes/r${n}`, op: "set", data: v });
+  const over = (a, id, n) => why(a.run("edit_dashboard", { id, writes: [{ op: "set", path: `data/notes/r${n}`, data: { words: "Agent" } }] }));
+  for (const [what, args, seen, unseen] of [
+    ["from the fourth on", { offset: 3 }, 4, 1], ["the first two", { limit: 2 }, 2, 3], ["one with a long text", {}, 1, 5],
+    ["another source tried", { source: { kind: "store", path: "notes" } }, null, 1],
+  ]) {
+    const a = P.agent(), id = await me.make("data");
+    await me.dash(id, { op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } });
+    for (let n = 1; n <= 5; n++) await set(id, n, { words: n === 5 ? "long ".repeat(200) : `Row ${n}` });
+    await a.run("query_source", { id, dataset: "notes", ...args });
+    assert.match(await over(a, id, unseen), /haven't seen/, what);
+    if (seen) assert.equal(await over(a, id, seen), "", what);
+  }
+});

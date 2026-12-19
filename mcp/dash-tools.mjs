@@ -237,12 +237,12 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     async query_source({ id: aid, dataset, params, source, limit = 20, offset = 0 }) {
       await dashOf(aid);
       if (typeof dataset !== "string" || !dataset) throw new ToolError("dataset is a dataset's id");
-      const r = await client.call("POST", `${base(aid)}/source/${enc(dataset)}?read=${Math.max(1, Math.min(500, Number(limit) || 20))}`, { params: params || {}, ...(source ? { source } : {}), ...as() });
+      const n = Math.max(1, Math.min(500, Number(limit) || 20)), skip = Math.max(0, Math.floor(Number(offset) || 0));
+      const r = await client.call("POST", `${base(aid)}/source/${enc(dataset)}?read=${n}&offset=${skip}&cut=${n > 1 ? LONG : 0}`, { params: params || {}, ...(source ? { source } : {}), ...as() });
       if (r.status === "missing") {
         const there = Object.keys((await client.call("GET", base(aid))).datasets || {});
         throw new ToolError(`no dataset ${dataset}; ${there.length ? `the datasets are ${there.join(", ")}` : "there is none yet: edit_dashboard writes one"}`);
       }
-      const n = Math.max(1, Math.min(500, Number(limit) || 20)), skip = Math.max(0, Math.floor(Number(offset) || 0));
       // Long cells are cut so that many rows fit; asked for one by one they come whole.
       const cut = (v) => (n > 1 && typeof v === "string" && v.length > LONG ? `${v.slice(0, LONG)}… (${v.length} characters; limit 1 shows it whole)` : v);
       const out = { status: r.status, ...(r.message ? { message: r.message } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
