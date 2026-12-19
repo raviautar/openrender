@@ -142,3 +142,10 @@ test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview
   const [, cx, cy] = /<a:ext cx="(\d+)" cy="(\d+)"\/><\/a:xfrm><a:custGeom>/.exec(s);
   assert.ok(s.includes(`<a:path w="${cx}" h="${cy}">`) && s.includes(`<a:pt x="${cx}" y="${cy / 2}"/>`), s.slice(s.indexOf("<a:custGeom>"), s.indexOf("<a:custGeom>") + 300));
 });
+
+test("PowerPoint: an item with a list in it keeps its number and its styled words together", chrome, async () => {
+  const id = await deckOf([{ html: '<ol style="font-size:30px"><li>One</li><li>Two <b>bold</b> words<ul><li>In</li></ul></li><li><b>Three</b> too<ul><li>In</li></ul></li></ol>' }]);
+  const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), all = parts(z).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => part(z, n)).join("");
+  const said = [...all.matchAll(/<p:sp>.*?<\/p:sp>/gs)].map(([s]) => [(/buAutoNum type="arabicPeriod"(?: startAt="(\d+)")?/.exec(s) || []).slice(0, 2).map((v, i) => (i ? v || "1" : "n"))[1] || "", [...s.matchAll(/<a:t>(.*?)<\/a:t>/gs)].map((m) => m[1]).join("")]);
+  for (const [n, t] of [["1", "One"], ["2", "Two bold words"], ["3", "Three too"]]) assert.ok(said.some(([a, b]) => a === n && b === t), `${n}. ${t} in ${JSON.stringify(said)}`);
+});
