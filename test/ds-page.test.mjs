@@ -497,8 +497,9 @@ test("reading again changes nothing when nothing changed, under unsaved words or
   assert.ok(section() !== was, "drawn again");
   assert.ok(p.hex("foam"));
   was = section();
-  p.type(p.book(), " One.");
+  // (The write first: on a busy computer it takes longer than the words wait to be saved.)
   await p.agent({ "tokens.json": tokens() });
+  p.type(p.book(), " One.");
   await p.page.refreshIfChanged();
   assert.ok(section() === was, "not drawn again");
   await until(() => p.readme() === "Be calm. One.", "the words to be saved");
