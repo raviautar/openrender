@@ -285,6 +285,26 @@ test("New, With a design system: pick one and what to make; it can be the defaul
   await call("PUT", "/api/defaults", { designSystem: null });
 });
 
+test("by ear and by keyboard: one named list, a number for what a search left, a name on every button, and the drawer over the page keeps the focus", async () => {
+  const list = $("#results"), said = () => $(".say")?.textContent || "";
+  assert.equal(list.getAttribute("aria-live"), null, "the whole list isn't read out at every change");
+  assert.deepEqual([list.getAttribute("role"), list.getAttribute("aria-label")], ["list", "Renders"]);
+  const cards = [...list.children];
+  assert.ok(cards.length && cards.every((c) => c.getAttribute("role") === "listitem"));
+  for (const t of $$("#results .thumb")) assert.equal(t.getAttribute("aria-hidden"), "true", "a picture's small print isn't the render's name");
+  for (const b of $$("button, a[href]")) assert.ok(b.getAttribute("aria-label") || b.textContent.trim(), b.outerHTML.slice(0, 120));
+  assert.equal($("a").id, "skip", "first for Tab");
+  type($("#search"), "plan");
+  await until(() => /^\d+ renders?$/.test(said()), "the number");
+  type($("#search"), "nothing like this");
+  await until(() => /^Nothing matches/.test(said()), "that there are none");
+  $("#search").dispatchEvent(ev("keydown", { key: "Escape" }));
+  click($("#nav-open"));
+  assert.equal($(".main").inert, true);
+  click($("#scrim"));
+  assert.equal($(".main").inert, false);
+});
+
 test("what shows, as plain rules", () => {
   const now = new Date(2026, 11, 19, 9, 0);
   const a = (o) => ({ id: "x", title: "T", type: "doc", updatedAt: now.toISOString(), ...o });

@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { makeWindow } from "./fake-dom.mjs";
+import { makeWindow, pressKey } from "./fake-dom.mjs";
 import * as B from "../viewer/board-source.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,19 +43,27 @@ globalThis.fetch = async (url, init = {}) => {
 let current = null;            // the page shown: what the globals are
 const bus = (set) => ({ addEventListener: (t, fn) => { (set[t] ||= []).push(fn); }, removeEventListener: (t, fn) => { set[t] = (set[t] || []).filter((x) => x !== fn); } });
 
+class SVGElement0 {}
 class Observer { observe() {} unobserve() {} disconnect() {} }
 Object.assign(globalThis, {
-  ResizeObserver: Observer, IntersectionObserver: Observer,
+  ResizeObserver: Observer, IntersectionObserver: Observer, SVGElement: SVGElement0,
   CSS: { escape: (s) => String(s), supports: () => true },
   innerWidth: 1200, innerHeight: 800, matchMedia: (q) => ({ matches: !!current?.media?.(q), addEventListener() {} }),
-  requestAnimationFrame: (fn) => setTimeout(fn, 0), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),
-  KeyboardEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } },
+  requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (t) => clearTimeout(t), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),
+  KeyboardEvent: class {
+    constructor(type, o) { Object.assign(this, { code: "", shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, defaultPrevented: false }, o, { type }); }
+    preventDefault() { this.defaultPrevented = true; }
+    stopPropagation() { this._stopped ||= 1; }
+    stopImmediatePropagation() { this._stopped = 2; }
+  },
   window: globalThis,
 });
 
 export const ev = (type, o = {}) => ({ type, bubbles: true, cancelable: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; }, ...o });
 
 // ---------- a slide's frame
+
+const LOOK = { position: "static", display: "block", "font-size": "16px", "font-weight": "400", "font-family": "Arial", "line-height": "20px", color: "rgb(0, 0, 0)", "text-align": "left", "background-color": "rgba(0, 0, 0, 0)", opacity: "1" };
 
 function slideFrame(page, frame) {
   const win = { editing: null, path: null };
@@ -66,8 +74,8 @@ function slideFrame(page, frame) {
   const info = (path) => {
     const n = at(path);
     if (!n) return null;
-    const attrs = Object.fromEntries(["class", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].map((k) => [k, B.attrOf(n, k)]).filter(([, v]) => v != null));
-    return { path, tag: n.tag, rect: { x: 10, y: 10, w: 100, h: 40 }, style: B.attrOf(n, "style") || "", leaf: !B.kids(n).length, text: wordsAt(path), cs: {}, attrs, inherited: [], kids: B.kids(n).length };
+    const attrs = Object.fromEntries(["class", "alt", "aria-label", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].map((k) => [k, B.attrOf(n, k)]).filter(([, v]) => v != null));
+    return { path, tag: n.tag, rect: { x: 10, y: 10, w: 100, h: 40 }, style: B.attrOf(n, "style") || "", leaf: !B.kids(n).length, text: wordsAt(path), cs: { ...LOOK }, attrs, inherited: [], kids: B.kids(n).length };
   };
   function stop(keep = true) {
     const e = win.editing;
@@ -84,6 +92,10 @@ function slideFrame(page, frame) {
     if (m.type === "tree") out = B.kids(body).map(tree);
     else if (m.type === "info") out = info(m.path);
     else if (m.type === "rects") out = m.paths.map((p) => info(p)?.rect || null);
+    else if (m.type === "siblings") {
+      const p = m.path.slice(0, -1), kids = p.length ? B.kids(at(p)) : B.kids(body), rect = { x: 10, y: 10, w: 100, h: 40 };
+      out = at(m.path) ? { index: m.path.at(-1), kids: kids.map(() => ({ rect, z: 0, position: "static", display: "block" })), parent: { rect, display: "block", dir: "row", wrap: "nowrap", padding: [0, 0, 0, 0], border: [0, 0], cols: "none" } } : null;
+    }
     else if (m.type === "hit") out = [0];
     else if (m.type === "apply") { if (m.change.text != null) win.words.set(String(m.path), m.change.text); out = info(m.path); }
     else if (m.type === "edit") { stop(); win.editing = { path: m.path, before: wordsAt(m.path) || "" }; if (m.initial) win.type(m.initial); out = true; }
@@ -115,12 +127,21 @@ function slideFrame(page, frame) {
 
 // ---------- the page
 
-const SKELETON = `<div class="subbar"><div class="left"></div><div class="right"><button id="play-btn" hidden=""></button></div></div>
+const SKELETON = `<div class="subbar"><div class="left"></div><div class="right"><button id="play-btn" hidden=""></button><button id="panel-btn" hidden=""></button></div></div>
 <main id="stage"><div id="world"></div><div id="overlay"></div></main><div id="empty" hidden=""></div><div id="toolbar"></div>`;
 let visits = 0;
 
-export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null } = {}) {
-  const { document } = makeWindow();
+// A design's page is the same one with its own parts (viewer/design.js): its artboards are such frames too.
+const DESIGN = SKELETON.replace('<div class="left"></div>', `<div class="left"><div id="pages"><button id="page-button" aria-expanded="false"><span id="page-count"></span><span id="page-name"></span></button><ul id="page-list" hidden=""></ul></div></div>`)
+  .replace('<div id="world"></div>', '<div id="world"></div><div id="labels"></div>').replace('<div id="overlay"></div>', '<div id="overlay"><div class="marks"></div></div>').replace('id="stage"', 'id="stage" tabindex="0"')
+  + `<div id="zoom"><button id="zoom-button"></button><span id="zoom-value"></span><div id="zoom-menu" hidden=""><button data-zoom="in"></button><button data-zoom="fit"></button></div></div>`;
+export async function openDesign(base, id, opts = {}) {
+  const page = await openDeck(base, id, { ...opts, design: true });
+  return page;
+}
+
+export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null, design = false } = {}) {
+  const { document, win } = makeWindow();
   const listeners = {};
   const page = {
     base, net, storage, media, requests: [], closed: false, document, opened: [],
@@ -133,6 +154,8 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
     // A field written in, as typing does it: focused, its words there, an input event.
     write(el, text) { page.in(() => { el.focus(); el.value = text; el.dispatchEvent(ev("input")); }); },
     key: (key, o = {}) => page.in(() => document.dispatchEvent(ev("keydown", { key, code: "", target: document.body, ...o }))),
+    // The same key as a browser gives it, to what has the focus: the event, so whether the page took it can be asked.
+    press: (key, o = {}, target) => page.in(() => pressKey(document, key, o, { target, rest: listeners.keydown || [] })),
     undo: () => page.in(() => page.deck.history.undo()),
     redo: () => page.in(() => page.deck.history.redo()),
     toasts: () => page.all(".toast").map((t) => t.textContent),
@@ -180,16 +203,28 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   document.visibilityState = "visible";
   document.dispatchEvent = (e) => { for (const fn of [...(document._listeners.get(e.type) || [])]) fn(e); return true; };
   const create = document.createElement.bind(document);
-  document.createElement = (t) => { const e = create(t); if (t === "iframe") slideFrame(page, e); return e; };
-  document.body.innerHTML = SKELETON;
+  document.createElement = (t) => {
+    const e = create(t);
+    if (t === "iframe") slideFrame(page, e);
+    if (t === "canvas") e.getContext = () => ({ measureText: (s) => ({ width: String(s).length * 7 }), drawImage() {}, fillRect() {} });
+    return e;
+  };
+  document.fonts = { ready: Promise.resolve(), addEventListener() {} };
+  document.body.innerHTML = design ? DESIGN : SKELETON;
   current = page;
   Object.assign(globalThis, bus(listeners), {
-    document, localStorage: storage, location: { hash, search: "", pathname: `/a/${id}`, origin: base },
-    history: { replaceState: (_a, _b, h) => { globalThis.location.hash = h; } },
+    document, MutationObserver: win.MutationObserver, localStorage: storage, location: { hash, search: "", pathname: `/a/${id}`, origin: base },
+    history: { replaceState: (_a, _b, h) => { globalThis.location.hash = h; }, pushState: (_a, _b, h) => { globalThis.location.hash = h; } },
     open: (...a) => { page.opened.push(a); return page.popup === undefined ? {} : page.popup; },
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node", onLine: true } });
   await page.in(async () => {
+    if (design) {
+      const mod = await import(`../viewer/design.js?visit=${++visits}`);
+      await mod.startDesign({ id, type: "design" });
+      page.design = mod; page.D = mod.editorApi;
+      return;
+    }
     const mod = await import(`../viewer/slides.js?visit=${++visits}`);
     page.deck = await mod.startSlides({ id, type: "slides" }, {});
   });

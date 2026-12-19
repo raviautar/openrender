@@ -5,7 +5,7 @@
 // into the block at once (one undo step for each pause, as with words), and what an agent changes in the block while it
 // is open shows here too.
 
-import { icon, esc, toast, openMenu } from "./ui.js";
+import { icon, esc, toast, openMenu, glide } from "./ui.js";
 import { readArt, writeArt, csvOf, isArt, artAlt, cellNumber, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName } from "./doc-art.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
@@ -248,7 +248,7 @@ export function initDocArt(ctx) {
       const end = phone.matches ? P.el.getBoundingClientRect().top : (dock?.getClientRects().length ? dock.getBoundingClientRect().top : s.bottom) - 12;
       const low = phone.matches ? r.bottom : P.el.getBoundingClientRect().bottom;
       const dy = r.top < s.top + 8 ? r.top - s.top - 16 : low > end ? Math.min(low - end, r.top - s.top - 16) : 0;
-      if (dy) stage.scrollBy({ top: dy, behavior: "smooth" });
+      if (dy) stage.scrollBy({ top: dy, behavior: glide() });
     }));
   }
 

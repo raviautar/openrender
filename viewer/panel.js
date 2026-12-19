@@ -21,6 +21,9 @@ const NOTE_NAMES = { title1: ["Title", "text"], sticky: ["Sticky note", "sticky"
 const ITEM_NAMES = { sticky: ["Sticky note", "sticky"], text: ["Text", "text"], shape: ["Shape", "shape"], section: ["Section", "frame"], connector: ["Connector", "connector"], stroke: ["Drawing", "draw"], sticker: ["Sticker", "sticker"], image: ["Picture", "image"] };
 const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input" };
 const MAX_ROWS = 1500;
+const SIDES = { W: "Width", H: "Height" };
+const PARTS = { x: "across", y: "down", T: "top", R: "right", B: "bottom", L: "left", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left" };
+const TURN = { ArrowRight: 1, ArrowLeft: -1, Home: -1, End: 1 };
 
 // A board's common sizes (Properties > Board > Size).
 const BOARD_SIZES = [["Phone · 390 × 844", "390x844"], ["Phone small · 375 × 667", "375x667"], ["Tablet · 834 × 1194", "834x1194"],
@@ -33,7 +36,7 @@ export function initPanel(host, hooks = {}) {
   const design = host.kind === "design" || slides;
   const D = host.D;
   const inside = design ? D.inside : null;
-  const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Set(), tweaks: null, sides: {} };
+  const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Map(), tweaks: null, sides: {} };
 
   btn.hidden = false;
   btn.addEventListener("click", () => (P.el ? close() : open()));
@@ -57,14 +60,30 @@ export function initPanel(host, hooks = {}) {
     el.id = "side-panel";
     el.setAttribute("aria-label", "Properties");
     const tabs = slides ? [["properties", "Properties"], ["code", "Code"]] : design ? [["properties", "Properties"], ["code", "Code"], ["tweaks", "Tweaks"]] : [["properties", "Properties"]];
-    el.innerHTML = `<div class="sp-head"><div class="sp-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}</button>`).join("")}</div><span class="grow"></span>
-      <button type="button" class="icon-btn sp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="sp-body"></div>`;
+    el.innerHTML = `<div class="sp-head"><div class="sp-tabs" role="tablist" aria-label="Panel">${tabs.map(([k, l]) => `<button type="button" role="tab" id="sp-tab-${k}" aria-controls="sp-body" data-tab="${k}">${l}</button>`).join("")}</div><span class="grow"></span>
+      <button type="button" class="icon-btn sp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="sp-body" id="sp-body" role="tabpanel"></div>`;
     el.querySelector(".sp-tabs").addEventListener("click", (e) => {
       const t = e.target.closest("[data-tab]")?.dataset.tab;
       if (t) { P.tab = t; render(); }
     });
     el.querySelector(".sp-close").addEventListener("click", close);
-    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.target.closest("input, textarea, select")) { e.preventDefault(); close(); } });
+    el.addEventListener("keydown", (e) => {
+      // A layer that was clicked has the focus, but its keys are the design's: an arrow moves it, Return goes into it.
+      if (e.target.closest(".sp-layers") && !document.body.classList.contains("by-keys")) return;
+      if (e.key === "Escape" && !e.target.closest("input, textarea, select")) { e.preventDefault(); close(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tab = e.target.closest('[role="tab"]');
+      if (tab && TURN[e.key]) {
+        const i = tabs.findIndex(([k]) => k === tab.dataset.tab), n = tabs.length;
+        P.tab = tabs[e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + TURN[e.key] + n) % n][0];
+        render();
+        el.querySelector(`[data-tab="${P.tab}"]`).focus();
+      } else if (e.target.closest(".sp-layers")) { if (!onLayerKey(e)) return; }
+      // Someone on the keyboard is at this button: an arrow doesn't move what is selected behind the panel.
+      else if (!(TURN[e.key] || /^Arrow/.test(e.key)) || !document.body.classList.contains("by-keys")) return;
+      e.stopPropagation();
+      if (tab || e.target.closest(".sp-layers")) e.preventDefault();
+    });
     document.body.append(el);
     document.body.classList.add("side-open");
     btn.setAttribute("aria-pressed", "true");
@@ -78,12 +97,13 @@ export function initPanel(host, hooks = {}) {
 
   function render() {
     if (!P.el) return;
-    for (const b of P.el.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === P.tab));
+    for (const b of P.el.querySelectorAll(".sp-tabs [data-tab]")) { b.setAttribute("aria-selected", String(b.dataset.tab === P.tab)); b.tabIndex = b.dataset.tab === P.tab ? 0 : -1; }
     const body = P.el.querySelector(".sp-body");
+    body.setAttribute("aria-labelledby", "sp-tab-" + P.tab);
     // Typing in a field: leave it alone until it is done.
     if (body.contains(document.activeElement) && document.activeElement.matches("input:not([type=range]):not([type=checkbox]), textarea") && body.dataset.tab === P.tab && body.dataset.sig === sigNow()) return;
     const scroll = body.querySelector(".sp-layers")?.scrollTop ?? null;
-    const outer = body.scrollTop;
+    const outer = body.scrollTop, refocus = focusIn(body);
     body.dataset.tab = P.tab;
     body.dataset.sig = sigNow();
     body.replaceChildren();
@@ -91,6 +111,29 @@ export function initPanel(host, hooks = {}) {
     else if (P.tab === "code") renderCode(body);
     else renderTweaks(body);
     body.scrollTop = outer;
+    refocus();
+  }
+  // The panel is drawn again after every change: the focus goes back to the same layer (the one selected, if it was on
+  // that: its place in the list can have changed), or to the same control.
+  function focusIn(body) {
+    const at = document.activeElement;
+    if (!at || at === body || !body.contains(at)) return () => {};
+    if (at.closest(".sp-layers")) {
+      const r = at.closest(".layer[data-key]");
+      // (An element that moved is selected again a moment later than the list is there: until then it is still the one.)
+      const still = P.layerAt && (!r || (P.layerAt.on && Date.now() < P.layerAt.until && P.layerAt.put === r.dataset.key && !r.classList.contains("on")));
+      const was = still ? P.layerAt : r ? { key: r.dataset.key, on: r.classList.contains("on"), until: Date.now() + 2000 } : null;
+      return () => {
+        const rows = [...body.querySelectorAll(".layer[data-key]")], list = body.querySelector(".sp-layers");
+        const to = (was?.on && rows.find((x) => x.classList.contains("on") && x.dataset.key[0] === was.key[0])) || rows.find((x) => x.dataset.key === was?.key);
+        P.layerAt = was && { ...was, put: to?.dataset.key };
+        if (to) { rove(list, to); to.focus({ preventScroll: true }); } else { list?.setAttribute("tabindex", "-1"); list?.focus({ preventScroll: true }); }   // (its rows are on their way)
+      };
+    }
+    const sign = (x) => [x.localName, x.type, x.getAttribute("aria-label") || x.title || x.textContent.trim()].join("|");
+    const alike = () => [...body.querySelectorAll("button, input, select, textarea, [tabindex]")].filter((x) => sign(x) === want);
+    const want = sign(at), nth = alike().indexOf(at);
+    return () => { if (document.activeElement !== at) (alike()[nth] || alike()[0])?.focus({ preventScroll: true }); };
   }
   const sigNow = () => (inside?.active ? `${inside.state.file}|${inside.state.run}` : "");
 
@@ -100,6 +143,7 @@ export function initPanel(host, hooks = {}) {
     const list = document.createElement("div");
     list.className = "sp-layers";
     list.setAttribute("role", "tree");
+    list.setAttribute("aria-label", "Layers");
     let rows = 0;
     const add = (row) => { if (rows++ < MAX_ROWS) list.append(row); };
     const sel = selectedKeys();
@@ -139,6 +183,7 @@ export function initPanel(host, hooks = {}) {
     if (rows > MAX_ROWS) list.append(note(`and ${rows - MAX_ROWS} more`, 0));
     if (!rows && !(slides && !P.layers.get(host.file()))) list.append(note(slides ? "Nothing on this slide yet" : "Nothing on this page yet", 0));
     list.addEventListener("click", onLayerClick);
+    rove(list, list.querySelector(".layer.on") || list.querySelector(".layer[data-key]"));
     body.append(list);
     if (scroll != null) list.scrollTop = scroll;
     const onRow = list.querySelector(".layer.on");
@@ -173,13 +218,16 @@ export function initPanel(host, hooks = {}) {
     el.className = "layer" + (on ? " on" : "") + (made ? " made" : "");
     el.dataset.key = key;
     el.setAttribute("role", "treeitem");
+    el.setAttribute("aria-level", String(depth + 1));
+    el.setAttribute("aria-selected", String(!!on));
+    el.setAttribute("tabindex", "-1");
     if (caret) el.setAttribute("aria-expanded", String(caret === "open"));
     el.style.paddingLeft = 6 + depth * 14 + "px";
     const w = String(words || "").replace(/\s+/g, " ").trim();
     el.innerHTML = `<span class="lcaret">${caret ? icon(caret === "open" ? "down" : "right", 12) : ""}</span><span class="lic">${icon(ic, 13)}</span>`
       + `<span class="lname">${esc(label)}</span>${w ? `<span class="lwords">“${esc(w.length > 40 ? w.slice(0, 39) + "…" : w)}”</span>` : ""}`
       + (made ? '<span class="ltag" title="Made by a script: not in the file">script</span>' : "")
-      + (locked ? `<span class="llock">${icon("lock", 11)}</span>` : "");
+      + (locked ? `<span class="llock" role="img" aria-label="Locked">${icon("lock", 11)}</span>` : "");
     return el;
   }
   function note(text, depth) {
@@ -213,11 +261,36 @@ export function initPanel(host, hooks = {}) {
     inside.select(file, run);
   }
 
+  // The layers by keyboard: up and down go along the rows, right opens one and then goes in, left closes it and then goes
+  // out, Return or Space selects it. (The menu and the order of the selected one: keyboard.js.)
+  const rove = (list, to) => { for (const x of list.querySelectorAll('.layer[tabindex="0"]')) x.setAttribute("tabindex", "-1"); to?.setAttribute("tabindex", "0"); };
+  function onLayerKey(e) {
+    const list = e.target.closest(".sp-layers"), rows = [...list.querySelectorAll(".layer[data-key]")];
+    const at = rows.indexOf(e.target.closest(".layer[data-key]")), r = rows[at], deep = (x) => Number(x?.getAttribute("aria-level"));
+    const goTo = (x) => { if (x) { rove(list, x); x.focus(); x.scrollIntoView({ block: "nearest" }); } return true; };
+    if (at < 0) return /^(Arrow|Home|End|Enter| )/.test(e.key);      // (its rows are on their way: the key moves nothing behind the panel)
+    const open = r.getAttribute("aria-expanded"), turn = () => { if (P.expanded.has(r.dataset.key)) P.expanded.delete(r.dataset.key); else P.expanded.add(r.dataset.key); render(); return true; };
+    switch (e.key) {
+      case "ArrowDown": return goTo(rows[at + 1]);
+      case "ArrowUp": return goTo(rows[at - 1]);
+      case "Home": return goTo(rows[0]);
+      case "End": return goTo(rows.at(-1));
+      case "ArrowRight": return open === "false" ? turn() : open && deep(rows[at + 1]) > deep(r) ? goTo(rows[at + 1]) : true;
+      case "ArrowLeft": return open === "true" ? turn() : goTo(rows.slice(0, at).reverse().find((x) => deep(x) < deep(r)));
+      case "Enter": case " ": r.click(); return true;
+      default: return false;
+    }
+  }
+
   async function loadLayers(file) {
     if (P.loading.has(file)) return;
-    P.loading.add(file);
-    try { P.layers.set(file, await inside.layers(file)); } catch { P.layers.set(file, []); }
+    const ask = {};
+    P.loading.set(file, ask);
+    let got = [];
+    try { got = await inside.layers(file); } catch {}
+    if (P.loading.get(file) !== ask) return;        // asked again since: the board was loaded anew
     P.loading.delete(file);
+    P.layers.set(file, got);
     soon();
   }
 
@@ -726,6 +799,13 @@ export function initPanel(host, hooks = {}) {
     l.className = "sp-label";
     l.textContent = label;
     f.append(l, ctl);
+    // What a screen reader calls each control: the field, and which side or corner of it.
+    if (label) { f.setAttribute("role", "group"); f.setAttribute("aria-label", label); }
+    for (const c of f.querySelectorAll("input, select, textarea")) {
+      const now = c.getAttribute("aria-label"), part = PARTS[c.parentElement?.querySelector(".unit")?.textContent];
+      if (SIDES[now]) c.setAttribute("aria-label", SIDES[now]);
+      else if (!now || now === "Value") c.setAttribute("aria-label", part ? `${label}, ${part}` : label);
+    }
     return f;
   }
   function textOut(t) { const s = document.createElement("span"); s.className = "sp-out"; s.textContent = t; return s; }
@@ -875,7 +955,7 @@ export function initPanel(host, hooks = {}) {
     D.on("select", soon);
     D.on("render", () => { if (P.el && P.tab === "properties") soon(); });
     D.on("page", () => { P.layers.clear(); soon(); });
-    D.on("frame", (file) => { if (P.layers.has(file)) { P.layers.delete(file); soon(); } });
+    D.on("frame", (file) => { if (P.layers.has(file) || P.loading.has(file)) { P.layers.delete(file); P.loading.delete(file); soon(); } });
     D.on("boardfile", (file) => { if (P.layers.has(file)) { P.layers.delete(file); soon(); } });
     if (!slides) {
       D.on("tweaks", (evt) => { if (evt.client !== D.CLIENT) { P.tweaks = null; loadTweaks(); } });

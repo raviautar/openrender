@@ -4,7 +4,7 @@
 
 import {
   api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
-  themeMenuItems, getTheme, store, promptDialog,
+  themeMenuItems, getTheme, store, promptDialog, say,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
 import { importItems, dropToImport } from "./design-files.js";
@@ -183,6 +183,8 @@ function sideLink(a) {
 function renderResults() {
   const box = $("#results");
   const asking = !TRASH && !!S.query.trim();
+  // (The focus stays on the same render when the page is drawn again: an agent's edit, a pin, the order.)
+  const at = document.activeElement, held = box.contains(at) ? { id: at.closest("[data-id]")?.dataset.id, what: [".more", ".restore", "a"].find((s) => at.matches(s)) } : null;
   box.className = TRASH || asking ? "list" : S.view;
   box.classList.toggle("asking", asking);
   const list = visible();
@@ -205,6 +207,13 @@ function renderResults() {
   empty.hidden = !S.loaded || list.length > 0 || (asking && (!S.found || S.asking));
   $("#trash-note").hidden = !TRASH || !list.length;
   if (!empty.hidden) empty.innerHTML = emptyText();
+  if (held?.id && held.what && document.activeElement !== at) box.querySelector(`[data-id="${CSS.escape(held.id)}"]`)?.querySelector(held.what)?.focus({ preventScroll: true });
+  // What a search, a filter or another folder left is said as a number, not read out whole.
+  const now = JSON.stringify([S.query.trim(), S.show, S.place]);
+  if (S.loaded && !(asking && (!S.found || S.asking))) {
+    if (S.told != null && S.told !== now) say(list.length ? `${list.length} render${list.length === 1 ? "" : "s"}` : empty.querySelector("h3")?.textContent || "No renders");
+    S.told = now;
+  }
   if (S.flash) {
     box.querySelector(`[data-id="${CSS.escape(S.flash)}"]`)?.classList.add("flash");
     S.flash = null;
@@ -256,9 +265,11 @@ function draggable(el, a) {
 function foundRow(a) {
   const el = document.createElement("div");
   el.className = "found";
+  el.setAttribute("role", "listitem");
   el.dataset.id = a.id;
   const r = row(a);
   r.removeAttribute("data-id");
+  r.removeAttribute("role");
   r.querySelector(".row-title").innerHTML = markText(a.title, a.titleMarks);
   el.append(r);
   if (a.hits?.length) {
@@ -273,10 +284,11 @@ function foundRow(a) {
 function card(a) {
   const el = document.createElement("div");
   el.className = "card";
+  el.setAttribute("role", "listitem");
   el.dataset.id = a.id;
   draggable(el, a);
   el.innerHTML = `<a class="card-link" href="${esc(a.url)}">
-      <div class="thumb">${thumb(a)}</div>
+      <div class="thumb" aria-hidden="true">${thumb(a)}</div>
       <span class="card-title">${esc(a.title)}</span>
       <span class="card-meta"><span class="meta-text">${esc(oneOf(a))} · ${esc(whenOf(a))}</span><span class="flags">${flags(a)}</span></span>
     </a>
@@ -289,6 +301,7 @@ function card(a) {
 function row(a) {
   const el = document.createElement("div");
   el.className = "row";
+  el.setAttribute("role", "listitem");
   el.dataset.id = a.id;
   draggable(el, a);
   const f = S.place.folder ? null : folderOf(a.folder);
@@ -306,11 +319,12 @@ function row(a) {
 function trashRow(a) {
   const el = document.createElement("div");
   el.className = "row trash-row";
+  el.setAttribute("role", "listitem");
   el.dataset.id = a.trashId;
   el.innerHTML = `<div class="row-link">${typeMark(a.type, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></div>
-    <button type="button" class="btn small restore">${icon("undo", 14)}<span>Restore</span></button>
+    <button type="button" class="btn small restore" aria-label="Restore ${esc(a.title)}">${icon("undo", 14)}<span>Restore</span></button>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".restore").addEventListener("click", () => restore(a));
   const menu = (anchor, x, y) => openMenu(anchor, [
@@ -856,6 +870,7 @@ function setDrawer(open) {
   document.body.classList.toggle("nav-open", open);
   $("#scrim").hidden = !open;
   $("#nav-open").setAttribute("aria-expanded", String(open));
+  $(".main").inert = open;       // under the drawer: nothing there to tab to
   if (open) $("#sidebar").querySelector("a, button")?.focus();
 }
 
@@ -921,6 +936,13 @@ function bind() {
   $("#side-search").addEventListener("click", () => setDrawer(false));
   matchMedia("(min-width: 761px)").addEventListener("change", (e) => { if (e.matches) setDrawer(false); });
 
+  // Shift+F10 on a render or a folder opens its menu, as a right-click does (a Mac sends no such event for the key).
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "F10" || !e.shiftKey || document.querySelector("dialog[open]")) return;
+    const b = e.target.closest?.(".card, .row, .side-folder")?.querySelector(".more, .side-more");
+    if (b && !e.target.closest("input")) { e.preventDefault(); b.click(); }
+  });
+  $("#skip").addEventListener("click", (e) => { e.preventDefault(); const first = $("#results").querySelector("a, button") || $("#results"); first.focus(); first.scrollIntoView({ block: "center" }); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && document.body.classList.contains("nav-open")) { setDrawer(false); $("#nav-open").focus(); return; }
     const typing = e.target.closest("input, textarea, [contenteditable]");

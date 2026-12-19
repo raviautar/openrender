@@ -1,5 +1,6 @@
 // OpenRender keyboard preferences and the Keyboard shortcuts dialog (⌘/). Kept per browser: whether single-key
-// shortcuts (V, T, N, [, ...) work, and whether layout guides show. The dialog lists only what works here.
+// shortcuts (V, T, N, [, ...) work, and whether layout guides show. The tables below are both the list people see and what
+// the pages' key handlers ask.
 
 import { icon, esc, store } from "./ui.js";
 
@@ -11,107 +12,209 @@ export const guidesOn = () => store("oa-guides") !== "off";
 export const setGuides = (on) => { store("oa-guides", on ? "on" : "off"); document.body.classList.toggle("no-guides", !on); };
 document.body.classList.toggle("no-guides", !guidesOn());
 
-// [group, [[name, keys...]]]; keys are shown as key caps, "or" between choices.
+// One table per type: what people read in the list is what the pages' own key handlers ask (pressed(), below), so a key
+// that isn't here does nothing and one that is here has a handler (test/keys.test.mjs presses them all).
+// [group, [[id, name, ...keys]]]. A key is written as people see it: ⌘ is Ctrl off a Mac, ⌃ is Ctrl everywhere,
+// "Arrows" any of the four, "⌘1–6" one of a run. Rows with the same key are for different moments: an arrow moves what
+// is selected, and goes to the next slide when nothing is.
+const AREAS = [["area", "Next area: top bar, page, panel, tools", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"]];
+const ALWAYS = [["find", "Find", "⌘F"], ["search", "Search every render", "⌘K", "⇧⌘K"]];
+const HELP = ["help", "Keyboard shortcuts", "⌘/"];
+const UNDO = [["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"]];
+const COMMENT = ["comment", "Comment", "C", "⌥⌘M"];
+const ALIGN = [["alignLeft", "Align left", "⌥A"], ["alignCenter", "Align horizontal centers", "⌥H"], ["alignRight", "Align right", "⌥D"],
+  ["alignTop", "Align top", "⌥W"], ["alignMiddle", "Align vertical centers", "⌥V"], ["alignBottom", "Align bottom", "⌥S"]];
+const ORDER = [["front", "Bring to front", "]", "⌥⌘]"], ["back", "Send to back", "[", "⌥⌘["], ["forward", "Bring forward", "⌘]"], ["backward", "Send backward", "⌘["]];
+const TEXT = [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["bigger", "Bigger text", "⇧⌘."], ["smaller", "Smaller text", "⇧⌘,"]];
+// These work on what is selected in an artboard or on a slide, not on stickies and shapes of a design.
+const ELEMENT = [["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X"], ["link", "Link", "⇧⌘U"], ["bullets", "Bulleted list", "⇧⌘8"],
+  ["numbers", "Numbered list", "⇧⌘7"], ["copyProps", "Copy properties", "⌥⌘C"], ["pasteProps", "Paste properties", "⌥⌘V"], ["scale", "Scale", "K"],
+  ["wrapFlex", "Wrap in flex", "⇧A"], ["flipH", "Flip horizontal", "⇧H"], ["flipV", "Flip vertical", "⇧V"], ["swapFill", "Swap fill and border", "⇧X"],
+  ["removeFill", "Remove fill", "X"]];
+
 const DESIGN = [
-  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Select all", "⌘A"],
-    ["Find", "⌘F"], ["Search every render", "⌘K"], ["Comment", "C"], ["Copy link", "⌥⌘L"], ["Copy as PNG", "⇧⌘C"], ["Keyboard shortcuts", "⌘/"]]],
-  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Artboard", "A"], ["Sticky note", "S"], ["Pen", "P"], ["Rectangle", "R"],
-    ["Ellipse", "O"], ["Line", "L"], ["Arrow", "⇧L"], ["Table", "⇧T"]]],
-  ["Text", [["Edit or open what is selected", "↵"], ["Bold", "⌘B"], ["Italic", "⌘I"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"],
-    ["Next table cell", "⇥"]]],
-  // These work on what is selected in an artboard, not on stickies and shapes.
-  ["Inside an artboard", [["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"], ["Link", "⇧⌘U"], ["Bulleted list", "⇧⌘8"], ["Numbered list", "⇧⌘7"],
-    ["Copy properties", "⌥⌘C"], ["Paste properties", "⌥⌘V"], ["Scale", "K"], ["Wrap in flex", "⇧A"], ["Flip horizontal", "⇧H"],
-    ["Flip vertical", "⇧V"], ["Swap fill and border", "⇧X"], ["Remove fill", "X"]]],
-  ["Objects", [["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Bring to front", "]", "⌥⌘]"],
-    ["Send to back", "[", "⌥⌘["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Move a little", "→"], ["Move more", "⇧→"],
-    ["Align left", "⌥A"], ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"],
-    ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"],
-    ["Space out across", "⇧⌥H"], ["Space out down", "⇧⌥V"]]],
-  ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit artboards", "⇧1"], ["Zoom to selection", "⇧2"], ["Zoom to 100%", "⌘0", "⇧0"],
-    ["Hold, then click or drag to zoom", "Z"], ["Hold to move the view", "Space"], ["Next artboard", "N", "Page Down"],
-    ["Previous artboard", "⇧N", "Page Up"], ["Layout guides", "⇧G"], ["Play (the selected artboard, if any)", "⌘↵"],
-    ["Next or previous screen while playing", "→", "←"], ["Show or hide panels", "⌘\\"]]],
+  ["Move around", [...AREAS, ["next", "Next artboard or object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in, or edit the words", "↵"],
+    ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"], ["nextBoard", "Next artboard", "N", "Page Down"],
+    ["prevBoard", "Previous artboard", "⇧N", "Page Up"]]],
+  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V", "⇧⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
+    ...ALWAYS, COMMENT, ["copyLink", "Copy link", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP]],
+  ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["artboard", "Artboard", "A"], ["sticky", "Sticky note", "S"], ["pen", "Pen", "P"],
+    ["rect", "Rectangle", "R"], ["oval", "Ellipse", "O"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"], ["table", "Table", "⇧T"]]],
+  ["Text", [...TEXT, ["cell", "Next table cell", "⇥"]]],
+  ["Objects", [["duplicate", "Duplicate", "⌘D"], ["rename", "Rename the artboard", "F2"], ["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"],
+    ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"], ["nudgeMore", "Move more", "⇧Arrows"], ["order", "Change the order", "⌥Arrows"],
+    ...ORDER, ...ALIGN, ["spaceAcross", "Space out across", "⇧⌥H"], ["spaceDown", "Space out down", "⇧⌥V"]]],
+  ["Inside an artboard", ELEMENT],
+  ["View", [["zoomIn", "Zoom in", "⌘+", "+"], ["zoomOut", "Zoom out", "⌘-", "-"], ["fit", "Fit artboards", "⇧1"], ["zoomSel", "Zoom to selection", "⇧2"],
+    ["zoom100", "Zoom to 100%", "⌘0", "⇧0"], ["zoomHold", "Hold, then click or drag to zoom", "Z"], ["pan", "Hold to move the view", "Space"],
+    ["guides", "Layout guides", "⇧G"], ["play", "Play (the selected artboard, if any)", "⌘↵"], ["playStep", "Next or previous screen while playing", "→", "←"],
+    ["panels", "Show or hide panels", "⌘\\"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const WHITEBOARD = [
-  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Duplicate", "⌘D"], ["Delete", "⌫"], ["Select all", "⌘A"],
-    ["Find", "⌘F"], ["Search every render", "⌘K"], ["Comment", "C"], ["Copy link to item", "⌥⌘L"], ["Keyboard shortcuts", "⌘/"]]],
-  ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Section", "F"], ["Sticky note", "S"], ["Draw", "P"], ["Shape", "R"], ["Connector", "L"]]],
-  ["Objects", [["Edit the words", "↵"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Move a little", "→"], ["Move more", "⇧→"],
-    ["Next table cell", "⇥"]]],
-  ["View", [["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the board", "⇧1"], ["Zoom to 100%", "⌘0", "⇧0"], ["Hold to move the view", "Space"],
-    ["Next page", "Page Down"], ["Previous page", "Page Up"]]],
+  ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group, or edit the words", "↵"],
+    ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"]]],
+  ["General", [...UNDO, ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
+    ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP]],
+  ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["section", "Section", "F", "#"], ["sticky", "Sticky note", "S"], ["draw", "Draw", "P"],
+    ["shape", "Shape", "R"], ["connector", "Connector", "L"]]],
+  ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
+    ["nudgeMore", "Move more", "⇧Arrows"], ["cell", "Next table cell", "⇥"]]],
+  ["View", [["zoomIn", "Zoom in", "⌘+"], ["zoomOut", "Zoom out", "⌘-"], ["fit", "Fit the board", "⇧1"], ["zoom100", "Zoom to 100%", "⌘0", "⇧0"],
+    ["pan", "Hold to move the view", "Space"], ["nextPage", "Next page", "Page Down"], ["prevPage", "Previous page", "Page Up"],
+    ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
-
 const SLIDES = [
-  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Find", "⌘F"],
-    ["Search every render", "⌘K"], ["Comment", "C", "⌥⌘M"], ["Copy link to slide", "⌥⌘L"], ["Ask agent", "⌘'"], ["Keyboard shortcuts", "⌘/"]]],
-  ["Tools", [["Add slide", "⌃M"], ["Text", "T"], ["Rectangle", "R"], ["Rounded rectangle", "⇧R"], ["Ellipse", "O"], ["Diamond", "D"],
-    ["Line", "L"], ["Arrow", "⇧L"]]],
-  ["Text", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"], ["Bulleted list", "⇧⌘8"],
-    ["Numbered list", "⇧⌘7"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"]]],
-  ["Objects", [["Edit the words", "↵"], ["Duplicate", "⌘D"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⌘L"],
-    ["Bring to front", "]"], ["Send to back", "["], ["Bring forward", "⌘]"], ["Send backward", "⌘["], ["Copy properties", "⌥⌘C"],
-    ["Paste properties", "⌥⌘V"], ["Scale", "K"], ["Move a little", "→"], ["Move more", "⇧→"], ["Align left", "⌥A"],
-    ["Align horizontal centers", "⌥H"], ["Align right", "⌥D"], ["Align top", "⌥W"], ["Align vertical centers", "⌥V"], ["Align bottom", "⌥S"]]],
-  ["View", [["Next slide", "→", "↓", "Page Down"], ["Previous slide", "←", "↑", "Page Up"], ["Present", "⌘↵"], ["Present from the beginning", "⇧⌘↵"],
-    ["Go to a slide while presenting", "1–9"], ["Zoom in", "⌘+"], ["Zoom out", "⌘-"], ["Fit the slide", "⌘0"], ["Zoom to selection", "⇧2"],
-    ["Zoom to 100%", "⇧0"], ["Hold to move the view", "Space"], ["Show or hide the slide thumbnails", "⌘\\"]]],
+  ["Move around", [...AREAS, ["nextSlide", "Next slide", "→", "↓", "Page Down"], ["prevSlide", "Previous slide", "←", "↑", "Page Up"], ["first", "First slide", "Home"],
+    ["last", "Last slide", "End"], ["in", "Go into the slide, or edit the words", "↵"], ["next", "Next thing on the slide", "⇥"], ["prev", "The one before", "⇧⇥"],
+    ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of the slide, or of what is selected", "⇧F10"]]],
+  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
+    ...ALWAYS, COMMENT, ["copyLink", "Copy link to slide", "⌥⌘L"], ["copyPng", "Copy what is selected as PNG", "⇧⌘C"], ["ask", "Ask agent", "⌘'"], HELP]],
+  ["Tools", [["addSlide", "Add slide", "⌃M"], ["text", "Text", "T"], ["rect", "Rectangle", "R"], ["rounded", "Rounded rectangle", "⇧R"], ["ellipse", "Ellipse", "O"],
+    ["diamond", "Diamond", "D"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"]]],
+  ["Text and shapes", [...TEXT, ...ELEMENT]],
+  ["Objects", [["duplicate", "Duplicate", "⌘D"], ["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"],
+    ["nudge", "Move a little", "Arrows"], ["nudgeMore", "Move more", "⇧Arrows"], ["order", "Change the order, of slides too", "⌥Arrows"], ...ORDER, ...ALIGN]],
+  ["View", [["present", "Present", "⌘↵"], ["presentFirst", "Present from the beginning", "⇧⌘↵"], ["presentGo", "Go to a slide while presenting", "1–9"],
+    ["zoomIn", "Zoom in", "⌘+"], ["zoomOut", "Zoom out", "⌘-"], ["fit", "Fit the slide", "⌘0"], ["zoomSel", "Zoom to selection", "⇧2"],
+    ["zoom100", "Zoom to 100%", "⇧0"], ["pan", "Hold to move the view", "Space"], ["strip", "Show or hide the slide thumbnails", "⌘\\"],
+    ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
+const SHEET = [
+  ["Move around", [["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
+    ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"], ["sheetStart", "First cell", "⌘Home"], ["sheetEnd", "Last cell filled in", "⌘End"],
+    ["pageDown", "A screen down", "Page Down"], ["pageUp", "A screen up", "Page Up"], ["row", "Select the row", "⇧Space"], ["column", "Select the column", "⌃Space"],
+    ["all", "Select all", "⌘A"]]],
+  ["Cells", [["edit", "Edit the cell", "↵", "F2"], ["clear", "Empty the cells", "⌫"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"],
+    ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
+  ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
+  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
+    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+];
+const DATA = [
+  ["Tools", [["select", "Select", "V"], ["pencil", "Edit words", "E"], ["cancel", "Back to Select", "Esc"]]],
+  ["General", [["undo", "Undo", "⌘Z"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+];
+const SYSTEM = [["General", [...ALWAYS, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP]]];
 
 const DOC = [
-  ["General", [["Keyboard shortcuts", "⌘/", "?"], ["Undo", "⌘Z"], ["Redo", "⇧⌘Z", "⌘Y"], ["Select all", "⌘A"], ["Find", "⌘F"],
-    ["Search every render", "⇧⌘K"], ["To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌥F10"],
-    ["Close a menu, a card or a comment", "Esc"]]],
-  ["Insert while typing", [["A block: table, chart, diagram, list…", "/"], ["A date, person, tab or render", "@"], ["An emoji by name", ":"]]],
-  ["Text", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X", "⇧⌘S"], ["Code", "⌘E"], ["Link", "⌘K"],
-    ["Open the link", "⌥↵"]]],
-  ["Blocks", [["Normal text", "⌥⌘0"], ["Heading 1 to 6", "⌥⌘1–6"], ["Fold or open the section", "⌥⌘↵"], ["Numbered list", "⇧⌘7"],
-    ["Bulleted list", "⇧⌘8"], ["Checklist", "⇧⌘9"], ["Tick the item, or open the toggle", "⌘↵"], ["Quote", "⇧⌘B"], ["Code block", "⌥⌘C"],
-    ["New line in the same block", "⇧↵"], ["Indent", "⇥", "⌘]"], ["Outdent", "⇧⇥", "⌘["]]],
-  ["Tables, charts and diagrams", [["Next cell, or a new row from the last", "⇥"], ["Cell before", "⇧⇥"], ["Change the chart or diagram", "↵"],
-    ["Delete the chart or diagram", "⌫"]]],
-  ["Comments", [["Comment on what is selected", "⌥⌘M"], ["Post the comment", "↵"], ["New line in a comment", "⇧↵"]]],
+  ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
+    ["search", "Search every render", "⇧⌘K"], ["area", "To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌘F6", "⌥F10"],
+    ["close", "Close a menu, a card or a comment", "Esc"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
+  ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"]]],
+  ["Text", [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X", "⇧⌘S"], ["codeMark", "Code", "⌘E"], ["link", "Link", "⌘K"],
+    ["openLink", "Open the link", "⌥↵"]]],
+  ["Blocks", [["plain", "Normal text", "⌥⌘0"], ["heading", "Heading 1 to 6", "⌥⌘1–6"], ["fold", "Fold or open the section", "⌥⌘↵"], ["numbers", "Numbered list", "⇧⌘7"],
+    ["bullets", "Bulleted list", "⇧⌘8"], ["checks", "Checklist", "⇧⌘9"], ["tick", "Tick the item, or open the toggle", "⌘↵"], ["quote", "Quote", "⇧⌘B"], ["code", "Code block", "⌥⌘C"],
+    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["]]],
+  ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["editArt", "Change the chart or diagram", "↵", "F2"],
+    ["deleteArt", "Delete the chart or diagram", "⌫"]]],
+  ["Comments", [["comment", "Comment on what is selected", "⌥⌘M"], ["post", "Post the comment", "↵"], ["postLine", "New line in a comment", "⇧↵"]]],
 ];
 // A doc you can only read.
-const DOC_READ = [["General", [["Keyboard shortcuts", "⌘/", "?"], ["Select all", "⌘A"], ["Find", "⌘F"], ["Search every render", "⌘K"]]]];
+const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS]]];
+const CODE = [
+  ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
+  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
+];
+const TABLES = { design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
 
-const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl" };
-function caps(k) {
-  if (/^(Space|Page Down|Page Up|1–9|Esc|F6)$/.test(k)) return `<kbd class="wide">${esc(k)}</kbd>`;
-  const mods = [], rest = [];
-  for (const c of k) (MOD_NAMES[c] ? mods : rest).push(c);
-  const parts = [...mods.map((m) => (IS_MAC ? m : MOD_NAMES[m])), rest.join("")];
-  return parts.map((p) => `<kbd>${esc(p)}</kbd>`).join("");
+// Read-only: only the keys that look, move the view or copy out; the rest would only say "Read-only".
+const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help",
+  "select", "hand", "nextSlide", "prevSlide", "first", "last", "ask", "copyProps", "print", "cancel", "leave", "nextPage", "prevPage",
+  "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column"]);
+export function keyList(kind, { readOnly = false } = {}) {
+  if (kind === "doc" && readOnly) return DOC_READ;
+  const table = TABLES[kind] || SYSTEM;
+  if (!readOnly || kind === "code") return table;
+  return table.map(([g, rows]) => [g, g === "View" ? rows : rows.filter(([id]) => LOOKS.has(id))]).filter(([, rows]) => rows.length);
+}
+export const readOnlyDesignKeys = () => keyList("design", { readOnly: true });
+
+// ---------- a key as people read it, and the press it stands for
+
+const NAMED = { "↵": ["Enter"], "⌫": ["Backspace", "Delete"], "⇥": ["Tab"], "→": ["ArrowRight"], "←": ["ArrowLeft"], "↑": ["ArrowUp"], "↓": ["ArrowDown"],
+  Arrows: ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"], "Page Down": ["PageDown"], "Page Up": ["PageUp"], Esc: ["Escape"], Space: [" "], Home: ["Home"], End: ["End"] };
+const CODES = { ".": "Period", ",": "Comma", "/": "Slash", "]": "BracketRight", "[": "BracketLeft" };
+export function readKey(text) {
+  const m = /^([⇧⌥⌘⌃]*)([\s\S]+)$/.exec(text), k = { text, shift: m[1].includes("⇧"), alt: m[1].includes("⌥"), mod: m[1].includes("⌘"), ctrl: m[1].includes("⌃"), base: m[2] };
+  const run = /^(\d)–(\d)$/.exec(k.base);
+  if (run) k.keys = Array.from({ length: run[2] - run[1] + 1 }, (_, i) => String(Number(run[1]) + i));
+  else k.keys = NAMED[k.base] || (/^F\d+$/.test(k.base) ? [k.base] : [k.base.toLowerCase()]);
+  // One letter, digit or sign by itself: these are the ones people can turn off.
+  k.single = !k.mod && !k.alt && !k.ctrl && !NAMED[k.base] && !/^F\d+$/.test(k.base);
+  return k;
+}
+// The bracket a press means: by the letter typed, or, when Option on a Mac types another one (‘ “), by the key itself,
+// except where that key types + or = (German, Nordic layouts: ⌘+ is zoom there, not Bring forward).
+export function bracketOf(e) {
+  if (e.key === "]" || e.key === "[") return e.key;
+  if (!IS_MAC || !e.altKey || /^[+=*~±≠]$/.test(e.key)) return null;
+  return e.code === "BracketRight" ? "]" : e.code === "BracketLeft" ? "[" : null;
+}
+export const modOf = (e) => (IS_MAC ? !!e.metaKey && !e.ctrlKey : !!e.ctrlKey && !e.metaKey);
+export function isKey(k, e) {
+  const key = String(e.key), low = key.toLowerCase(), code = e.code || "";
+  if (k.ctrl ? !e.ctrlKey || e.metaKey : k.mod ? !modOf(e) : e.metaKey || e.ctrlKey) return false;
+  if (k.alt !== !!e.altKey) return false;
+  if (k.base === "]" || k.base === "[") return !e.shiftKey && bracketOf(e) === k.base;
+  // Signs come with or without Shift, as the keyboard has them.
+  if (k.base === "+") return key === "+" || key === "=";
+  if (k.base === "-") return key === "-" || key === "_" || key === "−";
+  if (["?", "@", ":", "#"].includes(k.base)) return key === k.base;
+  // (By its place only where the keyboard has no Latin signs: on a German or Nordic one that key is the minus.)
+  if (k.base === "/") return key === "/" || (code === "Slash" && !e.shiftKey && /[^\x00-\x7f]/.test(key));
+  if (k.base === "\\" || k.base === "'") return !k.shift && key === k.base;
+  if (/^\d/.test(k.base)) {
+    // ⇧1 types another sign on every layout, and a French keyboard types its digits with Shift.
+    if (k.shift) return !!e.shiftKey && k.keys.some((d) => code === "Digit" + d || (!code && key === d));
+    return k.keys.some((d) => key === d || (!e.shiftKey && code === "Digit" + d));
+  }
+  if (k.shift !== !!e.shiftKey) return false;
+  if (k.base in CODES) return key === k.base || code === CODES[k.base];
+  if (/^[a-z]$/.test(k.keys[0])) return low === k.keys[0] || ((e.altKey || /[^\x00-\x7f]/.test(key)) && code === "Key" + k.keys[0].toUpperCase());
+  return k.keys.includes(key);
+}
+const READ = new Map();
+function readTable(kind) {
+  if (!READ.has(kind)) READ.set(kind, keyList(kind).flatMap(([, rows]) => rows.map(([id, , ...keys]) => ({ id, keys: keys.filter((t) => !/ Tab$/.test(t)).map(readKey) }))));
+  return READ.get(kind);
+}
+// What a press is in a type's table: a Set of ids (a key can stand for more than one, at different moments). A letter by
+// itself is nothing while single-key shortcuts are turned off.
+export function pressed(kind, e) {
+  const off = !singleKeys(), out = new Set();
+  for (const { id, keys } of readTable(kind)) if (keys.some((k) => !(off && k.single) && isKey(k, e))) out.add(id);
+  return out;
 }
 
-// A read-only design: only the keys that look, move the view or copy out; the rest would only say "Read-only".
-const READ_ONLY_KEEP = { General: ["Copy", "Select all", "Find", "Search every render", "Comment", "Copy link", "Copy as PNG", "Keyboard shortcuts"], Tools: ["Select", "Hand"] };
-export const readOnlyDesignKeys = () => DESIGN.flatMap(([g, rows]) => g === "View" ? [[g, rows]]
-  : READ_ONLY_KEEP[g] ? [[g, rows.filter(([name]) => READ_ONLY_KEEP[g].includes(name))]] : []);
+const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl", "⌃": "Ctrl" };
+function caps(k) {
+  const m = /^([⇧⌥⌘⌃]*)([\s\S]+)$/.exec(k), rest = m[2] === "Arrows" ? ["←", "↑", "↓", "→"] : [m[2]];
+  return [...[...m[1]].map((c) => (IS_MAC ? c : MOD_NAMES[c])), ...rest].map((p) => `<kbd${p.length > 1 ? ' class="wide"' : ""}>${esc(p)}</kbd>`).join("");
+}
 
-const CODE = [
-  ["Code", [["Save now", "⌘S"], ["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Find and replace", "⌘F"], ["Leave the editor with Tab", "Esc Tab"]]],
-  ["Render", [["Comment", "C"], ["Zoom a drawing", "+", "-"], ["Fit a drawing", "0"], ["Leave full screen", "Esc"]]],
-];
 export function openShortcuts(kind = "design", { readOnly = false } = {}) {
   document.querySelector(".keys-dialog")?.close();
-  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : kind === "code" ? CODE : kind === "doc" ? (readOnly ? DOC_READ : DOC) : readOnly ? readOnlyDesignKeys() : DESIGN;
+  const groups = keyList(kind, { readOnly });
   const d = document.createElement("dialog");
   d.className = "oa-dialog keys-dialog";
   d.setAttribute("aria-labelledby", "keys-title");
-  const col = (gs) => gs.map(([g, rows]) => `<section><h3>${esc(g)}</h3>${rows.map(([name, ...keys]) =>
+  const col = (gs) => gs.map(([g, rows]) => `<section><h3>${esc(g)}</h3>${rows.map(([, name, ...keys]) =>
     `<div class="krow"><span>${esc(name)}</span><span class="kk">${keys.map(caps).join('<span class="or">or</span>')}</span></div>`).join("")}</section>`).join("");
-  const half = kind === "doc" ? 3 : kind === "design" && !readOnly ? 4 : 2;
+  // Two columns of about the same height.
+  const size = groups.map(([, rows]) => rows.length + 2), total = size.reduce((x, y) => x + y, 0);
+  let half = 0;
+  for (let n = 0; half < groups.length - 1 && n + size[half] / 2 < total / 2; half++) n += size[half];
+  const singles = groups.some(([, rows]) => rows.some(([, , ...keys]) => keys.some((k) => readKey(k).single)));
   d.innerHTML = `<div class="sh-head"><h2 id="keys-title">Keyboard shortcuts</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     <div class="kcols"><div>${col(groups.slice(0, half))}</div><div>${col(groups.slice(half))}</div></div>
-    <label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" ? "? opens this list while you aren’t typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
-      <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>`;
+    ${singles ? `<label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" ? "? opens this list while you aren’t typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
+      <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>` : ""}`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
   d.addEventListener("close", () => d.remove());
-  d.querySelector(".kswitch input").addEventListener("change", (e) => setSingleKeys(e.target.checked));
+  d.querySelector(".kswitch input")?.addEventListener("change", (e) => setSingleKeys(e.target.checked));
   d.showModal();
   d.querySelector(".sh-close").focus();
   return d;

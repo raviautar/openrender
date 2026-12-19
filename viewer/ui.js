@@ -309,16 +309,19 @@ export function noteChanged(A, evt, now = new Date()) {
 
 // ---------- menus
 let openMenuEl = null;
-export function closeMenu() {
+// back: the keyboard goes back to where the menu was opened from (it was closed or chosen from by keyboard).
+export function closeMenu(back = false) {
   if (!openMenuEl) return;
-  const { el, anchor, cleanup } = openMenuEl;
+  const { el, anchor, before, cleanup } = openMenuEl;
   openMenuEl = null;
   cleanup();
   el.remove();
   document.querySelectorAll(".menu.sub").forEach((s) => s.remove());
   anchor?.setAttribute("aria-expanded", "false");
+  if (back === true) (anchor?.isConnected ? anchor : before?.isConnected ? before : null)?.focus?.({ preventScroll: true });
 }
 export const menuOpen = () => !!openMenuEl;
+export const openDialogOrMenu = () => !!openMenuEl || !!document.querySelector("dialog[open]");
 
 // Where a submenu goes for the row r it opens from: beside it, else (a phone) under it or over it, so the row shows.
 export function subSpot(r, { w, h }, { W, H }) {
@@ -375,7 +378,7 @@ function menuPanel(items, depth = 0) {
       e.stopPropagation();
       if (it.disabled) return;
       if (it.items) { openSub(); document.querySelector(`.menu.sub[data-depth="${depth + 1}"] button:not([aria-disabled='true'])`)?.focus(); return; }
-      closeMenu();
+      closeMenu(e.detail === 0);      // pressed with a key
       it.onSelect?.();
     });
     el.append(b);
@@ -480,11 +483,14 @@ export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool
 }
 
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
-export function openMenu(anchor, items, { align = "left", x, y } = {}) {
+// keys: opened by keyboard at a point of the page (Shift+F10): the first item takes the focus.
+export function openMenu(anchor, items, { align = "left", x, y, keys = false, label = "" } = {}) {
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
+  const before = document.activeElement;
   const el = menuPanel(items);
+  if (label) el.setAttribute("aria-label", label);
   document.body.append(el);
   // Place it below the anchor (or at x, y), inside the window.
   const r = anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y };
@@ -503,12 +509,21 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
   // A press outside closes the menu; the press is marked so a canvas doesn't also draw or place something with it.
   const onDown = (e) => { if (!inMenus(e.target) && !anchor?.contains(e.target)) { e.oaClosedMenu = true; closeMenu(); } };
   const onKey = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); anchor?.focus(); return; }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
+    if (e.key === "Tab") { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
       e.preventDefault();
       const bs = buttons(), i = bs.indexOf(document.activeElement);
-      const n = e.key === "ArrowDown" ? (i + 1) % bs.length : (i - 1 + bs.length) % bs.length;
+      const n = e.key === "ArrowDown" ? (i + 1) % bs.length : e.key === "ArrowUp" ? (i < 0 ? bs.length - 1 : (i - 1 + bs.length) % bs.length) : e.key === "Home" ? 0 : bs.length - 1;
       bs[n]?.focus();
+      return;
+    }
+    // A letter: the next item that starts with it.
+    if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey && inMenus(document.activeElement)) {
+      const bs = buttons(), i = bs.indexOf(document.activeElement), c = e.key.toLowerCase();
+      const hit = bs.slice(i + 1).concat(bs.slice(0, i + 1)).find((b) => b.querySelector(".label")?.textContent.trim().toLowerCase().startsWith(c));
+      if (hit) { e.preventDefault(); hit.focus(); }
+      return;
     }
     if (e.key === "ArrowRight" && document.activeElement?.getAttribute("aria-haspopup") === "menu") { e.preventDefault(); document.activeElement.click(); }
     if (e.key === "ArrowLeft" && document.activeElement?.closest(".menu.sub")) {
@@ -523,19 +538,20 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
   const onScroll = (e) => { if (!inMenus(e.target)) closeMenu(); };
   document.addEventListener("pointerdown", onDown, true);
   document.addEventListener("keydown", onKey, true);
-  window.addEventListener("resize", closeMenu);
+  const onSize = () => closeMenu();
+  window.addEventListener("resize", onSize);
   document.addEventListener("scroll", onScroll, true);
   openMenuEl = {
-    el, anchor,
+    el, anchor, before,
     cleanup() {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("resize", closeMenu);
+      window.removeEventListener("resize", onSize);
       document.removeEventListener("scroll", onScroll, true);
     },
   };
   // From the keyboard, the first item takes the focus.
-  if (anchor && document.activeElement === anchor && anchor.matches(":focus-visible")) buttons()[0]?.focus();
+  if (keys || (anchor && document.activeElement === anchor && anchor.matches(":focus-visible"))) buttons()[0]?.focus();
   return el;
 }
 
@@ -595,7 +611,25 @@ export function promptDialog({ title, label = "", placeholder = "", confirm = "O
   });
 }
 
-// ---------- toasts
+// ---------- toasts, and words for a screen reader only
+
+// A live region is heard only when it was on the page before its words came: both are made as the page loads.
+function liveBox(cls) {
+  let box = document.querySelector("." + cls.split(" ")[0]);
+  if (!box) { box = document.createElement("div"); box.className = cls; box.setAttribute("role", "status"); document.body.append(box); }
+  return box;
+}
+if (typeof document !== "undefined" && document.body) { liveBox("toasts"); liveBox("say sr-only"); }
+// How to scroll to something: at once for someone who asked their system for less motion.
+export const glide = () => (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+// The same words twice (moved one further, undone again) are said twice: the region is emptied in between.
+let sayT = null;
+export function say(text) {
+  const box = liveBox("say sr-only");
+  clearTimeout(sayT);
+  box.textContent = "";
+  sayT = setTimeout(() => { box.textContent = text; }, 40);
+}
 
 export function toast(text, { error = false, ms = 2600, action = null } = {}) {
   // Signed out on the hosted site (the server says "signed out"): offer to sign in, in a new tab, back to this page.
@@ -603,8 +637,7 @@ export function toast(text, { error = false, ms = 2600, action = null } = {}) {
     action = { label: "Sign in", onClick: () => window.open(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, "_blank") };
     ms = Math.max(ms, 15000);
   }
-  let box = document.querySelector(".toasts");
-  if (!box) { box = document.createElement("div"); box.className = "toasts"; box.setAttribute("role", "status"); document.body.append(box); }
+  const box = liveBox("toasts");
   const t = document.createElement("div");
   t.className = "toast" + (error ? " error" : "");
   t.textContent = text;

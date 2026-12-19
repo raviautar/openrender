@@ -12,7 +12,7 @@ import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu,
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
-import { K } from "./keys.js";
+import { K, pressed } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { own } from "./own.js";
@@ -491,7 +491,7 @@ export async function startDash(A, ctx = {}) {
   function onFrameKey(m) {
     if (m.key === "Escape") { if (!card.hidden) closeCard(); return; }
     if (m.meta && m.key.toLowerCase() === "z" && !m.shift && S.tool === "pencil") { undoPencil(); return; }
-    if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: true, ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
+    if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
   }
 
   // ---------- what the open page reports, and that it is open
@@ -615,10 +615,12 @@ export async function startDash(A, ctx = {}) {
     closeCard();
   }
   addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input, textarea, [contenteditable], select") || e.metaKey || e.ctrlKey || e.altKey || bare) return;
-    if (e.key === "v" || e.key === "V") setTool("select");
-    else if (e.key === "e" || e.key === "E") setTool("pencil");
-    else if (e.key === "Escape") { if (!card.hidden) closeCard(); else if (S.tool === "pencil") setTool("select"); }
+    if (e.target.closest?.("input, textarea, [contenteditable], select") || bare) return;
+    const is = pressed("data", e);
+    if (is.has("select")) setTool("select");
+    else if (is.has("pencil")) setTool("pencil");
+    else if (is.has("undo") && S.undo.length) { e.preventDefault(); undoPencil(); }
+    else if (is.has("cancel")) { if (!card.hidden) closeCard(); else if (S.tool === "pencil") setTool("select"); }
   });
   const showUndo = () => { const u = $(".dx-undo"); if (u) u.hidden = !S.undo.length; };
 
@@ -1551,7 +1553,7 @@ export async function startDash(A, ctx = {}) {
     ];
   }
   addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p" && !bare) { e.preventDefault(); print(); }
+    if (pressed("data", e).has("print") && !bare) { e.preventDefault(); print(); }
   });
 
   // ---------- the title menu, as for docs: what Claude's has, but no desktop app, browser shortcut or Move to

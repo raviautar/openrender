@@ -9,7 +9,7 @@ import { icon, esc, toast, openMenu, store } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
 import { serverInfo } from "./share.js";
-import { K, IS_MAC, singleKeys, guidesOn } from "./keys.js";
+import { K, pressed, guidesOn } from "./keys.js";
 
 const key = (p) => (p ? p.join(".") : "");
 const TABLEY = new Set(["td", "th", "tr", "table", "tbody", "thead", "tfoot"]);
@@ -235,6 +235,14 @@ export function initInspectMore(X) {
   const clip = () => { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } };
   const hasClip = () => !!clip()?.html;
 
+  // From the keyboard (Shift+F10): at the element's corner, its first item ready.
+  function menuHere() {
+    if (!I.active) return null;
+    const b = board(), r = I.info.rect, at = D.stage.getBoundingClientRect();
+    const w = { x: b.x + r.x + Math.min(12 / D.z, r.w / 2), y: b.y + r.y + Math.min(12 / D.z, r.h / 2) }, p = D.toScreen(w.x, w.y);
+    const clamp = (v, max) => Math.max(8, Math.min(max - 8, v));
+    return menu({ clientX: at.left + clamp(p.x, D.stage.clientWidth), clientY: at.top + clamp(p.y, D.stage.clientHeight), keys: true }, I.file, w);
+  }
   async function menu(e, file, w) {
     const b = D.canvas.boards[file];
     if (!b) return;
@@ -254,7 +262,7 @@ export function initInspectMore(X) {
       try { M.head = src && m ? T.headerRowOn(m.text, src) : !!M.table?.rows[0]?.cells.every((c) => c.tag === "th"); } catch { M.head = false; }
       if (!I.active || I.file !== file) return;
     }
-    openMenu(null, items(), { x: e.clientX, y: e.clientY });
+    openMenu(null, items(), { x: e.clientX, y: e.clientY, keys: !!e.keys, label: X.describe() });
   }
 
   function items() {
@@ -487,25 +495,25 @@ export function initInspectMore(X) {
 
   // ---------- text shortcuts on the element selected (or being typed in)
 
-  function textKey(k, shift) {
+  function textKey(k) {
     const c = I.info?.cs || {};
-    if (k === "b") return X.commit({ style: { "font-weight": Number(c["font-weight"]) >= 600 ? "400" : "700" } }, "Bold");
-    if (k === "i") return X.commit({ style: { "font-style": c["font-style"] === "italic" ? "normal" : "italic" } }, "Italic");
-    if (k === "u" && !shift) return X.commit({ style: { "text-decoration": /underline/.test(c["text-decoration-line"] || "") ? "none" : "underline" } }, "Underline");
-    if (k === "x" && shift) return X.commit({ style: { "text-decoration": /line-through/.test(c["text-decoration-line"] || "") ? "none" : "line-through" } }, "Strikethrough");
-    if ((k === "8" || k === "7") && shift) {
-      const want = k === "8" ? "disc" : "decimal";
+    if (k === "bold") return X.commit({ style: { "font-weight": Number(c["font-weight"]) >= 600 ? "400" : "700" } }, "Bold");
+    if (k === "italic") return X.commit({ style: { "font-style": c["font-style"] === "italic" ? "normal" : "italic" } }, "Italic");
+    if (k === "underline") return X.commit({ style: { "text-decoration": /underline/.test(c["text-decoration-line"] || "") ? "none" : "underline" } }, "Underline");
+    if (k === "strike") return X.commit({ style: { "text-decoration": /line-through/.test(c["text-decoration-line"] || "") ? "none" : "line-through" } }, "Strikethrough");
+    if (k === "bullets" || k === "numbers") {
+      const want = k === "bullets" ? "disc" : "decimal";
       const isList = I.info.tag === "ul" || I.info.tag === "ol";
       const cur = isList ? c["list-style-type"] : c.display === "list-item" ? c["list-style-type"] : "none";
       const v = cur === want ? "none" : want;
       return X.commit({ style: isList ? { "list-style-type": v } : v === "none" ? { display: null, "list-style": null } : { display: "list-item", "list-style": `${v} inside` } }, "List");
     }
-    if ((k === "." || k === ",") && shift) {
+    if (k === "bigger" || k === "smaller") {
       const size = Math.round(parseFloat(c["font-size"]) || 16);
-      const next = k === "." ? size + 2 : Math.max(6, size - 2);
-      return X.commit({ style: { "font-size": next + "px" } }, k === "." ? "Bigger text" : "Smaller text");
+      const next = k === "bigger" ? size + 2 : Math.max(6, size - 2);
+      return X.commit({ style: { "font-size": next + "px" } }, k === "bigger" ? "Bigger text" : "Smaller text");
     }
-    if (k === "u" && shift) return linkPop();
+    if (k === "link") return linkPop();
     return null;
   }
 
@@ -526,10 +534,9 @@ export function initInspectMore(X) {
 
   // A shortcut pressed while typing in the board (the shim passes it up).
   function typingKey(m) {
-    const k = String(m.key || "").toLowerCase();
-    const code = m.code || "";
-    const kk = code === "Digit8" ? "8" : code === "Digit7" ? "7" : code === "Period" ? "." : code === "Comma" ? "," : k;
-    textKey(kk, !!m.shift);
+    const is = pressed(D.kind || "design", { key: String(m.key || ""), code: m.code || "", shiftKey: !!m.shift, altKey: !!m.alt, metaKey: !!m.meta, ctrlKey: !!m.ctrl });
+    const style = ["bold", "italic", "underline", "strike", "bullets", "numbers", "bigger", "smaller", "link"].find((w) => is.has(w));
+    if (style) textKey(style);
   }
 
   // ---------- moving and sizing
@@ -739,13 +746,23 @@ export function initInspectMore(X) {
       X.commit({ style }, "Nudge", { merge: "nudge:" + I.src.join(".") });
       return;
     }
+    await place((dx || dy) * (big ? 10 : 1));
+  }
+  // One of its siblings along: d places further on, or back.
+  async function place(d) {
     const src = I.src, from = src[src.length - 1];
     const s = M.sib || await X.ask(I.file, "siblings", { path: I.run });
     const count = s?.kids.length || 1;
-    const to = Math.max(0, Math.min(count - 1, from + (dx || dy) * (big ? 10 : 1)));
+    const to = Math.max(0, Math.min(count - 1, from + d));
     if (to === from) return;
     const parent = src.slice(0, -1);
     await X.commitEdits(I.file, { edits: [{ op: "move", path: src, index: to }], select: parent.concat(to) }, "Move");
+  }
+
+  // ⌥ and an arrow: its place in the order. Placed freely, that is what it covers: one over or one under.
+  async function step(d) {
+    if (!guard()) return;
+    if (absolute()) await order(d > 0 ? "forward" : "backward"); else await place(d);
   }
 
   // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: where it sits in its parent.
@@ -776,55 +793,38 @@ export function initInspectMore(X) {
 
   function onKey(e) {
     if (!I.active || I.editing) return false;
-    const k = e.key, lower = k.length === 1 ? k.toLowerCase() : k, code = e.code;
-    const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+    const k = e.key, is = pressed(D.kind || "design", e);
     const done = (fn) => { e.preventDefault(); fn(); return true; };
-    if (I.dragging && k !== "Escape") { if (k === "Backspace" || k === "Delete" || k.startsWith("Arrow") || (mod && "zydgxcv".includes(lower))) e.preventDefault(); return true; }
+    if (I.dragging && k !== "Escape") { if (["delete", "nudge", "nudgeMore", "undo", "redo", "duplicate", "group", "ungroup", "cut", "copy", "paste"].some((x) => is.has(x))) e.preventDefault(); return true; }
     if (k === "Escape" && I.tableSel) return done(() => { I.tableSel = null; X.draw(); X.emit(); });
-    if (mod && e.altKey) {
-      if (code === "KeyC") return done(copyProps);
-      if (code === "KeyV") return done(pasteProps);
-      if (code === "KeyL") return done(copyLink);
-      if (code === "BracketRight") return done(() => order("front"));
-      if (code === "BracketLeft") return done(() => order("back"));
-      return false;
+    if (is.has("copyProps")) return done(copyProps);
+    if (is.has("pasteProps")) return done(pasteProps);
+    if (is.has("copyLink") && D.kind !== "slides") return done(copyLink);
+    if (is.has("cut")) return done(() => copy(true));
+    if (is.has("copyPng")) return done(copyPng);
+    if (is.has("copy")) return done(() => copy(false));
+    if (is.has("paste")) return true;          // the paste event that follows does it (pasteEvent)
+    if (is.has("duplicate")) return done(() => run("duplicate", "Duplicate"));
+    if (is.has("lock")) return done(toggleLock);
+    if (is.has("ungroup")) return done(() => run("ungroup", "Ungroup"));
+    if (is.has("group")) return done(() => run("group", "Group"));
+    const way = ["front", "back", "forward", "backward"].find((w) => is.has(w));
+    if (way) return done(() => order(way));
+    const style = ["bold", "italic", "underline", "strike", "bullets", "numbers", "bigger", "smaller", "link"].find((w) => is.has(w));
+    if (style) {
+      if (!can()) { e.preventDefault(); toast(X.readOnly ? RO : "A script made this element: ask your agent to change it"); return true; }
+      return done(() => textKey(style));
     }
-    if (mod) {
-      if (lower === "x" && !e.shiftKey) return done(() => copy(true));
-      if (lower === "c" && e.shiftKey) return done(copyPng);
-      if (lower === "c") return done(() => copy(false));
-      if (lower === "v") return true;          // the paste event that follows does it (pasteEvent)
-      if (lower === "d") return done(() => run("duplicate", "Duplicate"));
-      if (lower === "l" && e.shiftKey) return done(toggleLock);
-      if (lower === "g") return done(() => (e.shiftKey ? run("ungroup", "Ungroup") : run("group", "Group")));
-      if (code === "BracketRight") return done(() => order("forward"));
-      if (code === "BracketLeft") return done(() => order("backward"));
-      const kk = code === "Digit8" ? "8" : code === "Digit7" ? "7" : code === "Period" ? "." : code === "Comma" ? "," : lower;
-      if (["b", "i", "u", "x", "8", "7", ".", ","].includes(kk) && (kk !== "x" || e.shiftKey)) {
-        if (!can()) { e.preventDefault(); toast(X.readOnly ? RO : "A script made this element: ask your agent to change it"); return true; }
-        return done(() => textKey(kk, e.shiftKey));
-      }
-      return false;
-    }
-    if (e.altKey) {
-      const a = { KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom" }[code];
-      if (a) return done(() => align(a));
-      return false;
-    }
-    if (k === "Delete" || k === "Backspace") return done(() => (isCell() ? tableAction("deleteRow") : run("delete", "Delete")));
-    if (k.startsWith("Arrow")) return done(() => nudge(k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0, k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, e.shiftKey));
-    if (!singleKeys()) return false;
-    if (e.shiftKey) {
-      if (code === "KeyA") return done(() => run("wrapFlex", "Wrap in flex"));
-      if (code === "KeyH") return done(() => run("flipH", "Flip"));
-      if (code === "KeyV") return done(() => run("flipV", "Flip"));
-      if (code === "KeyX") return done(() => run("swapFill", "Swap fill and border"));
-      return false;
-    }
-    if (lower === "x") return done(() => run("removeFill", "Remove fill"));
-    if (lower === "k") return done(scale);
-    if (k === "]") return done(() => order("front"));
-    if (k === "[") return done(() => order("back"));
+    const side = ["Left", "Center", "Right", "Top", "Middle", "Bottom"].find((w) => is.has("align" + w));
+    if (side) return done(() => align(side.toLowerCase()));
+    if (is.has("delete")) return done(() => (isCell() ? tableAction("deleteRow") : run("delete", "Delete")));
+    if (is.has("nudge") || is.has("nudgeMore")) return done(() => nudge(k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0, k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, e.shiftKey));
+    if (is.has("wrapFlex")) return done(() => run("wrapFlex", "Wrap in flex"));
+    if (is.has("flipH")) return done(() => run("flipH", "Flip"));
+    if (is.has("flipV")) return done(() => run("flipV", "Flip"));
+    if (is.has("swapFill")) return done(() => run("swapFill", "Swap fill and border"));
+    if (is.has("removeFill")) return done(() => run("removeFill", "Remove fill"));
+    if (is.has("scale")) return done(scale);
     return false;
   }
 
@@ -833,5 +833,5 @@ export function initInspectMore(X) {
     pasteEvent(e);
   });
 
-  return { selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
+  return { selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
 }

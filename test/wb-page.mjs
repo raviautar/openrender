@@ -13,7 +13,7 @@ function memory() {
 // What a browser gives and the fake DOM doesn't: words as they show, the focus, a selection.
 const Element = document.createElement("div").constructor;
 Object.defineProperty(Element.prototype, "innerText", { get() { return this.textContent; }, configurable: true });
-Element.prototype.focus = function () { document.activeElement = this; };
+Element.prototype.focus = function () { if (document.activeElement === this) return; document.activeElement = this; this.dispatchEvent({ type: "focusin", bubbles: true, target: this }); };
 Element.prototype.setPointerCapture = Element.prototype.releasePointerCapture = () => {};
 document.activeElement = document.body;
 document.removeEventListener = (t, fn) => { const l = document._listeners.get(t); if (l) document._listeners.set(t, l.filter((x) => x !== fn)); };

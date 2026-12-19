@@ -117,6 +117,12 @@
 - Renders made before versions were kept get one: right before their first change, what they were is put in Version history as "Earlier edits", so it can be brought back. Their first change used to write over the only copy.
 - Slides written with speaker notes in an `<aside>`, before those were notes, show the words in their notes. They would have shown nowhere.
 - For agents: when the server restarts, the MCP server waits for it to come back instead of starting one of its own on its port.
+- Designs, slides and whiteboards work by keyboard alone. F6 and Shift+F6 go round the parts of the page and back to where you were. On the stage Tab goes to the next artboard, object or item in reading order, Return goes in, Escape or Shift+Return comes out a level, the arrows move, Option+arrow changes the order and Shift+F10 opens the menu. Where the browser keeps F6 for itself, ⌘F6 does the same.
+- A screen reader hears what is selected, what kind of thing it is, where it is and how big, and after a move, an undo or someone else's change only what is different. Layers are a tree, the panel's tabs and fields have names, and menus and dialogs give the focus back.
+- The list of shortcuts is true for each type: the list and the keys come from one table, and a test presses every key of every list. Keys that did something without being listed are listed now, and turning single keys off also holds on whiteboards and dashboards.
+- Fixed on a Mac: Ctrl and a letter typed over a selected text in an artboard.
+- Easier to read: small grey words and the ring around what has the focus have enough contrast in light and dark, dialogs and menus fit a page zoomed to 200%, and nothing slides or zooms for someone who asked their computer for less motion.
+- Home by keyboard: a link past the sidebar, Shift+F10 on a card or a folder, and a count spoken after a search or a filter.
 
 ## 0.16.0, 16 December 2026
 

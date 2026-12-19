@@ -7,7 +7,7 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu } from "./ui.js";
+import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide } from "./ui.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
 import { spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -579,7 +579,7 @@ export async function startDoc(A, ctx) {
     holding = false;
     const b = E.blocks[h.index];
     if (E.els.get(b.id)?.classList.contains("hidden")) { E.selectText(h.index, 0, 0); }
-    E.els.get(b.id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    E.els.get(b.id)?.scrollIntoView({ block: "start", behavior: glide() });
     E.caret(b.id, 0);
     return true;
   }
