@@ -254,8 +254,13 @@ test("a PowerPoint file dropped on the page is a deck, with what differs said fi
   const { open } = await import("../viewer/palette.js");
   open({});
   type($("dialog.palette input"), "import");
-  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 2, "both ways in");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 3, "every way in");
   $("dialog.palette").close();
+  gone.length = 0;
+  drop(new File(["# Dropped\n\nHello.\n"], "dropped.md"));
+  await until(() => gone.length, "a Markdown file is a doc, and its page opens");
+  const doc = await call("GET", `/api/artifacts/${/\/a\/(\w+)/.exec(gone[0])[1]}`);
+  assert.deepEqual([doc.type, doc.title], ["doc", "Dropped"]);
 });
 
 test("New, With a design system: pick one and what to make; it can be the default from then on, and is marked so next time", async () => {
