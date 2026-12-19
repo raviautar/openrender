@@ -13,7 +13,7 @@ import { downloaded } from "../mcp/file-tools.mjs";
 const by = new Map(TOOLS.map((t) => [t.name, t]));
 const FILES = [...fs.readdirSync(path.join(ROOT, "skills")).map((d) => `skills/${d}/SKILL.md`).filter((f) => fs.existsSync(path.join(ROOT, f))), "AGENTS.md", "README.md"];
 // Names in code ticks that look like a tool and aren't one.
-const NOT_TOOLS = new Set(["growth_pct", "new_draft", "node_modules", "mcp_servers", "signed_out", "no_key", "not_here", "read_only", "left_title", "right_title", "design_system", "copy_of", "theme_css"]);
+const NOT_TOOLS = new Set(["growth_pct", "revenue_k", "sales_mln", "has_more", "new_draft", "node_modules", "mcp_servers", "signed_out", "no_key", "not_here", "read_only", "left_title", "right_title", "design_system", "copy_of", "theme_css"]);
 
 // The parts between commas at the top level of "{...}", and where it ends.
 function parts(s, i) {
