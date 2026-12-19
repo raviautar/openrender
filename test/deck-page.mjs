@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { makeWindow } from "./fake-dom.mjs";
+import { makeWindow, pressKey } from "./fake-dom.mjs";
 import * as B from "../viewer/board-source.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,12 +43,13 @@ globalThis.fetch = async (url, init = {}) => {
 let current = null;            // the page shown: what the globals are
 const bus = (set) => ({ addEventListener: (t, fn) => { (set[t] ||= []).push(fn); }, removeEventListener: (t, fn) => { set[t] = (set[t] || []).filter((x) => x !== fn); } });
 
+class SVGElement0 {}
 class Observer { observe() {} unobserve() {} disconnect() {} }
 Object.assign(globalThis, {
-  ResizeObserver: Observer, IntersectionObserver: Observer,
+  ResizeObserver: Observer, IntersectionObserver: Observer, SVGElement: SVGElement0,
   CSS: { escape: (s) => String(s), supports: () => true },
   innerWidth: 1200, innerHeight: 800, matchMedia: (q) => ({ matches: !!current?.media?.(q), addEventListener() {} }),
-  requestAnimationFrame: (fn) => setTimeout(fn, 0), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),
+  requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (t) => clearTimeout(t), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),
   KeyboardEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } },
   window: globalThis,
 });
@@ -119,8 +120,17 @@ const SKELETON = `<div class="subbar"><div class="left"></div><div class="right"
 <main id="stage"><div id="world"></div><div id="overlay"></div></main><div id="empty" hidden=""></div><div id="toolbar"></div>`;
 let visits = 0;
 
-export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null } = {}) {
-  const { document } = makeWindow();
+// A design's page is the same one with its own parts (viewer/design.js): its artboards are such frames too.
+const DESIGN = SKELETON.replace('<div class="left"></div>', `<div class="left"><div id="pages"><button id="page-button" aria-expanded="false"><span id="page-count"></span><span id="page-name"></span></button><ul id="page-list" hidden=""></ul></div></div>`)
+  .replace('<div id="world"></div>', '<div id="world"></div><div id="labels"></div>').replace('<div id="overlay"></div>', '<div id="overlay"><div class="marks"></div></div>').replace('id="stage"', 'id="stage" tabindex="0"')
+  + `<div id="zoom"><button id="zoom-button"></button><span id="zoom-value"></span><div id="zoom-menu" hidden=""><button data-zoom="in"></button><button data-zoom="fit"></button></div></div>`;
+export async function openDesign(base, id, opts = {}) {
+  const page = await openDeck(base, id, { ...opts, design: true });
+  return page;
+}
+
+export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null, design = false } = {}) {
+  const { document, win } = makeWindow();
   const listeners = {};
   const page = {
     base, net, storage, media, requests: [], closed: false, document, opened: [],
@@ -133,6 +143,8 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
     // A field written in, as typing does it: focused, its words there, an input event.
     write(el, text) { page.in(() => { el.focus(); el.value = text; el.dispatchEvent(ev("input")); }); },
     key: (key, o = {}) => page.in(() => document.dispatchEvent(ev("keydown", { key, code: "", target: document.body, ...o }))),
+    // The same key as a browser gives it, to what has the focus: the event, so whether the page took it can be asked.
+    press: (key, o = {}, target) => page.in(() => pressKey(document, key, o, { target, rest: listeners.keydown || [] })),
     undo: () => page.in(() => page.deck.history.undo()),
     redo: () => page.in(() => page.deck.history.redo()),
     toasts: () => page.all(".toast").map((t) => t.textContent),
@@ -180,16 +192,28 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   document.visibilityState = "visible";
   document.dispatchEvent = (e) => { for (const fn of [...(document._listeners.get(e.type) || [])]) fn(e); return true; };
   const create = document.createElement.bind(document);
-  document.createElement = (t) => { const e = create(t); if (t === "iframe") slideFrame(page, e); return e; };
-  document.body.innerHTML = SKELETON;
+  document.createElement = (t) => {
+    const e = create(t);
+    if (t === "iframe") slideFrame(page, e);
+    if (t === "canvas") e.getContext = () => ({ measureText: (s) => ({ width: String(s).length * 7 }), drawImage() {}, fillRect() {} });
+    return e;
+  };
+  document.fonts = { ready: Promise.resolve(), addEventListener() {} };
+  document.body.innerHTML = design ? DESIGN : SKELETON;
   current = page;
   Object.assign(globalThis, bus(listeners), {
-    document, localStorage: storage, location: { hash, search: "", pathname: `/a/${id}`, origin: base },
+    document, MutationObserver: win.MutationObserver, localStorage: storage, location: { hash, search: "", pathname: `/a/${id}`, origin: base },
     history: { replaceState: (_a, _b, h) => { globalThis.location.hash = h; } },
     open: (...a) => { page.opened.push(a); return page.popup === undefined ? {} : page.popup; },
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node", onLine: true } });
   await page.in(async () => {
+    if (design) {
+      const mod = await import(`../viewer/design.js?visit=${++visits}`);
+      await mod.startDesign({ id, type: "design" });
+      page.design = mod; page.D = mod.editorApi;
+      return;
+    }
     const mod = await import(`../viewer/slides.js?visit=${++visits}`);
     page.deck = await mod.startSlides({ id, type: "slides" }, {});
   });

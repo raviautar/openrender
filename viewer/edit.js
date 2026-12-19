@@ -1685,7 +1685,7 @@ export function initEdit(D) {
 
   document.addEventListener("keydown", (e) => {
     // ⌘[ and ⌘] never leave the design for the browser's Back and Forward, a menu or Play open or not.
-    if (mod(e) && bracketOf(e)) e.preventDefault();
+    if (mod(e) && !e.shiftKey && bracketOf(e)) e.preventDefault();
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || document.body.classList.contains("play-open")) return;
     // An old version shown over the design: the design under it, out of sight, takes no keys.
     if (document.body.classList.contains("vh-viewing")) return;
@@ -1694,7 +1694,7 @@ export function initEdit(D) {
     const key = e.key, is = keysOf("design", e);
     // Space and Enter on a focused button press it (Share, Play, a tool): they are not the design's keys then.
     if ((key === " " || key === "Enter") && e.target.closest?.("button, a[href], [role=option], [role=menuitem]")) return;
-    if (key === " " && !mod(e)) {
+    if (is.has("pan")) {
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
       return;

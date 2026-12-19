@@ -1,7 +1,7 @@
 // A small fake DOM for running the dashboard runtime (viewer/dash-runtime.js) and the d3 module's selections in
 // Node: elements with attributes, children and text; querySelector(All), matches and closest for simple selectors
 // (tag, #id, .class, [attr], [attr="v"], :not(...), :first-child, descendant and child combinators, commas);
-// MutationObserver for attributes; no layout (every box is 600 by 200).
+// MutationObserver for attributes and children; no layout (every box is 600 by 200).
 
 import vm from "node:vm";
 import fs from "node:fs";
@@ -15,6 +15,7 @@ class Node0 {
   get nextSibling() { const p = this.parentNode; if (!p) return null; const i = p.childNodes.indexOf(this); return p.childNodes[i + 1] || null; }
   get previousSibling() { const p = this.parentNode; if (!p) return null; const i = p.childNodes.indexOf(this); return i > 0 ? p.childNodes[i - 1] : null; }
   get firstChild() { return this.childNodes[0] || null; }
+  get lastChild() { return this.childNodes.at(-1) || null; }
   appendChild(c) { return this.insertBefore(c, null); }
   append(...cs) { for (const c of cs) this.appendChild(typeof c === "string" ? this.ownerDocument.createTextNode(c) : c); }
   insertBefore(c, ref) {
@@ -22,9 +23,10 @@ class Node0 {
     const i = ref ? this.childNodes.indexOf(ref) : -1;
     if (i < 0) this.childNodes.push(c); else this.childNodes.splice(i, 0, c);
     c.parentNode = this;
+    this.ownerDocument?._relisted?.(this);
     return c;
   }
-  removeChild(c) { const i = this.childNodes.indexOf(c); if (i >= 0) this.childNodes.splice(i, 1); c.parentNode = null; return c; }
+  removeChild(c) { const i = this.childNodes.indexOf(c); if (i >= 0) this.childNodes.splice(i, 1); c.parentNode = null; this.ownerDocument?._relisted?.(this); return c; }
   remove() { this.parentNode?.removeChild(this); }
   before(...cs) { for (const c of cs) this.parentNode?.insertBefore(c, this); }
   after(...cs) { const at = this.nextSibling; for (const c of cs) this.parentNode?.insertBefore(c, at); }
@@ -80,6 +82,8 @@ class Element0 extends Node0 {
   get className() { return this.getAttribute("class") || ""; }
   set className(v) { this.setAttribute("class", v); }
   get children() { return this.childNodes.filter((c) => c.nodeType === 1); }
+  get childElementCount() { return this.children.length; }
+  get lastElementChild() { return this.children.at(-1) || null; }
   get firstElementChild() { return this.children[0] || null; }
   get nextElementSibling() { const p = this.parentNode; if (!p) return null; const k = p.children; return k[k.indexOf(this) + 1] || null; }
   get previousElementSibling() { const p = this.parentNode; if (!p) return null; const k = p.children; return k[k.indexOf(this) - 1] || null; }
@@ -258,9 +262,10 @@ class Doc0 extends Node0 {
   getElementById(id) { return this.documentElement.querySelector(`#${id}`) || (this.documentElement.id === id ? this.documentElement : null); }
   querySelectorAll(s) { return [this.documentElement, ...this.documentElement.querySelectorAll(s)].filter((e) => e.matches(s)); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
-  addEventListener(t, fn, capture) { if (!this._listeners.has(t)) this._listeners.set(t, []); this._listeners.get(t).push(fn); void capture; }
+  addEventListener(t, fn, o) { if (!this._listeners.has(t)) this._listeners.set(t, []); const l = this._listeners.get(t); if (o === true || o?.capture) { fn._first = true; l.splice(l.filter((f) => f._first).length, 0, fn); } else l.push(fn); }
   removeEventListener() {}
   execCommand() { return false; }
+  _relisted(target) { for (const o of this._observers || []) if (o.list && o.root.contains(target)) o.queue({ type: "childList", target }); }
   _mutated(target, name, oldValue) {
     for (const o of this._observers) if (o.root.contains(target) && (!o.filter || o.filter.includes(name))) o.queue({ type: "attributes", target, attributeName: name, oldValue });
   }
@@ -274,7 +279,7 @@ export function makeWindow({ init = null, html = "" } = {}) {
   const parent = { postMessage: (m) => posted.push(JSON.parse(JSON.stringify(m))) };
   class MutationObserver0 {
     constructor(fn) { this.fn = fn; this.records = []; this.scheduled = false; }
-    observe(root, opts = {}) { this.root = root; this.filter = opts.attributeFilter || null; document._observers.push(this); }
+    observe(root, opts = {}) { this.root = root; this.filter = opts.attributeFilter || null; this.list = !!opts.childList; document._observers.push(this); }
     queue(r) { this.records.push(r); if (!this.scheduled) { this.scheduled = true; queueMicrotask(() => { this.scheduled = false; const rs = this.records.splice(0); this.fn(rs, this); }); } }
     disconnect() { document._observers = document._observers.filter((o) => o !== this); }
   }
@@ -311,4 +316,20 @@ export function makeWindow({ init = null, html = "" } = {}) {
     load(file) { vm.runInContext(fs.readFileSync(file, "utf8"), ctx, { filename: file }); },
     run(code, filename) { return vm.runInContext(code, ctx, filename ? { filename } : undefined); },
   };
+}
+
+// A key as a browser gives it: to what has the focus, the page's capturing listeners first and its others last, then (not
+// prevented) a button pressed with Return or Space. Returns the event. rest: listeners of the window.
+export function pressKey(document, key, o = {}, { target = document.activeElement || document.body, rest = [] } = {}) {
+  const e = {
+    type: "keydown", key, code: "", shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, bubbles: true, cancelable: true, defaultPrevented: false, target, ...o,
+    preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this._stopped ||= 1; }, stopImmediatePropagation() { this._stopped = 2; },
+  };
+  const run = (list) => { for (const fn of [...list]) { fn.call(null, e); if (e._stopped === 2) break; } return !e._stopped; };
+  const doc = document._listeners.get("keydown") || [];
+  let on = run(doc.filter((f) => f._first));
+  for (let n = target; on && n && n !== document; n = n.parentNode) on = run(n._listeners?.get("keydown") || []);
+  if (on) run([...doc.filter((f) => !f._first), ...rest]);
+  if (!e.defaultPrevented && (key === "Enter" || key === " ") && target.localName === "button" && !e.metaKey && !e.ctrlKey) target.dispatchEvent({ type: "click", bubbles: true, detail: 0, target, preventDefault() {}, stopPropagation() {} });
+  return e;
 }
