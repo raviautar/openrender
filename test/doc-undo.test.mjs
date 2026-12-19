@@ -371,7 +371,7 @@ function server(tabs) {
   };
   const answer = (status, data) => ({ ok: status < 400, status, statusText: "", json: async () => data });
   globalThis.fetch = async (url, o = {}) => {
-    const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : null, at = url.replace("/api/artifacts/x/doc", "");
+    const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : null, at = url.replace(/^\/api\/artifacts\/x\d*\/doc/, "");
     const call = { method, at, body, tab: /^\/tabs\/([^/?]+)(?:\?.*)?$/.exec(at)?.[1] };
     S.calls.push(call);
     await S.net?.(call);
@@ -415,7 +415,8 @@ function server(tabs) {
 }
 
 let pages = 0;
-async function openPage(S, { hash = "#tab=t1" } = {}) {
+// (Each doc has its own id: pages of earlier tests are still there, and write their drafts to the same storage.)
+async function openPage(S, { hash = "#tab=t1", id = S.id ??= "x" + pages } = {}) {
   openDoc("x\n", { reload: true });          // (its stage and listeners go: the page below is the real one)
   document._listeners.clear(); heard.clear();
   document.body.innerHTML = `<div class="topbar"><div class="title-wrap"></div><div class="spacer"></div><button id="more-btn"></button></div>
@@ -424,7 +425,7 @@ async function openPage(S, { hash = "#tab=t1" } = {}) {
   location.hash = hash;
   const { startDoc } = await import("../viewer/doc.js");
   const threads = { state: { user: { name: "Me" }, threads: [] }, comments: () => [], thread: () => null, load: async () => {}, subscribe() {}, moveAnchor: async () => {} };
-  const page = await startDoc({ id: "x", title: "Doc " + pages++ }, { threads, onPanel() {}, chat: () => null, info: {} });
+  const page = await startDoc({ id, title: "Doc " + pages++ }, { threads, onPanel() {}, chat: () => null, info: {} });
   S.page = page;
   const E = page.E, root = E.root;
   const at = (i, n) => { root.focus(); E.setSel({ bid: E.blocks[i].id, off: n }); };
@@ -647,10 +648,10 @@ test("page: words a save never got through for are there when the page is opened
   await tick(20);
   S.text.set("t1", "One.\n\nTwo, agent.\n");
   S.net = null;
-  const S2 = server(Object.fromEntries(S.text)), again = await openPage(S2);
+  const S2 = server(Object.fromEntries(S.text)), again = await openPage(S2, { id: S.id });
   assert.deepEqual(again.lines(), ["One. mine", "Two, agent."]);
   await until(() => S2.text.get("t1") === "One. mine\n\nTwo, agent.\n");
-  const third = await openPage(server(Object.fromEntries(S2.text)));
+  const third = await openPage(server(Object.fromEntries(S2.text)), { id: S.id });
   assert.deepEqual(third.lines(), ["One. mine", "Two, agent."]);
   assert.equal(third.E.canUndo, false);
 });
