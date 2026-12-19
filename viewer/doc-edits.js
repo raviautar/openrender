@@ -580,6 +580,30 @@ export function placeOf(blocks, s) {
   return null;
 }
 
+// Suggesting over selected words: what becomes of the person's own suggestions in the line when the words from point a to
+// point f go and text comes in their place. mine: [{s, at: {start, end}}], their text suggestions in this line with where
+// they are. A point is {off, ins, insOff, past}: off in the doc's words, ins and insOff inside a suggestion's words, past
+// the suggestions whose words it stands after at the same off (true: all of them).
+// Their own suggested words in between go for good and the doc's words are struck, as one suggestion together with the
+// parts of their suggestions left at both ends. join: also the struck words right beside (one letter after another).
+// Returns {start, end, text, caret, used}: the one suggestion that replaces the used ones (start to end struck, text in
+// their place, the caret that far into text); null when there is nothing to take out (someone else's suggested words).
+export function suggestSpan(mine, a, f, text = "", join = false) {
+  const before = (p, s, e) => (p.ins === s.id ? p.insOff : p.off !== e ? (p.off > e ? s.text.length : 0) : p.past === true || p.past?.includes(s.id) ? s.text.length : 0);
+  const used = [];
+  let start = a.off, end = f.off, head = "", tail = "";
+  for (const { s, at } of [...mine].sort((x, y) => x.at.end - y.at.end)) {
+    const n0 = before(a, s, at.end), n1 = Math.max(n0, before(f, s, at.end));
+    const over = s.quote && (join ? at.start <= f.off && at.end >= a.off : Math.max(at.start, a.off) < Math.min(at.end, f.off));
+    if (n1 === n0 && !over && !(text && a.ins === s.id)) continue;
+    used.push(s);
+    start = Math.min(start, at.start); end = Math.max(end, at.end);
+    head += s.text.slice(0, n0); tail += s.text.slice(n1);
+  }
+  if (!used.length && end <= start && !text) return null;
+  return { start, end, text: head + text + tail, caret: head.length + text.length, used };
+}
+
 // What a suggestion does, for its card: [label, words] pairs in reading order. A replacement names both the words it
 // removes and the words it adds; added blocks keep a line break between them, never run together.
 export function sgParts(s) {

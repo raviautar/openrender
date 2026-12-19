@@ -9,7 +9,7 @@ import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
-import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body) {
@@ -843,16 +843,26 @@ export function initDocSide(ctx) {
     return n;
   }
 
-  // The person's own suggestion that this caret position continues: inside its words, or right after them.
+  // The person's own suggestions in a line, with where they are.
+  function mineIn(bi) {
+    const out = [];
+    for (const s of S.items) {
+      const at = mine(s) && s.kind === "text" && s.tab === ctx.tab() ? located(s) : null;
+      if (at && at.bi === bi) out.push({ s, at });
+    }
+    return out;
+  }
+
+  // The person's own suggestion that this caret position continues: inside its words, right after them or right before
+  // them (off says which), or in words it strikes (what is typed there comes in their place).
   function mineAt(bid, sel) {
     if (sel.a.ins) { const s = S.items.find((x) => x.id === sel.a.ins); if (s && mine(s)) return { s, off: sel.a.insOff }; }
-    const bi = E.indexOf(bid);
-    for (const s of S.items) {
-      if (!mine(s) || s.kind !== "text" || s.tab !== ctx.tab()) continue;
-      const at = located(s);
-      if (at && at.bi === bi && at.end === sel.a.off && s.text) return { s, off: s.text.length };
-    }
-    return null;
+    const off = sel.a.off, list = mineIn(E.indexOf(bid)), here = list.filter(({ s, at }) => s.text && at.end === off);
+    const passed = here.filter(({ s }) => sel.a.past?.includes(s.id)).pop();
+    if (passed) return { s: passed.s, off: passed.s.text.length };
+    if (here[0]) return { s: here[0].s, off: 0 };
+    const struck = list.find(({ at }) => at.start < off && off < at.end);
+    return struck ? { s: struck.s, off: 0, struck: true } : null;
   }
 
   function afterChange(s, bid, insOff) {
@@ -873,27 +883,27 @@ export function initDocSide(ctx) {
       return;
     }
     const bi = E.indexOf(b.id);
-    // Words selected inside your own suggested words: typing or deleting changes those words, nothing else.
-    const own = !sel.collapsed && sel.a.ins && sel.a.ins === sel.f.ins ? S.items.find((x) => x.id === sel.a.ins && mine(x)) : null;
-    if (own && (/^(insertText|insertReplacementText|insertFromPaste|insertFromDrop)$/.test(t) || /^delete/.test(t))) {
-      e.preventDefault();
-      const text = /^insert/.test(t) ? (e.data ?? e.dataTransfer?.getData("text/plain") ?? "") : "";
-      const x0 = Math.min(sel.a.insOff, sel.f.insOff), x1 = Math.max(sel.a.insOff, sel.f.insOff);
-      own.text = own.text.slice(0, x0) + text + own.text.slice(x1);
-      if (!own.text && !own.quote) { removeLocal(own); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
-      queue(own);
-      afterChange(own, b.id, x0 + text.length);
-      return;
-    }
+    // The words from one point to another go, and text comes in their place (suggestSpan): one suggestion, with what is
+    // left of the person's own ones it runs over. caret: where it goes when it isn't after the text.
+    const replace = (a, f, text, { join = false, caret = null } = {}) => {
+      const r = suggestSpan(mineIn(bi), a, f, text, join);
+      if (!r) { toast("Someone else suggested those words. Reject the suggestion to take them out."); return; }
+      const keep = r.used.find((x) => !x.id.startsWith("tmp-")) || r.used[0];
+      for (const x of r.used) if (x !== keep) removeLocal(x);
+      let s = keep;
+      if (r.end === r.start && !r.text) { if (s) removeLocal(s); s = null; }
+      else if (s) { s.text = r.text; setAnchor(s, bi, r.start, r.end); queue(s); }
+      else s = newSuggestion(bi, r.start, r.end, r.text);
+      if (s && r.caret && caret == null) { afterChange(s, b.id, r.caret); return; }
+      decorate();
+      renderMargin();
+      E.setSel({ bid: b.id, off: caret ?? a.off, ...(caret != null && s ? { past: [s.id] } : {}) });
+    };
     if (t === "insertText" || t === "insertReplacementText" || t === "insertFromPaste") {
       e.preventDefault();
       const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
       if (!text) return;
-      if (!sel.collapsed && !sel.a.ins) {
-        const s = newSuggestion(bi, sel.a.off, sel.f.off, text);
-        afterChange(s, b.id, text.length);
-        return;
-      }
+      if (!sel.collapsed) { replace(sel.a, sel.f, text); return; }
       const hit = mineAt(b.id, sel);
       if (hit) {
         hit.s.text = hit.s.text.slice(0, hit.off) + text + hit.s.text.slice(hit.off);
@@ -907,76 +917,34 @@ export function initDocSide(ctx) {
     }
     if (/^delete/.test(t)) {
       e.preventDefault();
-      const back = /Backward/.test(t);
-      if (!sel.collapsed && !sel.a.ins) {
-        const s = newSuggestion(bi, sel.a.off, sel.f.off, "");
-        afterChange(s, b.id, 0);
+      if (!sel.collapsed) { replace(sel.a, sel.f, ""); return; }
+      const back = /Backward/.test(t), p = plainOf(b), off = sel.a.off;
+      // A whole word, from i in v: spaces first, then the word.
+      const wordBack = (v, i) => { while (i > 0 && /\s/.test(v[i - 1])) i--; while (i > 0 && !/\s/.test(v[i - 1])) i--; return i; };
+      const wordOn = (v, i) => { while (i < v.length && /\s/.test(v[i])) i++; while (i < v.length && !/\s/.test(v[i])) i++; return i; };
+      // Cmd+Backspace takes the line up to the caret, the person's own suggested words in it too.
+      if (/Line/.test(t)) {
+        if (back ? off > 0 || sel.a.ins || sel.a.past?.length : off < p.length) replace(back ? { off: 0 } : sel.a, back ? sel.a : { off: p.length, past: true }, "", { join: true });
         return;
       }
-      // Option/Ctrl+Backspace takes a word, Cmd+Backspace the line up to the caret: one deletion over all of it
-      // (joined to the person's deletion right next to it), not one letter.
-      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins && !(back && /Word/.test(t) && mineAt(b.id, sel)?.off > 0)) {
-        const p = plainOf(b), off = sel.a.off;
-        let a0 = off, a1 = off;
-        if (/Line/.test(t)) { if (back) a0 = 0; else a1 = p.length; }
-        else if (back) { while (a0 > 0 && /\s/.test(p[a0 - 1])) a0--; while (a0 > 0 && !/\s/.test(p[a0 - 1])) a0--; }
-        else { while (a1 < p.length && /\s/.test(p[a1])) a1++; while (a1 < p.length && !/\s/.test(p[a1])) a1++; }
-        if (a1 > a0) {
-          const own = S.items.find((x) => mine(x) && x.kind === "text" && x.tab === ctx.tab() && !x.text && (() => { const at = located(x); return at && at.bi === bi && at.start <= a1 && at.end >= a0; })());
-          if (own) { const at = located(own); setAnchor(own, bi, Math.min(at.start, a0), Math.max(at.end, a1)); queue(own); decorate(); renderMargin(); }
-          else { newSuggestion(bi, a0, a1, ""); decorate(); renderMargin(); }
-          E.setSel({ bid: b.id, off: back ? a0 : a1 });
-          return;
-        }
-      }
+      // In or beside the person's own suggested words: the letter (Option or Ctrl: the word) goes out of those.
       const hit = mineAt(b.id, sel);
-      // Option/Ctrl+Backspace inside or right after your own suggested words takes the word out of them.
-      if (hit && back && /Word/.test(t) && hit.off > 0) {
-        let w = hit.off;
-        while (w > 0 && /\s/.test(hit.s.text[w - 1])) w--;
-        while (w > 0 && !/\s/.test(hit.s.text[w - 1])) w--;
-        hit.s.text = hit.s.text.slice(0, w) + hit.s.text.slice(hit.off);
-        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+      if (hit && !hit.struck && (back ? hit.off > 0 : hit.off < hit.s.text.length)) {
+        const v = hit.s.text, word = /Word/.test(t);
+        const x0 = back ? (word ? wordBack(v, hit.off) : hit.off - 1) : hit.off, x1 = back ? hit.off : word ? wordOn(v, hit.off) : hit.off + 1;
+        hit.s.text = v.slice(0, x0) + v.slice(x1);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off }); return; }
         queue(hit.s);
-        afterChange(hit.s, b.id, w);
+        afterChange(hit.s, b.id, x0);
         return;
       }
-      // Forward Delete inside your own suggested words takes the letter after the caret out of them.
-      if (hit && !back && sel.a.ins && hit.off < hit.s.text.length) {
-        hit.s.text = hit.s.text.slice(0, hit.off) + hit.s.text.slice(hit.off + 1);
-        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
-        queue(hit.s);
-        afterChange(hit.s, b.id, hit.off);
-        return;
-      }
-      if (hit && back && hit.off > 0) {
-        hit.s.text = hit.s.text.slice(0, hit.off - 1) + hit.s.text.slice(hit.off);
-        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
-        queue(hit.s);
-        afterChange(hit.s, b.id, hit.off - 1);
-        return;
-      }
-      // Strike a character: join the person's deletion next to it, or start one.
-      const len = plainOf(b).length;
-      const off = sel.a.off;
-      const ch = back ? off - 1 : off;
-      if (ch < 0 || ch >= len) return;
-      for (const s of S.items) {
-        if (!mine(s) || s.kind !== "text" || s.tab !== ctx.tab() || s.text) continue;
-        const at = located(s);
-        if (!at || at.bi !== bi) continue;
-        if (back ? at.start === off || (ch >= at.start && ch < at.end) : at.end === off || (ch >= at.start && ch < at.end)) {
-          if (ch >= at.start && ch < at.end) { E.setSel({ bid: b.id, off: back ? at.start : at.end }); return; }
-          setAnchor(s, bi, back ? ch : at.start, back ? at.end : ch + 1);
-          queue(s);
-          decorate(); renderMargin();
-          E.setSel({ bid: b.id, off: back ? ch : ch + 1 });
-          return;
-        }
-      }
-      const s = newSuggestion(bi, ch, ch + 1, "");
-      decorate(); renderMargin();
-      E.setSel({ bid: b.id, off: back ? ch : ch + 1 });
+      // Struck, joined to the person's deletion right next to it: one over all of it, not one a letter. Words already
+      // struck are passed over.
+      const a0 = back ? (/Word/.test(t) ? wordBack(p, off) : off - 1) : off, a1 = back ? off : /Word/.test(t) ? wordOn(p, off) : off + 1;
+      if (a0 < 0 || a1 > p.length || a1 <= a0) return;
+      const done = mineIn(bi).find(({ s, at }) => s.quote && at.start <= a0 && at.end >= a1);
+      if (done) { E.setSel({ bid: b.id, off: back ? done.at.start : done.at.end }); return; }
+      replace({ off: a0, past: true }, { off: a1 }, "", { join: true, caret: back ? a0 : a1 });
       return;
     }
     e.preventDefault();

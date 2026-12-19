@@ -439,7 +439,9 @@ export function createEditor(root, opts = {}) {
     return Math.max(0, Math.min(n, total));
   }
 
-  function pointIn(tx, off, ins = null, insOff = 0) {
+  // past: the suggested words the point comes after (see pointOf). Suggested words take no room in off, so the same off
+  // is both before and after them.
+  function pointIn(tx, off, ins = null, insOff = 0, past = null) {
     if (ins) {
       const el = tx.querySelector(`ins.sg[data-sg="${CSS.escape(ins)}"]`);
       if (el) {
@@ -447,6 +449,12 @@ export function createEditor(root, opts = {}) {
         const t = el.firstChild;
         return { node: t, offset: Math.min(insOff, t.data.length) };
       }
+    }
+    if (past?.length) {
+      const el = [...tx.querySelectorAll("ins.sg")].filter((x) => past.includes(x.dataset.sg)).pop();
+      const r = el && document.createRange();
+      if (r) { r.setStart(tx, 0); r.setEndBefore(el); }
+      if (r && plainLen(r.cloneContents()) === off) return { node: el.parentNode, offset: [...el.parentNode.childNodes].indexOf(el) + 1 };
     }
     const last = lastBrOf(tx);
     let left = off;
@@ -513,6 +521,13 @@ export function createEditor(root, opts = {}) {
       r.setStart(insEl, 0);
       try { r.setEnd(node, offset); p.insOff = r.toString().length; } catch { p.insOff = 0; }
     }
+    // The suggested words before the point: at the same off, they tell a caret after them from one before them.
+    if (tx.querySelector("ins.sg")) {
+      const r = document.createRange();
+      r.setStart(tx, 0);
+      try { r.setEnd(node, offset); } catch {}
+      p.past = [...r.cloneContents().querySelectorAll("ins.sg")].map((x) => x.dataset.sg).filter((x) => x !== p.ins);
+    }
     return p;
   }
 
@@ -540,7 +555,7 @@ export function createEditor(root, opts = {}) {
       s.removeAllRanges(); s.addRange(r);
       return;
     }
-    const pa = pointIn(ta, a.off, a.ins, a.insOff), pf = f === a ? pa : pointIn(tf, f.off, f.ins, f.insOff);
+    const pa = pointIn(ta, a.off, a.ins, a.insOff, a.past), pf = f === a ? pa : pointIn(tf, f.off, f.ins, f.insOff, f.past);
     const s = getSelection();
     try { s.setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
     E.lastSel = { a, f };
@@ -1114,6 +1129,7 @@ export function createEditor(root, opts = {}) {
       const tx2 = b && txOf(E.els.get(b.id), at.a.cell), before = tx2 ? tx2.textContent : null;
       if (b && tx2 && now != null) {
         const max = Math.min(before.length, now.length);
+        // The same letters twice in a row ("l" typed into "hello") fit in more than one place: the caret says which.
         let p = 0, s = 0;
         const same = () => before[before.length - 1 - s] === now[now.length - 1 - s];
         while (s < Math.min(max, tail ?? 0) && same()) s++;
@@ -1144,7 +1160,6 @@ export function createEditor(root, opts = {}) {
     if (E.readOnly) return;
     const sel = getSel();
     if (!sel) return;
-    if (opts.suggesting?.()) { opts.onSuggestTyped?.(sel, api); return; }
     const b = byId(sel.a.bid);
     // Whatever the browser wrote without asking isn't in the doc: the line is shown as it is.
     if (opts.suggesting?.()) { if (b) draw(b); opts.onSuggestTyped?.(sel, api); return; }
@@ -1190,7 +1205,7 @@ export function createEditor(root, opts = {}) {
       const what = mod && !e.altKey && (k === "z" || k === "y") ? UNDO
         : mod && !e.shiftKey && !e.altKey && /^[biue]$/.test(k) || mod && e.shiftKey && k === "x" ? "change the style"
         : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-3]$/.test(e.code) ? "change the kind of line"
-        : mod && k === "enter" ? "tick or open it"
+        : mod && k === "enter" && byId(getSel()?.a.bid)?.type === "check" ? "tick it"
         : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
       if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
     }
