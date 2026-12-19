@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createApp } from "./lib/http.mjs";
+import { keepTidy } from "./lib/tidy.mjs";
 
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const HOST = "127.0.0.1";
@@ -164,7 +165,8 @@ export function start({
       try { started = readLock(dataDir)?.started || started; } catch {}
       try { writeLock(lock, { pid: process.pid, port: actual, url, started }); } catch {}
       log(`OpenRender on ${publicUrl}  (${own} artifact${own === 1 ? "" : "s"}, ${pulled} pulled canvas${pulled === 1 ? "" : "es"}; data in ${dataDir})`);
-      const close = () => app.close().finally(() => dropLock(lock));
+      const enough = keepTidy({ dataDir });
+      const close = () => { enough(); return app.close().finally(() => dropLock(lock)); };
       resolve({ ...app, close, port: actual, url, publicUrl, dataDir, canvasesDir });
     });
   });
@@ -175,6 +177,9 @@ const self = (() => {
   try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] || "")).href; } catch { return false; }
 })();
 if (self) {
+  // Something nobody waited for went wrong (a disk with no room, a browser that went away): said in the log, and the
+  // server goes on for everybody else.
+  process.on("unhandledRejection", (e) => console.error(e));
   const port = Number(process.argv[2] || process.env.PORT || DEFAULT_PORT);
   start({ port }).then((app) => {
     // Stop cleanly (thumbnail browsers included) when asked to.
