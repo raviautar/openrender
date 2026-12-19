@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // oa: drive OpenRender from a shell or an agent. Talks to the server's HTTP API. No dependencies.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
 
   openrender help                          this text
   openrender <command> --help              one command; for ops, board-ops, deck-ops and sheet-ops every op there is too
+  --confirm <code>                         on any command that writes: go ahead over what the user changed since you read it,
+                                           with the code its refusal gave (only when it may go)
   openrender list [--type t] [--json]      every artifact (or of one type): id, type, title, last change
   openrender search <words> [--type doc,slides] [--folder <f>]   find renders by the words inside them, with where each is
   openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title] [--system id|none]   make one; prints its id and
@@ -167,7 +170,22 @@ class CliError extends Error {}
 const CALL_MS = Number(process.env.OPENRENDER_CALL_MS) > 0 ? Number(process.env.OPENRENDER_CALL_MS) : 300000;
 const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes((() => { try { return new URL(BASE).hostname; } catch { return ""; } })());
 
+// Every command is a process of its own, so the agent it works for is told by what runs it: what one command read, the next
+// one may write over, and what somebody changed in between it may not (lib/unseen.mjs). Only a hash of it is sent.
+const SESSION = `c${crypto.createHash("sha256").update([process.env.OPENRENDER_SESSION, process.env.CLAUDE_CODE_SESSION_ID, process.env.CODEX_THREAD_ID, process.env.TERM_SESSION_ID].find(Boolean) || `shell ${os.userInfo().username}`).digest("hex").slice(0, 20)}`;
+const flagOf = (argv, name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1] || ""; };
+let confirm = null, force = false;      // --confirm <code>: what a refusal gave, to go ahead; --force goes ahead over anything
+
 async function call(method, p, body, { raw = false, type, file = false } = {}) {
+  const ask = method !== "GET" && confirm ? `${p}${p.includes("?") ? "&" : "?"}confirm=${encodeURIComponent(confirm)}` : p;
+  try { return await callOnce(method, ask, body, { raw, type, file }); } catch (e) {
+    const code = method !== "GET" && e.data?.confirm;
+    if (!code) throw e;
+    if (force) { const r = await callOnce(method, `${p}${p.includes("?") ? "&" : "?"}confirm=${code}`, body, { raw, type, file }); process.stderr.write(`(--force wrote over: ${e.data.unseen.map((x) => `${x.part}${x.now ? ` (“${x.now}”)` : ""}`).join("; ")})\n`); return r; }
+    throw new CliError(e.message.replace(/send the same again with confirm: "(.*?)"/, "run the same again with --confirm $1"));
+  }
+}
+async function callOnce(method, p, body, { raw = false, type, file = false } = {}) {
   const at = p.split(/[?#]/)[0];
   if (new URL(p, "http://x").pathname !== at) throw new CliError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
   if (TOKEN && !LOCAL && BASE.startsWith("http:")) throw new CliError(`OPENRENDER_TOKEN would go to ${BASE} unencrypted; use its https address`);
@@ -175,7 +193,7 @@ async function call(method, p, body, { raw = false, type, file = false } = {}) {
   try {
     res = await fetch(BASE + p, {
       method,
-      headers: { ...(body == null ? {} : { "content-type": type || "application/json" }), ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}) },
+      headers: { "x-openrender-session": SESSION, ...(body == null ? {} : { "content-type": type || "application/json" }), ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}) },
       body: body == null ? undefined : (type ? body : JSON.stringify(body)),
       signal: AbortSignal.timeout(CALL_MS),
     });
@@ -190,7 +208,10 @@ async function call(method, p, body, { raw = false, type, file = false } = {}) {
     throw Object.assign(new CliError(msg), { status: res.status, data });
   }
   if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
-  return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
+  if (raw) return Buffer.from(await res.arrayBuffer());
+  const r = await res.json();
+  if (Array.isArray(r?.replaced)) process.stderr.write(`(this replaced something you hadn't read, or that changed between two reads: ${r.replaced.map((x) => `${x.part}${x.was == null ? "" : ` (“${x.was}”)`}`).join("; ")}; openrender undo brings it back)\n`);
+  return r;
 }
 
 const enc = encodeURIComponent;
@@ -351,6 +372,8 @@ async function runTool(name, args) {
 async function main(argv) {
   const asJson = argv.includes("--json");
   const args = argv.filter((a) => a !== "--json");
+  confirm = flagOf(args, "--confirm") && option(args, "--confirm");
+  force = args.includes("--force");
   const cmd = args.shift();
   const show = (obj, plain) => out(asJson ? JSON.stringify(obj, null, 2) : plain);
   if (cmd && cmd !== "help" && args.some((x) => x === "--help" || x === "-h")) return out(await helpFor(cmd));
@@ -484,7 +507,7 @@ async function main(argv) {
     case "rename": {
       need(args, 2, "openrender rename <id> <title>");
       const [id, ...rest] = args;
-      const a = await call("PATCH", `/api/artifacts/${enc(id)}`, { title: rest.join(" ") });
+      const a = await call("PATCH", `/api/artifacts/${enc(id)}`, { title: rest.join(" "), as: "agent", name: AGENT });
       return show(a, `${a.id}\t${a.title}`);
     }
 
@@ -585,7 +608,7 @@ async function main(argv) {
 
     case "get": {
       need(args, 2, "openrender get <id> <path>");
-      const buf = await call("GET", `/api/artifacts/${enc(args[0])}/files/${encPath(args[1])}`, null, { raw: true });
+      const buf = await call("GET", `/api/artifacts/${enc(args[0])}/files/${encPath(args[1])}?read=1`, null, { raw: true });
       process.stdout.write(buf);
       sayBase(contentHash(buf), "put");
       return;
@@ -657,7 +680,7 @@ async function main(argv) {
     case "board": {
       need(args, 1, "openrender board <id> [page]");
       const [id, pageId] = args;
-      const r = await call("GET", `/api/artifacts/${enc(id)}/board`);
+      const r = await call("GET", `/api/artifacts/${enc(id)}/board?read=${asJson || !pageId ? "1" : enc(JSON.stringify({ page: pageId }))}`);
       const b = r.board;
       if (asJson) return out(JSON.stringify(b, null, 2));
       const pages = pageId ? b.pages.filter((p) => p.id === pageId) : b.pages;
@@ -693,7 +716,7 @@ async function main(argv) {
     case "deck": {
       need(args, 1, "openrender deck <id>");
       const [id] = args;
-      const d = await call("GET", `/api/artifacts/${enc(id)}/deck`);
+      const d = await call("GET", `/api/artifacts/${enc(id)}/deck?read=1`);
       if (asJson) return out(JSON.stringify(d, null, 2));
       const { slideParts } = await import("../viewer/slide-layouts.js");
       const lines = [`${d.deck.size} (${d.w} x ${d.h}), background ${d.deck.background}, ${d.deck.slides.length} slide${d.deck.slides.length === 1 ? "" : "s"}`];
@@ -721,7 +744,7 @@ async function main(argv) {
 
     case "versions": {
       need(args, 1, "openrender versions <id>");
-      const list = await call("GET", `/api/artifacts/${enc(args[0])}/versions`);
+      const list = await call("GET", `/api/artifacts/${enc(args[0])}/versions?read=0`);
       const by = (v) => (v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => a.name + (a.kind === "agent" ? " (agent)" : "")).join(", ");
       return show(list, list.length ? list.map((v) => `${v.id}\t${v.at}\t${by(v)}${v.current ? "\tcurrent" : ""}${v.restoredFrom ? `\trestored from ${v.restoredFrom}` : v.undid ? `\tundid ${v.undid}'s change` : v.putBack ? `\tput back ${v.putBack}'s change` : ""}`).join("\n") : "no versions yet");
     }
@@ -771,7 +794,7 @@ async function main(argv) {
       const formulas = option(args, "--formulas", { flag: true });
       need(args, 1, "openrender sheet <id> [sheet] [--range A1:F20] [--formulas]");
       const [id, sheet] = args;
-      const q = new URLSearchParams({ formats: "1", ...(sheet ? { sheet } : {}), ...(range ? { range } : {}), ...(formulas || asJson ? { formulas: "1" } : {}) });
+      const q = new URLSearchParams({ read: "1", ...(asJson ? {} : { cut: "40" }), formats: "1", ...(sheet ? { sheet } : {}), ...(range ? { range } : {}), ...(formulas || asJson ? { formulas: "1" } : {}) });
       const v = await call("GET", `/api/artifacts/${enc(id)}/sheet/values?${q}`);
       if (asJson) return out(JSON.stringify(v, null, 2));
       const { sheetTable } = await import("../mcp/sheet-tools.mjs");
@@ -797,7 +820,7 @@ async function main(argv) {
       const report = option(args, "--report", { flag: true });
       need(args, 1, "openrender dash <id> [--report]");
       const [id] = args;
-      const d = await call("GET", `/api/artifacts/${enc(id)}/dash`);
+      const d = await call("GET", `/api/artifacts/${enc(id)}/dash?read=${enc(JSON.stringify({ files: asJson }))}`);
       const r = report ? await call("GET", `/api/artifacts/${enc(id)}/dash/report?wait=20`) : null;
       if (asJson) return out(JSON.stringify(r ? { ...d, report: r } : d, null, 2));
       const lines = [`${d.meta?.title || id} (${id}) · ${LINK}/a/${enc(id)}`];
@@ -998,7 +1021,7 @@ async function main(argv) {
     case "doc": {
       need(args, 1, "openrender doc <id> [tab]");
       const [id, tab] = args;
-      const info = await call("GET", `/api/artifacts/${enc(id)}/doc`);
+      const info = await call("GET", `/api/artifacts/${enc(id)}/doc?read=1`);
       const t = tab ? (info.tabs.find((x) => x.id === tab || x.title.toLowerCase() === tab.toLowerCase()) || null) : info.tabs[0];
       if (!t) throw new CliError(`no tab ${tab}; the tabs are ${info.tabs.map((x) => `${x.id} (${x.title})`).join(", ")}`);
       const r = await call("GET", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`);
