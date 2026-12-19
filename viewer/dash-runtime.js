@@ -25,9 +25,11 @@
   const STATIC = !!INIT.static;
   const parentWin = window.parent !== window ? window.parent : null;
   const post = (msg) => { if (parentWin && !STATIC) try { parentWin.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
-  const datasets = INIT.datasets || {};
-  const defaults = INIT.defaults || {};
-  let setVals = { ...(INIT.params || {}) };
+  // Looked up by names the page gives: only what is in them, not what every object has (constructor, toString).
+  const dict = (o) => Object.setPrototypeOf({ ...o }, null);
+  const datasets = dict(INIT.datasets);
+  const defaults = dict(INIT.defaults);
+  let setVals = dict(INIT.params);
 
   // ---------------------------------------------------------------- data
 
@@ -453,7 +455,7 @@
     holdStatic();
     rerunAll();
   }
-  function resetParams() { const names = Object.keys(setVals); setVals = {}; post({ t: "params", params: {}, names }); holdStatic(); rerunAll(); }
+  function resetParams() { const names = Object.keys(setVals); setVals = dict({}); post({ t: "params", params: {}, names }); holdStatic(); rerunAll(); }
 
   // A downloaded copy has each source's rows for the filters it was saved with (INIT.filters: the names each source
   // uses). With another value the source says so, as a source that didn't load does, until the value is back.
@@ -1045,7 +1047,7 @@
         // nothing shown where there is no row or no such field is right
         if (none && (i < 0 || !(field in rows[i]))) continue;
         if (i < 0) { out.push({ where: whereOf(el), problem: `${src} has no row for ${el.getAttribute("data-where") || (el.hasAttribute("data-row") ? `data-row="${el.getAttribute("data-row")}"` : "this mark (give data-row or data-where)")}`, source: src }); continue; }
-        if (!(field in rows[i])) { out.push({ where: whereOf(el), problem: `${src} has no field ${field}`, source: src }); continue; }
+        if (!Object.hasOwn(rows[i], field)) { out.push({ where: whereOf(el), problem: `${src} has no field ${field}`, source: src }); continue; }
         value = rows[i][field];
       }
       if (!shown && blankIsDrawn(el)) continue;
@@ -1094,7 +1096,7 @@
     const loadingIds = [...requested].filter((id) => { const r = results.get(id); return !r || r.status === "loading"; }).concat([...loading]);
     const problems = [];
     for (const e of errors) problems.push({ what: e.what, where: e.where });
-    const sources = {};
+    const sources = dict({});
     for (const id of requested) {
       const r = results.get(id);
       sources[id] = { status: r ? r.status : "loading", rows: r && Array.isArray(r.data) ? r.data.length : r && r.status === "ok" ? 1 : 0, ...(r && r.message ? { message: r.message } : {}), ...(r && r.value !== undefined && !(r.data && r.data.length) ? { value: true } : {}) };
@@ -1185,7 +1187,7 @@
       const r = calcs.has(src) ? calcResult(src) : results.get(src);
       let value = base.text, row = null, key = null, off = false;
       if (r && r.status === "ok") {
-        if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && field in rows[row]) { value = valueText(rows[row][field]); off = !!base.text && !fits(el, shownOf(el), rows[row][field], { rows, source: src, field }); } }
+        if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && Object.hasOwn(rows[row], field)) { value = valueText(rows[row][field]); off = !!base.text && !fits(el, shownOf(el), rows[row][field], { rows, source: src, field }); } }
         else if (!Array.isArray(r.data)) { value = valueText(r.data); off = !!base.text && !(r.data && typeof r.data === "object") && !fits(el, shownOf(el), r.data, { source: src }); }
       }
       if (el.getAttribute("data-where")) key = whereOfRow(el.getAttribute("data-where")).map(([, v]) => decoded(v));
@@ -1448,7 +1450,7 @@
     if (!m || m.oa !== "dash") return;
     switch (m.t) {
       case "data": for (const [id, raw] of Object.entries(m.results || {})) receive(id, raw); break;
-      case "params": setVals = copyOf(m.params || {}); rerunAll(); break;
+      case "params": setVals = dict(copyOf(m.params || {})); rerunAll(); break;
       case "mode": setMode(m.mode); break;
       case "look": setLook(m.css, m.theme); setTimeout(() => threadMarks(pins), 50); break;
       case "clear": select(null, { quiet: true }); break;

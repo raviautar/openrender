@@ -276,6 +276,56 @@ test("a sheet: undo of a cell whose style gained a field called toString", () =>
   assert.equal(e.value("s1", 0, 0), 1);
 });
 
+// ---------- dashboards
+
+test("a dashboard: sources and drafts called constructor", async () => {
+  const id = await make("data"), write = (...writes) => api("POST", `artifacts/${id}/dash/write`, { writes });
+  for (const w of ALL) {
+    assert.equal(ok(await api("GET", `artifacts/${id}/dash/source/${w}`)).status, "missing");
+    refused(await api("POST", `artifacts/${id}/dash/drafts`, { kind: w }), /kind is one of/);
+    refused(await api("POST", `artifacts/${id}/dash/drafts/${w}/save`, {}), /no draft|letters, digits/, w === "__proto__" ? 400 : 404);
+    refused(await api("POST", `artifacts/${id}/dash/drafts/${w}/discard`, {}), /no draft|letters, digits/, w === "__proto__" ? 400 : 404);
+  }
+  refused(await write({ op: "set", path: "datasets/__proto__", data: { title: "Rows", source: { kind: "store", path: "data/notes" } } }), /a dataset id is/);
+  refused(await write({ op: "set", path: "drafts/__proto__/files/index.html", data: { text: "x" } }), /a draft is/);
+  for (const w of WORDS) {
+    ok(await write({ op: "set", path: `datasets/${w}`, data: { title: "Rows", source: { kind: "store", path: "data/notes" } } }), w);
+    const d = ok(await api("GET", `artifacts/${id}/dash`));
+    assert.ok(Object.hasOwn(d.datasets, w), `${w} is listed`);
+    assert.equal(d.datasets[w].title, "Rows");
+    assert.equal(ok(await api("GET", `artifacts/${id}/dash/source/${w}`)).status, "ok");
+    ok(await write({ op: "update", path: `datasets/${w}`, data: { title: "More" } }), w);
+    ok(await write({ op: "delete", path: `datasets/${w}` }), w);
+    assert.ok(!Object.hasOwn(ok(await api("GET", `artifacts/${id}/dash`)).datasets, w));
+  }
+});
+
+test("a dashboard: a key called __proto__ is kept, not lost, and reaches nothing else", async () => {
+  const id = await make("data");
+  for (const op of ["set", "update"]) {
+    ok(await api("POST", `artifacts/${id}/dash/write`, `{"writes":[{"op":"${op}","path":"dash/params","data":{"__proto__":"p","constructor":"c","region":"EMEA"}}]}`));
+    const p = ok(await api("GET", `artifacts/${id}/dash`)).params;
+    assert.deepEqual(Object.entries(p).sort(), [["__proto__", "p"], ["constructor", "c"], ["region", "EMEA"]], op);
+  }
+  const m = deepMerge({ a: 1 }, wire('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}'));
+  assert.equal({}.polluted, undefined);
+  assert.equal(Object.polluted, undefined);
+  assert.ok(Object.hasOwn(m, "__proto__") && m.constructor.prototype.polluted);
+});
+
+test("a dashboard: columns and filters called constructor", () => {
+  const csv = parseCsv("constructor,__proto__,toString\n1,2,3\n,,\n");
+  assert.deepEqual(Object.entries(csv.rows[0]), [["constructor", "1"], ["__proto__", "2"], ["toString", "3"]]);
+  const r = parseAs('[{"a":1},{"constructor":2,"__proto__":3}]', "json");
+  assert.equal(toCsv(r.columns, r.rows), "a,constructor,__proto__\n1,,\n,2,3\n");
+  const url = (n) => ({ kind: "url", url: `https://x.invalid/{{${n}}}` });
+  for (const w of ALL) {
+    assert.deepEqual(Object.entries(valuesFor(url(w))), [[w, ""]]);
+    assert.deepEqual(Object.entries(valuesFor(url(w), wire(`{"${w}":"v"}`))), [[w, "v"]]);
+    assert.throws(() => valuesFor(url(w), wire(`{"${w}":"'"}`)), /has no rule/);
+  }
+});
+
 // ---------- looks, links and words in files
 
 test("names in files that pick from a list of ours", () => {

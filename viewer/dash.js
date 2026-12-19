@@ -15,6 +15,7 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
+import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
@@ -346,7 +347,7 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- data: the frame asks, the server runs the source
 
-  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = n in f.vals ? f.vals[n] : f.docs.params?.[n] ?? null; return o; };
+  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = Object.hasOwn(f.vals, n) ? f.vals[n] : own(f.docs.params, n) ?? null; return o; };
   const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
@@ -1021,7 +1022,7 @@ export async function startDash(A, ctx = {}) {
     if (names.length) {
       lines.push(`<div class="dx-gh sub">Filters</div>`);
       for (const n of names) {
-        const v = n in S.setVals ? S.setVals[n] : S.docs.params?.[n];
+        const v = Object.hasOwn(S.setVals, n) ? S.setVals[n] : own(S.docs.params, n);
         const rule = src.rules?.[n];
         lines.push(`<div class="dx-kv"><span>${esc(n)}</span><code>${esc(JSON.stringify(v ?? null))}</code>${rule ? `<em>${esc(ruleText(rule))}</em>` : `<em class="dx-muted">no rule</em>`}</div>`);
       }
