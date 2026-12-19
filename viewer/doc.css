@@ -198,6 +198,7 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
 .blk[data-type="image"] figure { margin: 8px 0; }
 .blk[data-type="image"] img, .blk[data-type="image"] video { display: block; max-width: 100%; border-radius: 6px; }
 .blk[data-type="image"] figure.broken img { display: none; }
+.tx img.pic-in, .cell img.pic-in, .tx video.pic-in { display: inline; max-width: 100%; vertical-align: middle; }
 .blk[data-type="image"] img.sized { margin: 0 auto; height: auto; }
 /* A picture set left or right: the words after it run beside it; a heading, table, code or another picture starts
    below it. On a phone it sits in the middle, as wide as it was set. */

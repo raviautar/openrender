@@ -11,7 +11,7 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount,
+  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
 import { icon } from "./ui.js";
@@ -70,6 +70,8 @@ export function createEditor(root, opts = {}) {
       if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}">${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
       if (r.atom === "date") return `<span class="atom date" contenteditable="false" data-atom="${data}">${escHtml(prettyDate(r.value))}</span>`;
       if (r.atom === "select") return `<span class="atom sel" contenteditable="false" data-atom="${data}">${escHtml(r.options[r.selected] ?? "") || "&nbsp;"}<span class="caret">▾</span></span>`;
+      // A picture in the words: no .atom, so a click on it opens no card.
+      if (r.atom === "img") { const h = picHtml(r, assetUrl, `data-atom="${data}" contenteditable="false" draggable="false" class="pic-in"`); return safeHref(r.link) ? `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>` : h; }
       return "";
     }
     let h = escHtml(text).replace(/\n/g, "<br>");
@@ -98,8 +100,9 @@ export function createEditor(root, opts = {}) {
     if (r.font) { st.push(`font-family:${cssFont(r.font)}`); data.push(`data-font="${escHtml(r.font)}"`); }
     if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
     if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>`;
-    else if (r.link) h = `<span data-off="${escHtml(r.link)}" title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}" data-lt="${escHtml(r.tip)}"` : ""}>${h}</a>`;
+    else if (r.link) h = `<span data-off="${escHtml(r.link)}"${r.tip ? ` data-lt="${escHtml(r.tip)}"` : ""} title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
+    if (r.md) h = `<span data-md="1">${h}</span>`;     // words kept exactly as they were written (doc-md.js)
     return h;
   }
 
@@ -384,10 +387,11 @@ export function createEditor(root, opts = {}) {
           case "DEL": if (!c.classList.contains("sg")) k.s = true; break;
           case "CODE": k.code = true; break;
           // A bare address drawn as a link (data-bare) stays plain words in the saved doc.
-          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) k.link = c.dataset.href || c.getAttribute("href"); break;
+          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) { k.link = c.dataset.href || c.getAttribute("href"); if (c.dataset.lt) k.tip = c.dataset.lt; } break;
           case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
         }
-        if (c.dataset.off) k.link = c.dataset.off;
+        if (c.dataset.off) { k.link = c.dataset.off; if (c.dataset.lt) k.tip = c.dataset.lt; }
+        if (c.dataset.md) k.md = true;
         if (c.dataset.c) k.color = c.dataset.c;
         if (c.dataset.bg) k.bg = c.dataset.bg;
         if (c.dataset.font) k.font = c.dataset.font;
@@ -398,12 +402,6 @@ export function createEditor(root, opts = {}) {
     walk(tx, {});
     return normRuns(out);
   }
-  function pushRun(out, r) {
-    const last = out[out.length - 1];
-    if (last && !last.atom && !r.atom && ["b", "i", "u", "s", "code", "link", "color", "bg", "font", "size"].every((k) => (last[k] ?? null) === (r[k] ?? null))) last.text += r.text;
-    else out.push(r);
-  }
-
   // How many plain characters a node holds (ins.sg holds none, an atom one).
   function plainLen(n) {
     if (n.nodeType === 3) return n.data.replace(/​/g, "").length;

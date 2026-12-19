@@ -90,7 +90,7 @@ export function markRuns(runs, a, b, k, v) {
   const i = splitAt(rs, a);
   const j = splitAt(rs, b);
   for (let x = i; x < j; x++) {
-    if (rs[x].atom) continue;
+    if (rs[x].atom && k === "code") continue;
     if (v == null || v === false) delete rs[x][k];
     else rs[x][k] = v;
   }
