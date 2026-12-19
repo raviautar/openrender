@@ -234,6 +234,25 @@ test("a read-only view reads saved data and does nothing else; a dashboard gets 
   old.rt.detach(); dash.rt.detach();
 });
 
+test("the list of what a render may do: taken back there, and never \"nothing\" when it didn't load", async (t) => {
+  const s = await setup(t);
+  await s.win.claude.complete("x");
+  questions.length = 0; reply = () => null;
+  const { openRuntimePermissions } = await import("../viewer/render-host.js");
+  const create = document.createElement;
+  const made = [];
+  document.createElement = (tag) => { const el = create(tag); if (tag === "dialog") { made.push(el); } return el; };
+  await openRuntimePermissions({ id: s.id, title: "<b>T" });
+  assert.match(made[0].innerHTML, /Ask Claude[\s\S]*Take back/);
+  const was = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("down"); };
+  await openRuntimePermissions({ id: s.id, title: "T" });
+  globalThis.fetch = was;
+  document.createElement = create;
+  assert.match(made[1].innerHTML, /load\. Close it and try again/);
+  assert.doesNotMatch(made[1].innerHTML, /Nothing yet/);
+});
+
 test("a flood of messages and a cancelled question", async (t) => {
   const s = await setup(t, {}, { limits: { perMinute: 500 } });
   await s.win.claude.complete("x");

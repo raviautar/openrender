@@ -332,7 +332,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
 
 // ---------- Details: what this render may do
 
-export const runtimeInfo = (id) => callJson(id, "GET", "").catch(() => null);
+export const runtimeInfo = (id) => callJson(id, "GET", "").catch((e) => ({ error: e.code === "not_here" ? e.message : "This didn't load. Close it and try again." }));
 
 export async function openRuntimePermissions({ id, title = "" }) {
   const d = document.createElement("dialog");
@@ -340,7 +340,7 @@ export async function openRuntimePermissions({ id, title = "" }) {
   d.setAttribute("aria-labelledby", "oa-perm-title");
   const draw = (r) => {
     const rows = [];
-    const nothing = r ? `Nothing yet. ${esc(clean(title, 80)) || "It"} asks you the first time it wants Claude or a tool.` : "This didn't load. Close it and try again.";
+    const nothing = !r?.error ? `Nothing yet. ${esc(clean(title, 80)) || "It"} asks you the first time it wants Claude or a tool.` : esc(r.error);
     if (r?.claude) rows.push(["Ask Claude", "", { what: "claude" }]);
     for (const s of r?.servers || []) {
       rows.push([`Use ${clean(s.name, 60)}`, s.tools.length ? "" : "no tool allowed yet", { what: "server", server: s.name }]);
