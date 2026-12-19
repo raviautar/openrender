@@ -9,18 +9,19 @@ const id = { type: "string" };
 export const CHANGE_TOOLS = [
   {
     name: "list_changes",
-    description: "What agents changed in an artifact, newest first. Writes less than a minute apart are one change.",
-    inputSchema: { type: "object", properties: { id, change: { type: "string", description: "Only this one, in full: the text before and after, its last writes, and later edits on the same places." } }, required: ["id"], additionalProperties: false },
+    description: "What agents changed in an artifact, newest first. Writes less than a minute apart are one change. Without id: what you changed in the last day, everywhere.",
+    inputSchema: { type: "object", properties: { id, change: { type: "string", description: "Only this one, in full: the text before and after, its last writes, and later edits on the same places." } }, required: [], additionalProperties: false },
   },
   {
     name: "undo_change",
-    description: "Take back one change an agent made, your latest when none is named, and keep what everyone did since (restore_version would lose that). Writes less than a minute apart are one change: writes: 1 takes back only your last one. Where someone edited the same place after you, nothing is written and you get the list: ask the user, then call again with overlaps. Another agent's change only when the user asks.",
+    description: "Take back one change an agent made, your latest when none is named, and keep what everyone did since (restore_version would lose that). Writes less than a minute apart are one change: writes: 1 takes back only your last one, only: [\"Home\"] only what it did to that board. Where someone edited the same place after you, nothing is written and you get the list: ask the user, then call again with overlaps. Another agent's change only when the user asks.",
     inputSchema: {
       type: "object",
       properties: {
         id,
         change: { type: "string", description: "Its id, from list_changes." },
         writes: { type: "integer", description: "Only the last so many writes; the whole change when left out." },
+        only: { type: "array", items: { type: "string" }, description: "Only these places of it: a board, a note's or an item's id, a slide, a file." },
         overlaps: {
           description: "Where a later edit sits on the same place: \"keep\" it, or \"undo\" it too (only when the user said so); or one of them for each key you were given.",
           anyOf: [{ type: "string", enum: ["keep", "undo"] }, { type: "object", additionalProperties: { type: "string", enum: ["keep", "undo"] } }],
@@ -31,6 +32,7 @@ export const CHANGE_TOOLS = [
   },
 ];
 
+const DAY = 24 * 3600 * 1000, MOST = 30;
 const clip = (s, n = 200) => { s = String(s ?? "").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 
 // The overlaps as an agent reads them, and tells the user.
@@ -40,21 +42,35 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
   const base = (aid) => { if (aid == null || aid === "") throw new ToolError("id is needed"); return `/api/artifacts/${enc(aid)}/agent`; };
   const pretty = say;
   const brief = (c) => ({
-    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was",
+    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was", ...(c.lastWrite ? { lastWrite: c.lastWrite } : {}),
     ...(c.undoes ? { undoes: c.undoes } : {}), ...(c.again ? { putBack: c.again } : {}),
     ...(c.undone ? { undone: `by ${c.undone.by.name}, ${c.undone.at}` } : {}), ...(c.lost ? { cannotBeUndone: c.lost } : {}),
   });
   return {
     handlers: {
       async list_changes({ id: aid, change }) {
-        if (!change) return pretty((await client.call("GET", base(aid))).changes.map(brief));
+        const newest = (list) => list.slice().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+        if (!aid) {
+          if (change) throw new ToolError("id is needed with change");
+          // What this agent did in the last day, in every artifact.
+          const all = (await client.call("GET", "/api/artifacts")).filter((a) => !a.readOnly && Date.now() - Date.parse(a.updatedAt) < DAY).slice(0, MOST);
+          const out = [];
+          for (const a of all) {
+            const list = (await client.call("GET", `/api/artifacts/${enc(a.id)}/agent`).catch(() => null))?.changes || [];
+            const mine = newest(list.filter((c) => c.agent.name === (agent() || "Agent") && Date.now() - Date.parse(c.at) < DAY)).map(brief);
+            if (mine.length) out.push({ id: a.id, type: a.type, title: a.title, changes: mine });
+          }
+          return out.length ? pretty(out) : "Nothing by you in the last day.";
+        }
+        if (!change) return pretty(newest((await client.call("GET", base(aid))).changes).map(brief));
         const c = await client.call("GET", `${base(aid)}/changes/${enc(change)}`);
-        return pretty({ ...brief(c), ...(c.lastWrites?.length > 1 ? { lastWrites: c.lastWrites } : {}), parts: c.parts.map((p) => ({ what: `${p.noun} ${p.what}`, where: p.label, ...(p.before != null ? { before: clip(p.before, 1000) } : {}), ...(p.after != null ? { after: clip(p.after, 1000) } : {}) })), ...(c.overlaps.length ? { editedSince: c.overlaps.map((o) => o.label) } : {}) });
+        const words = (p) => (p.before != null && p.before === p.after ? { same: "the words; its look, size, place or a link changed" } : { ...(p.before != null ? { before: clip(p.before, 1000) } : {}), ...(p.after != null ? { after: clip(p.after, 1000) } : {}) });
+        return pretty({ ...brief(c), ...(c.lastWrites?.length > 1 ? { lastWrites: c.lastWrites } : {}), parts: c.parts.map((p) => ({ what: `${p.noun} ${p.what}`, where: p.label, ...((p.board || p.note || p.item || p.slide) ? { place: p.board || p.note || p.item || p.slide } : {}), ...words(p) })), ...(c.overlaps.length ? { editedSince: c.overlaps.map((o) => o.label) } : {}) });
       },
-      async undo_change({ id: aid, change, writes, overlaps }) {
+      async undo_change({ id: aid, change, writes, only, overlaps }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
         try {
-          const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}) });
+          const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only?.length ? { only } : {}) });
           return pretty({ undone: r.undone, ...(r.what ? { what: r.what, writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
         } catch (e) {
           const list = e?.data?.overlaps;

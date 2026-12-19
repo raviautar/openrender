@@ -243,6 +243,9 @@ function applyOne(d, op, ctx, undo) {
       if (typeof op.html !== "string") throw new Error("html is the slide's whole file");
       const was = text(s.file), html = slideFromHtml(op.html);
       write.set(s.file, html);
+      // A whole slide written with another layout's body is that layout now.
+      const layout = LAYOUT_IDS.find((l) => new RegExp(`<body[^>]*\\blayout-${l}(?![\\w-])`, "i").test(html));
+      if (layout) s.layout = layout;
       return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html) }] } : {}) };
     }
     case "slide.layout": {

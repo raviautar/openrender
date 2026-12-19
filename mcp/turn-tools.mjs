@@ -25,7 +25,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
   return { handlers: {
     async turn_into({ id, to, params }) {
       if (id == null || id === "") throw new ToolError("id is needed");
-      if (to === "dashboard") to = "data";
+      to = { dashboard: "data", deck: "slides", presentation: "slides", document: "doc", docs: "doc" }[String(to).toLowerCase()] || to;
       const a = await client.call("GET", `/api/artifacts/${enc(id)}`);
       const no = cantTurn(a.type, to);
       if (no) throw new ToolError(no);

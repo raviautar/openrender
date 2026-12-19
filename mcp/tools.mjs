@@ -23,7 +23,7 @@ import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
-import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
 import { contentHash } from "../lib/base.mjs";
@@ -111,7 +111,7 @@ export const TOOLS = [
   {
     name: "duplicate_artifact",
     description: "Copy an artifact. The copy can always be edited, also of a read-only one.",
-    inputSchema: obj({ id }, ["id"]),
+    inputSchema: obj({ id, title: { type: "string" } }, ["id"]),
   },
   {
     name: "delete_artifact",
@@ -297,7 +297,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
   }
   // The edits made on text, in order. Text that is there but for its spaces and line breaks is found too.
-  function replaceIn(text, edits, path) {
+  function replaceIn(text, edits, path, since = "") {
+    let places = 0;
     edits.forEach((e, i) => {
       const at = edits.length > 1 ? `edit ${i + 1}: ` : "";
       if (typeof e?.find !== "string" || !e.find.trim()) throw new ToolError(`${at}find is needed: the exact text to replace`);
@@ -308,11 +309,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         if (hits.length && hits.every((h) => h === hits[0])) { n = hits.length; find = hits[0]; }
       }
       const said = JSON.stringify(find.length > 120 ? find.slice(0, 119) + "…" : find);
-      if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. Read it with read_file and copy the text exactly.`);
+      if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. ${since}Read it with read_file and copy the text exactly.`);
       if (n > 1 && !e.all) throw new ToolError(`Nothing was changed. ${at}${said} is in ${path} ${n} times: give more of the text around it, or all: true for every place.`);
+      places += n;
       text = text.split(find).join(e.replace);
     });
-    return text;
+    return { text, places };
   }
   // A file's bytes, or null when there is none.
   async function readBytes(aid, p) {
@@ -529,9 +531,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty({ id: a.id, title: a.title, url: artifactLink(a.id) });
     },
 
-    async duplicate_artifact({ id: aid }) {
+    async duplicate_artifact({ id: aid, title }) {
       need(aid, "id");
-      const a = await client.call("POST", `/api/artifacts/${enc(aid)}/duplicate`);
+      let a = await client.call("POST", `/api/artifacts/${enc(aid)}/duplicate`);
+      if (title) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { title });
       return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id) });
     },
 
@@ -602,7 +605,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         const cur = await readBytes(aid, path);
         if (cur == null) throw new ToolError(await noFile(aid, path));
         if (cur.includes(0) || !isUtf8(cur)) throw new ToolError(`${path} isn't text; write_file replaces it`);
-        const was = cur.toString("utf8"), now = replaceIn(was, edits, path), body = Buffer.from(now, "utf8");
+        const read = seen.get(aid, path), changed = read != null && read !== contentHash(cur);
+        const was = cur.toString("utf8"), { text: now, places } = replaceIn(was, edits, path, changed ? "Somebody changed the file after you read it (list_changes says which agent, if it was one). " : ""), body = Buffer.from(now, "utf8");
         if (now === was) return pretty({ path, changed: 0, note: "it says that already" });
         try { await writeBytes(aid, path, body, contentHash(cur)); } catch (e) {
           if (isStale(e) && tries < 4) continue;       // the user wrote in between: the edits go on what it says now
@@ -610,7 +614,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         }
         seen.advance(aid, path, contentHash(cur), contentHash(body));
         const board = a.type === "design" && /([^/]+\.dc\.html)$/.exec(path)?.[1];
-        return pretty({ path, changed: edits.length, base: contentHash(body), url: artifactLink(aid, board ? `#artboard-${enc(board)}` : "") });
+        return pretty({ path, changed: places, base: contentHash(body), url: artifactLink(aid, board ? `#artboard-${enc(board)}` : "") });
       }
     },
 
@@ -634,7 +638,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a, dir } = await loadCanvas(args.id);
       // "HOME" is "Home" on a Mac's disk, and a file nobody placed on the canvas may be there too.
       const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
-      if (same) throw new ToolError(`board ${same} is already there; use update_board to change it`);
+      if (same) throw new ToolError(`board ${same} is already there. If you made it, update_board or edit_file changes it; if not (you weren't told of it, or another agent just added it), it is somebody's: look at it first, or give yours another name`);
       if ((await readBytes(args.id, dir + file))?.length) throw new ToolError(`${dir + file} is already there, though not on the canvas; read it with read_file, or pick another name`);
       const page = pageFor(c, args.page);
       const spot = freeSpot(c, page);
@@ -817,7 +821,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const q = new URLSearchParams({ status, as: "agent" });
       if (aid) q.set("id", aid);
       const list = await client.call("GET", `/api/comments?${q}`);
-      return pretty(list.map(withLink));
+      // Two agents on the same comments do everything twice, or over each other.
+      const me = as().name, busy = [];
+      for (const a of [...new Set(list.map((t) => t.artifact?.id ?? t.artifact).filter(Boolean))].slice(0, 6)) {
+        const c = (await client.call("GET", `/api/artifacts/${enc(a)}/agent`).catch(() => null))?.changes?.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && Date.now() - Date.parse(x.at) < 3 * 60000);
+        if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${Math.max(1, Math.round((Date.now() - Date.parse(c.at)) / 1000))} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
+      }
+      return busy.length ? { text: pretty(list.map(withLink)), note: busy.join("\n") } : pretty(list.map(withLink));
     },
 
     async reply_to_comment({ id: aid, thread, text, resolve }) {
@@ -849,7 +859,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   // The first part alone, as text.
   const call = async (name, args) => (await run(name, args)).find((c) => c.type === "text").text;
 
-  return { list: LIST, call, run, has };
+  return { list: platform === "hosted" ? HOSTED : LIST, call, run, has };
 }
 
 // The tools as a client gets them, in as few words: an argument a tool doesn't have is taken as meant or refused by
@@ -860,6 +870,8 @@ const lean = (s) => {
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
 };
 const LIST = TOOLS.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) }));
+// Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
+const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."));
 
 // ---------- board files
 

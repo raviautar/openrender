@@ -842,8 +842,8 @@ export function authorPart(md) {
 export function generatedReadme(sys) {
   const { title, namespace, components, fonts, sections, assets, hasBundleCss, hasBundle, libraries } = sys;
   const L = ["## Consuming this system (generated, do not edit)", ""];
-  L.push(`- Design canvas: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""} in every board; use the tokens as \`var(--name)\` and the type styles as classes. Fonts are declared in tokens.css with \`@font-face\`.`);
-  L.push(`- Slides deck: the same stylesheets; set \`data-theme\` on \`<html>\` to pick a theme.`);
+  L.push("- In an OpenRender design or deck: `use_design_system` loads the tokens in every board and slide. Use them as `var(--name)` and the type styles as classes. Components don't load there: write their markup out, styled with the tokens.");
+  L.push(`- In code: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""}; set \`data-theme\` on \`<html>\` to pick a theme. Fonts are declared in tokens.css with \`@font-face\`.`);
   if (hasBundle) {
     const libs = (libraries || []).map((l) => `\`project/${l.file}\` (${l.name}${l.version ? ` ${l.version}` : ""})`).join(", ");
     L.push(`- Components: ${libs ? `load ${libs}, then ` : "load "}\`project/components/bundle.js\`; it assigns \`window.${namespace || "DS"}\`${components.length ? ` with ${components.slice(0, 12).map((c) => `\`${c.name}\``).join(", ")}${components.length > 12 ? " and more" : ""}` : ""}.`);

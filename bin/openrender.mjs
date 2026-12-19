@@ -91,7 +91,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks; a code render needs --base <hash>)
   openrender changes <id> [change]         what agents changed, newest first (writes less than a minute apart are one);
                                            with a change's id, each part before and after
-  openrender undo <id> [change] [--last n] [--keep | --undo-theirs]   take back just that change, or only its last n writes
+  openrender undo <id> [change] [--last n] [--only a,b] [--keep | --undo-theirs]   take back just that change, only its last n writes, or only those boards, notes, items or slides
                                            (writes less than a minute apart are one; OPENRENDER_AGENT's latest when none is
                                            named) and keep everything done since. Where someone edited the same place after
                                            it, nothing is written until --keep (leave those parts) or --undo-theirs
@@ -698,12 +698,12 @@ async function main(argv) {
     }
 
     case "undo": {
-      const keep = option(args, "--keep", { flag: true }), all = option(args, "--undo-theirs", { flag: true }), last = option(args, "--last");
-      need(args, 1, "openrender undo <id> [change] [--last n] [--keep | --undo-theirs]");
+      const keep = option(args, "--keep", { flag: true }), all = option(args, "--undo-theirs", { flag: true }), last = option(args, "--last"), only = option(args, "--only");
+      need(args, 1, "openrender undo <id> [change] [--last n] [--only a,b] [--keep | --undo-theirs]");
       if (last != null && !(Number(last) >= 1)) throw new CliError("--last is how many of the change's last writes to undo, from 1");
       const [id, c = "latest"] = args;
       try {
-        const r = await call("POST", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}/undo`, { as: "agent", name: AGENT, client: "cli", ...(last != null ? { writes: Number(last) } : {}), ...(keep || all ? { overlaps: all ? "undo" : "keep" } : {}) });
+        const r = await call("POST", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}/undo`, { as: "agent", name: AGENT, client: "cli", ...(last != null ? { writes: Number(last) } : {}), ...(only ? { only: only.split(",").map((x) => x.trim()).filter(Boolean) } : {}), ...(keep || all ? { overlaps: all ? "undo" : "keep" } : {}) });
         return show(r, [`undone ${r.undone}${r.version ? `: a new version ${r.version}` : ""}${r.change ? ` (openrender undo ${id} ${r.change} puts it back)` : ""}`, ...(r.kept.length ? [`kept as edited since: ${r.kept.join("; ")}`] : []), ...r.notes].join("\n"));
       } catch (e) {
         if (!e.data?.overlaps) throw e;
