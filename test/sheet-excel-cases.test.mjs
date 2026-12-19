@@ -262,3 +262,14 @@ test("cells listed again by SORT, FILTER or UNIQUE keep each column's look: date
   const e = createEngine(m);
   assert.deepEqual([0, 1].map((r) => [4, 5, 6].map((c) => e.show("s1", r, c).text)), [["2026-12-01", "$7.00", "2"], ["2026-12-05", "$5.00", "1"]]);
 });
+
+test("text that reads as a number reads the same way in every function: a Dutch, German or French sheet has a decimal comma", () => {
+  const cases = [
+    ["=ROUND(A1,0)", 3], ["=ROUND(\"2,5\",0)", 3], ["=ROUNDUP(A1,0)", 3], ["=ROUNDDOWN(A1,0)", 2], ["=ROUND(1.26,\"1,0\")", 1.3], ["=MOD(A1,2)", 0.5], ["=POWER(A1,2)", 6.25],
+    ["=LEFT(\"hallo\",A1)", "ha"], ["=RIGHT(\"hallo\",A1)", "lo"], ["=MID(\"hallo\",A1,A1)", "al"], ["=REPT(\"a\",A1)", "aa"], ["=FIND(\"l\",\"hallo\",A1)", 3], ["=SEARCH(\"l\",\"hallo\",A1)", 3],
+    ["=CHOOSE(A1,\"a\",\"b\")", "b"], ["=LARGE(B1:B3,A1)", 1], ["=SMALL(B1:B3,A1)", 3], ["=INDEX(B1:B3,A1)", 2], ["=VLOOKUP(1,B1:C3,A1,FALSE)", "x"], ["=MATCH(2,B1:B3,\"0,0\")", 2],
+    ["=DAY(EDATE(DATE(2026,A1,1),A1))", 1], ["=MONTH(EDATE(DATE(2026,A1,1),A1))", 4], ["=SUM(SEQUENCE(A1))", 3], ["=SUBSTITUTE(\"aaa\",\"a\",\"b\",A1)", "aba"],
+  ];
+  for (const locale of ["nl-NL", "de-DE", "fr-FR"]) table([["2,5", 1, "x"], [null, 2, "y"], [null, 3, "z"]], cases, locale);
+  table([["2.5", 1, "x"], [null, 2, "y"], [null, 3, "z"]], cases.filter(([f]) => !/,5"|\.5"|,0"/.test(f)), "en-US");
+});

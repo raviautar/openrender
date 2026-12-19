@@ -538,7 +538,7 @@ export function createEngine(model, opts = {}) {
     const g = table && at && areaOf(table, rec);
     if (!g) return null;
     X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
-    const k = Math.trunc(toNum(scalar(ev(at, rec), X)));
+    const k = Math.trunc(toNum(scalar(ev(at, rec), X), X.locale));
     if (!(k >= 1)) return null;
     return n.name === "HLOOKUP" ? { ...g, r1: g.r1 + k - 1, r2: g.r1 + k - 1 } : { ...g, c1: g.c1 + k - 1, c2: g.c1 + k - 1 };
   }
