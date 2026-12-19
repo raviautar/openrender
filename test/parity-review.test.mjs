@@ -143,5 +143,13 @@ test("undoing a change brings older code back, so what the person allowed ends, 
     const undone = await s.req("POST", `${base}/agent/changes/latest/undo`, {});
     assert.equal(undone.status, 200, undone.text);
     assert.equal((await rt()).claude, false, `${type}: the stranger's code is back`);
+    // The other way round: allowed code, then a stranger's change, taken back. What ended with it stays ended.
+    await put("<p>Claude's again</p>\n", "Claude");
+    const again = (await s.req("POST", `${base}/runtime/ask`, { what: "claude", hash: (await rt()).code.hash })).json;
+    await s.req("POST", `${base}/runtime/allow`, { ask: again.ask });
+    const allowed = (await rt()).code.hash;
+    await put("<p>another's</p>\n", "Another");
+    assert.equal((await s.req("POST", `${base}/agent/changes/latest/undo`, {})).status, 200);
+    assert.deepEqual([(await rt()).code.hash, (await rt()).claude], [allowed, false], `${type}: the same code, and asked again`);
   }
 });
