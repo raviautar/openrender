@@ -24,3 +24,14 @@ for (const kind of new Set(CASES.map((c) => c.kind))) {
     assert.deepEqual(lost, []);
   });
 }
+
+test("remove_page with force: refused when somebody changed a board on that page, with a code to go ahead", async () => {
+  const cases = CASES.filter((c) => c.tool === "remove_page" && /with a board|after get_canvas alone/.test(c.what));
+  assert.equal(cases.length, 3);
+  for (const c of cases) for (const mode of ["stale", "unread", "other"]) {
+    const r = await runCase(S, c, "same", mode);
+    assert.equal(r.out, "refused", `${c.what}, ${mode}: ${r.said}`);
+    assert.match(r.said, /call remove_page again as before, with confirm: "\w+"/);
+  }
+  assert.equal((await runCase(S, cases[0], "beside")).error, null, "a change on another page stops nothing");
+});
