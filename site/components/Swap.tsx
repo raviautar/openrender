@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { safeNext } from "@/lib/supabase/next-path.mjs";
 
 /**
  * Shows `out` to signed-out visitors and `in` to signed-in ones. The page stays static: an inline script in the
@@ -37,8 +38,7 @@ export function CtaLink({
   const [path, query = ""] = href.split("?");
   if (path !== "/signup" && path !== "/signin") return link;
   // /signup?next=/connect: signed in, go straight to /connect under the same label.
-  const next = new URLSearchParams(query).get("next");
-  const nextOk = next && /^\/(?![\/\\])/.test(next) ? next : null;
+  const nextOk = safeNext(new URLSearchParams(query).get("next"), "") || null;
   const alt =
     signedIn !== undefined ? signedIn : nextOk ? { href: nextOk, label: children } : path === "/signup" ? { href: "/renders", label: "Your renders" } : null;
   return (
