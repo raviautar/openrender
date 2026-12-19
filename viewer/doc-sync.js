@@ -4,16 +4,20 @@
 // Everything that reads or writes a tab takes its turn, one after the other, so an answer never lands on another text
 // than the one it was asked for. A tab left keeps its words (saved or not) and its Undo while the page is open; a save
 // that fails is tried again until it goes through, also for a tab no longer on screen.
+//
+// Words no save got through for are kept in the browser as drafts, one per window and tab (drafts: all() of this doc as
+// {tab, d, ...}, set(tab, d) this window's own, drop(x) one of all() unless its window wrote it again since). Whoever
+// opens the tab next takes them in. That window may still be there: both then save the same words, which go in once.
 
 import { parseDoc, serializeDoc, hashText, plainOf } from "./doc-md.js";
 import { merge3 } from "./doc-merge.js";
 
 // A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, sent: the texts sent with no word that
-// they were saved, which the server is asked about (had) before anything is merged}, and
-// while another is shown {blocks, history, text}.
+// they were saved, which the server is asked about (had) before anything is merged, sending: the one on its way now,
+// taken: drafts whose words are in it and not saved yet}, and while another is shown {blocks, history, text}.
 export function createSync({
   E, withIds, get, put, status = () => {}, failed = () => {}, merged = () => {}, gone = () => {},
-  drafts = { get: () => null, set() {} }, delay = 600, retries = [2000, 4000, 8000, 15000, 30000, 60000], tabsKept = 20,
+  drafts = { all: () => [], set() {}, drop() {} }, delay = 600, retries = [2000, 4000, 8000, 15000, 30000, 60000], tabsKept = 20,
 }) {
   const left = new Map();          // tabs opened before, the last one left last
   let cur = null, timer = null, tries = 0, error = "", waiting = null;
@@ -50,7 +54,7 @@ export function createSync({
     const list = all().filter(unsaved);
     let ok = true, bad = null;
     // Words that couldn't be saved and were taken back since aren't waiting any more.
-    for (const s of all()) if (s.drafted && !unsaved(s)) draft(s, null);
+    for (const s of all()) if ((s.drafted || s.taken) && !unsaved(s)) draft(s, null);
     held = false;
     for (const s of list) { const e = await saveOne(s); if (e) { ok = false; bad ||= e; } }
     if (bad) {
@@ -62,14 +66,26 @@ export function createSync({
     } else { error = ""; tries = 0; status(held ? "Saving…" : list.length ? "Saved" : ""); }
     return ok;
   }
-  function draft(s, d) { s.drafted = !!d; drafts.set(s.tab, d); }
+  // This window's own draft holds what it took from others too, so those go (unless the browser has no room for it).
+  function draft(s, d) {
+    s.drafted = !!d;
+    if (drafts.set(s.tab, d) === false && d) return;
+    for (const x of s.taken || []) drafts.drop(x);
+    s.taken = null;
+  }
+  const draftOf = (s, md) => ({ md, baseMd: s.baseMd, baseHash: s.baseHash, sent: [...s.sent, s.sending].filter((t) => t != null && t !== md) });
+  // The page may be gone in a moment, with a save on its way or none yet: what isn't known to be saved is kept now.
+  function keep() {
+    for (const s of all()) { const md = textOf(s); if (!s.leaving && (md !== s.baseMd || s.sending != null)) draft(s, draftOf(s, md)); }
+  }
   // Null once it is saved, else what went wrong.
   async function saveOne(s) {
     for (let n = 0; n < 50; n++) {
       const md = textOf(s);
       if (md === s.baseMd) return null;
       try {
-        const r = await put(s.tab, md, s.baseHash, s.sent.map(hashText));
+        s.sending = md;
+        const r = await put(s.tab, md, s.baseHash, s.sent.map(hashText)).finally(() => { s.sending = null; });
         s.baseMd = md; s.baseHash = r.hash; s.sent = [];
         draft(s, null);
         return null;
@@ -82,7 +98,7 @@ export function createSync({
         }
         // It may have been saved all the same. The first sent is the likeliest, then the last ones.
         if (!s.sent.includes(md)) { s.sent.push(md); if (s.sent.length > 4) s.sent.splice(1, 1); }
-        draft(s, { md, baseMd: s.baseMd, baseHash: s.baseHash, sent: s.sent.filter((t) => t !== md) });
+        draft(s, draftOf(s, md));
         if (e.status === 404) gone(s.tab);
         return e;
       }
@@ -102,7 +118,9 @@ export function createSync({
       s.sent = [];
       if (got != null && s.baseMd === asSaved(md)) { s.baseHash = hash; return; }
     }
-    const { blocks, conflicts } = merge3(parseDoc(s.baseMd), s === cur ? E.blocks : s.blocks, parseDoc(md));
+    const here = s === cur ? E.blocks : s.blocks;
+    // With nothing unsaved, theirs is the text, whatever the page holds that no file does (a space at a line's end).
+    const { blocks, conflicts } = merge3(mine ? parseDoc(s.baseMd) : here, here, parseDoc(md));
     if (s === cur) E.replaceKeepingCaret(blocks, { own });
     else {
       const was = s.history.capture(s.blocks);
@@ -137,9 +155,9 @@ export function createSync({
     return turn(async () => {
       await saveAll();
       let r;
-      const d = cur?.tab === tid || left.has(tid) ? null : drafts.get(tid), sent = d && [...(d.sent || []), d.md];
-      const x = cur?.tab === tid ? cur : left.get(tid) || (d && { sent, baseHash: d.baseHash });
-      try { r = pre?.tab === tid && !x?.sent.length ? pre : await look(tid, x); } catch (e) {
+      const x = cur?.tab === tid ? cur : left.get(tid), found = x ? [] : drafts.all().filter((f) => f.tab === tid);
+      const asked = x || (found.length ? ask(found[0].d) : null);
+      try { r = pre?.tab === tid && !asked?.sent.length ? pre : await look(tid, asked); } catch (e) {
         if (e.status || !left.has(tid)) throw e;
         r = { tab: tid };          // no server: the tab as this page has it
       }
@@ -154,19 +172,27 @@ export function createSync({
         if (r.markdown != null && r.hash !== s.baseHash) bring(s, r.markdown, r.hash, r);
       } else {
         cur = { tab: r.tab, baseHash: r.hash, sent: [] };
-        E.setBlocks(parseDoc(d ? d.baseMd : r.markdown));
+        E.setBlocks(parseDoc(r.markdown));
         cur.baseMd = E.markdown();
-        if (d) {
-          // Words a save never got through for, before the page was closed.
-          E.replaceKeepingCaret(merge3(parseDoc(d.baseMd), E.blocks, parseDoc(d.md)).blocks, { own: true });
-          cur.baseHash = d.baseHash; cur.sent = sent;
-          if (r.hash !== d.baseHash) bring(cur, r.markdown, r.hash, r);
-          draft(cur, unsaved(cur) ? d : null);
-        }
+        // Words a save never got through for, before the page was closed.
+        for (const f of found) { try { take(f, f === found[0] ? r : await look(tid, ask(f.d))); } catch { continue; } }          // (no answer: it waits for the next visit)
+        if (cur.taken && !unsaved(cur)) draft(cur, null);
       }
       if (all().some(unsaved)) schedule();
       return r;
     });
+  }
+  const ask = (d) => ({ sent: [...(d.sent || []), d.md], baseHash: d.baseHash });
+  // A draft's change, onto the tab just opened. r: the server's answer about it; what did get saved isn't put in again.
+  function take(f, r) {
+    const { d } = f, { sent } = ask(d);
+    const got = sent.find((t) => hashText(t) === r.hash) ?? sent.find((t) => hashText(t) === r.had);
+    if (got !== d.md) {
+      const { blocks, conflicts } = merge3(parseDoc(got ?? d.baseMd), E.blocks, parseDoc(d.md));
+      E.replaceKeepingCaret(blocks, { own: true });
+      if (conflicts.length) merged(conflicts);
+    }
+    (cur.taken ||= []).push(f);
   }
   // The tab on screen changed elsewhere: fetch it and merge it in. own (a function of its hash): the person did it.
   function pull(tab, { own = null } = {}) {
@@ -190,6 +216,21 @@ export function createSync({
     // Back online, or back on the page: what couldn't be saved is tried now.
     retry() { if (error) { tries = 0; save(); } },
     composed() { if (!waiting || !cur) return; const w = waiting; waiting = null; pull(cur.tab, w); if (unsaved(cur)) save(); },
+    keep,
+    // Drafts of tabs that are gone: each goes on as a new tab, made by make(id, draft).
+    strays(ids, make) {
+      return turn(async () => {
+        for (const f of drafts.all()) {
+          if (ids.includes(f.tab) || all().some((s) => s.tab === f.tab)) continue;
+          if (asSaved(f.d.md) !== asSaved(f.d.baseMd)) {
+            const tab = await make(f.tab, f.d);
+            if (!tab) continue;
+            try { await put(tab, f.d.md, hashText("")); } catch { continue; }
+          }
+          drafts.drop(f);
+        }
+      });
+    },
     // The person deletes a tab: its words go with it. (false: it wasn't deleted after all.)
     deleting(tab, yes = true) { for (const s of all()) if (s.tab === tab) s.leaving = yes; },
     // The doc's tabs are these now. A tab gone with words in it nobody saved goes on as a new one, made by make(id).
@@ -201,9 +242,10 @@ export function createSync({
           if (s.gone) { left.delete(s.tab); drafts.set(s.tab, null); continue; }
           const was = s.tab, tab = await make(was);
           if (!tab) continue;
-          drafts.set(was, null);
+          draft(s, null);
           if (left.get(was) === s) { left.delete(was); left.set(tab, s); }
           Object.assign(s, { tab, baseMd: "", baseHash: hashText(""), sent: [] });
+          draft(s, draftOf(s, textOf(s)));
           schedule();
         }
       });

@@ -26,6 +26,8 @@
 // A run with md: true holds words exactly as they were written: Markdown or HTML this format has no block or style for
 // (an HTML tag, a [reference][link], &copy;, $a_b$, the items of a list in a quote). It shows as those words and is
 // written back as them, never escaped, as long as it reads back the same.
+// snug is the raw of the block right above when no empty line stood between the two; none is put there while both are as
+// they were.
 // raw is the block's own Markdown as it was read; it is written back as it was while the block is unchanged, so an
 // agent's text keeps its shape. serializeDoc(parseDoc(serializeDoc(x))) === serializeDoc(x).
 
@@ -701,8 +703,10 @@ function fenceAt(get, i, to) {
   if (k >= to && m[4]) return null;
   const body = [];
   for (let j = i + 1; j < k; j++) body.push(cut(get(j), m[1].length));
-  if (k >= to && body.length > 1 && !body.at(-1)) body.pop();      // (never closed: the file's last line break isn't code)
-  return { end: Math.min(k + 1, to), lang: m[3], info: m[4], text: body.join("\n"), closed: k < to };
+  // Never closed: the file's last line break isn't code, nor part of the block (it would grow a line at every save).
+  const last = k >= to && body.length > 1 && !body.at(-1);
+  if (last) body.pop();
+  return { end: last ? to - 1 : Math.min(k + 1, to), lang: m[3], info: m[4], text: body.join("\n"), closed: k < to };
 }
 
 const SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
@@ -879,8 +883,13 @@ function parseLines(lines, from, to, base, top) {
   let levels = [];                  // content columns of the open list items, for nesting
   let boxes = [];                   // per level: the item has a task box (words under it may line up after the box)
   let counts = [];                  // per level: {kind, n} of the list there, as the editor counts it
+  let above = null, aboveEnd = -1;       // the block before, and the line after it
   const add = (b, a, z) => {
     if (top && b.raw == null) b.raw = lines.slice(a, z).join("\n");
+    // (A toggle nobody closed runs to the file's end: its empty lines there would grow at every save.)
+    if (top && b.type === "toggle") b.raw = b.raw.replace(/(?:\n[ \t]*)+$/, "");
+    if (top && a === aboveEnd && above?.raw) b.snug = above.raw;
+    above = b; aboveEnd = z;
     if (b.indent == null) b.indent = base;
     if (b.inl && !b.inl.length && b.attrs) b.attrs = {};      // (no words to centre)
     blocks.push(b);
@@ -965,10 +974,11 @@ function parseLines(lines, from, to, base, top) {
       const toggle = { type: "toggle", indent: base + depth + (Number(m[1]) || 0), inl: parseInline(summary.replace(/^[ \t\n]+|[ \t\n]+$/g, "")), open, attrs: {} };
       // Words after </details> on its line are a paragraph of their own.
       if (!isBlank(after)) {
-        if (top) toggle.raw = lines.slice(start, i + z + 1).join("\n").slice(0, -after.length);
+        if (top) { const all = lines.slice(start, i + z + 1).join("\n").trimEnd(); toggle.raw = all.slice(0, all.length - after.trimEnd().length); }
         lines = lines.slice();
         lines[i + z] = " ".repeat(pad) + after.replace(/^[ \t]+/, "");
         block(toggle, i + z, true);
+        aboveEnd = -1;
       } else block(toggle, i + z + 1, true);
       const kids = parseLines(kidLines, 0, kidLines.length, toggle.indent + 1, false);
       // The toggle's source holds its children too: it is written back as it was only while none of them changed.
@@ -1201,7 +1211,7 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
   const alone = writeBlock(b, { rel: 0, number: 1, lead: "" });
   const back = parseDoc(b.type === "toggle" ? alone + "\n\n</details>" : alone);
   const same = back.length === 1 && back[0].type === b.type && !!back[0].checked === !!b.checked && (back[0].attrs?.align || "") === (b.attrs?.align || "") && sameWords(back[0].inl, b.inl, {})
-    && writeBlock({ ...back[0], indent: 0 }, { rel: 0, number: back[0].start || 1, lead: "" }) === alone;
+    && writeBlock({ ...back[0], indent: 0 }, { rel: 0, number: back[0].start ?? 1, lead: "" }) === alone;
   return same ? text : writeBlock({ ...b, inl: plainly(b.inl) }, { rel, number, lead });
 }
 
@@ -1291,7 +1301,7 @@ export function serializeDoc(blocks) {
 }
 
 // List items of one list sit on consecutive lines; a list of another kind right after one starts after a blank line.
-const joinOf = (a, b) => (a.tight && b.tight && !b.brk ? "\n" : "\n\n");
+const joinOf = (a, b) => ((a.tight && b.tight && !b.brk) || (b.snug != null && a.was === b.snug) ? "\n" : "\n\n");
 
 function serBlocks(blocks, from, to, base, parts, top) {
   let stack = [];       // the content columns of the list items above, by level
@@ -1305,9 +1315,11 @@ function serBlocks(blocks, from, to, base, parts, top) {
     // here and in any other Markdown reader). A quote, a callout or a toggle set in with Tab says so itself instead.
     const inItem = !LIST_TYPES.includes(b.type) && rel > 0 && stack.length >= rel && !b.loose && (b.pad != null || !["quote", "callout", "toggle"].includes(b.type));
     const pad = inItem ? stack[rel - 1] : 0;
-    const asWas = top && b.raw && !b.dirty && (inItem ? b.pad === pad : rel === 0);
+    // Set in by four spaces it was words only right under the block above: after an empty line it would read as code.
+    const code = b.snug != null && b.type !== "code" && parts.at(-1)?.was !== b.snug && indentOf(b.raw || "") >= 4;
+    const asWas = top && b.raw && !b.dirty && !code && (inItem ? b.pad === pad : rel === 0);
     const put = (text) => {
-      if (text) parts.push({ text: asWas || !pad ? text : text.replace(/^(?=.)/gm, " ".repeat(pad)) });
+      if (text) parts.push({ text: asWas || !pad ? text : text.replace(/^(?=.)/gm, " ".repeat(pad)), ...(asWas && text === b.raw ? { was: b.raw, snug: b.snug } : {}) });
       // After a paragraph or a toggle in an item its list counts on; after another block the editor starts it again
       // (its next item says where).
       const on = inItem && (b.type === "p" || b.type === "toggle");
@@ -1338,7 +1350,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
       kinds = kinds.slice(0, lvl + 1);
       renum = renum.slice(0, lvl + 1);
       const first = b.type === "number" && (kinds[lvl] !== "number" || num[lvl] == null);
-      if (first) num[lvl] = b.start || 1;
+      if (first) num[lvl] = b.start ?? 1;
       // A list of another kind (bulleted, numbered, checklist) right after one starts after a blank line, so the
       // Markdown keeps them apart as the editor does.
       // (So does a list that starts at 1000 or more: right under words, 1986. is a year.)
@@ -1357,7 +1369,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
       const lm = LIST_RE.exec(text.split("\n")[0]);
       // The item's words start where the parser reads them: after the marker and its spaces (Pandoc writes "1.  a").
       stack.push(lm ? lm[1].length + lm[2].length + Math.max(1, lm[3].length) : lead.length + 2);
-      parts.push({ text, tight: true, brk });
+      parts.push({ text, tight: true, brk, ...(reuse ? { was: b.raw, snug: b.snug } : {}) });
       continue;
     }
     // Settings at the top of a file (front matter) are that only there.
@@ -1503,7 +1515,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       while (lists.length < lvl) {
         lists.push(tag);
         // A numbered list picks up its count again after a paragraph under one of its items.
-        const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl && b.start || 1) : 1;
+        const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl ? b.start ?? 1 : 1) : 1;
         // A level opened only to hold a deeper item keeps the count it had (a numbered list goes on after it).
         if (at === lvl - 1 || !counts[at]) counts[at] = { tag, n: from - 1 };
         out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${from !== 1 ? ` start="${from}"` : ""}>`);

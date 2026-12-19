@@ -316,6 +316,19 @@ export function locate(blocks, an) {
       if (n && n + edge >= Math.min(here ? 7 : 10, before.length + after.length) && (!best || n + here > best.score)) best = { bi, start: k, end: k, score: n + here };
     }
   });
+  // The same words with other space between them: text an older version read differently (a line break that was a space).
+  if (!best && quote.trim().length >= 12) {
+    const parts = quote.trim().split(/\s+/), rare = parts.reduce((x, w) => (w.length > x.length ? w : x), "");
+    const want = parts.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), re = new RegExp(want, "g");
+    blocks.forEach((b, bi) => {
+      const p = isText(b) ? plainOf(b) : "";
+      if (!p.includes(rare)) return;
+      for (const m of p.matchAll(re)) {
+        const score = -Math.abs(bi - (an.hint ?? bi));
+        if (!best || score > best.score) best = { bi, start: m.index, end: m.index + m[0].length, score };
+      }
+    });
+  }
   if (!best) return null;
   // An insertion with context needs some of it to match.
   if (!quote && (before || after) && best.score < Math.min(4, before.length + after.length)) return null;

@@ -21,15 +21,15 @@ import { pinchPage, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
-const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const DEFAULT_TITLE = "Untitled document";
 
+let leaving = false;     // the page is going (pagehide comes before it's hidden)
 async function req(method, url, body, { wait = 0 } = {}) {
   const text = body ? JSON.stringify(body) : undefined;
   const res = await fetch(url, {
     method, headers: body ? { "content-type": "application/json" } : {}, body: text,
     // A write sent as the page goes is finished without it (browsers take up to 64 KB this way).
-    ...(text && document.visibilityState === "hidden" && text.length < 20000 ? { keepalive: true } : {}),
+    ...(text && (leaving || document.visibilityState === "hidden") && text.length < 20000 ? { keepalive: true } : {}),
     ...(wait && AbortSignal.timeout ? { signal: AbortSignal.timeout(wait) } : {}),
   });
   let data = null;
@@ -43,6 +43,7 @@ let D = null;            // the page's state
 
 export async function startDoc(A, ctx) {
   const base = `/api/artifacts/${enc(A.id)}/doc`;
+  const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);          // this window
   document.body.classList.add("is-doc");
   for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
 
@@ -137,7 +138,7 @@ export async function startDoc(A, ctx) {
   });
 
   const side = initDocSide({
-    E, threads: ctx.threads, id: A.id, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
+    E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
     flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
@@ -178,13 +179,15 @@ export async function startDoc(A, ctx) {
 
   // ---------- the title
 
+  // due: typed and not saved yet. It's kept in this browser until it is, with the title it was typed over.
+  const titleKey = `oa-doc-title-${A.id}`;
+  let titleTimer = null, due = null, titleMisses = 0;
+  const keepTitle = () => { try { if (due) localStorage.setItem(titleKey, JSON.stringify({ title: due, over: A.title })); else localStorage.removeItem(titleKey); } catch {} };
   function showTitle() {
     if (document.activeElement === titleEl) return;
-    titleEl.textContent = A.title === DEFAULT_TITLE ? "" : A.title;
+    titleEl.textContent = due || (A.title === DEFAULT_TITLE ? "" : A.title);
     titleEl.classList.toggle("empty", !titleEl.textContent);
   }
-  showTitle();
-  let titleTimer = null;
   titleEl.addEventListener("input", () => {
     titleEl.classList.toggle("empty", !titleEl.textContent.trim());
     clearTimeout(titleTimer);
@@ -197,10 +200,31 @@ export async function startDoc(A, ctx) {
   titleEl.addEventListener("blur", () => { saveTitle(); showTitle(); });
   async function saveTitle() {
     clearTimeout(titleTimer);
+    titleTimer = null;
     const v = titleEl.textContent.replace(/\s+/g, " ").trim();
-    if (!v || v === A.title) return;
-    try { const a = await api.patch(A.id, { title: v }); A.title = a.title; ctx.renamed?.(a); } catch (e) { toast(e.message, { error: true }); }
+    if (!v || v === (due || A.title)) { if (!due) return; } else due = v;
+    const sent = due;
+    if (sent === A.title) { due = null; keepTitle(); return; }
+    keepTitle();
+    try {
+      const a = await req("PATCH", `/api/artifacts/${enc(A.id)}`, { title: sent }, { wait: 20000 });
+      titleMisses = 0;
+      A.title = a.title;
+      if (due === sent) due = null;
+      ctx.renamed?.(a);
+    } catch (e) {
+      const no = e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+      if (no && due === sent) due = null;
+      if (no || !titleMisses++) toast(no ? e.message : `Title not saved: ${e.message}. It stays here and is saved as soon as it works again.`, { error: true });
+      if (!no && !titleTimer) titleTimer = setTimeout(saveTitle, Math.min(30000, 3000 * titleMisses));
+    }
+    keepTitle();
   }
+  try {
+    const kept = A.readOnly ? null : JSON.parse(localStorage.getItem(titleKey) || "null");
+    if (typeof kept?.title === "string" && kept.over === A.title) { due = kept.title; titleTimer = setTimeout(saveTitle, 0); } else if (kept) localStorage.removeItem(titleKey);
+  } catch {}
+  showTitle();
   hooks.renamed = (title) => { A.title = title; showTitle(); hooks.dupTitle?.(); };
 
   // ---------- tabs
@@ -208,7 +232,7 @@ export async function startDoc(A, ctx) {
   // restore: go back to where the reader was in that tab (opening the doc, picking a tab); a jump to a match or a comment doesn't.
   async function openTab(tid, { keepScroll = false, restore = false } = {}) {
     savePos();
-    await side.flushSuggestions();
+    side.flushSuggestions();
     const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
     const pre = preTab && await preTab.catch(() => null);
     preTab = null;
@@ -234,21 +258,21 @@ export async function startDoc(A, ctx) {
   let looking = Promise.resolve();
   const titles = new Map();
   const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
+  async function goOn(title, say) {
+    try {
+      const r = await req("POST", `${base}/tabs`, { title: title || "Tab" });
+      D.info.tabs.push({ id: r.tab, title: r.title || title, headings: [] });
+      toast(say(title || "Tab"), { ms: 8000 });
+      return r.tab;
+    } catch { return null; }
+  }
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
     applyFonts();
     const was = D.tab;
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
-    await sync.keepTabs(D.info.tabs.map((t) => t.id), async (tid) => {
-      const title = titles.get(tid) || "Tab";
-      try {
-        const r = await req("POST", `${base}/tabs`, { title });
-        D.info.tabs.push({ id: r.tab, title: r.title || title, headings: [] });
-        toast(`“${title}” was deleted while you wrote in it. Your text is in a new tab.`, { ms: 8000 });
-        return r.tab;
-      } catch { return null; }
-    });
+    await sync.keepTabs(D.info.tabs.map((t) => t.id), (tid) => goOn(titles.get(tid), (t) => `“${t}” was deleted while you wrote in it. Your text is in a new tab.`));
     if (D.tab !== was) noteTab();
     if (!D.info.tabs.some((t) => t.id === D.tab)) await openTab(D.info.tabs[0].id);
     renderOutline();
@@ -274,14 +298,34 @@ export async function startDoc(A, ctx) {
       side.refresh();
       outlineSoon();
     },
-    // Words a save never got through for stay in this browser, for when the page is opened again.
+    // Words a save never got through for stay in this browser, for when the page is opened again. Each window has its
+    // own (…~page-x1y2), so two on one tab don't write over each other's; one with no ~ is from before that.
     drafts: {
-      get(tab) { try { const d = JSON.parse(localStorage.getItem(draftKey(tab)) || "null"); return d && typeof d.md === "string" && typeof d.baseMd === "string" ? d : null; } catch { return null; } },
-      set(tab, d) { try { if (d) localStorage.setItem(draftKey(tab), JSON.stringify(d)); else localStorage.removeItem(draftKey(tab)); } catch {} },
+      all() {
+        const out = [];
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            const tab = key.startsWith(draftKey("")) && key.slice(draftKey("").length).split("~")[0];
+            if (!tab) continue;
+            const raw = localStorage.getItem(key);
+            let d = null;
+            try { d = JSON.parse(raw); } catch {}
+            if (typeof d?.md === "string" && typeof d.baseMd === "string") out.push({ tab, key, raw, d });
+          }
+        } catch {}
+        return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
+      },
+      set(tab, d) {
+        const key = `${draftKey(tab)}~${CLIENT}`;
+        try { if (d) localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now(), title: D.info.tabs.find((t) => t.id === tab)?.title || titles.get(tab) })); else localStorage.removeItem(key); return true; } catch { return false; }
+      },
+      drop(f) { try { if (localStorage.getItem(f.key) === f.raw) localStorage.removeItem(f.key); } catch {} },
     },
   });
-  addEventListener("focus", () => sync.retry());
-  addEventListener("online", () => { sync.retry(); if (D.tab) sync.pull(D.tab); });
+  const retry = () => { sync.retry(); if (due) saveTitle(); side.retry(); };
+  addEventListener("focus", retry);
+  addEventListener("online", () => { retry(); if (D.tab) sync.pull(D.tab); });
   async function flush() {
     await sync.save();
     await side.flushSuggestions();
@@ -669,6 +713,8 @@ export async function startDoc(A, ctx) {
   if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
   await openTab(first, { restore: !h.get("h") && !cm });
   try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
+  if (!A.readOnly) await sync.strays(D.info.tabs.map((t) => t.id), (tid, d) => goOn(d.title, (t) => `“${t}” was deleted before words you wrote in it were saved. They are in a new tab.`));
+  renderOutline();
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -678,16 +724,20 @@ export async function startDoc(A, ctx) {
   else if (!plainOf(E.blocks[0] || {}) && E.blocks.length === 1 && !A.readOnly) (titleEl.textContent ? E.focus() : titleEl.focus());
 
   addEventListener("resize", () => side.placeCards());
-  addEventListener("beforeunload", (e) => { if (sync.dirty || side.state.sync.size) { sync.save(); side.flushSuggestions(); e.preventDefault(); } });
-  addEventListener("pagehide", () => { if (sync.dirty) sync.save(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+  // Everything not saved yet stays in this browser, for when the doc is opened again: the page may end before a save
+  // arrives, and a phone may never say more than "hidden" before that.
+  const keepAll = () => { sync.keep(); side.keep(); };
+  addEventListener("beforeunload", (e) => { if (sync.dirty || side.unsent || titleTimer || due) { sync.save(); side.flushSuggestions(); saveTitle(); e.preventDefault(); } });
+  addEventListener("pagehide", () => { leaving = true; if (sync.dirty) sync.save(); side.flushSuggestions(); if (titleTimer) saveTitle(); keepAll(); });
+  addEventListener("pageshow", () => { leaving = false; });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (titleTimer) saveTitle(); flush(); keepAll(); } });
 
   // ---------- what the artifact page asks of a doc
 
   return {
     E, side, bars,
     onChange,
-    flush, unsaved: () => !!D.unsaved,
+    flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
     refresh: async () => { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); },

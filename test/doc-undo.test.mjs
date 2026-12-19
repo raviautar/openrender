@@ -371,6 +371,8 @@ function server(tabs) {
   };
   const answer = (status, data) => ({ ok: status < 400, status, statusText: "", json: async () => data });
   globalThis.fetch = async (url, o = {}) => {
+    // A page of an earlier test, still trying to save: its server is gone, and this one isn't it.
+    if (S.id && !url.startsWith(`/api/artifacts/${S.id}/`)) throw new TypeError("Failed to fetch");
     const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : null, at = url.replace(/^\/api\/artifacts\/x\d*\/doc/, "");
     const call = { method, at, body, tab: /^\/tabs\/([^/?]+)(?:\?.*)?$/.exec(at)?.[1] };
     S.calls.push(call);
@@ -648,10 +650,10 @@ test("page: words a save never got through for are there when the page is opened
   await tick(20);
   S.text.set("t1", "One.\n\nTwo, agent.\n");
   S.net = null;
-  const S2 = server(Object.fromEntries(S.text)), again = await openPage(S2, { id: S.id });
+  const S2 = server(Object.fromEntries(S.text)), again = await openPage(S2, { id: S2.id = S.id });
   assert.deepEqual(again.lines(), ["One. mine", "Two, agent."]);
   await until(() => S2.text.get("t1") === "One. mine\n\nTwo, agent.\n");
-  const third = await openPage(server(Object.fromEntries(S2.text)), { id: S.id });
+  const S3 = server(Object.fromEntries(S2.text)), third = await openPage(S3, { id: S3.id = S.id });
   assert.deepEqual(third.lines(), ["One. mine", "Two, agent."]);
   assert.equal(third.E.canUndo, false);
 });
@@ -727,7 +729,7 @@ test("saves: no server at all: tabs already opened still open, a new one says so
 
 test("saves: words that couldn't be saved and were taken back don't come back with the next visit; a tab opened again has no empty lines", async () => {
   const F = files({ t1: "One.\n", t2: "Two.\n" }), E = plainEditor(), kept = new Map();
-  const sync = createSync({ E, withIds, get: F.get, put: F.put, drafts: { get: (t) => kept.get(t), set: (t, d) => (d ? kept.set(t, d) : kept.delete(t)) } });
+  const sync = createSync({ E, withIds, get: F.get, put: F.put, drafts: { all: () => [...kept].map(([tab, d]) => ({ tab, d })), set: (t, d) => (d ? kept.set(t, d) : kept.delete(t)), drop: (f) => kept.delete(f.tab) } });
   await sync.open("t1");
   const was = E.blocks;
   F.down = true;

@@ -1,7 +1,8 @@
 // OpenRender doc sides: comments on words and suggestions in the right margin, Suggesting mode, the comments
 // panel, the version history and the export dialog.
 //
-// ctx: {E (doc-editor.js), threads (threads.js), id, tab(), user(), stage, margin, toast, onPanel(which), showVersion}
+// ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
+//       onPanel(which), showVersion}
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
@@ -12,8 +13,11 @@ import { mentionBox, mentionHtml } from "./mentions.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
-async function req(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+async function req(method, url, body, { wait = 0 } = {}) {
+  const res = await fetch(url, {
+    method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
+    ...(wait && AbortSignal.timeout ? { signal: AbortSignal.timeout(wait) } : {}),
+  });
   let data = null;
   try { data = await res.json(); } catch {}
   if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
@@ -39,6 +43,7 @@ export function initDocSide(ctx) {
     active: null,         // {kind: "thread" | "sg" | "draft", id}
     // draft: a comment being written, {anchor, tab, text, kept}; kept: closed with words in it, a small card
     hideMargin: false, panel: null, sync: new Map(), tmp: 0,
+    gone: new Set(),      // suggestions taken back here that the server still has, by its id or (that not known) the cid
   };
   // Words typed and not posted are kept in this browser across a reload: the new comment and replies.
   const store = draftStore(id);
@@ -47,6 +52,15 @@ export function initDocSide(ctx) {
   const saveDraft = () => store.set("new", draft ? { anchor: draft.anchor, tab: draft.tab ?? null, text: draft.text || "" } : null);
   Object.defineProperty(S, "draft", { get: () => draft, set: (v) => { draft = v; saveDraft(); } });
   { const saved = store.get("new"); if (saved?.anchor) draft = { anchor: saved.anchor, tab: saved.tab, text: saved.text, kept: true }; }
+  // One being posted as the page went is a draft again, unless it did arrive (known once the comments are loaded).
+  let posting = store.get("posting");
+  function broughtBackNew() {
+    if (!posting || !threads.state.loaded) return;
+    const was = posting;
+    posting = null;
+    store.set("posting", null);
+    if (!S.draft && was.anchor && !(threads.state.threads || []).some((t) => t.messages?.[0]?.text === was.text && t.anchor?.quote === was.anchor.quote)) S.draft = { ...was, kept: true };
+  }
   const margin = ctx.margin;
   const me = () => ({ name: threads.state.user?.name || "You", kind: "person" });
   const mine = (s) => s.author?.kind === "person" && sameName(s.author?.name, me().name);
@@ -92,16 +106,53 @@ export function initDocSide(ctx) {
   // ---------- loading suggestions
 
   async function loadSuggestions() {
+    takeKept();
     try {
       const r = await req("GET", `${base}/suggestions`);
-      // Local ones still being sent stay as they are.
-      const pending = S.items.filter((s) => s.id.startsWith("tmp-") || S.sync.has(s.id));
-      // A server copy of one still on its way (the change event came before the answer to sending it) isn't shown twice.
-      const known = new Set(S.items.map((x) => x.id));
-      const echo = (s) => !known.has(s.id) && mine(s) && pending.some((p) => p.id.startsWith("tmp-") && p.tab === s.tab && p.before === s.before && p.quote === s.quote && p.after === s.after);
-      S.items = r.items.filter((s) => !pending.some((p) => p.id === s.id) && !echo(s)).concat(pending);
+      // Local ones still being sent, or refused, stay as they are.
+      const pending = S.items.filter((s) => s.id.startsWith("tmp-") || S.sync.has(s.id) || s.refused);
+      // A server copy of one still on its way (the change event came before the answer to sending it) isn't shown
+      // twice, and one taken back here isn't shown again.
+      const here = (s) => pending.some((p) => p.id === s.id || (s.cid && p.cid === s.cid));
+      S.items = r.items.filter((s) => !here(s) && !S.gone.has(s.id) && !S.gone.has(s.cid)).concat(pending);
       refresh();
+    } catch { if (S.items.length) refresh(); }
+  }
+
+  // Suggestions the server doesn't have yet (or refused), and the taking back of ones it has, stay in this browser for
+  // when the page is opened again. Each window has its own, as with the words of the doc (doc.js).
+  const keptKey = `oa-doc-suggested-${id}~`;
+  const unsent = () => S.items.filter((s) => s.kind === "text" && (s.id.startsWith("tmp-") || S.sync.has(s.id) || sending.has(s) || s.refused));
+  function keep() {
+    const items = unsent();
+    const gone = [...S.gone];
+    const key = keptKey + (ctx.window || "page");
+    try { if (items.length || gone.length) localStorage.setItem(key, JSON.stringify({ items, gone })); else localStorage.removeItem(key); } catch {}
+  }
+  let took = false;
+  function takeKept() {
+    if (took || ctx.readOnly?.()) return;
+    took = true;
+    const found = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(keptKey)) found.push(k); }
+      for (const k of found) {
+        let d = null;
+        try { d = JSON.parse(localStorage.getItem(k)); } catch {}
+        for (const g of d?.gone || []) if (typeof g === "string") S.gone.add(g);
+        for (const s of d?.items || []) {
+          if (!s?.id || (!s.text && !s.quote)) continue;
+          const had = S.items.find((x) => x.cid && x.cid === s.cid);          // another window's copy of it
+          if (had) { if ((s.typed || 0) > (had.typed || 0)) { had.text = s.text; for (const k of ["before", "quote", "after", "hint", "blockText", "typed"]) had[k] = s[k]; } continue; }
+          if (s.id.startsWith("tmp-")) { s.id = `tmp-${++S.tmp}`; s.tried = true; }
+          S.items.push(s);
+          if (!s.refused) { S.sync.set(s.id, s); later(0); }
+        }
+        localStorage.removeItem(k);
+      }
     } catch {}
+    if (found.length) keep();
+    if (S.gone.size) later(0);
   }
 
   // ---------- decorations: where comments and suggestions sit in the current tab
@@ -261,7 +312,7 @@ export function initDocSide(ctx) {
       const key = `${w.kind}:${w.id}`;
       keep.add(key);
       let el = margin.querySelector(`[data-key="${CSS.escape(key)}"]`);
-      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id, S.editing?.tid === w.id ? S.editing.mid : null]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, S.active?.id === w.id]) : (S.draft?.kept ? "draft:kept" : "draft") + (S.draft?.lost || "");
+      const sig = w.kind === "thread" ? JSON.stringify([w.t.messages, statusOf(w.t), S.active?.id === w.id, S.editing?.tid === w.id ? S.editing.mid : null]) : w.kind === "sg" ? JSON.stringify([w.s.quote, w.s.text, w.s.markdown, w.s.parts, w.s.replies, w.s.refused, S.active?.id === w.id]) : (S.draft?.kept ? "draft:kept" : "draft") + (S.draft?.lost || "");
       if (el && el.dataset.sig === sig) continue;
       const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
       fresh.dataset.key = key;
@@ -377,13 +428,13 @@ export function initDocSide(ctx) {
     const ta = el.querySelector(".mc-reply textarea");
     if (ta) {
       const send = el.querySelector(".mc-reply .c-send");
+      broughtBack(t.id, t.messages);
       keepReply(ta, send, t.id);
       const post = async () => {
         const v = ta.value.trim();
         if (!v) return;
         ta.value = "";
-        S.replies.delete(t.id);
-        try { await threads.reply(t.id, v); } catch (er) { giveBack(ta, t.id, v); toast(er.message, { error: true }); }
+        try { await replying(t.id, v, () => threads.reply(t.id, v)); } catch (er) { giveBack(ta, t.id, v); toast(er.message, { error: true }); }
       };
       mentionBox(ta, people);
       ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (sendsOnEnter(e)) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(t.id); } });
@@ -459,6 +510,23 @@ export function initDocSide(ctx) {
   }
   // The spaces around suggested words don't show inside the quote marks; a suggestion of only a space or a line says so.
   const blank = (v) => (!v ? "an empty line" : v.includes("\n") ? "a line break" : "a space");
+  // A reply on its way: out of its box, and still in this browser until it has arrived.
+  const sent = store.map("replying:");
+  async function replying(key, text, send) {
+    S.replies.delete(key);
+    sent.set(key, text);
+    try { return await send(); } finally { if (sent.get(key) === text) sent.delete(key); }
+  }
+  // A reply that was on its way when the page went is back in its box, unless it did arrive.
+  const looked = new Set();
+  function broughtBack(key, messages) {
+    if (looked.has(key)) return;
+    looked.add(key);
+    const text = sent.get(key);
+    if (text == null) return;
+    sent.delete(key);
+    if (!S.replies.has(key) && !(messages || []).some((m) => m.text === text.trim())) S.replies.set(key, text);
+  }
   // A reply that didn't send goes back in its box (the box empties at once on send, so a failure would lose it).
   function giveBack(ta, id, v) {
     S.replies.set(id, v);
@@ -537,16 +605,18 @@ export function initDocSide(ctx) {
         else { toast("Its words have changed. Select the words it's about and press Comment to put it there."); return; }
         anchor = d.anchor;
       }
+      store.set("posting", { anchor, tab, text });          // until it has arrived
       S.draft = null;
       try {
         const t = await threads.create({ text, anchor: { tab, ...anchor }, page: tab });
+        store.set("posting", null);
         S.active = { kind: "thread", id: t.id };
         refresh();
         // The card stays open to show it is posted; the typing goes back to the doc, right after the words.
         backToDoc(t.id);
         toast("Comment added");
         return;
-      } catch (er) { S.draft = d; toast(er.message, { error: true }); }
+      } catch (er) { S.draft = d; store.set("posting", null); toast(er.message, { error: true }); }
       refresh();
     };
     ta.addEventListener("keydown", (e) => {
@@ -613,15 +683,17 @@ export function initDocSide(ctx) {
     const q = (v) => (v.trim() ? `<em>“${esc((v = v.trim()).length > 140 ? v.slice(0, 140) + "…" : v).replace(/\n/g, "<br>")}”</em>` : blank(v));
     const what = sgParts(s).map(([k, v]) => `<span class="k">${k}:</span> ${q(v)}`).join(" · ");
     el.innerHTML = `<div class="mc-head">${who(s.author, s.at)}<span class="grow"></span>
-        <button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>
-        <button type="button" class="icon-btn mc-reject" aria-label="Reject" data-tip="Reject">${icon("x", 15)}</button>
+        ${s.refused ? "" : `<button type="button" class="icon-btn mc-accept" aria-label="Accept" data-tip="Accept">${icon("check", 15)}</button>`}
+        <button type="button" class="icon-btn mc-reject" aria-label="${s.refused ? "Discard" : "Reject"}" data-tip="${s.refused ? "Discard" : "Reject"}">${icon("x", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       <div class="mc-what">${what}</div>
+      ${s.refused ? `<div class="mc-lost">Not saved: ${esc(s.refused)} <button type="button" class="dp-reopen mc-again">Try again</button></div>` : ""}
       ${(s.replies || []).map((m) => `<div class="mc-msg reply"><div class="mc-who">${who(m.author, m.at)}</div><div class="mc-text">${words(m.text)}</div></div>`).join("")}
       <div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>`;
     el.addEventListener("click", (e) => {
       if (e.target.closest(".mc-accept")) { decide(s, "accept"); return; }
-      if (e.target.closest(".mc-reject")) { decide(s, "reject"); return; }
+      if (e.target.closest(".mc-again")) { sendAgain(s); return; }
+      if (e.target.closest(".mc-reject")) { if (s.refused) { removeLocal(s); refresh(); renderPanel(); } else decide(s, "reject"); return; }
       if (e.target.closest(".mc-more")) {
         openMenu(e.target.closest(".mc-more"), [
           { label: "Ask agent about it", icon: "chat", onSelect: () => ctx.ask?.(`About the suggestion “${(s.text || s.quote || s.blockText || sgParts(s)[0]?.[1] || "").slice(0, 60)}”: `) },
@@ -632,13 +704,13 @@ export function initDocSide(ctx) {
       activate("sg", s.id, true);
     });
     const ta = el.querySelector("textarea"), send = el.querySelector(".c-send");
+    broughtBack(s.id, s.replies);
     keepReply(ta, send, s.id);
     const post = async () => {
       const v = ta.value.trim();
       if (!v || s.id.startsWith("tmp-")) return;
       ta.value = "";
-      S.replies.delete(s.id);
-      try { const r = await req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v }); Object.assign(s, r); refresh(); } catch (er) { giveBack(ta, s.id, v); toast(er.message, { error: true }); }
+      try { const r = await replying(s.id, v, () => req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v })); Object.assign(s, r); refresh(); } catch (er) { giveBack(ta, s.id, v); toast(er.message, { error: true }); }
     };
     mentionBox(ta, people);
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (sendsOnEnter(e)) { e.preventDefault(); post(); } });
@@ -653,7 +725,8 @@ export function initDocSide(ctx) {
     await flushSuggestions();
     const real = S.items.find((x) => x === s || x.id === s.id);
     if (!real) return;
-    if (real.id.startsWith("tmp-")) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
+    if (real.id.startsWith("tmp-") && what === "reject" && mine(real)) { removeLocal(real); refresh(); toast("Rejected"); return; }
+    if (real.id.startsWith("tmp-") || S.sync.has(real.id) || real.refused) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
     await ctx.flush?.();
     try {
       await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {}))?.hash));
@@ -677,7 +750,7 @@ export function initDocSide(ctx) {
     await ctx.flush?.();
     // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
     const rank = (x) => (x.kind === "group" ? Math.min(...(x.parts || []).map(rank), 1) : x.kind === "add" || x.kind === "text" && !x.quote ? 0 : x.kind === "text" && x.text ? 1 : 2);
-    let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-")).sort((x, y) => rank(x) - rank(y));
+    let list = S.items.filter((x) => x.tab === ctx.tab() && !x.id.startsWith("tmp-") && !x.refused).sort((x, y) => rank(x) - rank(y));
     let done = 0;
     // A second pass for those that couldn't go yet: another one's change may have made their place again.
     for (let pass = 0; pass < 2 && list.length; pass++) {
@@ -799,8 +872,9 @@ export function initDocSide(ctx) {
     Object.assign(s, { before: an.before, quote: an.quote, after: an.after, hint: bi, blockText: an.blockText });
   }
 
+  const newCid = () => "c" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   function newSuggestion(bi, start, end, text) {
-    const s = { id: `tmp-${++S.tmp}`, tab: ctx.tab(), kind: "text", text, author: me(), at: now(), replies: [] };
+    const s = { id: `tmp-${++S.tmp}`, cid: newCid(), tab: ctx.tab(), kind: "text", text, author: me(), at: now(), replies: [] };
     setAnchor(s, bi, start, end);
     S.items.push(s);
     queue(s);
@@ -932,56 +1006,85 @@ export function initDocSide(ctx) {
 
   function removeLocal(s) {
     S.items = S.items.filter((x) => x !== s);
-    // Taken back while it was still being sent: once it has its id, it's emptied there too.
-    s.removed = true;
-    if (!s.id.startsWith("tmp-")) req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {});
     S.sync.delete(s.id);
+    // Not sent at all: nothing to take back. Its answer not in (or lost): the server knows it by its cid.
+    if (!s.id.startsWith("tmp-")) takeBack(s.id);
+    else if (s.tried) takeBack(s.cid);
+    keep();
+  }
+  function takeBack(sid) {
+    S.gone.add(sid);
+    later(0);
   }
 
   // Suggestions go to the server a moment after the last keystroke.
+  const SEND_MS = 20000;         // a server that says nothing for this long: tried again
+  const sending = new Set();     // on their way now
   let syncTimer = null, syncing = null, misses = 0;
+  const later = (ms) => { clearTimeout(syncTimer); syncTimer = setTimeout(flushSuggestions, ms); };
   function queue(s) {
+    s.refused = null;
+    s.typed = Date.now();
     S.sync.set(s.id, s);
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(flushSuggestions, 500);
+    later(500);
+  }
+  // A refused one, by its card's button. One that was accepted or rejected since is a new suggestion.
+  function sendAgain(s) {
+    if (s.over) { s.over = false; s.cid = newCid(); s.id = `tmp-${++S.tmp}`; s.tried = false; if (S.active?.kind === "sg") S.active.id = s.id; }
+    queue(s);
+    refresh();
+    later(0);
   }
   async function flushSuggestions() {
     clearTimeout(syncTimer);
     if (syncing) await syncing;
-    if (!S.sync.size) return;
+    const backs = [...S.gone];
+    if (!S.sync.size && !backs.length) return;
     const list = [...S.sync.values()];
     S.sync.clear();
+    for (const s of list) sending.add(s);
     const missed = [];
+    // Offline, or the server is busy: it stays to be sent and is tried again, a little later each time.
+    const refusal = (er) => er.status >= 400 && er.status < 500 && er.status !== 408 && er.status !== 429;
+    const unreachable = () => { if (!misses) toast("Can't reach OpenRender. Your suggestions are sent once it's back.", { error: true }); misses++; };
     syncing = (async () => {
+      let off = false;           // no answer to one: the others wait for the next try, so nobody waits for each in turn
+      for (const sid of backs) {
+        try { if (!off) { await req("PATCH", `${base}/suggestions/${enc(sid)}`, { text: "", quote: "" }, { wait: SEND_MS }); S.gone.delete(sid); } } catch (er) { if (refusal(er)) S.gone.delete(sid); else { off = true; unreachable(); } }
+      }
       for (const s of list) {
-        const body = { tab: s.tab, kind: "text", before: s.before, quote: s.quote, after: s.after, text: s.text, hint: s.hint, blockText: s.blockText };
+        const body = { cid: s.cid, tab: s.tab, kind: "text", before: s.before, quote: s.quote, after: s.after, text: s.text, hint: s.hint, blockText: s.blockText };
         try {
-          if (s.id.startsWith("tmp-")) {
-            if (!s.quote && !s.text) { S.items = S.items.filter((x) => x !== s); continue; }
-            const r = await req("POST", `${base}/suggestions`, body);
-            const old = s.id;
-            s.id = r.id;
-            if (s.removed) { req("PATCH", `${base}/suggestions/${enc(s.id)}`, { text: "", quote: "" }).catch(() => {}); continue; }
-            if (S.active?.id === old) S.active.id = r.id;
-            // Typed on while it was being sent: send the rest.
-            if (S.sync.has(old)) { S.sync.delete(old); S.sync.set(s.id, s); }
-          } else {
-            const r = await req("PATCH", `${base}/suggestions/${enc(s.id)}`, body);
-            if (r.removed) S.items = S.items.filter((x) => x.id !== s.id);
-          }
+          if (off) { if (S.items.includes(s)) missed.push(s); continue; }
+          const old = s.id, had = !old.startsWith("tmp-");
+          if (!had && !s.quote && !s.text) { S.items = S.items.filter((x) => x !== s); if (s.tried) takeBack(s.cid); continue; }
+          s.tried = true;
+          const r = had ? await req("PATCH", `${base}/suggestions/${enc(s.id)}`, body, { wait: SEND_MS }) : await req("POST", `${base}/suggestions`, body, { wait: SEND_MS });
+          if (r.removed) { if (!S.sync.has(old)) S.items = S.items.filter((x) => x !== s); continue; }
+          if (had) continue;
+          s.id = r.id;
+          // Its words on the page go by the new id at once: the caret in them is found by it.
+          for (const el of E.root.querySelectorAll(`[data-sg="${CSS.escape(old)}"]`)) el.dataset.sg = r.id;
+          // Taken back while it was being sent.
+          if (!S.items.includes(s)) { S.gone.delete(s.cid); takeBack(s.id); continue; }
+          if (S.active?.id === old) S.active.id = r.id;
+          // Typed on while it was being sent: send the rest.
+          if (S.sync.has(old)) { S.sync.delete(old); S.sync.set(s.id, s); }
         } catch (er) {
-          // Offline, or the server is busy: it stays to be sent and is tried again, a little later each time.
-          const no = er.status >= 400 && er.status < 500 && er.status !== 408 && er.status !== 429;
-          if (!no && S.items.includes(s)) missed.push(s);
-          if (no || !misses) toast(no ? `Suggestion not saved: ${er.message}` : "Can't reach OpenRender. Your suggestions are sent once it's back; keep this page open.", { error: true });
-          if (!no) misses++;
-        }
+          if (!refusal(er)) { off = true; if (S.items.includes(s)) missed.push(s); unreachable(); continue; }
+          if (!S.items.includes(s)) continue;
+          // It stays here, and says so on its card.
+          S.sync.delete(s.id);
+          s.over = er.status === 409 || (er.status === 404 && !s.id.startsWith("tmp-"));
+          s.refused = s.over ? "it was accepted or rejected before your last words got there." : `${er.message}.`;
+          toast(`Suggestion not saved: ${s.refused} It's still here, only for you.`, { error: true });
+        } finally { sending.delete(s); }
       }
       syncing = null;
-      if (!missed.length) misses = 0;
-      if (S.sync.size) queue([...S.sync.values()][0]);
+      if (!off) misses = 0;
       for (const s of missed) if (!S.sync.has(s.id)) S.sync.set(s.id, s);
-      if (missed.length) { clearTimeout(syncTimer); syncTimer = setTimeout(flushSuggestions, Math.min(30000, 3000 * misses)); }
+      keep();
+      if (S.sync.size || S.gone.size) later(off ? Math.min(30000, 3000 * misses) : 500);
       refresh();
     })();
     return syncing;
@@ -1018,7 +1121,7 @@ export function initDocSide(ctx) {
     const all = threads.comments().filter((t) => typeof t.anchor?.quote === "string");
     const counts = { open: all.filter((t) => !t.resolved).length, resolved: all.filter((t) => t.resolved).length, all: all.length };
     const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
-    const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-"));
+    const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused);
     const tabs = ctx.tabs();
     const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || tid;
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
@@ -1027,7 +1130,7 @@ export function initDocSide(ctx) {
       <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
     // Two or more suggestions on this tab: accept or reject them all from here.
-    const here = sgs.filter((x) => x.tab === ctx.tab());
+    const here = sgs.filter((x) => x.tab === ctx.tab() && !x.refused);
     if (here.length > 1 && !ctx.readOnly?.()) {
       const bar = document.createElement("div");
       bar.className = "dp-bulk";
@@ -1227,13 +1330,14 @@ export function initDocSide(ctx) {
     d.querySelector(".dx-row:not([disabled])")?.focus();
   }
 
-  threads.subscribe(() => { refresh(); renderPanel(); });
+  threads.subscribe(() => { broughtBackNew(); refresh(); renderPanel(); });
 
   return {
     state: S, refresh, decorate, renderMargin, placeCards, loadSuggestions, startComment, activate, onSuggestInput,
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
-    flushSuggestions, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
+    flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
+    retry() { if (S.sync.size || S.gone.size) later(0); }, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
     setHideMargin(v) { S.hideMargin = v; renderMargin(); },
     get panelKind() { return S.panel?.kind || null; },
   };
