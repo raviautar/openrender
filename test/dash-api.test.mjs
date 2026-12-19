@@ -373,3 +373,35 @@ test("restoring a version from before a rename brings its name back everywhere, 
   await b.write([{ op: "update", path: "dash/meta", data: { lang: "de" } }], AS);
   assert.equal(await title(), "Newest name");
 });
+
+test("a look linked to a design system is checked, and keeps the system's colours for when the system is gone", async () => {
+  const system = async (ink) => {
+    const { id: sid } = (await api("POST", "/api/artifacts", { type: "design-system", title: "Harbour" })).data;
+    await api("POST", `/api/artifacts/${sid}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { themes: [{ id: "light" }], tokens: [{ name: "ink", value: ink }, { name: "paper", value: "#ffe9c7" }] }, radius: { tokens: [{ name: "radius-md", value: 12 }] } }) } });
+    return sid;
+  };
+  const sid = await system("#7a1f1f"), b = await board();
+  const set = (data) => b.write([{ op: "set", path: "dash/look", data }], AS);
+  const live = async () => (await api("GET", `/api/artifacts/${sid}/ds/look`)).data;
+  for (const no of ["nope", b.id, 7]) {
+    const r = await set({ system: { name: "X", designSystem: no } });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /there is no design system/);
+  }
+  assert.equal((await b.get()).look, null);
+  assert.equal((await set({ system: { name: "H", designSystem: sid }, tweaks: { textSize: 16 } })).status, 200);
+  const was = await live();
+  assert.equal(was.corners, 12);
+  assert.deepEqual((await b.get()).look, { ...was, tweaks: { textSize: 16 } });
+  // as the system is at the write, whatever the write says
+  await api("POST", `/api/artifacts/${sid}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { themes: [{ id: "light" }], tokens: [{ name: "ink", value: "#103050" }] } }) } });
+  await set({ ...was, light: { text: "#ffffff" } });
+  const now = await live();
+  assert.notDeepEqual(now, was);
+  assert.deepEqual((await b.get()).look, now);
+  // the system gone: a tweak still goes in, the colours stay, and a set that names only the link keeps them
+  await api("DELETE", `/api/artifacts/${sid}`);
+  assert.equal((await b.write([{ op: "update", path: "dash/look", data: { tweaks: { corners: 4 } } }])).status, 200);
+  assert.equal((await set({ system: now.system, tweaks: { corners: 4 } })).status, 200);
+  assert.deepEqual((await b.get()).look, { ...now, tweaks: { corners: 4 } });
+});
