@@ -132,7 +132,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (now === html) { need = false; return null; }
       const f = S.frames.get(s.file);
       if (f) loadFrame(f);
-      const both = from != null && tries < 3 ? bothChanges(from, now, html) : null;
+      const both = from != null && tries < 3 ? B.bothChanges(from, now, html) : null;
       if (both) return [{ op: "slide.html", slide: s.id, html: both, base: B.textHash(now) }];
       say = "Someone changed this slide while your words were on their way. Yours are on the slide after it.";
       return [{ op: "slide.add", html, after: s.id }];
@@ -266,7 +266,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         const w = Q.pending.filter((b) => b.meta.file === file).pop();
         if (w?.meta.html === html) return ok({});
         // Made from the same text as a write still on its way: both changes in one, on top of that one.
-        const both = w?.meta.base === base && from != null ? bothChanges(from, w.meta.html, html) : null;
+        const both = w?.meta.base === base && from != null ? B.bothChanges(from, w.meta.html, html) : null;
         if (both) { html = both; base = B.textHash(w.meta.html); }
       }
       const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base, from });
@@ -1756,17 +1756,5 @@ function el(tag, attrs = {}, html = "") {
   if (html) e.innerHTML = html;
   return e;
 }
-// Two changes made from the same text, in different places, as one; null when they touch.
-export function bothChanges(from, a, b) {
-  const part = (t) => {
-    let i = 0, j = 0;
-    while (i < from.length && i < t.length && from[i] === t[i]) i++;
-    while (j < from.length - i && j < t.length - i && from[from.length - 1 - j] === t[t.length - 1 - j]) j++;
-    return { at: i, end: from.length - j, put: t.slice(i, t.length - j) };
-  };
-  const [x, y] = [part(a), part(b)].sort((p, q) => p.at - q.at || p.end - q.end);
-  return x.end < y.at ? from.slice(0, x.at) + x.put + from.slice(x.end, y.at) + y.put + from.slice(y.end) : null;
-}
-
 function pref(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
 function setPref(k, v) { try { localStorage.setItem(k, v); } catch {} }

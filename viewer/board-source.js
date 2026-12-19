@@ -653,3 +653,15 @@ export function boardWords(text) {
   walk(bodyOf(root), []);
   return out;
 }
+
+// Two changes made from the same text, in different places, as one; null when they touch.
+export function bothChanges(from, a, b) {
+  const part = (t) => {
+    let i = 0, j = 0;
+    while (i < from.length && i < t.length && from[i] === t[i]) i++;
+    while (j < from.length - i && j < t.length - i && from[from.length - 1 - j] === t[t.length - 1 - j]) j++;
+    return { at: i, end: from.length - j, put: t.slice(i, t.length - j) };
+  };
+  const [x, y] = [part(a), part(b)].sort((p, q) => p.at - q.at || p.end - q.end);
+  return x.end < y.at ? from.slice(0, x.at) + x.put + from.slice(x.end, y.at) + y.put + from.slice(y.end) : null;
+}

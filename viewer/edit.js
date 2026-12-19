@@ -2007,6 +2007,13 @@ export function initEdit(D) {
     rendered() { renderOverlay(); },
     dragging: () => !!E.act,
     finishTyping() { if (E.editing) finishEdit(); },
+    // What finishing would save of the words being typed, with the typing left open.
+    typedOps() {
+      const ed = E.editing, text = ed?.ta.value.replace(/\s+$/, "");
+      if (!text?.trim()) return null;
+      if (ed.isNew) return [{ op: "note.add", id: (ed.newId ||= newNoteId()), note: { ...ed.note, text } }];
+      return S.data.notes[ed.id] && text !== (ed.note.text || "").replace(/\s+$/, "") ? [{ op: "note.update", id: ed.id, set: { text } }] : null;
+    },
     viewChanged() { if (E.sel.size) renderOverlay(false); },
     pageChanged() {
       if (E.editing) finishEdit();
