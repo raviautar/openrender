@@ -99,6 +99,15 @@ test("a sheet with nothing odd in it is read as it is", () => {
   assert.deepEqual(normalizeSheet(JSON.parse(JSON.stringify(s))), s);
 });
 
+test("a formula that could spill keeps its merged cell", async () => {
+  const id = await make();
+  const r = await api("POST", `artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["a", 1], ["b", 2]] }, { op: "cells.set", at: "D1", values: [['=XLOOKUP("b",A:A,B:B)']] }, { op: "merge", range: "D1:E2" }] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const { sheet } = await exported(id);
+  assert.match(sheet, /<mergeCell ref="D1:E2"/);
+  assert.match(sheet, /<c r="D1"[^>]*><f>[^<]*XLOOKUP[^<]*<\/f><v>2<\/v>/);
+});
+
 // ---------- whatever is in the files
 
 // The same numbers every run (mulberry32).
