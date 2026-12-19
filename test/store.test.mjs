@@ -307,3 +307,24 @@ test("what a render holds can be anything, and it is listed all the same, its ca
   fs.writeFileSync(index, JSON.stringify([null, 1, "x", { id: "v1", at: "2026-01-01T00:00:00.000Z" }]));
   assert.deepEqual(readVersionIndex(index, store.artifactsDir).map((v) => v.id), ["v1"]);
 });
+
+test("files a newer version wrote, or with no version number: what is in them stays, also what nothing here knows", (t) => {
+  const d = tempDirs();
+  t.after(() => d.cleanup());
+  const store = openStore({ dataDir: d.dataDir, canvasesDir: d.canvasesDir });
+  for (const v of [3, "2", undefined]) {
+    const { id } = store.create({ type: "whiteboard" }), file = path.join(store.rootOf(id), "whiteboard.json");
+    fs.writeFileSync(file, JSON.stringify({ v, pages: [{ id: "p1", name: "One" }], items: { a: { kind: "sticky", text: "Mine", x: 1, y: 1, w: 9, h: 9, later: 1 } }, order: ["a"] }));
+    store.boardOps(id, [{ op: "item.add", id: "b", item: { kind: "sticky", text: "New", x: 1, y: 1, w: 9, h: 9 } }]);
+    const is = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.deepEqual([Object.keys(is.items), is.items.a?.later, is.v], [["a", "b"], 1, v === 3 ? 3 : 2], `v ${v}`);
+  }
+  const { id } = store.create({ type: "slides" }), file = path.join(store.rootOf(id), "project", "deck.json");
+  store.deckOps(id, [{ op: "slide.add", html: "<h1>A</h1>" }]);
+  const was = JSON.parse(fs.readFileSync(file, "utf8"));
+  was.slides[0].timing = 5; was.slides[0].transition = "odd";
+  fs.writeFileSync(file, JSON.stringify({ ...was, v: 9 }));
+  store.deckOps(id, [{ op: "slide.add", html: "<h1>B</h1>" }]);
+  const is = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual([is.slides[0].timing, is.slides[0].transition, is.slides.length], [5, undefined, was.slides.length + 1]);
+});
