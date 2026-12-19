@@ -637,8 +637,8 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         const g = b.items[k].group, rest = g ? Object.keys(b.items).filter((o) => b.items[o].group === g && !at.includes(o) && !moved.has(o)) : [];
         if (rest.length) notes.push(`${k} is in a group with ${rest.slice(0, 12).join(", ")}${rest.length > 12 ? ` and ${rest.length - 12} more` : ""}, which stayed where ${rest.length === 1 ? "it is" : "they are"}: move ${rest.length === 1 ? "it" : "them"} as far to keep the group together`);
       }
-      const { results } = await send(a.id, ops);
       notes.push(...await lost([...given].map(([k, s]) => ({ id: k, it: s })), filesOf(a.id)));
+      const { results } = await send(a.id, ops);
       notes.push(...results.map((r) => r.note).filter(Boolean), ...unfit(after, given.keys()));
       const now = [...given.keys()].filter((k) => spots.some((o) => o.id === k) || sized.includes(k)).map((k) => { const bx = boxOf(after.items[k], k); return { id: k, page: pageOfItem(after, after.items[k]), x: bx.x, y: bx.y, w: Math.round(bx.w), h: Math.round(bx.h) }; });
       return lines({ updated: [...given.keys()], ...(moved.size ? { movedWithSection: [...moved] } : {}), ...(now.length ? { now } : {}), ...(notes.length ? { notes: [...new Set(notes)] } : {}), url: artifactLink(a.id) });
@@ -703,8 +703,8 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         const it = o?.op === "item.update" && o.set?.rows && b.items[o.id];
         return it && it.kind === "table" ? { ...o, set: { ...o.set, ...fitTable({ ...it, ...o.set }, o.set, it) } } : o;
       }
-      const r = await send(a.id, fitted);
-      const notes = [...r.results.map((x) => x.note).filter(Boolean), ...await lost(pictures, files)];
+      const gone = await lost(pictures, files), r = await send(a.id, fitted);
+      const notes = [...r.results.map((x) => x.note).filter(Boolean), ...gone];
       const tables = fitted.map((o, i) => (/^(table|row|col)\./.test(o.op) || o.item?.kind === "table" || b.items[o.id]?.kind === "table" ? r.results[i].id : null)).filter(Boolean);
       if (tables.length) notes.push(...unfit((await load(aid, { write: false })).b, tables));
       return lines({ rev: r.rev, results: r.results.map(({ note: _note, ...x }) => x), ...(notes.length ? { notes } : {}), url: artifactLink(a.id) });

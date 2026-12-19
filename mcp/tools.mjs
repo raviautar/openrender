@@ -214,7 +214,7 @@ export const TOOLS = [
   {
     name: "remove_page",
     description: "Remove a page from a design or a whiteboard, or a doc's tab. Only when the user asks, or for one you made yourself.",
-    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." }, base: str("A tab's, from get_doc; your last read's when left out.") }, ["id", "page"]),
+    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." }, base: str(`A tab's, from get_doc. ${MEANT}`) }, ["id", "page"]),
   },
   {
     name: "get_tweaks",
