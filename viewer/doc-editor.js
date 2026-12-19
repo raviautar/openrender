@@ -16,6 +16,7 @@ import {
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
 import { createHistory } from "./doc-history.js";
+import { withoutPending } from "./doc-pending.js";
 import { icon } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
@@ -197,6 +198,14 @@ export function createEditor(root, opts = {}) {
         break;
       }
       case "divider": el.contentEditable = "false"; el.innerHTML = "<hr>"; break;
+      case "pending":
+        // A part still to come. Other code finds it by .doc-pending and data-intent. (Reading only, doc.css hides the x.)
+        el.contentEditable = "false";
+        el.classList.add("doc-pending");
+        el.dataset.intent = b.intent || "";
+        el.innerHTML = `<div class="pd-box"><div class="pd-words"><span class="pd-label">Still to come</span>${b.intent ? `<span class="pd-intent" id="pd-${b.id}">${escHtml(b.intent)}</span>` : ""}</div>`
+          + `<button type="button" class="pd-x" aria-label="Remove this placeholder"${b.intent ? ` aria-describedby="pd-${b.id}"` : ""} title="Remove this placeholder">${icon("x", 14)}</button></div>`;
+        break;
       case "toc": {
         el.contentEditable = "false";
         // A heading 1 that opens the doc is its title: the contents list what comes under it, as the outline does.
@@ -1211,6 +1220,7 @@ export function createEditor(root, opts = {}) {
   root.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") fresh = null;
     if (E.readOnly) return;
+    if (e.target.closest?.(".pd-x") && pendingKey(e)) return;
     if (opts.onKey?.(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
@@ -1279,6 +1289,12 @@ export function createEditor(root, opts = {}) {
           return;
         }
       }
+      // Up from a line's first row or Down from its last, to a placeholder: its x takes the focus (see pendingKey).
+      if (s?.collapsed && !s.a.cell) {
+        const up = e.key === "ArrowUp", x = seenFrom(indexOf(s.a.bid), up ? -1 : 1);
+        const el = x?.type === "pending" && E.els.get(s.a.bid)?.querySelector(".tx"), cr = el && caretRect(), box = el && el.getBoundingClientRect();
+        if (cr && (up ? cr.top - box.top : box.bottom - cr.bottom) < (parseFloat(getComputedStyle(el).lineHeight) || 20) * 0.9) { e.preventDefault(); removeButton(x)?.focus(); return; }
+      }
     }
     if (e.key === "Tab") {
       const s = getSel();
@@ -1290,6 +1306,49 @@ export function createEditor(root, opts = {}) {
       indent(e.shiftKey ? -1 : 1);
     }
   });
+
+  // The next block that shows, from block i (dir: 1 down, -1 up).
+  function seenFrom(i, dir) {
+    do i += dir; while (E.blocks[i] && E.els.get(E.blocks[i].id)?.classList.contains("hidden"));
+    return E.blocks[i] || null;
+  }
+  const removeButton = (b) => E.els.get(b.id)?.querySelector(".pd-x");
+  // Keys on a placeholder's x: Return and Space press it, Backspace and Delete take the placeholder away too, the arrows
+  // go on to the line above or below, and Tab goes to the next control as anywhere on the page. True when it is dealt
+  // with; the shortcuts (undo) work as in the words.
+  function pendingKey(e) {
+    const b = byId(e.target.closest(".blk")?.dataset.bid);
+    if (!b || e.metaKey || e.ctrlKey) return false;
+    if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); dropPending(b, true); return true; }
+    const dir = e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : 0;
+    if (!dir) return true;
+    e.preventDefault();
+    let x = seenFrom(indexOf(b.id), dir);
+    while (x && x.type !== "pending" && x.type !== "table" && x.type !== "code" && !isText(x)) x = seenFrom(indexOf(x.id), dir);
+    if (!x) return true;
+    if (x.type === "pending") { removeButton(x)?.focus(); return true; }
+    root.focus({ preventScroll: true });
+    if (x.type === "table") caret(x.id, 0, [dir < 0 ? x.rows.length - 1 : 0, 0]);
+    else caret(x.id, dir > 0 ? 0 : (x.type === "code" ? x.text || "" : textOf(x)).length);
+    return true;
+  }
+  // Takes a placeholder away, as one Undo step. With the mouse or a finger the caret stays where it is (and a phone's
+  // keyboard stays down); from the keyboard (keys) it goes on to what comes next.
+  function dropPending(b, keys) {
+    if (E.readOnly || held("remove it")) return;
+    const i = indexOf(b.id);
+    if (keys) {
+      root.focus({ preventScroll: true });
+      removeBlock(b.id);
+      if (E.blocks[i]?.type === "pending") removeButton(E.blocks[i])?.focus();
+      return;
+    }
+    remember(true);
+    E.blocks.splice(i, 1);
+    if (!E.blocks.length) E.blocks.push({ type: "p", inl: [], indent: 0, attrs: {} });
+    reconcile();
+    changed("shape");
+  }
 
   function tabCell(b, [r, c], back) {
     const n = b.rows[0].length;
@@ -1310,7 +1369,7 @@ export function createEditor(root, opts = {}) {
   root.addEventListener("mousedown", (e) => {
     fresh = null;
     const t = e.target;
-    if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a")) e.preventDefault();
+    if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a, .pd-x")) e.preventDefault();
   });
   root.addEventListener("click", (e) => {
     const t = e.target;
@@ -1320,6 +1379,7 @@ export function createEditor(root, opts = {}) {
     if (t.closest(".mk.ck") && !E.readOnly) { if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to tick it"); return; } toggleCheck(b); return; }
     if (t.closest(".mk.tg")) { setOpen(b, !isOpen(b)); return; }
     if (t.closest(".hfold")) { fold(b); return; }
+    if (t.closest(".pd-x")) { dropPending(b, e.detail === 0); return; }
     if (t.closest(".hlink")) { opts.onHeadingLink?.(b); return; }
     if (t.closest(".code-copy")) { opts.onCopyCode?.(b.text || ""); return; }
     // While suggesting, what only changes a block's shape (a code language, a table's size, a date or a choice) waits
@@ -1652,11 +1712,15 @@ export function createEditor(root, opts = {}) {
     if (cut && opts.suggesting?.()) { cut = false; opts.onToast?.("Copied. Press Delete to suggest taking it out"); }
     const tr = trimSel(sel);
     // A triple-clicked line copies as that line, without an empty start of the line after it.
-    const frag = fragment(tr?.sel || sel);
+    let frag = fragment(tr?.sel || sel);
+    // A placeholder stays behind; on its own it copies as it is written.
+    const rest = withoutPending(frag);
+    if (rest.length < frag.length) frag = rest.some((b) => !isText(b) || textOf(b).length) ? rest : frag.filter((b) => b.type === "pending");
     const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && (tr?.sel || sel).a.bid === (tr?.sel || sel).f.bid && isText(frag[0]));
     const md = single ? serializeInline(frag[0].inl || []) : serializeDoc(frag).trimEnd();
     e.clipboardData.setData("text/plain", md);
-    e.clipboardData.setData("text/html", docHtml(frag, { assetUrl, art: { as: "words" } }));
+    const html = docHtml(frag, { assetUrl, art: { as: "words" } });
+    if (html) e.clipboardData.setData("text/html", html);
     e.clipboardData.setData("application/x-oa-doc", serializeDoc(frag));
     e.preventDefault();
     if (cut && !E.readOnly) {
@@ -1968,7 +2032,7 @@ export function createEditor(root, opts = {}) {
     E.blocks = withIds(blocks);
     E.decos = new Map();
     numberAll();
-    const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); const mk = el.querySelector(":scope > .mk.num"); if (mk) mk.textContent = E.numLabels.get(b.id) || ""; if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; return el.outerHTML; }).join("");
+    const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); const mk = el.querySelector(":scope > .mk.num"); if (mk) mk.textContent = E.numLabels.get(b.id) || ""; if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; el.querySelector(".pd-x")?.remove(); return el.outerHTML; }).join("");
     E.blocks = saved; E.decos = savedDecos; E.still = false;
     numberAll();
     return out;

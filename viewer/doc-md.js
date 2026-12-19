@@ -5,6 +5,7 @@
 //   <details><summary>S</summary> … </details>   a toggle; the blocks inside are its children
 //   [^1] and [^1]: text                  a footnote and its text
 //   [[toc]]                              a table of contents
+//   [[pending: what comes here]]         a part still to come, on a line of its own (viewer/doc-pending.js); no export has it
 //   @2026-12-10                          a date
 //   [[select: A | B | *C]]               a dropdown; * marks the choice
 //   ![alt](assets/x.png)                 an image; ![video](assets/x.mp4) a video; in the middle of a line, a picture there
@@ -15,7 +16,7 @@
 // parseDoc(md) -> blocks, serializeDoc(blocks) -> md. A block:
 //   {type, indent, inl: runs, attrs: {align?, spacing?}, raw?}   type: p h1..h6 bullet number check toggle quote callout
 //   code {lang, text}  chart {text}  diagram {text}  divider  table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc
-//   footnote {fid, inl}; check has checked, toggle has open, callout has kind.
+//   pending {intent}  footnote {fid, inl}; check has checked, toggle has open, callout has kind.
 // Kept for the file only: info (the words after a code's language), front
 // (code that is the settings at the top of a file), own (a callout's kind alone on its line), more (an <img>'s other
 // attributes), pad (a block in a list item: the column its item's words start at), start (a list's first number).
@@ -88,7 +89,7 @@ export function plainOf(b) {
   if (b.type === "image") return b.alt || "";
   if (isArt(b)) return artWords(b);
   if (b.inl) return plainRuns(b.inl);
-  return "";
+  return "";              // a rule, a contents list, a placeholder: its intent isn't words of the doc
 }
 
 export function atomText(r) {
@@ -710,7 +711,7 @@ function fenceAt(get, i, to) {
 const SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 // A table starts at line i: a row, then a separator row.
 const tableAt = (get, i, to) => i + 1 < to && get(i).includes("|") && SEPARATOR.test(get(i + 1)) && /\||--/.test(get(i + 1)) && get(i + 1).includes("-");
-const tableRow = (l) => !isBlank(l) && l.includes("|") && !/^\s*\{/.test(l);
+const tableRow = (l) => !isBlank(l) && l.includes("|") && !/^\s*\{/.test(l) && !PENDING_RE.test(l);
 
 function takeAttrs(text, allowed = BLOCK_ATTRS) {
   const m = ATTR_TAIL.exec(text);
@@ -735,6 +736,13 @@ function trimTail(s) {
   return s.slice(0, n);
 }
 const isBlank = (l) => !l || /^[ \t]*$/.test(l);
+
+// A placeholder's line. In the intent a ] and a \ are written with a \ before them; a single one, or one at the very end,
+// is read without it too. An unescaped ]] before the end means the line holds more than a placeholder: it is words.
+const PENDING_RE = /^\s*\[\[pending:((?:\\[\s\S]|[^\\\]]|\](?!\])|\](?=\]+\]\s*$))*)\]\]\s*$/i;
+const MAX_INTENT = 200;
+// An intent as it is kept: one line, at most 200 characters.
+export const intentText = (s) => Array.from(String(s ?? "").replace(/\s+/g, " ").trim()).slice(0, MAX_INTENT).join("").trimEnd();
 
 export function parseDoc(md) {
   const src = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
@@ -843,7 +851,7 @@ const startsItem = (l, ordered = false) => LIST_RE.test(l) && (ordered || !/^ *\
 function startsBlock(get, i, to) {
   const line = get(i);
   return /^ {0,3}(#{1,6}\s|#{1,6}$|>|<details|<img\s[^>]*>\s*$|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
-    || DIVIDER.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to);
+    || DIVIDER.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
 }
 
 // Where <details> in the lines from at ends: {line, from, to} of its </details>, or null. Code and escaped tags don't count.
@@ -976,6 +984,7 @@ function parseLines(lines, from, to, base, top) {
       continue;
     }
     if (/^\[\[toc\]\]$/i.test(t)) { block({ type: "toc", attrs: {} }, i + 1); continue; }
+    if ((m = PENDING_RE.exec(l))) { block({ type: "pending", intent: intentText(m[1].replace(/\\([\\\]])/g, "$1")) }, i + 1); continue; }
     if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
     if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
       const { text, attrs } = takeAttrs(m[2] || "");
@@ -1240,6 +1249,7 @@ function writeBlock(b, { rel, number, lead }) {
     }
     case "divider": return "---";
     case "toc": return "[[toc]]";
+    case "pending": return `[[pending:${` ${intentText(b.intent).replace(/[\\\]]/g, "\\$&")}`.trimEnd()}]]`;
     case "image": {
       if (b.video) return picMd(VIDEO.test(b.src) && b.alt ? b : { ...b, alt: "video" });
       // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same. (So is
@@ -1465,8 +1475,9 @@ export function cssFont(f) {
 }
 
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
-// diagrams go in (artHtml in doc-art.js).
+// diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out.
 export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
+  blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = new Map();
   for (const b of blocks) if (b.inl) for (const r of b.inl) if (r.atom === "fn" && !fnNum.has(r.id)) fnNum.set(r.id, String(fnNum.size + 1));
   return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum, art });

@@ -14,6 +14,10 @@
 - Every change to a code render is a version. An older one has a Changes view: what it changed, or how it differs from now.
 - The code in a render can't reach OpenRender, your other renders or the page around it, and can't ask other servers for anything. Opening a link or saving a file for it asks you first.
 - For agents: `create_code`, `get_code`, `write_code`, `edit_code`, `check_code` and `diff_code`, the same from the command line, and a code skill. A write made from an old copy is refused, so it can't replace your edit.
+- See your agent at work, on every type: the top bar says who is writing and where, and what it just changed is outlined for a moment. The sign goes seconds after the last write, also when the agent stops halfway.
+- Take back just what the agent did. When it's done a card says "Claude changed this", with Undo and See what changed. Undo takes back that change alone and keeps everything you or anyone else did since, in the same doc, sheet, design or deck too. Where someone edited the same words or cells after it, you're asked what to keep. An undo is a version of its own and can be put back. The list of changes is in the title's menu.
+- Agents can do the same: `list_changes` and `undo_change`, `openrender changes <id>` and `openrender undo <id>`. Over HTTP: `/api/artifacts/<id>/agent`.
+- A doc can be laid out first: `[[pending: what goes here]]` shows as a quiet dashed box and is filled one at a time (`edit_doc` with `fill`). Placeholders never end up in an export, and you can take one away.
 - Safer on your machine: other websites open in your browser can no longer read, change or delete your renders through the local server, and a name pointed at your computer gets no answer. If you reach OpenRender under a name of your own, set `OPENRENDER_PUBLIC_URL` or list it in `OPENRENDER_ALLOWED_HOSTS`.
 - `OPENRENDER_ACCESS_TOKEN` (off by default) asks everyone for a token, for a server a proxy puts within others' reach.
 - A render's HTML or SVG opened on its own runs in a sandbox, apart from the app. Links that lead out of a render's folder are not followed.

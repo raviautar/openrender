@@ -1013,6 +1013,7 @@ export function createMenus(X) {
     openMenu(anchor, [
       { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
       { label: "Version history", iconHtml: si("history"), onSelect: () => X.side.openHistory() },
+      ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
       "-",

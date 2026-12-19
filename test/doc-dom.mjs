@@ -30,7 +30,7 @@ class Range0 {
   selectNode(n) { this.setStartBefore(n); this.setEndAfter(n); }
   selectNodeContents(n) { this.setStart(n, 0); this.setEnd(n, n.nodeType === 3 ? n.data.length : n.childNodes.length); }
   get collapsed() { return this.startContainer === this.endContainer && this.startOffset === this.endOffset; }
-  get commonAncestorContainer() { let n = this.startContainer; while (!n.contains(this.endContainer)) n = n.parentNode; return n; }
+  get commonAncestorContainer() { let n = this.startContainer; while (n && !n.contains(this.endContainer)) n = n.parentNode; return n || document.body; }   // (its ends taken out of the page: the page itself)
   cloneRange() { const r = new Range0(); Object.assign(r, this); return r; }
   _part(n) {
     const s = at(this.startContainer, this.startOffset), e = at(this.endContainer, this.endOffset);

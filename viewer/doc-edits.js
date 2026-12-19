@@ -3,7 +3,7 @@
 //   runs        slice, splice and mark stretches of a block's text by plain offsets (an atom counts as one)
 //   merge3      (doc-merge.js) a page whose save was refused (409) puts its changes since its base onto the latest
 //   applyEdits  an agent's targeted edits on a tab's Markdown: {find, replace}, {after_heading, insert},
-//               {replace_section, markdown}, {append}
+//               {replace_section, markdown}, {append}, {fill, markdown}
 //   suggestions edits as suggestions the person accepts or rejects, anchored by the words around them
 //   locate      where quoted words are now: comments and suggestions keep the tab, the words and a little text
 //               before and after, so they survive edits around them
@@ -13,6 +13,7 @@ import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, artName } from "./doc-art.js";
 import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
+import { fillPending } from "./doc-pending.js";
 
 export class EditError extends Error {}
 
@@ -125,7 +126,7 @@ export function diffBlocks(a, b, key = blockKey) {
 
 // ---------- an agent's edits on Markdown
 
-const norm = (s) => String(s || "").replace(/^#+\s*/, "").replace(/[\s:]+$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+export const norm = (s) => String(s || "").replace(/^#+\s*/, "").replace(/[\s:]+$/, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 function findHeading(blocks, name) {
   const want = norm(name);
@@ -149,7 +150,7 @@ function sectionEnd(blocks, h) {
 const short = (s) => { s = String(s); return s.length > 60 ? s.slice(0, 57) + "…" : s; };
 
 export function applyEdit(md, e) {
-  if (!e || typeof e !== "object") throw new EditError("each edit is an object: {find, replace}, {after_heading, insert}, {replace_section, markdown} or {append}");
+  if (!e || typeof e !== "object") throw new EditError("each edit is an object: {find, replace}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown} or {append}");
   if ("find" in e) {
     const find = String(e.find ?? "");
     if (!find) throw new EditError("find must not be empty");
@@ -178,12 +179,16 @@ export function applyEdit(md, e) {
     else blocks.splice(h + 1, end - h - 1, ...neu);
     return serializeDoc(blocks);
   }
+  if ("fill" in e) {
+    if (typeof e.markdown !== "string") throw new EditError("markdown is needed with fill: the part that goes where the placeholder is (\"\" takes the placeholder away)");
+    return serializeDoc(fillPending(blocks, e.fill, parseDoc(e.markdown)));
+  }
   if ("append" in e) {
     if (typeof e.append !== "string") throw new EditError("append is the Markdown to add at the end");
     blocks.push(...parseDoc(e.append));
     return serializeDoc(blocks);
   }
-  throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown} or {append}`);
+  throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown} or {append}`);
 }
 
 export function applyEdits(md, edits) {
@@ -451,7 +456,7 @@ export function suggestionsFor(oldMd, newMd) {
         adds.push(n); flushAdds(oi);
         out[out.length - 1].swapped = true;
       } else {
-        if (o) { flushAdds(oi - 1); out.push({ kind: "del", key: blockKey(o), blockText: plainOf(o).slice(0, 200), hint: oi }); }
+        if (o) { flushAdds(oi - 1); out.push({ kind: "del", key: blockKey(o), blockText: plainOf(o).slice(0, 200), hint: oi, ...(o.type === "pending" ? { pending: o.intent } : {}) }); }
         if (n) adds.push(n);
       }
       k++;
@@ -623,6 +628,7 @@ export function sgParts(s) {
     const words = parseDoc(s.markdown || "").map((b) => (b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b)).trim()).filter(Boolean).join("\n");
     return [["Add", words || (s.markdown || "").trim()]];
   }
+  if (s.pending != null) return [["Take out placeholder", s.pending]];
   return [["Delete", s.blockText || ""]];
 }
 
@@ -631,6 +637,7 @@ export function describeSuggestion(s) {
   if (s.kind === "group") return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
   if (s.kind === "text") return s.quote && s.text ? `replace “${s.quote}” with “${s.text}”` : s.quote ? `delete “${s.quote}”` : `add “${s.text}”`;
   if (s.kind === "add") return `add blocks:\n${s.markdown}`;
+  if (s.pending != null) return `take out the placeholder “${s.pending}”`;
   return `delete the block “${s.blockText}”`;
 }
 

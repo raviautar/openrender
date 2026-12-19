@@ -1,0 +1,115 @@
+/* OpenRender: an agent at work, and taking back what it changed (agent-live.js). */
+
+/* ---------- who is writing, in the top bar */
+.al-sign {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: min(340px, 40vw); height: 28px; margin-right: 4px; padding: 0 9px;
+  border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer;
+  animation: al-in 0.2s ease-out;
+}
+.al-sign[hidden] { display: none; }
+.al-sign:hover { background: var(--hover); color: var(--ink); }
+.al-sign:focus-visible { outline: 0; box-shadow: var(--focus); }
+.al-sign .al-who { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 600; }
+.al-sign .al-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.al-dot { flex: none; width: 7px; height: 7px; margin-right: 2px; border-radius: 50%; background: var(--agent); animation: al-pulse 1.4s ease-in-out infinite; }
+@keyframes al-pulse { 50% { opacity: 0.35; transform: scale(0.75); } }
+@keyframes al-in { from { opacity: 0; } }
+.al-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- what just changed */
+.al-mark { border-radius: 6px; outline: 1.5px solid transparent; outline-offset: 4px; animation: al-mark 2.6s ease-out; }
+@keyframes al-mark {
+  0%, 65% { outline-color: var(--agent); background-color: color-mix(in srgb, var(--agent) 8%, transparent); }
+  100% { outline-color: transparent; background-color: transparent; }
+}
+/* a slide's picture keeps its own background */
+.strip-item .thumb.al-mark, .grid-slide.al-mark { outline-offset: 2px; animation-name: al-ring; }
+.al-layer { position: absolute; inset: 0; pointer-events: none; }
+.al-box {
+  position: absolute; z-index: 2; box-sizing: border-box; border: 1.5px solid var(--agent); border-radius: 4px;
+  background: color-mix(in srgb, var(--agent) 7%, transparent); pointer-events: none !important; animation: al-fade 2.6s ease-out forwards;
+}
+.al-box[hidden] { display: none; }
+@keyframes al-ring { 0%, 65% { outline-color: var(--agent); } 100% { outline-color: transparent; } }
+@keyframes al-fade { 0%, 65% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- the card */
+.al-card {
+  position: fixed; left: 14px; bottom: 16px; z-index: 21; box-sizing: border-box; width: 300px; padding: 11px 12px 9px 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; border-radius: 12px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); font-size: 13px; animation: toast-in 0.18s ease-out;
+}
+.al-card[hidden], .al-card.al-kb { display: none; }
+.al-card::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 2px 2px 0; background: var(--agent); }
+.al-t { min-width: 0; }
+.al-t strong { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.al-t span { display: block; margin-top: 2px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-x { width: 24px; height: 24px; margin: -4px -4px 0 0; }
+.al-b { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.al-b:empty { display: none; }
+.al-b .btn { height: 28px; padding: 0 12px; font-size: 13px; }
+.al-more { margin-left: auto; }
+.al-more .text-btn { padding: 0 6px; color: var(--muted); font-size: 12.5px; }
+/* clear of what each page keeps at the bottom left */
+body.is-sheet .al-card { bottom: calc(var(--sx-tabs-h, 34px) + 12px); }
+body.slides-mode .al-card { left: calc(var(--strip-w, 0px) + 14px); bottom: calc(var(--notes-h, 0px) + 14px); }
+/* where the middle's tool bar would run into it, above that */
+@media (max-width: 1180px) { .al-card, body.is-sheet .al-card { bottom: 74px; } }
+body.exporting :is(.al-sign, .al-card, .al-layer), body.version-view .al-card, body.oa-embed .al-card,
+body:is(.sx-viewing, .doc-viewing-version, .play-open) .al-card, body:has(dialog[open]) .al-card { display: none; }
+@media print { .al-sign, .al-card, .al-layer, .al-box { display: none !important; } .al-mark { outline: 0 !important; background: none !important; animation: none !important; } }
+
+/* ---------- what changed, and what was edited since */
+dialog.al-dialog { display: flex; flex-direction: column; width: min(560px, calc(100vw - 24px)); max-height: min(720px, calc(100dvh - 48px)); overflow: hidden; }
+dialog.al-dialog:not([open]) { display: none; }
+dialog.al-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.al-h { display: flex; align-items: center; gap: 8px; }
+.al-h h2 { flex: 1; min-width: 0; margin: 0 !important; overflow-wrap: anywhere; }
+.al-nav { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.al-nav .icon-btn:disabled { opacity: 0.35; }
+dialog.al-dialog .al-sub { margin: 4px 0 12px; font-size: 13px; }
+dialog.al-dialog .al-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.al-list { flex: 1 1 auto; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow: auto; list-style: none; overscroll-behavior: contain; }
+.al-list > li { padding: 10px 0; border-top: 1px solid var(--line); }
+.al-p { display: flex; align-items: center; gap: 7px; min-height: 24px; font-size: 13.5px; }
+.al-p strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.al-p .al-in { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.al-p .text-btn { margin-left: auto; height: 26px; color: var(--accent); font-size: 13px; }
+.al-what { flex: none; padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 500; }
+dialog.al-dialog .al-text { max-height: 168px; margin: 6px 0 0; overflow: auto; color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.al-text ins { text-decoration: none; background: color-mix(in srgb, var(--agent) 16%, transparent); border-radius: 2px; }
+.al-text del { color: var(--muted); text-decoration-color: var(--danger); }
+dialog.al-dialog .al-wait { margin: 12px 0; color: var(--muted); }
+dialog.al-dialog .actions { flex: none; align-items: center; padding-top: 14px; border-top: 1px solid var(--line); }
+.al-state { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; }
+.al-all { display: flex; gap: 4px; margin: -8px 0 8px -9px; }
+.al-all .text-btn { color: var(--accent); }
+.al-list fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.al-list legend { max-width: 100%; padding: 0; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.al-v { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; margin-top: 5px; font-size: 13px; }
+.al-v > span { color: var(--muted); }
+dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.al-v em { color: var(--muted); }
+.al-pick { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; }
+.al-pick label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.al-pick input { margin: 0; accent-color: var(--accent); }
+
+@media (max-width: 640px) {
+  /* a phone: the sign is the dot and the name; the card takes the width, above the tool bar */
+  .al-sign { max-width: 110px; padding: 0 6px; }
+  .al-sign .al-where { display: none; }
+  .al-card, body.is-sheet .al-card, body.slides-mode .al-card { left: 10px; right: 10px; width: auto; bottom: 76px; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .al-sign { height: 40px; }
+  .al-x { width: 40px; height: 40px; margin: -10px -10px 0 0; }
+  .al-b .btn, .al-b .text-btn, dialog.al-dialog .actions .btn { height: 44px; }
+  .al-p .text-btn, .al-all .text-btn { height: 44px; }
+  .al-nav .icon-btn { width: 44px; height: 44px; }
+  .al-pick label { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .al-sign, .al-card, .al-dot { animation: none; }
+  .al-mark { outline-color: var(--agent); animation: none !important; }
+  .al-box { animation: none; }
+}

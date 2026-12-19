@@ -70,9 +70,9 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         const payload = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(type ? body : JSON.stringify(body));
         const r = await host.handle({ method, url: `${siteUrl}${p}`, headers, body: payload }, ctx);
         if (r.status >= 400) {
-          let msg = `${r.status}`;
-          try { const j = JSON.parse(r.body.toString("utf8")); if (j.error) msg = j.error; } catch {}
-          throw new ToolError(msg);
+          let data = null, msg = `${r.status}`;
+          try { data = JSON.parse(r.body.toString("utf8")); if (data.error) msg = data.error; } catch {}
+          throw Object.assign(new ToolError(msg), { data });
         }
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },

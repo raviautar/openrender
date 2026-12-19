@@ -12,6 +12,7 @@ import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
+import { CHANGE_TOOLS, makeChangeTools } from "./change-tools.mjs";
 import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
@@ -231,6 +232,7 @@ export const TOOLS = [
   },
   ...BOARD_TOOLS,
   ...DOC_TOOLS,
+  ...CHANGE_TOOLS,
   ...SLIDE_TOOLS,
   ...SHEET_TOOLS,
   ...DASH_TOOLS,
@@ -707,6 +709,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   const board = makeBoardTools({ client, artifactLink, agent, ToolError });
   Object.assign(handlers, board.handlers);
   Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);

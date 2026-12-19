@@ -661,7 +661,7 @@ export async function startDs(A, ctx = {}) {
       it.className = "dp-item ver" + ((S.viewing?.id === v.id) || (!S.viewing && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : [v.author]).map(shown).map((a) => (a?.name || "") + (a?.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { closeVersion(); loadHistory(); return; }
         try { showVersion(v, await req("GET", `${base}/versions/${enc(v.id)}`)); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -1363,6 +1363,7 @@ export async function startDs(A, ctx = {}) {
     openMenu(anchor, [
       { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
       { label: "Version history", icon: "history", onSelect: () => openHistory() },
+      ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: exportItems() },
       handoffItem(A),

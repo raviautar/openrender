@@ -42,6 +42,9 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Chat with the agent beside the artifact | ✅ a chat panel that reaches the connected agent |
 | Share and a share link | 🟡 copy link and export; no invites (a local app) |
 | Versions (go back to an earlier state) | ✅ on every type: docs, sheets, dashboards and code as on Claude, and also designs, whiteboards and decks (Claude has none there), one a minute naming every author, read-only view, restore as a new version |
+| See the agent working | ✅ on every type: who is writing and where in the top bar, gone seconds after its last write, and what it just changed outlined for a moment (a doc's block, cells, a slide, an artboard, note or item, a dashboard's figure, a design system's row) |
+| Take back just what the agent did | ✅ on every type: one card per burst of writes, Undo of that alone with everything done since kept, "See what changed" with each part before and after, a question where someone edited the same place since, Put back, and the same for agents (`list_changes`, `undo_change`) |
+| A doc laid out first and filled after | ✅ placeholders with a short intent, filled one at a time, never in an export, removable by hand |
 
 ## Design
 

@@ -490,7 +490,7 @@ export function createSide(X) {
       it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { panel.open = null; X.closeVersion(); renderHistory(); return; }
         try { const data = await X.req("GET", `${X.base}/versions/${enc(v.id)}`); panel.open = v.id; renderHistory(); X.showVersion(v, data); } catch (e) { toast(e.message, { error: true }); }
