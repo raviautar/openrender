@@ -6,6 +6,7 @@
 import { makeWindow } from "./fake-dom.mjs";
 
 const { win, document } = makeWindow();
+export { document };
 const realTimeout = setTimeout;
 const Elem = Object.getPrototypeOf(document.body), NodeP = Object.getPrototypeOf(Elem), TextP = Object.getPrototypeOf(document.createTextNode(""));
 
@@ -128,6 +129,7 @@ const { createEditor } = await import("../viewer/doc-editor.js");
 const { initDocSide } = await import("../viewer/doc-side.js");
 const { initDocBars } = await import("../viewer/doc-bars.js");
 const { initDocArt } = await import("../viewer/doc-art-panel.js");
+const { initDocAt } = await import("../viewer/doc-at.js");
 const { parseDoc, plainOf } = await import("../viewer/doc-md.js");
 
 // A doc open on the page, written by "Me". reload: what this browser kept (drafts) stays.
@@ -146,18 +148,19 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     moveAnchor: async (id, an) => { sent.push([id, an]); threads.thread(id).anchor = an; }, reply: async () => ({}), edit: async () => ({}),
     resolve: async (id, v) => { threads.thread(id).resolved = v; }, subscribe: (fn) => subs.push(fn), load: async () => {},
   };
-  let side = null, bars = null, art = null;
+  let side = null, bars = null, art = null, at = null;
   const comment = (bid = art.picked()) => side.startComment(bid);
   const E = createEditor(root, {
     onChange: () => { D.saves++; side.refresh(); },
-    onSelection: (s) => { bars.showBar(s); bars.slashTyped(s); }, onSlash: (p) => bars.openSlash(p), onTyped: (s) => bars.slashTyped(s),
-    onKey: (e) => bars.slashKey(e) || art.key(e), art: true, onDrawn: () => art?.drawn(), onAtom: (...a) => bars.atomCard(...a), onCodeLang: (...a) => bars.codeLang(...a),
+    onSelection: (s) => { bars.showBar(s); bars.slashTyped(s); at?.typed(s); }, onSlash: (p) => bars.openSlash(p), onTyped: (s, e) => { bars.slashTyped(s); at.typed(s, /^insert/.test(e.inputType || "")); },
+    onKey: (e) => bars.slashKey(e) || at.key(e) || art.key(e), art: true, onDrawn: () => art?.drawn(), onAtom: (...a) => bars.atomCard(...a), onCodeLang: (...a) => bars.codeLang(...a),
     onLink: (el, h) => bars.linkPeek(el, h), openLink() {}, onToast: (t) => toasts.push(t),
     uploadFile: async (f) => "assets/" + f.name, suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, s) => side.onSuggestInput(e, s), onSuggestTyped: (s) => side.onSuggestTyped(s), onSuggestCompose: (s, t) => side.onSuggestCompose(s, t),
   });
-  bars = initDocBars({ E, stage, page: { origin: () => "", readOnly: () => false, suggesting: () => D.mode === "suggest", fonts: () => ({ headings: "serif", body: "sans" }), setFonts() {}, comment: (bid) => comment(bid), get art() { return art; }, ask() {}, upload() {}, canComment: () => true } });
+  bars = initDocBars({ E, stage, page: { origin: () => "", readOnly: () => false, suggesting: () => D.mode === "suggest", fonts: () => ({ headings: "serif", body: "sans" }), setFonts() {}, comment: (bid) => comment(bid), get art() { return art; }, get at() { return at; }, ask() {}, upload() {}, canComment: () => true } });
   art = initDocArt({ E, stage, page: { readOnly: () => false, menu: (bid, a) => bars.blockMenu(bid, a) } });
+  at = initDocAt({ E, id: "x", page: { tabs: () => [{ id: "t1", title: "One" }, { id: "t2", title: "Two" }], tab: () => D.tab, people: () => side.people(), readOnly: () => false, suggesting: () => D.mode === "suggest" } });
   side = initDocSide({ E, threads, id: "x", margin, stage, tab: () => D.tab, tabs: () => [{ id: "t1", title: "One" }, { id: "t2", title: "Two" }], tabTitle: () => "One", goTab: async (t) => { D.tab = t; }, onPanel() {}, flush: async () => {} });
   E.setBlocks(parseDoc(md));
   side.refresh();
@@ -173,7 +176,7 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     return last ? [last, last.data.length] : [txEl(i), 0];
   };
   const doc = {
-    E, side, bars, art, S, D, root, margin, stage, threads, posted, sent,
+    E, side, bars, art, at, S, D, root, margin, stage, threads, posted, sent,
     notify: () => subs.forEach((f) => f()),
     // What the page said since it was last asked.
     said() { const out = [...toasts.splice(0), ...document.querySelectorAll(".toast").map((t) => { t.remove(); return t.childNodes[0]?.data || ""; })]; return out; },

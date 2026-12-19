@@ -31,6 +31,8 @@ export const DI = {
   h6: svg('<path d="M4 6v12M12 6v12M4 12h8M19.8 7.6c-2.8.4-4.6 3.2-4.6 6.5"/><circle cx="18" cy="14.8" r="2.9"/>'),
   chart: svg('<path d="M4 20h16"/><path d="M7.5 20v-6M12 20V7M16.5 20v-9" stroke-width="2.8"/>'),
   diagram: svg('<rect x="3.5" y="9.5" width="6" height="5" rx="1.2"/><rect x="14.5" y="4" width="6" height="5" rx="1.2"/><rect x="14.5" y="15" width="6" height="5" rx="1.2"/><path d="M9.5 12h2.5V6.5h2.5M12 12v5.5h2.5"/>'),
+  at: svg('<circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.5v4.7a2.3 2.3 0 0 0 4.6 0V12a8.2 8.2 0 1 0-3.4 6.6"/>'),
+  emoji: svg('<circle cx="12" cy="12" r="8.2"/><path d="M8.6 14.2c.8 1.2 2 1.9 3.4 1.9s2.6-.7 3.4-1.9M9.3 9.7v.2M14.7 9.7v.2"/>'),
   timeline: svg('<path d="M3.5 12h17"/><circle cx="7" cy="12" r="1.8" fill="currentColor"/><circle cx="12.5" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/><path d="M7 8.5V5M12.5 19v-3.5M18 8.5V5"/>'),
   h3: svg('<path d="M4 6v12M12 6v12M4 12h8M15.5 8.2c.5-.6 1.4-1 2.3-1 1.4 0 2.5.9 2.5 2.2s-1.1 2.2-2.6 2.2c1.6 0 2.8.9 2.8 2.4s-1.2 2.6-2.8 2.6c-1 0-2-.5-2.5-1.3"/>'),
   text: svg('<path d="M6 6h12M12 6v13"/>'),
@@ -57,6 +59,8 @@ const TOOL_ITEMS = () => [
   { id: "diagram", label: "Diagram", icon: DI.diagram, words: "mermaid flowchart flow gantt sequence mind map picture" },
   { id: "timeline", label: "Timeline", icon: DI.timeline, words: "mermaid diagram dates plan", more: true },
   { id: "select", label: "Dropdown", icon: DI.select, words: "select choice options" },
+  { id: "at", label: "Person, tab or render", icon: DI.at, words: "@ mention link person tab render date", more: true },
+  { id: "emoji", label: "Emoji", icon: DI.emoji, words: ": smiley face symbol" },
   "-",
   { id: "bullet", label: "Bulleted list", icon: icon("bullets", 16), words: "unordered points" },
   { id: "callout", label: "Callout", icon: DI.callout, words: "note info box" },
@@ -128,6 +132,7 @@ export function initDocBars(ctx) {
         break;
       }
       case "chart": case "diagram": case "timeline": page.art?.insert(id); break;
+      case "at": case "emoji": page.at?.start(id); break;
       case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
       case "toc": E.insertBlocks([P("toc")]); break;
       case "media": case "image": case "video": page.upload(id === "video" ? "video" : id === "image" ? "image" : "media"); break;
@@ -435,11 +440,21 @@ export function initDocBars(ctx) {
     const cell = linkEl.closest(".cell");
     const pt = (off) => ({ bid: blk.dataset.bid, off, ...(cell ? { cell: [Number(cell.dataset.r), Number(cell.dataset.c)] } : {}) });
     let shown = href;
+    const person = /^#person=(.+)$/.exec(href);
     try { if (!href.startsWith("#")) { const u = new URL(href, location.href); shown = u.host + (u.pathname === "/" ? "" : u.pathname) + u.search; } } catch {}
     if (href.startsWith("#")) {
       const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decodeURIComponent(href.slice(1)));
       const name = slug && page.headingName?.(slug);
       if (name) shown = name;
+    }
+    if (person) {
+      // A person has no page to open: who it is, and taking it out again.
+      let name = person[1];
+      try { name = decodeURIComponent(name); } catch {}
+      const pc = openCard(linkEl, `<div class="lk-peek">${DI.at}<span class="lp-url">${esc(name)}</span><button type="button" class="icon-btn" data-a="remove" aria-label="Only their name" data-tip="Only their name">${icon("x", 14)}</button></div>`, "lk-card");
+      pc.addEventListener("mousedown", (e) => e.preventDefault());
+      pc.querySelector("[data-a]").addEventListener("click", () => { closeCard(); if (page.suggesting?.()) { toast("Switch to Editing to change the link"); return; } E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); });
+      return;
     }
     const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
         <a class="lp-url" href="${esc(safeHref(href) || "#")}" title="${esc(href)}">${esc(shown)}</a>
@@ -641,6 +656,7 @@ export function initDocBars(ctx) {
       { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
       { label: "Table of contents", iconHtml: DI.toc, onSelect: () => run("toc") },
       "-",
+      ...(page.at ? [{ label: "Person, date, tab or render", iconHtml: DI.at, hint: "@", onSelect: () => page.at.start("at") }, { label: "Emoji", iconHtml: DI.emoji, hint: ":", onSelect: () => page.at.start("emoji") }] : []),
       { label: "Dropdown", iconHtml: DI.select, onSelect: () => run("select") },
       { label: "Date", iconHtml: DI.date, onSelect: () => run("date") },
       { label: "Footnote", iconHtml: DI.footnote, onSelect: () => run("footnote") },

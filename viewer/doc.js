@@ -16,6 +16,7 @@ import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { initDocArt } from "./doc-art-panel.js";
+import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -89,11 +90,11 @@ export async function startDoc(A, ctx) {
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
-    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); },
+    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); },
     onSlash: (at) => bars.openSlash(at),
-    onTyped: (sel) => bars.slashTyped(sel),
+    onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
-      if (bars.slashKey(e) || art.key(e)) return true;
+      if (bars.slashKey(e) || at.key(e) || art.key(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
       if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
@@ -129,7 +130,7 @@ export async function startDoc(A, ctx) {
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
       comment: (bid) => comment(bid),
-      get art() { return art; },
+      get art() { return art; }, get at() { return at; },
       wide: () => !!D.info.wide, setWide: (v) => setWide(v),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
@@ -151,6 +152,9 @@ export async function startDoc(A, ctx) {
     flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
     openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(),
   });
+
+  // "@" and ":" in the words (doc-at.js).
+  const at = initDocAt({ E, id: A.id, page: { tabs: () => D.info.tabs, tab: () => D.tab, people: () => side.people(), readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest" } });
 
   let sideTimer = null;
   const sideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => side.refresh(), 150); };
@@ -598,7 +602,7 @@ export async function startDoc(A, ctx) {
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
     // A menu or a small card opened before the switch goes with it.
-    bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close();
+    bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close(); at.close();
     bars.handle.hidden = true;
     if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }

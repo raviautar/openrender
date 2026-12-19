@@ -102,6 +102,9 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-blocks.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: "Start typing"; }
 
 .doc-blocks a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+/* What "@" puts in: a person, a tab of this doc or another render, as a quiet chip in the words. */
+.doc-blocks a:is([data-href^="#person="], [data-href^="/a/"], [data-href^="#tab="]:not([data-href*="&h="])) { padding: 0 4px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); text-decoration: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.doc-blocks a[data-href^="#person="] { cursor: default; }
 .doc-blocks code { font: 0.88em/1 ui-monospace, Menlo, Consolas, monospace; background: var(--doc-code); padding: 2px 4px; border-radius: 4px; }
 .doc-blocks s { color: var(--muted); }
 
@@ -367,6 +370,12 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 
 .menu.doc-slash { position: fixed; z-index: 40; width: 240px; max-height: min(360px, 60vh); overflow: auto; }
 .menu.doc-slash button.key { background: var(--hover); }
+.menu.doc-at { width: 280px; }
+.menu.doc-at.emoji { width: 220px; }
+.menu.doc-at .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.doc-at .em { display: inline-grid; place-items: center; width: 20px; font-size: 17px; line-height: 1; }
+.menu.doc-at .avatar.sm { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; flex: none; overflow: hidden; }
+@media (hover: none) { .menu.doc-slash button { min-height: 40px; } }
 
 .doc-card {
   position: fixed; z-index: 40; min-width: 220px; max-width: 340px; padding: 6px; border-radius: 12px; background: var(--surface);

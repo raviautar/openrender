@@ -1205,7 +1205,7 @@ export function createEditor(root, opts = {}) {
       if (!before || /\s$/.test(before)) opts.onSlash?.({ bid: b.id, off: sel.a.off });
     }
     changed("type");
-    opts.onTyped?.(sel);
+    opts.onTyped?.(getSel() || sel, e);
   }
 
   root.addEventListener("keydown", (e) => {
