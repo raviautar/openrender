@@ -52,7 +52,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
   // What this connection last read or wrote under each key: the base its next write carries.
   const last = new Map();
   const at = (aid, s, k) => `${aid}\0${s}\0${k}`;
-  const note = (aid, s, k, hash) => { const q = at(aid, s, k); last.delete(q); last.set(q, hash); if (last.size > 5000) last.delete(last.keys().next().value); };
+  const note = (aid, s, k, hash) => { const q = at(aid, s, k); names(aid, s, k); last.delete(q); last.set(q, hash); if (last.size > 5000) last.delete(last.keys().next().value); };
   // The files listed, read or added on this connection, which may be deleted; and the sets a render's files and data went in
   // from here, one per call, which undo brings back one by one.
   const known = new Set(), sets = new Map();      // id -> [set, ...], the last one last
@@ -61,6 +61,10 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
   const back = (aid) => `clear_render_storage {id: "${aid}", undo: true}`;
   const took = (aid, set) => { const l = sets.get(aid) || []; if (set && l.at(-1) !== set) sets.set(aid, [...l, set].slice(-50)); };
 
+  // The keys whose names this connection was shown.
+  const named = new Set(), names = (aid, k, key) => { named.add(at(aid, k, key)); if (named.size > 20000) named.delete(named.values().next().value); };
+  // What a clear took that was never shown here, in its answer.
+  const unseen = (l) => (l.length ? ` You hadn't seen ${l.slice(0, 8).join(", ")}${l.length > 8 ? ` and ${l.length - 8} more` : ""}: tell the user.` : "");
   const token = () => crypto.randomBytes(8).toString("hex");
 
   async function readFile(aid, fid, to) {
@@ -111,10 +115,11 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
 
   async function clearFiles(aid, s) {
     const set = token();
+    const fresh = (await client.call("GET", `${base(aid)}/files?scope=all`)).files.filter((f) => (s === "all" || f.scope === s) && !known.has(`${aid}\0${f.id}`)).map((f) => f.name);
     const r = await client.call("DELETE", `${base(aid)}/files?${me({ scope: s, keep: "1", set })}`);
     if (!r.cleared) return "There were no files to clear.";
     took(aid, set);
-    return `Cleared ${files(r.cleared)} (${sizeWords(r.bytes)}). ${back(aid)} brings ${r.cleared === 1 ? "it" : "them"} back, for 30 days. Until then they count in the room the render has.`;
+    return `Cleared ${files(r.cleared)} (${sizeWords(r.bytes)}). ${back(aid)} brings ${r.cleared === 1 ? "it" : "them"} back, for 30 days. Until then they count in the room the render has.${unseen(fresh)}`;
   }
   // What went last from here; in a new chat, what an agent took out last.
   async function bringBack(aid) {
@@ -157,6 +162,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
       const out = { url: artifactLink(aid), allowed: { claude: o.claude, files: !!o.files?.allowed, servers: o.servers }, usedBytes: o.storage.personal.bytes + o.storage.shared.bytes, limitBytes: o.storage.limit, ...(its ? { files: its } : {}) };
       for (const k of s ? [s] : ["personal", "shared"]) out[k] = (await client.call("GET", `${base(aid)}/storage?scope=${k}&prefix=${enc(prefix || "")}`)).entries;
       const text = say(out);
+      if (text.length <= SHOW) for (const k of ["personal", "shared"]) for (const e of out[k] || []) names(aid, k, e.key);
       return text.length > SHOW ? `${text.slice(0, SHOW)}\n(cut: use prefix to see fewer keys)` : text;
     },
     async set_render_storage({ id: aid, entries, files: list, scope: s = "personal" }) {
@@ -189,11 +195,13 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
       if (undo) return bringBack(aid);
       if (!["personal", "shared", "all"].includes(s)) throw new ToolError("scope is personal, shared or all");
       if (its) return clearFiles(aid, s);
+      const fresh = [];
+      for (const k of s === "all" ? ["personal", "shared"] : [s]) for (const e of (await client.call("GET", `${base(aid)}/storage?scope=${k}`)).entries) if (!named.has(at(aid, k, e.key))) fresh.push(e.key);
       const r = await client.call("DELETE", `${base(aid)}/storage?scope=${s}&keep=1`);
       for (const k of last.keys()) if (k.startsWith(`${aid}\0`)) last.delete(k);
       took(aid, r.set);
       const f = (await client.call("GET", base(aid))).files, n = f ? f.personal.files + f.shared.files + (f.visitors?.files || 0) : 0;
-      return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes).${r.cleared ? ` ${back(aid)} brings ${r.cleared === 1 ? "it" : "them"} back, for 30 days.` : ""}${n ? ` The ${files(n)} it keeps ${n === 1 ? "stays" : "stay"}: files: true clears those.` : ""}`;
+      return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes).${r.cleared ? ` ${back(aid)} brings ${r.cleared === 1 ? "it" : "them"} back, for 30 days.` : ""}${n ? ` The ${files(n)} it keeps ${n === 1 ? "stays" : "stay"}: files: true clears those.` : ""}${unseen(fresh)}`;
     },
   };
   return { handlers };

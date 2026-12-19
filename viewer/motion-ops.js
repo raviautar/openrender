@@ -520,7 +520,8 @@ function patched(m, o) {
   return untree(t);
 }
 
-export function mergeMotion(cur, from, to, clash = () => "to") {
+// held: the step takes something back, so what is in cur and not the step's stays, and so does the scene it is in.
+export function mergeMotion(cur, from, to, clash = () => "to", { held = false } = {}) {
   const C = tree(cur), A = tree(from), B = tree(to);
   const merge = (c, a, b, path) => {
     if (same(a, b) || same(c, b)) return c;
@@ -536,6 +537,12 @@ export function mergeMotion(cur, from, to, clash = () => "to") {
   const t = merge(c, a, b, []);
   t.orders = {};
   for (const p of new Set([...Object.keys(oc), ...Object.keys(ob)])) t.orders[p] = order(oc[p] || [], oa[p] || [], ob[p] || []);
+  if (held) {
+    const back = (p, i) => { const l = (t.orders[p] ||= []), all = oc[p] || []; if (l.includes(i)) return; const prev = all.slice(0, all.indexOf(i)).reverse().find((x) => l.includes(x)); l.splice(prev == null ? 0 : l.indexOf(prev) + 1, 0, i); };
+    const keepScene = (s) => { if (s != null && !LAYERS.includes(s) && !own(t.scene, s) && own(c.scene, s)) { t.scene[s] = c.scene[s]; back("scenes", s); } };
+    for (const i of Object.keys(t.el)) if (own(c.el, i)) { t.place[i] ??= c.place[i]; keepScene(t.place[i]); back(t.place[i], i); }
+    for (const k of ["caption", "sound"]) for (const x of Object.values(t[k])) keepScene(x.scene);
+  }
   return untree(t);
 }
 // The order there is, with what the step moved, put in or took out.
@@ -551,7 +558,7 @@ function order(c, a, b) {
   return out;
 }
 // One step taken back on what is there now: where something was changed since, that stays.
-export const undoMotion = (cur, before, after) => mergeMotion(cur, after, before, () => "cur");
+export const undoMotion = (cur, before, after) => mergeMotion(cur, after, before, () => "cur", { held: true });
 
 // What changed from a to b, by the thing it is in: [{kind, id, what: added | removed | changed, fields}]
 export function changesIn(a, b) {

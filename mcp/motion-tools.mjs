@@ -93,11 +93,12 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
   const known = new Map();
   const keep = (r) => { known.delete(r.hash); known.set(r.hash, r.motion); if (known.size > 40) known.delete(known.keys().next().value); return r; };
 
-  async function load(aid, version = null) {
+  // read: what of it the agent is shown: 1 for all, {scenes: [ids]}, {} for the outline (lib/unseen.mjs).
+  async function load(aid, version = null, read = null) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
     if (a.type !== "motion") throw new ToolError(`${aid} is a ${a.type}; this tool works on animations (type motion)`);
-    const r = await client.call("GET", at(aid) + (version ? `?version=${enc(version)}` : ""));
+    const r = await client.call("GET", at(aid) + (version ? `?version=${enc(version)}` : read ? `?read=${enc(JSON.stringify(read))}` : ""));
     return { a, r: version ? r : keep(r) };
   }
 
@@ -148,16 +149,19 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
     return e;
   }
 
+  const sceneOf = (m, name) => m.scenes.find((s) => s.id === name) || m.scenes.find((s) => s.name?.toLowerCase() === String(name).toLowerCase());
   const handlers = {
     async get_motion({ id: aid, scenes, whole, version }) {
-      const { a, r } = await load(aid, version), m = r.motion, L = layoutOf(m);
+      let { a, r } = await load(aid, version, whole ? 1 : scenes?.length ? null : {});
+      if (scenes?.length && !whole && !version) ({ a, r } = await load(aid, null, { scenes: scenes.map((n) => sceneOf(r.motion, n)?.id ?? n) }));
+      const m = r.motion, L = layoutOf(m);
       if (!version) seen.note(aid, MOTION_FILE, r.hash);
       const head = [version ? `version ${r.version}: an earlier one, to read. To change the animation, read it without version.` : `base: ${r.hash}`];
       const broken = r.broken ? `project/motion.json isn't valid JSON (${r.broken}), so this is what could be read. list_versions and restore_version bring an earlier one back.` : null;
       if (whole || scenes?.length) {
         const part = whole ? m : (scenes || []).map((name) => {
           if (name === "under" || name === "over") return { [name]: m[name] || [] };
-          const s = L.scenes.find((x) => x.scene.id === name) || L.scenes.find((x) => x.scene.name?.toLowerCase() === String(name).toLowerCase());
+          const s = L.scenes.find((x) => x.scene === sceneOf(m, name));
           if (!s) throw new ToolError(`no scene ${JSON.stringify(name)}; the scenes are ${m.scenes.map((x) => x.id).join(", ")}`);
           head.push(`${s.scene.id} starts at ${r2(s.start)} s`);
           return s.scene;

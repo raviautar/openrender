@@ -993,7 +993,7 @@ const lean = (s) => {
 };
 // The tools that write into what is there: a refusal of theirs may ask for confirm.
 const ASKED = ["rename_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
-  "restore_version", "update_slide", "remove_slide", "write_slide", "set_deck", "set_cells", "format_cells", "edit_sheet", "edit_dashboard"];
+  "restore_version", "update_slide", "remove_slide", "write_slide", "set_deck", "set_cells", "format_cells", "edit_sheet", "edit_dashboard", "edit_motion", "write_motion"];
 for (const t of TOOLS) if (ASKED.includes(t.name)) t.inputSchema.properties.confirm = {};
 const LIST = TOOLS.map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.

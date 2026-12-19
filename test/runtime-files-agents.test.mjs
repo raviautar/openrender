@@ -136,6 +136,20 @@ test("one undo for data and files: the last call first, all it took out, then th
   assert.equal(await undo(), "Brought back 3 saved entries.");
 });
 
+test("what went with a clear and was never shown is named", async (t) => {
+  const { tools, id, add, open } = await setup(t), other = open();
+  await other.call("set_render_storage", { id, entries: { old: "1" } });
+  await add("old.txt", "o");
+  await tools.call("get_render_storage", { id });
+  await other.call("set_render_storage", { id, entries: { fresh: "1" } });
+  await add("late.txt", "l");
+  assert.match(await tools.call("clear_render_storage", { id, scope: "all" }), /^Cleared 2 saved entries .* You hadn't seen fresh: tell the user\.$/);
+  assert.match(await tools.call("clear_render_storage", { id, scope: "personal", files: true }), /^Cleared 2 files.* You hadn't seen late\.txt: tell the user\.$/);
+  for (let i = 0; i < 2; i++) await tools.call("clear_render_storage", { id, undo: true });
+  await tools.call("get_render_storage", { id });
+  assert.doesNotMatch(await tools.call("clear_render_storage", { id, scope: "all", files: true }), /hadn't seen/);
+});
+
 test("the three tools say what they take in few words", () => {
   const ours = TOOLS.filter((x) => /_render_storage$/.test(x.name));
   assert.ok(JSON.stringify(ours).length < 2150, String(JSON.stringify(ours).length));

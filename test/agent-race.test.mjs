@@ -158,6 +158,34 @@ const dash = {
     ({ w }) => ["edit_dashboard", { writes: [{ op: "update", path: "datasets/notes", data: { title: w() } }] }],
   ],
 };
+const els = (m) => m.scenes.flatMap((s) => s.elements.map((e) => ({ ...e, scene: s.id }))), texts = (m) => els(m).filter((e) => e.type === "text");
+const text = (id, t) => ({ id, type: "text", text: t, x: 200, y: 200, from: 0.2 });
+const motion = {
+  type: "motion", read: (pick) => pick([["get_motion", {}], ["get_motion", {}], ["get_motion", { whole: true }], ["get_motion", { scenes: ["one"] }]]),
+  state: async (me, id) => (await me.call("GET", `${me.at(id)}/motion`)).motion,
+  start: async (me, w) => {
+    const id = await me.make("motion"), first = (await me.call("GET", `${me.at(id)}/motion`)).motion.scenes[0].id;
+    await me.motion(id, { op: "scene.add", scene: { id: "one", name: w(), length: 4, elements: [text("e1", w()), text("e2", w()), text("e3", w())] } }, { op: "scene.add", scene: { id: "two", length: 3, elements: [text("e4", w())] } }, { op: "scene.remove", scene: first },
+      { op: "caption.add", caption: { id: "c1", from: 0, to: 2, text: w() } });
+    return id;
+  },
+  person: [
+    ({ me, id, now, w, pick }) => { const e = pick(texts(now)); return e && me.motion(id, { op: "el.set", el: e.id, set: { text: w() } }); }, ({ me, id, now, w, pick }) => { const e = pick(texts(now)); return e && me.motion(id, { op: "el.set", el: e.id, set: { name: w(), x: 300 } }); },
+    ({ me, id, now, w, pick }) => me.motion(id, { op: "el.add", scene: pick(now.scenes).id, el: text(`p${w()}`, w()) }),
+    ({ me, id, now, pick }) => { const e = pick(els(now)); return e && me.motion(id, { op: "el.remove", el: e.id }); },
+    ({ me, id, now, w }) => me.motion(id, now.captions.length ? { op: "caption.set", caption: now.captions[0].id, set: { text: w() } } : { op: "caption.add", caption: { id: "c1", from: 0, to: 2, text: w() } }),
+    ({ me, id, now, w, pick }) => me.motion(id, { op: "scene.set", scene: pick(now.scenes).id, set: { name: w() } }),
+  ],
+  agent: [
+    ({ mem, w, pick }) => { const e = pick(texts(mem)); return e && ["edit_motion", { ops: [{ op: "el.set", el: e.id, set: { text: w() } }] }]; }, ({ mem, w, pick }) => { const e = pick(texts(mem)); return e && ["edit_motion", { ops: [{ op: "el.set", el: e.id, set: { text: w(), x: 90 } }] }]; },
+    ({ mem, pick }) => { const e = pick(els(mem)); return e && ["edit_motion", { ops: [{ op: "el.remove", el: e.id }] }]; },
+    ({ mem, w, pick }) => ["edit_motion", { ops: [{ op: "el.add", scene: pick(mem.scenes).id, el: text(`a${w()}`, w()) }, { op: "key.set", el: pick(els(mem))?.id, prop: "x", t: 1, value: 400 }] }],
+    ({ mem, w, pick }) => { const s = pick(mem.scenes); return ["edit_motion", { ops: [{ op: "scene.put", scene: { ...s, elements: [...s.elements.slice(0, 1), text(`a${w()}`, w())] } }] }]; },
+    ({ mem, pick }) => (mem.scenes.length > 1 ? ["edit_motion", { ops: [{ op: "scene.remove", scene: pick(mem.scenes).id }] }] : null),
+    ({ w }) => ["edit_motion", { captions: `1\n00:00:00,000 --> 00:00:01,000\n${w()}\n` }],
+    ({ mem, w }) => ["write_motion", { motion: { ...mem, scenes: mem.scenes.map((s, i) => (i ? s : { ...s, elements: [...s.elements, text(`a${w()}`, w())] })) } }],
+  ],
+};
 const README = (t) => `# Brand\n\n${t.join("\n\n")}\n`;
 const system = {
   type: "design-system", read: (pick) => pick([["read_design_system_file", { path: "README.md" }], ["read_design_system_file", { path: "guide.md" }], ["get_design_system", {}]]),
@@ -248,7 +276,7 @@ async function run(kind, seed) {
   fs.rmSync(path.join(S.dataDir, "artifacts", id), { recursive: true, force: true });      // thousands of them would fill a disk
 }
 
-const KINDS = { whiteboard: board, design, slides, doc, sheet, dashboard: dash, "design-system": system };
+const KINDS = { whiteboard: board, design, slides, doc, sheet, dashboard: dash, "design-system": system, motion };
 for (const [name, kind] of Object.entries(KINDS)) {
   if (process.env.KIND && process.env.KIND !== name) continue;
   test(`two agents and a person in one ${name}: no word goes untold, and an undo takes back its own`, async () => {

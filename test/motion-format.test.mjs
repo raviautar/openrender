@@ -193,6 +193,17 @@ test("a step taken back leaves what others did since", () => {
   assert.deepEqual(changesIn(a, b).map((c) => `${c.kind} ${c.id} ${c.what}`).sort(), ["el dot1 removed", "el dot2 removed", "el headline changed", "el row removed"]);
 });
 
+test("a scene and its things taken back: what somebody changed or put in since stays, in its place", () => {
+  const was = applyOps(emptyMotion(), [{ op: "caption.add", caption: { id: "c0", from: 0, to: 1, text: "Hi" } }]).motion;
+  const mine = applyOps(was, [{ op: "scene.add", scene: { id: "new", length: 2, elements: [{ id: "a", type: "text", text: "Mine" }, { id: "b", type: "text", text: "Also mine" }] } }]).motion;
+  const theirs = applyOps(mine, [{ op: "el.set", el: "a", set: { text: "Theirs" } }, { op: "el.add", scene: "new", el: { id: "p", type: "text", text: "New" } }]).motion;
+  const back = undoMotion(theirs, was, mine), s = back.scenes.find((x) => x.id === "new");
+  assert.deepEqual(s.elements.map((e) => [e.id, e.text]), [["a", "Theirs"], ["p", "New"]]);
+  assert.deepEqual(undoMotion(mine, was, mine), was, "nothing since: it goes whole");
+  const said = applyOps(mine, [{ op: "caption.add", caption: { id: "c1", from: 0, to: 1, text: "Theirs", scene: "new" } }]).motion;
+  assert.deepEqual(undoMotion(said, was, mine).captions.map((c) => c.id), ["c0", "c1"]);
+});
+
 test("many random steps: merged with nothing in between they are the step itself, and undo is exact", () => {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), pick = (l) => l[Math.floor(rnd() * l.length)];
