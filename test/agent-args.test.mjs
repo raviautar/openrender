@@ -101,6 +101,10 @@ test("edit_file changes part of a board, a slide or a page, on the file as it is
   await refused("edit_file", { id: d.id, path, edits: [{ find: "New words", replace: "a" }, { find: "<p>x</p>", replace: "y" }] }, /^Nothing was changed\. edit 2: .* 2 times: give more/);
   await refused("edit_file", { id: d.id, path, find: "gone", replace: "y" }, /isn't in project\/Home\.dc\.html as it is now.*read_file/);
   assert.match(await read(), /New words/);
+  // nearly there: the answer says how it reads, so no read is needed
+  await ok("edit_file", { id: d.id, path, edits: [{ find: "New words", replace: "Pay now for parking" }] });
+  await refused("edit_file", { id: d.id, path, find: "Pay now for lunch", replace: "y" }, /The nearest there is "Pay now for parking/);
+  await ok("edit_file", { id: d.id, path, edits: [{ find: "Pay now for parking", replace: "New words" }] });
   await refused("edit_file", { id: d.id, path: "project/Nope.dc.html", find: "a", replace: "b" }, /no file project\/Nope/);
   await refused("read_file", { id: d.id, path: "Home.dc.html" }, /did you mean project\/Home\.dc\.html\?/);
   const doc = await ok("create_artifact", { type: "doc" });

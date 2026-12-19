@@ -299,6 +299,15 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
   }
   // The edits made on text, in order. Text that is there but for its spaces and line breaks is found too.
+  // Where a text that isn't there nearly is: the place that starts or ends as it does, as it reads now.
+  function nearText(text, find) {
+    const most = (has) => { let lo = 0, hi = find.length; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (has(mid)) lo = mid; else hi = mid - 1; } return lo; };
+    const head = most((n) => text.includes(find.slice(0, n))), tail = most((n) => text.includes(find.slice(find.length - n)));
+    if (Math.max(head, tail) < 8) return "";
+    const long = Math.min(240, find.length + 40);
+    const at = head >= tail ? text.indexOf(find.slice(0, head)) : Math.max(0, text.indexOf(find.slice(find.length - tail)) + tail - long);
+    return text.slice(at, at + long).trim();
+  }
   function replaceIn(text, edits, path, since = "") {
     let places = 0;
     edits.forEach((e, i) => {
@@ -311,7 +320,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         if (hits.length && hits.every((h) => h === hits[0])) { n = hits.length; find = hits[0]; }
       }
       const said = JSON.stringify(find.length > 120 ? find.slice(0, 119) + "…" : find);
-      if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. ${since}Read it with read_file and copy the text exactly.`);
+      const near = n ? "" : nearText(text, e.find.trim());
+      if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. ${since}${near ? `The nearest there is ${JSON.stringify(near)}.` : "Read it with read_file"} ${near ? "Copy" : "and copy"} the text exactly.`);
       if (n > 1 && !e.all) throw new ToolError(`Nothing was changed. ${at}${said} is in ${path} ${n} times: give more of the text around it, or all: true for every place.`);
       places += n;
       text = text.split(find).join(e.replace);
