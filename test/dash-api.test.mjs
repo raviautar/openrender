@@ -59,7 +59,8 @@ test("writes are all or none; update merges at every depth; __delete__ removes a
   assert.equal((await api("GET", `/api/artifacts/${id}`)).data.title, "Sales", "dash/meta's title is the artifact's title");
 
   await write([{ op: "update", path: "dash/look", data: { tweaks: { corners: 12, font: { __delete__: true } } } }]);
-  const look = (await api("GET", `/api/artifacts/${id}/dash`)).data.look;
+  const { light, dark, ...look } = (await api("GET", `/api/artifacts/${id}/dash`)).data.look;
+  assert.deepEqual([light, dark].map((p) => p.charts.length), [8, 8], "a look by its name has its colours in it");
   assert.deepEqual(look, { system: { name: "Iris" }, tweaks: { corners: 12 } });
   await write([{ op: "set", path: "dash/look", data: { system: { name: "Sky" } } }]);
   assert.deepEqual((await api("GET", `/api/artifacts/${id}/dash`)).data.look, { system: { name: "Sky" } });

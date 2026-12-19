@@ -29,7 +29,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 | --- | --- |
 | `dash/meta` | `{title, lang?}`. The title is the artifact's title. |
 | `dash/params` | `{filter: default}`, each a plain value or a list. |
-| `dash/look` | `{system: {name}}` (Harbor, Iris or Sky; none is the default), or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners, and the person's `tweaks`. Change it only when asked. |
+| `dash/look` | `{system: {name}}`: Harbor, Iris, Sky or Default look; or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners. And the person's `tweaks`: `chartColors` (Default, Ocean, Violet, Bright, Muted), `pageColor` (Default, White, Mist, Frost, Lilac, Paper or a #hex), `font` (Public Sans, Source Serif 4, System, Mono), `corners` (0 to 32), `textSize` (12 to 16, 18). Change it only when asked, with `update`, so their other tweaks stay. |
 | `datasets/<id>` | `{title, description?, link?, source, fixed?}`. id: up to 64 letters, digits, `_` and `-`. |
 | `files/index.html` | `{text}`: the page. Other `.js` and `.css` files load when the page names them (`<script src="chart.js">`). |
 | `data/<collection>/<doc>` | A saved row. People add these from the page; you seldom write them. |
@@ -107,6 +107,8 @@ A failed check names what threw and where: the nearest `data-draw` or `id`; for 
 ## Formats and drafts
 
 When the person picks a format in Properties, or remixes an earlier version, the app makes a draft (a copy of that version) and leaves you a chat message like "Remix this dashboard as a Visual short (request: remix, format: visual-short, draft: drafts/dX1y2Z3)". They see the draft in place of the page, with Save and Discard.
+
+To propose another form or a big change yourself: `edit_dashboard {id, new_draft: {kind: "visual-short"}, writes: [{op: "set", path: "files/index.html", data: {text}}]}`. `from: "<version>"` in `new_draft` starts from an earlier one.
 
 - `get_dashboard {id}` lists the drafts; `get_dashboard {id, draft}` shows one with its files.
 - Write under its paths with `edit_dashboard`: `drafts/<draft>/files/index.html` (and other files), `drafts/<draft>/datasets/<id>` only for a new or changed source, and `drafts/<draft>/dash/params`. These writes make no version, and nobody else sees them.
