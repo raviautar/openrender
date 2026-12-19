@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A render can keep files: photos, PDFs or CSVs people pick or drop in it, for themselves or for everyone who opens it, up to 20 MB each and 1 GB in all. It asks you once. They stay in the render's folder on your computer, and Details, Storage lists them, with Download and Delete.
 - Nothing typed is lost in more places: a title, a folder's or a tab's name typed while the server is away is kept and saved later; words on a slide somebody just deleted go on a new slide; letters you are still composing in a doc stay when a comment or a save comes in; a render whose record was left blank by a power cut opens again.
 - Docs: dictated words and a spell checker's word go in over a selection across paragraphs, an accepted suggestion keeps bold, italic and links, a comment whose words are deleted says so and comes back with Undo, and a deleted tab doesn't come back by itself. While suggesting, adding, naming and deleting tabs wait for Editing.
 - Docs: the version list says what each version changed. There is one Outline button, and Escape closes its list. A screen reader hears headings and list items as such.

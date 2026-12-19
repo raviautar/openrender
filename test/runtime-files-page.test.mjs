@@ -4,6 +4,9 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT } from "./helpers.mjs";
 import { page, press, FakeServer, useServer, openFrame, until, wait, code, words, plain, pic, drawn, MB } from "./files-page-kit.mjs";
 
 let n = 0;
@@ -514,4 +517,123 @@ test("a copy says which files came along", async () => {
   assert.equal(copiedWords({ copied: 3, left: 9 }), "3 shared files came along. Your own 9 stay with the original.");
   assert.equal(copiedWords({ copied: 1, left: 1 }), "1 shared file came along. Your own 1 stays with the original.");
   assert.equal(copiedWords({ copied: 0, left: 2 }), "The 2 files it keeps stay with the original.");
+});
+
+// ---------- the skill's two examples, as they are written there
+
+const SKILL = fs.readFileSync(path.join(ROOT, "skills", "render-runtime", "SKILL.md"), "utf8");
+const example = (title) => SKILL.slice(SKILL.indexOf(`### ${title}`)).match(/```html\n([\s\S]*?)```/)[1];
+async function runExample(t, title, state = {}, server = null) {
+  const s = useServer(server || Object.assign(new FakeServer(`e${++n}`), { allowed: false, ...state }));
+  const html = example(title), script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+  const f = await openFrame(s.id, { window: { html: html.replace(/^<!doctype html>|<(title|style|script)>[\s\S]*?<\/\1>/g, "") }, save: async () => true });
+  t.after(() => f.rt.detach());
+  f.win.claude.complete = async (q, o) => { s.asked = (s.asked || 0) + 1; if (s.claudeSays instanceof Error) throw s.claudeSays; const name = o.files[0].name; return { shop: `Shop of ${name}`, date: "2026-05-04", total: 12.5 }; };
+  f.run(script, title);
+  const $ = (id) => f.document.getElementById(id);
+  const button = (text, k = 0) => f.document.querySelectorAll("button").filter((b) => b.textContent === text)[k];
+  const has = (id, re) => until(() => re.test(flat($(id)))).catch(() => assert.match(flat($(id)), re));
+  const pick = async (...files) => { f.win.openrender.pickFiles = null; const before = f.document.createElement; f.document.createElement = (tag) => { const el = before.call(f.document, tag); if (tag === "input") { el.click = () => { el.files = files; el.dispatchEvent({ type: "change" }); }; } return el; }; };
+  return { s, ...f, $, button, has, pick, click: (b) => b.onclick({}) };
+}
+
+test("the skill's receipt tracker: from empty, through a no, a file too big, Claude away, a change made elsewhere, a delete", async (t) => {
+  const r = await runExample(t, "A receipt tracker"), { s, $, has } = r;
+  await has("sum", /^No receipts yet\.$/);
+  assert.equal(page.dialogs.length, 0, "nothing is asked on load");
+  const big = new File([new Uint8Array(21 * MB)], "huge.jpg");
+  await r.pick(pic("a.jpg"), big, pic("b.jpg"));
+  r.click($("add"));
+  await has("sum", /^Total 25\.00$/);
+  assert.equal(page.dialogs.length, 1);
+  await has("say", /^huge\.jpg is 21 MB\. A file can be at most 20 MB\.$/);
+  assert.match(flat($("list")), /Shop of b\.jpg, 2026-05-04.*Shop of a\.jpg, 2026-05-04/);
+  await until(() => $("list").querySelectorAll("img").every((i) => /^blob:/.test(i.src)));
+  // Claude is signed out: the photo stays, with a button that works later.
+  s.claudeSays = new Error("Claude Code is signed out.");
+  await r.pick(pic("c.jpg"));
+  r.click($("add"));
+  await has("say", /signed out/);
+  await has("list", /c\.jpg: not read yet/);
+  s.claudeSays = null;
+  r.click(r.button("Read it"));
+  await has("sum", /^Total 37\.50$/);
+  // An agent puts one there and takes one away.
+  s.put("agent.jpg", { type: "image/jpeg", by: "agent" });
+  s.files.delete([...s.files.keys()][0]);
+  r.rt.onEvent({ type: "runtime", id: s.id, change: "files", scope: "personal" });
+  await has("list", /^agent\.jpg: not read yet/);
+  await has("sum", /^Total 25\.00$/);
+  r.click(r.button("Delete", 1));
+  await has("sum", /^Total 12\.50$/);
+  assert.equal(s.store.size, 2, "its details went with it; those of the file taken away are left alone");
+});
+
+test("the skill's receipt tracker says how many are kept, shows them after a yes, and says a no", async (t) => {
+  const r = await runExample(t, "A receipt tracker");
+  for (const x of ["a.jpg", "b.jpg"]) r.s.put(x, { type: "image/jpeg" });
+  r.rt.onEvent({ type: "runtime", id: r.s.id, change: "files", scope: "personal" });
+  await r.has("sum", /^2 kept, but this page has to ask you before it shows them\.$/);
+  assert.equal(r.$("show").hidden, false);
+  page.reply = () => "no";
+  r.click(r.$("show"));
+  await r.has("sum", /^2 kept, but this page can't show them here\.$/);
+  assert.equal(r.$("show").hidden, true);
+  await r.pick(pic("c.jpg"), pic("d.jpg"));
+  r.click(r.$("add"));
+  await r.has("say", /^You said no to that\. Reload the page to be asked again\.$/);
+  assert.equal(r.s.files.size, 2);
+  const again = await runExample(t, "A receipt tracker", {}, Object.assign(new FakeServer(`e${++n}`), { allowed: false, files: r.s.files }));
+  await again.has("sum", /^2 kept/);
+  again.click(again.$("show"));
+  await again.has("list", /a\.jpg: not read yet/);
+});
+
+test("the skill's file drop: from empty, a drop with one too big, a CSV opened, saved, deleted, another's file", async (t) => {
+  const r = await runExample(t, "A shared file drop"), { s, $, has } = r;
+  await has("none", /^Nothing here yet\.$/);
+  const drop = (...files) => r.document.ondrop({ preventDefault() {}, dataTransfer: { files } });
+  drop(text("notes.txt"), new File([new Uint8Array(21 * MB)], "huge.mov"), new File(['name;price\n"Tea; ""green""";3\nCoffee;2\n'], "prices.csv"), new File([], "none.txt"));
+  await until(() => s.files.size === 2);
+  await has("files", /^NameSizeAddedBy.*prices\.csv1 KB.*You.*notes\.txt1 KB/);
+  await has("say", /huge\.mov is 21 MB\. A file can be at most 20 MB\./);
+  await has("say", /none\.txt is empty\./);
+  assert.equal($("up").children.length, 0, "no bar is left behind");
+  assert.equal(page.dialogs.length, 1);
+  assert.equal([...s.files.values()].every((f) => f.entry.shared), true);
+  r.click(r.button("Open"));
+  await until(() => $("csv").querySelectorAll("tr").length === 3);
+  assert.deepEqual($("csv").querySelectorAll("tr").map((x) => x.children.map((c) => c.textContent)), [["name", "price"], ['Tea; "green"', "3"], ["Coffee", "2"]]);
+  // A visitor's file comes in: its name is text, and who it's from is said.
+  s.put("<img src=x>.txt", { shared: true, by: "visitor", canDelete: false });
+  r.rt.onEvent({ type: "runtime", id: s.id, change: "files", scope: "shared" });
+  await has("files", /<img src=x>\.txt.*A visitor/);
+  assert.equal($("files").querySelector("img"), null);
+  const rows = $("files").querySelectorAll("tr");
+  assert.deepEqual(rows.slice(1).map((x) => x.querySelectorAll("button").map((b) => b.textContent)), [["Save"], ["Save", "Open", "Delete"], ["Save", "Delete"]]);
+  r.click(r.button("Save"));
+  r.click(r.button("Delete"));
+  await until(() => s.files.size === 2);
+  await until(() => $("files").querySelectorAll("tr").length === 3);
+});
+
+test("the skill's file drop: 100 files at once, and a no said once", async (t) => {
+  const r = await runExample(t, "A shared file drop", { slow: 1 });
+  const all = Array.from({ length: 100 }, (_, i) => text(`f${i}.txt`));
+  r.document.ondrop({ preventDefault() {}, dataTransfer: { files: all } });
+  await until(() => r.$("files").querySelectorAll("tr").length === 101, 10000);
+  assert.equal(flat(r.$("say")), "");
+  const no = await runExample(t, "A shared file drop");
+  page.reply = () => "no";
+  no.document.ondrop({ preventDefault() {}, dataTransfer: { files: all.slice(0, 5) } });
+  await no.has("say", /^You said no to keeping files\. Reload the page to be asked again\.$/);
+  await until(() => no.$("up").children.length === 0);
+  assert.equal(page.dialogs.length, 1);
+});
+
+test("the skill uses only calls that are there", async (t) => {
+  const { win } = await setup(t);
+  const calls = new Set([...SKILL.matchAll(/\bfiles\.([a-zA-Z]+)\(/g)].map((m) => m[1]).filter((c) => !["map", "filter"].includes(c)));
+  for (const c of calls) assert.equal(typeof win.openrender.files[c], "function", c);
+  assert.deepEqual([...Object.keys(win.openrender.files)].sort(), [...calls].sort(), "and names every one");
 });
