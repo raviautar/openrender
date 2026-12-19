@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { inTurns } from "./limits.mjs";
 
 export const TOKEN_RE = /^ort_[A-Za-z0-9]{40}$/;
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
@@ -52,6 +53,10 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
   + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
   + "Exports to PNG or PDF need the local OpenRender; here, give the user the link.";
+
+// A batch is answered a few calls at a time (an export runs a browser the instance shares), and only so long a one.
+export const MAX_BATCH = 20;
+const AT_ONCE = 3;
 
 export function createMcp({ host, repoRoot, siteUrl }) {
   let toolsMod = null;
@@ -120,7 +125,9 @@ export function createMcp({ host, repoRoot, siteUrl }) {
   // body: the parsed POST body. Answers {status, json} (json null: 202, nothing to say).
   async function handle(body, ctx) {
     if (Array.isArray(body)) {
-      const out = (await Promise.all(body.map((m) => one(m, ctx).catch((e) => error(m?.id ?? null, -32603, e.message))))).filter(Boolean);
+      if (!body.length) return { status: 400, json: error(null, -32600, "invalid request: an empty batch") };
+      if (body.length > MAX_BATCH) return { status: 400, json: error(null, -32600, `invalid request: at most ${MAX_BATCH} messages in a batch`) };
+      const out = (await inTurns(body, AT_ONCE, (m) => one(m, ctx).catch((e) => error(m?.id ?? null, -32603, e.message)))).filter(Boolean);
       return out.length ? { status: 200, json: out } : { status: 202, json: null };
     }
     const r = await one(body, ctx).catch((e) => error(body?.id ?? null, -32603, e.message));
