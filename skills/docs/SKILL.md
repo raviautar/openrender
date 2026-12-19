@@ -86,10 +86,11 @@ Apr,95,18
 
 Settings first, an empty line, then the numbers as CSV: labels in the first column, one series per column after it.
 
-- `type` is bar (upright), column (bars across, for long names), stacked, line, area, pie or scatter. A pie shows the first series. In a scatter the first column is x.
+- `type` is bar (upright), column (bars across, for long names), stacked, line, area, pie or scatter. A pie shows the first series. In a scatter the first column is x: numbers, or dates as 2026-01-31.
 - `line: Target` draws that column as a line over the bars (bar and stacked): a target, last year. Several: `line: Target, Last year`.
 - Put the point in the title ("Signups doubled since January"), the source in the caption. `alt` is what a screen reader and Word say; leave it out and the numbers are read.
-- Write numbers plainly: `1200`, `$1200`, `12%`. A name with a comma goes in quotes.
+- Write numbers plainly: `1200`, `$1200`, `12%`. A name or a number with a comma in it goes in quotes (`"1,200"`). The first row names every column, the labels' too.
+- A chart has one scale: percents beside amounts lie flat on zero, so give them a chart of their own. Nor can a pie show a number below zero.
 - `width: 60` makes it 60% of the page's width. About 16 names along the bottom all show (at a slant when they're long); of more, some are left out, never the first or the last.
 - At most 2,000 rows and 100 columns. More than that is kept but not drawn: put the numbers in a sheet, or the ones that matter here.
 
@@ -108,7 +109,7 @@ graph LR
 
 Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindmap, pie. A timeline in a doc is Mermaid's `timeline`, or `gantt` when things have a length. `%% id:`, `%% caption:`, `%% alt:` and `%% width:` on top are the doc's. Keep it to what fits a page: about 12 boxes, no more than 5 or 6 in a row across (`graph LR`) and about 8 one under another (`graph TD`). On paper a diagram is at most 60% of the page high; with `%% width: 80` it is that share of the biggest that fits. `problems` says when its words come out under 7 pt there. No links or clicks: a diagram is a picture.
 
-`problems` in an answer names charts with nothing to draw, diagrams Mermaid can't read (with the line), pictures that aren't there and links to a heading or tab that isn't there. Fix those before you say it's done. For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy.
+`problems` in an answer names charts with nothing to draw or with numbers that don't come out as meant, diagrams Mermaid can't read (with the line), pictures that aren't there and links to a heading or tab that isn't there. Fix those before you say it's done. For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy.
 
 ## Page and files
 

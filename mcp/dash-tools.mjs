@@ -72,6 +72,25 @@ export const DASH_TOOLS = [
   },
 ];
 
+// The columns of text that are mostly numbers, some of which + can't read: ["amount: 1 of 3 isn't a plain number, like
+// \"1,200\", so + gives NaN for it"].
+const LOOKS = /^[-+−(]?\s*(?:\p{Sc}|[A-Z]{3}\s)?\s*[-−]?\d[\d.,'\s\u00a0]*\s*(?:%|\p{Sc}|[A-Z]{3})?\s*[)-]?$/u;
+export function oddNumbers(columns = [], rows = []) {
+  const out = [];
+  for (const c of columns) {
+    let plain = 0, odd = 0, other = 0, like = null;
+    for (const r of rows) {
+      const v = r[c];
+      if (v == null || v === "") continue;
+      if (typeof v === "number" || (typeof v === "string" && v.trim() && Number.isFinite(Number(v)))) plain++;
+      else if (typeof v === "string" && LOOKS.test(v.trim()) && !/^\d{1,4}([.\s])\d{1,2}\1\d{1,4}$/.test(v.trim())) { odd++; like ??= v; }
+      else other++;
+    }
+    if (odd && other <= plain + odd) out.push(`${c}: ${odd.toLocaleString("en-US")} of ${(plain + odd + other).toLocaleString("en-US")} ${odd === 1 ? "isn't a plain number" : "aren't plain numbers"}, like ${JSON.stringify(like)}, so + gives NaN for ${odd === 1 ? "it" : "them"}`);
+  }
+  return out;
+}
+
 export function makeDashTools({ platform, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/dash`;
@@ -229,6 +248,8 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       if (r.status === "ok") {
         out[skip ? `from_row_${skip + 1}` : "first"] = r.rows.slice(skip, skip + n).map((x) => (Array.isArray(x) ? x.map(cut) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cut(v)])) : cut(x)));
         if (Number(limit) > 500) out.note = "at most 500 rows at a time: offset shows the next, export_artifact with format csv saves them all";
+        const odd = oddNumbers(r.columns, r.rows);
+        if (odd.length) out.numbers = odd;
         if (r.value !== undefined) out.value = typeof r.value === "string" ? r.value.slice(0, 4000) : r.value;
         if (r.value !== undefined && !r.rows.length) out.note = "The answer isn't rows: add dash.loader(id, {fn}) in the page to make rows of it.";
       }

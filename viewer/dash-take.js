@@ -15,6 +15,7 @@
 //                                                     bars made of plain boxes are one too
 //   legend  {items: [{color, text}]}                  the colours of the drawing after it (or before), as rgb() or rgba()
 //   shown   {text}                                    what the pickers are set to
+// A table can have foot: how many of its last rows are its <tfoot>, and note: its last row is one line over all columns.
 // Buttons, fields and pickers stay behind.
 
 (function () {
@@ -33,6 +34,11 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const st = (el) => getComputedStyle(el);
   const words = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  // A raised number (a note's mark, a power) as raised digits, so it is no digit of the number before it: 12³, not 123.
+  const UP = { ...Object.fromEntries([..."⁰¹²³⁴⁵⁶⁷⁸⁹"].map((c, i) => [i, c])), "+": "⁺", "-": "⁻", "−": "⁻", "(": "⁽", ")": "⁾" };
+  const raise = (t) => t.replace(/[\d+−()-]/g, (c) => UP[c]);
+  const isRaised = (n) => n.nodeType === 1 && (n.tagName === "SUP" || st(n).verticalAlign === "super") && /^[\s,+−()-]*\d[\d\s,+−()-]*$/.test(n.textContent);
+  const plain = (n, up = false) => (n.nodeType === 3 ? (up ? raise(n.data) : n.data) : n.nodeType === 1 ? [...n.childNodes].map((c) => plain(c, up || isRaised(n))).join("") : "");
   const clear = (c) => !c || c === "transparent" || /rgba\([^)]*,\s*0\)$|\/\s*0%?\)$/.test(c);
   // Any colour a page can compute (color-mix() gives color(srgb ...), and there's oklch, lab and the rest) as rgb() or
   // rgba(): painted on one dot and read back. k: how much of it shows.
@@ -55,11 +61,29 @@
     document.documentElement.classList.add("oa-print");
     for (const d of root.querySelectorAll("details")) d.open = true;
 
-    const shows = (el) => {
-      if (el.hidden || el.classList?.contains("oa-ui") || el.getAttribute("aria-hidden") === "true" && !el.querySelector("svg, canvas, table")) return false;
+    const inSight = (el) => {
+      if (el.hidden || el.classList?.contains("oa-ui")) return false;
       const s = st(el);
       return s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0.02;
     };
+    const shows = (el) => inSight(el) && (el.getAttribute("aria-hidden") !== "true" || !!el.querySelector("svg, canvas, table") || isArrow(el));
+    // An arrow that is there for the eye only, beside a number: it says whether that went up or down. Not one that folds,
+    // sorts or links, and not one the page says in words for who can't see it (a box of one dot).
+    const ARROW = /^[▲▼△▽↑↓↗↘⬆⬇]\ufe0f?$/, PRESSED = "a, button, summary, label, th, [role=button], [role=combobox]";
+    // The nearest box around a mark that says more than the mark does.
+    const around = (el, said) => { let p = el.parentElement; while (p && p !== root && !words(said(p))) p = p.parentElement; return p; };
+    function isArrow(el) {
+      if (!ARROW.test(words(el.textContent)) || el.closest(PRESSED)) return false;
+      const p = around(el, (x) => (words(x.textContent) === words(el.textContent) ? "" : x.textContent)), t = words(p?.textContent);
+      return /\d/.test(t) && t.length <= 80 && ![...p.querySelectorAll("*")].some((x) => words(x.textContent) && (({ width, height }) => width <= 1 && height <= 1)(x.getBoundingClientRect()));
+    }
+    // A small drawing right before a percentage that has no sign or word for it: its direction can't be read.
+    function unsaid(svg) {
+      const b = svg.getBoundingClientRect(), bare = (n) => (n.nodeType === 3 ? n.data : n.tagName === "svg" ? "" : [...n.childNodes].map(bare).join(""));
+      if (!inSight(svg) || b.width > 32 || b.height > 32 || svg.closest(`${PRESSED}, table`)) return false;
+      const t = words(bare(around(svg, bare) || svg));
+      return /^\d[\d.,]*\s?%/.test(t) && t.length <= 80 && !/\b(up|down|more|less|higher|lower)\b/i.test(t);
+    }
     const inline = (el) => /^(inline|contents|ruby)/.test(st(el).display);
     const isBlock = (n) => n.nodeType === 1 && !SKIP.has(n.tagName) && shows(n) && (!inline(n) || ["svg", "CANVAS", "IMG", "TABLE", "SELECT"].includes(n.tagName) || [...n.children].some(isBlock));
 
@@ -67,9 +91,9 @@
     function runs(node) {
       const out = [];
       const base = Number(st(node.nodeType === 1 ? node : node.parentElement).fontWeight) || 400;
-      const walk = (n, m) => {
+      const walk = (n, m, up) => {
         for (const c of n.childNodes) {
-          if (c.nodeType === 3) { const t = c.data.replace(/\s+/g, " "); if (t) out.push({ text: t, ...m }); continue; }
+          if (c.nodeType === 3) { const t = c.data.replace(/\s+/g, " "); if (t) out.push({ text: up ? raise(t) : t, ...m }); continue; }
           if (c.nodeType !== 1 || SKIP.has(c.tagName) || c.tagName === "svg" || !shows(c)) continue;
           if (c.tagName === "BR") { out.push({ text: "\n" }); continue; }
           const s = st(c), k = { ...m };
@@ -79,11 +103,11 @@
           if (c.tagName === "A" && /^https?:/i.test(c.getAttribute("href") || "")) k.link = c.href;
           // two boxes beside each other are two words
           if (!inline(c) && out.length && !/\s$/.test(out.at(-1).text)) out.push({ text: " " });
-          walk(c, k);
+          walk(c, k, up || isRaised(c));
           if (!inline(c)) out.push({ text: " " });
         }
       };
-      if (node.nodeType === 3) out.push({ text: node.data.replace(/\s+/g, " ") }); else walk(node, {});
+      if (node.nodeType === 3) out.push({ text: node.data.replace(/\s+/g, " ") }); else walk(node, {}, isRaised(node));
       const tidy = [];
       for (const r of out) {
         const was = tidy.at(-1);
@@ -172,7 +196,7 @@
       if (under.length > 3 || under.join(" ").length > 140) return null;
       const empty = (x) => !x.firstElementChild && !words(x.textContent) && !clear(st(x).backgroundColor) && boxOf(x).width > 24 && boxOf(x).height >= 3;
       if ([...el.querySelectorAll("svg")].some((s) => boxOf(s).width >= 60 && boxOf(s).height >= 24) || [...el.querySelectorAll("div, span, i, b")].some((x) => shows(x) && empty(x))) left.add("the small drawings in the figure cards");
-      return { value: words(big.textContent), label, sub: under.join("\n") };
+      return { value: words(plain(big)), label, sub: under.join("\n") };
     }
     // A card's words line by line, as they stand on the page: what is beside each other is one line. big: its number.
     function linesOf(el, big) {
@@ -241,16 +265,38 @@
       if (n.id && [...root.querySelectorAll("[aria-labelledby]")].some((x) => x.getAttribute("aria-labelledby").split(/\s+/).includes(n.id) && (x.matches(FIELD) || pickers(x)))) return true;
       return !!group && words(group.getAttribute("aria-label")).toLowerCase() === t.replace(/:$/, "").toLowerCase() && (group.matches(FIELD) || pickers(group));
     }
-    // What a select in it is set to is said (shown), under its own name or the words before it.
+    // What it is set to is said (shown), under its own name or the words before it: a select, a date, and of several
+    // buttons or radios with a name the one that is pressed or checked.
+    const DATE = /^(date|month|week|datetime-local)$/, GROUP = "[role=group], [role=radiogroup], [role=toolbar], fieldset";
+    const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const sayDate = (x, push, name = nameOf(x)) => { if (x.tagName === "INPUT" && DATE.test(x.type) && x.value && shows(x)) push({ type: "shown", text: `${name}\u0001${x.value}` }); };
     function setTo(n, push) {
       left.add("the pickers and buttons");
-      for (const x of n.querySelectorAll("select")) {
-        if (!shows(x) || !x.selectedOptions[0]) continue;
-        const before = looseIn(n).filter((t) => t.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1);
-        push({ type: "shown", text: `${nameOf(x) || words(before?.data).replace(/:$/, "")}\u0001${words(x.selectedOptions[0].textContent)}` });
+      const before = (x) => looseIn(n).filter((t) => after(t, x)).at(-1), bare = (t) => words(t?.data).replace(/:$/, "");
+      // (not the name of another field in between)
+      const mine = (x) => { const t = before(x); return t && ![...n.querySelectorAll(FIELD)].some((f) => f !== x && after(t, f) && after(f, x)) ? bare(t) : ""; };
+      const sets = new Map();
+      for (const x of n.querySelectorAll("select, input, button, [role=radio]")) {
+        if (x.tagName === "SELECT") { if (shows(x) && x.selectedOptions[0]) push({ type: "shown", text: `${nameOf(x) || bare(before(x))}\u0001${words(x.selectedOptions[0].textContent)}` }); continue; }
+        sayDate(x, push, nameOf(x) || mine(x));
+        const radio = x.tagName === "INPUT" && x.type === "radio";
+        if (!shows(x) || (x.tagName === "INPUT" && !radio)) continue;
+        const g = x.closest(GROUP), box = g && n.contains(g) ? g : n, k = radio ? x.name || x.getAttribute("name") : "";
+        if (!sets.has(box)) sets.set(box, new Map());
+        const of = sets.get(box);
+        if (!of.has(k)) of.set(k, { box, first: x, all: 0, on: [] });
+        of.get(k).all++;
+        if (radio ? x.checked : x.getAttribute("aria-pressed") === "true" || (x.getAttribute("role") === "radio" && x.getAttribute("aria-checked") === "true")) of.get(k).on.push(x);
+      }
+      for (const { box, first, all, on } of [...sets.values()].flatMap((m) => [...m.values()])) {
+        if (all < 2 || on.length !== 1) continue;
+        const name = mine(first) || words(box.getAttribute("aria-label") || (box.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || "").join(" ")).replace(/:$/, "");
+        const x = on[0], v = words(runs(labelOf(x) || x).map((r) => r.text).join("")) || words(x.getAttribute("aria-label"));
+        if (name && v) push({ type: "shown", text: `${name}\u0001${v}` });
       }
     }
-    const nameOf = (x) => words(x.getAttribute("aria-label") || (x.closest("label") ? [...x.closest("label").childNodes].filter((c) => c.nodeType === 3).map((c) => c.data).join(" ") : ""));
+    const labelOf = (x) => x.closest("label") || (x.id && [...root.querySelectorAll("label")].find((l) => l.getAttribute("for") === x.id)) || null;
+    const nameOf = (x) => words(x.getAttribute("aria-label") || [...(labelOf(x)?.childNodes || [])].filter((c) => c.nodeType === 3 || !c.contains(x)).map((c) => c.textContent).join(" ")).replace(/:$/, "");
 
     // ---------- the page, block by block
     const read = (el, out) => readIn(el, out, false), readOne = (el, out) => readIn(el, out, true);
@@ -290,7 +336,7 @@
         if (n.nodeType !== 1) return;
         const t = n.tagName;
         if (t === "SELECT") { if (shows(n) && n.selectedOptions[0]) push({ type: "shown", text: `${nameOf(n)}\u0001${words(n.selectedOptions[0].textContent)}` }); left.add("the pickers and buttons"); return; }
-        if (["BUTTON", "INPUT", "TEXTAREA"].includes(t) && shows(n)) { left.add("the pickers and buttons"); return; }
+        if (["BUTTON", "INPUT", "TEXTAREA"].includes(t) && shows(n)) { sayDate(n, push); left.add("the pickers and buttons"); return; }
         if (t === "LABEL" && shows(n) && (n.getAttribute("for") || n.querySelector("select, input, textarea"))) { for (const c of n.querySelectorAll("select, input, textarea")) one(c); return; }
         if (SKIP.has(t) || !shows(n)) { if ((t === "VIDEO" || t === "AUDIO") && shows(n)) left.add("a video or a sound"); return; }
         if (n.getAttribute("role") === "tablist" || namesPicker(n)) return;
@@ -327,7 +373,7 @@
         const s = st(n);
         if (/flex|grid/.test(s.display) && !n.querySelector("svg, canvas, img, table, select, button, h1, h2, h3, ul, ol, p") && words(n.textContent).length <= 140 && n.getBoundingClientRect().height <= 2.6 * size(n) * 1.4) {
           const bits = [...n.children].filter(shows).map((c) => runs(c)).filter((r) => r.length);
-          if (bits.length) push({ type: "p", inl: bits.flatMap((r, i) => (i ? [{ text: " · " }, ...r] : r)) });
+          if (bits.length) push({ type: "p", inl: bits.flatMap((r, i) => (i ? [{ text: ARROW.test(bits[i - 1].map((x) => x.text).join("")) ? " " : " · " }, ...r] : r)) });
           return;
         }
         kids(n);
@@ -396,25 +442,53 @@
     function behind(el) {
       if ([...el.querySelectorAll("button, select, input, textarea")].some((x) => shows(x) && x.type !== "hidden" && boxOf(x).width > 1 && x.getAttribute("role") !== "tab" && !x.closest(".oa-ui"))) left.add("the pickers and buttons");
       if (barsIn(el).some((b) => !drawn.has(b.x))) left.add("bars drawn with plain boxes");
+      if ([...el.querySelectorAll("svg")].some(unsaid)) left.add("the small drawings beside some percentages, which may say whether they went up or down");
     }
+    // A cell over several rows or columns has its words in the first and leaves the others empty, so every value stays under
+    // its own name. Names in more than one row are one a column: "2025 Plan".
     function table(n, push) {
-      const rows = [], nums = [];
-      let head = 0;
+      const rows = [], nums = [], names = [];
+      let held = [], part = null, cols = 0, foot = 0, note = false;      // held: how many rows more a cell of an earlier one takes in this column
       for (const tr of n.rows) {
-        if (!shows(tr)) continue;
-        const cells = [];
-        for (const c of tr.cells) { cells.push(runs(c).map((r) => ({ ...r, text: r.text.replace(/\n/g, " ") }))); for (let i = 1; i < Math.min(12, c.colSpan); i++) cells.push([]); if (/right|end/.test(st(c).textAlign)) nums[cells.length - 1] = (nums[cells.length - 1] || 0) + 1; }
-        if (!cells.some((c) => c.length)) continue;
-        if (rows.length === head && [...tr.cells].every((c) => c.tagName === "TH")) head++;
+        // (A row taken out of the page takes no place under a cell that goes on, and no cell goes on into the next part.)
+        if (st(tr).display === "none") continue;
+        if (tr.parentElement !== part) { part = tr.parentElement; held = []; }
+        const cells = [], spans = [], own = [...tr.cells], top = part.tagName === "THEAD";
+        const free = () => { while (held[cells.length] > 0) { held[cells.length]--; cells.push([]); } };
+        for (const c of own) {
+          free();
+          const at = cells.length, wide = Math.min(40, c.colSpan), inl = runs(c).map((r) => ({ ...r, text: r.text.replace(/\n/g, " ") }));
+          for (let i = 0; i < wide; i++) { held[cells.length] = c.rowSpan ? c.rowSpan - 1 : Infinity; cells.push(i ? [] : inl); }
+          spans.push({ at, wide, inl });
+          if (/right|end/.test(st(c).textAlign)) nums[cells.length - 1] = (nums[cells.length - 1] || 0) + 1;
+        }
+        free();
+        for (let i = cells.length; i < held.length; i++) if (held[i] > 0) held[i]--;
+        if (!shows(tr) || !cells.some((c) => c.length)) continue;
+        cols = Math.max(cols, spans.at(-1).at + 1);
+        const line = own.length === 1 && own[0].colSpan > 1;
+        // Names: the rows at the top with nothing but <th>, in the table's head when it has one. A group's own row is none.
+        if (!rows.length && own.some((c) => c.tagName === "TH") && own.every((c) => c.tagName === "TH" || (top && !words(c.textContent))) && (top || !names.length || (!names[0].top && !line))) { names.push({ cells, spans, top }); continue; }
         rows.push(cells);
+        if (part.tagName === "TFOOT") foot++;
+        note = line;
       }
-      if (!rows.length) return;
+      if (!rows.length && !names.length) return;
       if ([...n.querySelectorAll("td *")].filter((x) => !x.firstElementChild && !words(x.textContent) && !clear(st(x).backgroundColor) && boxOf(x).width >= 2 && boxOf(x).height >= 2).length >= 2) left.add("the small bars in the tables");
       if (n.querySelector("td svg, td canvas")) left.add("the small drawings in the tables");
-      const cols = Math.max(...rows.map((r) => r.length));
-      for (const r of rows) while (r.length < cols) r.push([]);
+      const count = rows.length + names.length;
+      if (!rows.length && !names[0].top) rows.push(...names.splice(1).map((r) => r.cells));
       if (n.caption && words(n.caption.textContent)) push({ type: "p", inl: runs(n.caption) });
-      push({ type: "table", rows: head === 1 ? rows : head ? rows.slice(head - 1) : [Array.from({ length: cols }, () => []), ...rows], right: Array.from({ length: cols }, (_, i) => (nums[i] || 0) > rows.length / 2) });
+      // A title over all columns stands above the table.
+      while (names.length > 1 && cols > 1 && names[0].spans.length === 1 && names[0].spans[0].wide >= cols) push({ type: "p", inl: names.shift().spans[0].inl });
+      const nameAt = (i) => {
+        const over = names.map((r) => r.spans.find((x) => x.at <= i && i < x.at + x.wide)).filter(Boolean), said = new Set(), out = [];
+        if (over.at(-1)?.at !== i) return [];
+        for (const { inl } of over) { const t = words(inl.map((r) => r.text).join("")).toLowerCase(); if (t && !said.has(t)) { said.add(t); out.push(...(out.length ? [{ text: " " }] : []), ...inl); } }
+        return out;
+      };
+      const all = [names.length > 1 ? Array.from({ length: cols }, (_, i) => nameAt(i)) : names[0]?.cells || [], ...rows];
+      push({ type: "table", rows: all.map((r) => Array.from({ length: cols }, (_, i) => r[i] || [])), right: Array.from({ length: cols }, (_, i) => (nums[i] || 0) > count / 2), ...(foot ? { foot } : {}), ...(note ? { note } : {}) });
     }
 
     // ---------- the whole page: each tab, or a Visual short's chapters, or all of it
