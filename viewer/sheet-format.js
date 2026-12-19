@@ -382,6 +382,8 @@ export function parseDate(s, locale = "en-US") {
   const t = String(s).trim();
   const L = loc(locale);
   let m, y, mo, d, H = 0, M = 0, S = 0, hasTime = false, hasDate = false, fmt = null;
+  // 24 hours and more is a length of time, not a clock's: 25:30 is a day and an hour and a half
+  if ((m = /^(\d{2,4}):([0-5]\d)(?::([0-5]\d))?$/.exec(t)) && m[1] >= 24) return { v: (m[1] * 3600 + m[2] * 60 + Number(m[3] || 0)) / 86400, fmt: m[3] ? "[h]:mm:ss" : "[h]:mm" };
   const time = /(?:\s+|T)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(t);
   let datePart = t;
   if (time) {
@@ -451,7 +453,10 @@ export function editText(cell, locale = "en-US") {
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
   if (typeof v === "number") {
     if (cell.fmt && isDateFormat(cell.fmt)) {
-      if (dateKind(cell.fmt) === "time" && (v < 0 || v >= 1)) return fullNumber(v, locale);      // no clock shows it
+      if (dateKind(cell.fmt) === "time" && (v < 0 || v >= 1)) {      // no clock shows it
+        const s = Math.round(v * 86400), p = (n) => String(n).padStart(2, "0");
+        return v >= 1 && /\[h+\]/i.test(cell.fmt) && s < 36e6 && Math.abs(v * 86400 - s) < 1e-4 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}${s % 60 ? `:${p(s % 60)}` : ""}` : fullNumber(v, locale);
+      }
       const t = fromSerial(v);
       const hasTime = Math.abs(v - Math.floor(v)) > 1e-9;
       const ds = cell.fmt.match(/[hs]/i) && !cell.fmt.match(/[yd]/i) ? "" : formatValue(v, "yyyy-mm-dd").text;

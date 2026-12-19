@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
-import { formatValue, changeDecimals, editText } from "../viewer/sheet-format.js";
+import { formatValue, changeDecimals, editText, parseInput } from "../viewer/sheet-format.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
 
@@ -208,8 +208,8 @@ test("a result's format comes from the cells its value comes from", () => {
   shown(rows, [["A4", "€20.00"], ["B4", "€30.00"], ["C4", "€10.00"], ["D4", "2"], ["E4", "€20.00"], ["F4", "3"], ["G4", "€10.00"], ["H4", "€20.00"], ["I4", "€20.00"], ["J4", "20"], ["K4", "2026-12-04"], ["L4", "2"]]);
 });
 
-test("a length of time past a day opens in the editor as its number, a clock time as a time", () => {
-  assert.deepEqual([editText({ v: 1.0625, fmt: "[h]:mm" }), editText({ v: 0.5, fmt: "hh:mm" }), editText({ v: 46360, fmt: "m/d/yyyy" })], ["1.0625", "12:00", "2026-12-04"]);
+test("a length of time past a day opens in the editor as it is typed, a clock time as a time", () => {
+  assert.deepEqual([editText({ v: 1.0625, fmt: "[h]:mm" }), editText({ v: 0.5, fmt: "hh:mm" }), editText({ v: 46360, fmt: "m/d/yyyy" })], ["25:30", "12:00", "2026-12-04"]);
 });
 
 test("a long range stops at its own last row", () => {
@@ -272,4 +272,22 @@ test("text that reads as a number reads the same way in every function: a Dutch,
   ];
   for (const locale of ["nl-NL", "de-DE", "fr-FR"]) table([["2,5", 1, "x"], [null, 2, "y"], [null, 3, "z"]], cases, locale);
   table([["2.5", 1, "x"], [null, 2, "y"], [null, 3, "z"]], cases.filter(([f]) => !/,5"|\.5"|,0"/.test(f)), "en-US");
+});
+
+// What typed text becomes: the value, and how the cell shows it. A cell opened and left as it is stays the same.
+const typed = (cases, locale = "en-US") => {
+  for (const [text, v, show] of cases) {
+    const p = parseInput(text, locale);
+    near(p.v, v, text);
+    assert.equal(formatValue(p.v, p.fmt, locale).text, show, text);
+    near(parseInput(editText({ v: p.v, fmt: p.fmt }, locale), locale).v, v, `${text}, opened again`);
+  }
+};
+
+test("hours past 24 typed in a cell are a length of time, so they add up", () => {
+  typed([["25:30", 1.0625, "25:30"], ["24:00", 1, "24:00"], ["100:15:30", 100.25833333333334 / 24, "100:15:30"], ["23:59", 1439 / 1440, "23:59"], ["25:75", "25:75", "25:75"], ["2026-12-10 25:30", "2026-12-10 25:30", "2026-12-10 25:30"]]);
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["8:00"], ["25:30"], ["=SUM(A1:A2)"]] }, { op: "cells.set", at: "A1", values: [["26:00"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([0, 1, 2].map((r) => e.show("s1", r, 0).text), ["26:00", "25:30", "51:30"]);
 });
