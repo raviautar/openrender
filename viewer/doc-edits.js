@@ -550,16 +550,24 @@ export function placeOf(blocks, s) {
 // their place, the caret that far into text); null when there is nothing to take out (someone else's suggested words).
 export function suggestSpan(mine, a, f, text = "", join = false) {
   const before = (p, s, e) => (p.ins === s.id ? p.insOff : p.off !== e ? (p.off > e ? s.text.length : 0) : p.past === true || p.past?.includes(s.id) ? s.text.length : 0);
-  const used = [];
-  let start = a.off, end = f.off, head = "", tail = "";
-  for (const { s, at } of [...mine].sort((x, y) => x.at.end - y.at.end)) {
-    const n0 = before(a, s, at.end), n1 = Math.max(n0, before(f, s, at.end));
-    const over = s.quote && (join ? at.start <= f.off && at.end >= a.off : Math.max(at.start, a.off) < Math.min(at.end, f.off));
-    if (n1 === n0 && !over && !(text && a.ins === s.id)) continue;
-    used.push(s);
-    start = Math.min(start, at.start); end = Math.max(end, at.end);
-    head += s.text.slice(0, n0); tail += s.text.slice(n1);
+  const list = [...mine].sort((x, y) => x.at.end - y.at.end), cut = (x) => { const n0 = before(a, x.s, x.at.end); return [n0, Math.max(n0, before(f, x.s, x.at.end))]; };
+  let start = a.off, end = f.off;
+  const took = new Set();
+  // One more may stretch the struck words over another: words added in the middle of them go along in the same one (on
+  // their own they'd have no place left once these are accepted).
+  for (let more = true; more;) {
+    more = false;
+    for (const x of list) {
+      if (took.has(x)) continue;
+      const { s, at } = x, [n0, n1] = cut(x);
+      const over = s.quote && (join ? at.start <= f.off && at.end >= a.off : Math.max(at.start, a.off) < Math.min(at.end, f.off));
+      if (n1 === n0 && !over && !(text && a.ins === s.id) && !(start < at.end && at.end < end)) continue;
+      took.add(x); more = true;
+      start = Math.min(start, at.start); end = Math.max(end, at.end);
+    }
   }
+  let head = "", tail = "";
+  const used = list.filter((x) => took.has(x)).map((x) => { const [n0, n1] = cut(x); head += x.s.text.slice(0, n0); tail += x.s.text.slice(n1); return x.s; });
   if (!used.length && end <= start && !text) return null;
   return { start, end, text: head + text + tail, caret: head.length + text.length, used };
 }

@@ -184,7 +184,7 @@ export function initDocSide(ctx) {
       if (p.kind === "text") {
         const b = blocks[at.bi];
         if (p.quote) deco(b.id).marks.push({ start: at.start, end: at.end, cls: "sg-del" + on + who, data: { sg: s.id } });
-        if (p.text) deco(b.id).inserts.push({ at: at.end, text: p.text, cls: "sg-ins" + on + who, data: { sg: s.id } });
+        if (p.text) deco(b.id).inserts.push({ at: at.end, pure: !p.quote, text: p.text, cls: "sg-ins" + on + who, data: { sg: s.id } });
         return { bid: b.id };
       }
       if (p.kind === "del") {
@@ -213,7 +213,8 @@ export function initDocSide(ctx) {
       }
       places.push({ kind: "sg", id: s.id, bid: first ? first.bid : null, ...(first?.ghost ? { ghost: true } : {}) });
     }
-    for (const d of decos.values()) { d.marks.sort((a, b) => a.start - b.start); if (!d.marks.length) delete d.marks; if (!d.inserts.length) delete d.inserts; }
+    // At one place, words that replace the ones before it come first, then words only added there.
+    for (const d of decos.values()) { d.inserts.sort((a, b) => a.at - b.at || a.pure - b.pure); d.marks.sort((a, b) => a.start - b.start); if (!d.marks.length) delete d.marks; if (!d.inserts.length) delete d.inserts; }
     E.setDecorations(decos);
     E.setGhosts([...ghosts.filter((g) => !g.end), ...ghosts.filter((g) => g.end)]);      // appended blocks last
   }
@@ -831,7 +832,7 @@ export function initDocSide(ctx) {
   // them (off says which), or in words it strikes (what is typed there comes in their place).
   function mineAt(bid, sel) {
     if (sel.a.ins) { const s = S.items.find((x) => x.id === sel.a.ins); if (s && mine(s)) return { s, off: sel.a.insOff }; }
-    const off = sel.a.off, list = mineIn(E.indexOf(bid)), here = list.filter(({ s, at }) => s.text && at.end === off);
+    const off = sel.a.off, list = mineIn(E.indexOf(bid)), here = list.filter(({ s, at }) => s.text && at.end === off).sort((x, y) => !x.s.quote - !y.s.quote);      // as they show
     const passed = here.filter(({ s }) => sel.a.past?.includes(s.id)).pop();
     if (passed) return { s: passed.s, off: passed.s.text.length };
     if (here[0]) return { s: here[0].s, off: 0 };
@@ -871,7 +872,8 @@ export function initDocSide(ctx) {
       if (s && r.caret && caret == null) { afterChange(s, b.id, r.caret); return; }
       decorate();
       renderMargin();
-      E.setSel({ bid: b.id, off: caret ?? a.off, ...(caret != null && s ? { past: [s.id] } : {}) });
+      const past = caret == null ? [...(a.past || []), ...(a.insOff > 0 ? [a.ins] : [])] : s ? [s.id] : [];
+      E.setSel({ bid: b.id, off: caret ?? a.off, past });
     };
     if (/^insert(Text|ReplacementText|DictationResult|FromYank|FromPaste)$/.test(t)) {
       e.preventDefault();

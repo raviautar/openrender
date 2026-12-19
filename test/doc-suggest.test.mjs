@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDoc, fire, tick } from "./doc-dom.mjs";
-import { acceptInto, suggestSpan } from "../viewer/doc-edits.js";
+import { acceptInto, placeOf, suggestSpan } from "../viewer/doc-edits.js";
 import { parseDoc, plainOf } from "../viewer/doc-md.js";
 
 const suggesting = (md) => openDoc(md, { suggest: true });
@@ -48,7 +48,7 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
     byId: 1, indexOf: 1, markdown: 1, getSel: 1, setSel: 1, caret: 1, caretRect: 1, restoreSel: 1, plainLen: 1, readRuns: 1, txOf: 1, state: 1, span: 1,
     selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1,
     // Loading a tab or an edit from elsewhere, and the plumbing around a change.
-    setBlocks: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, changed: 1,
+    setBlocks: 1, leave: 1, leave: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, changed: 1,
   };
   const d = openDoc(MD);
   const { E } = d;
@@ -375,6 +375,58 @@ test("Android: composing that began with no known caret is still a suggestion, a
   assert.ok(d.input("insertParagraph", null, { isComposing: true }).defaultPrevented);
   fire(d.root, "compositionend", { data: "" });
   assert.equal(d.md(), "hello\n");
+});
+
+// ---------- any order of typing, deleting and selecting: the line without its struck words reads as if it had been
+// edited directly, the doc stays as it was, and accepting everything gives what shows
+
+const dice = (seed) => (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const reads = (d) => d.shown().replace(/~[^~]*~/g, "").replace(/[[\]]/g, "");
+// How many letters that stay are before a place n letters into the line as it shows.
+function staying(shown, n) {
+  let o = 0, v = 0, struck = false;
+  for (const ch of shown) { if (ch === "~") { struck = !struck; continue; } if (ch === "[" || ch === "]") continue; if (o >= n) break; o++; if (!struck) v++; }
+  return v;
+}
+
+test("random edits on a computer read as if typed directly", () => {
+  const R = dice(1), base = "alpha beta gamma";
+  for (let run = 0; run < 80; run++) {
+    const d = suggesting(base + "\n"), log = [];
+    for (let k = 0; k < 12; k++) {
+      const len = d.shown().replace(/[[\]~]/g, "").length, was = reads(d), shown = d.shown(), op = R(4);
+      let want = null;
+      if (op < 2) { const n = R(len + 1), v = staying(shown, n); d.caret(0, n, !!R(2)); if (op) { d.type("X"); want = was.slice(0, v) + "X" + was.slice(v); } else d.back(); log.push(`${op ? "type" : "back"}@${n}`); }
+      else {
+        const a = R(len + 1), b = R(len + 1), lo = Math.min(a, b), hi = Math.max(a, b);
+        if (lo === hi) continue;
+        d.select(0, lo, 0, hi);
+        if (op === 2) d.back(); else d.type("Q");
+        want = was.slice(0, staying(shown, lo)) + (op === 2 ? "" : "Q") + was.slice(staying(shown, hi)); log.push(`${op === 2 ? "del" : "over"} ${lo}-${hi}`);
+      }
+      const why = `run ${run}: ${log.join(", ")}: ${d.shown()}`;
+      if (want != null) assert.equal(reads(d), want, why);
+      let all = base;
+      for (const { s, at } of d.S.items.map((x) => ({ s: x, at: placeOf(d.E.blocks, x) })).sort((x, y) => y.at.end - x.at.end || !!x.s.quote - !!y.s.quote)) all = all.slice(0, at.start) + s.text + all.slice(at.end);
+      assert.equal(all, reads(d), why);
+      assert.equal(d.md().trim(), base, why);
+    }
+  }
+});
+
+test("random words composed on Android read as the keyboard had them, with the caret where it left it", () => {
+  const R = dice(7);
+  for (let run = 0; run < 400; run++) {
+    const d = suggesting("hello all been\n");
+    for (let k = R(3); k > 0; k--) { d.caret(0, R(d.shown().replace(/[[\]]/g, "").length + 1), !!R(2)); d.type("le"[R(2)]); }
+    const was = reads(d), shown = d.shown(), a = R(was.length + 1), b = Math.min(was.length, a + R(4)), put = ["", "l", "e", "ll", "x"][R(5)];
+    const now = was.slice(0, a) + put + was.slice(b), why = `run ${run}: ${shown} to ${now}`;
+    if (now === was) continue;
+    d.caret(0, b); d.compose(0, 0, was.length, [now], { caret: a + put.length });
+    assert.equal(reads(d), now, why);
+    assert.equal(staying(d.shown(), d.caretAt()), a + put.length, `${why}: the caret`);
+    assert.equal(d.md(), "hello all been\n", why);
+  }
 });
 
 // ---------- saving suggestions
