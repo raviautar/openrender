@@ -171,6 +171,33 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 .note-shape { position: absolute; overflow: visible; pointer-events: none; }
 .note-box { position: absolute; box-sizing: border-box; }
+.note-picture { position: absolute; display: block; object-fit: cover; pointer-events: none; user-select: none; }
+.note-picture.gone { background: var(--hover); outline: 1px dashed var(--line-strong); }
+/* A part that stopped with an error (broken.js): under the bars and the side panels, over the design. */
+.broken-layer { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
+.broken { position: absolute; }
+.broken .bk-box {
+  position: absolute; left: 0; bottom: 0; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 9px; padding: 10px 10px 10px 12px;
+  border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); border-left: 3px solid var(--danger); font-size: 13px; pointer-events: auto;
+}
+.broken .bk-pic { color: var(--danger); padding-top: 1px; }
+.broken .bk-text { min-width: 0; }
+.broken .bk-msg {
+  margin: 2px 0 0; max-height: 84px; overflow: auto; color: var(--ink-2); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+.broken .bk-acts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.broken .bk-acts .btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.broken .bk-open { display: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--danger); color: #fff; box-shadow: var(--shadow-menu); cursor: pointer; pointer-events: auto; }
+.broken.small .bk-open { display: grid; }
+.broken.small .bk-box { display: none; }
+.broken.small.open { z-index: 1; }
+.broken.small.open .bk-box { display: grid; top: 34px; bottom: auto; }
+@media (pointer: coarse) { .broken .bk-acts .btn { height: 40px; } .broken .bk-open { width: 36px; height: 36px; } }
+@media print { .broken-layer { display: none; } }
+body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .broken-layer { display: none; }
+
+.drop-mark { position: fixed; z-index: 60; border: 2px solid var(--accent); border-radius: 6px; background: var(--accent-soft); opacity: 0.7; pointer-events: none; }
 
 .board-label {
   position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; height: 20px; padding-right: 4px;

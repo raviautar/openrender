@@ -412,6 +412,24 @@ test("a snippet as pieces: text stays text, marks never overlap or run out", () 
   assert.equal(F.hitLabel({ kind: "text", where: "" }), "");
 });
 
+test("hosted: a design from a .zip becomes a render of the person's, with a row of its own", async (t) => {
+  const { db, newHost, person } = setup(t);
+  const ann = person("ann"), bob = person("bob");
+  const { id } = (await ann.call("POST", "/api/artifacts", { type: "design", title: "Shop" })).body;
+  await ann.call("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "A" }, html: "<p>Linen</p>" }] });
+  const host = newHost();
+  const out = await host.handle({ method: "GET", url: `/api/artifacts/${id}/export?format=source`, headers: {}, body: null }, ann.ctx);
+  assert.equal(out.status, 200, out.body.toString().slice(0, 200));
+  const r = await host.handle({ method: "POST", url: "/api/artifacts/import?title=x", headers: { "content-type": "application/zip" }, body: out.body }, bob.ctx);
+  const made = JSON.parse(r.body.toString());
+  assert.equal(r.status, 201, JSON.stringify(made));
+  assert.equal(made.title, "Shop");
+  const row = db.rows.find((x) => x.id === made.id);
+  assert.equal(row.owner_id, "bob");
+  assert.equal((await bob.call("GET", `/api/artifacts/${made.id}/canvas`, null, newHost())).body.canvas.boards["A.dc.html"].title, "A");
+  assert.equal((await ann.call("GET", `/api/artifacts/${made.id}`)).status, 404);
+});
+
 // ---------- two instances of the site, one render: an edit answered as saved is saved, once
 
 // Ann's client, whose next saves of a render wait for before(), which is told which save it is.

@@ -2,13 +2,15 @@
 // whiteboard), with comments pinned on it and a chat with the agent beside it.
 // Live from /api/events.
 
+import { importItem } from "./design-files.js";
+import { initBroken } from "./broken.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, MENU_ORDER, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
 import { initPanel } from "./panel.js";
 import { initFind, boardWords } from "./find.js";
-import { openShare, exportItems, exportPng, downloadBoardHtml, serverInfo } from "./share.js";
+import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { openShortcuts, guidesOn, setGuides, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { initTimer } from "./timer.js";
@@ -101,6 +103,7 @@ async function start() {
     });
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => findInDesign(q, D) });
+    showBroken(design);
   } else if (A.type === "whiteboard") {
     await threads.load();
     design = await import("./whiteboard.js");
@@ -125,6 +128,7 @@ async function start() {
     panel = initPanel(design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => design.findIn(q) });
+    showBroken(design);
   } else if (A.type === "doc") {
     // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before
     // showing the text (it shows the title alone meanwhile).
@@ -161,6 +165,7 @@ async function start() {
     chat = initChat(threads, { onPanel });
     design = await mod.startDash(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({ search: (q) => design.findIn(q) });
+    showBroken(design);
   } else if (A.type === "design-system") {
     await threads.load();
     const mod = await import("./ds.js");
@@ -211,6 +216,13 @@ function versionHash() {
   if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
   if (A.type === "slides") { const s = design?.current?.(); return s ? `#slide-${encodeURIComponent(s.id || s)}` : ""; }
   return "";
+}
+
+// The panel on an artboard, a slide or a dashboard whose script threw (broken.js). on: the kind's own page.
+function showBroken(on) {
+  const b = on.broken?.();
+  if (!b || SHOWN_VERSION || new URLSearchParams(location.search).has("export")) return;
+  b.follow(initBroken({ parts: b.parts, area: b.area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
 }
 
 // ---------- comments, chat and the side panel: one panel on the right at a time
@@ -301,6 +313,7 @@ function exportCtx() {
   const D = A.type === "design" ? design.editorApi : null;
   return {
     type: A.type,
+    id: A.id,
     // While a board plays, the screen on show is what is exported (its page too: a link may have gone to another).
     page: () => {
       if (!D) return window.openRender?.view?.page;
@@ -318,7 +331,6 @@ function exportCtx() {
     playing: () => !!D?.play?.file,
     boards: () => (D && !D.inside?.active && !D.play?.file ? D.E.selection().filter((k) => k.startsWith("b:")).map((k) => k.slice(2)) : []),
     png: (what, name) => exportPng(A.id, what, name),
-    html: (file) => downloadBoardHtml(D.boardUrl(file), file),
   };
 }
 
@@ -403,11 +415,11 @@ function bindBar() {
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
     $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
-    $("#new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
+    $("#new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, [...MENU_ORDER.map((t) => ({
       label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
       disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
       onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
-    }))));
+    })), "-", importItem()]));
   }
 }
 

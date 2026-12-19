@@ -140,7 +140,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       if (!n) return "Note";
       if (n.kind === "sticky") return n.text ? `Sticky note “${n.text.split("\n")[0].slice(0, 24)}”` : "Sticky note";
       if (n.kind === "title1") return n.text ? `“${n.text.slice(0, 24)}”` : "Text";
-      return { rect: "Rectangle", oval: "Ellipse", arrow: "Arrow", line: "Line", pen: "Drawing" }[n.kind] || "Note";
+      return { rect: "Rectangle", oval: "Ellipse", arrow: "Arrow", line: "Line", pen: "Drawing", image: "Picture" }[n.kind] || "Note";
     }
     if (a.item) {
       const it = host.item?.(a.item);

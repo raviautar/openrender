@@ -97,7 +97,7 @@ node server.mjs          # http://localhost:4321  (or: node server.mjs 5000)
   </tr>
 </table>
 
-**Designs** (at the top) are pages of boards, each a real HTML page, with stickies, arrows and shapes around them, a Play mode, tweaks and PNG export.
+**Designs** (at the top) are pages of boards, each a real HTML page, with stickies, arrows and shapes around them, a Play mode, tweaks, and export to a single HTML file, PowerPoint, PDF or PNG.
 
 ## How it works
 
