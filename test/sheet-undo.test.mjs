@@ -153,3 +153,12 @@ test("undo goes to where my cells are after someone else put in or took out rows
     }
   }
 });
+
+test("undo brings back a removed table whose place another one had taken", () => {
+  const m = book();
+  applySheetOps(m, [{ op: "table.add", id: "t1", range: "A1:B4" }, { op: "table.add", id: "t2", range: "A7:B9" }]);
+  const before = sorted(m);
+  const done = applySheetOps(m, [{ op: "table.remove", table: "t1" }, { op: "table.update", table: "t2", range: "A1:B3" }]);
+  applySheetOps(m, clone(done.undo));
+  assert.deepEqual(sorted(m), before);
+});

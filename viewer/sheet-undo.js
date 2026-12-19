@@ -116,9 +116,9 @@ export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
     S[kind] = { ...S[kind] };
     if (isObj(next) && !filled(next)) delete S[kind][k]; else S[kind][k] = next;
   });
-  // What goes, goes first: a part that comes back may take its place.
-  for (const kind of LISTS) for (const going of [true, false]) each(kind, (k, w, n) => {
-    if ((w == null) !== going) return;
+  // What goes, goes first, then what only changes: a part that comes back may take the place either leaves.
+  for (const kind of LISTS) for (const turn of ["goes", "changes", "comes"]) each(kind, (k, w, n) => {
+    if (turn !== (w == null ? "goes" : n == null ? "comes" : "changes")) return;
     const map = listMap(S[kind]), cur = map.get(k);
     const next = revert(cur?.x ?? null, w, n);
     if (same(cur?.x ?? null, next)) return;
