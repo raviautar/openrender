@@ -365,6 +365,7 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
   align-items: center; background: var(--stage); overflow: hidden;
 }
 #play-stage[hidden] { display: none; }
+#play-stage:focus { outline: none; box-shadow: none; }
 #play-stage:fullscreen { top: 0; }
 .play-holder { position: relative; flex: none; height: 100%; background: #fff; overflow: hidden; }
 .play-holder.fit { box-shadow: 0 0 0 1px var(--board-edge), 0 6px 24px rgba(21, 32, 56, 0.08); }

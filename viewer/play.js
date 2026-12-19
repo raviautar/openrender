@@ -160,6 +160,7 @@ export function initPlay(D) {
     const was = P.file;
     P.file = file;
     P.page = D.pageOf(b);      // where back goes, also once the board is gone (an agent deleted it)
+    if (!was) { P.came = document.activeElement; stageEl.tabIndex = -1; }
     document.body.classList.add("play-open");
     document.body.classList.toggle("play-fill", P.fill);
     stageEl.hidden = false;
@@ -178,6 +179,8 @@ export function initPlay(D) {
       holder.replaceChildren(frame);
       P.frame = frame;
     }
+    // The keyboard is in the screen shown, and back where it was once that closes.
+    if (!was) stageEl.focus?.({ preventScroll: true });
     layout();
   }
 
@@ -223,6 +226,8 @@ export function initPlay(D) {
     left.hidden = right.hidden = true;
     document.body.classList.remove("play-open", "play-fill", "play-changing");
     if (document.fullscreenElement === stageEl) document.exitFullscreen?.().catch?.(() => {});
+    if (P.came?.isConnected && P.came !== document.body) P.came.focus?.({ preventScroll: true });
+    P.came = null;
   }
 
   // ← : back to the canvas, on the board's page.
