@@ -482,3 +482,15 @@ test("keys of a word being composed are the keyboard's: a section's name is not 
   assert.equal(p.cur.id, "b");
   done(p);
 });
+
+test("Play shows the words typed just before it", async () => {
+  const p = await deck();
+  await p.type([0], "Typed just now");
+  p.in(() => p.deck.present({ mode: "window" }));
+  const shown = () => p.all(".player iframe").map((f) => f.contentWindow).find((w) => /slide-a/.test(w.src || ""));
+  await until(() => shown()?.text);
+  assert.match(shown().text, /Typed just now/);
+  p.key("Escape");
+  assert.equal(p.$(".player"), null);
+  done(p);
+});

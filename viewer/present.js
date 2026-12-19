@@ -14,7 +14,7 @@ const MS = 520;
 export const composing = (e) => !!e.isComposing || e.keyCode === 229;
 
 // A slide's frame, loaded ?present (placeholders hidden), and a promise that it is drawn.
-function slideFrame(id, file, w, h, v = 0) {
+function slideFrame(id, file, w, h, after = null) {
   const f = document.createElement("iframe");
   f.setAttribute("sandbox", "allow-scripts");
   f.setAttribute("scrolling", "no");
@@ -22,7 +22,7 @@ function slideFrame(id, file, w, h, v = 0) {
   f.width = w;
   f.height = h;
   f.title = "Slide";
-  f.src = `/a/${enc(id)}/files/project/${enc(file)}?present=1&v=${v}`;
+  const load = () => { f.src = `/a/${enc(id)}/files/project/${enc(file)}?present=1`; setTimeout(() => { removeEventListener("message", on); done(false); }, 5000); };
   let done;
   f.ready = new Promise((r) => { done = r; });
   const on = (ev) => {
@@ -31,7 +31,7 @@ function slideFrame(id, file, w, h, v = 0) {
     done(true);
   };
   addEventListener("message", on);
-  setTimeout(() => done(false), 5000);
+  if (after) after.then(load); else load();
   return f;
 }
 
@@ -116,8 +116,10 @@ export const canPresenterView = () => !(matchMedia("(hover: none) and (pointer: 
 const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 
 // The audience view. mode: "full" (full screen), "window" (this window), "presenter" (this window, driven by a
-// presenter window opened for it).
-export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, onExit = () => {} }) {
+// presenter window opened for it). saved: a promise that the words just typed on a slide are written; the slides load
+// after it, or after 2 s.
+export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {} }) {
+  const after = saved && Promise.race([saved.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const list = shownOf(deck).length ? shownOf(deck) : deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === start));
   if (start && at === 0 && list[0]?.id !== start) {
@@ -152,7 +154,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
 
   function frameOf(s) {
     let f = frames.get(s.id);
-    if (!f) { f = slideFrame(id, s.file, w, h); f.className = "pl-frame"; boxEl.append(f); frames.set(s.id, f); }
+    if (!f) { f = slideFrame(id, s.file, w, h, after); f.className = "pl-frame"; boxEl.append(f); frames.set(s.id, f); }
     return f;
   }
   // Keep this slide and its neighbours loaded.

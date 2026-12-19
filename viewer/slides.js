@@ -1488,9 +1488,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   function present({ mode = "full", from = S.cur } = {}) {
     if (!slides().length) { toast("Add a slide first"); return; }
+    // The words just typed on a slide are written first; the show opens at once (full screen needs the click).
+    const saved = finishTyping();
+    saveNotes();
     inside.exit();
     S.presenting = true;
     openPlayer({
+      saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
       notes: pref("oa-present-notes", "off") === "on",
       onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); },
