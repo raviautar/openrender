@@ -295,6 +295,19 @@ test("the last of two writes goes back alone, also after somebody put a row in a
   assert.deepEqual([(await cells()).B5.v, (await cells()).B6.v], [3, 4]);
 });
 
+test("cells the agent moved, and somebody took out the column they came from: undo asks before it drops them", async () => {
+  const at = `/api/artifacts/${(await call("POST", "/api/artifacts", { type: "sheet", title: "T" })).v.id}`, by = { as: "agent", name: "agent" };
+  const ops = async (list, who = {}) => assert.equal((await call("POST", `${at}/sheet/ops`, { ops: list, ...who })).status, 200);
+  await ops([set("A2", "mine"), set("C5", "old")]); await ops([{ op: "cells.copy", sheet: "s1", from: "A2", to: "C5", cut: true }], by); await ops([{ op: "cols.delete", sheet: "s1", at: 1 }]);
+  const undo = (more) => call("POST", `${at}/agent/changes/latest/undo`, { ...by, ...more }), b5 = async () => (await call("GET", `${at}/sheet`)).v.sheets.s1.cells.B5.v;
+  const r = await undo();
+  assert.equal(r.status, 409);
+  assert.match(JSON.stringify(r.v.overlaps), /moved here from a place that was deleted since/);
+  assert.equal(await b5(), "mine");
+  assert.equal((await undo({ overlaps: "keep" })).status, 200);
+  assert.equal(await b5(), "mine");
+});
+
 test("a table the agent sorted: what the person writes in a row goes back with that row", async () => {
   const r = await served(LIST, ["agent", SORT], ["me", set("B2", 44), set("C2", "about d")]);
   assert.deepEqual([r.status, r.cells.A2.v, r.cells.B2.v, r.cells.A5.v, r.cells.B5.v, r.cells.C5.v], [200, "a", 1, "d", 44, "about d"]);

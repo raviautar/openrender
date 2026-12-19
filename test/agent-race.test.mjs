@@ -6,6 +6,8 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { people } from "./over-cases.mjs";
 import { ToolError } from "../mcp/tools.mjs";
@@ -17,6 +19,7 @@ after(async () => { await S.stop(); });
 
 function chance(seed) { let a = seed * 2654435761 >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const wordsOf = (text) => new Set(String(text).match(/\b[PABS]\d+x\b/g) || []);
+const timesOf = (text) => { const out = new Map(); for (const [x] of String(text).matchAll(/\b[PABS]\d+x\b/g)) out.set(x, (out.get(x) || 0) + 1); return out; };
 const html = (t) => `<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc>${t.map((x) => `<p>${x}</p>`).join("\n")}</x-dc></body></html>`;
 const inHtml = (s) => [...String(s).matchAll(/<p>([^<]*)<\/p>/g)].map((m) => m[1]);
 
@@ -177,10 +180,10 @@ async function run(kind, seed) {
   let count = 0;
   const w = (who) => () => `${who}${++count}x`;
   const id = await kind.start(me, w("S")), log = [];
-  const agents = ["A", "B"].map((name) => ({ name, at: agent({ name: pick(["Claude", name]) }), known: new Set(), mem: null, readAt: -1, calls: [] }));
+  const agents = ["A", "B"].map((name) => ({ name, at: agent({ name: pick(["Claude", name]) }), known: new Set(), put: new Set(), mem: null, readAt: -1, calls: [] }));
   const took = new Map();      // a word -> who took it out last, and when
   let t = 0;
-  const words = () => wordsOf(holds(id));
+  const words = () => timesOf(holds(id)), keys = (m) => [...m.keys()];
   const bad = (m) => assert.fail(`${kind.type} seed ${seed}: ${m}\n${log.join("\n")}`);
   for (; t < STEPS; t++) {
     const was = words(), who = pick(["P", "P", "A", "A", "B", "B", "A", "B"]);
@@ -188,8 +191,8 @@ async function run(kind, seed) {
       const i = n(kind.person.length);
       try { await kind.person[i]({ me, id, now: await kind.state(me, id), w: w("P"), pick, n }); } catch (e) { if (!(e instanceof ToolError)) throw e; }
       const now = words();
-      for (const x of was) if (!now.has(x)) took.set(x, { who: "P", t });
-      log.push(`${t} P ${i}: -${[...was].filter((x) => !now.has(x))} +${[...now].filter((x) => !was.has(x))}`);
+      for (const x of keys(was)) if (!now.has(x)) took.set(x, { who: "P", t });
+      log.push(`${t} P ${i}: -${keys(was).filter((x) => !now.has(x))} +${keys(now).filter((x) => !was.has(x))}`);
       continue;
     }
     const a = agents.find((x) => x.name === who), does = !a.mem || r() < 0.25 ? "read" : r() < 0.15 ? "undo" : "write";
@@ -218,23 +221,29 @@ async function run(kind, seed) {
       const code = /confirm: "(\w+)"/.exec(res.s)?.[1];
       if (code && r() < 0.4) { ahead = /what is (in|on) /.test(res.s) ? "file" : "words"; for (const x of wordsOf(res.s)) a.known.add(x); log.push(`${t} ${who} refused, goes ahead`); res = await call(what[0], { ...what[1], confirm: code }); }
     }
-    const now = words(), gone = [...was].filter((x) => !now.has(x)), back = [...now].filter((x) => !was.has(x));
+    const now = words(), gone = keys(was).filter((x) => !now.has(x)), back = keys(now).filter((x) => !was.has(x));
+    // Words of others it copied or wrote again itself: its undo takes those away.
+    if (does === "write") for (const [x, k] of now) if (k > (was.get(x) || 0)) a.put.add(x);
     log.push(`${t} ${who} ${what[0]} ${JSON.stringify(what[1])} ${res.no ? `REFUSED ${res.s.slice(0, 160).replace(/\n/g, " ")}` : ""}: -${gone} +${back}`);
     if (res.no && (gone.length || back.length)) bad("refused, and something was written all the same");
     const told = wordsOf(res.s);
+    // Cells it cut and pasted: undone, the words are where they were, also when somebody took out the row they went to.
+    if (!res.no && what[1].ops?.some((o) => o.cut)) a.cut = true;
     for (const x of gone) {
       const file = ahead === "file" || /what is (in|on) /.test(res.s);      // a file is named, not quoted
-      if (does === "undo" ? x[0] !== who : x[0] !== who && !a.known.has(x) && !told.has(x) && !file) bad(`${x} went with ${who}'s ${does}, and ${who} was never shown it`);
+      if (does === "undo" ? x[0] !== who && !a.put.has(x) : x[0] !== who && !a.known.has(x) && !told.has(x) && !file) bad(`${x} went with ${who}'s ${does}, and ${who} was never shown it`);
       took.set(x, { who, t });
     }
     for (const x of back) {
       const last = took.get(x);
       if (!last || does === "undo" && last.who === who) continue;
+      if (does === "undo" && a.cut) continue;
       if (does === "undo") bad(`${x} came back with ${who}'s undo, and ${last.who} took it out`);
       if (!ahead && last.who !== who && last.t > a.readAt && !(a.known.has(x) && told.has(x))) bad(`${x} came back with ${who}'s write, after ${last.who} took it out`);
     }
     for (const x of told) a.known.add(x);
   }
+  fs.rmSync(path.join(S.dataDir, "artifacts", id), { recursive: true, force: true });      // thousands of them would fill a disk
 }
 
 const KINDS = { whiteboard: board, design, slides, doc, sheet, dashboard: dash, "design-system": system };
