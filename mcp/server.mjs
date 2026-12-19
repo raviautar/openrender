@@ -13,6 +13,7 @@
 // replies to comments are signed with; else the MCP client's name).
 
 import readline from "node:readline";
+import crypto from "node:crypto";
 import { start, publicBase, DEFAULT_PORT, defaultDataDir, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
 
@@ -134,20 +135,22 @@ const timedOut = (e) => e?.name === "TimeoutError" || e?.cause?.name === "Timeou
 const neverSent = (e) => ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(e?.cause?.code || e?.code);
 const broke = (e, ms = CALL_MS) => (timedOut(e) ? `OpenRender at ${base} gave no answer in ${Math.round(ms / 1000)} seconds` : `the connection to OpenRender at ${base} broke`);
 
+// One run of this server is one agent at work: two agents of one name keep their changes apart.
+const SESSION = "s" + crypto.randomBytes(8).toString("hex");
 const client = {
   async call(method, p, body, { raw = false, type, ms = CALL_MS } = {}) {
     await whenReady();
     const send = async () => {
       const res = await fetch(base + p, {
         method,
-        headers: { ...AUTH, ...(body == null ? {} : { "content-type": type || "application/json" }) },
+        headers: { ...AUTH, "x-openrender-session": SESSION, ...(body == null ? {} : { "content-type": type || "application/json" }) },
         body: body == null ? undefined : (type ? body : JSON.stringify(body)),
         signal: AbortSignal.timeout(ms),
       });
       if (!res.ok) {
-        let msg = `${res.status} ${res.statusText}`;
-        try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-        throw new ToolError(msg);
+        let data = null, msg = `${res.status} ${res.statusText}`;
+        try { data = await res.json(); if (data.error) msg = data.error; } catch {}
+        throw Object.assign(new ToolError(msg), { data });
       }
       return raw ? Buffer.from(await res.arrayBuffer()) : await res.json();
     };
