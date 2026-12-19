@@ -154,7 +154,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       const node = {
         file, run, src, tag: r ? r.t : s.tag, made: !s,
         locked: r ? !!r.a?.locked : s ? B.attrOf(s, "data-oa-locked") != null : false,
-        words: r ? r.x : B.textOf(s, text).slice(0, 48),
+        words: r ? r.x : B.nameWords(s, text).slice(0, 48),
         display: r ? r.d : lay.display, dir: r ? r.f : lay.dir, kids,
       };
       const rk = r ? r.k : null, sk = s ? B.kids(s) : [];
@@ -187,6 +187,21 @@ export function initInspect(D, { readOnly = false } = {}) {
     } else B.kids(body).forEach((c, i) => nodes.push(make(null, c, [i], [i])));
     if (runTree && runTree.length !== B.kids(body).length) same = false;
     return { file, text, root, nodes, byRun, bySrc, live: !!runTree, same: !!runTree && same };
+  }
+
+  // After words changed: the elements around them are named by them too.
+  async function renamed(file, runs) {
+    const m = await models.get(file)?.catch(() => null), keys = new Map();
+    for (const run of runs) for (let i = 1; i <= run.length; i++) keys.set(pathKey(run.slice(0, i)), run.slice(0, i));
+    const said = m?.live ? await ask(file, "words", { paths: [...keys.values()] }) : null;
+    if (!Array.isArray(said)) return;
+    [...keys.keys()].forEach((k, i) => {
+      const n = m.byRun.get(k);
+      if (!n || typeof said[i] !== "string") return;
+      n.words = said[i];
+      n.name = B.layerName(n.role, n.words);
+    });
+    emit();
   }
 
   // The layers people see: the wrapper of the screen (x-dc) left out, its elements in its place.
@@ -675,6 +690,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       draw();
       emit();
     }
+    if (patch.text != null) renamed(file, targets.map((t) => t.run));
     const res = await write(file, edits);
     if (!res) { D.reloadFrame(file); return false; }
     if (!res.same) record(file, res.before, res.checked, label, merge);
@@ -715,6 +731,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         delete patch.path; delete patch.tag; delete patch.was;
         await ask(file, "apply", { path: node.run, change: patch });
         if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
+        if (patch.text != null) renamed(file, [node.run]);
       }
       return true;
     }
@@ -986,6 +1003,7 @@ export function initInspect(D, { readOnly = false } = {}) {
           return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
         });
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
+        if (res) renamed(file, [m.path]);
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
