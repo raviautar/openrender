@@ -3,7 +3,9 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { startServer } from "./helpers.mjs";
 
 // A request with any headers at all: fetch sets Host and Sec-Fetch-Site itself.
@@ -54,4 +56,21 @@ test("nothing from a frame or another site changes a render's code, so none can 
     }
   }
   assert.equal((await s.req("GET", `${base}/code`)).json.hash, before);
+});
+
+test("a yes given while nobody knows who wrote the code ends with the next change by nobody we know", async (t) => {
+  const s = await setup(t);
+  for (const type of ["html", "data"]) {
+    const { id } = (await s.req("POST", "/api/artifacts", { type, title: "R" })).json;
+    // A copy has no versions yet, so its code was written by nobody we know.
+    const copy = (await s.req("POST", `/api/artifacts/${id}/duplicate`)).json.id;
+    const base = `/api/artifacts/${copy}/runtime`, file = path.join(s.dataDir, "artifacts", copy, "project", type === "html" ? "page.html" : "files/index.html");
+    fs.writeFileSync(file, "<p>one</p>");
+    const hash = async () => (await s.req("GET", base)).json.code.hash;
+    const q = (await s.req("POST", `${base}/ask`, { what: "claude", hash: await hash() })).json;
+    assert.equal((await s.req("POST", `${base}/allow`, { ask: q.ask })).json.allowed, true);
+    assert.equal((await s.req("GET", base)).json.claude, true, type);
+    fs.writeFileSync(file, "<p>somebody else's</p>");
+    assert.equal((await s.req("GET", base)).json.claude, false, type);
+  }
 });
