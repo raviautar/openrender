@@ -155,6 +155,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       const bases = [];
       const read = (p, text, h = d.bases?.[p]) => { if (h) { seen.note(aid, p, h); bases.push(`${p} ${h}`); } return text; };
       const out = [`Dashboard “${a.title}” (${aid}) · ${artifactLink(aid)}`, ""];
+      if (d.old) out.push(`Its totals may be too high: an older OpenRender made this page from the sheet ${d.old.sheet}${d.old.title ? ` (“${d.old.title}”)` : ""} and could count its total rows twice. ${d.old.gone ? "That sheet is gone." : `Tell the person: the page has “Make the numbers again” for them. Or turn_into ${JSON.stringify({ id: d.old.sheet, to: "dashboard" })} makes a new one beside it.`}`, "");
       const says = (k, text) => out.push(d.broken?.[`dash/${k}`] ? `dash/${k}: (can't be read, see below)` : read(`dash/${k}`, `dash/${k}: ${text}`));
       says("meta", JSON.stringify(d.meta));
       says("params", JSON.stringify(d.params));

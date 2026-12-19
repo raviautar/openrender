@@ -689,6 +689,7 @@ export async function startDash(A, ctx = {}) {
 
   function renderSub() {
     if (bare) return;
+    showOld();
     const times = Object.values(S.docs.datasets || {}).map((d) => d.updated?.at).filter(Boolean);
     // a file is as old as when it was added, however often it is read
     for (const [id, r] of S.results) if (r?.at && S.docs.datasets?.[id]?.source?.kind !== "file") times.push(r.at);
@@ -1440,6 +1441,7 @@ export async function startDash(A, ctx = {}) {
     if (S.draftFrame) document.body.classList.add("dx-viewing");
     const name = FORMATS[d.head?.kind] || "Dashboard";
     draftBar.hidden = false;
+    showOld();
     draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · the agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
     draftBar.querySelector(".dx-save")?.addEventListener("click", saveDraft);
     draftBar.querySelector(".dx-discard")?.addEventListener("click", discardDraft);
@@ -1449,6 +1451,7 @@ export async function startDash(A, ctx = {}) {
     S.draft = null;
     keepDraft();
     draftBar.hidden = true;
+    showOld();
     if (!S.versionFrame) document.body.classList.remove("dx-viewing");
     if (S.panel?.kind === "props") renderProps();
     if (S.frame) { checking(S.frame.seq); post(S.frame, { t: "report" }); }
@@ -1474,6 +1477,39 @@ export async function startDash(A, ctx = {}) {
   }
   function remixMenu(anchor, v) {
     openMenu(anchor, [{ head: "Remix as a new draft" }, ...Object.entries(FORMATS).map(([k, l]) => ({ label: l, iconHtml: FI[k], onSelect: () => pickFormat(k, { from: v.id, when: day(v.at) }) }))]);
+  }
+  // ---------- made from a sheet when total rows still counted (lib/dash.mjs oldOf): it says so, and makes the numbers
+  // again when asked, never by itself
+
+  const oldBar = document.createElement("div");
+  oldBar.className = "dx-version dx-oldbar";
+  oldBar.hidden = true;
+  stage.append(oldBar);
+  function showOld() {
+    const old = S.docs.old;
+    const on = !!old && !bare && !S.embed && !S.oldLater && !S.versionFrame && !S.draft;
+    const key = on ? JSON.stringify(old) : "";
+    if (oldBar.dataset.key === key) return;
+    oldBar.dataset.key = key;
+    oldBar.hidden = !on;
+    if (!on) { oldBar.innerHTML = ""; return; }
+    const can = !A.readOnly && !old.gone;
+    const more = old.gone ? " The sheet is gone, so they can’t be made again." : can && old.edited ? " Changes made to this page since go too; Version history keeps them." : "";
+    oldBar.innerHTML = `<span role="status"><b>The totals here may be too high.</b> An older OpenRender made this page from ${old.title ? `“${esc(old.title)}”` : "a sheet"} and could count its total rows twice.${more}</span><span class="grow"></span>`
+      + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">Make the numbers again</button>` : ""}`;
+    oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
+    oldBar.querySelector(".dx-again")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; remake().finally(() => { const b = oldBar.querySelector(".dx-again"); if (b) b.disabled = false; }); });
+  }
+  async function remake() {
+    const from = S.docs.old?.title;
+    if (S.tool === "pencil") setTool("select");
+    await pencilQ;
+    if (S.unsaved) { toast("Your last words on the page aren’t saved yet. Try again in a moment.", { error: true }); return; }
+    let r;
+    try { r = await postDash("remake", {}); } catch (e) { toast(e.message, { error: true }); catchUp(); return; }
+    await catchUp();
+    const undo = async () => { try { await postDash(`versions/${enc(r.before)}/restore`, {}); await catchUp(); toast("The page is as it was"); } catch (e) { toast(e.message, { error: true }); } };
+    toast(`Numbers made again${from ? ` from “${from}”` : ""}. Version history has the page before.`, { ms: 12000, ...(r.before ? { action: { label: "Undo", onClick: undo } } : {}) });
   }
   // change(look) -> look: the one thing the person changed. It shows at once, and is made again on whatever look the
   // dashboard has by the time it is saved.
@@ -1579,7 +1615,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.remade ? `<div class="dp-n">Made the numbers again from the sheet</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }
         try { const data = await req("GET", `${base}/versions/${enc(v.id)}`); p.open = v.id; showVersion(v, data); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -1598,6 +1634,7 @@ export async function startDash(A, ctx = {}) {
     for (const [k, e] of S.cache) if (k.startsWith(`${v.id}|`)) e.old = true;    // on today's data
     S.versionFrame = makeFrame(docs, { version: v.id });
     document.body.classList.add("dx-viewing");
+    showOld();
     const bar = stage.querySelector(".dx-version");
     bar.hidden = false;
     bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span><button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
@@ -1617,6 +1654,7 @@ export async function startDash(A, ctx = {}) {
     S.versionFrame = null;
     document.body.classList.remove("dx-viewing");
     stage.querySelector(".dx-version").hidden = true;
+    showOld();
     if (behind()) redraw();
     if (S.draft) { if (S.draftFrame) S.draftFrame.el.hidden = false; showDraft(); }
   }

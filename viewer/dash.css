@@ -150,7 +150,10 @@ dialog.oa-dialog.dx-edit { width: min(620px, calc(100vw - 32px)); }
 .dx-format.on { background: var(--accent-soft); }
 .dx-format.on svg { color: var(--accent); }
 .dx-format[disabled] { cursor: default; opacity: 0.6; }
-.dx-draftbar b { font-weight: 600; }
+.dx-oldbar { white-space: normal; width: max-content; max-width: min(760px, calc(100% - 32px)); }
+.dx-oldbar > span:first-child { overflow: visible; line-height: 1.4; }
+.dx-oldbar .btn { white-space: nowrap; flex: none; }
+.dx-draftbar b, .dx-oldbar b { font-weight: 600; }
 body.dx-viewing .dx-draftbar:not([hidden]) ~ .dx-version:not([hidden]) { top: 62px; }
 
 /* printing: the page alone, its full height */
