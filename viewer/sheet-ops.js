@@ -445,10 +445,14 @@ function chartFlags(ch, op) {
 export const shiftUndo = (model, ops, move) => carry([move], ops, namesIn(model)).ops;
 // The same for a list of steps {undo}, the next one to undo last. Each step is about the sheet as undoing the ones
 // after it leaves it, so the move is seen from there: below rows I put in, it was higher up before they were.
-export function shiftSteps(model, steps, move) {
+// since: how many of the last steps were made after the move; those stay.
+export function shiftSteps(model, steps, move, since = 0) {
   const names = namesIn(model);
   let moves = [move];
-  for (const s of steps.slice().reverse()) { if (!moves.length) return; const r = carry(moves, s.undo, names); s.undo = r.ops; moves = r.moves; }
+  steps.slice().reverse().forEach((s, i) => {
+    const r = carry(i < since ? [] : moves, s.undo, names);
+    if (i >= since) { s.undo = r.ops; moves = r.moves; }
+  });
 }
 const namesIn = (model) => new Map(model.book.sheets.map((s) => [s.id, s.name]));
 

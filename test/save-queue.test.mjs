@@ -207,7 +207,7 @@ test("a write that fails on disk is not left in the server's memory", async () =
   } finally { await s.stop(); }
 });
 
-test("others hear of a write once, with the rows that moved and the server's run", async () => {
+test("others hear of a write once, with the server's run, and read which rows moved and who moved them", async () => {
   const s = await startServer({ watch: false });
   try {
     const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
@@ -217,8 +217,9 @@ test("others hear of a write once, with the rows that moved and the server's run
     await post(`${at}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[1]] }], client: "x" });
     const mine = (await heard).filter((e) => e.type === "changed");
     assert.equal(mine.length, 2);
-    assert.deepEqual(mine[0].shifts, [{ sheet: "s1", axis: "rows", at: 1, count: 1 }]);
-    assert.equal(mine[0].run, (await get(at)).run);
+    const now = await get(at);
+    assert.deepEqual(now.moves, [{ seq: 1, client: "x", sheet: "s1", axis: "rows", at: 1, count: 1 }]);
+    assert.equal(mine[0].run, now.run);
   } finally { await s.stop(); }
 });
 

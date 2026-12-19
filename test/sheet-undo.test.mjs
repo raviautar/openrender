@@ -206,3 +206,11 @@ test("undo works after someone else gave a tab another name", () => {
   assert.deepEqual(undoneAround([[{ op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B2*2"]] }], [{ op: "cells.clear", sheet: "s2", range: "A2" }], [{ op: "name.remove", name: "Runs" }]], theirs), only(theirs));
   assert.deepEqual(undoneAround([[{ op: "sheet.delete", sheet: "s2" }]], theirs), only(theirs));
 });
+
+test("a step of mine that landed after someone else's rows stays where it is, and the ones before it go along", () => {
+  const m = book();
+  const one = { undo: applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "C3", values: [["one"]] }]).undo };
+  const two = { undo: applySheetOps(m, [{ op: "sheet.rename", sheet: "s1", name: "Log" }]).undo }, three = { undo: applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "C9", values: [["=Log!B3"]] }]).undo };
+  shiftSteps(m, [one, two, three], { sheet: "s1", axis: "rows", at: 0, count: 2 }, 2);
+  assert.deepEqual([one, three].map((s) => Object.keys(s.undo[0].was.cells)), [["C5"], ["C9"]]);
+});

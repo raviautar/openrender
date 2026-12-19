@@ -15,7 +15,7 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, pa
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, shiftUndo, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
@@ -112,8 +112,9 @@ export async function startSheet(A, ctx) {
   for (const b of back.waiting) try { applySheetOps(G.model, b.ops, { values: () => G.engine.value, undo: false }); G.engine.rebuild(); } catch {}
   if (back.saved) toast("Saved what was left from your last visit.");
   if (back.refused.length) toast(`Some changes from your last visit couldn't be saved: ${back.refused[0]}`, { error: true, ms: 8000 });
-  // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent.
-  const SY = { reading: false, seq: first.seq || 0, run: first.run || null, stale: null, retry: null, shifts: [] };
+  // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
+  // moved: the last write whose moved rows and columns our steps back and forward have followed.
+  const SY = { reading: false, seq: first.seq || 0, run: first.run || null, stale: null, retry: null, moved: first.seq || 0 };
   const U = { undo: [], redo: [] };
 
   const h0 = new URLSearchParams(location.hash.slice(1));
@@ -324,14 +325,22 @@ export async function startSheet(A, ctx) {
   const changes = (out) => out.changed.sheets.size > 0 || out.changed.book;
   function send(ops, entry = null) {
     if (!ops.length) return null;
-    const b = Q.add(ops);
+    const b = Q.add(ops, { after: SY.seq, run: SY.run });
     if (entry) entry.batch = b;
     return b;
   }
-  function onSaved(r) {
-    if (r.repeated || r.run !== SY.run) { SY.run = r.run; SY.seq = r.seq; SY.stale = { all: true }; }
+  // The server started anew: it counts from 0, and what was saved before comes before all it counts.
+  function newRun(run) {
+    for (const e of [...U.undo, ...U.redo]) if (e.seq != null) e.seq = -1;
+    SY.run = run; SY.seq = 0; SY.moved = 0; SY.stale = { all: true };
+  }
+  function onSaved(r, batches) {
+    if (r.run !== SY.run) newRun(r.run);
+    // Which write each step was, so it is known what came after it. One answered a second time was in soon after it was made.
+    for (const e of [...U.undo, ...U.redo]) if (batches.includes(e.batch)) e.seq = !r.repeated ? r.seq : e.batch.meta.run === r.run ? e.batch.meta.after : -1;
+    if (r.repeated) { SY.seq = r.seq; SY.stale = { all: true }; }
     else if (!r.unchanged) {
-      if (r.seq !== SY.seq + 1) SY.stale = SY.stale || { all: true };
+      if (r.seq !== Math.max(SY.seq, SY.stale?.seq || 0) + 1) SY.stale = { all: true };   // writes we have not heard of
       SY.seq = Math.max(SY.seq, r.seq);
     }
     if (!Q.size) refetch();
@@ -355,18 +364,13 @@ export async function startSheet(A, ctx) {
   // Another writer's change: read what it touched and take it in, once our own sends are done.
   function onChange(path, evt = {}) {
     if (evt.client === CLIENT) return;
-    if (evt.run && evt.run !== SY.run) { SY.run = evt.run; SY.seq = 0; SY.stale = { all: true }; }
+    if (evt.run && evt.run !== SY.run) newRun(evt.run);
     if (evt.seq && evt.seq <= SY.seq) return;
-    // A version was put back: the steps before it are about a sheet that is gone.
-    if (evt.restored) clearUndo();
-    // Rows or columns put in or taken out: our steps back and forward go to where their cells are now. Edits still
-    // on their way land after it, so they stay as they are.
-    for (const sh of evt.shifts || []) for (const e of [...U.undo, ...U.redo]) if (!Q.pending.includes(e.batch)) e.undo = shiftUndo(G.model, e.undo, sh);
-    SY.shifts.push(...evt.shifts || []);
-    const st = SY.stale || {};
-    SY.stale = evt.book || !evt.sheets || st.all ? { all: true } : { sheets: [...new Set([...(st.sheets || []), ...evt.sheets])] };
+    SY.stale = both(SY.stale, evt.book || !evt.sheets ? { all: true } : { sheets: evt.sheets, seq: evt.seq || 0 });
     if (!Q.size) refetch();
   }
+  // Two lists of what to read as one. seq: the last write we heard of that it is for.
+  const both = (a, b) => (!a ? b : !b ? a : a.all || b.all ? { all: true } : { sheets: [...new Set([...a.sheets, ...b.sheets])], seq: Math.max(a.seq, b.seq) });
   // One read at a time; what changes meanwhile, or can't be read now, is read after.
   async function refetch(force = false) {
     if (force) SY.stale = { all: true };
@@ -379,25 +383,50 @@ export async function startSheet(A, ctx) {
     while (SY.stale && !Q.size) {
       const want = SY.stale;
       SY.stale = null;
-      const later = () => { SY.stale = !SY.stale || want.all || SY.stale.all ? (SY.stale ? { all: true } : want) : { sheets: [...new Set([...want.sheets, ...SY.stale.sheets])] }; };
+      const later = () => { SY.stale = both(SY.stale, want); };
       let d;
       try { d = await req("GET", want.all ? base : `${base}?sheets=${want.sheets.map(enc).join(",")}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
-      if (d.run !== SY.run && !want.all) { SY.run = d.run; SY.seq = d.seq || 0; SY.stale = { all: true }; continue; }
+      if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
+      if (d.seq < SY.seq) { later(); continue; }   // read before an edit of ours that is in by now
+      const here = (G.viewing?.liveModel || G.model).sheets;
+      if (!want.all && d.book.sheets.some((s) => !d.sheets[s.id] && !here[s.id])) { SY.stale = { all: true }; continue; }   // a tab whose own event is still to come
       takeIn(d, want);
-      SY.seq = d.run === SY.run ? Math.max(SY.seq, d.seq || 0) : d.seq || 0;
-      SY.run = d.run;
+      // A read of some sheets says nothing of a write to another one: that one's own event does.
+      SY.seq = Math.max(SY.seq, want.all ? d.seq || 0 : want.seq);
     }
+  }
+  // What others moved since the last read: our steps back and forward go to where their cells are now, but for the
+  // steps that landed after it. model: the sheets as they were.
+  function followMoves(d, model) {
+    const stacks = [U.undo, U.redo];
+    for (const m of d.moves || []) {
+      if (m.seq <= SY.moved || m.client === CLIENT) continue;
+      const before = (e) => e.seq != null && e.seq < m.seq;
+      // A version was put back: the steps before it are about a sheet that is gone.
+      if (m.restored) { clearUndo((e) => !before(e)); continue; }
+      for (const steps of stacks) {
+        shiftSteps(model, steps, m, steps.filter((e) => !before(e)).length);
+        for (const e of steps) if (before(e) && e.sel?.sid === m.sheet) e.sel = { ...e.sel, sel: movedSel(e.sel.sel, m) };
+      }
+      followShift(m);
+    }
+    SY.moved = d.seq || 0;
+    const names = new Map(model.book.sheets.map((s) => [s.id, s.name]));
+    for (const s of d.book.sheets) if (names.has(s.id) && names.get(s.id) !== s.name) for (const steps of stacks) shiftSteps(model, steps, { sheet: s.id, from: names.get(s.id), to: s.name });
   }
   // Rows or columns someone else put in or took out: the cell being typed in, the selection and what was copied go
   // along with their cells.
   function followShift(sh) {
     shiftClip(sh);
+    const k = sh.axis === "rows" ? "r" : "c";
+    if (G.editing?.sid === sh.sheet) G.editing[k] = shiftIndex(G.editing[k], sh.at, sh.count) ?? sh.at;
+    if (G.sid === sh.sheet) G.sel = movedSel(G.sel, sh);
+  }
+  function movedSel(sel, sh) {
     const k = sh.axis === "rows" ? "r" : "c", go = (i) => shiftIndex(i, sh.at, sh.count) ?? sh.at;
-    if (G.editing?.sid === sh.sheet) G.editing[k] = go(G.editing[k]);
-    if (G.sid !== sh.sheet) return;
     const whole = (g) => (k === "r" ? g.r2 >= FULL_R : g.c2 >= FULL_C);
-    G.sel = { ...G.sel, [k]: go(G.sel[k]), end: { ...G.sel.end, [k]: go(G.sel.end[k]) }, ranges: G.sel.ranges.map((g) => {
+    return { ...sel, [k]: go(sel[k]), end: { ...sel.end, [k]: go(sel.end[k]) }, ranges: sel.ranges.map((g) => {
       if (whole(g)) return g;
       const a = go(g[k + "1"]), b = go(g[k + "2"]);
       return { ...g, [k + "1"]: a, [k + "2"]: Math.max(a, b) };
@@ -410,8 +439,8 @@ export async function startSheet(A, ctx) {
     if (same) { const d = g.r1 - clip.g.r1; if (clip.skip.skip) clip.skip = { skip: clip.skip.skip.map((r) => r + d) }; clip.g = g; if (G.copied) G.copied = { sid: clip.sid, g }; } else { clip = null; G.copied = null; }
   }
   function takeIn(d, want) {
-    for (const sh of SY.shifts.splice(0)) followShift(sh);
     const model = G.viewing ? G.viewing.liveModel : G.model;
+    followMoves(d, model);
     const bookChanged = JSON.stringify(d.book) !== JSON.stringify(model.book);
     let rebuild = bookChanged || want.all;
     const touched = new Map();
@@ -444,7 +473,7 @@ export async function startSheet(A, ctx) {
   // ---------- undo and redo
 
   function snapSel() { return { sid: G.sid, sel: JSON.parse(JSON.stringify(G.sel)) }; }
-  function clearUndo() { for (const e of U.undo) e.toast?.remove(); U.undo = []; U.redo = []; }
+  function clearUndo(stays = () => false) { for (const e of U.undo) if (!stays(e)) e.toast?.remove(); U.undo = U.undo.filter(stays); U.redo = U.redo.filter(stays); }
   // A step back or forward: its ops take back what the step changed and is still so, and give the ops for the way back.
   function step(from, to, verb) {
     const e = from.pop();
