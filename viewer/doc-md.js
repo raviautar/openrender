@@ -1467,7 +1467,7 @@ export function inlineHtml(runs, { footnotes = null, assetUrl } = {}) {
     if (r.b) h = `<strong>${h}</strong>`;
     const st = [];
     if (r.color) st.push(`color:${cssColor(r.color)}`);
-    if (r.bg) st.push(`background:${cssColor(r.bg)}`);
+    if (r.bg) st.push(`background:${cssColor(r.bg, true)}`);
     if (r.font) st.push(`font-family:${cssFont(r.font)}`);
     if (r.size) st.push(`font-size:${Number(r.size)}pt`);
     if (st.length) h = `<span style="${escHtml(st.join(";"))}">${h}</span>`;
