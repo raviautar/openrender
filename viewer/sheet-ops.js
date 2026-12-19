@@ -80,6 +80,16 @@ const fail = (m) => { throw new SheetOpError(m); };
 export const DEFAULT_W = 92;
 export const DEFAULT_H = 23;
 export { CELL_TYPES, CHART_TYPES };
+// What a rule makes a cell look like: {fill, color}, null for what it leaves as it is. One that names neither gets a fill:
+// red for too low, else green.
+export const RULE_FILL = { lt: "#fde2e1" }, RULE_FILL_ELSE = "#dcf3e4";
+const NONE = /^(none|transparent)$/i;
+export function ruleLook(rule) {
+  const color = rule.color || null;
+  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+}
+// The words format_cells has for a style, and how a cell keeps it.
+const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
@@ -777,15 +787,18 @@ const OPS = {
     const S = model.sheets[s.id];
     if (op.type !== undefined && op.type !== null && !CELL_TYPES.includes(op.type)) fail(`type is one of ${CELL_TYPES.join(", ")}, or null`);
     if (op.style != null && (typeof op.style !== "object" || Array.isArray(op.style))) fail("style is an object: {b: true, fill: \"#fde68a\", ...}");
-    for (const k of Object.keys(op.style || {})) if (!STYLE_KEYS.includes(k)) fail(`style keys are ${STYLE_KEYS.join(", ")}`);
+    // in style or beside it, in either spelling
+    const style = {};
+    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
+    for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
       if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete nc.fmt; else nc.fmt = op.fmt; }
-      if (op.style) {
+      if (Object.keys(style).length) {
         const st = { ...(nc.s || {}) };
-        for (const [k, v] of Object.entries(op.style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
+        for (const [k, v] of Object.entries(style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
         if (Object.keys(st).length) nc.s = st; else delete nc.s;
       }
       if (op.type !== undefined) {
@@ -1267,13 +1280,29 @@ const OPS = {
     const rule = op.rule;
     if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     R.meta(s.id);
     const id = op.id && /^[A-Za-z0-9_-]{1,40}$/.test(op.id) ? op.id : rid("f");
     const clean = { kind: rule.kind };
-    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null) clean[k] = rule[k];
+    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
     fitRule(clean, fail);
+    // a number as typed: "10%", "$500", a date
+    if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
+      const n = typeof rule[k] === "string" ? parseInput(rule[k], model.book.locale).v : rule[k];
+      if (typeof n !== "number" || !Number.isFinite(n)) fail(`${rule.kind} compares with a number, not ${JSON.stringify(rule[k])}`);
+      clean[k] = n;
+    }
+    let look = "white to blue, lowest to highest";
+    if (rule.kind !== "scale") {
+      if (rule.fill === null || rule.fill === false) clean.fill = "none";
+      const { fill, color } = ruleLook(clean);
+      if (!fill && !color) fail("the rule changes nothing: give a fill or a color");
+      if (fill && !clean.fill) clean.fill = fill;
+      else if (!fill) delete clean.fill;
+      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`].filter(Boolean).join(", ");
+    } else if (rule.fill || rule.color) look += " (a scale has no colours of its own)";
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
-    return { id };
+    return { id, sheet: s.id, range: rangeText(g), look };
   },
   "cf.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);

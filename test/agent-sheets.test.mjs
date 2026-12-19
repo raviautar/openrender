@@ -13,6 +13,9 @@ import { zip, unzip } from "../lib/zip.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "../mcp/sheet-tools.mjs";
 import { checkPackage } from "./xlsx-strict.mjs";
 import { startServer } from "./helpers.mjs";
+import { findBrowser } from "../lib/thumbs.mjs";
+import { gridOf, gridPart } from "../lib/sheet-look.mjs";
+import { makeTools } from "../mcp/tools.mjs";
 import { downloaded } from "../mcp/file-tools.mjs";
 
 let S, T, count = 0;
@@ -220,8 +223,8 @@ test("conditional formats go to Excel as its own, in a place a sheet takes them,
   assert.equal(Number(dxfs[1]), dxfs[2].split("<dxf>").length - 1);
   assert.match(dxfs[2], /<dxf><font><color rgb="FFB45309"\/><\/font><fill><patternFill patternType="solid"><fgColor rgb="FFFDE68A"\/><bgColor rgb="FFFDE68A"\/>/);
   for (const m of xml.matchAll(/dxfId="(\d+)"/g)) assert.ok(Number(m[1]) < Number(dxfs[1]));
-  const green = { fill: "#dcf3e4" };
-  assert.deepEqual(again.sheets.s1.cf.map(({ range, rule }) => ({ range, rule })), RULES.map(({ range, rule }) => ({ range, rule: rule.kind === "scale" ? rule : { ...green, ...rule } })));
+  const unsaid = (kind) => ({ fill: kind === "lt" ? "#fde2e1" : "#dcf3e4" });
+  assert.deepEqual(again.sheets.s1.cf.map(({ range, rule }) => ({ range, rule })), RULES.map(({ range, rule }) => ({ range, rule: rule.kind === "scale" ? rule : { ...unsaid(rule.kind), ...rule } })));
 });
 
 test("dropdowns go to Excel as lists in their cells, long ones and options with a comma from a hidden sheet, and come back", () => {
@@ -249,7 +252,7 @@ test("what another program wrote: a list from cells, rules ours can't say left o
   put("xl/worksheets/sheet1.xml", "<pageMargins", `<conditionalFormatting sqref="B1:B3 D1"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>1</formula></cfRule><cfRule type="cellIs" dxfId="1" priority="2" operator="lessThan"><formula>9</formula></cfRule><cfRule type="top10" dxfId="0" priority="3" rank="1"/><cfRule type="cellIs" dxfId="0" priority="4" operator="equal"><formula>$A$1</formula></cfRule></conditionalFormatting><dataValidations count="2"><dataValidation type="list" sqref="C1:C2 E5"><formula1>$A$1:$A$3</formula1></dataValidation><dataValidation type="whole" sqref="B1"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations><pageMargins`);
   const m = readXlsx(zip(Object.entries(files).map(([name, data]) => ({ name, data }))));
   assert.deepEqual(m.sheets.s1.cf.map(({ range, rule }) => [range, rule]), [
-    ["D1", { kind: "lt", value: 9, fill: "transparent", color: "#00ff00" }], ["B1:B3", { kind: "lt", value: 9, fill: "transparent", color: "#00ff00" }],
+    ["D1", { kind: "lt", value: 9, color: "#00ff00" }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00" }],
     ["D1", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }], ["B1:B3", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }],
   ]);
   assert.deepEqual(["C1", "C2", "E5"].map((a) => m.sheets.s1.cells[a].options.map((o) => o.label).join()), Array(3).fill("Yes,No,3"));
@@ -368,4 +371,132 @@ test("the sheet tools' words stay short and still say every op", () => {
   }
   assert.match(d, /in rows/);
   assert.match(words, /€#,##0/);
+});
+
+// ---------- 10. a second go at a budget
+
+test("a colour rule shows what it was given: text only, or a fill that fits what it looks for", async () => {
+  const id = await make();
+  const r = await edit(id, { op: "cells.set", at: "A1", values: [[-5], [5]] }, { op: "cf.add", range: "A1:A2", rule: { kind: "lt", value: 0, color: "#A61B0F" } }, { op: "cf.add", range: "A1:A2", rule: { kind: "lt", value: 0 } }, { op: "cf.add", range: "A1:A2", rule: { kind: "gt", value: "10%" } }, { op: "cf.add", range: "A1:A2", rule: { kind: "gt", value: 1, fill: "none", color: "#111111" } });
+  assert.match(r.made[1], /^cf\.add: \w+ on “Sheet1” A1:A2, text #A61B0F$/);
+  assert.match(r.made[2], /fill #fde2e1 \(none was given\)/);
+  assert.match(r.made[3], /fill #dcf3e4 \(none was given\)/);
+  const m = S.app.sheets.read(id), kept = [{ kind: "lt", value: 0, color: "#A61B0F" }, { kind: "lt", value: 0, fill: "#fde2e1" }, { kind: "gt", value: 0.1, fill: "#dcf3e4" }, { kind: "gt", value: 1, color: "#111111" }];
+  assert.deepEqual(m.sheets.s1.cf.map((f) => f.rule), kept);
+  const { files, book: again } = back(book({ op: "cells.set", at: "A1", values: [[-5], [5]] }, ...kept.map((rule) => ({ op: "cf.add", range: "A1:A2", rule }))));
+  assert.match(files["xl/styles.xml"].toString(), /<dxf><font><color rgb="FFA61B0F"\/><\/font><\/dxf>/);
+  assert.deepEqual(again.sheets.s1.cf.map((f) => ({ ...f.rule, ...(f.rule.color ? { color: f.rule.color.toUpperCase() } : {}) })), kept);
+  const no = (rule, re) => assert.throws(() => book({ op: "cf.add", range: "A1", rule }), (e) => e instanceof SheetOpError && re.test(e.message));
+  no({ kind: "lt", value: 0, fill: "none" }, /changes nothing: give a fill or a color/);
+  no({ kind: "gt", value: "much" }, /gt compares with a number, not "much"/);
+  no({ kind: "between", value: 1 }, /value and value2/);
+});
+
+const shown = (m, a, sid = "s1") => createEngine(m).show(sid, Number(/\d+/.exec(a)[0]) - 1, a.charCodeAt(0) - 65).text;
+test("a formula's format: money before percent, percent only when all of it is, a ratio of money plain", () => {
+  const fmt = (range, f) => ({ op: "cells.format", range, fmt: f });
+  const m = book({ op: "cells.set", at: "A1", values: [[1000, 0.25, 3, "$"], [500, 0.1, 4]] }, fmt("A1:A2", "$#,##0"), fmt("B1:B2", "0%"),
+    { op: "cells.set", at: "D1", values: [["=A1*B1+SUM(A1:A2)"], ["=B1*A1"], ["=A1/A2"], ["=B1+B2"], ["=B1*C1"], ["=1-B1"], ["=A1-A2"], ["=COUNT(A1:A2)*2"], ["=SUM(B1:B2)"], ["=B1"], ["=A1/C1"], ["=A1*(1+B1)"], ["=SUMPRODUCT(A1:A2,B1:B2)"]] });
+  const got = Array.from({ length: 13 }, (_, i) => shown(m, `D${i + 1}`));
+  assert.equal(got[0], "$1,750");
+  assert.equal(got[1], "$250");
+  assert.equal(got[2], "2");
+  assert.equal(got[3], "35%");
+  assert.equal(got[4], "0.75");
+  assert.equal(got[6], "$500");
+  assert.equal(got[7], "4");
+  assert.deepEqual([got[8], got[9]], ["35%", "25%"]);
+  assert.match(got[10], /^\$333/);
+  assert.equal(got[11], "$1,250");
+  assert.equal(got[12], "$300");
+  assert.equal(got[5], "75%", "1 - a percent is one");
+});
+
+test("a date worked out from a date looks like it", () => {
+  const m = book({ op: "book.update", locale: "en-GB" }, { op: "cells.set", at: "A1", values: [["2027-04-01"]] }, { op: "cells.format", range: "A1", fmt: "yyyy-mm-dd" },
+    { op: "cells.set", at: "B1", values: [["=A1"], ["=EDATE(A1,1)"], ["=EDATE(B2,1)"], ["=EOMONTH(A1,0)"], ["=A1+7"], ["=DATE(YEAR(A1),MONTH(A1)+1,1)"], ["=A1-A1"], ["=EDATE(\"2027-04-01\",1)"]] });
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((i) => shown(m, `B${i}`)), ["2027-04-01", "2027-05-01", "2027-06-01", "2027-04-30", "2027-04-08", "2027-05-01"]);
+  assert.equal(shown(m, "B7"), "0");
+  assert.equal(shown(m, "B8"), "01/05/2027");
+});
+
+test("a legend writes a long name whole when there is room for it", () => {
+  const name = "Closing cash, with the loan paid back in March", data = { labels: ["a", "b"], series: [{ name, values: [1, 2] }, { name: "Opening", values: [2, 3] }] };
+  assert.match(chartSvg({ type: "line" }, data, { w: 640, h: 300 }), new RegExp(`>${name}</text>`));
+  const narrow = chartSvg({ type: "line" }, data, { w: 200, h: 200 });
+  assert.match(narrow, />Closing[^<]*…<\/text>/);
+});
+
+test("cells.format takes format_cells' words for a style and its own, and keeps one spelling", () => {
+  const m = book({ op: "cells.set", at: "A1", values: [["a", "b", "c"]] }, { op: "cells.format", range: "A1", style: { bold: true, align: "right", valign: "middle", italic: true, underline: true, strike: true } }, { op: "cells.format", range: "B1", style: { b: true, al: "right" } }, { op: "cells.format", range: "C1", bold: true, align: "center" });
+  const c = m.sheets.s1.cells;
+  assert.deepEqual(c.A1.s, { b: true, al: "right", va: "middle", i: true, u: true, st: true });
+  assert.deepEqual(c.B1.s, { b: true, al: "right" });
+  assert.deepEqual(c.C1.s, { b: true, al: "center" });
+  assert.throws(() => book({ op: "cells.format", range: "A1", style: { weight: 7 } }), /style has no weight; its keys are .*bold/);
+});
+
+test("clearing cells says which formulas changed, and when none did", async () => {
+  const id = await make();
+  await edit(id, { op: "cells.set", at: "A1", values: [[10, "=A1*2", "=A2+1", "note"], [20, "=SUM(A1:A2)"]] }, { op: "sheet.add", name: "Plan" }, { op: "cells.set", sheet: "Plan", at: "A1", values: [["=Sheet1!A1+1"]] });
+  const r = await edit(id, { op: "cells.clear", range: "A1" });
+  assert.deepEqual(r.formulas_now, ["“Sheet1”: B1 0, B2 20", "“Plan”: A1 1"]);
+  assert.equal(r.next, undefined);
+  assert.deepEqual((await edit(id, { op: "cells.clear", range: "D1" })).formulas_now, ["no formula's value changed"]);
+  const many = await make();
+  await edit(many, { op: "cells.set", at: "A1", values: [[1], ...Array.from({ length: 80 }, () => ["=A$1"])] });
+  const big = (await edit(many, { op: "cells.clear", range: "A1" })).formulas_now;
+  assert.equal(big.at(-1), "and 20 more");
+});
+
+test("a series whose range leaves the header out takes the name from the cell above, also in Excel", async () => {
+  const rows = [["Item", "x", "Cost"], ["Rent", 1, 900], ["Food", 2, 400]];
+  const m = book({ op: "cells.set", at: "A1", values: rows }, { op: "chart.add", type: "pie", range: "A2:A3,C2:C3" });
+  assert.deepEqual(plotted(m), { labels: ["Rent", "Food"], series: [["Cost", 900, 400]] });
+  const { files, book: again } = back(m);
+  assert.match(files["xl/charts/chart1.xml"].toString(), /<c:tx><c:strRef><c:f>Sheet1!\$C\$1<\/c:f>/);
+  assert.deepEqual(plotted(again), plotted(m));
+  // nothing above to take: the answer says how to name it
+  const r = await edit(await make(), { op: "cells.set", at: "A1", values: [["Rent", 900], ["Food", 400]] }, { op: "chart.add", type: "bar", range: "A1:B2" });
+  assert.match(r.made.at(-1), /Series 1.*; to name it, take the row with the names into the range/);
+});
+
+test("a sheet's picture comes in parts of whole rows and columns, and says what is past it and what is cut off", () => {
+  const long = "Budget for the coffee bar, with everything in it from the first of April";
+  const values = Array.from({ length: 120 }, (_, r) => Array.from({ length: 30 }, (_, c) => r * c));
+  const m = book({ op: "cells.set", at: "A1", values }, { op: "cells.set", at: "A1", values: [[long, null]] }, { op: "freeze", rows: 1, cols: 1 }, { op: "cols.resize", at: "A", size: 120 });
+  const g = gridOf(m, "s1"), opts = { around: [15, 120], side: 1568, tall: 1400 }, first = gridPart(g, { ...opts, part: 1 });
+  assert.ok(first.parts > 3 && first.w <= 1568 && first.h <= 1400, JSON.stringify(first));
+  const notes = first.notes.join("\n");
+  assert.match(notes, /^Rows \d+ to 120 are below this picture: part 2 goes on there$/m);
+  assert.match(notes, /^Columns [A-Z]+ to AD are to the right of this picture: (width \d+ takes them in, or )?part \d+ goes on there$/m);
+  assert.match(notes, /“Budget for the coffee bar.*” in A1 is cut off at the edge of the frozen columns: wrap it, or freeze rows only/);
+  // all parts together are every cell, once
+  const seen = new Set();
+  for (let part = 1; part <= first.parts; part++) {
+    const p = gridPart(g, { ...opts, part }), [a, b] = p.cells.split(":"), rc = (t) => [Number(/\d+/.exec(t)[0]), [.../[A-Z]+/.exec(t)[0]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0)];
+    const [[r1, c1], [r2, c2]] = [rc(a), rc(b)];
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { assert.ok(!seen.has(`${r},${c}`), `${part} ${r},${c}`); seen.add(`${r},${c}`); }
+    if (part > 1) assert.ok(p.x + p.y > 0);
+  }
+  assert.ok(seen.size >= 120 * 30 - 1, String(seen.size));
+  assert.equal(gridPart(g, { ...opts, part: 99 }).part, first.parts);
+  const small = gridPart(gridOf(book({ op: "cells.set", at: "A1", values: [["a", 1]] }), "s1"), opts);
+  assert.deepEqual([small.parts, small.w, small.h, small.notes], [1, 1280, 900, []]);
+});
+
+test("look_at turns a sheet's pages", { skip: !findBrowser(), timeout: 180000 }, async () => {
+  const L = await startServer({ watch: false });
+  try {
+    const call = async (method, p, body) => { const r = await fetch(L.url + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }), d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
+    const tools = makeTools({ client: { call }, link: (p) => p, agent: () => "Tester" }), id = (await call("POST", "/api/artifacts", { type: "sheet", title: "Long" })).id;
+    await tools.run("edit_sheet", { id, ops: [{ op: "cells.set", at: "A1", values: Array.from({ length: 90 }, (_, r) => [`Row ${r + 1}`, r]) }, { op: "freeze", rows: 1 }] });
+    const [one, said] = await tools.run("look_at", { id }), [two, then] = await tools.run("look_at", { id, part: 2 });
+    assert.match(said.text, /part 1 of 2/);
+    assert.match(said.text, /Rows \d+ to 90 are below this picture: part 2 goes on there/);
+    assert.match(then.text, /A\d+:B90, part 2 of 2/);
+    assert.doesNotMatch(then.text, /below this picture/);
+    assert.notEqual(one.data, two.data);
+    if (process.env.KEEP_LOOK) { const fs = await import("node:fs"); fs.writeFileSync(`${process.env.KEEP_LOOK}/1.jpg`, Buffer.from(one.data, "base64")); fs.writeFileSync(`${process.env.KEEP_LOOK}/2.jpg`, Buffer.from(two.data, "base64")); }
+  } finally { await L.stop(); }
 });

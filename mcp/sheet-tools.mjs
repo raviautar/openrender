@@ -144,6 +144,15 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
     }
     return lines;
   }
+  // After a clear: the formulas whose value changed, a line a sheet: ["“Plan”: B9 $1,200, C9 0"].
+  function changedFormulas(r) {
+    if (!r.formulas) return null;
+    if (!r.formulas.length) return ["no formula's value changed"];
+    const by = new Map();
+    for (const f of r.formulas.slice(0, SMALL)) { if (!by.has(f.sheet)) by.set(f.sheet, []); by.get(f.sheet).push(`${f.cell} ${f.text || "(empty)"}`); }
+    const more = r.formulaCount - Math.min(SMALL, r.formulas.length);
+    return [...[...by].map(([sid, l]) => `${called(r, sid)}: ${l.join(", ")}`), ...(more > 0 ? [`and ${more} more`] : [])];
+  }
   // What a small write shows: {"“Budget” A1:E5": [the table's lines]}, or null when it is big or its cells moved after.
   async function smallWrite(aid, r, list) {
     const wrote = r.results.map((x, i) => (["cells.set", "cells.fill", "cells.copy"].includes(list[i].op) ? { i, sheet: x?.sheet, g: parseRange(x?.range) } : null)).filter(Boolean);
@@ -240,11 +249,12 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
         const op = list[i].op, chart = r.charts?.find((c) => c.id === (x?.id ?? list[i].chart));
         if (x?.formula) return `${op}: ${x.at} on ${x.name ? `“${x.name}” (${x.sheet})` : x.sheet} ${x.formula}`;
         if (chart && op.startsWith("chart.")) return `${op}: ${chart.id} on ${called(r, chart.sheet)}, ${chart.plots}`;
+        if (x?.look) return `${op}: ${x.id} on ${called(r, x.sheet)} ${x.range}, ${x.look}`;
         if (!x || !(x.id || x.range)) return null;
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
-      const errors = errorLines(r), shows = await smallWrite(aid, r, list);
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), ...(r.note ? { note: r.note } : {}), url: artifactLink(aid), ...(shows ? {} : { next: "get_sheet shows the result" }) });
+      const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r);
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), ...(r.note ? { note: r.note } : {}), url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
   return { handlers };

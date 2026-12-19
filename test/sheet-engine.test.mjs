@@ -266,6 +266,6 @@ test("a reference to a formula on another sheet shows the format that formula ta
   const e = engineOf(model);
   assert.equal(e.fmtOf("s1", 3, 1), "$#,##0.00");
   assert.equal(e.fmtOf("s2", 0, 0), "$#,##0.00");
-  assert.equal(e.fmtOf("s2", 0, 1), null);
+  assert.equal(e.fmtOf("s2", 0, 1), "$#,##0.00");
   assert.equal(e.fmtOf("s2", 0, 2), null);
 });

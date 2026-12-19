@@ -105,7 +105,10 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   for (const vec of labelCol ? vecs.slice(1) : vecs) {
     const values = rowsIn.map((i) => { const v = val(vec, i); return typeof v === "number" ? v : typeof v === "boolean" ? Number(v) : null; });
     if (!values.some((v) => v != null)) continue;
-    series.push({ name: head ? txt(vec, 0) || (byRows ? String(vec.k + 1) : colName(vec.k)) : `Series ${series.length + 1}`, values, col: vec.k, vec });
+    // a range from under the names: the word right above the numbers (before them, for a row) names them all the same
+    const over = !head && chart.head == null && vec.at[0] > 0 ? vec.at[0] - 1 : null, at = byRows ? [vec.k, over] : [over, vec.k];
+    const above = over != null && isText(engine.value(vec.sid, ...at)) ? over : null;
+    series.push({ name: head ? txt(vec, 0) || (byRows ? String(vec.k + 1) : colName(vec.k)) : above != null ? engine.show(vec.sid, ...at).text : `Series ${series.length + 1}`, values, col: vec.k, vec, ...(above != null ? { above } : head ? {} : { unnamed: true }) });
   }
   // a scatter's x values: the first numeric column, when there is no label column
   const xNumbers = !labelCol && series.length > 1 ? series[0].values : null;
@@ -144,17 +147,25 @@ export function chartWords(chart, d) {
   const some = (list, n) => (list.length <= n ? list.join(", ") : `${list.slice(0, n - 1).join(", ")}, … ${list.at(-1)}`);
   const ys = d.xNumbers && chart.type === "scatter" ? d.series.slice(1) : d.series;
   const over = d.labelCol ? `${d.labels.length} label${d.labels.length === 1 ? "" : "s"} (${d.labels.length > 1 ? `${d.labels[0]} … ${d.labels.at(-1)}` : d.labels[0]})` : `${d.labels.length} point${d.labels.length === 1 ? "" : "s"} without labels`;
-  if (chart.type === "pie") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}`;
-  return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}`;
+  const unnamed = d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "";
+  if (chart.type === "pie") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}`;
+  return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}${unnamed}`;
 }
 
-// The legend's items in lines that fit w: [[{i, name, x}]]. At most as many lines as leave the plot most of h; the last one
-// then ends in how many more there are.
+// The legend's items in lines that fit w: [[{i, name, x}]]. At most as many lines as leave the plot most of h. Names stand
+// whole where they fit in those lines, else cut; when that is not enough, the last line ends in how many more there are.
 function legendLines(items, w, h) {
-  const most = Math.max(1, Math.floor((h * 0.4 - 8) / LEGEND_LINE)), lines = [[]];
+  const most = Math.max(1, Math.floor((h * 0.4 - 8) / LEGEND_LINE));
+  let lines = null;
+  for (const longest of [w - 38, 260, 140]) if (!(lines = legendTry(items, w, most, Math.min(longest, w - 38))).at(-1).at(-1).more) break;
+  return lines;
+}
+const cutTo = (name, wide) => { if (textWidth(name, 11) <= wide) return name; let s = name; while (s.length > 1 && textWidth(s + "…", 11) > wide) s = s.slice(0, -1); return s.replace(/[\ud800-\udbff]$/, "").trimEnd() + "…"; };
+function legendTry(items, w, most, longest) {
+  const lines = [[]];
   let x = 14;
   for (const [k, [n, i]] of items.entries()) {
-    const name = String(n).length > 24 ? String(n).slice(0, 23).replace(/[\ud800-\udbff]$/, "") + "…" : String(n), wide = 14 + textWidth(name, 11);
+    const name = cutTo(String(n).slice(0, 400), longest), wide = 14 + textWidth(name, 11);
     if (x > 14 && x + wide > w - 10) {
       if (lines.length === most) { lines.at(-1).push({ more: items.length - k, x }); break; }
       lines.push([]); x = 14;
