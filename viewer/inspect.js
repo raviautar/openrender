@@ -364,12 +364,16 @@ export function initInspect(D, { readOnly = false } = {}) {
     await select(file, items[0].run);
     return true;
   }
-  // What a screen reader is told of it.
+  // What a screen reader is told of it. A picture has its alt text, and a button with only an icon its label.
+  function spoken() {
+    const a = I.info.attrs || {}, words = String(a["aria-label"] || a.alt || "").replace(/\s+/g, " ").trim(), name = describe();
+    return !words || name.includes(words) ? name : `${name.replace(/ (<[^<>]*>|"[^]*")$/, "")} "${words}"`;
+  }
   function tell() {
     if (!I.active || !I.info) return null;
     const here = nth && nth.file === I.file && nth.run === pathKey(I.run) && nth.i >= 0 ? nth : null;
     const r = I.info.rect, title = D.canvas.boards[I.file]?.title;
-    return { key: I.file + "|" + pathKey(I.run), name: describe(), box: { x: r.x, y: r.y, w: r.w, h: r.h }, nth: here ? `${here.i + 1} of ${here.n}` : "", more: [I.node?.locked ? "locked" : "", I.tableSel ? `the ${I.tableSel.kind || "row"} selected` : ""].filter(Boolean).join(", "), in: title || "" };
+    return { key: I.file + "|" + pathKey(I.run), name: spoken(), box: { x: r.x, y: r.y, w: r.w, h: r.h }, nth: here ? `${here.i + 1} of ${here.n}` : "", more: [I.node?.locked ? "locked" : "", I.tableSel ? `the ${I.tableSel.kind || "row"} selected` : ""].filter(Boolean).join(", "), in: title || "" };
   }
   const comment = () => {
     if (!I.active || !D.hooks.commentElement) return false;

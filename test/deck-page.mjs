@@ -69,7 +69,7 @@ function slideFrame(page, frame) {
   const info = (path) => {
     const n = at(path);
     if (!n) return null;
-    const attrs = Object.fromEntries(["class", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].map((k) => [k, B.attrOf(n, k)]).filter(([, v]) => v != null));
+    const attrs = Object.fromEntries(["class", "alt", "aria-label", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].map((k) => [k, B.attrOf(n, k)]).filter(([, v]) => v != null));
     return { path, tag: n.tag, rect: { x: 10, y: 10, w: 100, h: 40 }, style: B.attrOf(n, "style") || "", leaf: !B.kids(n).length, text: wordsAt(path), cs: { ...LOOK }, attrs, inherited: [], kids: B.kids(n).length };
   };
   function stop(keep = true) {

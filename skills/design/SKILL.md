@@ -78,6 +78,14 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 - The next row 300 px below the lowest thing in the row above, stickies included.
 - Variants of one screen go in a row of their own, titled ("Empty state", "Error").
 
+## By keyboard and screen reader
+
+People go through a design with Tab and hear what they land on, so:
+
+- Give every board a title that says which screen it is. The title is what is read out, not the file's name.
+- Boards are read in rows, left to right, then down. Place them in the order they should be read.
+- Inside a board use real elements: `<button>`, `<a>`, `<h1>` to `<h6>`, `<ul>`, `<table>`. Give a picture that says something an `alt`, a decorative one `alt=""`, and a button with only an icon an `aria-label`.
+
 ## What the user makes by hand
 
 The canvas tools write these to canvas.json:

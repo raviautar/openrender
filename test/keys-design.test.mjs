@@ -124,6 +124,25 @@ test("what is selected is read out once it rests: kind, words, size, place, whic
   assert.match(await heard(/Second/), /^Artboard “?Second”?, 400 by 300, at 500, 20, 2 of 4/);
 });
 
+test("a picture is read out with its alt text and an icon button with its label, on an artboard and on a slide", async () => {
+  const html = '<!doctype html><html><body><img src="a.png" alt="A red kite"><button aria-label="Close"></button><img src="b.png" alt=""></body></html>';
+  await design();
+  const d = await post(`/api/artifacts/${page.id}/canvas/ops`, { ops: [{ op: "board.add", file: "P.dc.html", entry: board(1000, 0, "Pictures"), html }] });
+  page.in(() => page.design.onChange(d.path, { client: "agent", rev: d.rev }));
+  await until(() => page.D.canvas.boards["P.dc.html"], "the new artboard");
+  const told = async (file, run) => { await page.in(() => inside().select(file, run)); await until(() => inside().active && inside().state.run.join() === run.join(), "it selected"); return inside().tell().name; };
+  assert.equal(await told("P.dc.html", [0]), 'Image "A red kite"');
+  assert.equal(await told("P.dc.html", [1]), 'Button "Close"');
+  assert.equal(await told("P.dc.html", [2]), "Image <img>");
+  leave();
+  const k = await post("/api/artifacts", { type: "slides", title: "P" });
+  await post(`/api/artifacts/${k.id}/deck/ops`, { ops: [{ op: "slide.add", id: "p", html }] });
+  page = await openDeck(s.url, k.id);
+  page.D_ = page.deck.editorApi;
+  assert.equal(await told(page.cur.file, [0]), 'Picture "A red kite"');
+  assert.equal(await told(page.cur.file, [2]), "Picture");
+});
+
 test("Option+arrow changes the order, Shift+F10 opens the menu on its first row, and Escape gives the focus back", async () => {
   await design();
   focusStage();

@@ -556,6 +556,7 @@ export function createSide(X) {
   function openExport() {
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
+    d.setAttribute("aria-label", "Export");
     d.innerHTML = `<div class="dx-head"><h2>Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dx-sec">Download as</div>
       <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet, with formulas and formats</span></span>${icon("download", 16)}</button>

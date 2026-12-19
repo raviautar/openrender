@@ -91,3 +91,15 @@ test("the dialog shows the type's own list, and the switch only where there are 
     d.close();
   }
 });
+
+test("every dialog the page makes has a name for a screen reader", () => {
+  const dir = new URL("../viewer/", import.meta.url), nameless = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+    const s = fs.readFileSync(new URL(f, dir), "utf8");
+    for (const m of s.matchAll(/createElement\("dialog"\)/g)) {
+      const rest = s.slice(m.index, m.index + 6000), made = rest.slice(0, (rest.indexOf("showModal()") + 1 || 3000));
+      if (!/setAttribute\("aria-label(ledby)?"/.test(made)) nameless.push(`${f}:${s.slice(0, m.index).split("\n").length}`);
+    }
+  }
+  assert.deepEqual(nameless, []);
+});
