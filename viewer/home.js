@@ -417,12 +417,26 @@ function sheetThumb(p) {
   return `<div class="sheet canvas gridsheet" style="--cols:${cols}">${head}${rows}</div>`;
 }
 
+// A chart on a doc's card: its first series, small. A diagram: two boxes and the line between them.
+function artMarks(l) {
+  const n = (x) => Math.max(0, Math.min(1, Number(x) || 0)), v = (l.v || []).slice(0, 12).map(n);
+  const svg = (inner) => `<svg viewBox="0 0 96 30" aria-hidden="true">${inner}</svg>`;
+  if (l.k === "diagram") return svg('<rect class="b" x="2" y="9" width="28" height="12" rx="2"/><rect class="b" x="60" y="9" width="28" height="12" rx="2"/><path class="l" d="M30 15H60M56 12l4 3-4 3"/>');
+  if (!v.length) return "";
+  const at = (x, i) => `${((i + 0.5) * 96 / v.length).toFixed(1)},${(28 - x * 25).toFixed(1)}`;
+  if (l.as === "line") return svg(`<polyline class="l" points="${v.map(at).join(" ")}"/>`);
+  if (l.as === "dots") return svg(v.map((x, i) => `<circle cx="${at(x, i).split(",")[0]}" cy="${at(x, i).split(",")[1]}" r="1.6"/>`).join(""));
+  const w = 96 / v.length;
+  return svg(v.map((x, i) => `<rect x="${(i * w + w * 0.16).toFixed(1)}" y="${(29 - Math.max(0.6, x * 27)).toFixed(1)}" width="${(w * 0.68).toFixed(1)}" height="${Math.max(0.6, x * 27).toFixed(1)}" rx="0.8"/>`).join(""));
+}
+
 // A doc's card: the top of its first tab, small, on a page.
 function docThumb(p) {
   const lines = (p.lines || []).filter((l) => l.t || l.k === "divider");
   const row = (l) => {
     const ind = l.n ? ` style="margin-left:${l.n * 8}px"` : "";
     if (l.k === "divider") return '<hr>';
+    if (l.k === "chart" || l.k === "diagram") return `<div class="dl dl-art"${ind}><div>${esc(l.t)}</div>${artMarks(l)}</div>`;
     const mk = l.k === "bullet" ? "• " : l.k === "number" ? `${l.num || 1}. ` : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
     return `<div class="dl dl-${esc(l.k)}"${ind}>${esc(mk + l.t)}</div>`;
   };

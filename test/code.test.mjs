@@ -156,7 +156,10 @@ test("the frame's document: sandboxed, shut off from this server, the author's l
     const page = await fetch(`${s.url}/a/${a.id}`);
     assert.equal(page.headers.get("content-security-policy").split(";")[0], `frame-src ${s.url}/a/${a.id}/run/ ${s.url}/a/${a.id}`);
     const doc = await s.make("doc");
-    assert.equal((await fetch(`${s.url}/a/${doc.id}`)).headers.get("content-security-policy"), "frame-ancestors 'self'");
+    // A doc's page frames its diagrams and itself, nothing else; a page without frames of its own has only who may frame it.
+    assert.equal((await fetch(`${s.url}/a/${doc.id}`)).headers.get("content-security-policy"), `frame-src ${s.url}/viewer/doc-diagram.html ${s.url}/a/${doc.id}; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`);
+    const sheet = await s.make("sheet");
+    assert.equal((await fetch(`${s.url}/a/${sheet.id}`)).headers.get("content-security-policy"), "frame-ancestors 'self'");
     assert.equal((await s.j("GET", `/a/${doc.id}/run/`)).status, 400);
     const f = await s.make("code");
     assert.equal((await s.j("GET", `/a/${f.id}/run/`)).status, 404);

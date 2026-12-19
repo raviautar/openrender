@@ -10,6 +10,8 @@ import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
+import { isArt } from "./doc-art.js";
+import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
@@ -194,6 +196,8 @@ export function initDocSide(ctx) {
     const deco = (bid) => { if (!decos.has(bid)) decos.set(bid, { marks: [], inserts: [] }); return decos.get(bid); };
     // A comment's words, in one block or over several: a mark in each block with words.
     const markSpan = (at, cls, thread) => {
+      // (On a chart or a diagram the comment is on the whole block.)
+      if (at.bi === at.bi2 && isArt(blocks[at.bi])) { deco(blocks[at.bi].id).marks.push({ start: 0, end: 0, cls, data: { thread } }); return; }
       for (let k = at.bi; k <= at.bi2; k++) {
         const b = blocks[k];
         if (!TEXT_TYPES.includes(b.type)) continue;
@@ -258,8 +262,10 @@ export function initDocSide(ctx) {
       const who = mine(s) ? " mine" : s.author?.kind === "agent" ? " agent" : "";
       let first = null;
       for (const p of s.kind === "group" ? s.parts || [] : [s]) {
+        if (p.swapped && first) continue;          // shown with the block it changes
         const at = placeOf(blocks, p);
         const w = at && draw(s, p, at, on, who);
+        if (at?.swap) ghosts.push({ afterId: blocks[at.bi].id, html: E.renderStatic([{ ...(acceptSwap(blocks[at.bi], p.swap) || { ...blocks[at.bi], text: p.swap.now }), id: undefined }]), cls: "sg-add" + on + who, data: { sg: s.id } });
         if (w && !first) first = w;
       }
       places.push({ kind: "sg", id: s.id, bid: first ? first.bid : null, ...(first?.ghost ? { ghost: true } : {}) });
@@ -806,12 +812,14 @@ export function initDocSide(ctx) {
 
   // ---------- a new comment on the selected words
 
-  function startComment() {
+  // bid: the chart or diagram it is about, when one is picked.
+  function startComment(bid = null) {
+    const art = bid ? E.indexOf(bid) : -1;
     // A draft whose words are gone (on this tab) moves to the words selected now, with what was typed in it.
     let carry = "";
     if (S.draft && (S.draft.text || "").trim() && (!S.draft.tab || S.draft.tab === ctx.tab()) && !draftAt(E.blocks)) {
       const sel0 = E.getSel() || E.restoreSel();
-      if (sel0 && !sel0.collapsed) carry = S.draft.text;
+      if (art >= 0 || sel0 && !sel0.collapsed) carry = S.draft.text;
     }
     // Words typed in another new comment are not thrown away without asking.
     if (!carry && S.draft && (S.draft.text || "").trim()) {
@@ -824,10 +832,11 @@ export function initDocSide(ctx) {
         if (!yes) { reopenDraft(); return; }
         S.draft = null;
         refresh();
-        startComment();
+        startComment(bid);
       });
       return;
     }
+    if (art >= 0) { begin(anchorSpan(E.blocks, art, 0, art, 0), { bi: art, start: 0, bi2: art, end: 0 }, carry); return; }
     const sel = E.getSel() || E.restoreSel();
     if (!sel || sel.collapsed) { toast("Select the words to comment on"); return; }
     const B = E.blocks, txt = (i) => TEXT_TYPES.includes(B[i]?.type), len = (i) => plainOf(B[i]).length;
@@ -840,8 +849,11 @@ export function initDocSide(ctx) {
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
     if (!an.quote.trim()) { toast("Select some words"); return; }
+    begin(an, { bi: ia, start: s, bi2: ib, end: e }, carry);
+  }
+  function begin(an, at, carry) {
     S.draft = { anchor: an, tab: ctx.tab(), text: carry, kept: false };
-    lastAt.set("draft", { ...spotOf(B, { bi: ia, start: s, bi2: ib, end: e }), orig: an.quote.length });
+    lastAt.set("draft", { ...spotOf(E.blocks, at), orig: an.quote.length });
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
@@ -1298,6 +1310,7 @@ export function initDocSide(ctx) {
       ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Google Chrome or Chromium on this computer")}
       ${row("md", "Markdown", "M↓")}
       ${row("html", "HTML", "&lt;/&gt;")}
+      ${row("txt", "Plain text", "Aa")}
       <p class="dx-foot">${ctx.tabs().length > 1 ? `Exports “${esc(ctx.tabTitle())}”. <button type="button" class="link-btn dx-all">Export every tab</button>` : ""}</p>`;
     document.body.append(d);
     let all = false;
@@ -1337,7 +1350,7 @@ export function initDocSide(ctx) {
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
     flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
-    retry() { if (S.sync.size || S.gone.size) later(0); }, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
+    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
     setHideMargin(v) { S.hideMargin = v; renderMargin(); },
     get panelKind() { return S.panel?.kind || null; },
   };

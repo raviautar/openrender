@@ -84,6 +84,29 @@ test("write_doc, get_doc, edit_doc and a new tab", async () => {
   assert.match(got, /Notes/);
 });
 
+test("a chart through the tools: written, one number changed, its id kept, what is wrong said; the page and plain text", async () => {
+  const a = await C.ok("create_artifact", { type: "doc", title: "Numbers" });
+  const chart = "```chart\ntype: line\ntitle: Signups\nid: s1\n\nMonth,People\nJan,40\nFeb,60\n```\n";
+  const w = await C.ok("write_doc", { id: a.id, markdown: `Words.\n\n${chart}` });
+  assert.ok(!w.problems?.length);
+  const e = await C.ok("edit_doc", { id: a.id, edits: [{ find: "Feb,60", replace: "Feb,75" }] });
+  assert.ok(!e.problems?.length);
+  assert.equal(body((await C.tool("get_doc", { id: a.id })).text), `Words.\n\n${chart.replace("Feb,60", "Feb,75")}`);
+  const bad = await C.ok("edit_doc", { id: a.id, edits: [{ append: "```chart\ntype: bar\ntitle: Nothing here\n\nA,B\nx,none\n```" }] });
+  assert.equal(bad.problems.length, 1);
+  assert.equal(bad.problems[0].name, "Nothing here");
+  await C.ok("suggest_doc", { id: a.id, edits: [{ find: "Jan,40", replace: "Jan,41" }] });
+  const got = (await C.tool("get_doc", { id: a.id, suggestions: true })).text;
+  assert.match(got, /Jan,40/);
+  assert.match(got, /41/);
+  await C.ok("set_doc_page", { id: a.id, wide: true });
+  const info = await (await fetch(`${S.url}/api/artifacts/${a.id}/doc`)).json();
+  assert.equal(info.wide, true);
+  const txt = (await C.tool("export_doc", { id: a.id })).text;
+  assert.match(txt, /Signups/);
+  assert.ok(!txt.includes("```"));
+});
+
 test("suggest_doc leaves the text and lists the suggestion", async () => {
   const a = await C.ok("create_artifact", { type: "doc", title: "Review" });
   await C.ok("write_doc", { id: a.id, markdown: "Alpha.\n\nBeta.\n" });

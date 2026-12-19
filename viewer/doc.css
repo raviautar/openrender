@@ -1,4 +1,5 @@
 /* OpenRender doc page: the column, the blocks, the bars over them, the margin cards and the doc's panels. */
+@import url("./doc-art.css");
 @import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap");
 
 :root {
@@ -50,17 +51,19 @@ body.doc-panel-open .subbar { right: 360px; }
 #doc-mode-btn.suggesting { color: var(--doc-ins); }
 
 .doc-wrap {
-  position: relative; display: grid; grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(340px, 1fr);
+  position: relative; display: grid; grid-template-columns: minmax(16px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(340px, 1fr);
   min-height: 100%;
 }
 /* the right column keeps room for a whole margin card (40px + 290px); when the stage narrows, the left side gives way first */
-body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(340px, 1fr); }
+body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(340px, 1fr); }
+/* A wide page (kept with the doc): room for a wide table, chart or diagram. */
+body.doc-wide { --doc-w: 1080px; }
 /* With no card in the margin (no comments, or the comments panel lists them) the words sit in the middle. An old
    version shows no cards: they belong to the doc as it is now. */
 body.doc-viewing-version .doc-margin { visibility: hidden; }
 @media (min-width: 901px) {
-  body.doc-margin-empty .doc-wrap, body.doc-viewing-version .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
-  body.doc-margin-empty.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
+  body.doc-margin-empty .doc-wrap, body.doc-viewing-version .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(16px, 1fr); }
+  body.doc-margin-empty.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(16px, 1fr); }
 }
 .doc-page {
   grid-column: 2; min-width: 0; padding: 56px 20px calc(180px + var(--kb, 0px));
@@ -87,7 +90,7 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 /* Paragraphs read as paragraphs: a gap after a paragraph, list, quote or table, none under a heading, and a list stays
    close to the line that leads into it. Two different lists in a row get a little air so they don't read as one. */
 .doc-blocks .blk[data-type="p"]:not(:first-child):not([style*="--ind"]) { margin-top: 10px; }
-.doc-blocks .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"]) + .blk[data-type="p"] { margin-top: 0; }
+.doc-blocks .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) + .blk[data-type="p"] { margin-top: 0; }
 .doc-blocks .blk[data-type="bullet"]:not([style*="--ind"]) + .blk:is([data-type="number"], [data-type="check"]):not([style*="--ind"]),
 .doc-blocks .blk[data-type="number"]:not([style*="--ind"]) + .blk:is([data-type="bullet"], [data-type="check"]):not([style*="--ind"]),
 .doc-blocks .blk[data-type="check"]:not([style*="--ind"]) + .blk:is([data-type="bullet"], [data-type="number"]):not([style*="--ind"]) { margin-top: 8px; }
@@ -99,17 +102,23 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-blocks.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: "Start typing"; }
 
 .doc-blocks a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+/* What "@" puts in: a person, a tab of this doc or another render, as a quiet chip in the words. */
+.doc-blocks a:is([data-href^="#person="], [data-href^="/a/"], [data-href^="#tab="]:not([data-href*="&h="])) { padding: 0 4px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); text-decoration: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.doc-blocks a[data-href^="#person="] { cursor: default; }
 .doc-blocks code { font: 0.88em/1 ui-monospace, Menlo, Consolas, monospace; background: var(--doc-code); padding: 2px 4px; border-radius: 4px; }
 .doc-blocks s { color: var(--muted); }
 
-.blk[data-type="h1"], .blk[data-type="h2"], .blk[data-type="h3"] { display: flex; align-items: baseline; gap: 6px; }
-.blk[data-type="h1"] .tx, .blk[data-type="h2"] .tx, .blk[data-type="h3"] .tx { font-family: var(--doc-head-font); font-weight: 500; line-height: 1.3; color: var(--ink); min-width: 2px; }
+.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) { display: flex; align-items: baseline; gap: 6px; }
+.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) .tx { font-family: var(--doc-head-font); font-weight: 500; line-height: 1.3; color: var(--ink); min-width: 2px; }
 .blk[data-type="h1"] { margin-top: 26px; } .blk[data-type="h1"] .tx { font-size: 25px; }
 body.doc-title-dup .doc-title { display: none; }
 body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child { margin-top: 0; margin-bottom: 10px; }
 body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-size: 34px; line-height: 1.2; letter-spacing: -0.01em; }
 .blk[data-type="h2"] { margin-top: 20px; } .blk[data-type="h2"] .tx { font-size: 20.5px; }
 .blk[data-type="h3"] { margin-top: 14px; } .blk[data-type="h3"] .tx { font-size: 17px; font-weight: 600; }
+.blk[data-type="h4"] { margin-top: 12px; } .blk[data-type="h4"] .tx { font-size: 15.5px; font-weight: 600; }
+.blk[data-type="h5"] { margin-top: 10px; } .blk[data-type="h5"] .tx { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.blk[data-type="h6"] { margin-top: 10px; } .blk[data-type="h6"] .tx { font-size: 13px; font-weight: 600; color: var(--muted); }
 .doc-blocks .blk:first-child { margin-top: 0; }
 .hfold, .hlink {
   display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--faint); cursor: pointer;
@@ -126,7 +135,7 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .blk[data-type="bullet"], .blk[data-type="number"], .blk[data-type="check"], .blk[data-type="toggle"],
 .blk[data-type="callout"], .blk[data-type="footnote"] { display: flex; align-items: flex-start; }
 .blk .tx { flex: 1; min-width: 0; }
-.blk[data-type="h1"] > .tx, .blk[data-type="h2"] > .tx, .blk[data-type="h3"] > .tx { flex: 0 1 auto; }
+.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) > .tx { flex: 0 1 auto; }
 .blk .mk { flex: none; width: 24px; height: 1.6em; display: inline-grid; place-items: center; color: var(--ink-2); user-select: none; }
 .mk.bul::before { content: "•"; font-size: 1.15em; line-height: 1; }
 .blk[data-lvl="1"] .mk.bul::before { content: "◦"; }
@@ -209,7 +218,7 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 nav.toc { display: flex; flex-direction: column; gap: 2px; padding: 8px 0 8px 12px; border-left: 2px solid var(--line); }
 nav.toc a { color: var(--ink-2); text-decoration: none; font-size: 14px; cursor: pointer; }
 nav.toc a:hover { color: var(--accent); text-decoration: underline; }
-nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; }
+nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc .l4 { padding-left: 46px; } nav.toc .l5 { padding-left: 58px; } nav.toc .l6 { padding-left: 68px; }
 .toc-empty { color: var(--faint); font-size: 13.5px; }
 
 .blk[data-type="image"] figure { margin: 8px 0; }
@@ -378,6 +387,12 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 
 .menu.doc-slash { position: fixed; z-index: 40; width: 240px; max-height: min(360px, 60vh); overflow: auto; }
 .menu.doc-slash button.key { background: var(--hover); }
+.menu.doc-at { width: 280px; }
+.menu.doc-at.emoji { width: 220px; }
+.menu.doc-at .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.doc-at .em { display: inline-grid; place-items: center; width: 20px; font-size: 17px; line-height: 1; }
+.menu.doc-at .avatar.sm { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; flex: none; overflow: hidden; }
+@media (hover: none) { .menu.doc-slash button { min-height: 40px; } }
 
 .doc-card {
   position: fixed; z-index: 40; min-width: 220px; max-width: 340px; padding: 6px; border-radius: 12px; background: var(--surface);
@@ -420,6 +435,9 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 .sc-row.sc-h1 .label { font: 500 19px/1.2 var(--doc-serif); }
 .sc-row.sc-h2 .label { font: 500 16.5px/1.2 var(--doc-serif); }
 .sc-row.sc-h3 .label { font: 600 14.5px/1.2 var(--doc-serif); }
+.sc-row.sc-h4 .label { font: 600 13.5px/1.2 var(--doc-serif); }
+.sc-row.sc-h5 .label { font: 600 12.5px/1.2 var(--doc-serif); color: var(--ink-2); }
+.sc-row.sc-h6 .label { font: 600 12px/1.2 var(--doc-serif); color: var(--muted); }
 .sc-card { width: 250px; }
 .sc-field { display: flex; align-items: center; gap: 8px; padding: 4px 6px; }
 .sc-field > span:first-child { width: 40px; color: var(--muted); }
@@ -454,6 +472,7 @@ body.doc-outline-on .doc-outline-mark { display: none; }
 .ol-tick { color: var(--accent); display: inline-grid; }
 .ol-h { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 4px 8px 4px 30px; border-radius: 7px; color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-h.l2 { padding-left: 44px; } .ol-h.l3 { padding-left: 58px; color: var(--muted); }
+.ol-h.l4, .ol-h.l5, .ol-h.l6 { padding-left: 70px; color: var(--muted); } .ol-h.l5 { padding-left: 80px; } .ol-h.l6 { padding-left: 88px; }
 .ol-h:hover { background: var(--hover); color: var(--ink); }
 .ol-h[aria-current="true"] { color: var(--accent); font-weight: 500; }
 @media (hover: none) { .ol-tab .ol-more { opacity: 0.6; } }
@@ -536,6 +555,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .dx-pdf { color: #fff; background: #d8343b; box-shadow: none; font-size: 9.5px; }
 .dx-md { color: var(--ink); }
 .dx-html { color: var(--accent); }
+.dx-txt { color: var(--ink); font-size: 13px; font-weight: 500; }
 .dx-label { flex: 1; display: flex; flex-direction: column; }
 .dx-note { color: var(--muted); font-size: 12px; }
 .dx-foot { margin: 10px 4px 0; color: var(--muted); font-size: 12.5px; }
@@ -615,7 +635,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 /* A phone with no mouse: the doc reads first. The insert dock shows while you're writing in the doc, not over the
    text you're reading. */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
-  body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock { display: none; }
+  body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock:not(:focus-within) { display: none; }
   /* 16 px words: iPhone Safari zooms the whole page in when you tap into anything editable set smaller */
   .doc-blocks { font-size: 16px; }
 }

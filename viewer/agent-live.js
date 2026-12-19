@@ -205,7 +205,8 @@ export function outliner(type, design) {
 
   if (type === "doc") {
     const E = design.E;
-    const texts = () => E.blocks.map((b) => E.els.get(b.id)?.querySelector(".tx")?.textContent ?? E.els.get(b.id)?.textContent ?? "");
+    // (A chart or a diagram by its own text: what shows is a picture.)
+    const texts = () => E.blocks.map((b) => (b.type === "chart" || b.type === "diagram" ? b.text : null) ?? E.els.get(b.id)?.querySelector(".tx")?.textContent ?? E.els.get(b.id)?.textContent ?? "");
     // Under a folded heading or in a hidden part: the nearest thing above it that shows.
     const elOf = (p) => { let i = blockAt(texts(), p); while (i > 0 && E.els.get(E.blocks[i].id)?.classList.contains("hidden")) i--; return i < 0 ? null : E.els.get(E.blocks[i].id); };
     const here = (p) => !p.tab || p.tab === design.currentTab();

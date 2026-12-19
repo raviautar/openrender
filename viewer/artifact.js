@@ -533,9 +533,9 @@ function hidePins(on) {
 }
 try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.add("hide-pins"); } catch {}
 
-// ⌘/: the keyboard shortcuts.
+// ⌘/: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
 document.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key !== "/" || !A || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (!(e.metaKey || e.ctrlKey) || e.key !== "/" || !A || A.type === "doc" || e.target.closest?.("input, textarea, [contenteditable]")) return;
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });

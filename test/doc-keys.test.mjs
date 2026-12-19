@@ -1,0 +1,90 @@
+// A doc's own keys: folding a section, F6 to the toolbar and back, the extra ways to write, and the list of them.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openDoc, fire, tick, document } from "./doc-dom.mjs";
+import { headingOver, hasSection } from "../viewer/doc-keys.js";
+
+// The page's dialog element: opened, closed, and gone.
+const make = document.createElement.bind(document);
+document.createElement = (tag) => { const el = make(tag); if (tag === "dialog") { el.showModal = () => el.setAttribute("open", ""); el.close = () => { el.removeAttribute("open"); fire(el, "close", { bubbles: false }); }; } return el; };
+
+const press = (d, key, o = {}) => fire(document.activeElement || d.root, "keydown", { key, ...o });
+const shownOf = (d) => d.E.blocks.filter((b) => !d.E.els.get(b.id).classList.contains("hidden")).map((b) => (b.inl || []).map((r) => r.text).join(""));
+const list = () => document.querySelector(".keys-dialog");
+
+test("the section a line is in, and whether a heading has one", () => {
+  const bs = ["p", "h1", "p", "h2", "h2", "h1"].map((type) => ({ type }));
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => headingOver(bs, i)), [-1, 1, 1, 3, 4, 5]);
+  assert.deepEqual([1, 3, 4, 5].map((i) => hasSection(bs, i)), [true, false, false, false]);
+});
+
+test("⌥⌘↵ folds the section, from its heading or from inside it, and opens it again; the text stays as it is", () => {
+  const md = "# One\n\na\n\n## Two\n\nb\n\n# Three\n";
+  const d = openDoc(md);
+  d.caret(0, 1); press(d, "Enter", { metaKey: true, altKey: true });
+  assert.deepEqual(shownOf(d), ["One", "Three"]);
+  press(d, "Enter", { metaKey: true, altKey: true });
+  assert.equal(shownOf(d).length, 5);
+  d.caret(3, 1); press(d, "Enter", { metaKey: true, altKey: true });
+  assert.deepEqual(shownOf(d), ["One", "a", "Two", "Three"]);
+  assert.equal(d.E.getSel().a.bid, d.E.blocks[2].id, "the caret goes to the heading, which stays in sight");
+  d.caret(4, 1); press(d, "Enter", { ctrlKey: true, altKey: true });
+  assert.equal(d.E.els.get(d.E.blocks[4].id).classList.contains("folded"), false, "nothing under it, nothing to fold");
+  assert.equal(d.md(), md);
+});
+
+test("headings 1 to 6, quote, code, strike and indent by key; none of them while suggesting", () => {
+  const d = openDoc("One\n\n- a\n- b\n");
+  d.caret(0, 1);
+  for (let n = 1; n <= 6; n++) { press(d, String(n), { code: `Digit${n}`, metaKey: true, altKey: true }); assert.equal(d.E.blocks[0].type, "h" + n); }
+  press(d, "0", { code: "Digit0", metaKey: true, altKey: true }); assert.equal(d.E.blocks[0].type, "p");
+  press(d, "B", { metaKey: true, shiftKey: true }); assert.equal(d.E.blocks[0].type, "quote");
+  press(d, "B", { metaKey: true, shiftKey: true }); assert.equal(d.E.blocks[0].type, "p");
+  d.caret(2, 1); press(d, "]", { metaKey: true }); assert.equal(d.E.blocks[2].indent, 1);
+  press(d, "[", { metaKey: true }); assert.equal(d.E.blocks[2].indent, 0);
+  d.select(0, 0, 0, 3); press(d, "S", { metaKey: true, shiftKey: true }); assert.match(d.md(), /^~~One~~/);
+  const s = openDoc("One\n", { suggest: true }); s.caret(0, 1);
+  press(s, "B", { metaKey: true, shiftKey: true });
+  assert.equal(s.md(), "One\n");
+  assert.deepEqual(s.said(), ["Switch to Editing to change the kind of line"]);
+});
+
+test("F6: to the bar over picked words, else the one at the bottom; arrows move, Escape and F6 go back", () => {
+  const d = openDoc("One two\n");
+  d.caret(0, 3); press(d, "F6");
+  const first = document.activeElement;
+  assert.ok(first.closest(".doc-dock") === d.bars.dock);
+  press(d, "ArrowRight"); assert.ok(document.activeElement !== first);
+  press(d, "Home"); assert.ok(document.activeElement === first);
+  press(d, "Escape"); assert.ok(document.activeElement === d.root);
+  assert.equal(d.caretAt(), 3);
+  press(d, "F10", { altKey: true }); assert.ok(d.bars.dock.contains(document.activeElement));
+  press(d, "F6", { metaKey: true }); assert.ok(document.activeElement === d.root);
+  d.select(0, 0, 0, 3); d.bars.showBar(d.E.getSel()); press(d, "F6");
+  assert.ok(document.activeElement.closest(".doc-textbar") === d.bars.bar);
+});
+
+test("F6 in a table opens what can be done with it, and Escape goes back to the cell", async () => {
+  const d = openDoc("| a | b |\n| --- | --- |\n| 1 | 2 |\n");
+  d.E.caret(d.E.blocks[0].id, 1, [1, 1]);
+  press(d, "F6");
+  assert.match(document.querySelector(".menu")?.textContent || "", /Delete this row/);
+  press(d, "Escape"); await tick(5);
+  assert.ok(!document.querySelector(".menu"));
+  assert.deepEqual(d.E.getSel().a.cell, [1, 1]);
+});
+
+test("⌘/ opens the docs list while writing, and what it lists is what docs have", () => {
+  const d = openDoc("One\n");
+  d.caret(0, 2); press(d, "/", { code: "Slash", metaKey: true });
+  assert.ok(list());
+  const words = list().textContent;
+  for (const w of ["Heading 1 to 6", "Fold or open the section", "An emoji by name", "Comment on what is selected"]) assert.ok(words.includes(w), w);
+  for (const w of ["Artboard", "Sticky", "Ellipse"]) assert.ok(!words.includes(w), w);
+  list().querySelector(".sh-close").click();
+  assert.ok(!list());
+  assert.ok(document.activeElement === d.root);
+  assert.equal(d.caretAt(), 2, "the caret is where it was");
+  assert.equal(d.md(), "One\n");
+});

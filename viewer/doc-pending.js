@@ -6,7 +6,7 @@ import { intentText, readText } from "./doc-md.js";
 import { EditError, norm, sectionOf } from "./doc-edits.js";
 
 const isPending = (b) => b?.type === "pending";
-const isHeading = (b) => /^h[123]$/.test(b?.type);
+const isHeading = (b) => /^h[1-6]$/.test(b?.type);
 
 // The blocks as they leave the doc: an export, a copy, a card's picture.
 export const withoutPending = (blocks) => blocks.filter((b) => !isPending(b));

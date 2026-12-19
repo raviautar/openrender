@@ -5,9 +5,12 @@
 
 import { icon, esc, openMenu, closeMenu, toast, shownBottom } from "./ui.js";
 import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
+import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
 
+// (A link can be typed with a % that is no address.)
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
   table: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'),
@@ -25,6 +28,14 @@ export const DI = {
   toggle: svg('<path d="m6 7 4 3.5L6 14"/><path d="M13 10.5h7M13 16h7"/>'),
   h1: svg('<path d="M4 6v12M12 6v12M4 12h8M16.5 9 19 7.5V18"/>'),
   h2: svg('<path d="M4 6v12M12 6v12M4 12h8M15.5 9.5c.4-1.3 1.4-2 2.5-2 1.4 0 2.5 1 2.5 2.3 0 2.2-5 4.6-5 8.2h5"/>'),
+  h4: svg('<path d="M4 6v12M12 6v12M4 12h8M19.5 18V7.5l-4.5 7h6.5"/>'),
+  h5: svg('<path d="M4 6v12M12 6v12M4 12h8M20 7.5h-4l-.5 4.6c.6-.5 1.3-.7 2-.7 1.7 0 2.9 1.3 2.9 3.1s-1.3 3.3-3 3.3c-1 0-1.9-.4-2.4-1.2"/>'),
+  h6: svg('<path d="M4 6v12M12 6v12M4 12h8M19.8 7.6c-2.8.4-4.6 3.2-4.6 6.5"/><circle cx="18" cy="14.8" r="2.9"/>'),
+  chart: svg('<path d="M4 20h16"/><path d="M7.5 20v-6M12 20V7M16.5 20v-9" stroke-width="2.8"/>'),
+  diagram: svg('<rect x="3.5" y="9.5" width="6" height="5" rx="1.2"/><rect x="14.5" y="4" width="6" height="5" rx="1.2"/><rect x="14.5" y="15" width="6" height="5" rx="1.2"/><path d="M9.5 12h2.5V6.5h2.5M12 12v5.5h2.5"/>'),
+  at: svg('<circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.5v4.7a2.3 2.3 0 0 0 4.6 0V12a8.2 8.2 0 1 0-3.4 6.6"/>'),
+  emoji: svg('<circle cx="12" cy="12" r="8.2"/><path d="M8.6 14.2c.8 1.2 2 1.9 3.4 1.9s2.6-.7 3.4-1.9M9.3 9.7v.2M14.7 9.7v.2"/>'),
+  timeline: svg('<path d="M3.5 12h17"/><circle cx="7" cy="12" r="1.8" fill="currentColor"/><circle cx="12.5" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/><path d="M7 8.5V5M12.5 19v-3.5M18 8.5V5"/>'),
   h3: svg('<path d="M4 6v12M12 6v12M4 12h8M15.5 8.2c.5-.6 1.4-1 2.3-1 1.4 0 2.5.9 2.5 2.2s-1.1 2.2-2.6 2.2c1.6 0 2.8.9 2.8 2.4s-1.2 2.6-2.8 2.6c-1 0-2-.5-2.5-1.3"/>'),
   text: svg('<path d="M6 6h12M12 6v13"/>'),
   alignLeft: icon("alignLeft", 16), alignCenter: icon("alignCenter", 16), alignRight: icon("alignRight", 16), alignJustify: icon("alignJustify", 16),
@@ -41,8 +52,17 @@ const TOOL_ITEMS = () => [
   { id: "h1", label: "Heading 1", icon: DI.h1, words: "title big" },
   { id: "h2", label: "Heading 2", icon: DI.h2, words: "subtitle" },
   { id: "h3", label: "Heading 3", icon: DI.h3, words: "" },
+  // (more: only listed once something is typed)
+  { id: "h4", label: "Heading 4", icon: DI.h4, words: "", more: true },
+  { id: "h5", label: "Heading 5", icon: DI.h5, words: "", more: true },
+  { id: "h6", label: "Heading 6", icon: DI.h6, words: "", more: true },
   { id: "table", label: "Table", icon: DI.table, words: "grid rows columns" },
+  { id: "chart", label: "Chart", icon: DI.chart, words: "graph bar line area pie scatter numbers data" },
+  { id: "diagram", label: "Diagram", icon: DI.diagram, words: "mermaid flowchart flow gantt sequence mind map picture" },
+  { id: "timeline", label: "Timeline", icon: DI.timeline, words: "mermaid diagram dates plan", more: true },
   { id: "select", label: "Dropdown", icon: DI.select, words: "select choice options" },
+  { id: "at", label: "Person, tab or render", icon: DI.at, words: "@ mention link person tab render date", more: true },
+  { id: "emoji", label: "Emoji", icon: DI.emoji, words: ": smiley face symbol" },
   "-",
   { id: "bullet", label: "Bulleted list", icon: icon("bullets", 16), words: "unordered points" },
   { id: "callout", label: "Callout", icon: DI.callout, words: "note info box" },
@@ -100,7 +120,7 @@ export function initDocBars(ctx) {
     E.restoreSel();
     const P = (type, extra = {}) => ({ type, inl: [], indent: 0, attrs: {}, ...extra });
     switch (id) {
-      case "p": case "h1": case "h2": case "h3": E.setType(id, { force: true }); break;
+      case "p": case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": E.setType(id, { force: true }); break;
       case "bullet": case "number": case "check": case "toggle": case "quote": E.setType(id, { force: true }); break;
       case "callout": E.setType("callout", { force: true, kind: "note" }); break;
       case "table": E.insertBlocks([{ type: "table", rows: [[[{ text: "" }], [], []], [[], [], []], [[], [], []]].map((r) => r.map(() => [])), aligns: ["", "", ""], header: true, borders: "all", width: "" }]); break;
@@ -113,6 +133,8 @@ export function initDocBars(ctx) {
         if (nb) E.caret(nb.id, 0);
         break;
       }
+      case "chart": case "diagram": case "timeline": page.art?.insert(id); break;
+      case "at": case "emoji": page.at?.start(id); break;
       case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
       case "toc": E.insertBlocks([P("toc")]); break;
       case "media": case "image": case "video": page.upload(id === "video" ? "video" : id === "image" ? "image" : "media"); break;
@@ -164,7 +186,7 @@ export function initDocBars(ctx) {
   }
   function filtered(q) {
     const all = TOOL_ITEMS();
-    if (!q) return all;
+    if (!q) return all.filter((it) => !it.more);
     const w = q.toLowerCase();
     return all.filter((it) => it !== "-" && (it.label.toLowerCase().includes(w) || it.words.includes(w) || it.id.includes(w)));
   }
@@ -294,9 +316,9 @@ export function initDocBars(ctx) {
     if (!s) return;
     for (const k of ["b", "i", "u", "code"]) bar.querySelector(`[data-a="${k}"]`).setAttribute("aria-pressed", String(!!s[k]));
     bar.querySelector('[data-a="link"]').setAttribute("aria-pressed", String(!!s.link));
-    const names = { p: "Body", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3" };
+    const names = { p: "Body", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", h4: "Heading 4", h5: "Heading 5", h6: "Heading 6" };
     bar.querySelector(".sname").textContent = names[s.type] || "Body";
-    bar.querySelector(".ssize").textContent = s.size || { h1: 18, h2: 15, h3: 13 }[s.type] || 11;
+    bar.querySelector(".ssize").textContent = s.size || { h1: 18, h2: 15, h3: 13, h4: 12, h5: 11, h6: 10.5 }[s.type] || 11;
     bar.querySelector(".sw-a").style.setProperty("--sw", s.color ? `var(--doc-c-${s.color}, ${s.color})` : "currentColor");
     bar.querySelector(".sw-hl").style.setProperty("--sw", s.bg ? `var(--doc-h-${s.bg}, ${s.bg})` : "transparent");
     const al = bar.querySelector('[data-a="align"]');
@@ -420,11 +442,21 @@ export function initDocBars(ctx) {
     const cell = linkEl.closest(".cell");
     const pt = (off) => ({ bid: blk.dataset.bid, off, ...(cell ? { cell: [Number(cell.dataset.r), Number(cell.dataset.c)] } : {}) });
     let shown = href;
+    const person = /^#person=(.+)$/.exec(href);
     try { if (!href.startsWith("#")) { const u = new URL(href, location.href); shown = u.host + (u.pathname === "/" ? "" : u.pathname) + u.search; } } catch {}
     if (href.startsWith("#")) {
-      const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decodeURIComponent(href.slice(1)));
+      const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decoded(href.slice(1)));
       const name = slug && page.headingName?.(slug);
       if (name) shown = name;
+    }
+    if (person) {
+      // A person has no page to open: who it is, and taking it out again.
+      let name = person[1];
+      try { name = decodeURIComponent(name); } catch {}
+      const pc = openCard(linkEl, `<div class="lk-peek">${DI.at}<span class="lp-url">${esc(name)}</span><button type="button" class="icon-btn" data-a="remove" aria-label="Only their name" data-tip="Only their name">${icon("x", 14)}</button></div>`, "lk-card");
+      pc.addEventListener("mousedown", (e) => e.preventDefault());
+      pc.querySelector("[data-a]").addEventListener("click", () => { closeCard(); if (page.suggesting?.()) { toast("Switch to Editing to change the link"); return; } E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); });
+      return;
     }
     const c = openCard(linkEl, `<div class="lk-peek">${icon(href.startsWith("#") ? "link" : "globe", 14)}
         <a class="lp-url" href="${esc(safeHref(href) || "#")}" title="${esc(href)}">${esc(shown)}</a>
@@ -480,13 +512,13 @@ export function initDocBars(ctx) {
     });
   }
 
-  // The style menu: Styles (Body, Heading 1 to 3, Font styles ▸) and Custom (a font and a size in pt).
+  // The style menu: Styles (Body, Heading 1 to 6, Font styles ▸) and Custom (a font and a size in pt).
   function styleCard(anchor) {
     const s = E.state() || {};
     const sel = E.lastSel;
     const c = openCard(anchor, `<div class="sc-tabs" role="tablist"><button type="button" role="tab" data-t="styles" aria-selected="true">Styles</button><button type="button" role="tab" data-t="custom" aria-selected="false">Custom</button></div>
       <div class="sc-pane" data-p="styles">
-        ${[["p", "Body", "⌥⌘0"], ["h1", "Heading 1", "⌥⌘1"], ["h2", "Heading 2", "⌥⌘2"], ["h3", "Heading 3", "⌥⌘3"]].map(([t, l, k]) => `<button type="button" class="sc-row sc-${t}" data-type="${t}"><span class="label">${l}</span>${(s.type || "p") === t ? `<span class="tick">${icon("check", 14)}</span>` : ""}<span class="hint">${K(k)}</span></button>`).join("")}
+        ${[["p", "Body", "⌥⌘0"], ["h1", "Heading 1", "⌥⌘1"], ["h2", "Heading 2", "⌥⌘2"], ["h3", "Heading 3", "⌥⌘3"], ["h4", "Heading 4", "⌥⌘4"], ["h5", "Heading 5", "⌥⌘5"], ["h6", "Heading 6", "⌥⌘6"]].map(([t, l, k]) => `<button type="button" class="sc-row sc-${t}" data-type="${t}"><span class="label">${l}</span>${(s.type || "p") === t ? `<span class="tick">${icon("check", 14)}</span>` : ""}<span class="hint">${K(k)}</span></button>`).join("")}
         <hr><button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>
       </div>
       <div class="sc-pane" data-p="custom" hidden>
@@ -619,10 +651,14 @@ export function initDocBars(ctx) {
     ]);
     if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, listItems()); }
     if (d === "plus") openMenu(b, [
+      { label: "Chart", iconHtml: DI.chart, onSelect: () => run("chart") },
+      { label: "Diagram", iconHtml: DI.diagram, onSelect: () => run("diagram") },
+      "-",
       { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
       { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
       { label: "Table of contents", iconHtml: DI.toc, onSelect: () => run("toc") },
       "-",
+      ...(page.at ? [{ label: "Person, date, tab or render", iconHtml: DI.at, hint: "@", onSelect: () => page.at.start("at") }, { label: "Emoji", iconHtml: DI.emoji, hint: ":", onSelect: () => page.at.start("emoji") }] : []),
       { label: "Dropdown", iconHtml: DI.select, onSelect: () => run("select") },
       { label: "Date", iconHtml: DI.date, onSelect: () => run("date") },
       { label: "Footnote", iconHtml: DI.footnote, onSelect: () => run("footnote") },
@@ -633,7 +669,9 @@ export function initDocBars(ctx) {
   function moreCard(anchor) {
     const { words, chars } = E.words();
     const c = openCard(anchor, `<div class="wc"><strong>${words.toLocaleString()} word${words === 1 ? "" : "s"}</strong> in this tab · ${chars.toLocaleString()} character${chars === 1 ? "" : "s"}</div><hr>
-      <button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>`, "more-card");
+      <button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>
+      ${page.setWide ? `<label class="ol-pin more-wide"><span>Wide page</span><input type="checkbox" role="switch" ${page.wide() ? "checked" : ""} ${ro() ? "disabled" : ""}></label>` : ""}`, "more-card");
+    c.querySelector(".more-wide input")?.addEventListener("change", (e) => page.setWide(e.target.checked));
     c.querySelector("[data-fonts]").addEventListener("click", (e) => {
       openMenu(e.currentTarget, [
         { label: "Serif", checked: page.fonts().body === "serif", onSelect: () => page.setFonts({ body: "serif", headings: "serif" }) },
@@ -677,7 +715,7 @@ export function initDocBars(ctx) {
       const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
       const tx = blk.querySelector(":scope > .tx, :scope > figure, :scope > hr, :scope > .tbl-wrap, :scope > .code-head, :scope > nav") || blk;
       const lineTop = tx.getBoundingClientRect().top;
-      const lh = blk.dataset.type === "table" || blk.dataset.type === "code" ? 22 : Math.min(28, parseFloat(getComputedStyle(tx).lineHeight) || 24);
+      const lh = /^(table|code|chart|diagram)$/.test(blk.dataset.type) ? 22 : Math.min(28, parseFloat(getComputedStyle(tx).lineHeight) || 24);
       handle.style.top = (lineTop - s.top + stage.scrollTop + lh / 2 - 11) + "px";
       handle.style.left = (r.left - s.left - 26 + Math.min(0, -((Number(blk.style.getPropertyValue("--ind")) || 0) * 0))) + "px";
       handle.hidden = false;
@@ -705,7 +743,7 @@ export function initDocBars(ctx) {
     if (!touch.matches) return;
     const blk = e.target.closest?.(".blk");
     // (A tap in words is the caret's block: the selectionchange above puts the handle there.)
-    if (blk && /^(image|divider|toc|pending)$/.test(blk.dataset.type)) touchHandle(blk);
+    if (blk && /^(image|divider|toc|chart|diagram|pending)$/.test(blk.dataset.type)) touchHandle(blk);
     else if (!blk && !e.target.closest?.(".cell")) handle.hidden = true;
   });
 
@@ -766,9 +804,10 @@ export function initDocBars(ctx) {
   }
 
   // The handle's menu: for a table its borders and width, for any block turning into another, duplicating, deleting.
-  function blockMenu(id) {
+  // anchor: the button it opens from, when it isn't the handle.
+  function blockMenu(id, anchor = null) {
     // On a touch screen the handle goes once its menu opens (the block may be deleted or moved from it).
-    const hr = handle.getBoundingClientRect();
+    const hr = (anchor || handle).getBoundingClientRect();
     if (touch.matches) handle.hidden = true;
     const b = E.byId(id);
     if (!b) return;
@@ -795,7 +834,7 @@ export function initDocBars(ctx) {
         { label: "Delete table", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     } else {
       if (TEXT_TYPES.includes(b.type) && b.type !== "footnote") {
-        items.push({ label: "Turn into", icon: "refresh", items: [["p", "Text"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
+        items.push({ label: "Turn into", icon: "refresh", items: [["p", "Text"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
       }
       if (b.type === "image" && !b.video) {
         items.push({ label: "Describe the picture", icon: "edit", onSelect: () => altCard(id) });
@@ -808,8 +847,13 @@ export function initDocBars(ctx) {
           else { delete x.float; if (x.preFloatWidth != null) { if (x.preFloatWidth) x.width = x.preFloatWidth; else delete x.width; delete x.preFloatWidth; } }
         }) })) });
       }
+      const art = isArt(b) && page.art;
+      if (art) {
+        if (page.canComment?.() !== false) items.push({ label: "Comment", icon: "comment", onSelect: () => page.comment(id) });
+        items.push(...art.menuItems(id));
+      }
       if (b.type === "callout") items.push({ label: "Callout type", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
-      items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { if (E.held("duplicate it")) return; const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
+      items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { if (art) { art.duplicate(id); return; } if (E.held("duplicate it")) return; const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     }
     const r = hr;
@@ -818,7 +862,7 @@ export function initDocBars(ctx) {
   }
 
   return {
-    openSlash, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard, linkPeek, openLink,
+    openSlash, blockMenu, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard, linkPeek, openLink,
     get dock() { return dock; }, get bar() { return bar; }, handle,
     destroy() { bar.remove(); dock.remove(); handle.remove(); closeSlash(); closeCard(); },
   };

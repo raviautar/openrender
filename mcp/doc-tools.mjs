@@ -31,23 +31,33 @@ const edits = { type: "array", description: "The edits, applied in order, all or
 export const DOC_TOOLS = [
   {
     name: "get_doc",
-    description: "A doc's tab as Markdown, with the list of tabs and its base (write_doc takes it). Read it before you change it: the user writes in it too. The format is CommonMark with GitHub task lists and tables, plus callouts (> [!note] text), toggles (<details><summary>…</summary> … </details>), footnotes ([^1]), [[toc]], dates (@2026-12-10), dropdowns ([[select: A | *B]]), images (![alt](assets/x.png)) and {align=center} at the end of a block; see the docs skill. suggestions: true also lists the open suggestions.",
+    description: "A doc's tab as Markdown, with the list of tabs and its base (write_doc takes it). Read it before you change it: the user writes in it too. The format is CommonMark with GitHub task lists and tables, plus callouts (> [!note] text), toggles (<details><summary>…</summary> … </details>), footnotes ([^1]), [[toc]], dates (@2026-12-10), dropdowns ([[select: A | *B]]), images (![alt](assets/x.png)), charts (a ```chart block: type, title, caption, then CSV), diagrams and timelines (a ```mermaid block), links to other renders ([Title](/a/<id>)) and {align=center} at the end of a block; see the docs skill. A chart's or diagram's id line is how comments find it: keep it. suggestions: true also lists the open suggestions.",
     inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." } }, ["id"]),
   },
   {
     name: "write_doc",
-    description: "Replace a whole tab with your Markdown. Read the tab first (get_doc): your write is refused when the user changed it since you read it, so their words are never lost; read it again and redo your change. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab. For a longer doc, write the headings first with a line [[pending: Goals: what we want this quarter]] where each part goes (a short intent, on a line of its own): the user sees what is still to come, can remove one, and no export has them. Then fill them one by one with edit_doc. The result lists the ones left in stillToCome.",
+    description: "Replace a whole tab with your Markdown. Read the tab first (get_doc): your write is refused when the user changed it since you read it, so their words are never lost; read it again and redo your change. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab. For a longer doc, write the headings first with a line [[pending: Goals: what we want this quarter]] where each part goes (a short intent, on a line of its own): the user sees what is still to come, can remove one, and no export has them. Then fill them one by one with edit_doc. The result lists the ones left in stillToCome, and charts and diagrams that can't be drawn under problems: fix those.",
     inputSchema: obj({ id, tab: str("The tab (id or title), or \"new\" to add one. Leave it out for the first tab."), title: str("With tab: \"new\": the new tab's title."), markdown: str("The tab's whole Markdown."), base: baseArg("the tab", "get_doc") }, ["id", "markdown"]),
   },
   {
     name: "edit_doc",
-    description: "Change part of a tab: find and replace exact text, insert under a heading, replace a section, fill a [[pending: …]] placeholder, or append. Applied to the latest text on the server, so the user's edits elsewhere stay. The result lists the placeholders left in stillToCome: fill them all, or take out the ones that won't be written, before you say the doc is done.",
+    description: "Change part of a tab: find and replace exact text, insert under a heading, replace a section, fill a [[pending: …]] placeholder, or append. Applied to the latest text on the server, so the user's edits elsewhere stay. One number of a chart or one line of a diagram is a find and replace too; keep its id line. The result lists the placeholders left in stillToCome: fill them all, or take out the ones that won't be written, before you say the doc is done.",
     inputSchema: obj({ id, tab, edits }, ["id", "edits"]),
   },
   {
     name: "suggest_doc",
     description: "The same edits as edit_doc, but they land as suggestions the user accepts or rejects (insertions outlined in green, deletions struck through, each with a card), signed with your name. Each edit is one suggestion, made on the tab as it is now: a {find, replace} inside a paragraph shows in place, an {after_heading, insert} right under the heading. Use it when the user asked for suggestions, or for changes to words they wrote themselves.",
     inputSchema: obj({ id, tab, edits }, ["id", "edits"]),
+  },
+  {
+    name: "set_doc_page",
+    description: "How a doc's page is set, for the whole doc: wide (room for wide tables, charts and diagrams; print and PDF follow) and its fonts. Leave out what stays. The user sees it at once and can switch it back in the doc's menu.",
+    inputSchema: obj({ id, wide: { type: "boolean", description: "true: a wide page; false: the usual column." }, fonts: { type: "object", description: "serif, sans, mono or a font's name.", properties: { headings: str("For headings."), body: str("For the text.") }, additionalProperties: false } }, ["id"]),
+  },
+  {
+    name: "export_doc",
+    description: "A doc, or one tab of it, as plain text: what it says without Markdown's marks, charts as their tables, diagrams as their description and their code. For pasting somewhere else, or to read it over. Word, PDF and HTML files: the Export menu on the doc's page, or openrender doc-export.",
+    inputSchema: obj({ id, tab: str("One tab (id or title). Leave it out for the whole doc.") }, ["id"]),
   },
   {
     name: "list_versions",
@@ -93,10 +103,27 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     if (!Array.isArray(list) || !list.length) throw new ToolError("edits is a list with at least one edit, e.g. [{\"find\": \"old words\", \"replace\": \"new words\"}]");
   }
 
+  // Charts and diagrams in a tab that can't be drawn, so the agent that wrote them can put them right.
+  async function problemsIn(aid, tid) {
+    try { const { problems } = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}/check`); return problems?.length ? { problems } : {}; } catch { return {}; }
+  }
   // What is left to write in a tab, for the result of a write; nothing when no placeholder is left.
   const toCome = (md) => { const left = pendingIn(parseDoc(md)).map((p) => p.intent); return left.length ? { stillToCome: left } : {}; };
 
   const handlers = {
+    async set_doc_page({ id: aid, wide, fonts }) {
+      await docOf(aid);
+      if (wide === undefined && !fonts) throw new ToolError("say what to set: wide, fonts or both");
+      const r = await client.call("PATCH", base(aid), { ...(wide !== undefined ? { wide } : {}), ...(fonts ? { fonts } : {}), ...as() });
+      return pretty({ ...r, url: artifactLink(aid) });
+    },
+
+    async export_doc({ id: aid, tab: t }) {
+      await docOf(aid);
+      const tid = await tabId(aid, t);
+      return client.call("GET", `${base(aid)}/export?format=txt${tid ? `&tab=${enc(tid)}` : ""}`, undefined, { raw: true }).then(String);
+    },
+
     async get_doc({ id: aid, tab: t, suggestions }) {
       const a = await docOf(aid);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
@@ -142,7 +169,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
         throw e;
       }
       const hash = seen.wrote(aid, `doc/${tid}.md`, contentHash(markdown));
-      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, ...toCome(markdown), url: artifactLink(aid) });
+      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, ...toCome(markdown), ...(await problemsIn(aid, tid)), url: artifactLink(aid) });
     },
 
     async edit_doc({ id: aid, tab: t, edits: list }) {
@@ -152,7 +179,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, client: "mcp", ...as() });
       seen.advance(aid, `doc/${tid}.md`, r.before, r.base);
       const { markdown: now } = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
-      return pretty({ tab: tid, changed: r.changed, version: r.version, ...toCome(now), url: artifactLink(aid) });
+      return pretty({ tab: tid, changed: r.changed, version: r.version, ...toCome(now), ...(await problemsIn(aid, tid)), url: artifactLink(aid) });
     },
 
     async suggest_doc({ id: aid, tab: t, edits: list }) {

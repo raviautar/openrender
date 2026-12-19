@@ -10,6 +10,8 @@
 
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
+import { isArt, artName, artAsCode } from "./doc-art.js";
+import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
 
@@ -128,7 +130,7 @@ export const norm = (s) => String(s || "").replace(/^#+\s*/, "").replace(/[\s:]+
 
 function findHeading(blocks, name) {
   const want = norm(name);
-  const hs = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[123]$/.test(b.type));
+  const hs = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[1-6]$/.test(b.type));
   let hit = hs.find(({ b }) => norm(readText(b.inl)) === want);
   if (!hit) hit = hs.find(({ b }) => norm(readText(b.inl)).startsWith(want));
   if (!hit) {
@@ -141,7 +143,7 @@ function findHeading(blocks, name) {
 function sectionEnd(blocks, h) {
   const lvl = Number(blocks[h].type[1]);
   let j = h + 1;
-  while (j < blocks.length && !(/^h[123]$/.test(blocks[j].type) && Number(blocks[j].type[1]) <= lvl)) j++;
+  while (j < blocks.length && !(/^h[1-6]$/.test(blocks[j].type) && Number(blocks[j].type[1]) <= lvl)) j++;
   return j;
 }
 
@@ -172,7 +174,7 @@ export function applyEdit(md, e) {
     let neu = parseDoc(e.markdown);
     // The new text may start with the heading itself: then it replaces the heading too.
     const first = neu[0];
-    const keepHead = !(first && /^h[123]$/.test(first.type) && norm(readText(first.inl)) === norm(readText(blocks[h].inl)));
+    const keepHead = !(first && /^h[1-6]$/.test(first.type) && norm(readText(first.inl)) === norm(readText(blocks[h].inl)));
     if (!keepHead) blocks.splice(h, end - h, ...neu);
     else blocks.splice(h + 1, end - h - 1, ...neu);
     return serializeDoc(blocks);
@@ -230,6 +232,7 @@ export function anchorIn(blocks, bi, start, end) {
 // A space at a line's very end or start (what Return in the middle of a sentence leaves) isn't in the saved doc: the
 // anchor ends at the words, or they wouldn't be found after a reload.
 export function anchorSpan(blocks, bi, start, bi2, end) {
+  if (bi === bi2 && isArt(blocks[bi])) return anchorArt(blocks, bi);
   const p = (k) => plainOf(blocks[k]), has = (k, a, b) => isText(blocks[k]) && p(k).slice(a, b).trim();
   while (bi < bi2 && !has(bi, start)) { bi++; start = 0; }
   while (bi2 > bi && !has(bi2, 0, end)) { bi2--; end = p(bi2).length; }
@@ -248,6 +251,7 @@ export function anchorSpan(blocks, bi, start, bi2, end) {
 // or null.
 export function locateSpan(blocks, an) {
   if (!an) return null;
+  if (an.art) return locateArt(blocks, an);
   if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
   const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText });
   if (!h) return null;
@@ -384,6 +388,10 @@ function lineNow(blocks, id, was, up, ids) {
 // there (orig: how many it had at first); words rewritten or deleted let it go: null.
 export function carrySpot(spot, blocks, orig = 0) {
   const one = spot.bid === spot.bid2;
+  if (one) {
+    const bi = blocks.findIndex((b) => b.id === spot.bid);
+    if (isArt(blocks[bi])) return { bi, start: 0, bi2: bi, end: 0, moved: plainOf(blocks[bi]) !== spot.t1 };
+  }
   const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.ids), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.ids);
   if (!A || !B) return null;
   if (!A.moved && !B.moved) { const a = A.at(spot.start), b = B.at(spot.end); return a.bi <= b.bi ? { bi: a.bi, start: a.off, bi2: b.bi, end: b.off } : null; }
@@ -415,6 +423,11 @@ export function carrySpot(spot, blocks, orig = 0) {
 // {find, replace} inside a block is a text suggestion shown in place, an {after_heading, insert} an add right under
 // the heading.
 
+// How a suggestion names a block. A chart or a diagram is named as the code block an older copy takes it for, so that both
+// find what the other one kept.
+const asCode = (b) => (isArt(b) ? artAsCode([b])[0] : b);
+const keyFor = (b) => blockKey(asCode(b)), wordsFor = (b) => plainOf(asCode(b));
+
 // The suggestions that turn one Markdown into another: paired blocks that changed become text suggestions; blocks
 // only on one side become add or del.
 export function suggestionsFor(oldMd, newMd) {
@@ -429,7 +442,7 @@ export function suggestionsFor(oldMd, newMd) {
     const flushAdds = (afterIdx) => {
       if (!adds.length) return;
       const prev = afterIdx >= 0 ? a[afterIdx] : null;
-      out.push({ kind: "add", after: prev ? { key: blockKey(prev), text: plainOf(prev).slice(0, 200), hint: afterIdx } : null, markdown: serializeDoc(adds.map((x) => ({ ...x, raw: null }))) });
+      out.push({ kind: "add", after: prev ? { key: keyFor(prev), text: wordsFor(prev).slice(0, 200), hint: afterIdx } : null, markdown: serializeDoc(adds.map((x) => ({ ...x, raw: null }))) });
       adds.length = 0;
     };
     // Pair blocks of the same kind that both hold words; the rest are added or removed.
@@ -448,13 +461,20 @@ export function suggestionsFor(oldMd, newMd) {
         const quote = po.slice(pre, po.length - suf), text = pn.slice(pre, pn.length - suf);
         if (quote || text) {
           if (quote.includes(ATOM) || text.includes(ATOM)) {
-            out.push({ kind: "del", key: blockKey(o), blockText: po.slice(0, 200), hint: oi });
+            out.push({ kind: "del", key: keyFor(o), blockText: po.slice(0, 200), hint: oi });
             adds.push(n);
             flushAdds(oi);
           } else out.push({ kind: "text", ...anchorIn(a, oi, pre, po.length - suf), text });
         }
+      } else if (o && n && artSwap(o, n)) {
+        // A chart or a diagram changed: taken out and put in again for whoever doesn't know better, with what changed in it
+        // for who does, so accepting it keeps what the person changed in the block since.
+        flushAdds(oi - 1);
+        out.push({ kind: "del", key: keyFor(o), blockText: wordsFor(o).slice(0, 200), hint: oi, swap: artSwap(o, n, a, oi) });
+        adds.push(n); flushAdds(oi);
+        out[out.length - 1].swapped = true;
       } else {
-        if (o) { flushAdds(oi - 1); out.push({ kind: "del", key: blockKey(o), blockText: plainOf(o).slice(0, 200), hint: oi, ...(o.type === "pending" ? { pending: o.intent } : {}) }); }
+        if (o) { flushAdds(oi - 1); out.push({ kind: "del", key: keyFor(o), blockText: wordsFor(o).slice(0, 200), hint: oi, ...(o.type === "pending" ? { pending: o.intent } : {}) }); }
         if (n) adds.push(n);
       }
       k++;
@@ -487,11 +507,11 @@ export function suggestionsForEdits(md, edits) {
 function findBlock(blocks, key, hint, text) {
   let best = -1, dist = Infinity;
   blocks.forEach((b, bi) => {
-    if (blockKey(b) !== key) return;
+    if (keyFor(b) !== key && (!isArt(b) || blockKey(b) !== key)) return;
     const d = Math.abs(bi - (hint ?? bi));
     if (d < dist) { best = bi; dist = d; }
   });
-  if (best < 0 && text) best = blocks.findIndex((b) => plainOf(b).slice(0, 200) === text);
+  if (best < 0 && text) best = blocks.findIndex((b) => wordsFor(b).slice(0, 200) === text);
   return best;
 }
 
@@ -524,7 +544,18 @@ export function acceptInto(blocks, s) {
   if (s.kind === "group") {
     // Every part is found on the blocks as they are, then all are applied at once.
     const parts = (Array.isArray(s.parts) ? s.parts : []).filter((p) => p && p.kind !== "group");
-    const placed = parts.map((p) => ({ p, at: placeOf(blocks, p) }));
+    // A chart or a diagram changed (swap): onto the block as it is now; the part that puts it in again is then not needed.
+    const swaps = new Map(), done = new Set();
+    for (const p of parts) {
+      const at = p.swap ? placeOf(blocks, p) : null;
+      if (!at?.swap) continue;
+      const now = acceptSwap(swaps.get(at.bi) || blocks[at.bi], p.swap);
+      if (!now) throw new EditError("too much of this block changed since the suggestion was made to put the two together");
+      swaps.set(at.bi, now);
+      done.add(p); for (const q of parts) if (q.swapped && q.markdown === p.swap.text) done.add(q);
+    }
+    const placed = parts.filter((p) => !done.has(p)).map((p) => ({ p, at: placeOf(blocks, p) }));
+    if (!placed.length && swaps.size) { for (const [bi, b] of swaps) blocks[bi] = b; return blocks; }
     if (!placed.length || placed.some((x) => !x.at)) throw new EditError("some of the words this suggestion changes are no longer there");
     const dels = new Set(), texts = new Map(), adds = new Map();
     const list = (m, k) => { if (!m.has(k)) m.set(k, []); return m.get(k); };
@@ -537,7 +568,8 @@ export function acceptInto(blocks, s) {
     const addAfter = (k) => { for (const p of adds.get(k) || []) out.push(...parseDoc(p.markdown || "").map((b) => ({ ...b, raw: null, dirty: true }))); };
     addAfter(-1);
     blocks.forEach((b, bi) => {
-      if (!dels.has(bi)) {
+      if (swaps.has(bi)) out.push(swaps.get(bi));
+      else if (!dels.has(bi)) {
         for (const { p, at } of (texts.get(bi) || []).sort((x, y) => y.at.start - x.at.start)) {
           b.inl = spliceRuns(b.inl, at.start, at.end, p.text || "");
           b.raw = null; b.dirty = true;
@@ -555,7 +587,12 @@ export function acceptInto(blocks, s) {
 // Where a suggestion shows: {bi, start, end} for text, {bi} for del, {afterBi} for add (-1: the top), or null.
 export function placeOf(blocks, s) {
   if (s.kind === "text") return locate(blocks, s);
-  if (s.kind === "del") { const bi = findBlock(blocks, s.key, s.hint, s.blockText); return bi < 0 ? null : { bi }; }
+  if (s.kind === "del") {
+    const was = s.swap && locateArt(blocks, s.swap);
+    if (was) return { bi: was.bi, swap: true };
+    const bi = findBlock(blocks, s.key, s.hint, s.blockText);
+    return bi < 0 ? null : { bi };
+  }
   if (s.kind === "add") {
     if (s.end) return { afterBi: blocks.length - 1 };          // appended: at the end, whatever is last now
     if (!s.after) return { afterBi: -1 };
@@ -605,10 +642,10 @@ export function suggestSpan(mine, a, f, text = "", join = false) {
 // What a suggestion does, for its card: [label, words] pairs in reading order. A replacement names both the words it
 // removes and the words it adds; added blocks keep a line break between them, never run together.
 export function sgParts(s) {
-  if (s.kind === "group") return (s.parts || []).flatMap(sgParts);
+  if (s.kind === "group") return (s.parts || []).flatMap((p) => (p.swap ? swapParts(p.swap) : p.swapped ? [] : sgParts(p)));
   if (s.kind === "text") return [...(s.quote ? [["Delete", s.quote]] : []), ...(s.text ? [["Add", s.text]] : [])];
   if (s.kind === "add") {
-    const words = parseDoc(s.markdown || "").map((b) => (b.inl ? readText(b.inl) : plainOf(b)).trim()).filter(Boolean).join("\n");
+    const words = parseDoc(s.markdown || "").map((b) => (b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b)).trim()).filter(Boolean).join("\n");
     return [["Add", words || (s.markdown || "").trim()]];
   }
   if (s.pending != null) return [["Take out placeholder", s.pending]];
@@ -617,7 +654,7 @@ export function sgParts(s) {
 
 // A suggestion in words, for the agent: replace “a” with “b”, add blocks, delete a block; a group's parts in turn.
 export function describeSuggestion(s) {
-  if (s.kind === "group") return (s.parts || []).map(describeSuggestion).join("; ");
+  if (s.kind === "group") return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
   if (s.kind === "text") return s.quote && s.text ? `replace “${s.quote}” with “${s.text}”` : s.quote ? `delete “${s.quote}”` : `add “${s.text}”`;
   if (s.kind === "add") return `add blocks:\n${s.markdown}`;
   if (s.pending != null) return `take out the placeholder “${s.pending}”`;
@@ -626,7 +663,7 @@ export function describeSuggestion(s) {
 
 // The heading a block sits under, in words.
 export function sectionOf(blocks, bi) {
-  for (let k = bi; k >= 0; k--) if (/^h[123]$/.test(blocks[k]?.type)) return readText(blocks[k].inl).trim();
+  for (let k = bi; k >= 0; k--) if (/^h[1-6]$/.test(blocks[k]?.type)) return readText(blocks[k].inl).trim();
   return null;
 }
 

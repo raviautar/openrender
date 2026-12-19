@@ -20,6 +20,7 @@ import {
 import { createSaves } from "./ds-saves.js";
 import { parseDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
+import { artAsCode } from "./doc-art.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { typedHref } from "./links.js";
@@ -320,7 +321,7 @@ export async function startDs(A, ctx = {}) {
         onSelection: (sel) => textBar(E, el, sel),
         onToast: (t, err) => toast(t, { error: !!err }),
       });
-      E.setBlocks(parseDoc((ro() ? null : saves.mine(p)) ?? authored(p)));
+      E.setBlocks(artAsCode(parseDoc((ro() ? null : saves.mine(p)) ?? authored(p))));
       if (!S.viewing) saves.open(p, () => E.markdown());
       if (p === "README.md") el.classList.add(ro() ? "ds-ro" : "ds-book");
       editors.set(p, E);
@@ -331,7 +332,7 @@ export async function startDs(A, ctx = {}) {
     if (S.viewing) return;
     for (const [p, E] of editors) {
       if (typingIn(E.root) || !saves.moved(p)) continue;
-      E.setBlocks(parseDoc(authored(p)));
+      E.setBlocks(artAsCode(parseDoc(authored(p))));
       saves.open(p, () => E.markdown());
     }
   }

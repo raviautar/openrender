@@ -20,6 +20,8 @@ import { withoutPending } from "./doc-pending.js";
 import { icon } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
+import { isArt, freshArt } from "./doc-art.js";
+import { drawArt } from "./doc-art-view.js";
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
@@ -38,7 +40,7 @@ export const CALLOUT_ICONS = {
   caution: svg16('<path d="M8.3 3.5h7.4l5.3 5.3v7.4l-5.3 5.3H8.3L3 16.2V8.8z"/><path d="M12 8v5M12 15.8v.2"/>'),
 };
 const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
+export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", h4: "Heading 4", h5: "Heading 5", h6: "Heading 6", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
 const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
 
 export function createEditor(root, opts = {}) {
@@ -173,7 +175,7 @@ export function createEditor(root, opts = {}) {
     const ce = 'contenteditable="false"';
     switch (b.type) {
       case "p": case "quote": el.innerHTML = tx(); break;
-      case "h1": case "h2": case "h3":
+      case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
         el.innerHTML = `<span class="hfold" ${ce} role="button" aria-label="Fold the section" title="Fold">${CHEV}</span>${tx()}<span class="hlink" ${ce} role="button" aria-label="Copy a link to this heading" title="Copy link">${icon("link", 14)}</span>`;
         if (E.folded.has(b.id)) el.classList.add("folded");
         break;
@@ -240,6 +242,7 @@ export function createEditor(root, opts = {}) {
         { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
         break;
       }
+      case "chart": case "diagram": drawArt(el, b, { deco, readOnly: E.readOnly || E.still || !opts.art }); break;
       default: el.innerHTML = tx();
     }
     const t = el.querySelector(":scope > .tx");
@@ -260,6 +263,7 @@ export function createEditor(root, opts = {}) {
     if (old && old.parentNode === root) old.replaceWith(el);
     E.els.set(b.id, el);
     if (had && byId(had.a.bid) && byId(had.f.bid)) setSel(had.a, had.f);
+    opts.onDrawn?.();
     return el;
   }
 
@@ -303,7 +307,7 @@ export function createEditor(root, opts = {}) {
       const el = E.els.get(b.id);
       if (!el) continue;
       let hide = false;
-      const h = /^h[123]$/.test(b.type) ? Number(b.type[1]) : 0;
+      const h = /^h[1-6]$/.test(b.type) ? Number(b.type[1]) : 0;
       if (h && foldLevel && h <= foldLevel) foldLevel = 0;
       if (foldLevel) hide = true;
       if (toggleAt >= 0 && (b.indent || 0) > toggleAt) hide = true;
@@ -350,6 +354,7 @@ export function createEditor(root, opts = {}) {
     placeGhosts();
     applyVisibility();
     emptyState();
+    opts.onDrawn?.();
   }
 
   function emptyState() {
@@ -491,6 +496,15 @@ export function createEditor(root, opts = {}) {
     return { node: tx, offset: tx.childNodes.length };
   }
 
+  // Whether a point in a block without words of its own comes after something in it.
+  function pastStart(blk, node, offset) {
+    if (node === blk) return offset > 0;
+    const r = document.createRange();
+    r.setStart(blk, 0);
+    try { r.setEnd(node, offset); } catch { return false; }
+    return !!r.toString().trim();
+  }
+
   function pointOf(node, offset) {
     if (!node || !root.contains(node)) return null;
     if (node === root) {
@@ -512,7 +526,8 @@ export function createEditor(root, opts = {}) {
     const cellEl = el.closest(".cell");
     const cell = cellEl ? [Number(cellEl.dataset.r), Number(cellEl.dataset.c)] : null;
     const tx = cellEl || blk.querySelector(":scope > .tx");
-    if (!tx) return { bid: b.id, off: 0, cell: null };
+    // (A chart or a diagram has no words to stand in: 1 is after it, so a selection up to its start leaves it alone.)
+    if (!tx) return { bid: b.id, off: isArt(b) && pastStart(blk, node, offset) ? 1 : 0, cell: null };
     if (!tx.contains(node) && node !== tx) {
       // In the block's chrome: before the words, or after them when the point is after the words.
       const after = tx.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -632,7 +647,7 @@ export function createEditor(root, opts = {}) {
       if (type === "toggle") b.open = true; else delete b.open;
       here.delete(b.id);
       if (type === "callout") b.kind = extra.kind || b.kind || "note"; else delete b.kind;
-      if (/^h[123]$/.test(type)) b.indent = 0;
+      if (/^h[1-6]$/.test(type)) b.indent = 0;
     }
     dirty(b);
   }
@@ -700,7 +715,7 @@ export function createEditor(root, opts = {}) {
     const right = sliceRuns(b.inl, off), left = sliceRuns(b.inl, 0, off);
     // A quote goes on in the next line like a list does; Return on its empty last line ends it.
     let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" || b.type === "quote" ? b.type : "p";
-    if (/^h[123]$/.test(b.type) && off === 0 && len) {
+    if (/^h[1-6]$/.test(b.type) && off === 0 && len) {
       // Return at the start of a heading opens a line above it.
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
       replaceBlocks(i, 0, [p]); reconcile();
@@ -723,7 +738,7 @@ export function createEditor(root, opts = {}) {
       return;
     }
     // Return inside a heading: both halves stay a heading (at its end the next line is text).
-    if (/^h[123]$/.test(b.type) && off < len && !E.folded.has(b.id)) nt = b.type;
+    if (/^h[1-6]$/.test(b.type) && off < len && !E.folded.has(b.id)) nt = b.type;
     b.inl = left; dirty(b);
     const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
     if (nt === "check") nb.checked = false;
@@ -774,6 +789,11 @@ export function createEditor(root, opts = {}) {
       caret(prev.id, at);
     } else if (prev.type === "table") {
       if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
+    } else if (isArt(prev)) {
+      // A chart or a diagram is picked first, so one press too many doesn't take it away (an empty line under it goes).
+      const nx = E.blocks[i + 1];
+      if (!textOf(b).length && nx && (isText(nx) || nx.type === "code")) { E.blocks.splice(i, 1); reconcile(); }
+      setSel({ bid: prev.id, off: 0 });
     } else if (prev.type === "image" && !textOf(b).length) {
       // An empty line under a picture goes, not the picture: the caret moves up to the words above it. The last line
       // of the doc (or one before another picture or a table) stays: it's the only place to type after the picture.
@@ -805,6 +825,9 @@ export function createEditor(root, opts = {}) {
       E.blocks.splice(i + 1, 1);
       reconcile();
       caret(b.id, at);
+    } else if (isArt(next)) {
+      if (isText(b) && !textOf(b).length) { E.blocks.splice(i, 1); reconcile(); }
+      setSel({ bid: next.id, off: 0 });
     } else if (!isText(next) && next.type !== "code" && next.type !== "table") {
       E.blocks.splice(i + 1, 1);
       reconcile();
@@ -826,7 +849,7 @@ export function createEditor(root, opts = {}) {
     if (sel.a.bid === sel.f.bid || sel.a.cell || sel.f.cell || sel.f.off !== 0) return null;
     // Only a line with words starts "at 0": a picture, a rule or a table at the end is part of what is selected.
     const F = byId(sel.f.bid);
-    if (!F || !(isText(F) || F.type === "code")) return null;
+    if (!F || !(isText(F) || F.type === "code" || isArt(F))) return null;
     const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
     if (ifi <= ia) return null;
     let j = ifi - 1;
@@ -847,8 +870,17 @@ export function createEditor(root, opts = {}) {
       }
       return false;
     }
-    const ia = indexOf(a.bid), ifi = indexOf(f.bid);
-    const A = E.blocks[ia], F = E.blocks[ifi];
+    const ia = indexOf(a.bid);
+    const ifi = indexOf(f.bid);
+    const A = E.blocks[ia];
+    if (ifi > ia && f.off === 0 && isArt(E.blocks[ifi]) && (isText(A) || A.type === "code")) {
+      // Up to the start of a chart or a diagram: it stays, and the words before the selection end there.
+      E.blocks.splice(ia + 1, ifi - ia - 1);
+      if (isText(A)) A.inl = sliceRuns(A.inl, 0, a.off); else A.text = (A.text || "").slice(0, a.off);
+      dirty(A); reconcile(); caret(A.id, a.off);
+      return true;
+    }
+    const F = E.blocks[ifi];
     if (ia === ifi) {
       if (A.type === "code") A.text = (A.text || "").slice(0, a.off) + (A.text || "").slice(f.off);
       else if (isText(A)) A.inl = spliceRuns(A.inl, a.off, f.off, "");
@@ -895,7 +927,7 @@ export function createEditor(root, opts = {}) {
   // ---------- Markdown as you type
 
   const SHORTCUTS = [
-    [/^#\s$/, "h1"], [/^##\s$/, "h2"], [/^###\s$/, "h3"], [/^[-*+]\s$/, "bullet"], [/^1[.)]\s$/, "number"],
+    [/^#\s$/, "h1"], [/^##\s$/, "h2"], [/^###\s$/, "h3"], [/^####\s$/, "h4"], [/^#####\s$/, "h5"], [/^######\s$/, "h6"], [/^[-*+]\s$/, "bullet"], [/^1[.)]\s$/, "number"],
     [/^\[\s?\]\s$/, "check"], [/^\[x\]\s$/i, "check", { checked: true }], [/^>\s$/, "quote"], [/^```$/, "code"], [/^---$/, "divider"],
     [/^>>\s$/, "toggle"], [/^!\s$/, "callout"],
   ];
@@ -1201,7 +1233,7 @@ export function createEditor(root, opts = {}) {
       if (!before || /\s$/.test(before)) opts.onSlash?.({ bid: b.id, off: sel.a.off });
     }
     changed("type");
-    opts.onTyped?.(sel);
+    opts.onTyped?.(getSel() || sel, e);
   }
 
   root.addEventListener("keydown", (e) => {
@@ -1216,7 +1248,7 @@ export function createEditor(root, opts = {}) {
     if (opts.suggesting?.()) {
       const what = mod && !e.altKey && (k === "z" || k === "y") ? UNDO
         : mod && !e.shiftKey && !e.altKey && /^[biue]$/.test(k) || mod && e.shiftKey && k === "x" ? "change the style"
-        : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-3]$/.test(e.code) ? "change the kind of line"
+        : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-6]$/.test(e.code) ? "change the kind of line"
         : mod && k === "enter" && byId(getSel()?.a.bid)?.type === "check" ? "tick it"
         : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
       if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
@@ -1231,7 +1263,7 @@ export function createEditor(root, opts = {}) {
     if (mod && e.shiftKey && (e.code === "Digit8" || k === "8" || k === "*")) { e.preventDefault(); toggleList("bullet"); return; }
     if (mod && e.shiftKey && (e.code === "Digit7" || k === "7" || k === "&")) { e.preventDefault(); toggleList("number"); return; }
     if (mod && e.shiftKey && (e.code === "Digit9" || k === "9" || k === "(")) { e.preventDefault(); toggleList("check"); return; }
-    if (mod && e.altKey && /^Digit[0-3]$/.test(e.code)) { e.preventDefault(); setType(e.code === "Digit0" ? "p" : "h" + e.code[5]); return; }
+    if (mod && e.altKey && /^Digit[0-6]$/.test(e.code)) { e.preventDefault(); setType(e.code === "Digit0" ? "p" : "h" + e.code[5]); return; }
     if (mod && k === "enter") {
       const s = getSel();
       const b = s && byId(s.a.bid);
@@ -1576,7 +1608,7 @@ export function createEditor(root, opts = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
     for (const b of selectedBlocks()) {
-      if (!isText(b) || /^h[123]$/.test(b.type)) continue;
+      if (!isText(b) || /^h[1-6]$/.test(b.type)) continue;
       const i = indexOf(b.id);
       const prev = E.blocks[i - 1];
       let max = prev ? (prev.indent || 0) + 1 : 0;
@@ -1603,7 +1635,7 @@ export function createEditor(root, opts = {}) {
         for (let j = i + 1; j < E.blocks.length && (E.blocks[j].indent || 0) > was; j++) {
           const x = E.blocks[j];
           // (Selected lines the loop moves itself are left to it; a picture or code under the item comes along.)
-          if (sel0.has(x.id) && isText(x) && !/^h[123]$/.test(x.type)) continue;
+          if (sel0.has(x.id) && isText(x) && !/^h[1-6]$/.test(x.type)) continue;
           x.indent = Math.max(0, (x.indent || 0) - (was - next)); dirty(x); draw(x);
         }
       }
@@ -1706,7 +1738,7 @@ export function createEditor(root, opts = {}) {
     const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && (tr?.sel || sel).a.bid === (tr?.sel || sel).f.bid && isText(frag[0]));
     const md = single ? serializeInline(frag[0].inl || []) : serializeDoc(frag).trimEnd();
     e.clipboardData.setData("text/plain", md);
-    const html = docHtml(frag, { assetUrl });
+    const html = docHtml(frag, { assetUrl, art: { as: "words" } });
     if (html) e.clipboardData.setData("text/html", html);
     e.clipboardData.setData("application/x-oa-doc", serializeDoc(frag));
     e.preventDefault();
@@ -1752,8 +1784,10 @@ export function createEditor(root, opts = {}) {
 
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
-    if (!sel.collapsed) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
-    const list = parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true }));
+    // Over a picked chart or diagram: below it, so a paste doesn't take it away.
+    const onArt = isArt(byId(sel.a.bid)) && (sel.a.bid === sel.f.bid || (sel.f.off === 0 && !sel.f.cell && indexOf(sel.f.bid) === indexOf(sel.a.bid) + 1));
+    if (!sel.collapsed && !onArt) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
+    const list = freshArt(parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true })), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
@@ -1840,9 +1874,9 @@ export function createEditor(root, opts = {}) {
     const b = E.blocks[i];
     let j = i + 1;
     if (b.type === "toggle" || LIST_TYPES.includes(b.type)) while (j < E.blocks.length && (E.blocks[j].indent || 0) > (b.indent || 0)) j++;
-    if (/^h[123]$/.test(b.type) && E.folded.has(b.id)) {
+    if (/^h[1-6]$/.test(b.type) && E.folded.has(b.id)) {
       const lvl = Number(b.type[1]);
-      while (j < E.blocks.length && !(/^h[123]$/.test(E.blocks[j].type) && Number(E.blocks[j].type[1]) <= lvl)) j++;
+      while (j < E.blocks.length && !(/^h[1-6]$/.test(E.blocks[j].type) && Number(E.blocks[j].type[1]) <= lvl)) j++;
     }
     return j;
   }
@@ -1957,7 +1991,7 @@ export function createEditor(root, opts = {}) {
   // Select words of a block (find, a comment's words).
   // Show a hidden block: open only the folded headings and closed toggles it sits under, not every one in the doc.
   function reveal(i) {
-    let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
+    let need = E.blocks[i]?.indent || 0, lvl = /^h[1-6]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
     for (let k = i - 1; k >= 0; k--) {
       const x = E.blocks[k], xi = x.indent || 0;
       if (x.type === "toggle" && xi < need && !isOpen(x)) {
@@ -1965,7 +1999,7 @@ export function createEditor(root, opts = {}) {
         draw(x);
       }
       need = Math.min(need, xi);
-      const h = /^h[123]$/.test(x.type) ? Number(x.type[1]) : 0;
+      const h = /^h[1-6]$/.test(x.type) ? Number(x.type[1]) : 0;
       if (h && h < lvl) { E.folded.delete(x.id); lvl = h; }
     }
     reconcile(); applyVisibility();
@@ -2015,11 +2049,12 @@ export function createEditor(root, opts = {}) {
   // Blocks drawn for reading only (a version in the history), with a class per block.
   function staticHtml(blocks, cls = () => "") {
     const saved = E.blocks, savedDecos = E.decos;
+    E.still = true;
     E.blocks = withIds(blocks);
     E.decos = new Map();
     numberAll();
     const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); const mk = el.querySelector(":scope > .mk.num"); if (mk) mk.textContent = E.numLabels.get(b.id) || ""; if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; el.querySelector(".pd-x")?.remove(); return el.outerHTML; }).join("");
-    E.blocks = saved; E.decos = savedDecos;
+    E.blocks = saved; E.decos = savedDecos; E.still = false;
     numberAll();
     return out;
   }
@@ -2069,7 +2104,7 @@ export function htmlToMarkdown(html) {
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
       if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
-      if (/^H[1-6]$/.test(tag)) blocks.push({ type: "h" + Math.min(3, Number(tag[1])), inl: inline(c), indent: 0, attrs: {} });
+      if (/^H[1-6]$/.test(tag)) blocks.push({ type: tag.toLowerCase(), inl: inline(c), indent: 0, attrs: {} });
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
       else if (tag === "PRE") blocks.push({ type: "code", text: c.textContent.replace(/\n$/, ""), lang: "", indent });

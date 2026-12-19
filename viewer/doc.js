@@ -15,6 +15,9 @@ import { createSync } from "./doc-sync.js";
 import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
+import { initDocArt } from "./doc-art-panel.js";
+import { initDocKeys } from "./doc-keys.js";
+import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -85,17 +88,18 @@ export async function startDoc(A, ctx) {
   D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
 
   const E = createEditor(stage.querySelector(".doc-editor"), {
+    art: true, onDrawn: () => art.drawn(),
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
-    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); },
+    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); },
     onSlash: (at) => bars.openSlash(at),
-    onTyped: (sel) => bars.slashTyped(sel),
+    onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
-      if (bars.slashKey(e)) return true;
+      if (bars.slashKey(e) || at.key(e) || art.key(e) || keys.key(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
-      if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.startComment(); return true; }
+      if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
     },
@@ -127,7 +131,9 @@ export async function startDoc(A, ctx) {
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
-      comment: () => side.startComment(),
+      comment: (bid) => comment(bid),
+      get art() { return art; }, get at() { return at; },
+      wide: () => !!D.info.wide, setWide: (v) => setWide(v),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
@@ -137,6 +143,10 @@ export async function startDoc(A, ctx) {
     },
   });
 
+  // Charts and diagrams: picked, edited and resized in the page (doc-art-panel.js).
+  const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, menu: (bid, anchor) => bars.blockMenu(bid, anchor) } });
+  const comment = (bid = art.picked()) => side.startComment(bid);
+
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
@@ -144,6 +154,10 @@ export async function startDoc(A, ctx) {
     flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
     openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(),
   });
+
+  // "@" and ":" in the words (doc-at.js).
+  const keys = initDocKeys({ E, bars, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", get art() { return art; }, toast } });
+  const at = initDocAt({ E, id: A.id, page: { tabs: () => D.info.tabs, tab: () => D.tab, people: () => side.people(), readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest" } });
 
   let sideTimer = null;
   const sideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => side.refresh(), 150); };
@@ -176,6 +190,17 @@ export async function startDoc(A, ctx) {
     page.style.setProperty("--doc-body-font", css(f.body));
   }
   applyFonts();
+
+  // ---------- a wide page: kept with the doc, so it is wide for everyone and in print
+
+  const applyWide = () => document.body.classList.toggle("doc-wide", !!D.info.wide);
+  applyWide();
+  async function setWide(wide) {
+    if (A.readOnly) { toast("This doc is read-only"); return; }
+    const was = !!D.info.wide;
+    D.info.wide = wide; applyWide(); side.placeCards();
+    try { await req("PATCH", base, { wide }); } catch (e) { D.info.wide = was; applyWide(); side.placeCards(); toast(e.message, { error: true }); }
+  }
 
   // ---------- the title
 
@@ -269,7 +294,7 @@ export async function startDoc(A, ctx) {
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
-    applyFonts();
+    applyFonts(); applyWide();
     const was = D.tab;
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
     await sync.keepTabs(D.info.tabs.map((t) => t.id), (tid) => goOn(titles.get(tid), (t) => `“${t}” was deleted while you wrote in it. Your text is in a new tab.`));
@@ -623,7 +648,7 @@ export async function startDoc(A, ctx) {
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
     // A menu or a small card opened before the switch goes with it.
-    bars.hideBar(); bars.closeSlash(); bars.closeCard();
+    bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close(); at.close();
     bars.handle.hidden = true;
     if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }
@@ -643,7 +668,7 @@ export async function startDoc(A, ctx) {
   const pressed = wordsAtPress(cBtn, () => { const s = E.getSel(); return s && !s.collapsed ? s : null; });
   cBtn.addEventListener("click", () => {
     const at = pressed(), sel = E.getSel() || at;
-    if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } side.startComment(); return; }
+    if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } comment(); return; }
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
   });
@@ -879,6 +904,7 @@ export async function startDoc(A, ctx) {
       { label: info.export ? "PDF" : "PDF needs Chrome or Chromium on this computer", icon: "download", disabled: !info.export, onSelect: () => downloadFrom("pdf") },
       { label: "Markdown", icon: "download", onSelect: () => downloadFrom("md") },
       { label: "HTML", icon: "download", onSelect: () => downloadFrom("html") },
+      { label: "Plain text", icon: "download", onSelect: () => downloadFrom("txt") },
     ],
     moreMenu: (anchor, H) => moreMenu(anchor, H),
   };
@@ -900,6 +926,7 @@ export async function startDoc(A, ctx) {
 
   // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,
   // Details (with our Copy link and Open chat), Delete.
+  const touchScreen = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
   function moreMenu(anchor, H) {
     const n = E.words().words;
     const items = [
@@ -915,15 +942,17 @@ export async function startDoc(A, ctx) {
         { label: "Find", hint: K("⌘F"), onSelect: () => H.find?.() },
       ] },
       { label: "View", icon: "zoomIn", items: [
+        { label: "Wide page", checked: !!D.info.wide, disabled: !!A.readOnly, onSelect: () => setWide(!D.info.wide) },
         { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
         { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
+        ...(touchScreen() ? [] : ["-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => keys.list() }]),
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
       // A phone reloads its own way (pull down), as on the other kinds.
-      ...(matchMedia("(hover: none) and (pointer: coarse)").matches ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
+      ...(touchScreen() ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${origin()}/a/${enc(A.id)}${D.info.tabs.length > 1 ? `#tab=${enc(D.tab)}` : ""}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat()?.open("") },
