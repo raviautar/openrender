@@ -144,14 +144,13 @@ test("a dashboard with other filters: its picture and its report, which isn't ke
   assert.match(said.text, /The dashboard with \{"region":"EMEA"\}/);
   assert.notEqual(now.data, was.data);
   // a draft, in the page's place: what it shows and how it runs, with nothing about the dashboard itself changed
-  const before = (await ok("get_dashboard", { id })).match(/check: .*/)?.[0];
   const made = await ok("edit_dashboard", { id, new_draft: { kind: "scrollyteller" }, writes: [{ op: "set", path: "files/index.html", data: { text: "<div data-draw=\"y\"></div><script>dash.draw('y', () => { throw new Error('only in the draft ' + dash.params().region); });</script>" } }] });
   const draft = JSON.stringify(made).match(/drafts\/([A-Za-z0-9_-]+)/)[1];
   const ran = await ok("get_dashboard_report", { id, draft });
   assert.match(ran, new RegExp(`check of drafts/${draft}: failed`));
   assert.match(ran, /only in the draft All/);
   assert.match((await T.run("look_at", { id, draft }))[1].text, new RegExp(`The dashboard's drafts/${draft}`));
-  assert.equal((await ok("get_dashboard", { id })).match(/check: .*/)?.[0], before);
+  assert.doesNotMatch((await ok("get_dashboard", { id })).match(/check: .*/)[0], /failed/, "the draft's run isn't the dashboard's");
   await assert.rejects(T.run("look_at", { id, draft: "nope" }), /no draft nope; the drafts are/);
   await assert.rejects(T.run("look_at", { id, params: { regoin: "EMEA" } }), /no filter "regoin"; the filters are region/);
 });

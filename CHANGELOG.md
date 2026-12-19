@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An agent brings an Excel, CSV or TSV file from this computer into a sheet (`import_sheet`, or `openrender import`): a new sheet, or new tabs in one you have, never over a tab that holds something. What an Excel file held that didn't come in (comments, pictures, data bars, tables, protection) is now said, to the agent and on the page.
+- An agent sees which cells of a sheet you protected, and can't change them or take the protection off unless you asked for it. Taking protection off a part of a protected range works.
+- An agent's sort keeps the header row on top, and an agent can copy what formulas show without the formulas and export the tab it means as CSV (`export --sheet`).
 - Agents see their own work: `look_at` (`openrender look <id>`) gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc, a design system or a code render, and names words that are cut off or on top of each other and links that lead nowhere. A dashboard or a web page nobody has open is run by OpenRender itself, so an agent knows whether it works.
 - Agents change a part of a file instead of the whole (`edit_file`), undo only their last write or only one board, sticky, item or slide of a change, and see everything they did in the last day. They are told when you typed in between, and when another agent is at the same comments.
 - An agent's mistakes get an answer it can act on: an argument under another name is taken as meant or refused before anything happens, words for a slide never get lost, and a text that isn't there comes with the nearest that is. A picture, a font or a data file goes in by its path.

@@ -30,7 +30,7 @@
 //                                                  "Item 1") or copies, formulas moving; the rows in skip (hidden by a
 //                                                  filter) are passed over
 //   cells.copy {sheet, from, to, fromSheet?, values?, cut?, skip?}   paste: formulas move with the block (without the
-//                                                  rows in skip); after a cut, references
+//                                                  rows in skip; values: what they show, without); after a cut, references
 //                                                  to the cut cells, anywhere in the book, follow them
 //   rows.insert | rows.delete {sheet, at: 1-based row, count?}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
@@ -41,7 +41,8 @@
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
 //   table.add {sheet, range, name?, id?}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
-//                                                  (a total) stay at the bottom
+//                                                  (a total) stay at the bottom. opts.headed: without header, a range
+//                                                  whose first row names numbers under it keeps that row on top
 //   filter.set {sheet, table, col, values? (the ones to show), test?: gt | lt | gte | lte | eq | ne | between | contains | empty |
 //                                                  notEmpty, value?, value2?, query?}; filter.clear {sheet, table, col?}
 //   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, id?},
@@ -70,6 +71,7 @@ import { parseInput, isDateFormat } from "./sheet-format.js";
 import { compareValues } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns } from "./sheet-fit.js";
+import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
@@ -239,7 +241,7 @@ export function applySheetOps(model, ops, opts = {}) {
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
       moving = moves;
-      results.push(fn(model, op, R, { values: values || opts.values, engine: values && opts.engine }) ?? null);
+      results.push(fn(model, op, R, { values: values || opts.values, engine: values && opts.engine, headed: opts.headed }) ?? null);
     }
     close();
   } catch (e) {
@@ -886,7 +888,7 @@ const OPS = {
     return { sheet: s.id, range: rangeText(t) };
   },
 
-  "cells.copy"(model, op, R) {
+  "cells.copy"(model, op, R, opts) {
     const s = sheetOf(model, op.sheet);
     const from = sheetOf(model, op.fromSheet ?? op.sheet);
     const f = rangeOf(op.from, "from");
@@ -900,6 +902,7 @@ const OPS = {
     const src = model.sheets[from.id];
     const block = [];
     for (let r = 0; r < H; r++) { const row = []; for (let c = 0; c < W; c++) row.push(clone(src.cells[addr(rows[r], f.c1 + c)] || null)); block.push(row); }
+    const shown = op.values ? shownCells(src, from.id, rows, f.c1, f.c2, { value: opts.values?.(), engine: opts.engine }) : null;
     if (op.cut) forRange(f, (r, c, a) => setCell(model, from.id, a, null, R));
     // Cut and pasted, the cells take the references to them along (as a spreadsheet does): a reference that lies
     // wholly inside the cut block, from anywhere in the book, now points where the block went.
@@ -932,10 +935,7 @@ const OPS = {
       let cell = block[r % H][c % W];
       cell = cell ? { ...cell } : null;
       if (cell?.f && !op.cut) cell.f = moveFormula(cell.f, tr - rows[r % H], tc - (f.c1 + c % W));
-      if (op.values && cell) {
-        const v = op.valuesOf ? op.valuesOf[r % H]?.[c % W] : cell.v;
-        cell = { v: v ?? null, ...(model.sheets[s.id].cells[addr(tr, tc)]?.fmt ? { fmt: model.sheets[s.id].cells[addr(tr, tc)].fmt } : cell.fmt ? { fmt: cell.fmt } : {}) };
-      }
+      if (shown) { const own = model.sheets[s.id].cells[addr(tr, tc)]?.fmt; cell = shown[r % H][c % W]; if (cell && own) cell = { ...cell, fmt: own }; }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
     return { sheet: s.id, range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
@@ -1126,7 +1126,7 @@ const OPS = {
       orderRows(model, s.id, at, c1, c2, order, R);
       return { at, c1, c2, order };
     }
-    let g, header;
+    let g, header, first = null;
     if (op.table) { const t = tableOp(model, op).t; g = parseRange(t.range); header = t.header !== false; }
     else { g = rangeOf(op.range); header = !!op.header; }
     const by = Array.isArray(op.by) ? op.by : op.col != null ? [{ col: op.col, desc: !!op.desc }] : null;
@@ -1136,10 +1136,11 @@ const OPS = {
       if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${rangeText(g)}`);
       return { c, desc: !!k.desc };
     });
+    const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
+    if (opts.headed && !op.table && op.header == null) { first = headed({ ...g, r2: Math.min(g.r2, usedOf(S).rows - 1) }, (r, c) => value(s.id, r, c)); header = first === "yes"; }
     const r1 = g.r1 + (header ? 1 : 0);
     g = { ...g, r2: lastDataRow(S, g, r1) };
     if (r1 > g.r2) return;
-    const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
     const rows = [];
     for (let r = r1; r <= g.r2; r++) rows.push({ r, keys: keys.map((k) => value(s.id, r, k.c)) });
     const sorted = rows.slice().sort((a, b) => {
@@ -1154,7 +1155,7 @@ const OPS = {
     });
     const order = sorted.map((row) => row.r - r1);
     orderRows(model, s.id, r1, g.c1, g.c2, order, R);
-    return { at: r1, c1: g.c1, c2: g.c2, order };
+    return { at: r1, c1: g.c1, c2: g.c2, order, ...(first && first !== "no" ? { first, row: g.r1 + 1 } : {}) };
   },
 
   "filter.set"(model, op, R) {
@@ -1317,9 +1318,10 @@ const OPS = {
     const g = rangeOf(op.range);
     const S = model.sheets[s.id];
     R.meta(s.id);
-    const t = rangeText(g);
-    S.protectedRanges = (S.protectedRanges || []).filter((x) => x !== t);
-    if (op.on !== false) S.protectedRanges.push(t);
+    if (op.on !== false) { const t = rangeText(g); S.protectedRanges = [...(S.protectedRanges || []).filter((x) => x !== t), t]; return; }
+    if (s.protected) fail(`the whole tab “${s.name}” is protected, not some of its cells: unprotect the sheet (sheet.protect with on: false)`);
+    S.protectedRanges = (S.protectedRanges || []).flatMap((x) => { const was = parseRange(x), left = was ? rangesWithout([was], g) : []; return left.length === 1 && left[0] === was ? [x] : left.map(rangeText); });
+    for (const a of Object.keys(S.cells)) if (S.cells[a].protected) { const p = parseAddr(a); if (p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2) { const { protected: _, ...cell } = S.cells[a]; setCell(model, s.id, a, cell, R); } }
   },
 
   "book.update"(model, op, R) {
