@@ -52,7 +52,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
         try {
           const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}) });
-          return pretty({ undone: r.undone, version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
+          return pretty({ undone: r.undone, ...(r.what ? { what: r.what } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
         } catch (e) {
           const list = e?.data?.overlaps;
           if (!list) throw e;

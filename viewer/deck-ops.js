@@ -15,7 +15,7 @@
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
 //   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
 //                  from it; refused once the slide is anything but its layout
-//   slide.remove   {slide}                      its file goes too
+//   slide.remove   {slide, base?}               its file goes too; base: as slide.html's
 //   slide.move     {slide, after? | before? | index?}
 //   section.add    {id?, name, slides?: [slide ids]}   a named section; the slides given (in a row) go in it
 //   section.update {id, name}

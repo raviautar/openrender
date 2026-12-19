@@ -8,7 +8,7 @@
 //   note.remove  {id}
 //   board.add    {file, entry, html?, at?} a board's place and, with html, its file (a blank board otherwise)
 //   board.update {file, set}               shallow merge; null removes
-//   board.remove {file}                    also removes its file
+//   board.remove {file, base?}             also removes its file; base: as board.html's
 //   board.html   {file, html, base?}       the board's file; with base (textHash of the text it was made from,
 //                                           viewer/board-source.js) the server refuses it if the file changed since
 //   page.add     {page, at?}               page = {id?, name}
