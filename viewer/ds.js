@@ -61,7 +61,7 @@ const DI = {
 
 const SECTIONS = [
   { id: "readme", label: "Overview", icon: DI.book },
-  { id: "colors", label: "Colors", icon: icon("palette", 15) },
+  { id: "colors", label: "Colours", icon: icon("palette", 15) },
   { id: "type", label: "Typography", icon: DI.type },
   { id: "spacing", label: "Spacing", icon: DI.space },
   { id: "radius", label: "Corner radius", icon: DI.radius },
@@ -352,7 +352,7 @@ export async function startDs(A, ctx = {}) {
     bar.onclick = async (e) => {
       const b = e.target.closest("[data-k]");
       if (!b) return;
-      if (b.dataset.k === "link") { const url = await promptDialog({ title: "Link", label: "Address", placeholder: "https://" }); const to = typedHref(url); if (to) { E.restoreSel(); E.setMark("link", to); } else if (url?.trim()) toast("That is not a web address", { error: true }); }
+      if (b.dataset.k === "link") { const url = await promptDialog({ title: "Link", label: "Address", placeholder: "https://" }); const to = typedHref(url); if (to) { E.restoreSel(); E.setMark("link", to); } else if (url?.trim()) toast("That isn't a web address. Paste the whole link.", { error: true }); }
       else E.toggleMark(b.dataset.k);
     };
     const r = E.caretRect?.() || host.getBoundingClientRect();
@@ -409,8 +409,8 @@ export async function startDs(A, ctx = {}) {
     const head = `<tr><th>Name</th>${th.map((t) => `<th><button type="button" class="ds-th" data-act="theme" data-theme="${esc(t.id)}" ${ro() ? "disabled" : ""}>${esc(t.name)}</button></th>`).join("")}<th class="ds-tailh">${ro() || th.length >= 8 ? "" : iconBtn("add-theme", icon("plus", 13), "Add a theme")}</th></tr>`;
     const body = groups.length ? groups.map(([g, list]) => `<div class="ds-group" data-group="${esc(g)}"><div class="ds-ghead"><span>${esc(g)}</span><span class="grow"></span>${ro() ? "" : iconBtn("del-group", icon("trash", 14), `Delete ${g}`, `data-group="${esc(g)}"`) + iconBtn("add-color", icon("plus", 14), `Add to ${g}`, `data-group="${esc(g)}"`)}</div>
       <div class="ds-tw"><table class="ds-table ds-colors">${head}${list.map((c) => `<tr data-row="${esc(c.name)}" data-find="${esc(`${c.name} ${c.usage}`)}"><td class="ds-name"><input class="ds-nm" value="${esc(c.name)}" data-act="rename" data-fam="color" data-name="${esc(c.name)}" spellcheck="false" aria-label="Name" ${ro() ? "readonly" : ""}></td>${th.map((t) => colorCell(c, t)).join("")}<td class="ds-end">${noteBtn(`color:${c.name}`, !!c.usage)}${rowTail("colors", c.name)}</td></tr>`).join("")}</table></div></div>`).join("")
-      : `<p class="ds-empty">No colors yet. Ask the agent to read your brand's colours from its sources, or add them yourself.</p>`;
-    return card("colors", "Colors", btn("add-color", "Add"), body);
+      : `<p class="ds-empty">No colours yet. Ask your agent to read them from your brand's files, or add them yourself.</p>`;
+    return card("colors", "Colours", btn("add-color", "Add"), body);
   }
 
   // ---------- Typography
@@ -429,11 +429,11 @@ export async function startDs(A, ctx = {}) {
     }).join("");
     const body = (groups.length ? groups.map((g, gi) => `<div class="ds-group" data-group="${esc(g.name)}"><div class="ds-ghead"><span>${esc(g.name)}</span><span class="grow"></span>${ro() ? "" : iconBtn("del-tgroup", icon("trash", 14), `Delete ${g.name}`, `data-gi="${gi}"`) + iconBtn("add-style", icon("plus", 14), `Add to ${g.name}`, `data-gi="${gi}"`)}</div>
       <div class="ds-tw"><table class="ds-table"><tr><th>Name</th><th>Preview</th><th></th></tr>${rows(g)}</table></div></div>`).join("")
-      : `<p class="ds-empty">No type styles yet. Ask the agent for the type scale from your brand's sources, or add a style.</p>`)
+      : `<p class="ds-empty">No type styles yet. Ask your agent to read them from your brand's files, or add one yourself.</p>`)
       + `<div class="ds-sub"><div class="ds-ghead"><span>Families</span><span class="grow"></span>${ro() ? "" : iconBtn("add-family", icon("plus", 14), "Add a family")}</div>
-        ${Object.keys(fams).length ? `<div class="ds-tw"><table class="ds-table">${Object.entries(fams).map(([k, v]) => `<tr data-row="${esc(k)}" data-find="${esc(`${k} ${v}`)}"><td class="ds-name"><code>--font-${esc(k)}</code></td><td><input class="ds-text" value="${esc(v)}" data-act="family" data-key="${esc(k)}" spellcheck="false" style="font-family:${esc(v)}" aria-label="Font stack" ${ro() ? "readonly" : ""}></td><td class="ds-end"><span class="ds-tail">${ro() ? "" : iconBtn("del-family", icon("trash", 14), "Delete", `data-key="${esc(k)}"`)}</span></td></tr>`).join("")}</table></div>` : `<p class="ds-empty small">No families yet: a family names a font stack the styles share.</p>`}</div>
+        ${Object.keys(fams).length ? `<div class="ds-tw"><table class="ds-table">${Object.entries(fams).map(([k, v]) => `<tr data-row="${esc(k)}" data-find="${esc(`${k} ${v}`)}"><td class="ds-name"><code>--font-${esc(k)}</code></td><td><input class="ds-text" value="${esc(v)}" data-act="family" data-key="${esc(k)}" spellcheck="false" style="font-family:${esc(v)}" aria-label="Fonts, first choice first" ${ro() ? "readonly" : ""}></td><td class="ds-end"><span class="ds-tail">${ro() ? "" : iconBtn("del-family", icon("trash", 14), "Delete", `data-key="${esc(k)}"`)}</span></td></tr>`).join("")}</table></div>` : `<p class="ds-empty small">No families yet. A family is a font and its fallbacks, shared by the styles.</p>`}</div>
       <div class="ds-sub"><div class="ds-ghead"><span>Font files</span><span class="grow"></span>${btn("upload-font", "Upload font", DI.upload)}</div>
-        ${fonts.length ? `<div class="ds-fonts">${fonts.map((f) => `<div class="ds-font" data-find="${esc(`${f.family} ${f.file}`)}"><span class="ds-fface" style="font-family:'${esc(f.family)}';font-weight:${esc(String(f.weight || "400").split(" ")[0])};font-style:${esc(f.style || "normal")}">Aa</span><span class="ds-fmeta"><b>${esc(f.family)}</b><small>${esc([f.weight || "400", f.style || "normal"].join(" · "))} · ${esc(f.file)}${S.files.get(f.file) ? ` · ${bytes(S.files.get(f.file).size)}` : " · missing"}</small></span>${ro() ? "" : iconBtn("del-font", icon("trash", 14), "Delete", `data-file="${esc(f.file)}"`)}</div>`).join("")}</div>` : `<p class="ds-empty small">No font files yet</p>`}</div>`;
+        ${fonts.length ? `<div class="ds-fonts">${fonts.map((f) => `<div class="ds-font" data-find="${esc(`${f.family} ${f.file}`)}"><span class="ds-fface" style="font-family:'${esc(f.family)}';font-weight:${esc(String(f.weight || "400").split(" ")[0])};font-style:${esc(f.style || "normal")}">Aa</span><span class="ds-fmeta"><b>${esc(f.family)}</b><small>${esc([f.weight || "400", f.style || "normal"].join(" · "))} · ${esc(f.file)}${S.files.get(f.file) ? ` · ${bytes(S.files.get(f.file).size)}` : " · missing"}</small></span>${ro() ? "" : iconBtn("del-font", icon("trash", 14), "Delete", `data-file="${esc(f.file)}"`)}</div>`).join("")}</div>` : `<p class="ds-empty small">No font files yet.</p>`}</div>`;
     return card("type", "Typography", btn("add-style", "Add") + btn("upload-font", "Upload font", DI.upload), body);
   }
 
@@ -448,7 +448,7 @@ export async function startDs(A, ctx = {}) {
       const vis = key === "radius" ? `<span class="ds-rad" style="border-top-left-radius:${esc(s.css)}"></span>` : `<span class="ds-bar" style="width:${Math.max(1, Math.min(240, s.px ?? 8))}px"></span>`;
       return `<tr data-row="${esc(s.name)}" data-find="${esc(`${s.name} ${s.usage}`)}"><td class="ds-name"><input class="ds-nm" value="${esc(s.name)}" data-act="rename" data-fam="${key}" data-name="${esc(s.name)}" spellcheck="false" aria-label="Name" ${ro() ? "readonly" : ""}></td><td class="ds-lenv">${field}${vis}</td><td class="ds-end">${noteBtn(`${key}:${s.name}`, !!s.usage)}${rowTail(key, s.name)}</td></tr>`;
     }).join("");
-    const empty = key === "spacing" ? "No spacing yet. Ask the agent for the spacing scale your brand uses, or add steps yourself." : "No corner radii yet. Ask the agent for them, or add them yourself.";
+    const empty = key === "spacing" ? "No spacing yet. Ask your agent for the spacing your brand uses, or add steps yourself." : "No corner radii yet. Ask your agent for them, or add them yourself.";
     return card(key, title, btn(`add-len`, "Add", undefined, `data-fam="${key}"`), list.length ? `<div class="ds-tw"><table class="ds-table"><tr><th>Name</th><th>Value</th><th></th></tr>${rows}</table></div>` : `<p class="ds-empty">${empty}</p>`);
   }
   function renderOther(f) {
@@ -463,7 +463,7 @@ export async function startDs(A, ctx = {}) {
     const list = S.model.shadow?.tokens || [];
     const rows = list.map((s) => `<tr data-row="${esc(s.name)}" data-find="${esc(`${s.name} ${s.usage}`)}"><td class="ds-name"><input class="ds-nm" value="${esc(s.name)}" data-act="rename" data-fam="shadow" data-name="${esc(s.name)}" spellcheck="false" aria-label="Name" ${ro() ? "readonly" : ""}></td>${th.map((t) => { const own = s.values[t.id]; const v = own || s.values[first()]; return `<td class="ds-shv"><span class="ds-shbox" style="box-shadow:${esc(v)}"></span><input class="ds-text${own || t.id === first() ? "" : " inherit"}" value="${esc(own ? v : t.id === first() ? v : "")}" placeholder="${esc(own ? "" : v)}" data-act="shadow" data-name="${esc(s.name)}" data-theme="${esc(t.id)}" spellcheck="false" aria-label="${esc(s.name)} in ${esc(t.name)}" ${ro() ? "readonly" : ""}></td>`; }).join("")}<td class="ds-end">${noteBtn(`shadow:${s.name}`, !!s.usage)}${rowTail("shadow", s.name)}</td></tr>`).join("");
     const body = (S.model.shadow?.note ? `<p class="ds-lede">${esc(S.model.shadow.note)}</p>` : "") + (list.length ? `<div class="ds-tw"><table class="ds-table"><tr><th>Name</th>${th.map((t) => `<th>${esc(t.name)}</th>`).join("")}<th></th></tr>${rows}</table></div>`
-      : `<p class="ds-lede">Ask the agent for an elevation scale, one shadow per level in each theme, or add them yourself.</p><p class="ds-empty">No shadows yet.</p>`);
+      : `<p class="ds-lede">Ask your agent for a set of shadows, from low to high, or add them yourself.</p><p class="ds-empty">No shadows yet.</p>`);
     return card("shadow", "Shadows", btn("add-shadow", "Add"), body);
   }
 
@@ -477,10 +477,10 @@ export async function startDs(A, ctx = {}) {
     const sw = `<button type="button" class="ds-btn ds-themesw" data-act="themes" aria-haspopup="menu">${esc(th.name)}${icon("down", 12)}</button>`;
     const note = S.data.static ? `<p class="ds-static">${DI.warn}<span>${esc(S.data.static)}</span></p>` : "";
     const rowsOf = (cs) => cs.map((c) => `<tr data-row="${esc(c.name)}" data-find="${esc(`${c.name} ${c.summary} ${c.group || ""}`)}"><td class="ds-name"><span class="ds-cname">${esc(c.name)}</span>${c.marker?.subtitle && c.marker.subtitle !== true ? `<small>${esc(c.marker.subtitle)}</small>` : ""}</td>
-      <td class="ds-prev">${c.preview ? `<iframe class="ds-frame" data-frame="comp" data-path="${esc(c.preview)}" data-h="${c.marker.height}" style="height:${c.marker.height}px" title="${esc(c.name)} preview" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe>` : `<span class="ds-empty small">No preview.html yet</span>`}</td>
+      <td class="ds-prev">${c.preview ? `<iframe class="ds-frame" data-frame="comp" data-path="${esc(c.preview)}" data-h="${c.marker.height}" style="height:${c.marker.height}px" title="${esc(c.name)} preview" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe>` : `<span class="ds-empty small">No preview yet</span>`}</td>
       <td class="ds-end">${noteBtn(`comp:${c.name}`, !!c.readme)}${rowTail("components", c.name)}</td></tr>`).join("");
     const body = list.length ? [...groups.entries()].map(([g, cs]) => `<div class="ds-group" data-group="${esc(g)}">${g ? `<div class="ds-ghead"><span>${esc(g)}</span></div>` : ""}<div class="ds-tw"><table class="ds-table ds-comps"><tr><th>Name</th><th>Preview</th><th></th></tr>${rowsOf(cs)}</table></div></div>`).join("")
-      : `<p class="ds-lede">Ask the agent to build the components from your codebase: each one gets a live preview and its usage notes.</p><p class="ds-empty">No components yet.</p>`;
+      : `<p class="ds-lede">Ask your agent to build the components from your code. Each one gets a live preview and its usage notes.</p><p class="ds-empty">No components yet.</p>`;
     return card("components", "Components", S.model.themes.length > 1 ? sw : "", note + body);
   }
   const frameSrc = (p, theme, cover = false) => `${fileUrl(p)}?frame=${enc(theme)}${cover ? "&cover=1" : ""}&v=${S.files.get(p)?.mtime || 0}-${S.files.get("components/bundle.js")?.mtime || 0}-${S.files.get("components/bundle.css")?.mtime || 0}`;
@@ -546,7 +546,7 @@ export async function startDs(A, ctx = {}) {
       return `<div class="ds-group" data-group="${esc(g.name)}"><div class="ds-ghead"><span>${esc(g.name)}</span><span class="grow"></span>${noteBtn(`asset:${g.name}`, !!note)}${ro() ? "" : iconBtn("tile", icon("grid", 14), "Tile size", `data-group="${esc(g.name)}"`) + iconBtn("add-asset", icon("plus", 14), `Add to ${g.name}`, `data-group="${esc(g.name)}"`) + iconBtn("del-set", icon("trash", 14), `Delete ${g.name}`, `data-group="${esc(g.name)}"`)}</div>
         ${note ? `<div class="ds-usage ds-md">${docHtml(parseDoc(note))}</div>` : ""}
         ${g.files.length ? `<div class="ds-tiles">${g.files.map((p) => assetTile(p, g.tile)).join("")}</div>` : `<p class="ds-empty small">No files in this set yet: drop them here.</p>`}</div>`;
-    }).join("") : `<p class="ds-lede">Ask the agent to gather your logos and icons from a repo, or drop files anywhere on the page.</p><p class="ds-empty">No files yet.</p>`;
+    }).join("") : `<p class="ds-lede">Ask your agent to gather your logos and icons from your code, or drop files anywhere on the page.</p><p class="ds-empty">No files yet.</p>`;
     return card("assets", "Assets", btn("new-set", "New set"), body);
   }
 
@@ -582,7 +582,7 @@ export async function startDs(A, ctx = {}) {
   function newComment(anchor, el) {
     if (!threads) return;
     cardFor = { new: anchor, el };
-    cardEl.innerHTML = `<div class="mc-quote">${esc(quoteOf(anchor))}</div><div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
+    cardEl.innerHTML = `<div class="mc-quote">${esc(quoteOf(anchor))}</div><div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask your agent" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
     keepCard();
     placeCard(el);
@@ -603,7 +603,7 @@ export async function startDs(A, ctx = {}) {
       <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
-      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete comment" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
     keepCard();
     placeCard(cardFor.el && document.contains(cardFor.el) ? cardFor.el : null);
   }
@@ -702,7 +702,7 @@ export async function startDs(A, ctx = {}) {
   }
 
   // Version history: one version a minute, every author named; a version opens read-only, Restore brings it back.
-  async function openHistory() { const p = newPanel("history", "History"); p.versions = []; await loadHistory(); }
+  async function openHistory() { const p = newPanel("history", "Version history"); p.versions = []; await loadHistory(); }
   const day = (iso) => {
     const d = new Date(iso), n = new Date();
     const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -713,7 +713,7 @@ export async function startDs(A, ctx = {}) {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
     try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
-    p.el.innerHTML = `<div class="dp-head"><span class="title">History</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="dp-list"></div>`;
+    p.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="dp-list"></div>`;
     const box = p.el.querySelector(".dp-list");
     if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved as the system is edited, one a minute.</p>`;
     for (const v of p.versions) {
@@ -722,7 +722,7 @@ export async function startDs(A, ctx = {}) {
       it.className = "dp-item ver" + ((S.viewing?.id === v.id) || (!S.viewing && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : [v.author]).map(shown).map((a) => (a?.name || "") + (a?.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { closeVersion(); loadHistory(); return; }
         try { showVersion(v, await req("GET", `${base}/versions/${enc(v.id)}`)); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -739,12 +739,12 @@ export async function startDs(A, ctx = {}) {
     document.body.classList.add("ds-viewing");
     const bar = $(".ds-version", stage);
     bar.hidden = false;
-    bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span><button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
+    bar.innerHTML = `<span>Viewing the version from ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span><button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
     bar.querySelector(".ds-back").addEventListener("click", () => { closeVersion(); loadHistory(); });
     bar.querySelector(".ds-restore")?.addEventListener("click", async () => {
-      try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. The system before is kept as a version too."); loadHistory(); } catch (e) {
+      try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. What was here before is kept as a version too."); loadHistory(); } catch (e) {
         if (e.status) { toast(e.message, { error: true }); return; }
-        toast("OpenRender didn't answer, so this may have been restored or not. The history says which.", { error: true, ms: 8000 });
+        toast("OpenRender didn't answer. Look in Version history to see whether it was restored.", { error: true, ms: 8000 });
         closeVersion(); await refresh(); loadHistory();
       }
     });
@@ -812,7 +812,7 @@ export async function startDs(A, ctx = {}) {
     const ext = (f.path.split(".").pop() || "").toUpperCase();
     let body;
     if (IMG.test(f.path)) body = `<div class="ds-fimg"><img src="${esc(url)}?v=${f.mtime || 0}" alt=""></div>`;
-    else if (FONT.test(f.path)) { const fam = S.model.type.fonts.find((x) => x.file === f.path)?.family; body = `<div class="ds-ffont" style="font-family:'${esc(fam || "inherit")}'">${fam ? `Aa Bb Cc<br><small>${esc(SAMPLE)}</small>` : "Not listed in tokens.json type.fonts"}</div>`; }
+    else if (FONT.test(f.path)) { const fam = S.model.type.fonts.find((x) => x.file === f.path)?.family; body = `<div class="ds-ffont" style="font-family:'${esc(fam || "inherit")}'">${fam ? `Aa Bb Cc<br><small>${esc(SAMPLE)}</small>` : "Not in the font list under Typography"}</div>`; }
     else if (VID.test(f.path)) body = `<video class="ds-fimg" src="${esc(url)}" controls></video>`;
     else if (f.text != null) body = `<pre class="ds-ftext">${esc(f.text.length > 60000 ? f.text.slice(0, 60000) + "\n…" : f.text)}</pre>`;
     else body = `<pre class="ds-ftext muted">${esc(f.path.endsWith(".js") ? "A script; download it to read it." : "No preview for this file.")}</pre>`;
@@ -833,7 +833,7 @@ export async function startDs(A, ctx = {}) {
     const d = e.target.closest("[data-del-file]");
     if (d) {
       const p = d.dataset.delFile;
-      if (!await confirmDialog({ title: `Delete ${p}?`, body: "It goes from the system; an earlier version keeps it.", confirm: "Delete", danger: true })) return;
+      if (!await confirmDialog({ title: `Delete “${p}”?`, body: "It goes from the design system. Version history keeps it.", confirm: "Delete", danger: true })) return;
       await writeNow({ files: { [p]: null }, ...(S.model.type.fonts.some((f) => f.file === p) ? { json: { "tokens.json": (raw) => removeFont(raw, p) } } : {}) });
       S.filesSel = "README.md";
     }
@@ -886,7 +886,7 @@ export async function startDs(A, ctx = {}) {
     el.innerHTML = `<button type="button" class="ds-dropsbtn" aria-expanded="false">${DI.warn}<span>${d.length} value${d.length === 1 ? "" : "s"} skipped</span>${icon("down", 12)}</button><ul hidden>${d.map((x) => `<li><code>${esc(x.family)}${x.name ? ` ${x.name}` : ""}${x.theme ? ` (${x.theme})` : ""}</code> ${esc(x.reason)}</li>`).join("")}</ul>`;
     el.querySelector("button").addEventListener("click", (e) => { const ul = el.querySelector("ul"); ul.hidden = !ul.hidden; e.currentTarget.setAttribute("aria-expanded", String(!ul.hidden)); });
   }
-  function dropNotice(drops) { toast(`${drops.length} value${drops.length === 1 ? "" : "s"} skipped: ${drops[0].name || drops[0].family}: ${drops[0].reason}`, { ms: 5000 }); }
+  function dropNotice(drops) { toast(`${drops.length} value${drops.length === 1 ? "" : "s"} skipped. ${drops[0].name || drops[0].family}: ${drops[0].reason}.`, { ms: 5000 }); }
 
   const FAMS = ["color", "spacing", "radius", "shadow", ...S.model.others.map((f) => f.key)];
   const famOf = (sec) => (sec === "colors" ? "color" : sec.startsWith("o-") ? sec.slice(2) : sec);
@@ -915,7 +915,7 @@ export async function startDs(A, ctx = {}) {
     } else if (act === "del-group") {
       const g = b.dataset.group;
       const names = stemGroups().find(([x]) => x === g)?.[1].map((c) => c.name) || [];
-      if (!await confirmDialog({ title: `Delete ${g}?`, body: `${names.length} color${names.length === 1 ? "" : "s"}: ${names.join(", ")}.`, confirm: "Delete", danger: true })) return;
+      if (!await confirmDialog({ title: `Delete “${g}”?`, body: `${names.length} colour${names.length === 1 ? "" : "s"}: ${names.join(", ")}.`, confirm: "Delete", danger: true })) return;
       setTokens((raw) => { for (const n of names) removeToken(raw, "color", n); }, ["colors"], { now: true });
     } else if (act === "delete") {
       const sec = b.closest("[data-sec]").dataset.sec, name = b.dataset.name;
@@ -925,21 +925,21 @@ export async function startDs(A, ctx = {}) {
         const fam = famOf(sec);
         let was = null;          // as it was the last time it was taken out
         if (!setTokens((raw) => { was = removeToken(raw, fam, name) || was; }, [sec], { now: true })) return;
-        toast(`Deleted ${name}`, { action: { label: "Undo", onClick: () => { const back = was; if (back) setTokens((raw) => putBack(raw, fam, structuredClone(back)), [sec], { now: true }); } } });
+        toast(`Deleted “${name}”`, { action: { label: "Undo", onClick: () => { const back = was; if (back) setTokens((raw) => putBack(raw, fam, structuredClone(back)), [sec], { now: true }); } } });
       }
     } else if (act === "add-theme") {
       const nm = await promptDialog({ title: "Add a theme", label: "Name", placeholder: "Dark", confirm: "Add" });
       if (!nm) return;
       const id = nm.toLowerCase().trim().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "") || "theme";
-      if (S.model.themes.some((t) => t.id === id)) { toast(`There is a theme ${id} already`, { error: true }); return; }
+      if (S.model.themes.some((t) => t.id === id)) { toast(`There's already a theme called “${id}”`, { error: true }); return; }
       if (!setTokens((raw) => addTheme(raw, id, nm.trim().slice(0, 60)), ["colors", "shadow", "components"], { now: true })) return;
-      toast(`${nm} added: each colour takes the first theme's value until you give it one`);
+      toast(`Added “${nm}”. Each colour takes the first theme's value until you give it one.`);
     } else if (act === "theme") {
       const id = b.dataset.theme;
       const t = S.model.themes.find((x) => x.id === id);
       openMenu(b, [
         { label: "Rename", icon: "edit", onSelect: async () => { const nm = await promptDialog({ title: "Rename the theme", label: "Name", value: t.name }); if (!nm) return; setTokens((raw) => renameTheme(raw, id, nm), ["colors", "shadow", "components"], { now: true }); } },
-        ...(S.model.themes.length > 1 && id !== first() ? [{ label: "Remove theme", icon: "trash", danger: true, onSelect: async () => { if (!await confirmDialog({ title: `Remove ${t.name}?`, body: "Its colour and shadow values go too.", confirm: "Remove", danger: true })) return; setTokens((raw) => removeTheme(raw, id), ["colors", "shadow", "components"], { now: true }); } }] : []),
+        ...(S.model.themes.length > 1 && id !== first() ? [{ label: "Delete theme", icon: "trash", danger: true, onSelect: async () => { if (!await confirmDialog({ title: `Delete “${t.name}”?`, body: "Its colour and shadow values go too.", confirm: "Delete", danger: true })) return; setTokens((raw) => removeTheme(raw, id), ["colors", "shadow", "components"], { now: true }); } }] : []),
       ]);
     } else if (act === "add-style") {
       const gi = Number(b.dataset.gi || 0), group = S.model.type.groups[gi]?.name;
@@ -948,22 +948,22 @@ export async function startDs(A, ctx = {}) {
       setTimeout(() => { const el = col.querySelector(`[data-sec="type"] [data-row="${name}"] .ds-nmb`); if (el) openStyle(el, name); }, 40);
     } else if (act === "del-tgroup") {
       const gi = Number(b.dataset.gi), g = S.model.type.groups[gi];
-      if (!g || !await confirmDialog({ title: `Delete ${g.name}?`, body: `Its ${g.styles?.length || 0} styles go too.`, confirm: "Delete", danger: true })) return;
+      if (!g || !await confirmDialog({ title: `Delete “${g.name}”?`, body: "The styles in it go too.", confirm: "Delete", danger: true })) return;
       setTokens((raw) => removeGroup(raw, gi, g.name), ["type"], { now: true });
     } else if (act === "add-family") {
       const nm = await promptDialog({ title: "Add a family", label: "Name, like sans or serif", placeholder: "sans", confirm: "Next" });
       if (!nm) return;
       const key = cleanName(nm)?.toLowerCase();
-      if (!key) { toast("A family's name is letters, digits, _ . -", { error: true }); return; }
+      if (!key) { toast("Use letters, digits, _ . and - in a family's name", { error: true }); return; }
       if (S.model.type.families[key]) { toast(`${key} is used already`, { error: true }); return; }
-      const stack = await promptDialog({ title: `The ${key} family`, label: "Font stack", value: '"Source Sans 3", system-ui, sans-serif', confirm: "Add" });
+      const stack = await promptDialog({ title: `The ${key} family`, label: "Fonts, first choice first", value: '"Source Sans 3", system-ui, sans-serif', confirm: "Add" });
       if (!stack) return;
       setTokens((raw) => setFamily(raw, key, stack), ["type"], { now: true });
     } else if (act === "del-family") { const key = b.dataset.key; setTokens((raw) => removeFamily(raw, key), ["type"], { now: true }); }
     else if (act === "upload-font") pickFiles(".woff2,.woff,.ttf,.otf", (fs) => uploadAll(dropPaths(fs.map((file) => ({ file })))));
     else if (act === "del-font") {
       const p = b.dataset.file;
-      if (!await confirmDialog({ title: `Delete ${p.split("/").pop()}?`, confirm: "Delete", danger: true })) return;
+      if (!await confirmDialog({ title: `Delete “${p.split("/").pop()}”?`, confirm: "Delete", danger: true })) return;
       await writeNow({ json: { "tokens.json": (raw) => removeFont(raw, p) }, files: S.files.has(p) ? { [p]: null } : {} });
     } else if (act === "add-len") {
       const fam = b.dataset.fam;
@@ -988,7 +988,7 @@ export async function startDs(A, ctx = {}) {
     else if (act === "del-set") {
       const g = b.dataset.group;
       const set = S.sys.assets.find((x) => x.name === g);
-      if (!await confirmDialog({ title: `Delete the set ${g}?`, body: `${set?.files.length || 0} file${set?.files.length === 1 ? "" : "s"} go with it.`, confirm: "Delete", danger: true })) return;
+      if (!await confirmDialog({ title: `Delete the set “${g}”?`, body: "The files in it go too.", confirm: "Delete", danger: true })) return;
       const files = {};
       for (const p of set?.files || []) if (S.files.has(p)) files[p] = null;
       if (S.files.has(`assets/${g}/README.md`)) files[`assets/${g}/README.md`] = null;
@@ -1035,7 +1035,7 @@ export async function startDs(A, ctx = {}) {
     if (act === "rename") {
       const fam = el.dataset.fam;
       const nn = cleanName(el.value);
-      if (!nn) return bad("A name is letters, digits, _ . - and starts with a letter or digit");
+      if (!nn) return bad("Use letters, digits, _ . and - in a name, starting with a letter or digit");
       if (nn === name) return;
       if (usedNames(S.raw).has(nn)) return bad(`${nn} is used already`);
       setTokens((raw) => renameToken(raw, fam, name, nn), [sectionOfFam(fam), "colors"]);
@@ -1044,14 +1044,14 @@ export async function startDs(A, ctx = {}) {
       const th = el.dataset.theme;
       if (!v) return setTokens((raw) => setValue(raw, "color", name, th, undefined), ["colors"]);
       if (/^[0-9a-f]{3,8}$/i.test(v)) v = "#" + v;
-      if (/^\{.+\}$/.test(v)) { if (!S.model.colors.some((c) => c.name === cleanName(v.slice(1, -1)))) return bad(`No colour ${v.slice(1, -1)}`); }
-      else { const c = checkColor(v); if (!c.css) return bad(c.reason); v = /^#/.test(v) ? v.toUpperCase() : v; }
+      if (/^\{.+\}$/.test(v)) { if (!S.model.colors.some((c) => c.name === cleanName(v.slice(1, -1)))) return bad(`There's no colour called “${v.slice(1, -1)}”`); }
+      else { const c = checkColor(v); if (!c.css) return bad(`Not saved: ${c.reason}`); v = /^#/.test(v) ? v.toUpperCase() : v; }
       setTokens((raw) => setValue(raw, "color", name, th, v), ["colors"]);
     } else if (act === "len") {
       const fam = el.dataset.fam;
       const v = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value.trim();
       const c = checkLength(v);
-      if (!c.css) return bad(c.reason);
+      if (!c.css) return bad(`Not saved: ${c.reason}`);
       setTokens((raw) => setPlain(raw, fam, name, v), [fam]);
     } else if (act === "plain") {
       const fam = el.dataset.fam, v = el.value.trim();
@@ -1079,7 +1079,7 @@ export async function startDs(A, ctx = {}) {
     const el = document.createElement("div");
     el.className = "ds-picker";
     el.innerHTML = `<div class="ds-sv"><i></i></div><div class="ds-hue"><i></i></div><div class="ds-alpha"><b></b><i></i></div>
-      <div class="ds-prow"><button type="button" class="ds-ib ds-link" aria-label="Link to another color" data-tip="Link to another color">${icon("link", 14)}</button><input class="ds-phex" spellcheck="false" aria-label="Hex"><span class="ds-pa"><input class="ds-palpha" type="number" min="0" max="100" aria-label="Alpha">%</span></div>
+      <div class="ds-prow"><button type="button" class="ds-ib ds-link" aria-label="Link to another colour" data-tip="Link to another colour">${icon("link", 14)}</button><input class="ds-phex" spellcheck="false" aria-label="Hex"><span class="ds-pa"><input class="ds-palpha" type="number" min="0" max="100" aria-label="Alpha">%</span></div>
       ${(c.values[th] || c.values[first()])?.alias ? `<div class="ds-palias">${icon("link", 12)}<span>Linked to <b>${esc((c.values[th] || c.values[first()]).alias)}</b></span><button type="button" class="text-btn" data-unlink>Unlink</button></div>` : ""}`;
     document.body.append(el);
     const r = anchor.getBoundingClientRect();
@@ -1120,11 +1120,11 @@ export async function startDs(A, ctx = {}) {
     drag(hue, (x) => { st.h = x * 360; });
     drag(al, (x) => { st.a = Math.round(x * 100) / 100; });
     hex.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") hex.blur(); if (e.key === "Escape") closePicker(); });
-    hex.addEventListener("change", () => { const rr = toRgb(/^#/.test(hex.value.trim()) ? hex.value.trim() : "#" + hex.value.trim()); if (!rr) { toast("Not a colour", { error: true }); return; } Object.assign(st, rgbToHsv(rr)); if (rr.a < 1) st.a = rr.a; apply(); });
+    hex.addEventListener("change", () => { const rr = toRgb(/^#/.test(hex.value.trim()) ? hex.value.trim() : "#" + hex.value.trim()); if (!rr) { toast("That isn't a colour. Try #1b2a4a.", { error: true }); return; } Object.assign(st, rgbToHsv(rr)); if (rr.a < 1) st.a = rr.a; apply(); });
     pa.addEventListener("keydown", (e) => e.stopPropagation());
     pa.addEventListener("change", () => { st.a = Math.max(0, Math.min(100, Number(pa.value) || 0)) / 100; apply(); });
     el.querySelector(".ds-link").addEventListener("click", (e) => {
-      openMenu(e.currentTarget, [{ head: "Link to another color" }, ...S.model.colors.filter((x) => x.name !== name).slice(0, 80).map((x) => ({
+      openMenu(e.currentTarget, [{ head: "Link to another colour" }, ...S.model.colors.filter((x) => x.name !== name).slice(0, 80).map((x) => ({
         label: x.name, iconHtml: `<span class="ds-msw" style="background:${esc(colorIn(S.model, x.name, th)?.css || "")}"></span>`,
         onSelect: () => { setTokens((raw) => setValue(raw, "color", name, th, `{${x.name}}`), ["colors"]); closePicker(); },
       }))]);
@@ -1162,7 +1162,7 @@ export async function startDs(A, ctx = {}) {
     const tok = kind === "style" ? styleOf(S.raw, name) : tokenOf(S.raw, kind, name);
     if (!tok) return;
     const p = popover(anchor, `<div class="ds-poph">${DI.note}<span>Usage</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 14)}</button></div>
-      <textarea rows="4" placeholder="Where it is used: “Body copy on surface”" ${ro() ? "readonly" : ""}>${esc(tok.usage || "")}</textarea><p class="ds-pophint">Name the grounds a text colour reads on (“on surface”) and its contrast shows.</p>`);
+      <textarea rows="4" placeholder="Where it is used: “Body copy on surface”" ${ro() ? "readonly" : ""}>${esc(tok.usage || "")}</textarea><p class="ds-pophint">Say what a text colour sits on (“on surface”) to see its contrast.</p>`);
     const ta = p.querySelector("textarea");
     ta.focus();
     p.querySelector("[data-x]").addEventListener("click", closePop);
@@ -1206,14 +1206,14 @@ export async function startDs(A, ctx = {}) {
     const path = `assets/${g}/README.md`;
     const md = S.files.get(path)?.text || "";
     const p = popover(anchor, `<div class="ds-poph">${DI.note}<span>${esc(g)}: usage notes</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 14)}</button></div>
-      <textarea class="ds-mdedit" rows="6" placeholder="Where these are used, and the ink of a single-colour mark" ${ro() ? "readonly" : ""}>${esc(md)}</textarea>${ro() ? "" : `<div class="ds-popf"><span class="grow"></span><button type="button" class="btn primary" data-save>Save</button></div>`}`, "wide");
+      <textarea class="ds-mdedit" rows="6" placeholder="Where these are used, and the colour of a one-colour logo" ${ro() ? "readonly" : ""}>${esc(md)}</textarea>${ro() ? "" : `<div class="ds-popf"><span class="grow"></span><button type="button" class="btn primary" data-save>Save</button></div>`}`, "wide");
     p.querySelector("[data-x]").addEventListener("click", closePop);
     const ta = p.querySelector("textarea");
     ta.addEventListener("keydown", (e) => e.stopPropagation());
     saveBox(p, ta, path, md, { clear: true });
   }
   async function deleteComponent(name) {
-    if (!await confirmDialog({ title: `Delete ${name}?`, body: "Its preview and usage notes go. bundle.js is not changed.", confirm: "Delete", danger: true })) return;
+    if (!await confirmDialog({ title: `Delete “${name}”?`, body: "Its preview and usage notes go too. The code of the component stays.", confirm: "Delete", danger: true })) return;
     const files = {};
     for (const p of S.files.keys()) if (p.startsWith(`components/${name}/`)) files[p] = null;
     if (Object.keys(files).length) await writeNow({ files });
@@ -1235,7 +1235,7 @@ export async function startDs(A, ctx = {}) {
       const k = e.target.dataset.k;
       if (!k) return;
       let v = e.target.value.trim();
-      if (k === "name") { v = cleanName(v); if (!v) { toast("A style's name is letters, digits, _ . -", { error: true }); return; } }
+      if (k === "name") { v = cleanName(v); if (!v) { toast("Use letters, digits, _ . and - in a style's name", { error: true }); return; } }
       else if (v === "") v = undefined;
       else if (["fontSize", "lineHeight", "fontWeight"].includes(k) && /^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
       if (!setTokens((raw) => setStyle(raw, name, k, v), ["type"])) return;
@@ -1259,17 +1259,17 @@ export async function startDs(A, ctx = {}) {
     d.addEventListener("close", () => d.remove());
     d.querySelector("[data-x]").addEventListener("click", () => d.close());
     d.querySelector("[data-com]").addEventListener("click", () => { d.close(); newComment({ ds: "assets", name: path, what: "Asset" }, col.querySelector(`[data-row="${CSS.escape(path)}"]`)); });
-    d.querySelector("[data-del]")?.addEventListener("click", async () => { d.close(); if (await confirmDialog({ title: `Delete ${path.split("/").pop()}?`, confirm: "Delete", danger: true })) await writeNow({ files: { [path]: null } }); });
+    d.querySelector("[data-del]")?.addEventListener("click", async () => { d.close(); if (await confirmDialog({ title: `Delete “${path.split("/").pop()}”?`, confirm: "Delete", danger: true })) await writeNow({ files: { [path]: null } }); });
     d.querySelector("[data-ren]")?.addEventListener("click", async () => {
       const nm = await promptDialog({ title: "Rename", label: "Name", value: path.split("/").pop(), confirm: "Rename" });
       if (!nm || nm === path.split("/").pop()) return;
       const to = path.split("/").slice(0, -1).concat(safeName(nm)).join("/");
-      if (S.files.has(to)) { toast(`${to} is there already`, { error: true }); return; }
+      if (S.files.has(to)) { toast(`There's already a file called “${to.split("/").pop()}”`, { error: true }); return; }
       d.close();
       // only with the file itself in hand: an answer that isn't it would take its place
       const res = await fetch(`${base}/file?path=${enc(path)}`).catch(() => null);
       const buf = res?.ok && !res.redirected ? await res.arrayBuffer().catch(() => null) : null;
-      if (buf?.byteLength !== S.files.get(path)?.size) { toast(`Couldn't read ${path.split("/").pop()} just now, so it keeps its name. Try again?`, { error: true }); reload().catch(() => {}); return; }
+      if (buf?.byteLength !== S.files.get(path)?.size) { toast(`Couldn't read “${path.split("/").pop()}” just now, so it keeps its name. Try again.`, { error: true }); reload().catch(() => {}); return; }
       await writeNow({ files: { [to]: { base64: b64(new Uint8Array(buf)) }, [path]: null } });
     });
     d.showModal();
@@ -1289,13 +1289,13 @@ export async function startDs(A, ctx = {}) {
     // a file over its limit is refused here, with the server's own sentence, before any bytes go
     const mb = (n) => `${+(n / 1048576).toFixed(n % 1048576 ? 1 : 0)} MB`;
     const big = list.filter(({ file, path }) => file.size > Math.min(50 << 20, sizeCap(path).max));
-    for (const { file, path } of big) toast(`${file.name}: A file can be at most ${mb(Math.min(50 << 20, sizeCap(path).max))}.`, { error: true, ms: 6000 });
+    for (const { file, path } of big) toast(`“${file.name}” is too big. A file can be at most ${mb(Math.min(50 << 20, sizeCap(path).max))}.`, { error: true, ms: 6000 });
     list = list.filter((x) => !big.includes(x));
     const there = new Map([...S.files.keys()].map((p) => [p.toLowerCase(), p]));
     const taken = list.filter((x) => there.has(x.path.toLowerCase()));
     if (taken.length) {
       const names = taken.map((x) => there.get(x.path.toLowerCase()));
-      if (!await confirmDialog({ title: taken.length === 1 ? `Replace ${names[0].split("/").pop()}?` : `Replace ${taken.length} files?`, body: `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""} ${taken.length === 1 ? "is" : "are"} there already. An earlier version keeps ${taken.length === 1 ? "it" : "them"}.`, confirm: "Replace" })) list = list.filter((x) => !taken.includes(x));
+      if (!await confirmDialog({ title: taken.length === 1 ? `Replace “${names[0].split("/").pop()}”?` : `Replace ${taken.length} files?`, body: `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""} ${taken.length === 1 ? "is" : "are"} there already. An earlier version keeps ${taken.length === 1 ? "it" : "them"}.`, confirm: "Replace" })) list = list.filter((x) => !taken.includes(x));
       else for (const x of taken) x.path = there.get(x.path.toLowerCase());
     }
     if (!list.length) return;
@@ -1341,7 +1341,7 @@ export async function startDs(A, ctx = {}) {
   function exportItems() {
     return [
       { label: "Download as .zip", icon: "download", onSelect: () => { location.href = `${base}/export?format=zip`; } },
-      { label: "tokens.css", icon: "download", onSelect: () => { location.href = `${base}/export?format=css`; } },
+      { label: "Styles only (.css)", icon: "download", onSelect: () => { location.href = `${base}/export?format=css`; } },
     ];
   }
   function hideHeader(on) {

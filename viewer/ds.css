@@ -150,7 +150,7 @@ input.bad { box-shadow: inset 0 0 0 1.5px var(--danger) !important; }
    on a phone pushes the hint below it down instead of printing over it */
 .ds-readme.ds-book.is-empty { display: grid; }
 .ds-readme.ds-book.is-empty > .blk { grid-area: 1 / 1; }
-.ds-readme.ds-book.is-empty::before { grid-area: 1 / 1; content: "Write the brand book here: the rules a person or an agent follows to use this system. Or ask the agent to write it from your brand's sources."; color: var(--faint); pointer-events: none; padding: 1px 0; }
+.ds-readme.ds-book.is-empty::before { grid-area: 1 / 1; content: "Write the brand book here: the rules a person or an agent follows to use this system. Or ask your agent to write it from your brand's sources."; color: var(--faint); pointer-events: none; padding: 1px 0; }
 .ds-readme.ds-book.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: none; }
 .ds-readme.ds-ro.is-empty .blk[data-type="p"]:first-child .tx.empty::before { content: "No brand book yet."; }
 .ds-over > .ds-readme:first-child { margin-top: 26px; }

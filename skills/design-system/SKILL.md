@@ -5,7 +5,7 @@ description: Build, change and use design systems in OpenRender. Use for a desig
 
 # Design systems in OpenRender
 
-A design system is a folder of files the page shows as one long column: the Overview (the cover and the README, the brand book), any further `*.md` sections, Colors, Typography, Spacing, Corner radius, Shadows, other token families, Components and Assets. The person edits the same files on the page. Every save regenerates `tokens.css`, `manifest.json`, the cards under `api/` and the README's generated sections.
+A design system is a folder of files the page shows as one long column: the Overview (the cover and the README, the brand book), any further `*.md` sections, Colours, Typography, Spacing, Corner radius, Shadows, other token families, Components and Assets. The person edits the same files on the page. Every save regenerates `tokens.css`, `manifest.json`, the cards under `api/` and the README's generated sections.
 
 ## The loop
 
