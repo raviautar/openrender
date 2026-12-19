@@ -100,7 +100,7 @@ The user also edits inside boards (words, styles, links, tables, moving and grou
 
 ## Using a design system
 
-When the user has a design system (`list_artifacts`, type `design-system`) or asks for one, `use_design_system {id, system}`. Its tokens.css then loads first in every board, with its fonts: use `var(--name)` for colours, spacing, radii and shadows, and its type styles as classes (`class="body"`), never the raw values. Read it first with `get_design_system` (the README is the brand book) and the cards of the components you use. `get_canvas` names the system a design uses.
+When the user has a design system (`list_artifacts`, type `design-system`) or asks for one, `use_design_system {id, system}`, or name it when you make the design: `create_artifact {type: "design", design_system}`. When `create_artifact` answers with a `designSystem` you didn't ask for, it is the user's default: build with it. Its tokens.css then loads first in every board, with its fonts: use `var(--name)` for colours, spacing, radii and shadows, and its type styles as classes (`class="body"`), never the raw values. Read it first with `get_design_system` (the README is the brand book) and the cards of the components you use. `get_canvas` names the system a design uses.
 
 ## Tweaks
 

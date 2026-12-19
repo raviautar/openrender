@@ -909,13 +909,15 @@ export function propsOf(dts, comp) {
   return out;
 }
 
-export function componentCard(c, { namespace, dts = "" } = {}) {
+// source: its own file where the system has no bundle (one brought in from code: lib/ds-from-code.mjs); then that is what to use.
+export function componentCard(c, { namespace, dts = "", source = null } = {}) {
   const ns = namespace || "DS";
   const props = propsOf(dts, c.name);
   const L = [`# ${c.name}`, "", c.summary || "(no usage notes yet)", ""];
   if (c.group) L.push(`Group: ${c.group}`, "");
-  L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
-  L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
+  if (source) L.push("## Use", "", `This system has no bundle to load. Its source is \`project/${source}\`: in the codebase it came from, import it; elsewhere, build from it with the tokens.`, "");
+  else L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
+  if (!source) L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
   if (props.length) {
     L.push("## Props", "", "| Prop | Type | Note |", "|---|---|---|");
     for (const p of props) L.push(`| \`${p.name}\`${p.optional ? "" : " (required)"} | \`${mdEsc(p.type)}\` | ${mdEsc(p.note)} |`);

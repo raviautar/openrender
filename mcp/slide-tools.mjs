@@ -13,6 +13,8 @@ async function versionCount(client, aid) { try { return (await client.call("GET"
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string", description: "The deck's id, as list_artifacts or create_artifact gives it." };
+// A chart's numbers in few words: each series with its value at each label, the first ones where there are many.
+const chartWords = (c) => c.series.slice(0, 8).map((s) => `${s.name || "values"} ${s.values.slice(0, 12).map((v, i) => `${c.labels[i] ?? i + 1} ${v ?? "none"}`).join(", ")}${s.values.length > 12 ? ", ..." : ""}`).join("; ") + (c.series.length > 8 ? "; ..." : "");
 const slide = str("The slide: its id (from get_deck) or its number (1 is the first).");
 const transition = { type: "string", enum: ["none", "fade", "push", "magic"], description: "How the slide comes in when presenting: none, fade, push, or magic (Magic move: elements both slides show, matched by id or the same words, move and resize; the rest fade)." };
 const layoutHelp = LAYOUTS.map((l) => `${l.id}${layoutKeys(l).length ? ` (${layoutKeys(l).map((k) => k.key).join(", ")})` : ""}`).join("; ");
@@ -102,6 +104,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         const hash = html ? seen.note(aid, slidePath(s.file), contentHash(text)) : null;
         const notesHash = seen.note(aid, notesPath(s.id), contentHash(s.notes || ""));
         const words = slideParts(text).map((p) => p.image ? (p.empty ? `[picture placeholder]` : `[picture ${p.src}]`)
+          : p.missing && !p.words ? `[missing: ${p.placeholder}${p.chart ? `; its numbers: ${chartWords(p.chart)}` : ""}]` : p.chart ? `[${p.chart.type} chart${p.chart.title ? ` "${p.chart.title}"` : ""}: ${chartWords(p.chart)}]`
           : p.shape && !p.words ? `[shape ${p.shape}]` : p.empty ? `[placeholder: ${p.placeholder}]` : p.words);
         const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
         slides.push({

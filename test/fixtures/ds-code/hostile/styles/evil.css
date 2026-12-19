@@ -1,0 +1,27 @@
+:root {
+  --ok: #1f5fa8;
+  --quoted: "}</style><script>alert(1)</script>";
+  --url: url(https://evil.example/x.png);
+  --background: url(javascript:alert(1));
+  --bg-run: expression(alert(1));
+  --loop-a: var(--loop-b);
+  --loop-b: var(--loop-a);
+  --accent: var(--nowhere);
+  --b0: 1px 1px 1px 1px 1px 1px 1px 1px;
+  --b1: var(--b0) var(--b0) var(--b0) var(--b0) var(--b0) var(--b0) var(--b0) var(--b0);
+  --b2: var(--b1) var(--b1) var(--b1) var(--b1) var(--b1) var(--b1) var(--b1) var(--b1);
+  --b3: var(--b2) var(--b2) var(--b2) var(--b2) var(--b2) var(--b2) var(--b2) var(--b2);
+  --shadow-evil: 0 0 1px red; background: url(x);
+  --shadow-bomb: var(--b3) var(--b3);
+  --__proto__: #ffffff;
+  --constructor: #ffffff;
+  --font-sans: "Inter\"; } body { background: url(https://evil.example/f)";
+  --font-evil: Inter}; @import url(https://evil.example/i.css);
+  --radius-evil: calc((((((((((((((((((((((((((1px))))))))))))))))))))))))));
+}
+[data-theme="__proto__"] { --ok: #000000; }
+[data-theme="dark\"]</style>"] { --ok: #000000; }
+@font-face { font-family: "Out"; src: url("../../../../../../../../etc/passwd"); }
+@font-face { font-family: "Fake"; src: url("../fonts/fake.woff2"); }
+@font-face { font-family: "Evil\"; } body { color: red"; src: url("../fonts/fake.woff2"); }
+:root { --last: #123456;

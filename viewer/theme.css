@@ -218,6 +218,21 @@ dialog.oa-dialog::backdrop { background: rgba(14, 20, 34, 0.38); }
 dialog.oa-dialog h2 { margin: 0 0 6px; font: 600 16px/1.35 var(--sans); }
 dialog.oa-dialog p { margin: 0 0 18px; color: var(--muted); }
 dialog.oa-dialog .left-list { margin: -8px 0 18px; padding-left: 18px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
+dialog.ds-choose { width: min(420px, calc(100vw - 32px)); }
+.dsc-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 0 12px; padding: 3px; border-radius: 9px; background: var(--hover); }
+.dsc-kinds input { position: absolute; opacity: 0; }
+.dsc-kinds span { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border-radius: 7px; cursor: pointer; }
+.dsc-kinds .type-ink { height: auto; }
+.dsc-kinds input:checked + span { background: var(--surface); box-shadow: var(--shadow-card); }
+.dsc-kinds input:focus-visible + span { box-shadow: 0 0 0 3px var(--accent-soft); }
+.dsc-list { max-height: 40vh; overflow: auto; margin: 0 -6px 12px; }
+.dsc-row { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+.dsc-row:hover { background: var(--hover); }
+.dsc-cols { display: flex; width: 56px; flex: none; }
+.dsc-cols i { width: 16px; height: 16px; margin-right: -5px; border-radius: 50%; border: 1.5px solid var(--surface); }
+.dsc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsc-def { display: flex; align-items: center; gap: 8px; margin: 0 2px 18px; color: var(--muted); cursor: pointer; }
+@media (pointer: coarse) { .dsc-row { min-height: 44px; } .dsc-kinds span { height: 40px; } }
 dialog.oa-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* a question a render's code raised (render-host.js) */

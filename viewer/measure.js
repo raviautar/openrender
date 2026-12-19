@@ -4,13 +4,15 @@
 //   __OPENRENDER_MEASURE()        -> {w, h, bg, items, layers, rtl?}
 //     items, back to front, in the page's pixels:
 //       {kind: "text", paras: [{runs}], align, rtl?, lineHeight, size, bullet, pad, valign}
-//       {kind: "shape", geom, fill, grad?, line, radius, shadow?}
+//       {kind: "shape", geom, fill, grad?, line, radius, shadow?}   geom "poly": points, in shares of its box; "line": dash?,
+//                                                   and lineW and ends ("start", "end", "both") when it has arrowheads
 //       {kind: "pic", src, radius, fit, alt?}       a picture file PowerPoint reads
 //       {kind: "pic", shot: n}                      anything PowerPoint can't draw itself, as it looks: a drawing, a canvas, a
 //                                                   video, a form field, a blurred or masked box, words with a gradient in
 //                                                   them. The server takes it from a picture of the page with only layer n on it
 //       {kind: "table", rows}
-//     every one has x, y, w, h, and opacity and rotate when it has them.
+//     every one has x, y, w, h, and opacity and rotate when it has them; own, the same number on a box and the words in it;
+//     href on a thing, or on a run of words, inside a link.
 //   __OPENRENDER_MEASURE(layer)   shows only the things of that layer, on nothing, for that picture.
 //
 // Two things are in one layer only when they don't overlap, so each can be cut out of it alone.
@@ -59,8 +61,9 @@
   function runStyle(el, text) {
     var cs = css(el), d = decoOf(el);
     return { text: cased(cs, text), font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic",
-      underline: d.u, strike: d.s, color: cs.webkitTextFillColor || cs.color, spacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing) };
+      ...hrefOf(el), underline: d.u, strike: d.s, color: cs.webkitTextFillColor || cs.color, spacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing) };
   }
+  function hrefOf(el) { var a = el.closest("a[href]"), h = a && a.getAttribute("href"); return h && /^(https?:|mailto:|tel:|#slide-)/i.test(h) ? { href: h } : {}; }
   // Inside a line: only words and breaks, nothing with a box of its own to draw.
   function inlineOnly(el) {
     for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
@@ -186,8 +189,16 @@
   function odd(cs) {
     return /text/.test(cs.webkitBackgroundClip || cs.backgroundClip || "") || (cs.textShadow && cs.textShadow !== "none") || px(cs.webkitTextStrokeWidth) > 0 || (cs.writingMode && cs.writingMode !== "horizontal-tb");
   }
-  function strange(cs) {
-    if ((cs.filter && cs.filter !== "none") || (cs.clipPath && cs.clipPath !== "none") || (cs.mixBlendMode && cs.mixBlendMode !== "normal") || (cs.maskImage && cs.maskImage !== "none") || (cs.webkitMaskImage && cs.webkitMaskImage !== "none")) return true;
+  // A box cut to an outline of straight lines (the theme's diamond and arrows, a shape of PowerPoint's): its corners, in shares.
+  function corners(el, cs) {
+    var m = /^polygon\((?:(?:nonzero|evenodd),\s*)?(.*)\)$/.exec(cs.clipPath || ""), w = el.offsetWidth, h = el.offsetHeight;
+    if (!m || !w || !h || (el.tagName !== "DIV" && el.tagName !== "P")) return null;
+    var one = function (s, all) { var p = /(-?[\d.]+)%/.exec(s), x = /(?:^|\s|\()([+-]?)\s*(-?[\d.]+)px/.exec(s); return (p ? parseFloat(p[1]) / 100 : 0) + (x ? (x[1] === "-" ? -1 : 1) * parseFloat(x[2]) / all : 0); };
+    var pts = m[1].split(/,(?![^(]*\))/).map(function (q) { var t = q.trim().match(/calc\([^)]*\)|\S+/g) || []; return t.length === 2 ? [one(t[0], w), one(t[1], h)] : null; });
+    return pts.length > 2 && pts.length <= 200 && pts.every(Boolean) ? pts : null;
+  }
+  function strange(cs, cut) {
+    if ((cs.filter && cs.filter !== "none") || (!cut && cs.clipPath && cs.clipPath !== "none") || (cs.mixBlendMode && cs.mixBlendMode !== "normal") || (cs.maskImage && cs.maskImage !== "none") || (cs.webkitMaskImage && cs.webkitMaskImage !== "none")) return true;
     return false;
   }
   // A transform: null (none, or only moved), {rotate} in degrees, or {odd} (grown, skewed, in space).
@@ -224,6 +235,7 @@
         if (op < 1) it.opacity = Math.round(op * 100) / 100;
         if (it.kind === "shape" && cut(r, vis)) { it.x = vis.x; it.y = vis.y; it.w = vis.w; it.h = vis.h; }
       } else { it.x = vis.x; it.y = vis.y; it.w = vis.w; it.h = vis.h; }
+      if (it.kind !== "text" && it.kind !== "table") { var l = hrefOf(el); if (l.href) it.href = l.href; }
       items.push(it);
       return it;
     };
@@ -252,15 +264,23 @@
       if (!p.paras.some(function (q) { return q.runs.length; })) return;
       var it = { kind: "text", paras: p.paras, align: p.align, lineHeight: p.lineHeight, size: p.size, bullet: null, pad: [0, 0, 0, 0], valign: "start" };
       if (p.rtl) it.rtl = true;
+      // the text style it is written in, so the deck brought back has it too
+      var styled = el.closest("[class*='t-']"), style = styled && /(?:^|\s)(t-[a-z0-9]+)(?:\s|$)/.exec(styled.getAttribute("class") || "");
+      if (style) it.style = style[1];
       if (whole) {
         it.pad = ["Top", "Right", "Bottom", "Left"].map(function (s) { return px(cs["padding" + s]) + px(cs["border" + s + "Width"]); });
-        if (cs.display === "list-item" && cs.listStyleType !== "none") { it.bullet = cs.listStyleType; if (cs.listStyleType === "decimal") it.start = [].filter.call(el.parentElement.children, function (x) { return x.tagName === "LI"; }).indexOf(el) + (el.parentElement.start || 1); }
+        if (cs.display === "list-item" && cs.listStyleType !== "none") {
+          it.bullet = cs.listStyleType;
+          if (cs.listStyleType === "decimal" && el.tagName === "LI") it.start = [].filter.call(el.parentElement.children, function (x) { return x.tagName === "LI"; }).indexOf(el) + (el.parentElement.start || 1);
+          else if (cs.listStyleType === "decimal") { var num = 0; for (var e = el; e; e = e.previousElementSibling) { var ecs = css(e); if (ecs.display !== "list-item") continue; var set = /list-item (-?\d+)/.exec(ecs.counterSet || ""); if (set) { num += parseInt(set[1], 10); break; } num++; } it.start = num; }
+        }
         if (/flex|grid/.test(cs.display)) { it.valign = /row/.test(cs.flexDirection) || /grid/.test(cs.display) ? cs.alignItems : cs.justifyContent; if (/center/.test(/row/.test(cs.flexDirection) ? cs.justifyContent : cs.alignItems)) it.align = "center"; }
         else if (cs.display === "table-cell") it.valign = cs.verticalAlign === "middle" ? "center" : cs.verticalAlign === "bottom" ? "end" : "start";
       }
       var got = add(el, it, r, clip);
-      if (got) rotated(el, got, t);
+      if (got) { rotated(el, got, t); if (whole && el === owner) got.own = owns; }
     };
+    var owner = null, owns = 0;
     var walk = function (el, clip) {
       for (var c = el.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
@@ -282,8 +302,17 @@
       var r = rectOf(c), hid = cs.visibility === "hidden";
       if (cs.display === "contents") return walk(c, clip);
       if (T === "BR") return;
-      if (!hid && (strange(cs) || (T in FIELDS) || odd(cs))) { if (r.w || r.h) shoot(c, true, clip); return; }
+      var kind = c.getAttribute("data-oa-shape"), wide = parseFloat(cs.getPropertyValue("--line")), pts = corners(c, cs), flat = pts && kind !== null ? boxOf(c, cs, r) : null;
+      if (pts && !(flat && flat.kind === "shape" && !flat.line && !flat.sides && !flat.shadow)) pts = null;
+      if (!hid && (strange(cs, pts) || (T in FIELDS) || odd(cs))) { if (r.w || r.h) shoot(c, true, clip); return; }
       var t = turn(cs);
+      // A line with a head, or of dashes: a line there too.
+      if (!hid && !(t && t.odd) && (kind === "arrow" && pts && wide > 0 && flat.fill || kind === "line" && /dashed|dotted/.test(cs.borderTopStyle) && px(cs.borderTopWidth) && !seen(cs.backgroundColor))) {
+        var ln = kind === "arrow" ? { kind: "shape", geom: "line", fill: flat.fill, lineW: wide, ends: c.getAttribute("data-oa-ends") || "end" } : { kind: "shape", geom: "line", fill: cs.borderTopColor, dash: cs.borderTopStyle };
+        ln = add(c, ln, r, page);
+        if (ln) { rotated(c, ln, t); if (!t) { ln.x = r.x; ln.y = r.y; ln.w = r.w; ln.h = r.h; } if (ln.dash) ln.h = px(cs.borderTopWidth); }
+        return;
+      }
       if (t && (t.odd || kids(c).length && !inlineOnly(c))) { if (!hid) shoot(c, true, clip); return; }
       var inner = clip;
       if (/hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY) && cs.display !== "inline") inner = meet(clip, r);
@@ -323,7 +352,8 @@
           shoot(c, false, clip, bx.room);
         } else if (!bx.none) {
           var sides = bx.sides; delete bx.sides;
-          if (bx.fill || bx.grad || bx.line || !sides) { var s1 = add(c, bx, r, clip); if (s1) rotated(c, s1, t); if (s1 && s1.line && !s1.line.outside) { var lw = s1.line.w / 2; s1.x += lw; s1.y += lw; s1.w = Math.max(0, s1.w - 2 * lw); s1.h = Math.max(0, s1.h - 2 * lw); } else if (s1 && s1.line) { var ow = s1.line.w / 2; s1.x -= ow; s1.y -= ow; s1.w += 2 * ow; s1.h += 2 * ow; } }
+          if (pts) { bx.geom = "poly"; bx.points = pts; bx.named = kind; }
+          if (bx.fill || bx.grad || bx.line || !sides) { var s1 = add(c, bx, r, clip); if (s1 && !sides) { owner = c; s1.own = ++owns; } if (s1) rotated(c, s1, t); if (s1 && s1.line && !s1.line.outside) { var lw = s1.line.w / 2; s1.x += lw; s1.y += lw; s1.w = Math.max(0, s1.w - 2 * lw); s1.h = Math.max(0, s1.h - 2 * lw); } else if (s1 && s1.line) { var ow = s1.line.w / 2; s1.x -= ow; s1.y -= ow; s1.w += 2 * ow; s1.h += 2 * ow; } }
           if (sides) sides.forEach(function (sd, k) {
             if (!sd.w) return;
             var q = k === 0 ? { x: r.x, y: r.y, w: r.w, h: sd.w } : k === 1 ? { x: r.x + r.w - sd.w, y: r.y, w: sd.w, h: r.h } : k === 2 ? { x: r.x, y: r.y + r.h - sd.w, w: r.w, h: sd.w } : { x: r.x, y: r.y, w: sd.w, h: r.h };
@@ -371,7 +401,10 @@
       a.shot = i;
     });
     measure.layers = layers;
-    return { w: W, h: H, bg: bg, items: items, layers: layers.length };
+    // the colours the slide calls by name
+    var names = {}, root = css(document.documentElement);
+    ["ink", "ink-2", "soft", "paper", "accent", "accent-2", "accent-3", "accent-4", "accent-5", "accent-6", "link"].forEach(function (n) { var v = root.getPropertyValue("--" + n).trim(); if (/^#[0-9a-f]{6}$/i.test(v)) names[n] = v; });
+    return { w: W, h: H, bg: bg, items: items, layers: layers.length, colours: names };
   }
 
   // Words drawn by ::before and ::after keep their colour where the element's own words are hidden.

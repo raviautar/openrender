@@ -96,6 +96,7 @@ export const TOOLS = [
       title: str("The title. Optional."),
       kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "With type code: its kind. A code file when left out." },
       language: str("With type code: a code file's language, as a name or an extension (python, .py)."),
+      design_system: { type: ["string", "null"], description: "With type design or slides: the id of the design system it uses. Left out, the user's default if they set one; null for none." },
     }, ["type"]),
   },
   {
@@ -429,17 +430,18 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       })));
     },
 
-    async create_artifact({ type, title, kind, language }) {
+    async create_artifact({ type, title, kind, language, design_system: system }) {
       need(type, "type");
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
-      const a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }) });
+      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
         return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with write_code and this hash as base." });
       }
-      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work." });
+      if (system && a.designSystem !== system) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: system });      // a server that makes renders its own way
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens and type classes.` } : {}), tell: "Give the user this link; the page updates live while you work." });
     },
 
     async get_artifact({ id: aid }) {
@@ -718,7 +720,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }

@@ -12,7 +12,7 @@ import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
-import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, sizeOf, untouched } from "./slide-layouts.js";
+import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { singleKeys, K } from "./keys.js";
 import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
@@ -1287,6 +1287,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const f = e.dataTransfer?.files?.[0];
     if (!f || !current() || readOnly) return;
     e.preventDefault();
+    if (canImport(f)) return void importFile(f);      // a PowerPoint file is a deck of its own
     if (/^image\//.test(f.type)) addMedia(f, "image"); else if (/^video\//.test(f.type)) addMedia(f, "video");
   });
 
@@ -1700,7 +1701,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       nothing(body, ui) {
         const s = current();
         const p = ui.section("Presentation");
-        p.append(ui.field("Size", ui.select([["Widescreen 16:9", "16:9"], ["Standard 4:3", "4:3"]], S.deck.size, (v) => run([{ op: "deck.update", size: v }], "Slide size"), readOnly)));
+        p.append(ui.field("Size", ui.select([["Widescreen 16:9", "16:9"], ["Standard 4:3", "4:3"], ...(Object.hasOwn(SIZES, S.deck.size) ? [] : [[`Custom ${S.w} × ${S.h}`, S.deck.size]])], S.deck.size, (v) => run([{ op: "deck.update", size: v }], "Slide size"), readOnly)));
         if (s) {
           const t = ui.section("Slide");
           t.append(ui.field("Transition", ui.select([["None", "none"], ["Fade", "fade"], ["Push", "push"], ["Magic move", "magic"]], s.transition || "none", (v) => run([{ op: "slide.update", slide: s.id, transition: v }], "Transition"), readOnly)));
