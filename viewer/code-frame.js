@@ -17,6 +17,7 @@
   // ---------- errors
 
   var missing = [];        // names asked of a library that it doesn't have
+  var note = function (t) { if (missing.indexOf(t) < 0) missing.push(t); };
   var REACT = {
     31: "A plain object can't be shown as text. Show one of its fields, or turn it into text first.",
     130: "One of the parts drawn is undefined: check how it is imported or exported.",
@@ -35,7 +36,8 @@
   }
   function where(stack) {
     var m = /\b(?:component\.[jt]sx|page\.html)[^\s:)]*:(\d+):(\d+)/.exec(stack || "");
-    return m ? { line: Number(m[1]), col: Number(m[2]) } : {};
+    // Compiling keeps a component's lines, not its columns.
+    return m ? { line: Number(m[1]), col: R.kind === "react" ? undefined : Number(m[2]) } : {};
   }
   function error(e) {
     if (++errors > 20) return;
@@ -50,7 +52,7 @@
       return;
     }
     var own = /\/run\/|component\.[jt]sx/.test(ev.filename || "");
-    error({ message: (ev.error && ev.error.message ? (ev.error.name && ev.error.name !== "Error" ? ev.error.name + ": " : "") + ev.error.message : ev.message), stack: ev.error && ev.error.stack, line: own && ev.lineno || undefined, col: own && ev.colno || undefined });
+    error({ message: (ev.error && ev.error.message ? (ev.error.name && ev.error.name !== "Error" ? ev.error.name + ": " : "") + ev.error.message : ev.message), stack: ev.error && ev.error.stack, line: own && ev.lineno || undefined, col: own && R.kind !== "react" && ev.colno || undefined });
   }, true);
   window.addEventListener("unhandledrejection", function (ev) { var r = ev.reason; error({ kind: "promise", message: r && r.message ? r.message : str(r, 500), stack: r && r.stack }); });
   // What the policy stopped: said once for each address.
@@ -126,7 +128,7 @@
     var req = function (name) {
       var lib = base(name);
       if (!/^(lucide-react|recharts|@\/)/.test(name) || typeof Proxy !== "function" || !lib) return lib;
-      return seen[name] || (seen[name] = new Proxy(lib, { get: function (t, k) { if (typeof k === "string" && !(k in t) && !/^(__esModule|default|then|\$\$typeof|toJSON)$/.test(k)) missing.push("“" + k + "” isn't in " + name + "."); return t[k]; } }));
+      return seen[name] || (seen[name] = new Proxy(lib, { get: function (t, k) { if (typeof k === "string" && !(k in t) && !/^(__esModule|default|then|\$\$typeof|toJSON)$/.test(k)) note("“" + k + "” isn't in " + name + "."); return t[k]; } }));
     };
     try {
       var React = base("react"), client = base("react-dom/client");
@@ -234,7 +236,7 @@
   // big enough to see.
   function fit() {
     var W = innerWidth, H = innerHeight, f = Math.min((W - 32) / P.w, (H - 32) / P.h);
-    P.z = Math.max(0.02, Math.min(f, Math.max(1, 240 / Math.max(P.w, P.h))));
+    P.z = Math.max(0.02, R.card ? f : Math.min(f, Math.max(1, 240 / Math.max(P.w, P.h))));
     P.x = (W - P.w * P.z) / 2; P.y = (H - P.h * P.z) / 2; P.fitted = true;
     place();
   }

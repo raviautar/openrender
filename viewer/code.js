@@ -300,14 +300,14 @@ export async function startCode(A, ctx = {}) {
         drop(f); if (S.frame === f) S.frame = null; if (S.next === f) S.next = null;
         mem.set(null);
         addError({ kind: "left", message: f.loads === 1 ? "The render didn't load. Run it again." : "The render tried to leave its page. That's blocked, so it stopped." });
-      }, 1200);
+      }, bare ? 150 : 1200);
     });
     f.slow = setTimeout(() => {
       if (f.ready || (S.next !== f && S.frame !== f)) return;
       show(f);
       if (S.view === "preview" && !bare) { note.hidden = false; note.innerHTML = `<span>The render is still starting.</span><button type="button" class="btn small" data-k="stop">Stop it</button>`; }
     }, SLOW_MS);
-    el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(dark() && kind() === "mermaid" ? { theme: "dark" } : {}), ...(again ? { r: Date.now() } : {}) })}`;
+    el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(bare ? { card: 1 } : {}), ...(dark() && kind() === "mermaid" ? { theme: "dark" } : {}), ...(again ? { r: Date.now() } : {}) })}`;
     pv.append(el);
     if (K1().runs) bridge(f);
     showProblem();
@@ -345,7 +345,7 @@ export async function startCode(A, ctx = {}) {
         if (!S.conflict && !S.stopped) note.hidden = true;
         mem.set(null);
         show(f);
-        setTimeout(() => { if (S.frame === f) report(); }, 700);
+        setTimeout(() => { if (S.frame === f) report(); }, bare ? 30 : 700);
         return;
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
@@ -409,11 +409,16 @@ export async function startCode(A, ctx = {}) {
   function report() {
     if (version || A.readOnly) return;
     clearTimeout(reportTimer);
+    // For the card's picture the browser quits the moment it has it: there the report goes out at once and waited for.
+    const send = (b) => {
+      if (!bare) return void req("POST", `${base}/report`, b).catch(() => {});
+      try { const x = new XMLHttpRequest(); x.open("POST", `${base}/report`, false); x.setRequestHeader("content-type", "application/json"); x.send(JSON.stringify(b)); } catch {}
+    };
     reportTimer = setTimeout(() => {
       if (S.ran !== S.c.hash) return;
-      const errors = (S.c.problem ? [S.c.problem] : S.errors).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
-      req("POST", `${base}/report`, { hash: S.c.hash, errors }).catch(() => {});
-    }, 250);
+      const errors = (S.c.problem ? [S.c.problem] : [...S.errors].sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
+      send({ hash: S.c.hash, errors });
+    }, bare ? 0 : 250);
   }
   const whereText = (e) => (e.line ? `Line ${e.line}` : "");
   function showProblem() {
