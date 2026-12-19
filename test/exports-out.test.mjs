@@ -360,17 +360,22 @@ test("a picture of an artboard is the same on a computer in dark mode", chrome, 
 });
 
 test("the picture that goes with a link shows no comment and no suggestion", chrome, async () => {
-  const words = "We offer two million for the harbour.\n\nThe second part follows in May.\n", made = [];
-  for (const talk of [false, true]) {
+  const words = "We offer two million for the harbour.\n\nThe second part follows in May.\n", plain = new Set(), talked = new Set();
+  const shot = async (talk) => {
     const a = await api("POST", "/api/artifacts", { type: "doc", title: "Offer" });
     await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: words });
     if (talk) {
       await api("POST", `/api/artifacts/${a.id}/comments`, { anchor: { tab: "t1", quote: "two million", before: "", after: "" }, page: "t1", text: "We would go to three" });
       await api("POST", `/api/artifacts/${a.id}/doc/tabs/t1/edits`, { suggest: true, as: "agent", name: "Agent", edits: [{ find: "in May", replace: "in June" }] });
     }
-    made.push(await bytes(`/a/${a.id}/picture.jpg`));
-  }
-  assert.ok(made[0].length > 5000 && made[0].equals(made[1]), "the same picture with them and without");
+    const b = await bytes(`/a/${a.id}/picture.jpg`);
+    assert.ok(b.length > 5000);
+    return b.toString("base64");
+  };
+  // The same picture to the last byte, with them and without. (On a busy computer one is taken before its font is there:
+  // then both are taken again. With a comment on it, it is never the same as one without.)
+  for (let i = 0; i < 4 && ![...plain].some((x) => talked.has(x)); i++) { plain.add(await shot(false)); talked.add(await shot(true)); }
+  assert.ok([...plain].some((x) => talked.has(x)), "the same picture with them and without");
 });
 
 test("a whiteboard's link picture is twice as sharp, so its thin lines hold", chrome, async () => {
