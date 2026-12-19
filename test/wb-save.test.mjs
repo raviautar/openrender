@@ -192,7 +192,7 @@ test("the page closed with edits waiting: the next visit saves them, and undo st
   net.mode = "pass";
   const q = await open(id, p);
   assert.equal(q.S.data.items.s1.text, "mine");
-  assert.deepEqual(q.toasts, ["Saved what was left from your last visit."]);
+  assert.deepEqual(q.toasts, ["Saved what was left from your last visit"]);
   q.sync.undo(); q.sync.undo();
   const b = await agrees(q, id);
   assert.deepEqual([Object.keys(b.items), b.items.x.x, b.items.x.text], [["x"], 0, "agent"]);

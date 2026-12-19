@@ -303,7 +303,7 @@ export function initBoardMore(X) {
           const input = el.querySelector("input");
           const save = () => {
             const typed = input.value.trim(), v = webHref(typedHref(typed));
-            if (typed && !v) { toast("That is not a web address", { error: true }); return; }
+            if (typed && !v) { toast("That isn't a web address. Paste the whole link.", { error: true }); return; }
             X.setAll({ link: v || null }, v ? "Link" : "Remove link", ["sticky", "shape", "text"]);
             closePop();
           };
