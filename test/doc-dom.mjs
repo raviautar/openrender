@@ -234,6 +234,18 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
       if (p?.then) return p.then(end);
       end();
     },
+    // The same over a selection from line i to line j: the browser joins them into the first, around what is composed.
+    composeOver(i, n, j, m, text) {
+      doc.select(i, n, j, m);
+      fire(root, "compositionstart", { data: "" });
+      fire(root, "beforeinput", { inputType: "insertCompositionText", data: text, isComposing: true });
+      const first = txEl(i), head = first.textContent.slice(0, n);
+      first.textContent = head + text + txEl(j).textContent.slice(m);
+      for (let k = j; k > i; k--) E.els.get(E.blocks[k].id).remove();
+      selection.setBaseAndExtent(first.childNodes[0], n + text.length, first.childNodes[0], n + text.length);
+      fire(root, "input", { inputType: "insertCompositionText", data: text, isComposing: true });
+      fire(root, "compositionend", { data: text });
+    },
   };
   return doc;
 }

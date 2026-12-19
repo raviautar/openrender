@@ -1162,6 +1162,14 @@ export function createEditor(root, opts = {}) {
         tail = now.length - r.toString().length;
       }
       E.compStart = null;
+      // Words selected over several lines: the browser joined those lines, so all of them are drawn again from the doc.
+      if (at.a.bid !== at.f.bid) {
+        for (const x of E.blocks.slice(indexOf(at.a.bid), indexOf(at.f.bid) + 1)) draw(x);
+        reconcile();
+        setSel(at.a, at.f);
+        if (e.data) opts.onSuggestCompose(suggestSel(e, at), e.data);
+        return;
+      }
       if (b) { draw(b); setSel(at.a, at.f); }
       // Compared with the line as the doc has it now (drawn again), so a suggestion that came in meanwhile isn't
       // mistaken for what was typed.

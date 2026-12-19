@@ -397,6 +397,18 @@ test("a word being composed stays when a comment or a suggestion lands on its li
     assert.equal(d.md(), suggest ? "Say hello\n\nNext\n" : "Say hello yo\n\nNext\n");
   }
 });
+test("Android: typing over words selected across paragraphs changes nothing, shows them all and says why", () => {
+  const md = "One two three\n\nFour five six\n\nSeven eight\n\nLast\n", d = suggesting(md);
+  d.composeOver(0, 4, 2, 5, "x");
+  assert.deepEqual([0, 1, 2, 3].map((i) => d.shown(i)), ["One two three", "Four five six", "Seven eight", "Last"]);
+  assert.deepEqual([d.root.querySelectorAll(".blk").length, d.suggestions(), d.md()], [4, [], md]);
+  assert.deepEqual(d.said(), ["In Suggesting mode, select words in one paragraph"]);
+  const s = d.E.getSel();
+  assert.deepEqual([d.E.indexOf(s.a.bid), s.a.off, d.E.indexOf(s.f.bid), s.f.off], [0, 4, 2, 5], "the words stay selected");
+  // A triple click ends at the start of the next line: that is one line.
+  d.composeOver(1, 0, 2, 0, "x");
+  assert.deepEqual([d.shown(1), d.shown(2)], ["~Four five six~[x]", "Seven eight"]);
+});
 
 // ---------- any order of typing, deleting and selecting: the line without its struck words reads as if it had been
 // edited directly, the doc stays as it was, and accepting everything gives what shows
