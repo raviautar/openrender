@@ -2,7 +2,7 @@
 // many files in one call (all or none), upload a binary (a font, a logo), and say which system a design or a deck
 // uses. Every call goes through the server's HTTP API as the agent, so the person's open page redraws at once.
 
-import { GENERATED, TEXT_EXT } from "../viewer/ds-compile.js";
+import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
@@ -64,6 +64,11 @@ export const DS_TOOLS = [
   },
 ];
 
+// design-system.json as a new system starts with it: nobody's work is in it, so a first cut may replace it unread.
+function untouchedIndex(text) {
+  try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
+}
+
 export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/ds`;
@@ -104,7 +109,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (unknown.length) {
         const now = await client.call("GET", base(aid));
         const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
-        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p));
+        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p) && !(p === "design-system.json" && untouchedIndex(there.get(p))) && !(p === "README.md" && unwritten(there.get(p))));
         if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
         for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
       }

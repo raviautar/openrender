@@ -5,7 +5,7 @@
 //
 // tokens.json: {name?, version?, color: {themes: [{id, name}], tokens: [{name, value, usage}]},
 //   type: {fonts: [{family, file, weight, style, features?, unicodeRange?}], families: {key: stack},
-//          groups: [{name, family, styles: [{name, fontSize, lineHeight, fontWeight, letterSpacing?, fontStyle?,
+//          groups: [{name, family, styles: [{name, fontSize, lineHeight, fontWeight, letterSpacing?, fontStyle?, textTransform?,
 //          opticalSize?, family?, sample?, usage?}]}]},
 //   spacing: {tokens: [...]}, radius: {tokens: [...]}, shadow: {note?, tokens: [...]}, <other>: {note?, tokens: [...]}}
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
@@ -448,6 +448,8 @@ export function parseTokens(input) {
             field("fontWeight", checkStyleWeight);
             field("letterSpacing", checkLength);
             if (st.fontStyle != null) { if (["normal", "italic"].includes(st.fontStyle)) s.fontStyle = st.fontStyle; else drop("type", nm, "fontStyle is normal or italic", { group: gname, field: "fontStyle" }); }
+            if (st.textTransform != null) { if (["none", "uppercase", "lowercase", "capitalize"].includes(st.textTransform)) s.textTransform = st.textTransform; else drop("type", nm, "textTransform is uppercase, lowercase, capitalize or none", { group: gname, field: "textTransform" }); }
+            for (const k of Object.keys(st)) if (!STYLE_KEYS.has(k)) drop("type", nm, `${k} isn't used: a style takes ${[...STYLE_KEYS].join(", ")}; kept in the file`, { group: gname, field: k, kept: true });
             if (st.opticalSize != null) { const n = typeof st.opticalSize === "number" ? st.opticalSize : parseFloat(st.opticalSize); if (Number.isFinite(n) && String(st.opticalSize).trim() === String(n)) s.opticalSize = n; else drop("type", nm, "opticalSize is a number", { group: gname, field: "opticalSize" }); }
             if (st.family != null) { if (typeof st.family === "string" && st.family.trim()) s.family = st.family.trim(); else drop("type", nm, "family is a family key or a font stack", { group: gname, field: "family" }); }
             if (typeof st.sample === "string") s.sample = clamp(st.sample, CAPS.sample);
@@ -586,6 +588,7 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
     if (s.fontWeight) d.push(`font-weight: ${s.fontWeight}`);
     if (s.letterSpacing) d.push(`letter-spacing: ${s.letterSpacing}`);
     if (s.fontStyle) d.push(`font-style: ${s.fontStyle}`);
+    if (s.textTransform) d.push(`text-transform: ${s.textTransform}`);
     if (s.opticalSize != null) d.push(`font-variation-settings: 'opsz' ${s.opticalSize}`);
     L.push(`.${cssIdent(s.name)} { ${d.join("; ")}; }`);
   }
@@ -612,6 +615,7 @@ export function styleCss(s) {
   if (s.fontWeight) out.fontWeight = s.fontWeight.split(" ")[0];
   if (s.letterSpacing) out.letterSpacing = s.letterSpacing;
   if (s.fontStyle) out.fontStyle = s.fontStyle;
+  if (s.textTransform) out.textTransform = s.textTransform;
   if (s.opticalSize != null) out.fontVariationSettings = `'opsz' ${s.opticalSize}`;
   return out;
 }
@@ -649,6 +653,7 @@ export const fmtRatio = (r) => `${(Math.floor(r * 10) / 10).toFixed(1)}:1`;
 // ---------- paths a system may hold
 
 const REFUSED_NAMES = new Set(["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "deno.lock", "claude.md", "agents.md"]);
+const STYLE_KEYS = new Set(["name", "fontSize", "lineHeight", "fontWeight", "letterSpacing", "fontStyle", "textTransform", "opticalSize", "family", "sample", "usage"]);
 export const GENERATED = (p) => p === "tokens.css" || p === "manifest.json" || p.startsWith("api/");
 const JS_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 export const SIZE_CAPS = [
@@ -853,6 +858,9 @@ export function generatedReadme(sys) {
   void title;
   return L.join("\n") + "\n";
 }
+
+// Whether a README holds only what is generated: nobody has written in it.
+export const unwritten = (md) => !authorPart(md).trim();
 
 export function withGenerated(md, sys) {
   const own = authorPart(md);
