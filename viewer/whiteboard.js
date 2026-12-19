@@ -515,6 +515,7 @@ function toggleZoomMenu(open) {
   open = open ?? m.hidden;
   m.hidden = !open;
   $("#zoom-button").setAttribute("aria-expanded", String(open));
+  if (open && $("#zoom-button").matches(":focus-visible")) m.querySelector("button")?.focus();
 }
 
 function bindUi() {

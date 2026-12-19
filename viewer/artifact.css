@@ -222,7 +222,7 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 .board-label.tight .icon { display: none; }
 .board-label:hover .more, .board-label.selected .more, .board-label .more[aria-expanded="true"] { visibility: visible; }
 .board-label .lock { display: flex; color: var(--faint); }
-.board-label:hover, .board-label.selected { color: var(--accent); }
+.board-label:hover, .board-label.selected { color: var(--accent-hover); }
 .board-label.playing .name::after { content: " · playing, Esc to stop"; color: var(--accent); }
 .label-input {
   flex: 1 1 auto; min-width: 60px; height: 20px; padding: 0 4px; margin-left: -4px; border: 1px solid var(--accent); border-radius: 4px;
@@ -347,7 +347,7 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 }
 #zoom-button:hover { color: var(--ink); }
 #zoom-menu {
-  position: absolute; right: 0; bottom: 40px; width: 190px; padding: 5px; background: var(--surface);
+  position: absolute; right: 0; bottom: 40px; width: 190px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow: auto; padding: 5px; background: var(--surface);
   border-radius: 11px; box-shadow: var(--shadow-menu);
 }
 #zoom-menu button {
