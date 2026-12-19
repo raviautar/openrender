@@ -133,6 +133,28 @@ test("a doc's export says which pictures and videos it doesn't hold, and one .ht
   assert.deepEqual((await get("docx")).left, ["1 video"]);
 });
 
+test("a link to another tab goes to its heading where the file has every tab, and is words where it hasn't", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "doc", title: "Two" }), base = `/api/artifacts/${a.id}/doc`;
+  const t = await api("POST", `${base}/tabs`, { title: "The appendix" }), two = t.tab || t.tabs.at(-1).id;
+  await api("PUT", `${base}/tabs/t1`, { markdown: `See the [table](#tab=${two}).\n` });
+  await api("PUT", `${base}/tabs/${two}`, { markdown: "Numbers.\n" });
+  const html = (q = "") => bytes(`${base}/export?format=html${q}`).then(String);
+  const slug = /id="([^"]*)"[^>]*>The appendix</.exec(await html())[1];
+  assert.ok((await html()).includes(`<a href="#${slug}"`), slug);
+  assert.match(part(await bytes(`${base}/export?format=docx`), "word/document.xml"), /<w:hyperlink w:anchor="[^"]+"[^>]*>(?:(?!<\/w:hyperlink>).)*table/);
+  assert.doesNotMatch(await html("&tab=t1"), /<a [^>]*>table/);
+});
+
+test("a design system's .zip points at the files it holds", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "design-system", title: "Brand" });
+  await api("POST", `/api/artifacts/${a.id}/ds/files`, { files: { "README.md": "# Brand\n\nCalm.\n", "tokens.json": JSON.stringify({ name: "Brand", color: { tokens: [{ name: "ink", value: "#111" }] } }), "components/Button/preview.html": "<button>Go</button>" } });
+  const z = unzip(await bytes(`/api/artifacts/${a.id}/ds/export?format=zip`)), names = Object.keys(z);
+  for (const f of ["README.md", "api/components/Button.md"]) {
+    const said = [...z[f].toString().matchAll(/[`"]((?:project|components|fonts|assets)\/[\w./-]+\.\w+|tokens\.css)[`"]/g)].map((m) => m[1]);
+    assert.ok(said.length && said.every((x) => names.includes(x)), `${f}: ${said} of ${names}`);
+  }
+});
+
 // ---------- sheets
 
 test("Excel: columns nobody sized are as wide as here, rows a filter hides are hidden, and what is hidden is said", async () => {
