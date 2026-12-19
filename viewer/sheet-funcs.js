@@ -93,10 +93,18 @@ function nums(args, X) {
 const least = (n) => n.reduce((a, b) => (b < a ? b : a));
 const most = (n) => n.reduce((a, b) => (b > a ? b : a));
 
+// What an array gives at row r and column c of a grid at least its size: its one row or column repeats, an empty cell
+// is null, and past its end is #N/A.
+export function pick(arr, r, c) {
+  const row = arr[arr.length === 1 ? 0 : r], v = row?.[row.length === 1 ? 0 : c];
+  return v === undefined ? E.NA : v;
+}
+const many = (a) => isArr(a) || (isRef(a) && !a.single);
+
 // Map a function over arrays given where it takes one value: =LEN(A1:A3) gives three lengths.
 function lift(fn, argc = 1) {
   return (args, X) => {
-    const vals = args.map((a, i) => (i < argc && (isRef(a) && !a.single || isArr(a)) ? toArr(a, X) : i < argc ? scalar(a, X) : a));
+    const vals = args.map((a, i) => (i >= argc ? a : many(a) ? toArr(a, X) : scalar(a, X)));
     const arrs = vals.slice(0, argc).filter(isArr);
     if (!arrs.length) return fn(vals, X);
     const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
@@ -104,7 +112,7 @@ function lift(fn, argc = 1) {
     for (let r = 0; r < R; r++) {
       const row = [];
       for (let c = 0; c < C; c++) {
-        const vs = vals.map((v, i) => (i < argc && isArr(v) ? (v[v.length === 1 ? 0 : r]?.[v[0].length === 1 ? 0 : c] ?? E.NA) : v));
+        const vs = vals.map((v, i) => (i < argc && isArr(v) ? pick(v, r, c) : v));
         row.push(fn(vs, X));
       }
       out.push(row);

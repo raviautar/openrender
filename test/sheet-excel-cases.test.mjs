@@ -116,3 +116,8 @@ test("wildcards: ~ before * ? or ~ is the sign itself, and * runs over line brea
   ['=COUNTIF(A1:A4,"a~*b")', 1], ['=COUNTIF(A1:A4,"a*b")', 3], ['=COUNTIF(A1:A4,"a~~b")', 1], ['=COUNTIF(A1:A4,"a?b")', 3], ['=COUNTIF(A1:A4,"two*")', 1],
   ['=MATCH("a~~b",A1:A4,0)', 3], ['=MATCH("a~*b",A1:A4,0)', 1], ['=SEARCH("~*",A1)', 2], ['=SEARCH("o*s",A4)', 3],
 ]));
+
+test("an empty cell in a range is empty in array math, not #N/A", () => table([["x", 10], ["y", null], [null, 5], ["x", 7]], [
+  ['=SUMPRODUCT((A1:A4="x")*B1:B4)', 17], ["=SUM(B1:B4*2)", 44], ["=SUM(LEN(A1:A4))", 3], ["=SUMPRODUCT(--ISBLANK(B1:B4))", 1], ["=SUM(-B1:B4)", -22],
+  ['=SUMPRODUCT(--(A1:A4<>""))', 3], ["=SUM({1,2}*{1;2;3})", 18], ["=ISNA(INDEX({1,2,3}*{1,2},1,3))", true],
+]));

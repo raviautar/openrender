@@ -17,7 +17,7 @@
 // it shows #SPILL!. Cells that read spilled values are worked out again in a second pass.
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, compareValues } from "./sheet-funcs.js";
+import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, compareValues, pick } from "./sheet-funcs.js";
 import { formatValue, nowIn, toSerial, isDateFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
@@ -267,9 +267,8 @@ export function createEngine(model, opts = {}) {
     const ax = Array.isArray(x), ay = Array.isArray(y);
     if (!ax && !ay) return op(o, x, y);
     const R = Math.max(ax ? x.length : 1, ay ? y.length : 1), C = Math.max(ax ? x[0]?.length || 0 : 1, ay ? y[0]?.length || 0 : 1);
-    const at = (v, isA, r, c) => (!isA ? v : v[v.length === 1 ? 0 : r]?.[v[0].length === 1 ? 0 : c] ?? E.NA);
     const out = [];
-    for (let r = 0; r < R; r++) { const row = []; for (let c = 0; c < C; c++) row.push(op(o, at(x, ax, r, c), at(y, ay, r, c))); out.push(row); }
+    for (let r = 0; r < R; r++) { const row = []; for (let c = 0; c < C; c++) row.push(op(o, ax ? pick(x, r, c) : x, ay ? pick(y, r, c) : y)); out.push(row); }
     return out;
   }
 
