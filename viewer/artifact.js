@@ -13,7 +13,7 @@ import { initPanel } from "./panel.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
-import { openShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
+import { openShortcuts, asksShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
 import { initTimer } from "./timer.js";
@@ -575,9 +575,11 @@ function hidePins(on) {
 }
 try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.add("hide-pins"); } catch {}
 
-// ⌘/: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
-document.addEventListener("keydown", (e) => {
-  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea:not(.sx-sink), [contenteditable]")) return;   // (.sx-sink: a sheet's grid, where nobody types yet)
+// ⌘/, or ? where the list has it: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
+// On the window, so the page's own keys come first: a ? that went somewhere opens nothing, nor while a menu, a dialog,
+// Play or an old version is open.
+window.addEventListener("keydown", (e) => {
+  if (!A || !asksShortcuts(e, A.type)) return;
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
