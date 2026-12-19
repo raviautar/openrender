@@ -294,7 +294,8 @@ test("a part of a change goes back whole or not at all: nothing hangs on what is
   const [ch] = await tool("list_changes", { id: n });
   await assert.rejects(T.call("undo_change", { id: n, change: ch.change, writes: 1 }), /with change: "[^"]+", writes: 1 and overlaps/);
   assert.equal((await tool("list_changes", { id: n })).length, 1, "the change is whole again");
-  await tool("undo_change", { id: n, change: ch.change, writes: 1, overlaps: "keep" });
+  const undone = await tool("undo_change", { id: n, change: ch.change, writes: 1, overlaps: "keep" });
+  assert.equal(undone.places.length, 1, "the answer names what went back");
   const texts = async () => Object.values((await http("GET", `/api/artifacts/${n}/canvas`)).canvas.notes).map((x) => x.text).sort();
   assert.deepEqual(await texts(), ["one", "three by PERSON", "two"]);
 });

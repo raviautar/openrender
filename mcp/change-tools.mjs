@@ -46,6 +46,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
     ...(c.undoes ? { undoes: c.undoes } : {}), ...(c.again ? { putBack: c.again } : {}),
     ...(c.undone ? { undone: `by ${c.undone.by.name}, ${c.undone.at}` } : {}), ...(c.lost ? { cannotBeUndone: c.lost } : {}),
   });
+  const placesOf = (list) => (list?.length && list.length <= 6 ? { places: list.map((p) => p.label || p.board || p.note || p.item || p.path || p.slide) } : {});
   return {
     handlers: {
       async list_changes({ id: aid, change }) {
@@ -71,7 +72,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
         try {
           const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only != null ? { only } : {}) });
-          return pretty({ undone: r.undone, ...(r.what ? { what: r.what, writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
+          return pretty({ undone: r.undone, ...(r.what ? { what: r.what, ...placesOf(r.places), writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
         } catch (e) {
           const list = e?.data?.overlaps;
           if (!list) throw e;
