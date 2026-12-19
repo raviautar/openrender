@@ -264,8 +264,8 @@ const flat = (v) => Array.isArray(v) && v.every((x) => x === null || typeof x !=
 const ORDER = ["id", "type", "name", "length", "transition", "background", "camera", "elements", "text", "shape", "src"];
 function print(v, pad) {
   if (v === null || typeof v !== "object") return JSON.stringify(v);
-  const line = () => JSON.stringify(v, null, 1).replace(/\n\s*/g, " ").replace(/([[{]) /g, "$1").replace(/ ([\]}])/g, "$1");
-  if (Array.isArray(v) && v.every((x) => x === null || typeof x !== "object")) return JSON.stringify(v).replace(/,(?=(?:[^"\\]|\\.|"(?:[^"\\]|\\.)*")*$)/g, ", ");
+  const line = () => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(", ")}]` : `{${Object.keys(v).filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}: ${JSON.stringify(v[k])}`).join(", ")}}`);
+  if (Array.isArray(v) && v.every((x) => x === null || typeof x !== "object")) return line();
   if (Array.isArray(v) && flat(v) && v.every(Array.isArray)) return `[${v.map((x) => print(x, pad)).join(", ")}]`;
   if (isObj(v) && Object.values(v).every((x) => x === null || typeof x !== "object") && Object.keys(v).length <= 8 && !Object.values(v).some((x) => typeof x === "string" && (x.length > 60 || /[\n"\\]/.test(x)))) return line();
   const inner = `${pad}  `;
@@ -357,7 +357,10 @@ export function applyOps(motion, ops) {
         };
         if (s.camera) bake(s.camera, true);
         for (const e of s.elements) bake(e);
-        s.elements = s.elements.filter((e) => !(isNum(e.to) && e.to <= 0));
+        // What is over by then goes, and a group takes what is in it along.
+        const gone = new Set(s.elements.filter((e) => isNum(e.to) && e.to <= 0).map((e) => e.id));
+        for (let n = -1; n !== gone.size;) { n = gone.size; for (const e of s.elements) if (gone.has(e.parent)) gone.add(e.id); }
+        s.elements = s.elements.filter((e) => !gone.has(e.id));
         const ids = new Set(s.elements.map((e) => e.id));
         s.elements = dropLoose(s.elements, ids);
         for (const c of m.captions) if (c.scene === s.id) { c.from = Math.max(0, r3(c.from - by)); c.to = r3(c.to - by); }

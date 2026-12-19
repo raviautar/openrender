@@ -9,6 +9,9 @@ import { layoutOf, soundsOf, momentAt } from "./motion-time.js";
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const fromData = (u) => { const s = atob(u.slice(u.indexOf(",") + 1)), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; };
 
+// The frame that shows at a time, as the page and a video have it. (A time in an address has thousandths.)
+export const frameAt = (t, L) => Math.min(L.frames - 1, Math.max(0, Math.floor((t + 0.001) * L.fps))) / L.fps;
+
 export async function startStills(data, times, { w, cols = 1, gap = 0 } = {}) {
   const canvas = document.createElement("canvas"), stage = createStage({ canvas, data }), L = stage.layout, [W, H] = data.motion.size;
   stage.size(0.1);
@@ -19,7 +22,7 @@ export async function startStills(data, times, { w, cols = 1, gap = 0 } = {}) {
   document.body.append(out);
   const notes = [];
   for (const [i, t] of times.entries()) {
-    const at = Math.min(Math.max(0, t), Math.max(0, L.total - 0.5 / L.fps)), pic = await stage.picture(at, { w: cw, h: ch });
+    const at = frameAt(t, L), pic = await stage.picture(at, { w: cw, h: ch });
     const px = gap + (i % cols) * (cw + gap), py = gap + Math.floor(i / cols) * (ch + label + gap);
     x.drawImage(pic, px, py + label);
     const now = momentAt(data.motion, at, L);

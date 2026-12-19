@@ -9,6 +9,20 @@
 
 import { layoutOf, soundsOf, loudness } from "./motion-time.js";
 
+// Several sounds together can be louder than a file can hold. Those moments are made quieter, softly and a little ahead,
+// instead of cut off; everything else stays as loud as the page plays it.
+export function holdDown(channels, rate, most = 0.98) {
+  const n = channels[0]?.length || 0, step = 64, count = Math.ceil(n / step), gain = new Float32Array(count + 1).fill(1);
+  let over = false;
+  for (let i = 0; i < count; i++) { let top = 0; for (const d of channels) for (let j = i * step, z = Math.min(n, j + step); j < z; j++) top = Math.max(top, Math.abs(d[j])); if (top > most) { over = true; const g = most / top; gain[i] = Math.min(gain[i], g); gain[i + 1] = g; } }
+  if (!over) return false;
+  const down = step / (rate * 0.005), up = step / (rate * 0.15);      // 5 ms ahead of it, back over 150 ms
+  for (let i = count - 1; i >= 0; i--) gain[i] = Math.min(gain[i], gain[i + 1] + down);
+  for (let i = 1; i <= count; i++) gain[i] = Math.min(gain[i], gain[i - 1] + up);
+  for (const d of channels) for (let j = 0; j < n; j++) { const i = (j / step) | 0, f = j / step - i; d[j] *= gain[i] + (gain[i + 1] - gain[i]) * f; }
+  return true;
+}
+
 export function createSound({ bytes, Context = globalThis.AudioContext || globalThis.webkitAudioContext, Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext } = {}) {
   let ctx = null, playing = null;
   const files = new Map(), bad = {};
@@ -72,13 +86,11 @@ export function createSound({ bytes, Context = globalThis.AudioContext || global
   async function mix(m, { from = 0, to = layoutOf(m).total, rate = 48000 } = {}) {
     await load(m);
     if (!soundsOf(m).some((s) => ready.get(s.src))) return null;
-    const c = new Offline(2, Math.max(1, Math.ceil((to - from) * rate)), rate);
-    // Several sounds together can be louder than a file can hold: held down instead of cut off.
-    const hold = c.createDynamicsCompressor();
-    hold.threshold.value = -3; hold.knee.value = 3; hold.ratio.value = 12; hold.attack.value = 0.002; hold.release.value = 0.1;
-    hold.connect(c.destination);
-    schedule(c, hold, m, from, 0, to);
-    return c.startRendering();
+    const c = new Offline(2, Math.max(1, Math.round((to - from) * rate)), rate);
+    schedule(c, c.destination, m, from, 0, to);
+    const b = await c.startRendering();
+    holdDown(Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i)), rate);
+    return b;
   }
   const peaks = (src, n) => { const b = ready.get(src); if (!b) return null; const d = b.getChannelData(0), step = Math.max(1, Math.floor(d.length / n)), out = []; for (let i = 0; i < n; i++) { let top = 0; for (let j = i * step; j < Math.min(d.length, (i + 1) * step); j += Math.max(1, Math.floor(step / 50))) top = Math.max(top, Math.abs(d[j])); out.push(top); } return out; };
   return { unlock, load, play, stop, now, mix, peaks, forget: (src) => { files.delete(src); ready.delete(src); }, lasts: (src) => ready.get(src)?.duration ?? null, close: () => { stop(); ctx?.close?.(); ctx = null; } };

@@ -3,8 +3,9 @@
 //
 //   createMp4({video, audio})   {video(chunk), audio(chunk), finish()}; finish gives the file as parts for a Blob
 //     video  {codec: "avc", w, h, fps, description, colour}; description is the avcC
-//     audio  {codec: "aac" | "opus", rate, channels, description, priming}; description is the AudioSpecificConfig or
-//            the OpusHead, which Opus can do without; priming is how many samples to skip, at the track's rate
+//     audio  {codec: "aac" | "opus", rate, channels, description, priming, length}; description is the AudioSpecificConfig or
+//            the OpusHead, which Opus can do without; priming is how many samples to skip, at the track's rate; length is
+//            how many there are to hear: an encoder fills its last packet with silence, and nobody waits for that
 //     chunk  {data, ts, duration} and key for video; microseconds, in decode order within a track
 //
 // Both settings are read at finish(), so a description that comes with the first chunk can be filled in late. A chunk's
@@ -96,13 +97,13 @@ function audioTrack(o, samples, origin) {
     deltas.push(n); at += n;
   }
   // Sound that starts after the picture waits for it with an empty edit, sound from before the picture is skipped.
-  const lead = (samples[0].ts - origin) / 1e6, skip = priming + (lead < 0 ? Math.round(-lead * rate) : 0), heard = (at - skip) / rate;
+  const lead = (samples[0].ts - origin) / 1e6, skip = priming + (lead < 0 ? Math.round(-lead * rate) : 0), heard = Math.min(at - skip, o.length ?? Infinity) / rate;
   if (heard <= 0) return null;
   const edits = [...(lead > 0 ? [[lead, -1]] : []), [heard, skip]];
   const sound = (type, hz, extra) => box(type, u32(0), u16(0, 1), u32(0, 0), u16(channels, 16, 0, 0), u32(hz > 65535 ? 0 : hz * 65536), extra);
   return {
     kind: "soun", scale: rate, samples, deltas, length: at, keys: null, offsets: null,
-    edits: skip || lead > 0 ? edits : null,
+    edits: skip || lead > 0 || heard < at / rate ? edits : null,
     entry: opus ? sound("Opus", 48000, dOps(head, channels, Math.round((priming * 48000) / rate), rate)) : sound("mp4a", rate, esds(o, samples, at / rate)),
     at: (i) => Math.max(0, lead) + (starts[i] - skip) / rate,
   };

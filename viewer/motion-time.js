@@ -76,7 +76,8 @@ export function momentAt(m, t, L = layoutOf(m)) {
   const lt = Math.max(0, t - s.start);
   const under = s.into > 0 && lt < s.into - NEAR ? L.scenes[s.i - 1] : null;
   return {
-    t, at: { ...s, lt }, before: under ? { ...under, lt: lt + under.length } : null,
+    // The scene before goes by its own start: scenes start on a frame, so its length is a hair more or less than that.
+    t, at: { ...s, lt }, before: under ? { ...under, lt: Math.min(Math.max(0, t - under.start), under.tail - 2 * NEAR) } : null,
     p: under ? ease(s.scene.transition.ease ?? EASE.transition, lt / s.into) : 1,
   };
 }

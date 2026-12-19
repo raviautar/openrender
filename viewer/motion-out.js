@@ -12,7 +12,7 @@ import { esc, icon, toast } from "./ui.js";
 import { createMp4 } from "./motion-mp4.js";
 import { createGif } from "./motion-gif.js";
 import { soundsOf, layoutOf } from "./motion-time.js";
-import { clock } from "./motion-edit.js";
+import { clock, gifWidths } from "./motion-edit.js";
 import { sizeText } from "./details.js";
 
 const stopped = (signal) => { if (signal?.aborted) throw Object.assign(new Error("stopped"), { name: "AbortError" }); };
@@ -96,9 +96,9 @@ export async function makeMp4({ m, from, to, w, h, picture, sound, onProgress = 
     const mix = await sound.mix(m, { from, to, rate: 48000 }), a = mix && await audioConfig(48000, 2);
     if (!mix) notes.push("None of its sounds could be read, so it is silent");
     else if (!a) notes.push("This browser can't encode sound, so it is silent");
-    else try {
+    else { let ae = null; try {
       let about = null, bad = null;
-      const ae = new AudioEncoder({ output(c, meta) { const data = new Uint8Array(c.byteLength); c.copyTo(data); heard.push({ data, ts: c.timestamp, duration: c.duration ?? 0 }); if (meta?.decoderConfig?.description) about ||= bytes(meta.decoderConfig.description); }, error(e) { bad = e; } });
+      ae = new AudioEncoder({ output(c, meta) { const data = new Uint8Array(c.byteLength); c.copyTo(data); heard.push({ data, ts: c.timestamp, duration: c.duration ?? 0 }); if (meta?.decoderConfig?.description) about ||= bytes(meta.decoderConfig.description); }, error(e) { bad = e; } });
       ae.configure(a.config);
       const L = mix.getChannelData(0), R = mix.numberOfChannels > 1 ? mix.getChannelData(1) : L, step = 4800;
       for (let i = 0; i < L.length; i += step) {
@@ -113,8 +113,8 @@ export async function makeMp4({ m, from, to, w, h, picture, sound, onProgress = 
       }
       await ae.flush();
       ae.close();
-      if (bad || (a.kind === "aac" && !about)) notes.push("Its sound couldn't be encoded, so it is silent"); else { audio = { codec: a.kind, rate: 48000, channels: 2, description: about, ...(a.kind === "aac" ? { priming: await primingOf(a.config) } : {}) }; if (a.kind === "opus") notes.push("Its sound is Opus: some players, QuickTime among them, play it without sound"); }
-    } catch (e) { stopped(signal); console.error(e); notes.push("Its sound couldn't be encoded, so it is silent"); }
+      if (bad || (a.kind === "aac" && !about)) notes.push("Its sound couldn't be encoded, so it is silent"); else { audio = { codec: a.kind, rate: 48000, channels: 2, length: L.length, description: about, ...(a.kind === "aac" ? { priming: await primingOf(a.config) } : {}) }; if (a.kind === "opus") notes.push("Its sound is Opus: some players, QuickTime among them, play it without sound"); }
+    } catch (e) { stopped(signal); console.error(e); notes.push("Its sound couldn't be encoded, so it is silent"); } finally { if (ae && ae.state !== "closed") ae.close(); } }
   }
   stopped(signal);
   const cs = described.colorSpace, out = createMp4({ video: { codec: "avc", w, h, fps, description: bytes(described.description), ...(cs?.primaries ? { colour: cs } : {}) }, ...(audio ? { audio } : {}) });
@@ -161,7 +161,7 @@ export function saveBlob(blob, name) {
 export function openExport({ kind, m, name, scene, picture, sound, show = () => {} }) {
   document.querySelector(".mo-export")?.close();
   const L = layoutOf(m), [W, H] = m.size, gif = kind === "gif", d = document.createElement("dialog");
-  const sizes = gif ? [...new Set([320, 480, 640, 800].filter((x) => x <= W))].map((x) => [x, `${x} × ${even((x * H) / W)}`]) : [[W, `${W} × ${H}`], ...(Math.max(W, H) > 1000 ? [[even(W / 2), `${even(W / 2)} × ${even(H / 2)}`]] : [])];
+  const sizes = gif ? gifWidths(W).map((x) => [x, `${x} × ${even((x * H) / W)}`]) : [[W, `${W} × ${H}`], ...(Math.max(W, H) > 1000 ? [[even(W / 2), `${even(W / 2)} × ${even(H / 2)}`]] : [])];
   d.className = "oa-dialog mo-export";
   d.setAttribute("aria-label", gif ? "Export as GIF" : "Export as MP4");
   d.innerHTML = `<form method="dialog"><h2>${gif ? "Export as GIF" : "Export as MP4"}</h2>

@@ -1,0 +1,90 @@
+// What a second look at animations found, each with the way it went wrong. (The format: motion-format.test.mjs.)
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkMotion, normalize, writeMotion, applyOps, nameOf } from "../viewer/motion-ops.js";
+import { layoutOf, momentAt } from "../viewer/motion-time.js";
+import { drawFrame } from "../viewer/motion-draw.js";
+import { createMp4 } from "../viewer/motion-mp4.js";
+import { holdDown, createSound } from "../viewer/motion-sound.js";
+import { gifWidths } from "../viewer/motion-edit.js";
+import { frameAt } from "../viewer/motion-player.js";
+import { PIECE, fakeCtx, fakeRes } from "./fixtures/motion.mjs";
+
+const one = (elements, more = {}) => checkMotion({ size: [1920, 1080], fps: 30, scenes: [{ id: "s", length: 4, elements }], ...more });
+const again = (m) => normalize(JSON.parse(writeMotion(m)));
+const drawn = (m, t) => { const log = []; const boxes = drawFrame(fakeCtx(1920, 1080, log), m, t, { res: fakeRes({ ink: "#fff" }, log) }); return { log, boxes, words: log.filter((l) => l[0] === "fillText").map((l) => ({ t: l[1], x: l[2] })) }; };
+
+test("words in brackets are saved as they were written", () => {
+  const m = one([{ id: "t", type: "text", text: "[ Live ] { now }, a [ b", marks: [{ text: "[ Live ]" }] }], { captions: [{ id: "c", from: 0, to: 1, text: "[ music ]" }] });
+  assert.equal(again(m).scenes[0].elements[0].text, "[ Live ] { now }, a [ b");
+  assert.equal(again(m).scenes[0].elements[0].marks[0].text, "[ Live ]");
+  assert.equal(again(m).captions[0].text, "[ music ]");
+});
+
+test("what was in a group that is cut off goes with it", () => {
+  const m = one([{ id: "g", type: "group", x: 500, y: 500, to: 1 }, { id: "in", type: "group", parent: "g" }, { id: "kid", type: "shape", parent: "in", x: 10, y: 10 }, { id: "stays", type: "shape" }]);
+  assert.deepEqual(applyOps(m, [{ op: "scene.trim", scene: "s", edge: "start", by: 2 }]).motion.scenes[0].elements.map((e) => e.id), ["stays"]);
+});
+
+test("the scene before goes on evenly under the next one, whatever its length", () => {
+  for (const length of [1.016, 1.017, 1.02, 2.349]) for (const fps of [24, 30, 60]) {
+    const m = checkMotion({ fps, scenes: [{ id: "a", length, elements: [] }, { id: "b", length: 2, transition: { type: "fade", length: 0.5 }, elements: [] }] }), L = layoutOf(m), n = Math.round(L.scenes[1].start * fps);
+    const times = [-2, -1, 0, 1, 2].map((k) => { const x = momentAt(m, (n + k) / fps, L); return (x.before || x.at).lt; });
+    for (let i = 1; i < times.length; i++) assert.ok(Math.abs(times[i] - times[i - 1] - 1 / fps) < 1e-6, `${length} s at ${fps}: ${times}`);
+    const last = momentAt(m, L.scenes[1].start + 0.5 - 1 / fps, L);
+    assert.ok(last.before.lt < last.before.tail, "what stays until the tail is still there in its last frame");
+  }
+});
+
+test("a GIF of a small animation has a size to choose", () => {
+  assert.deepEqual(gifWidths(160), [160]);
+  assert.deepEqual(gifWidths(1080), [320, 480, 640, 800]);
+});
+
+test("a still is a frame of the video, also where its time was rounded", () => {
+  for (const fps of [12, 24, 30, 60]) {
+    const L = layoutOf(checkMotion({ fps, scenes: [{ id: "a", length: 3, elements: [] }] }));
+    for (let n = 0; n < L.frames; n++) assert.equal(frameAt(Math.round((n / fps) * 1000) / 1000, L), n / fps, `frame ${n} at ${fps}`);
+    assert.equal(frameAt(99, L), (L.frames - 1) / fps);
+    assert.equal(frameAt(0.4 / fps, L), 0);
+  }
+});
+
+test("the silence an encoder adds at the end makes no video longer", () => {
+  const video = { codec: "avc", w: 64, h: 64, fps: 30, description: Uint8Array.of(1, 100, 0, 31, 255, 225, 0, 0, 0) }, m = createMp4({ video, audio: { codec: "aac", rate: 48000, channels: 2, description: Uint8Array.of(17, 144), priming: 2112, length: 48000 } });
+  for (let i = 0; i < 30; i++) m.video({ data: Uint8Array.of(i), key: !i, ts: Math.round((i * 1e6) / 30), duration: 33333 });
+  for (let i = 0; i < 52; i++) m.audio({ data: Uint8Array.of(i), ts: Math.round((i * 1024e6) / 48000), duration: 21333 });
+  const file = Buffer.concat(m.finish()), at = file.indexOf("mvhd") + 4;
+  assert.equal(file.readUInt32BE(at + 16) / file.readUInt32BE(at + 12), 1, "a second of both is a second");
+});
+
+test("sounds too loud together are held down, and nothing else changes", async () => {
+  const rate = 48000, n = rate, tone = (v) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.05) * v);
+  const quiet = tone(0.7), was = quiet.slice();
+  assert.equal(holdDown([quiet], rate), false);
+  assert.deepEqual(quiet, was);
+  const d = tone(0.4);
+  for (let i = 20000; i < 24000; i++) d[i] = Math.sin(i * 0.05) * 1.8;
+  const before = d.slice();
+  assert.equal(holdDown([d, d.slice()], rate), true);
+  assert.ok(d.every((v) => Math.abs(v) <= 0.981), "no sample is past what a file holds");
+  assert.deepEqual(d.slice(0, 19000), before.slice(0, 19000), "before it, nothing");
+  assert.deepEqual(d.slice(40000), before.slice(40000), "and after it, nothing");
+});
+
+test("an export is as loud as the page, and exactly as long as its pictures", async () => {
+  const made = [];
+  class Offline {
+    constructor(ch, length, sampleRate) { Object.assign(this, { length, sampleRate, destination: "out" }); made.push(this); }
+    async decodeAudioData() { return { duration: 9, numberOfChannels: 2 }; }
+    createBufferSource() { return { connect() {}, start() {}, stop() {} }; }
+    createGain() { return { gain: { setValueCurveAtTime: (c) => { this.curve = c; } }, connect: (to) => { this.to = to; } }; }
+    createDynamicsCompressor() { throw new Error("a compressor makes all of it louder"); }
+    async startRendering() { return { numberOfChannels: 1, getChannelData: () => new Float32Array(this.length) }; }
+  }
+  const m = checkMotion({ fps: 30, scenes: [{ id: "a", length: 1.1, elements: [] }], sounds: [{ id: "x", src: "assets/x.mp3", volume: 0.5 }] });
+  const b = await createSound({ bytes: async () => new ArrayBuffer(8), Offline }).mix(m);
+  assert.equal(made.at(-1).to, "out");
+  assert.ok(made.at(-1).curve.every((v) => Math.abs(v - 0.5) < 1e-6));
+  assert.equal(b.getChannelData(0).length, 52800);
+});

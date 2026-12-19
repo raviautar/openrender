@@ -181,6 +181,8 @@ export function snapTo(t, times, reach) {
   for (const x of times) if (Math.abs(x - t) < d) { d = Math.abs(x - t); best = x; }
   return best;
 }
+// How wide a GIF can be made: the usual sizes, or the animation's own where it is smaller than any of them.
+export const gifWidths = (W) => { const l = [320, 480, 640, 800].filter((x) => x <= W); return l.length ? l : [W]; };
 export const clock = (t, { part = false } = {}) => { const s = Math.max(0, Math.round(t * 100) / 100), m = Math.floor(s / 60), r = s - m * 60; return `${m}:${part ? r.toFixed(2).padStart(5, "0") : String(Math.floor(r)).padStart(2, "0")}`; };
 // "1:04.5", "64.5" or "4" as seconds, or null.
 export function readClock(text) { const q = /^\s*(?:(\d+):)?(\d+(?:[.,]\d+)?)\s*s?\s*$/.exec(String(text)); return q ? Number(q[1] || 0) * 60 + Number(q[2].replace(",", ".")) : null; }
