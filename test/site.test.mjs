@@ -171,3 +171,13 @@ test("Trash: Delete for good takes only what's in the trash, and only the owner'
   assert.deepEqual([...rows.keys()].sort(), ["live", "theirs"]);
   assert.deepEqual(blobPaths("u", "r", { "a.png": {}, "b.png": { key: ".blobs/1" }, "c.png": { key: "../x" } }), ["u/r/a.png", "u/r/.blobs/1", "u/r/c.png"]);
 });
+
+test("the site's own policy header leaves every route that sends a render's files to that route's sandbox", () => {
+  // Next keeps a header from next.config over the same one from a route, so a source that matches these would undo it.
+  const conf = fs.readFileSync(path.join(ROOT, "site", "next.config.ts"), "utf8");
+  const sources = [...conf.matchAll(/source: "([^"]+)", headers: framed/g)].map((m) => new RegExp(`^${m[1].replace(/:path\(/, "(").replace(/:id/, "[^/]+")}$`));
+  assert.equal(sources.length, 2);
+  const hit = (p) => sources.some((r) => r.test(p));
+  for (const p of ["/api/artifacts/x/files/project/a.html", "/api/artifacts/x/export", "/_blob/abc", "/a/x/files/project/a.html", "/a/x/v/v1/files/a.svg", "/a/x/_blob/abc"]) assert.equal(hit(p), false, p);
+  for (const p of ["/", "/signin", "/renders", "/connect", "/a/x"]) assert.equal(hit(p), true, p);
+});

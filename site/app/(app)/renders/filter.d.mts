@@ -1,0 +1,25 @@
+// Types for filter.mjs (plain JavaScript so the tests run it in Node).
+
+export type Sort = "recent" | "opened" | "name" | "oldest";
+export type Changed = "any" | "today" | "week" | "month";
+export type View = "grid" | "list";
+export type Choice = { types: string[]; pinned: boolean; changed: Changed; sort: Sort; view: View | null };
+type Item = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null };
+
+export const KIND_LABEL: Record<string, string>;
+export const SORTS: Record<Sort, string>;
+export const CHANGED: Record<Changed, string>;
+export const VIEWS: Record<View, string>;
+export const FRESH: Choice;
+export function kindLabel(type: string): string;
+export function kindsOf(items: { type: string }[]): string[];
+export function readChoice(text: string | null, oldSort?: string | null): Choice;
+export function toggleType(types: string[], type: string): string[];
+export function typesOn(choice: Choice, kinds: string[]): string[];
+export function filtersOn(choice: Choice, kinds: string[]): number;
+export function inWords(choice: Choice, kinds: string[]): string;
+export function filterRenders<T extends Item>(items: T[], opts: { choice: Choice; q?: string; inside?: { has(id: string): boolean } | null; now?: number }): T[];
+export function titled(r: { title?: string }): boolean;
+export function sortRenders<T extends Item>(items: T[], sort: Sort): T[];
+export function segments(text: string, marks: [number, number][]): { text: string; match: boolean }[];
+export function hitLabel(hit: { kind: string; where: string }): string;

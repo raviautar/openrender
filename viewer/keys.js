@@ -14,7 +14,7 @@ document.body.classList.toggle("no-guides", !guidesOn());
 // [group, [[name, keys...]]]; keys are shown as key caps, "or" between choices.
 const DESIGN = [
   ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Select all", "⌘A"],
-    ["Find", "⌘F"], ["Comment", "C"], ["Copy link", "⌥⌘L"], ["Copy as PNG", "⇧⌘C"], ["Keyboard shortcuts", "⌘/"]]],
+    ["Find", "⌘F"], ["Search every render", "⌘K"], ["Comment", "C"], ["Copy link", "⌥⌘L"], ["Copy as PNG", "⇧⌘C"], ["Keyboard shortcuts", "⌘/"]]],
   ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Artboard", "A"], ["Sticky note", "S"], ["Pen", "P"], ["Rectangle", "R"],
     ["Ellipse", "O"], ["Line", "L"], ["Arrow", "⇧L"], ["Table", "⇧T"]]],
   ["Text", [["Edit or open what is selected", "↵"], ["Bold", "⌘B"], ["Italic", "⌘I"], ["Bigger text", "⇧⌘."], ["Smaller text", "⇧⌘,"],
@@ -35,7 +35,7 @@ const DESIGN = [
 ];
 const WHITEBOARD = [
   ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Duplicate", "⌘D"], ["Delete", "⌫"], ["Select all", "⌘A"],
-    ["Find", "⌘F"], ["Comment", "C"], ["Copy link to item", "⌥⌘L"], ["Keyboard shortcuts", "⌘/"]]],
+    ["Find", "⌘F"], ["Search every render", "⌘K"], ["Comment", "C"], ["Copy link to item", "⌥⌘L"], ["Keyboard shortcuts", "⌘/"]]],
   ["Tools", [["Select", "V"], ["Hand", "H"], ["Text", "T"], ["Section", "F"], ["Sticky note", "S"], ["Draw", "P"], ["Shape", "R"], ["Connector", "L"]]],
   ["Objects", [["Edit the words", "↵"], ["Group", "⌘G"], ["Ungroup", "⇧⌘G"], ["Lock or unlock", "⇧⌘L"], ["Move a little", "→"], ["Move more", "⇧→"],
     ["Next table cell", "⇥"]]],
@@ -45,7 +45,7 @@ const WHITEBOARD = [
 
 const SLIDES = [
   ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Delete", "⌫"], ["Find", "⌘F"],
-    ["Comment", "C", "⌥⌘M"], ["Copy link to slide", "⌥⌘L"], ["Ask agent", "⌘'"], ["Keyboard shortcuts", "⌘/"]]],
+    ["Search every render", "⌘K"], ["Comment", "C", "⌥⌘M"], ["Copy link to slide", "⌥⌘L"], ["Ask agent", "⌘'"], ["Keyboard shortcuts", "⌘/"]]],
   ["Tools", [["Add slide", "⌃M"], ["Text", "T"], ["Rectangle", "R"], ["Rounded rectangle", "⇧R"], ["Ellipse", "O"], ["Diamond", "D"],
     ["Line", "L"], ["Arrow", "⇧L"]]],
   ["Text", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X"], ["Bulleted list", "⇧⌘8"],
@@ -69,7 +69,7 @@ function caps(k) {
 }
 
 // A read-only design: only the keys that look, move the view or copy out; the rest would only say "Read-only".
-const READ_ONLY_KEEP = { General: ["Copy", "Select all", "Find", "Comment", "Copy link", "Copy as PNG", "Keyboard shortcuts"], Tools: ["Select", "Hand"] };
+const READ_ONLY_KEEP = { General: ["Copy", "Select all", "Find", "Search every render", "Comment", "Copy link", "Copy as PNG", "Keyboard shortcuts"], Tools: ["Select", "Hand"] };
 export const readOnlyDesignKeys = () => DESIGN.flatMap(([g, rows]) => g === "View" ? [[g, rows]]
   : READ_ONLY_KEEP[g] ? [[g, rows.filter(([name]) => READ_ONLY_KEEP[g].includes(name))]] : []);
 

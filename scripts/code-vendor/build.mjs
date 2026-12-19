@@ -318,7 +318,20 @@ for (const t of TOOLS) {
   manifest.files["rt.js"] = { bytes: Buffer.byteLength(text), sha256: createHash("sha256").update(text).digest("hex") };
 }
 
-const sucrase = await bundle({ entryPoints: [src("sucrase.js")], format: "esm", platform: "neutral", mainFields: ["module", "main"] });
+// For every key="…" Sucrase cuts the key's code off the end of all it has written so far, which copies all of it: the
+// time grows with the square of the component. The key's code is written into an empty string instead.
+const sucraseKeys = {
+  name: "sucrase-keys",
+  setup(b) {
+    b.onLoad({ filter: /sucrase\/dist\/esm\/transformers\/JSXTransformer\.js$/ }, (a) => {
+      const was = /const snapshot = this\.tokens\.snapshot\(\);\s*this\.processPropValue\(\);\s*keyCode = this\.tokens\.dangerouslyGetAndRemoveCodeSinceSnapshot\(snapshot\);/;
+      const text = read(a.path);
+      if (!was.test(text)) throw new Error("Sucrase changed how it writes keys: look at sucraseKeys again");
+      return { loader: "js", contents: text.replace(was, "const before = this.tokens.resultCode; this.tokens.resultCode = \"\"; this.processPropValue(); keyCode = this.tokens.resultCode; this.tokens.resultCode = before;") };
+    });
+  },
+};
+const sucrase = await bundle({ entryPoints: [src("sucrase.js")], format: "esm", platform: "neutral", mainFields: ["module", "main"], plugins: [sucraseKeys] });
 const sv = packageJson("sucrase");
 fs.writeFileSync(path.join(serverOut, "sucrase.mjs"), banner("sucrase", sv.version, sv.license) + sucrase.code + "\n");
 console.log(`lib/vendor/sucrase.mjs ${(sucrase.code.length / 1024).toFixed(0)} KB ${sv.version}`);

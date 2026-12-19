@@ -27,3 +27,5 @@ The same packages give the same bytes. After a change to `rt.js` run it too: the
 math.js carries a sparse solver under the LGPL. `src/mathjs-permissive.js` stands in for it, so `math.slu` says it isn't there.
 
 `shadcn/` holds the shadcn/ui components as their registry serves them (`https://ui.shadcn.com/r/styles/new-york/<name>.json`, MIT). The languages of the editor are in `viewer/code-langs.js`, what highlights them in `src/editor-languages.js`.
+
+`build.mjs` changes one thing in Sucrase (`sucraseKeys`): how it sets a `key` aside, so compiling time grows with the component and not with its square.

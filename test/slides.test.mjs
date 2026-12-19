@@ -2,6 +2,7 @@
 // API (ops, the 409 base check, events) and the export routes (501 without a browser; real files with one).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import zlib from "node:zlib";
 import { startServer, collectEvents } from "./helpers.mjs";
 import { applyDeckOps, invertDeckOps, normalizeDeck, emptyDeck, sectionRuns, DECK_OPS } from "../viewer/deck-ops.js";
@@ -332,8 +333,20 @@ test("exports need a browser: 501 without one, and a bad format is refused", asy
 });
 
 const browser = findBrowser();
-test("exports with a browser: PDF, PNG, zip and the three PowerPoint kinds", { skip: browser ? false : "no Chrome or Chromium here", timeout: 120000 }, async () => {
-  const B = await startServer({ watch: false, browser });
+// How many different byte values a picture's pixels take: a handful when it is blank, many once there are letters.
+const tones = (buf) => {
+  const parts = [];
+  for (let i = 8; i < buf.length;) { const n = buf.readUInt32BE(i); if (buf.toString("latin1", i + 4, i + 8) === "IDAT") parts.push(buf.subarray(i + 8, i + 8 + n)); i += 12 + n; }
+  return new Set(zlib.inflateSync(Buffer.concat(parts))).size;
+};
+
+// Once as it is, once held in by lib/egress.mjs (as on the hosted site, or with an access token set).
+for (const token of [null, "a-token-for-the-export-test"]) test(`exports with a browser${token ? ", held in" : ""}: PDF, PNG, zip and the three PowerPoint kinds`, { skip: browser ? false : "no Chrome or Chromium here", timeout: 120000 }, async () => {
+  const B = await startServer({ watch: false, browser, env: { ...process.env, OPENRENDER_ACCESS_TOKEN: token || "" } });
+  const fetch = (u, o = {}) => globalThis.fetch(u, { ...o, headers: { ...o.headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+  let knocks = 0;
+  const other = http.createServer((q, r) => { knocks++; r.end("no"); });
+  await new Promise((r) => other.listen(0, "127.0.0.1", r));
   try {
     const post = (p, body) => fetch(B.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
     const a = await post("/api/artifacts", { type: "slides", title: "Export deck" });
@@ -342,6 +355,16 @@ test("exports with a browser: PDF, PNG, zip and the three PowerPoint kinds", { s
       { op: "slide.add", id: "two", layout: "bullets", text: { title: "Points", points: ["A", "B"] }, transition: "fade" },
       { op: "slide.add", id: "hide", layout: "title", text: { title: "Skipped" }, skip: true },
     ] });
+    // Another server on this computer, named by a slide (it isn't one of the exported ones below).
+    {
+      const k = `http://127.0.0.1:${other.address().port}`;
+      await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "knock", skip: true, html: `<h1>Knock</h1><img src="${k}/img"><iframe src="${k}/frame"></iframe><script>fetch("${k}/fetch",{mode:"no-cors"}).catch(()=>{});try{new WebSocket("${k.replace("http", "ws")}/ws")}catch{}</script>` }] });
+      const r = await fetch(`${B.url}/api/artifacts/${a.id}/export?format=png&slide=knock`);
+      assert.equal(r.status, 200);
+      assert.ok(tones(Buffer.from(await r.arrayBuffer())) > 20, "its own words show");
+      if (token) assert.equal(knocks, 0, "and nothing of it reached the other server");
+      else assert.ok(knocks > 0, "not held in, it does: the check above means something");
+    }
     const get = async (q) => {
       const r = await fetch(`${B.url}/api/artifacts/${a.id}/export?${q}`);
       assert.equal(r.status, 200, q);
@@ -350,9 +373,12 @@ test("exports with a browser: PDF, PNG, zip and the three PowerPoint kinds", { s
     const pdf = await get("format=pdf");
     assert.equal(pdf.buf.subarray(0, 4).toString(), "%PDF");
     assert.equal((pdf.buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length, 2);
+    // The slides are sandboxed frames: their words are printed all the same (a blank page has no font in it).
+    assert.match(pdf.buf.toString("latin1"), /\/Type\s*\/Font\b/);
     assert.match(pdf.cd, /Export deck\.pdf/);
     const one = await get("format=png&slide=two");
     assert.deepEqual(imageSize(one.buf), { w: 1920, h: 1080 });
+    assert.ok(tones(one.buf) > 20, "the slide shows in its picture");
     const all = unzip((await get("format=zip")).buf);
     assert.equal(Object.keys(all).length, 2);
     for (const fonts of ["current", "basic", "pictures"]) {
@@ -367,7 +393,7 @@ test("exports with a browser: PDF, PNG, zip and the three PowerPoint kinds", { s
       }
       assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString(), /Notes one/);
     }
-  } finally { await B.stop(); }
+  } finally { other.close(); await B.stop(); }
 });
 
 test("a dark background takes light text; a light one changes nothing", () => {

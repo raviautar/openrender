@@ -4,6 +4,7 @@
 // thumbnail, live and scaled down. Nothing to draw: null, and the list shows the kind's own picture.
 
 import type { CSSProperties, ReactNode } from "react";
+import "./previews.css";
 
 type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string; d?: string };
 type Line = { k: string; t?: string; n?: number; c?: boolean };

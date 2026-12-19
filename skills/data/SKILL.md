@@ -35,7 +35,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 | --- | --- | --- |
 | `file` | `url, name, format` (csv, tsv, json, text) | `upload_dashboard_file` gives the url (`/_blob/<hash>`). CSV splits on whichever of comma, semicolon or tab the header has most; cells are text, an empty cell null. |
 | `sheet` | `artifact, sheet?, range?` | Live rows from an OpenRender sheet, values worked out: the first row names the columns, numbers stay numbers. |
-| `url` | `url, format?` (json, csv), `headers?` | Fetched on the server: http and https only, 15 s, 5 MB, no redirect to another scheme. Private and local addresses are refused unless the host is in `OPENRENDER_DATA_HOSTS`. JSON rows are a list of flat objects, bare or under `rows`, `data` or `results`; anything else loads as a value for a loader. |
+| `url` | `url, format?` (json, csv), `headers?` | Fetched on the server: http and https only, 15 s, 5 MB, no redirect to another scheme, and `headers` stay with the host they were written for. Private and local addresses are refused unless the host is in `OPENRENDER_DATA_HOSTS`. JSON rows are a list of flat objects, bare or under `rows`, `data` or `results`; anything else loads as a value for a loader. |
 | `sqlite` | `file, query` | Read-only, on a file under `OPENRENDER_DATA_SQL_DIR`: one `SELECT` or `WITH` statement. Needs Node 22.13 or newer. |
 | `store` | `path` | Saved rows: `notes` for everyone's, `users/me/notes` for each reader's own. |
 

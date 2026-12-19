@@ -290,7 +290,7 @@ export async function startDash(A, ctx = {}) {
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
     try {
-      return await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, ...(f.version && ds ? { source: ds.source } : {}) });
+      return await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, ...(f.version && ds ? { from: f.version } : {}) });
     } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
   }
   function deliver(f, id, { force = false } = {}) {

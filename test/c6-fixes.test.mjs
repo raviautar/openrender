@@ -124,7 +124,7 @@ async function inspectHarness(boardHtml, hitOf, infoOf) {
     postMessage(m) {
       asked.push(m);
       const data = m.type === "hit" ? hitOf() : m.type === "info" ? infoOf(m.path) : m.type === "edit" ? true : null;
-      setTimeout(() => { for (const fn of listeners) fn({ data: { source: "oa-board", type: "reply", req: m.req, data, board: "b.dc.html" } }); }, 0);
+      setTimeout(() => { for (const fn of listeners) fn({ data: { source: "oa-board", type: "reply", req: m.req, data, board: "b.dc.html" }, source: win }); }, 0);
     },
   };
   const D = {

@@ -638,7 +638,22 @@ export async function startCode(A, ctx = {}) {
     openMenu(anchor, items.filter(Boolean));
   }
 
-  async function find() { await setView("code"); S.ed.openSearch(); }
+  // The editor's find bar. With words (opened from a search): on the match whose line holds the words around it there.
+  async function find(q = "", near = "") {
+    await setView("code");
+    if (q && S.ed) {
+      const doc = S.ed.view.state.doc, text = doc.toString(), low = text.toLowerCase(), want = q.toLowerCase();
+      const flat = (t) => t.replace(/<[^<>]*>/g, " ").replace(/[\s·￼]+/g, " ").trim().toLowerCase(), by = flat(String(near || ""));
+      let at = -1;
+      if (low.length === text.length) for (let i = low.indexOf(want), n = 0; i >= 0 && n < 500; i = low.indexOf(want, i + want.length), n++) {
+        if (at < 0) at = i;
+        const line = flat(doc.lineAt(i).text.slice(0, 5000));
+        if (by && line && (line.includes(by) || by.includes(line))) { at = i; break; }
+      }
+      if (at >= 0) S.ed.view.dispatch({ selection: { anchor: at, head: at + want.length }, scrollIntoView: true });
+    }
+    S.ed?.openSearch();
+  }
 
   // ---------- live
 

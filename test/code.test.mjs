@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { startServer, collectEvents, ROOT } from "./helpers.mjs";
 import { openCode } from "../lib/code.mjs";
+import { frameCsp, pageCsp } from "../lib/code-frame.mjs";
 import { STARTER, KINDS, KIND_ORDER, guessKind } from "../viewer/code-kinds.js";
 
 async function open() {
@@ -152,7 +153,7 @@ test("the frame's document: sandboxed, shut off from this server, the author's l
     const page = await fetch(`${s.url}/a/${a.id}`);
     assert.equal(page.headers.get("content-security-policy").split(";")[0], `frame-src ${s.url}/a/${a.id}/run/ ${s.url}/a/${a.id}`);
     const doc = await s.make("doc");
-    assert.equal((await fetch(`${s.url}/a/${doc.id}`)).headers.get("content-security-policy"), null);
+    assert.equal((await fetch(`${s.url}/a/${doc.id}`)).headers.get("content-security-policy"), "frame-ancestors 'self'");
     assert.equal((await s.j("GET", `/a/${doc.id}/run/`)).status, 400);
     const f = await s.make("code");
     assert.equal((await s.j("GET", `/a/${f.id}/run/`)).status, 404);
@@ -174,11 +175,15 @@ test("code can't break out of the script it is carried in, and a drawing's scrip
       for (const m of r.text.matchAll(/<script\b[^>]*>/g)) assert.ok(m[0].includes(`nonce="${nonce}"`), m[0]);
       assert.notEqual(nonce, /'nonce-([^']+)'/.exec((await s.j("GET", `/a/${a.id}/run/`)).headers.get("content-security-policy"))[1]);
     }
-    // A Host header can't write its own policy.
+    // A Host header can't write its own policy: the gate refuses the name, and the policy wouldn't take it either.
     const a = await s.make("html");
     const { request } = await import("node:http");
-    const csp = await new Promise((ok, no) => { const q = request(`${s.url}/a/${a.id}/run/`, { headers: { host: "evil.test; script-src *" } }, (r) => { r.resume(); ok(r.headers["content-security-policy"]); }); q.on("error", no); q.end(); });
-    assert.ok(!csp.includes("evil"));
+    assert.ok(!/evil|\*/.test(frameCsp("evil.test; script-src *", "html", "n") + pageCsp("evil.test; script-src *", a.id)));
+    const status = await new Promise((ok, no) => { const q = request(`${s.url}/a/${a.id}/run/`, { headers: { host: "evil.test; script-src *" } }, (r) => { r.resume(); ok(r.statusCode); }); q.on("error", no); q.end(); });
+    assert.equal(status, 403);
+    // The gate knows the frame's document as the app's own: no other site and no render's frame gets it.
+    for (const from of [{ origin: "null" }, { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" }, { origin: "https://evil.test" }]) assert.equal((await fetch(`${s.url}/a/${a.id}/run/`, { headers: from })).status, 403, JSON.stringify(from));
+    assert.equal((await fetch(`${s.url}/a/${a.id}/run/`, { headers: { "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" } })).status, 200);
   } finally { await s.stop(); }
 });
 
@@ -305,6 +310,7 @@ test("a text made to be slow doesn't hold up the server", async () => {
       await timed(`${what}, saved`, 5000, () => s.j("PUT", url, { text, base: hash }));
       await timed(`${what}, read`, 5000, () => s.j("GET", url));
       await timed(`${what}, run`, 5000, () => s.j("GET", `/a/${a.id}/run/`));
+      await timed(`${what}, searched`, 5000, () => s.j("GET", "/api/search?q=zebra"));
     }
     const r = await s.make("react"), ru = `/api/artifacts/${r.id}/code`;
     const big = (await s.j("PUT", ru, { text: `export default () => <p>${"a".repeat(1.2e6)}</p>;`, base: (await s.j("GET", ru)).data.hash })).data;

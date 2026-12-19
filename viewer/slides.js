@@ -1435,9 +1435,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const { slideParts } = await import("./slide-layouts.js");
       slides().forEach((s, i) => {
         for (const p of slideParts(S.texts.get(s.file) || "")) {
-          if (p.words && p.words.toLowerCase().includes(needle)) out.push({ label: p.words, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); } });
+          if (p.words && p.words.toLowerCase().includes(needle)) out.push({ label: p.words, slide: s.id, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); } });
         }
-        if (s.notes && s.notes.toLowerCase().includes(needle)) out.push({ label: `Notes: ${s.notes}`, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); notesTa.focus(); } });
+        if (s.notes && s.notes.toLowerCase().includes(needle)) out.push({ label: `Notes: ${s.notes}`, slide: s.id, pageName: `Slide ${i + 1}`, go: () => { if (S.view !== "one") setView_("one"); go(i); notesTa.focus(); } });
       });
       return out;
     },

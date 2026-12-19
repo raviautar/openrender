@@ -725,7 +725,7 @@
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { if (sel) { select(null); e.preventDefault(); } post({ t: "key", key: "Escape" }); }
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && ["z", "f", "/", "\\"].includes(e.key.toLowerCase()) && !(e.target.closest && e.target.closest(".oa-edit, input, textarea"))) post({ t: "key", key: e.key, meta: true, shift: e.shiftKey });
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && ["z", "f", "k", "/", "\\"].includes(e.key.toLowerCase()) && !(e.target.closest && e.target.closest(".oa-edit, input, textarea"))) post({ t: "key", key: e.key, meta: true, shift: e.shiftKey });
   });
   window.addEventListener("scroll", () => placeSel(), { passive: true });
   window.addEventListener("resize", () => { placeSel(); rerunAll(); });
