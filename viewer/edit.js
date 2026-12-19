@@ -295,7 +295,15 @@ export function initEdit(D) {
     // A right press pans from anywhere on the canvas, a selection's handles included.
     const right = rightPress(e);
     if (e.target.closest(right ? "#float-bar, .pop, .board-label, .note-edit, .menu" : "#float-bar, .handle, .pop, .board-label, .note-edit, .menu")) return;
-    if (E.editing) { finishEdit(); return; }
+    // A press beside the words being typed ends the typing and is a click like any other. A making tool in the hand makes
+    // nothing with it, and a finger only lets go: its swipe would start while the keyboard goes down.
+    if (E.editing) {
+      finishEdit();
+      if (e.button === 0 && !right && !E.space && E.tool !== "hand" && (E.tool !== "select" || e.pointerType === "touch")) {
+        if (!hitTest(D.toWorld(e.clientX, e.clientY))) setSel([]);
+        return;
+      }
+    }
     if (E.act) return;
     closePop();
     const playing = D.playing();
