@@ -1,0 +1,288 @@
+// OpenRender: the page's side of a render's bridge. It hears the render's frame, asks the person when something needs
+// their yes, and calls the server (lib/runtime.mjs), which holds the permissions and checks everything again.
+//
+// The frame is untrusted. A message counts only when it comes from this frame's window (its origin is always "null",
+// so that proves nothing), the render's id is the page's own and never the message's, and the questions to the person
+// are drawn here, outside the frame, in words of ours: what a render or a server says is shown as text, marked as theirs.
+//
+//   const rt = attachRuntime(iframe, {id, hash, readOnly, version, only, title, oneLoad});
+//        hash: the running code's, or a function that gives it; only: the features to give, all by default;
+//        oneLoad: the frame is written once, so a second load means it went somewhere else and gets nothing more
+//   rt.detach();                                                              the frame was reloaded or the page closes
+//   openRuntimePermissions({id, title})                                       what this render may do, with a way back
+
+import { esc, icon, store, toast as uiToast } from "./ui.js";
+
+const enc = encodeURIComponent;
+const MAX_OPEN = 64;                 // requests one frame may have open
+const MAX_QUESTIONS = 3;             // questions to the person waiting in line
+const WAIT_MS = 700;                 // before Allow can be pressed, so a click meant for the render can't land on it
+const CLIENT = Math.random().toString(36).slice(2, 12);
+
+class Refusal extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+
+const no = new Set();                // what the person said no to, until the page is loaded again
+let line = Promise.resolve(), inLine = 0;
+
+// Characters that reorder or hide text, taken out of words that aren't ours.
+const clean = (s, n = 120) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "").slice(0, n);
+
+async function call(id, method, path, body, signal) {
+  const headers = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const v = store("oa-visitor");
+  if (v) headers["x-openrender-visitor"] = v;
+  let res;
+  try { res = await fetch(`/api/artifacts/${enc(id)}/runtime${path}`, { method, headers, signal, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }); } catch (e) {
+    throw e?.name === "AbortError" ? new Refusal("cancelled", "It was cancelled.") : new Refusal("failed", "OpenRender isn't answering. Is it still running?");
+  }
+  if (!res.ok) {
+    let j = null;
+    try { j = await res.json(); } catch {}
+    if (res.status === 404 && !j?.code) throw new Refusal("not_here", "This works only in OpenRender on your own computer.");
+    throw new Refusal(j?.code || "failed", j?.error || "That didn't work.");
+  }
+  return res;
+}
+const callJson = async (...a) => (await call(...a)).json();
+
+// ---------- the question to the person
+
+function questionHtml(title, q) {
+  const name = `“${esc(clean(title, 80) || "This render")}”`;
+  const by = q.author ? (q.author.kind === "person" ? "You changed its code last." : q.author.kind === "agent" ? `Its code was last changed by ${esc(clean(q.author.name, 60))}.` : "Its code was last changed outside OpenRender.") : "";
+  if (q.what === "claude") return {
+    title: `Let ${name} ask Claude?`,
+    body: `<p>It can send Claude what's on it and any file you give it. Its questions go through Claude Code on this computer and count towards your usage.</p><p class="oa-ask-by">${by} If somebody else changes it, you're asked again.${q.ready === false ? " Claude Code isn't installed here yet, so it won't get answers." : ""}</p>`,
+  };
+  if (q.what === "server") return {
+    title: `Let ${name} use ${esc(clean(q.server, 60))}?`,
+    body: `<p>${esc(clean(q.server, 60))} is a set of tools on this computer. The render will see which tools there are, and you're asked before each one is used the first time.</p><p class="oa-ask-by">It runs:</p><pre class="oa-ask-code">${esc(clean(q.command, 300))}</pre><p class="oa-ask-by">${by}</p>`,
+  };
+  const says = q.description ? `<p class="oa-ask-by">${esc(clean(q.server, 60))} describes it as:</p><blockquote class="oa-ask-says">${esc(clean(q.description, 600))}</blockquote>` : "";
+  return {
+    title: `Let ${name} use “${esc(clean(q.title, 80))}”?`,
+    body: `<p>A tool of ${esc(clean(q.server, 60))}. ${q.readOnly ? `${esc(clean(q.server, 60))} says it only reads.` : "It may change or delete things."}</p>${says}
+      <p class="oa-ask-by">The render wants to send it:</p><pre class="oa-ask-code" tabindex="0">${esc(clean(q.args, 2000))}</pre>`,
+    once: true,
+  };
+}
+
+// Resolves with "yes", "once" or "no". One question at a time.
+function question(title, q, signal) {
+  if (inLine >= MAX_QUESTIONS) return Promise.reject(new Refusal("busy", "This render is already asking you something."));
+  inLine++;
+  const run = line.then(() => new Promise((resolve) => {
+    if (signal.aborted) return resolve("gone");
+    const h = questionHtml(title, q);
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog oa-ask";
+    d.setAttribute("aria-labelledby", "oa-ask-title");
+    d.innerHTML = `<h2 id="oa-ask-title">${h.title}</h2>${h.body}
+      <div class="actions"><button type="button" class="btn" value="no">Don't allow</button>
+      ${h.once ? '<button type="button" class="btn" value="once" disabled>Allow once</button>' : ""}<button type="button" class="btn primary" value="yes" disabled>${h.once ? "Always allow" : "Allow"}</button></div>`;
+    document.body.append(d);
+    let said = "no", ready = false;
+    const off = () => { said = "gone"; d.close(); };
+    signal.addEventListener("abort", off);
+    // The buttons wait while the page is hidden or just came to the front, and never take a key held down.
+    let timer = null;
+    const arm = () => { clearTimeout(timer); ready = false; for (const b of d.querySelectorAll('[value="yes"], [value="once"]')) b.disabled = true; timer = setTimeout(() => { ready = true; for (const b of d.querySelectorAll("[disabled]")) b.disabled = false; }, WAIT_MS); };
+    document.addEventListener("visibilitychange", arm);
+    window.addEventListener("focus", arm);
+    d.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); e.stopPropagation(); });
+    d.addEventListener("click", (e) => {
+      const b = e.target.closest?.("button");
+      if (!b || !e.isTrusted || (b.value !== "no" && !ready)) return;
+      said = b.value;
+      d.close();
+    });
+    d.addEventListener("close", () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", arm);
+      window.removeEventListener("focus", arm);
+      signal.removeEventListener("abort", off);
+      d.remove();
+      resolve(said);
+    });
+    d.showModal();
+    arm();
+    d.querySelector('[value="no"]').focus();
+  })).finally(() => { inLine--; });
+  line = run.catch(() => {});
+  return run;
+}
+
+// ---------- one frame
+
+export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, oneLoad = false } = {}) {
+  const gone = new AbortController();
+  const open = new Map();            // request id -> AbortController
+  const asking = new Map();          // what -> the question already on its way
+  const live = !readOnly && !version;
+  const running = () => (typeof hash === "function" ? hash() : hash);
+  const framed = window.top !== window;
+  const has = (f) => !only || only.includes(f);
+  const send = (m) => { if (!gone.signal.aborted) try { iframe.contentWindow?.postMessage({ or: 1, ch: "rt", ...m }, "*"); } catch {} };
+  const name = () => (typeof title === "function" ? title() : title) || document.querySelector("#title")?.textContent || document.title;
+
+  // Asks the person for one thing, once, however many requests wait for it. Resolves with a pass for "Allow once".
+  function permit(what, extra = {}) {
+    const key = JSON.stringify([id, what, extra.server || "", extra.tool || ""]);
+    if (no.has(key)) return Promise.reject(new Refusal("denied", "The person didn't allow this."));
+    if (framed || document.body?.classList.contains("dx-embed")) return Promise.reject(new Refusal("not_allowed", "Open the render's own page to allow this."));
+    const same = what === "tool" ? key + JSON.stringify(extra.args ?? {}) : key;
+    if (asking.has(same)) return asking.get(same);
+    const p = (async () => {
+      const q = await callJson(id, "POST", "/ask", { what, hash: running(), ...extra }, gone.signal);
+      if (q.allowed) return null;
+      const said = await question(name(), q, gone.signal);
+      if (said === "gone") throw new Refusal("cancelled", "The render was closed.");
+      if (said !== "yes" && said !== "once") { no.add(key); throw new Refusal("denied", "The person didn't allow this."); }
+      return (await callJson(id, "POST", "/allow", { ask: q.ask, once: said === "once" }, gone.signal)).pass || null;
+    })().finally(() => asking.delete(same));
+    asking.set(same, p);
+    return p;
+  }
+  const NEEDS = { ask_claude: "claude", ask_server: "server", ask_tool: "tool" };
+  // Runs fn, and once more after each yes it turns out to need.
+  async function withPermission(fn, extra = {}) {
+    let pass = null;
+    for (let i = 0; ; i++) {
+      try { return await fn(pass); } catch (e) {
+        const what = NEEDS[e.code];
+        if (!what || i >= 3) throw e;
+        pass = await permit(what, what === "claude" ? {} : what === "server" ? { server: extra.server } : extra);
+      }
+    }
+  }
+
+  async function claude(v, signal, onText) {
+    const res = await withPermission(() => call(id, "POST", "/claude", { hash: running(), messages: v.messages, system: v.system, schema: v.schema, model: v.model }, signal));
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      let r;
+      try { r = await reader.read(); } catch { throw new Refusal(signal.aborted ? "cancelled" : "failed", signal.aborted ? "The question was cancelled." : "The answer broke off."); }
+      buf += r.done ? dec.decode() : dec.decode(r.value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const l = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (!l) continue;
+        const m = JSON.parse(l);
+        if (m.error) throw new Refusal(m.error.code, m.error.message);
+        if (m.done) return { text: m.text, data: m.data };
+        if (m.text) onText(m.text);
+      }
+      if (r.done) throw new Refusal("failed", "The answer broke off.");
+    }
+  }
+
+  const scopeOf = (v) => (v.shared === true ? "shared" : "personal");
+  const handlers = {
+    claude: (v, signal, onText) => claude(v, signal, onText),
+    "storage.get": (v, s) => callJson(id, "GET", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}`, undefined, s),
+    "storage.set": async (v, s) => {
+      if (typeof v.value !== "string") throw new Refusal("bad_value", "A storage value is text: use JSON.stringify for anything else.");
+      const r = await callJson(id, "PUT", "/storage", { scope: scopeOf(v), key: String(v.key), value: v.value, client: CLIENT }, s);
+      return { key: r.key, value: v.value, shared: r.shared };
+    },
+    "storage.delete": async (v, s) => { const r = await callJson(id, "DELETE", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}&client=${CLIENT}`, undefined, s); return { key: r.key, deleted: true, shared: r.shared }; },
+    "storage.list": async (v, s) => { const r = await callJson(id, "GET", `/storage?scope=${scopeOf(v)}&prefix=${enc(String(v.prefix || ""))}`, undefined, s); return { keys: r.keys, ...(r.prefix ? { prefix: r.prefix } : {}), shared: r.shared }; },
+    "mcp.servers": async (v, s) => (await callJson(id, "GET", `/servers?hash=${enc(running())}`, undefined, s)).servers,
+    "mcp.tools": async (v, s) => { const server = String(v.server); return (await withPermission(() => callJson(id, "POST", "/tools", { hash: running(), server }, s), { server })).tools; },
+    "mcp.call": (v, s) => {
+      const x = { server: String(v.server), tool: String(v.tool), args: v.args && typeof v.args === "object" ? v.args : {} };
+      return withPermission((pass) => callJson(id, "POST", "/call", { hash: running(), ...x, ...(pass ? { pass } : {}) }, s), x);
+    },
+  };
+  const WRITES = new Set(["claude", "storage.set", "storage.delete", "mcp.servers", "mcp.tools", "mcp.call"]);
+
+  async function onMessage(e) {
+    if (e.source !== iframe.contentWindow || gone.signal.aborted) return;
+    const m = e.data;
+    if (!m || typeof m !== "object" || m.or !== 1 || m.ch !== "rt") return;
+    if (m.type === "hello") { send({ type: "host" }); return; }
+    const rid = m.id;
+    if (typeof rid !== "string" || !rid || rid.length > 64) return;
+    if (m.type === "cancel") { open.get(rid)?.abort(); return; }
+    if (typeof m.type !== "string" || !Object.hasOwn(handlers, m.type) || open.has(rid)) return;
+    const fail = (code, message) => send({ type: "answer", id: rid, ok: false, error: { code, message } });
+    if (!has(m.type.split(".")[0])) return fail("not_here", "This kind of render can't do that.");
+    if (!live && WRITES.has(m.type)) return fail("read_only", "This is an older or read-only view, so it can't do that.");
+    if (open.size >= MAX_OPEN) return fail("busy", "This render is doing too much at once.");
+    const c = new AbortController();
+    const stop = () => c.abort();
+    gone.signal.addEventListener("abort", stop);
+    open.set(rid, c);
+    try {
+      const v = m.value && typeof m.value === "object" ? m.value : {};
+      const value = await handlers[m.type](v, c.signal, (text) => { if (!c.signal.aborted) send({ type: "chunk", id: rid, value: text }); });
+      send({ type: "answer", id: rid, ok: true, value });
+    } catch (err) {
+      fail(err instanceof Refusal ? err.code : "failed", err instanceof Refusal ? err.message : "That didn't work.");
+    } finally {
+      open.delete(rid);
+      gone.signal.removeEventListener("abort", stop);
+    }
+  }
+  let loads = 0;
+  const onLoad = () => { if (oneLoad && ++loads > 1) detach(); };
+  function detach() {
+    if (gone.signal.aborted) return;
+    removeEventListener("message", onMessage);
+    iframe.removeEventListener("load", onLoad);
+    gone.abort();
+    open.clear();
+  }
+  addEventListener("message", onMessage);
+  iframe.addEventListener("load", onLoad);
+  send({ type: "host" });
+
+  return {
+    detach,
+    // The page passes on the server's events, so a change made elsewhere reaches storage.onChange.
+    onEvent(evt) {
+      if (evt?.type === "runtime" && evt.id === id && evt.change === "storage" && evt.client !== CLIENT) for (const s of evt.scope === "all" ? [false, true] : [evt.scope === "shared"]) send({ type: "event", name: "storage", shared: s });
+    },
+  };
+}
+
+// ---------- Details: what this render may do
+
+export const runtimeInfo = (id) => callJson(id, "GET", "").catch(() => null);
+
+export async function openRuntimePermissions({ id, title = "" }) {
+  const d = document.createElement("dialog");
+  d.className = "oa-dialog oa-ask";
+  d.setAttribute("aria-labelledby", "oa-perm-title");
+  const draw = (r) => {
+    const rows = [];
+    if (r?.claude) rows.push(["Ask Claude", "", { what: "claude" }]);
+    for (const s of r?.servers || []) {
+      rows.push([`Use ${clean(s.name, 60)}`, s.tools.length ? "" : "no tool allowed yet", { what: "server", server: s.name }]);
+      for (const t of s.tools) rows.push([clean(t, 80), `tool of ${clean(s.name, 60)}`, { what: "tool", server: s.name, tool: t }]);
+    }
+    d.innerHTML = `<div class="ho-head"><h2 id="oa-perm-title">What this render may do</h2><button type="button" class="icon-btn ho-close" aria-label="Close">${icon("x", 16)}</button></div>
+      ${rows.length ? `<ul class="oa-perms">${rows.map(([a, b], i) => `<li><span>${esc(a)}${b ? ` <small>${esc(b)}</small>` : ""}</span><button type="button" class="btn" data-n="${i}" aria-label="Take back: ${esc(a)}">Take back</button></li>`).join("")}</ul>` : `<p>Nothing yet. ${esc(clean(title, 80)) || "It"} asks you the first time it wants Claude or a tool.</p>`}`;
+    d.querySelector(".ho-close").addEventListener("click", () => d.close());
+    for (const b of d.querySelectorAll("[data-n]")) b.addEventListener("click", async () => {
+      b.disabled = true;
+      try { draw(await callJson(id, "DELETE", "/allow", rows[Number(b.dataset.n)][2])); } catch (e) { uiToast(e.message, { error: true }); b.disabled = false; }
+    });
+  };
+  draw(await runtimeInfo(id));
+  document.body.append(d);
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+}
+
+export async function clearRuntimeStorage(id, scope) {
+  const r = await callJson(id, "DELETE", `/storage?scope=${scope}`);
+  return r.cleared;
+}

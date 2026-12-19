@@ -15,6 +15,7 @@ import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
+import { RUNTIME_TOOLS, makeRuntimeTools } from "./runtime-tools.mjs";
 
 export class ToolError extends Error {}
 
@@ -218,6 +219,7 @@ export const TOOLS = [
   ...SHEET_TOOLS,
   ...DASH_TOOLS,
   ...DS_TOOLS,
+  ...RUNTIME_TOOLS,
   {
     name: "list_comments",
     description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
@@ -620,6 +622,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.
   async function systemNote(a) {
