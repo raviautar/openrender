@@ -18,6 +18,8 @@
 //   undo.deleted {sheet, entry, after, data}   a deleted sheet comes back
 // Undoing one gives the ops that do it again, so redo is as careful.
 
+import { dict, own } from "./own.js";
+
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 export function same(a, b) {
@@ -36,7 +38,7 @@ export function revert(cur, was, now) {
   if (!isObj(cur) || !isObj(was) || !isObj(now)) return cur;
   const out = { ...cur };
   for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-    const v = revert(cur[k], was[k], now[k]);
+    const v = revert(own(cur, k), own(was, k), own(now, k));
     if (v == null) delete out[k]; else out[k] = v;
   }
   return out;
@@ -86,7 +88,7 @@ export function diffSheet(was, now, { cells = [], meta = true } = {}) {
   return filled(w) ? { was: w, now: n, ...(filled(at) ? { at } : {}) } : null;
 }
 const bookParts = (b) => ({
-  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: b.names || {}, locale: b.locale ?? null, timeZone: b.timeZone ?? null,
+  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: dict({ ...b.names }), locale: b.locale ?? null, timeZone: b.timeZone ?? null,
 });
 export function diffBook(was, now) {
   const a = bookParts(was), b = bookParts(now), w = {}, n = {};
@@ -105,7 +107,7 @@ export function diffBook(was, now) {
 export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
   const was = op.was || {}, now = op.now || {};
   let any = false;
-  const each = (kind, fn) => { for (const k of new Set([...Object.keys(was[kind] || {}), ...Object.keys(now[kind] || {})])) fn(k, was[kind]?.[k] ?? null, now[kind]?.[k] ?? null); };
+  const each = (kind, fn) => { for (const k of new Set([...Object.keys(was[kind] || {}), ...Object.keys(now[kind] || {})])) fn(k, own(was[kind], k) ?? null, own(now[kind], k) ?? null); };
   each("cells", (a, w, n) => {
     const cur = S.cells[a] ?? null, next = revertCell(cur, w, n);
     if (!same(cur, next)) { any = true; setCell(a, next); }
@@ -138,7 +140,7 @@ export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
 export function undoBook(book, op, nameFree) {
   const was = op.was || {}, now = op.now || {};
   let any = false;
-  const each = (kind, fn) => { for (const k of new Set([...Object.keys(was[kind] || {}), ...Object.keys(now[kind] || {})])) fn(k, was[kind]?.[k] ?? null, now[kind]?.[k] ?? null); };
+  const each = (kind, fn) => { for (const k of new Set([...Object.keys(was[kind] || {}), ...Object.keys(now[kind] || {})])) fn(k, own(was[kind], k) ?? null, own(now[kind], k) ?? null); };
   each("sheets", (id, w, n) => {
     const i = book.sheets.findIndex((s) => s.id === id);
     if (i < 0) return;
@@ -149,7 +151,7 @@ export function undoBook(book, op, nameFree) {
     book.sheets[i] = { id, ...next };
   });
   each("names", (k, w, n) => {
-    const cur = book.names[k] ?? null, next = revert(cur, w, n);
+    const cur = own(book.names, k) ?? null, next = revert(cur, w, n);
     if (same(cur, next)) return;
     any = true;
     if (next == null) delete book.names[k]; else book.names[k] = next;

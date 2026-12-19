@@ -227,6 +227,55 @@ test("a doc: a tab called constructor is written, kept in versions and restored"
   assert.equal(ok(await api("GET", `artifacts/${id}/doc/versions/${v.id}`)).md.constructor, "Third");
 });
 
+// ---------- sheets
+
+test("a sheet: no sheet, table, chart or function is called constructor unless there is one", async () => {
+  const id = await make("sheet"), ops = (...list) => api("POST", `artifacts/${id}/sheet/ops`, { ops: list });
+  for (const w of ALL) {
+    refused(await ops({ op: "cells.put", sheet: w, cells: { A1: { v: 1 } } }), /no sheet/);
+    refused(await ops({ op: "cells.set", sheet: w, at: "A1", values: [[1]] }), /no sheet/);
+    refused(await ops({ op: "table.update", table: w }), /no table/);
+    refused(await ops({ op: "chart.remove", chart: w }), /no chart/);
+    refused(await ops({ op: "name.remove", name: w }), /no named range/);
+    refused(await ops({ op: w }), /unknown op/);
+    refused(await api("GET", `artifacts/${id}/sheet/values?sheet=${w}`), /no sheet/, 404);
+  }
+  ok(await ops({ op: "cells.set", at: "A1", values: [["=CONSTRUCTOR(1)", "=toString(1)", "=__PROTO__(1)", "=constructor", "=valueOf+1"]] }));
+  assert.deepEqual(ok(await api("GET", `artifacts/${id}/sheet/values`)).rows, [["#NAME?", "#NAME?", "#NAME?", "#NAME?", "#NAME?"]]);
+  ok(await ops({ op: "book.update", locale: "constructor" }, { op: "cells.set", at: "A2", values: [["1,234.5"]] }));
+  assert.equal(ok(await api("GET", `artifacts/${id}/sheet/values?range=A2`)).rows[0][0], "1,234.5");
+});
+
+test("a sheet: a named range called constructor works, and its undo and redo", async () => {
+  const id = await make("sheet"), ops = (...list) => api("POST", `artifacts/${id}/sheet/ops`, { ops: list });
+  const value = async () => ok(await api("GET", `artifacts/${id}/sheet/values?range=B1`)).rows[0][0];
+  refused(await ops({ op: "name.set", name: "__proto__", ref: "A1" }), /a name starts with/);
+  for (const w of WORDS) {
+    ok(await ops({ op: "cells.set", at: "A1", values: [[7, `=${w}+1`]] }, { op: "name.set", name: w, ref: "A1" }), w);
+    assert.equal(await value(), "8");
+    ok(await ops({ op: "rows.insert", at: 1 }, { op: "rows.delete", at: 1 }), w);
+    assert.equal(await value(), "8", "it follows the rows");
+    ok(await ops({ op: "name.remove", name: w }), w);
+    assert.equal(await value(), "#NAME?");
+    const model = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    const one = applySheetOps(model, [{ op: "name.set", name: w, ref: "A1" }]);
+    const two = applySheetOps(model, one.undo);
+    assert.deepEqual(Object.keys(model.book.names), [], `${w} is undone`);
+    applySheetOps(model, two.undo);
+    assert.deepEqual(Object.keys(model.book.names), [w], `${w} is redone`);
+  }
+});
+
+test("a sheet: undo of a cell whose style gained a field called toString", () => {
+  const model = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(model, [{ op: "cells.put", cells: { A1: { v: 1, s: { b: true } } } }]);
+  const now = wire('{"cells":{"A1":{"v":1,"s":{"b":true,"toString":"x"}}}}');
+  applySheetOps(model, [{ op: "undo.sheet", sheet: "s1", was: { cells: { A1: { v: 1, s: { b: true } } } }, now }]);
+  assert.deepEqual(model.sheets.s1.cells.A1, { v: 1, s: { b: true } });
+  const e = createEngine(model);
+  assert.equal(e.value("s1", 0, 0), 1);
+});
+
 // ---------- looks, links and words in files
 
 test("names in files that pick from a list of ours", () => {

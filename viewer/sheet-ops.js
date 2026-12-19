@@ -80,6 +80,8 @@ const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
 // A sheet's id: a word that is not one every object has (constructor, __proto__).
 const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
+// A named range's name. What is kept under "__proto__" would be lost.
+const isName = (n) => /^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) && n !== "__proto__";
 
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
 export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [] }; }
@@ -93,7 +95,7 @@ export function normalizeBook(b) {
     out.sheets.push({ id: s.id, name: String(s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
-  if (b?.names && typeof b.names === "object") for (const [k, v] of Object.entries(b.names)) if (typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(k)) out.names[k] = v;
+  if (b?.names && typeof b.names === "object") for (const [k, v] of Object.entries(b.names)) if (typeof v === "string" && isName(k)) out.names[k] = v;
   return out;
 }
 export function normalizeSheet(s) {
@@ -731,7 +733,7 @@ const OPS = {
   },
 
   "cells.put"(model, op, R) {
-    const s = model.sheets[op.sheet] ? { id: op.sheet } : sheetOf(model, op.sheet);
+    const s = Object.hasOwn(model.sheets, op.sheet) ? { id: op.sheet } : sheetOf(model, op.sheet);
     if (!op.cells || typeof op.cells !== "object") fail("cells is {A1: cell or null}");
     for (const [a, cell] of Object.entries(op.cells)) {
       const p = addrOf(a, "a cell");
@@ -1206,7 +1208,7 @@ const OPS = {
 
   "name.set"(model, op, R) {
     const n = String(op.name || "");
-    if (!/^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
+    if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
     const ref = String(op.ref || "");
     const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref);
     const sn = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : sheetOf(model, op.sheet).name;
@@ -1322,7 +1324,10 @@ const OPS = {
   "undo.book"(model, op, R) {
     const book = clone(model.book);
     for (const [id, s] of Object.entries(op.was?.sheets || {})) if (s?.name != null && s.name !== model.book.sheets.find((x) => x.id === id)?.name) cleanName(s.name);
-    for (const ref of Object.values(op.was?.names || {})) if (ref != null) rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
+    for (const [n, ref] of Object.entries(op.was?.names || {})) if (ref != null) {
+      if (!isName(n)) fail(`${JSON.stringify(n)} can't be a name`);
+      rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
+    }
     if (typeof (op.was?.locale ?? "") !== "string" || typeof (op.was?.timeZone ?? "") !== "string") fail("locale and timeZone are text");
     if (!undoBook(book, op, (name, id) => typeof name === "string" && !model.book.sheets.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase()))) return;
     if (!book.sheets.some((s) => !s.hidden)) fail("a workbook keeps at least one sheet shown");
