@@ -92,3 +92,16 @@ test("what the first functions gave stays: an argument left out is passed over, 
     assert.equal(said(e.value("s1", 0, 25)), v, f);
   }
 });
+
+test("a row a filter hides is left out of SUBTOTAL, also when it is hidden by hand or in a closed group", () => {
+  const m = book({ B1: { v: "N" }, B2: { v: 1 }, B3: { v: 2 }, B4: { v: 3 }, B5: { v: 8 }, D1: { f: "=SUBTOTAL(9,B2:B5)" }, D2: { f: "=SUBTOTAL(109,B2:B5)" } });
+  const S = m.sheets.s1, both = () => { const e = createEngine(m); return [e.value("s1", 0, 3), e.value("s1", 1, 3)]; };
+  S.tables = [{ id: "t1", range: "B1:B5", header: true, filters: { 0: { values: ["2", "8"] } } }];
+  assert.deepEqual(both(), [10, 10]);
+  S.rows = { 2: { hidden: true } };
+  assert.deepEqual(both(), [10, 10]);
+  S.rows = { 5: { hidden: true } };
+  assert.deepEqual(both(), [10, 2]);
+  S.rows = {}; S.groups = [{ id: "g1", range: "2:4", closed: true }];
+  assert.deepEqual(both(), [10, 8]);
+});

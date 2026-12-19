@@ -338,14 +338,14 @@ export function createEngine(model, opts = {}) {
       const g = own && parseRange((m ? m[3] : t).replace(/#$/, ""));
       return g ? (hash ? spillOf(new Ref(own, g.r1, g.c1)) : new Ref(own, g.r1, g.c1, g.r2, g.c2)) : null;
     },
-    // 0 shown, 1 hidden by a filter everyone sees, 2 hidden by hand or in a closed group
+    // 0 shown, 1 hidden by a filter everyone sees, whatever else hides it too, 2 hidden by hand or in a closed group
     hidden(sid, r) {
-      let shut = folds.get(sid);
-      if (!shut) folds.set(sid, (shut = foldedLines(model.sheets?.[sid], "rows")));
-      if (model.sheets?.[sid]?.rows?.[r + 1]?.hidden || shut.has(r)) return 2;
       let set = hides.get(sid);
       if (!set) { hides.set(sid, (set = new Set())); const is = filterHides(sid); hides.set(sid, (set = is)); }
-      return set.has(r) ? 1 : 0;
+      if (set.has(r)) return 1;
+      let shut = folds.get(sid);
+      if (!shut) folds.set(sid, (shut = foldedLines(model.sheets?.[sid], "rows")));
+      return model.sheets?.[sid]?.rows?.[r + 1]?.hidden || shut.has(r) ? 2 : 0;
     },
     rand,
     call,

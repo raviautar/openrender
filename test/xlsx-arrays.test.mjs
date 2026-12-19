@@ -269,3 +269,12 @@ test("a name this workbook can't have stays out by itself, and formulas that use
   assert.deepEqual(back.book.names, { Rate: "Sheet1!$A$1" });
   assert.deepEqual([show(back, "B1"), show(back, "C1"), back.sheets.s1.cells.C1.f], ["8", "12", "=Rate*3"]);
 });
+
+test("a name for a formula goes out with addresses that stay where they are", () => {
+  const model = { book: { v: 1, sheets: [{ id: "s1", name: "Sheet1" }, { id: "s2", name: "My data" }], names: { Total: "=SUM(Sheet1!B2:B5)+'My data'!C$3", Cols: "=SUM(Sheet1!B:C)", Plus: "=LAMBDA(x,x+Sheet1!$A1)" }, locale: "en-US" }, sheets: { s1: { ...emptySheet(), cells: { B2: { v: 1 }, D5: { f: "=Total" } } }, s2: emptySheet() } };
+  const wb = write(model).files["xl/workbook.xml"].toString();
+  const of = (n) => new RegExp(`<definedName name="${n}">([^<]*)<`).exec(wb)[1].replaceAll("&apos;", "'").replaceAll("&#39;", "'");
+  assert.equal(of("Total"), "SUM(Sheet1!$B$2:$B$5)+'My data'!$C$3");
+  assert.equal(of("Cols"), "SUM(Sheet1!$B:$C)");
+  assert.match(of("Plus"), /Sheet1!\$A\$1/);
+});
