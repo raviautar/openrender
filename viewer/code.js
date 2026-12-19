@@ -439,6 +439,7 @@ export async function startCode(A, ctx = {}) {
   }
   let reportTimer = null;
   function report() {
+    if (bare) window.openRenderDrawn = true;        // the card's picture is taken from here on (lib/thumbs.mjs)
     if (version || A.readOnly) return;
     clearTimeout(reportTimer);
     // For the card's picture the browser quits the moment it has it: there the report goes out at once and waited for.
