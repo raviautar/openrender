@@ -10,7 +10,7 @@
 // Paths: a live board's elements are named by their path in the frame ("run"), the file's by their path in the
 // file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
 
-import { icon, esc, toast, placeUnder } from "./ui.js";
+import { icon, esc, toast, placeUnder, barLeft, onPanels } from "./ui.js";
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
@@ -102,6 +102,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     else if (I.active && I.file === file && !I.editing) reselect();
     pushTweaks(file);
   });
+  onPanels(() => { if (I.bar) draw(); });
   D.on("boardfile", (file) => { if (!D.frameWindow(file)) models.delete(file); emit(); });
   function frameReady(file, ms = 10000) {
     D.pinFrame(file, true);
@@ -515,7 +516,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     // A slide: the bar keeps to the slide's top margin, so it never covers the line above the text.
     if (D.barY) y = D.barY(y, r, h);
     if (y < 8) y = r.y + r.h + 10;
-    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    x = barLeft(x, w, stage);
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (I.pop) placePop();
   }

@@ -413,6 +413,23 @@ export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
   vv.addEventListener("scroll", again);
 }
 
+// The right of what can be seen: the left edge of the side panels over the canvas (Chat, Properties, All comments, the
+// versions), else the window's. One over the whole width (a phone's) leaves nothing beside it to keep to.
+export function shownRight() {
+  let right = innerWidth;
+  for (const el of document.querySelectorAll("#chat-panel, #side-panel, #comments-panel, .vh-panel")) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.left > innerWidth * 0.3) right = Math.min(right, r.left);
+  }
+  return right;
+}
+// The left of a selection's bar, w wide and wanted at x, on the stage: in sight beside a side panel.
+export const barLeft = (x, w, stage) => Math.max(8, Math.min(Math.min(stage.clientWidth, shownRight() - stage.getBoundingClientRect().left) - w - 8, x));
+// fn runs when a side panel opened or closed.
+export function onPanels(fn) {
+  if (typeof MutationObserver !== "undefined") new MutationObserver(fn).observe(document.body, { childList: true, attributes: true, attributeFilter: ["class"] });
+}
+
 // The bottom of what can be seen: above a phone's keyboard when one is up (iPhone Safari also counts its keyboard's
 // ^ v Done bar as visible), else the window's.
 export function shownBottom() {

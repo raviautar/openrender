@@ -461,6 +461,12 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 }
 /* Only where the full tool bar would run into it does the zoom control stand above it. */
 @media (max-width: 560px) { #zoom { bottom: 66px; } }
+/* A side panel over the canvas: the tool bar is in the middle of what is left beside it. (A deck's has its own place.) */
+@media (min-width: 641px) {
+  body:not(.slides-mode):is(.chat-open, .vh-open) .toolbar { left: max(50% - 180px, 264px); }
+  body:not(.slides-mode).side-open .toolbar { left: max(50% - 150px, 264px); }
+}
+@media (min-width: 641px) and (max-width: 1040px) { body:is(.chat-open, .vh-open, .side-open) #zoom { bottom: 66px; } }
 /* A phone: one finger already pans and taps select, so the bar drops Select and Hand and starts at the making tools
    (tap one, use it, it puts itself down; tap it again to put it down sooner). */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
