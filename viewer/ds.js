@@ -15,6 +15,7 @@ import { parseDoc, serializeDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
+import { typedHref } from "./links.js";
 import { detailsItems, handoffItem } from "./details.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -302,7 +303,7 @@ export async function startDs(A, ctx = {}) {
     bar.onclick = async (e) => {
       const b = e.target.closest("[data-k]");
       if (!b) return;
-      if (b.dataset.k === "link") { const url = await promptDialog({ title: "Link", label: "Address", placeholder: "https://" }); if (url) { E.restoreSel(); E.setMark("link", url); } }
+      if (b.dataset.k === "link") { const url = await promptDialog({ title: "Link", label: "Address", placeholder: "https://" }); const to = typedHref(url); if (to) { E.restoreSel(); E.setMark("link", to); } else if (url?.trim()) toast("That is not a web address", { error: true }); }
       else E.toggleMark(b.dataset.k);
     };
     const r = E.caretRect?.() || host.getBoundingClientRect();

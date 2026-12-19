@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { io } from "next/cache";
 import { personAndClient, theHost } from "@/lib/supabase/hosted";
-import { TRASH_DAYS } from "@/lib/supabase/host.mjs";
+import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import { TrashList, type Trashed } from "./trash-list";
 
 export const metadata: Metadata = { title: "Trash" };

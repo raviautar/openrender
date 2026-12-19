@@ -5,6 +5,7 @@ import { FILLS, INKS, SHAPES } from "./board-ops.js";
 import { roundedPath, midpoint, boundsOfPoints } from "./board-geom.js";
 import { stickerSvg } from "./stickers.js";
 import { icon } from "./ui.js";
+import { safeHref } from "./links.js";
 import { fillRich, hasRefs } from "./wb-refs.js";
 import { DELETED } from "./page-refs.js";
 
@@ -123,15 +124,16 @@ function textDiv(text, it = {}, ctx = {}) {
   t.className = "wb-txt";
   const lines = String(text || "").split("\n");
   const pageOf = ctx.page || (() => null);
+  const href = safeHref(it.link);
   const words = (s, host) => {
     if (hasRefs(s)) {
-      const h = it.link ? Object.assign(document.createElement("a"), { className: "wb-link", href: it.link, target: "_blank", rel: "noopener noreferrer" }) : host;
+      const h = href ? Object.assign(document.createElement("a"), { className: "wb-link", href, target: "_blank", rel: "noopener noreferrer" }) : host;
       fillRich(h, s, pageOf);
       if (h !== host) host.append(h);
-    } else if (it.link) {
+    } else if (href) {
       const a = document.createElement("a");
       a.className = "wb-link";
-      a.href = it.link;
+      a.href = href;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       a.textContent = s;
@@ -143,7 +145,7 @@ function textDiv(text, it = {}, ctx = {}) {
     l.className = "wb-list";
     for (const line of lines) { const li = document.createElement("li"); words(line, li); l.append(li); }
     t.append(l);
-  } else if ((it.link || hasRefs(text)) && text) words(text, t);
+  } else if ((href || hasRefs(text)) && text) words(text, t);
   else t.textContent = text || "";
   return t;
 }

@@ -49,10 +49,12 @@ export function authOrigin(request: Request): string {
   return siteUrl(request);
 }
 
-// The origin links point back to: the env var when set, else the request's own.
-export function siteUrl(request?: Request): string {
+// The origin links point back to: the env var when set, else the request's own (a page passes its headers).
+export function siteUrl(request?: Request, headers?: Headers): string {
   const v = (process.env.NEXT_PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
   if (v) return v;
   if (request) return new URL(request.url).origin;
+  const host = (headers?.get("x-forwarded-host") || headers?.get("host") || "").split(",")[0].trim();
+  if (host) return `${(headers?.get("x-forwarded-proto") || "http").split(",")[0].trim()}://${host}`;
   return "http://localhost:3000";
 }

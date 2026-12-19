@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CountUp } from "../count-up";
 import { CardPreview, type Card } from "./card-preview";
+import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; card?: Card | null };
@@ -272,7 +273,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         </ul>
       )}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
-      {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there 30 days.</p>}
+      {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there {TRASH_DAYS} days.</p>}
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>

@@ -36,7 +36,7 @@ Follow the loop in the openrender skill. Here you read with `get_whiteboard` (ev
 - `section` on an item puts it in that section (an id, or a ref). Items without `x`, `y` stand in a grid inside it, under what it holds already.
 - `layout` places the items you leave unplaced: `row` (default), `column`, `grid`, or `flow`. Flow lays out what the call's connectors join, left to right, one column per step, and branches one above the other; anything else in the call goes in a row under it.
 - Colours for text, lines and ink: ink, terracotta, blue, green, purple.
-- Stickies, shapes and texts take `list` (`bullet` or `number`: each line of `text` is an item) and `link` (an http(s) address).
+- Stickies, shapes and texts take `list` (`bullet` or `number`: each line of `text` is an item) and `link` (an http(s), mailto: or tel: address).
 - Your items carry your name as their author.
 
 A flow chart in one call:

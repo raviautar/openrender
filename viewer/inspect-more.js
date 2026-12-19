@@ -518,7 +518,7 @@ export function initInspectMore(X) {
       const input = el.querySelector("input");
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") { X.closePop(); X.commit({ attrs: { href: input.value.trim() || null } }, "Link"); }
+        if (e.key === "Enter") { const to = X.linkTyped(input.value); if (to === false) return; X.closePop(); X.commit({ attrs: { href: to } }, "Link"); }
         if (e.key === "Escape") X.closePop();
       });
     });

@@ -100,7 +100,7 @@ function renderSidebar() {
 }
 
 function sideLink(a) {
-  return `<li><a href="${esc(a.url)}" title="${esc(a.title)}"><span class="type-ink" data-type="${a.type}">${icon(a.type, 16)}</span><span>${esc(a.title)}</span></a></li>`;
+  return `<li><a href="${esc(a.url)}" title="${esc(a.title)}"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 16)}</span><span>${esc(a.title)}</span></a></li>`;
 }
 
 function renderResults() {
@@ -250,7 +250,7 @@ function thumb(a) {
   if (a.type === "sheet" && p?.sheet) return sheetThumb(p);
   if (a.type === "data" && p?.dash) return dashThumb(p);
   if ((a.type !== "design" && a.type !== "whiteboard") || !p || !p.boxes?.length) {
-    return `<div class="sheet portrait"><span class="type-ink" data-type="${a.type}">${icon(a.type, 26)}</span></div>`;
+    return `<div class="sheet portrait"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 26)}</span></div>`;
   }
   const W = p.width || 1, H = p.height || 1;
   const pad = Math.max(W, H) * 0.03;

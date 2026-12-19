@@ -38,6 +38,7 @@ function Snippet({ label, text }: { label?: React.ReactNode; text: string }) {
 export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] }) {
   const [tokens, setTokens] = useState(initial);
   const [made, setMade] = useState<{ token: string; id: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);   // "Make another" waiting for a yes: the token on screen goes with it
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);   // the token whose Revoke is waiting for a yes
@@ -52,12 +53,13 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
     const body = await res?.json().catch(() => null);
     setBusy(false);
     if (!res?.ok || !body?.token) { setError(body?.error || "The token machine hiccuped. Try again?"); return; }
+    setLeaving(false);
     setMade({ token: body.token, id: body.row.id });
     setTokens((list) => [body.row, ...list]);
   }
 
   async function revoke(t: Token) {
-    setAsking(null);
+    setAsking(null); setError(null);
     setRevoking((ids) => [...ids, t.id]);
     const res = await fetch(`/api/tokens/${encodeURIComponent(t.id)}`, { method: "DELETE" }).catch(() => null);
     setRevoking((ids) => ids.filter((x) => x !== t.id));
@@ -75,7 +77,13 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
             <div className="app-token-made" role="status">
               <p className="app-token-note"><strong>Here&apos;s your token!</strong> Copy it now: it&apos;s shy and won&apos;t show up again. It&apos;s already filled in under step 2.</p>
               <Snippet text={made.token} />
-              <button type="button" className="app-link" onClick={() => setMade(null)}>Make another</button>
+              {leaving ? (
+                <span className="app-ask">
+                  <span>Got it copied? This one won&apos;t show again.</span>
+                  <button type="button" className="btn btn-sm btn-dark" onClick={() => { setLeaving(false); setMade(null); }}>Make another</button>
+                  <button type="button" className="app-link" onClick={() => setLeaving(false)}>Keep it here</button>
+                </span>
+              ) : <button type="button" className="app-link" onClick={() => setLeaving(true)}>Make another</button>}
             </div>
           ) : (
             <form onSubmit={make} className="app-token-form">

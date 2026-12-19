@@ -13,6 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await theHost().restore(supabase, user, id);
     return wantsJson(request) ? Response.json({ ok: true, id }) : go(request, `/a/${encodeURIComponent(id)}`);
   } catch (e) {
+    if ((e as { status?: number })?.status === 404 && wantsJson(request)) return Response.json({ error: "not_in_trash" }, { status: 404 });
     console.error("renders: restore", e instanceof Error ? e.message : e);
     return wantsJson(request) ? Response.json({ error: "restore_failed" }, { status: 400 }) : go(request, "/trash");
   }

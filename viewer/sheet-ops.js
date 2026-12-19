@@ -89,7 +89,14 @@ export function normalizeSheet(s) {
   if (s.rows && typeof s.rows === "object") out.rows = s.rows;
   if (s.frozen) out.frozen = { rows: Math.max(0, Number(s.frozen.rows) || 0), cols: Math.max(0, Number(s.frozen.cols) || 0) };
   for (const k of ["merges", "tables", "charts", "cf", "protectedRanges"]) if (Array.isArray(s[k])) out[k] = s[k].filter(Boolean);
+  out.charts = out.charts.filter((c) => typeof c === "object").map(cleanChart);
   return out;
+}
+// A chart from a file written by hand or by an agent, which skips the checks chart.add makes: its place and size are
+// numbers, in the same limits.
+function cleanChart(c) {
+  const n = (v, d) => { const x = typeof v === "string" && v.trim() ? Number(v) : v; return typeof x === "number" && Number.isFinite(x) ? x : d; };
+  return { ...c, dx: n(c.dx, 0), dy: n(c.dy, 0), w: clamp(n(c.w, 400), 160, 2400), h: clamp(n(c.h, 240), 120, 1600) };
 }
 
 // A sheet's file, one cell per line, so a person or an agent can read it and a diff shows what changed.

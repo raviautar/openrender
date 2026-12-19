@@ -3,14 +3,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 
-// Only a path on this site, never another origin ("//evil.com", "/\\evil.com", "/\t/evil.com": URL parsing drops tabs
-// and newlines, so any control character or backslash is refused, and the path must still resolve to this site).
-export function safeNext(v: unknown, fallback = "/renders"): string {
-  const s = typeof v === "string" ? v.trim() : "";
-  if (!s.startsWith("/") || s.startsWith("//") || s.length > 500 || /[\u0000-\u001f\u007f\\]/.test(s)) return fallback;
-  try { if (new URL(s, "http://x.invalid").origin !== "http://x.invalid") return fallback; } catch { return fallback; }
-  return s;
-}
+export { safeNext } from "./next-path.mjs";
 
 // A local dev server's routes see "localhost" in request.url whatever host was typed, so a sign-in started on
 // 127.0.0.1 would finish on localhost, where its cookies aren't. A local host keeps the host the person is on.
