@@ -7,6 +7,7 @@
 //   parseInput(text, locale) -> {v, fmt?} | {f}                   a number, percent, currency, date, time, boolean
 //                                                                 or text, as a person typed it; "=" starts a formula
 //   displayGeneral(n)                                             a number with no format: up to 10 significant digits
+//   fullNumber(n)                                                 a number in full: 15 significant digits
 
 const DAY_MS = 86400000;
 const EPOCH = Date.UTC(1899, 11, 30);
@@ -91,6 +92,13 @@ export function displayGeneral(n, locale) {
   if (s.includes("e")) s = Number(n.toPrecision(6)).toExponential().toUpperCase();
   const L = loc(locale);
   return L.dec === "." ? s : s.replace(".", L.dec);
+}
+
+// A number in full, with the 15 digits spreadsheets keep: what text holds (=A1&"") and what a cell's editor shows.
+export function fullNumber(n, locale) {
+  if (!Number.isFinite(n)) return "#NUM!";
+  const s = String(Number.isSafeInteger(n) ? n : Number(n.toPrecision(15))).toUpperCase();
+  return loc(locale).dec === "." ? s : s.replace(".", loc(locale).dec);
 }
 
 // ---------- number formats
@@ -422,8 +430,8 @@ export function editText(cell, locale = "en-US") {
       const ts = hasTime || /[hs]/i.test(cell.fmt) ? `${t.H}:${String(t.M).padStart(2, "0")}${t.S ? ":" + String(t.S).padStart(2, "0") : ""}` : "";
       return [ds, ts].filter(Boolean).join(" ");
     }
-    if (cell.fmt && isPercentFormat(cell.fmt)) return displayGeneral(Number((v * 100).toPrecision(12)), locale) + "%";
-    return displayGeneral(v, locale);
+    if (cell.fmt && isPercentFormat(cell.fmt)) return fullNumber(Number((v * 100).toPrecision(15)), locale) + "%";
+    return fullNumber(v, locale);
   }
   const s = String(v);
   // Text that would read as something else keeps its quote mark.

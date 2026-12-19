@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
-import { formatValue, changeDecimals } from "../viewer/sheet-format.js";
+import { formatValue, changeDecimals, editText } from "../viewer/sheet-format.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
 
@@ -160,3 +160,11 @@ test("text that reads as a number", () => table([["12.5", " 7 ", "15%", "$1,200.
   ["=VALUE(A1)", 12.5], ["=VALUE(B1)", 7], ["=VALUE(C1)", 0.15], ["=VALUE(D1)", 1200.5], ["=VALUE(E1)", 46366], ["=VALUE(F1)", "#VALUE!"], ["=VALUE(G1)", "#VALUE!"], ["=VALUE(TRUE)", "#VALUE!"], ["=VALUE(NA())", "#N/A"], ["=VALUE(H1)", 0],
   ["=A1+C1", 12.65], ["=SUM(A1:G1)", 0], ['=SUM("3",TRUE)', 4], ["=G1+1", "#VALUE!"], ["=H1+1", 1],
 ]));
+
+test("a number joined into text, or opened in its editor, keeps its digits", () => {
+  table([[8712345678906, 1 / 3, 46366.354166667, 0.1 + 0.2, -1234567.891]], [
+    ['=A1&""', "8712345678906"], ['="No. "&A1', "No. 8712345678906"], ["=LEN(A1)", 13], ["=RIGHT(A1,4)", "8906"], ['=B1&""', "0.333333333333333"], ['=VALUE(C1&"")=C1', true],
+    ['=D1&""', "0.3"], ['=E1&""', "-1234567.891"], ['=1E+20&""', "100000000000000000000"], ['=CONCAT(A1,"-",2)', "8712345678906-2"], ['=COUNTIF(C1:C1,">="&C1)', 1],
+  ]);
+  assert.deepEqual([[{ v: 8712345678906 }], [{ v: 0.123456789012 }], [{ v: 0.12345678901, fmt: "0%" }], [{ v: 0.07, fmt: "0%" }], [{ v: 1234.56789012 }, "nl-NL"]].map((a) => editText(...a)), ["8712345678906", "0.123456789012", "12.345678901%", "7%", "1234,56789012"]);
+});

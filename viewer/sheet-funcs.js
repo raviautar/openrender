@@ -6,7 +6,7 @@
 //   X.read(ref) -> 2D array of the cells' values, X.cellOf(ref) -> one value, X.now() -> a serial, X.locale,
 //   X.here {sheet, r, c}
 
-import { formatValue, parseInput, toSerial, fromSerial, displayGeneral, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, toSerial, fromSerial, fullNumber, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -55,7 +55,7 @@ export function toNum(v, locale) {
 export function toStr(v, locale) {
   if (v == null) return "";
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
-  if (typeof v === "number") return displayGeneral(v, locale);
+  if (typeof v === "number") return fullNumber(v, locale);
   if (isErr(v)) return v;
   return String(v);
 }
