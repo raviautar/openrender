@@ -66,7 +66,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            design from a .zip that export source made; prints its id, its URL and what didn't come along
   openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or
                                            new tabs in the sheet --into names (--sheet: a CSV into that tab, when it's
-                                           empty; --text: its fields stay text, like 3/4)
+                                           empty; --text: its fields stay text, like 7.50)
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
