@@ -46,7 +46,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender storage-set <id> <key> [file|-] [--shared] [--base b]   save text under a key, as the render's own code would.
                                            Over a key that holds something, give the base storage printed (stderr): saved
                                            data has no versions. --force writes over it, --empty saves an empty text
-  openrender storage-clear <id> personal|shared|all   delete what it saved (only when the user asks)
+  openrender storage-clear <id> personal|shared|all | --undo   delete what it saved (only when the user asks), or bring it back
   openrender folders                       the folders on the home page: id, how many are in it, name
   openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
                                            never deletes what is in it
@@ -559,8 +559,13 @@ async function main(argv) {
         });
         return show(r, `${r.key}\tsaved`);
       }
+      if (option(a, "--undo", { flag: true })) {
+        need(a, 1, "openrender storage-clear <id> --undo");
+        const r = await call("PUT", base, { restore: true });
+        return show(r, `brought back ${r.back}${r.kept ? `; ${r.kept} saved again since stay as they are` : ""}`);
+      }
       need(a, 2, "openrender storage-clear <id> personal|shared|all");
-      const r = await call("DELETE", `${base}?scope=${enc(a[1])}`);
+      const r = await call("DELETE", `${base}?scope=${enc(a[1])}&keep=1`);
       return show(r, `cleared ${r.cleared}`);
     }
 
