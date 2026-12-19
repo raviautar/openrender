@@ -1135,7 +1135,7 @@ export function initDocSide(ctx) {
     const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
     const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused);
     const tabs = ctx.tabs();
-    const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || tid;
+    const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || "A deleted tab";
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
         <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
