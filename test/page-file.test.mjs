@@ -52,6 +52,15 @@ test("a dashboard's source as CSV, and a code file as itself", async () => {
   await refused("export_artifact", { id, format: "png", path: out }, /this one is saved as file, not png/);
 });
 
+test("a source of more rows than a dashboard takes says so with the file too", async () => {
+  const { id } = await ok("create_artifact", { type: "dashboard", title: "Long" }), up = await ok("upload_dashboard_file", { id, name: "long.csv", text: `n\n${"1\n".repeat(60000)}` });
+  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "datasets/long", data: { source: { kind: "file", url: up.url, name: "long.csv", format: "csv" } } }, { op: "set", path: "files/index.html", data: { text: "<h1>Long</h1>" } }] });
+  const cut = /The rows of long after the first 50,000: there are more than came in, so a total of these isn't the whole\./;
+  assert.match((await saved({ id, format: "csv" })).said, cut);
+  if (browser) assert.match((await saved({ id, format: "html" })).said, cut);
+  assert.doesNotMatch((await saved({ id: dash, format: "csv" })).said, /The rows of/);
+});
+
 test("a dashboard as one page that works on its own, with its rows in it, and as a PDF", needs, async () => {
   const h = (await saved({ id: dash, format: "html" })).body.toString();
   assert.match(h, /Boats sold/);

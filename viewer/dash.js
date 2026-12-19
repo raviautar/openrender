@@ -18,7 +18,7 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows } from "./dash-page.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
@@ -1643,15 +1643,18 @@ export async function startDash(A, ctx = {}) {
   addEventListener("afterprint", afterPrint);
 
   // The page in one file that works without this server, with each source's rows in it.
-  async function pageHtml(f) {
+  // left: gets a line for each source whose rows were cut.
+  async function pageHtml(f, left = []) {
     const results = {};
     await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
       const e = S.cache.get(keyFor(f, id));
       results[id] = e ? await e.p : await fetchSource(f, id);
     }));
+    left.push(...cutSources(results));
     const look = await withFonts(sysLook(S.docs.look), readFont);
     return buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look }).html;
   }
+  const cutSources = (results) => Object.entries(results).filter(([, r]) => r?.truncated).map(([id, r]) => cutRows(id, (r.rows || []).length));
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
@@ -1672,10 +1675,10 @@ export async function startDash(A, ctx = {}) {
   if (bare) window.openRenderFile = async (as) => {
     for (const end = Date.now() + 25000; !(S.frame?.ready && ["passed", "failed"].includes(S.report?.check?.state)) && Date.now() < end;) await new Promise((r) => setTimeout(r, 80));
     if (!S.frame?.ready) return { error: "the page didn't load in 25 seconds" };
-    if (as === "html") return { text: await pageHtml(S.frame) };
+    if (as === "html") { const left = []; return { text: await pageHtml(S.frame, left), left }; }
     const laid = new Promise((r) => { S.laidOut = () => r(true); setTimeout(() => r(false), 8000); });
     print();
-    return (await laid) ? { print: true } : { error: "the page didn't lay itself out for print" };
+    return (await laid) ? { print: true, left: cutSources(Object.fromEntries(S.results)) } : { error: "the page didn't lay itself out for print" };
   };
   function exportItems() {
     const ids = Object.keys(S.docs.datasets || {});

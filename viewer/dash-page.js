@@ -69,3 +69,6 @@ export function sourceNote(r) {
   const m = r?.status === "ok" && typeof r.message === "string" ? r.message.trim() : "";
   return m ? m[0].toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".") : null;
 }
+
+// A source with more rows than a dashboard takes, as what is said with a file made of it.
+export const cutRows = (id, n) => ({ what: `The rows of ${id} after the first ${n.toLocaleString("en-US")}`, why: "there are more than came in, so a total of these isn't the whole" });
