@@ -162,10 +162,14 @@ export function createSaveQueue({
     const out = { saved: 0, refused: [], waiting: [] };
     const st = store();
     if (!st || !storeKey) return out;
+    const keys = [];
+    for (let i = 0; i < st.length; i++) if (st.key(i)?.startsWith(storeKey + ":")) keys.push(st.key(i));
+    // Nothing kept: nothing to wait for. (The browser that takes a board's picture never gets an answer about the pages
+    // open, and its picture came out with no items on it.)
+    if (!keys.length) return out;
     const found = [], open = await openPages();
-    for (let i = 0; i < st.length; i++) {
-      const k = st.key(i);
-      if (!k?.startsWith(storeKey + ":") || open.has(k)) continue;
+    for (const k of keys) {
+      if (open.has(k)) continue;
       try { const v = JSON.parse(st.getItem(k)); if (Array.isArray(v?.batches)) found.push({ k, ...v }); } catch {}
     }
     found.sort((a, b) => a.at - b.at);
