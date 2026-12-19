@@ -142,6 +142,24 @@ test("an edit the server says no to goes; the ones sent with it are saved", asyn
   } finally { await s.stop(); }
 });
 
+test("an edit made while a refused one is put right does not send the refused one again as it was", async () => {
+  const sent = [], lost = [];
+  let go;
+  const q = createSaveQueue({
+    url: "/ops", client: "me", together: true, storage: null, ...FAST, onRefused: (m, b) => lost.push(b[0].ops),
+    amend: async (m, b) => { await new Promise((r) => { go = r; }); return b.ops.filter((o) => o !== "gone"); },
+    fetch: async (u, o) => { const b = JSON.parse(o.body), ops = b.batches ? b.batches.flatMap((x) => x.ops) : b.ops; sent.push(ops); return new Response(JSON.stringify(ops.includes("gone") ? { error: "no such note" } : {}), { status: ops.includes("gone") ? 400 : 200 }); },
+  });
+  q.add(["a", "gone", "b"]);
+  await until(() => go);
+  q.add(["c"]);
+  await sleep(50);
+  assert.equal(sent.length, 1);
+  go();
+  await until(() => !q.size);
+  assert.deepEqual([sent.slice(1).flat(), lost], [["a", "b", "c"], []]);
+});
+
 test("a page that closes sends what it has left and keeps a copy; the next visit sends what never arrived, once", async () => {
   const s = await startServer({ watch: false });
   const p = await proxyTo(s.url);

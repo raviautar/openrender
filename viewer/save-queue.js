@@ -136,7 +136,7 @@ export function createSaveQueue({
         if (fails >= (r.said ? FAILS_SAID : FAILS_UNSAID)) r = { refused: r.said ? r.failed : `the server can't take it in (${r.failed})`, gaveUp: true };
       }
     } catch (e) { console.error(e); r = { failed: e.message }; }
-    busy = null;
+    if (r.failed != null || stopped) busy = null;
     if (stopped) return;
     if (r.failed != null) {
       tries++;
@@ -147,6 +147,11 @@ export function createSaveQueue({
     }
     tries = fails = 0;
     const [b] = u.batches;
+    // Still the one under way while it is amended: an edit made meanwhile would send it again as it was.
+    let ops = null;
+    if (r.refused != null && u.batches.length === 1 && !b.parts) await safely(async () => { ops = await amend(r.refused, b); });
+    busy = null;
+    if (stopped) return;
     if (r.refused != null && u.batches.length > 1) {
       // One of them is at fault: each goes by itself, so the others are saved.
       for (const x of u.batches) { x.unit = null; x.alone = true; }
@@ -155,8 +160,6 @@ export function createSaveQueue({
       queue.splice(0, 1, ...list);
       Promise.all(list.map((x) => x.done)).then((all) => b.settle(all.find(Boolean) || null));
     } else {
-      let ops = null;
-      if (r.refused != null) await safely(async () => { ops = await amend(r.refused, b); });
       if (ops) {
         Object.assign(b, { ops, id: newId(), unit: null, bytes: JSON.stringify(ops).length });
         if (kept) write();
@@ -246,13 +249,14 @@ export function createSaveQueue({
     // A page that took these over and was closed right then left them twice: what it made of them is the newer.
     const seen = new Set();
     for (const f of found.slice().reverse()) { f.batches = f.batches.filter((b) => !seen.has(b.id)); for (const b of f.batches) seen.add(b.id); }
+    // Too big to take in: the server never heard of it, and the page has to put right what comes after it (onRefused).
     for (const f of found) {
       const list = [...f.batches];
       while (list.length) {
         const u = list.shift();
         const r = out.waiting.length ? { failed: "" } : await attempt(u, { left: true });
         if (r.answer) { if (!r.answer.repeated) { out.saved++; out.answers.push(r.answer); } }
-        else if (r.refused != null) { if (u.parts) list.unshift(...partsOf(u)); else { out.refused.push(r.refused); out.refusedOps.push(u.ops); } }
+        else if (r.refused != null && r.status !== 413) { if (u.parts) list.unshift(...partsOf(u)); else { out.refused.push(r.refused); out.refusedOps.push(u.ops); } }
         else { const b = batch(u.id, u.ops, { recovered: true }, { alone: true, bytes: JSON.stringify(u.ops).length, ...(u.on ? { on: u.on } : {}), ...(u.parts ? { parts: u.parts } : {}) }); queue.push(b); out.waiting.push(b); }
       }
     }
