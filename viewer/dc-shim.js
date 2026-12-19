@@ -646,8 +646,11 @@
       var cs = getComputedStyle(ks[i]);
       out.push({ rect: rectOf(ks[i]), z: parseInt(cs.zIndex, 10) || 0, position: cs.position, display: cs.display });
     }
+    // Where left: 0 and top: 0 are for it: the inner corner of the nearest box things are placed against.
+    var o = el.offsetParent, or = o && o !== document.body ? rectOf(o) : null;
+    if (o === document.body && getComputedStyle(o).position !== "static") or = rectOf(o);
     return {
-      index: ks.indexOf(el), kids: out, parent: { rect: rectOf(p), display: pcs.display, dir: pcs.flexDirection, wrap: pcs.flexWrap,
+      index: ks.indexOf(el), kids: out, from: or ? { x: or.x + o.clientLeft, y: or.y + o.clientTop } : { x: 0, y: 0 }, parent: { rect: rectOf(p), display: pcs.display, dir: pcs.flexDirection, wrap: pcs.flexWrap,
         padding: [pcs.paddingTop, pcs.paddingRight, pcs.paddingBottom, pcs.paddingLeft].map(parseFloat),
         border: [pcs.borderTopWidth, pcs.borderLeftWidth].map(parseFloat), cols: pcs.gridTemplateColumns },
     };
