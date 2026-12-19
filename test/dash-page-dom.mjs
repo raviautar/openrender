@@ -1,11 +1,9 @@
 // The dashboard's page (viewer/dash.js) on the fake DOM with its frames running the real runtime (viewer/dash-runtime.js),
 // against a server a test started: useServer(S) first, then openPage({a: {id}}). net.fault makes a request go wrong.
 import assert from "node:assert/strict";
-import path from "node:path";
-import { ROOT } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
+import { loadFrame, withFocus } from "./dash-ears.mjs";
 
-const VIEWER = path.join(ROOT, "viewer");
 let S;
 export const useServer = (s) => { S = s; };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,8 +90,8 @@ export async function openPage(d, { live = true, kept = new Map(), hosted = fals
       const w = makeWindow({ html: body, init });
       w.win.parent.postMessage = (m) => { const c = JSON.parse(JSON.stringify(m)); setTimeout(() => { if (el.isConnected) for (const f of heard.get("message") || []) f({ data: c, source: win }); }, 1); };
       el.frame = w;
-      w.load(path.join(VIEWER, "dash-d3.js"));
-      w.load(process.env.DASH_RUNTIME || path.join(VIEWER, "dash-runtime.js"));
+      withFocus(w.document);
+      loadFrame(w);
       for (const s of scripts) { try { w.run(s); } catch (e) { w.win.fire("error", { error: e, message: e.message, lineno: 0 }); } }
     }, 20);
     t.unref?.();

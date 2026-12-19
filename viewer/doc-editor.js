@@ -11,13 +11,13 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers,
+  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
 import { createHistory } from "./doc-history.js";
 import { withoutPending } from "./doc-pending.js";
-import { icon, glide } from "./ui.js";
+import { icon, glide, say } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
@@ -41,6 +41,8 @@ export const CALLOUT_ICONS = {
 };
 const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", h4: "Heading 4", h5: "Heading 5", h6: "Heading 6", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
+// What a kind of line is called, said when a line becomes one.
+const KIND_WORDS = { ...PLACEHOLDER, p: "Normal text", bullet: "Bulleted list", number: "Numbered list", check: "Checklist", toggle: "Toggle list", callout: "Callout", code: "Code block", divider: "Divider" };
 const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
 
 export function createEditor(root, opts = {}) {
@@ -49,11 +51,18 @@ export function createEditor(root, opts = {}) {
     readOnly: !!opts.readOnly, hist: createHistory(), lastSel: null, composing: false,
   };
   root.classList.add("doc-blocks");
-  root.contentEditable = E.readOnly ? "false" : "true";
   root.spellcheck = true;
-  root.setAttribute("role", "textbox");
-  root.setAttribute("aria-multiline", "true");
   root.setAttribute("aria-label", "The doc's text");
+  // A box to write in, or, where it can only be read, a document that Tab and F6 still reach.
+  function setRole() {
+    const write = !E.readOnly, put = (k, v) => (v == null ? root.removeAttribute(k) : root.setAttribute(k, v));
+    root.contentEditable = String(write);
+    put("role", write ? "textbox" : "document");
+    put("aria-multiline", write ? "true" : null);
+    put("aria-description", write ? "F6 leaves the text" : null);
+    put("tabindex", write ? null : "0");
+  }
+  setRole();
   const assetUrl = opts.assetUrl || ((s) => s);
   const byId = (id) => E.blocks.find((b) => b.id === id) || null;
   const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
@@ -76,7 +85,7 @@ export function createEditor(root, opts = {}) {
   function runHtml(r, text) {
     if (r.atom) {
       const data = escHtml(JSON.stringify(r));
-      if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}">${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
+      if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}"><span class="sr-only">Footnote </span>${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
       if (r.atom === "date") return `<span class="atom date" contenteditable="false" data-atom="${data}">${escHtml(prettyDate(r.value))}</span>`;
       if (r.atom === "select") return `<span class="atom sel" contenteditable="false" data-atom="${data}">${escHtml(r.options[r.selected] ?? "") || "&nbsp;"}<span class="caret">▾</span></span>`;
       // A picture in the words: no .atom, so a click on it opens no card.
@@ -139,7 +148,7 @@ export function createEditor(root, opts = {}) {
         let b = pos + n;
         for (const c of cuts) if (c > a && c < b) b = c;
         let h = runHtml(r, r.atom ? "" : r.text.slice(a - pos, b - pos));
-        for (const m of marks) if (m.start <= a && m.end >= b && m.end > m.start) h = `<span class="dm ${m.cls || ""}" ${attrs(m.data)}>${h}</span>`;
+        for (const m of marks) if (m.start <= a && m.end >= b && m.end > m.start) h = `<span class="dm ${m.cls || ""}" role="${/^cm\b/.test(m.cls) ? "mark" : "deletion"}" ${attrs(m.data)}>${h}</span>`;
         out += h;
         a = b;
       }
@@ -148,6 +157,23 @@ export function createEditor(root, opts = {}) {
     emitInserts(len);
     if (!out || /(<br>|\n)$/.test(out) || /<\/ins>$/.test(out) && !len) out += "<br>";
     return out;
+  }
+  // The controls in front of a line are called after its words: a to-do's box, the arrow of a toggle and of a heading.
+  const lineWords = (b) => plainOf(b).split(ATOM).join(" ").replace(/\s+/g, " ").trim().slice(0, 120);
+  function nameControl(el, b) {
+    const c = el.querySelector(":scope > .ck, :scope > .tg, :scope > .hfold"), w = c && lineWords(b);
+    if (c) c.setAttribute("aria-label", b.type === "check" ? w || "To-do" : b.type === "toggle" ? w || "Toggle" : `Section ${w}`.trim());
+  }
+  // A cell's name: its column and its row, as the table itself calls them, and that it is empty.
+  function cellName(b, r, c) {
+    const said = (x, y) => plainRuns(b.rows[x]?.[y] || []).split(ATOM).join(" ").trim().slice(0, 60), col = b.header !== false && said(0, c);
+    const name = b.header === false ? `Row ${r + 1}, column ${c + 1}` : !r ? `Name of column ${c + 1}` : `${col || `Column ${c + 1}`}, ${(c && said(r, 0)) || `row ${r}`}`;
+    return said(r, c) ? name : `${name}, empty`;
+  }
+  // only: the cell being written in; its words are in the names of others when it is in the first row or column.
+  function nameCells(el, b, only = null) {
+    const one = only && only[0] && only[1] ? txOf(el, only) : null;
+    for (const x of one ? [one] : el.querySelectorAll(".cell")) x.setAttribute("aria-label", cellName(b, Number(x.dataset.r), Number(x.dataset.c)));
   }
   const attrs = (d) => Object.entries(d || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ");
 
@@ -173,29 +199,29 @@ export function createEditor(root, opts = {}) {
     if (deco?.blockCls) el.classList.add(...deco.blockCls.split(" "));
     const txStyle = [a.align ? `text-align:${a.align}` : "", a.spacing ? `line-height:${(1.55 * a.spacing).toFixed(2)}` : ""].filter(Boolean).join(";");
     const tx = (cls = "") => `<div class="tx ${cls}"${txStyle ? ` style="${txStyle}"` : ""} data-ph="${escHtml(PLACEHOLDER[b.type] || "")}">${inlineHtml(b.inl || [], deco)}</div>`;
-    const ce = 'contenteditable="false"';
+    const ce = 'contenteditable="false"', stop = E.readOnly ? ' tabindex="0"' : "";        // (while writing, keys of their own do these)
     switch (b.type) {
       case "p": case "quote": el.innerHTML = tx(); break;
       case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
-        el.innerHTML = `<span class="hfold" ${ce} role="button" aria-label="Fold the section" title="Fold">${CHEV}</span>${tx()}<span class="hlink" ${ce} role="button" aria-label="Copy a link to this heading" title="Copy link">${icon("link", 14)}</span>`;
+        el.innerHTML = `<span class="hfold" ${ce} role="button"${stop} aria-expanded="${!E.folded.has(b.id)}" title="Fold">${CHEV}</span>${tx()}<span class="hlink" ${ce} aria-hidden="true" title="Copy link">${icon("link", 14)}</span>`;
         if (E.folded.has(b.id)) el.classList.add("folded");
         break;
       case "bullet": el.innerHTML = `<span class="mk bul" ${ce}></span>${tx()}`; el.dataset.lvl = ind % 3; break;
       case "number": el.innerHTML = `<span class="mk num" ${ce}></span>${tx()}`; break;
       case "check":
-        el.innerHTML = `<span class="mk ck" ${ce} role="checkbox" aria-checked="${!!b.checked}" aria-label="Done">${b.checked ? TICK : ""}</span>${tx()}`;
+        el.innerHTML = `<span class="mk ck" ${ce} role="checkbox" aria-checked="${!!b.checked}"${E.readOnly ? ' aria-disabled="true"' : ""}>${b.checked ? TICK : ""}</span>${tx()}`;
         if (b.checked) el.classList.add("done");
         break;
       case "toggle":
-        el.innerHTML = `<span class="mk tg" ${ce} role="button" aria-expanded="${isOpen(b)}" aria-label="${isOpen(b) ? "Close" : "Open"}">${CHEV}</span>${tx()}`;
+        el.innerHTML = `<span class="mk tg" ${ce} role="button"${stop} aria-expanded="${isOpen(b)}">${CHEV}</span>${tx()}`;
         if (isOpen(b)) el.classList.add("open");
         break;
-      case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
+      case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; el.setAttribute("role", "note"); el.setAttribute("aria-label", calloutName(b.kind)); break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
       case "code": {
         // No language named reads as plain text (nothing in the doc colours code), not as "auto".
         const lang = b.lang || "Plain text";
-        el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="-1" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
+        el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
         break;
       }
       case "divider": el.contentEditable = "false"; el.innerHTML = b.page ? '<hr class="pagebreak"><span class="pb-label">New page</span>' : "<hr>"; break;
@@ -204,14 +230,14 @@ export function createEditor(root, opts = {}) {
         el.contentEditable = "false";
         el.classList.add("doc-pending");
         el.dataset.intent = b.intent || "";
-        el.innerHTML = `<div class="pd-box"><div class="pd-words"><span class="pd-label">Still to come</span>${b.intent ? `<span class="pd-intent" id="pd-${b.id}">${escHtml(b.intent)}</span>` : ""}</div>`
-          + `<button type="button" class="pd-x" aria-label="Remove this placeholder"${b.intent ? ` aria-describedby="pd-${b.id}"` : ""} title="Remove this placeholder">${icon("x", 14)}</button></div>`;
+        el.innerHTML = `<div class="pd-box"><div class="pd-words"><span class="pd-label">Still to come</span>${b.intent ? `<span class="pd-intent">${escHtml(b.intent)}</span>` : ""}</div>`
+          + `<button type="button" class="pd-x" aria-label="Still to come${b.intent ? `: ${escHtml(b.intent)}` : ""}. Remove this placeholder" title="Remove this placeholder">${icon("x", 14)}</button></div>`;
         break;
       case "toc": {
         el.contentEditable = "false";
         // A heading 1 that opens the doc is its title: the contents list what comes under it, as the outline does.
         const hs = tocOf(headings(E.blocks), b).filter((h) => !(h.index === 0 && h.level === 1));
-        el.innerHTML = `<nav class="toc">${hs.length ? hs.map((h) => `<a href="#${escHtml(h.slug)}" class="l${h.level}" data-slug="${escHtml(h.slug)}">${escHtml(h.text || "Untitled")}</a>`).join("") : '<span class="toc-empty">Headings you add show up here.</span>'}</nav>`;
+        el.innerHTML = `<nav class="toc" aria-label="Contents">${hs.length ? hs.map((h) => `<a href="#${escHtml(h.slug)}" class="l${h.level}" data-slug="${escHtml(h.slug)}">${escHtml(h.text || "Untitled")}</a>`).join("") : '<span class="toc-empty">Headings you add show up here.</span>'}</nav>`;
         break;
       }
       case "image": {
@@ -219,7 +245,7 @@ export function createEditor(root, opts = {}) {
         const src = escHtml(assetUrl(b.src));
         // Set left or right, the picture floats and the words after it run beside it (doc.css).
         if (b.float && !b.video) { el.classList.add("float-" + b.float); el.style.setProperty("--w", (b.width || 50) + "%"); }
-        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}" draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
+        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}"${b.alt ? "" : ' aria-label="Picture without a description"'} draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
         // An image that can't load shows a quiet box in its place, with its description.
         el.querySelector("figure > img")?.addEventListener("error", (e) => {
           const fig = e.target.parentElement;
@@ -236,20 +262,22 @@ export function createEditor(root, opts = {}) {
         const rows = b.rows.map((row, ri) => `<tr>${Array.from({ length: n }, (_, ci) => {
           const head = ri === 0 && b.header !== false;
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
-          return `<${head ? "th" : "td"}${al}><div class="tx cell" contenteditable="${E.readOnly ? "false" : "true"}" data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], null)}</div></${head ? "th" : "td"}>`;
+          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], null)}</div></${head ? "th" : "td"}>`;
         }).join("")}</tr>`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
+        if (!E.readOnly) nameCells(el, b);
         { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
         break;
       }
-      case "chart": case "diagram": drawArt(el, b, { deco, readOnly: E.readOnly || E.still || !opts.art }); break;
+      case "chart": case "diagram": drawArt(el, b, { deco, readOnly: E.readOnly, still: E.still || !opts.art }); break;
       default: el.innerHTML = tx();
     }
     const t = el.querySelector(":scope > .tx");
     // What a screen reader says of it: the blocks are plain elements, with no heading or list around them.
     if (/^h[1-6]$/.test(b.type)) { t.setAttribute("role", "heading"); t.setAttribute("aria-level", b.type[1]); }
     else if (LIST_TYPES.includes(b.type)) { el.setAttribute("role", "listitem"); el.setAttribute("aria-level", String(ind + 1)); }
+    nameControl(el, b);
     if (t) t.classList.toggle("empty", !plainOf(b).length && !deco?.inserts?.length);
     el._sig = sigOf(b);
     return el;
@@ -369,6 +397,8 @@ export function createEditor(root, opts = {}) {
       const el = document.createElement("div");
       el.className = "ghost " + (g.cls || "");
       el.contentEditable = "false";
+      el.setAttribute("role", "group");
+      el.setAttribute("aria-label", g.label || "Suggested");
       for (const [k, v] of Object.entries(g.data || {})) el.dataset[k] = v;
       el.innerHTML = g.html;
       // In list order: after the ghosts already placed under the same block.
@@ -623,6 +653,7 @@ export function createEditor(root, opts = {}) {
     if (to.sel && byId(to.sel.a.bid)) setSel(to.sel.a, to.sel.f && byId(to.sel.f.bid) ? to.sel.f : to.sel.a);
     to.done(snapshot());
     changed("history");
+    say(which === "undo" ? "Undone" : "Redone");
     return true;
   }
   const undo = () => step("undo");
@@ -670,7 +701,7 @@ export function createEditor(root, opts = {}) {
         caret(nx.id, 0);
         return;
       }
-      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; }
+      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; say(`Row added, ${b.rows.length} rows`); }
       caret(b.id, 0, [r + 1, c]);
       return;
     }
@@ -961,6 +992,7 @@ export function createEditor(root, opts = {}) {
         draw(b); numberAll(); applyVisibility(); caret(b.id, 0);
       }
       changed("shape");
+      say(KIND_WORDS[type]);
       return true;
     }
     return false;
@@ -1231,6 +1263,7 @@ export function createEditor(root, opts = {}) {
       const [r, c] = sel.a.cell;
       const tx = txOf(el, sel.a.cell);
       b.rows[r][c] = readRuns(tx);
+      nameCells(el, b, sel.a.cell);
     } else if (b.type === "code") {
       b.text = readRuns(el.querySelector(":scope > .tx")).map((r) => r.text || "").join("");
     } else if (isText(b)) {
@@ -1242,6 +1275,7 @@ export function createEditor(root, opts = {}) {
       if (!tx.lastChild || tx.lastChild.nodeName !== "BR" && /\n$/.test(textOf(b))) tx.append(document.createElement("br"));
     } else return;
     dirty(b);
+    nameControl(el, b);
     el._sig = sigOf(b);
     if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
     if (e.inputType === "insertText" && /[*_`~]$/.test(e.data || "") && !sel.a.cell && inlineShortcut(b, sel.a.off)) { changed("type"); return; }
@@ -1257,7 +1291,7 @@ export function createEditor(root, opts = {}) {
 
   root.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") fresh = null;
-    if (E.readOnly) return;
+    if (E.readOnly) { readingKey(e); return; }
     if (e.target.closest?.(".pd-x") && pendingKey(e)) return;
     if (opts.onKey?.(e)) return;
     const mod = e.metaKey || e.ctrlKey;
@@ -1345,6 +1379,16 @@ export function createEditor(root, opts = {}) {
     }
   });
 
+  // In a doc that can only be read, Return and Space open and fold what Tab has come to; the focus stays on it.
+  function readingKey(e) {
+    const t = e.target, what = t.matches?.(".hfold") ? ".hfold" : t.matches?.(".mk.tg") ? ".mk.tg" : null;
+    if (!what || (e.key !== "Enter" && e.key !== " ") || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    const id = t.closest(".blk").dataset.bid;
+    t.click();
+    E.els.get(id)?.querySelector(what)?.focus();
+  }
+
   // The next block that shows, from block i (dir: 1 down, -1 up).
   function seenFrom(i, dir) {
     do i += dir; while (E.blocks[i] && E.els.get(E.blocks[i].id)?.classList.contains("hidden"));
@@ -1394,7 +1438,7 @@ export function createEditor(root, opts = {}) {
     if (nc >= n) { nc = 0; nr++; }
     if (nc < 0) { nc = n - 1; nr--; }
     if (nr < 0) return;
-    if (nr >= b.rows.length) { if (held("add rows or columns")) return; remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
+    if (nr >= b.rows.length) { if (held("add rows or columns")) return; tableAct(b.id, "rowAdd", [r, c]); }
     const el = E.els.get(b.id);
     const cell = txOf(el, [nr, nc]);
     const s = getSelection(), rg = document.createRange();
@@ -1425,14 +1469,7 @@ export function createEditor(root, opts = {}) {
     const shape = !E.readOnly && opts.suggesting?.() && (t.closest(".code-lang") ? "change the code language" : t.closest(".tbl-add") ? "add rows or columns" : t.closest(".atom:not(.fnref)") ? "change it" : "");
     if (shape) { opts.onToast?.(`Switch to Editing to ${shape}`); return; }
     if (t.closest(".code-lang") && !E.readOnly) { opts.onCodeLang?.(t.closest(".code-lang"), b, LANGS, (lang) => { if (held("change the code language")) return; remember(true); b.lang = lang === "auto" ? "" : lang; dirty(b); draw(b); changed(); }); return; }
-    if (t.closest(".tbl-add") && !E.readOnly) {
-      remember(true);
-      if (t.closest(".tbl-add").classList.contains("col")) for (const row of b.rows) row.push([]);
-      else b.rows.push(b.rows[0].map(() => []));
-      if (b.aligns) b.aligns.length = b.rows[0].length;
-      dirty(b); draw(b); changed();
-      return;
-    }
+    if (t.closest(".tbl-add") && !E.readOnly) { tableAct(b.id, t.closest(".tbl-add").classList.contains("col") ? "colAdd" : "rowAdd"); return; }
     const a = t.closest(".toc a");
     if (a) { e.preventDefault(); opts.onJump?.(a.dataset.slug); return; }
     const atom = t.closest(".atom");
@@ -1481,8 +1518,9 @@ export function createEditor(root, opts = {}) {
     dirty(b); draw(b); changed();
   }
 
-  function toggleCheck(b) { remember(true); b.checked = !b.checked; dirty(b); draw(b); changed(); }
+  function toggleCheck(b) { remember(true); b.checked = !b.checked; dirty(b); draw(b); changed(); say(b.checked ? "Done" : "Not done"); }
   function setOpen(b, open) {
+    say(open ? "Open" : "Closed");
     if (viewing()) { here.set(b.id, open); draw(b); applyVisibility(); return; }
     here.delete(b.id);
     aside(() => { b.open = open; dirty(b); });
@@ -1491,6 +1529,8 @@ export function createEditor(root, opts = {}) {
   function fold(b) {
     if (E.folded.has(b.id)) E.folded.delete(b.id); else E.folded.add(b.id);
     draw(b); applyVisibility();
+    const n = span(indexOf(b.id)) - indexOf(b.id) - 1;
+    say(E.folded.has(b.id) ? `Folded, ${n} part${n === 1 ? "" : "s"} hidden` : "Unfolded");
   }
 
   // ---------- commands on the selection
@@ -1600,6 +1640,7 @@ export function createEditor(root, opts = {}) {
     numberAll(); applyVisibility();
     refocus(sel);
     changed("shape");
+    if (list.length) say(KIND_WORDS[list[0].type]);
   }
   const toggleList = (type) => setType(type);
 
@@ -1664,6 +1705,8 @@ export function createEditor(root, opts = {}) {
     numberAll(); applyVisibility();
     if (sel) setSel(sel.a, sel.f);
     changed("shape");
+    const b = sel && byId(sel.a.bid);
+    if (isText(b) && !/^h/.test(b.type)) say(b.indent ? `Level ${b.indent + 1}` : "Level 1");
   }
 
   // Put new blocks at the caret: in place of an empty paragraph, or after the caret's block (split at the caret).
@@ -1937,6 +1980,25 @@ export function createEditor(root, opts = {}) {
     changed("shape");
   }
 
+  // A row or a column more or fewer: from a table's menu, its + buttons, Tab in the last cell and the key that does the last one
+  // again (E.lastTable). cell: the one it is done beside; none: at the end. The caret ends in the new row or column, or in
+  // what took the place of the one that went, so the next press has a place too.
+  function tableAct(id, act, cell = null) {
+    const b = byId(id);
+    if (b?.type !== "table") return;
+    const row = act.startsWith("row"), add = act.endsWith("Add"), size = () => (row ? b.rows.length : b.rows[0].length), noun = row ? "row" : "column";
+    if (!add && size() < 2) { opts.onToast?.(`A table keeps one ${noun}`); return; }
+    const [r, c] = cell || [b.rows.length - 1, b.rows[0].length - 1], at = (row ? r : c) + (add ? 1 : 0);
+    updateBlock(id, () => {
+      if (row) b.rows.splice(at, add ? 0 : 1, ...(add ? [b.rows[0].map(() => [])] : []));
+      else for (const list of [...b.rows, ...(b.aligns ? [b.aligns] : [])]) list.splice(at, add ? 0 : 1, ...(add ? [list === b.aligns ? "" : []] : []));
+    });
+    E.lastTable = act;
+    const to = Math.min(at, size() - 1);
+    caret(id, 0, row ? [to, c] : [r, to]);
+    say(`${row ? "Row" : "Column"} ${add ? "added" : "deleted"}, ${size()} ${noun}${size() === 1 ? "" : "s"}`);
+  }
+
   // ---------- loading and replacing
 
   function setBlocks(blocks, { keepHistory = false, history = null } = {}) {
@@ -2052,14 +2114,14 @@ export function createEditor(root, opts = {}) {
   });
 
   const api = {
-    get blocks() { return E.blocks; }, set readOnly(v) { E.readOnly = !!v; root.contentEditable = v ? "false" : "true"; for (const c of root.querySelectorAll(".cell")) c.contentEditable = v ? "false" : "true"; },
+    get blocks() { return E.blocks; }, set readOnly(v) { if (!!v === E.readOnly) return; E.readOnly = !!v; setRole(); if (E.blocks.length) renderAll(); },
     get readOnly() { return E.readOnly; },
-    get lastSel() { return E.lastSel; },
+    get lastSel() { return E.lastSel; }, get lastTable() { return E.lastTable || null; },
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, renameMark, setGhosts, selectText,
+    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
@@ -2069,7 +2131,7 @@ export function createEditor(root, opts = {}) {
   const COMMANDS = {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
-    insertInline: "add or change blocks", updateBlock: "change it", moveBlock: "move it", removeBlock: "delete it",
+    insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", removeBlock: "delete it",
     insertMedia: "add pictures", insertMediaAll: "add pictures", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }

@@ -2,9 +2,9 @@
 // the sheet. The check passes, totals and comparisons are right, the filter works, and the dashboard follows the sheet.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { startServer, ROOT } from "./helpers.mjs";
+import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
+import { loadFrame } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -25,8 +25,7 @@ async function open(id, params = {}) {
   const scripts = [...html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)];
   const body = html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, "");
   const dom = makeWindow({ html: body, init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params, user: "you", theme: "light", mode: "select", scripts: [] } });
-  dom.load(path.join(ROOT, "viewer", "dash-d3.js"));
-  dom.load(path.join(ROOT, "viewer", "dash-runtime.js"));
+  loadFrame(dom);
   for (const [, src, text] of scripts) dom.run(src ? d.files[src] : text);
   await tick();
   const results = {};

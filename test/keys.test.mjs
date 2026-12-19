@@ -53,13 +53,14 @@ test("the keys round every page ask the list: find, the list itself, the bottom 
   for (const kind of ["design", "whiteboard", "slides", "code"]) assert.ok(rowsOf(kind).some((r) => r.id === "comment"), kind);
   // Every id a page asks for is in its list, and the ones a dashboard, a design system and code list are asked for.
   const asks = (f) => [...read(f).matchAll(/\bis\.has\("(\w+)"\)|, e\)\.has\("(\w+)"\)/g)].map((m) => m[1] || m[2]);
-  const OF = { design: ["design.js", "edit.js"], whiteboard: ["whiteboard.js", "wb-edit.js"], slides: ["slides.js"], data: ["dash.js"] };
+  const OF = { design: ["design.js", "edit.js"], whiteboard: ["whiteboard.js", "wb-edit.js"], slides: ["slides.js"], data: ["dash.js", "dash-keys.js", "dash-read.js", "dash-formats.js"] };
   for (const [kind, files] of Object.entries(OF)) {
     const ids = new Set(rowsOf(kind).map((r) => r.id));
     for (const f of files) for (const id of asks(f)) assert.ok(ids.has(id), `${f} asks for ${id}, which the ${kind} list doesn't have`);
   }
-  const dash = new Set(asks("dash.js"));
-  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar", "full"].includes(id), `dash.js never asks for ${id}`);
+  // (the frame's own keys, pressed one by one in test/keys-dash.test.mjs)
+  const dash = new Set(OF.data.flatMap(asks)), inFrame = ["next", "prev", "in", "cells", "rowEnds", "done", "newline", "bold", "italic", "post", "playShort", "chapter"];
+  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar", "full", ...inFrame].includes(id), `nothing on a dashboard asks for ${id}`);
 });
 
 test("with single keys turned off no letter, digit or sign by itself does anything; the others still do", () => {

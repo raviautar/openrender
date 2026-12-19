@@ -2,7 +2,7 @@
 // A chart is SVG in the page's own colours at the width it has; a diagram is an image from the sandbox (doc-diagram.js),
 // fetched once there is one. Editing them is doc-art-panel.js.
 
-import { readArt, artAlt, artProblem, chartPicture, chartNumbers, svgUrl, THEMED } from "./doc-art.js";
+import { readArt, artAlt, artTable, artProblem, chartPicture, chartNumbers, svgUrl, THEMED } from "./doc-art.js";
 import { icon } from "./ui.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -67,8 +67,9 @@ const sized = typeof ResizeObserver === "function" ? new ResizeObserver((es) => 
   }
 }) : null;
 
-// Fills el, the block's element (.blk), for block b. deco: the comments and suggestions on it (doc-side.js).
-export function drawArt(el, b, { deco = null, readOnly = false } = {}) {
+// Fills el, the block's element (.blk), for block b. deco: the comments and suggestions on it (doc-side.js). still: only a
+// picture of it, nothing to press (a version, a suggestion); readOnly: a chart's numbers can be asked for.
+export function drawArt(el, b, { deco = null, readOnly = false, still = false } = {}) {
   const a = readArt(b), alt = artAlt(b), chart = b.type === "chart", what = chart ? "chart" : "diagram";
   const empty = !chart && !a.code.trim();
   const problem = chart ? (chartNumbers(a).ys.length ? a.problem : a.problem || artProblem(b)) : empty ? artProblem(b) : null;
@@ -81,7 +82,7 @@ export function drawArt(el, b, { deco = null, readOnly = false } = {}) {
     ${problem ? `<div class="art-bad" role="status">${WARN}<span>${esc(problem)}</span></div>` : ""}
     ${a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : ""}
     ${marks ? `<div class="art-marks">${marks}</div>` : ""}
-    ${readOnly ? "" : `<div class="art-bar"><button type="button" data-x="edit" tabindex="-1">${icon("edit", 14)}${chart ? "Edit data" : "Edit code"}</button><button type="button" class="icon-btn" data-x="more" tabindex="-1" aria-label="More for this ${what}" aria-haspopup="menu">${icon("more", 15)}</button></div><span class="art-grip" aria-hidden="true"></span>`}
+    ${still ? "" : readOnly ? (artTable(b) ? `<div class="art-bar"><button type="button" data-x="numbers">${icon("list", 14)}Numbers</button></div>` : "") : `<div class="art-bar"><button type="button" data-x="edit" tabindex="-1">${icon("edit", 14)}${chart ? "Edit data" : "Edit code"}</button><button type="button" class="icon-btn" data-x="more" tabindex="-1" aria-label="More for this ${what}" aria-haspopup="menu">${icon("more", 15)}</button></div><span class="art-grip" aria-hidden="true"></span>`}
   </figure>`;
   if (chart && inner) { const box = el.querySelector(".art-pic"); box._c = a; box._w = 640; sized?.observe(box); }
   if (n && !diagramOf(a.code)) want(a.code);

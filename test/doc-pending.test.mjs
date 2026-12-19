@@ -364,7 +364,7 @@ test("write_doc and edit_doc say what is still to come, and take fill", async ()
 // (Loaded here, not at the top: it stands in for the browser's globals, fetch too, which the server tests above need.)
 const dom = () => import("./doc-dom.mjs");
 const box = (d, i) => d.E.els.get(d.E.blocks[i].id);
-const X = "button[aria-label=\"Remove this placeholder\"]";
+const X = "button.pd-x";
 
 test("in the editor: a box with its intent, and its x takes it out as one Undo step with the caret left alone", async () => {
   const { openDoc, fire } = await dom();

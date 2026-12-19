@@ -91,28 +91,43 @@ const SHEET = [
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
     ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
+const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
+  ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"]];
+const DATA_LOOK = [COMMENT, ["sources", "Sources, and back", "S"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], ["post", "Post the comment you are writing", "⌘↵"], HELP];
+const DATA_SHORT = ["In a Visual short", [["playShort", "Play or pause", "Space", "K"], ["chapter", "Next or previous chapter", "→", "←"]]];
 const DATA = [
-  ["Tools", [["select", "Select", "V"], ["pencil", "Edit words", "E"], ["cancel", "Back to Select", "Esc"]]],
-  ["General", [["undo", "Undo", "⌘Z"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+  ["Move around", [...DATA_WALK, ["cancel", "Out again, or back to Select", "Esc"]]],
+  ["Tools", [["select", "Select", "V"], ["pencil", "Edit words", "E"]]],
+  ["While editing words", [["done", "Save, and leave the text", "↵"], ["newline", "New line", "⇧↵"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"]]],
+  ["General", [["undo", "Undo", "⌘Z"], ...DATA_LOOK]],
+  DATA_SHORT,
 ];
+// A dashboard you can only look at.
+const DATA_READ = [["Move around", [...DATA_WALK, ["cancel", "Out again", "Esc"]]], ["General", DATA_LOOK], DATA_SHORT];
 const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP]]];
 
+const DOC_OUTLINE = ["Tabs and outline", [["moveTab", "Along the tabs or the headings", "↑", "↓", "Home", "End"], ["openTab", "Open the tab, or go to the heading", "↵"], ["renameTab", "Rename the tab", "F2"], ["tabMenu", "The tab’s menu", "⇧F10"], ["deleteTab", "Delete the tab", "⌫"]]];
+const HIDE_COMMENTS = ["hideComments", "Hide or show comments", "⇧⌥⌘M"];
 const DOC = [
   ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
-    ["search", "Search every render", "⇧⌘K"], ["area", "To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌘F6", "⌥F10"],
+    ["search", "Search every render", "⇧⌘K"], ["area", "Out of the text to the next area; in a table or on a chart, its menu first", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"],
+    ["bar", "To the toolbar, and back", "⌥F10"],
     ["close", "Close a menu, a card or a comment", "Esc"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
   ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"]]],
   ["Text", [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X", "⇧⌘S"], ["codeMark", "Code", "⌘E"], ["link", "Link", "⌘K"],
-    ["openLink", "Open the link", "⌥↵"]]],
+    ["openLink", "Open the link, date, dropdown or footnote", "⌥↵"]]],
   ["Blocks", [["plain", "Normal text", "⌥⌘0"], ["heading", "Heading 1 to 6", "⌥⌘1–6"], ["fold", "Fold or open the section", "⌥⌘↵"], ["numbers", "Numbered list", "⇧⌘7"],
     ["bullets", "Bulleted list", "⇧⌘8"], ["checks", "Checklist", "⇧⌘9"], ["tick", "Tick the item, or open the toggle", "⌘↵"], ["quote", "Quote", "⇧⌘B"], ["code", "Code block", "⌥⌘C"],
-    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["]]],
-  ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["editArt", "Change the chart or diagram", "↵", "F2"],
+    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent (F6 leaves the text)", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["]]],
+  ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["again", "Do the last row or column change again", "F4", "⌥⌘Y"],
+    ["editArt", "Change the chart or diagram, or see a chart’s numbers while suggesting", "↵", "F2"],
     ["deleteArt", "Delete the chart or diagram", "⌫"]]],
-  ["Comments", [["comment", "Comment on what is selected", "⌥⌘M"], ["post", "Post the comment", "↵"], ["postLine", "New line in a comment", "⇧↵"]]],
+  DOC_OUTLINE,
+  ["Comments", [["comment", "Comment on what is selected, or open the comment at the caret", "⌥⌘M"], HIDE_COMMENTS, ["post", "Post the comment", "↵"], ["postLine", "New line in a comment", "⇧↵"]]],
 ];
 // A doc you can only read.
-const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS, FULL]]];
+const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...AREAS.map(([id, name, ...keys]) => [id, name.replace(/:.*/, ""), ...keys]), ["open", "Fold a section, open a toggle, see a chart’s numbers", "↵"], HIDE_COMMENTS, ...ALWAYS, FULL]],
+  [DOC_OUTLINE[0], DOC_OUTLINE[1].slice(0, 2)]];
 const CODE = [
   ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
   ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], FULL, ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
@@ -133,7 +148,8 @@ const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "
   "select", "hand", "nextSlide", "prevSlide", "first", "last", "ask", "copyProps", "print", "cancel", "leave", "nextPage", "prevPage",
   "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column"]);
 export function keyList(kind, { readOnly = false } = {}) {
-  if (kind === "doc" && readOnly) return DOC_READ;
+  if (readOnly && kind === "doc") return DOC_READ;
+  if (readOnly && kind === "data") return DATA_READ;
   const table = TABLES[kind] || SYSTEM;
   if (!readOnly || kind === "code") return table;
   return table.map(([g, rows]) => [g, g === "View" || g === "Play" ? rows : rows.filter(([id]) => LOOKS.has(id))]).filter(([, rows]) => rows.length);

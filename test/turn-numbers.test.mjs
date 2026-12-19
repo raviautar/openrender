@@ -17,7 +17,7 @@ after(async () => { await srv?.stop(); });
 
 // What a browser gives: display by tag, sizes from the style, a table's own rows (head, bodies, foot), its cells' spans.
 const INLINE = /^(SPAN|B|I|SUP|SUB|A|EM|STRONG|SMALL|LABEL|svg|path)$/;
-async function take(html) {
+async function take(html, prep = null) {
   const dom = makeWindow({ html }), { win, document } = dom, EP = Object.getPrototypeOf(document.createElement("div"));
   const own = (el) => Object.fromEntries((el.getAttribute?.("style") || "").split(";").filter((x) => x.includes(":")).map((x) => x.split(":").map((y) => y.trim())));
   const up = (el, k, d) => { for (let p = el; p?.nodeType === 1; p = p.parentNode) if (own(p)[k]) return own(p)[k]; return d; };
@@ -39,6 +39,7 @@ async function take(html) {
   win.NodeFilter = { SHOW_TEXT: 4 };
   document.createTreeWalker = (n) => { const l = texts(n); return { nextNode: () => l.shift() || null }; };
   document.createRange = () => ({ setStartBefore() {}, setEndAfter() {}, selectNodeContents() {}, getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 10, width: 100, height: 10 }) });
+  prep?.(document);
   dom.load(fileURLToPath(new URL("../viewer/dash-take.js", import.meta.url)));
   return JSON.parse(JSON.stringify(await win.__oaTake(() => false)));
 }
@@ -280,4 +281,19 @@ test("a long sentence is never cut between a number and what it counts", () => {
   assert.match(cutAt(`${pad("came to a lot")} of it${rest}`), /(a lot|of)$/);
   // a row of numbers isn't taken back further than one
   assert.match(cutAt(`${pad("sizes 10 20 30 40")} 50${rest}`), /10 20 30$/);
+});
+
+test("a drawing that says what it shows keeps that as its words, cut where a sentence ends", async () => {
+  // (The fake page reads <svg> as HTML: the drawing is made as a browser makes it.)
+  const svgIn = (document) => {
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), rect = document.createElementNS(NS, "rect");
+    for (const [k, v] of [["width", "600"], ["height", "200"], ["aria-label", "Chart"]]) svg.setAttribute(k, v);
+    rect.setAttribute("width", "20"); rect.setAttribute("height", "20");
+    svg.appendChild(rect);
+    document.querySelector("[data-oa-says]").appendChild(svg);
+  };
+  const drawn = async (says) => (await take(`<h2>Sales</h2><div data-oa-says="${says}"></div>`, svgIn)).parts[0].blocks.find((b) => b.type === "drawing").alt;
+  assert.equal(await drawn("Bar chart: Sales. Jan: 1; Feb: 2."), "Bar chart: Sales. Jan: 1; Feb: 2.");
+  const long = `Line chart: Sales. ${"A: highest 1.5 (Jan), lowest 1 (Feb). ".repeat(12)}`, cut = await drawn(long);
+  assert.ok(cut.length <= 300 && cut.length > 200 && long.startsWith(cut) && cut.endsWith("(Feb)."), cut);
 });

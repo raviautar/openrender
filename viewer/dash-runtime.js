@@ -11,6 +11,7 @@
 //   dash.loader(id, {description, fn})                  makes rows of an answer that isn't rows
 //   dash.draw(name, fn | {mount, update, unmount})      fills each data-draw="name"; reruns on data, filters, the
 //                                                       page's width and the element's own width
+//   dash.describe(el, chart, d)   says which numbers a drawing draws, for whoever can't see it (viewer/dash-read.js)
 //   dash.colors                   the look's chart colours as var(--…) strings
 //   dash.refresh(id), dash.params(), dash.setParams({}), dash.resetParams(), dash.setLink(name)
 //   claude.use("db") and claude.use("user"): db.collection(path).add(row), db.doc(path).set(row) | update | delete,
@@ -41,6 +42,7 @@
   const loading = new Set();   // loaders running
   const loaderRun = new Map(); // dataset id -> the number of its latest answer or loader run: an older run's rows are dropped
   const errors = [];           // {what, where, by}: by is what threw, when it can run again
+  const reader = {};           // the keyboard and the words for a screen reader (viewer/dash-read.js) fill this
   let tracking = null;
   let reading = null;          // what the running calc reads beyond its inputs: {filters, ids}
   // What threw is a problem until it runs again without throwing.
@@ -154,6 +156,7 @@
     const given = key.map((v) => (Array.isArray(v) ? v.map((x) => { if (!isRow(x)) return x; if (was.has(x)) return { ...was.get(x) }; before.push([x, { ...x }]); return x; }) : v));
     try { return c.fn(...given); } finally { for (const [x, old] of before) if (differs(x, old)) was.set(x, old); }
   }
+  const titleOf = (id) => calcs.get(id)?.title || datasets[id]?.title || id;
   const filterKey = () => JSON.stringify({ ...defaults, ...setVals });
   const sameRead = ([i, was]) => { const r = data(i); return r.status === was.status && (r.status !== "ok" || Object.is(r.data, was.data)); };
   function calcResult(id) {
@@ -165,8 +168,10 @@
     reading = null;
     try {
       const ins = c.inputs.map((i) => data(i));
+      // what is worked out from a source that failed says which one that was, not each step in between
+      const why = (i, r) => (r.cause ? r.message : `${titleOf(i)} ${calcs.has(i) ? "didn't work out" : "didn't load"}${r.message ? `: ${r.message}` : ""}`);
       const off = ins.findIndex((r) => r.status === "error" || r.status === "missing");
-      if (off >= 0) { ranAgain(by); return bad(`${c.inputs[off]} didn't load${ins[off].message ? `: ${ins[off].message}` : ""}`); }
+      if (off >= 0) { ranAgain(by); return { ...bad(why(c.inputs[off], ins[off])), cause: true }; }
       if (ins.some((r) => r.status !== "ok")) return { status: "loading", data: null, columns: [], message: null, refreshing: false, truncated: false };
       const key = ins.map((r) => r.data);
       const same = c.key && c.key.length === key.length && c.key.every((v, i) => Object.is(v, key[i])) && (c.filters === null || c.filters === filterKey()) && c.reads.every(sameRead);
@@ -229,6 +234,7 @@
 
   function runDraw(name, el, entry) {
     const d = draws.get(name);
+    reader.beforeDraw?.(el);
     tracking = new Set();
     ranAgain(entry);
     try {
@@ -471,6 +477,7 @@
     }
     placeSel();
     if (mode === "pencil") markEditable();
+    reader.drawn?.();
   }
 
   // ---------------------------------------------------------------- params and links
@@ -490,10 +497,11 @@
     }
     if (!changedNames.length) return;
     post({ t: "params", params: setVals, names: changedNames });
+    reader.chose?.(changedNames, false);
     holdStatic();
     rerunAll();
   }
-  function resetParams() { const names = Object.keys(setVals); setVals = dict({}); post({ t: "params", params: {}, names }); holdStatic(); rerunAll(); }
+  function resetParams() { const names = Object.keys(setVals); setVals = dict({}); post({ t: "params", params: {}, names }); reader.chose?.(names, true); holdStatic(); rerunAll(); }
 
   // A downloaded copy has each source's rows for the filters it was saved with (INIT.filters: the names each source
   // uses). With another value the source says so, as a source that didn't load does, until the value is back.
@@ -540,6 +548,7 @@
       draws.set(name, { spec, els: new Map() });
       if (started) { pendingNames.add(name); schedule(); }
     },
+    describe: (el, chart, d) => reader.describe?.(el, chart, d) || "",
     colors: Array.from({ length: 8 }, (_, i) => `var(--dash-chart-${i + 1})`),
     refresh(id) {
       if (STATIC) return;
@@ -620,7 +629,7 @@
   function settleSoon() {
     if (!started) return;
     clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => { if (busy()) { settleSoon(); return; } report(); }, 350);
+    settleTimer = setTimeout(() => { if (busy()) { settleSoon(); return; } report(); reader.settled?.(); }, 350);
   }
 
   // ---------------------------------------------------------------- reading what a figure shows
@@ -1047,7 +1056,8 @@
   // Nothing written, but something drawn: a bar, a dot, an icon. Only a mark with nothing to it counts as empty.
   function blankIsDrawn(el) {
     if (el.children.length) return true;
-    const plain = (a) => a.name === "id" || a.name.startsWith("data-") || (a.name === "class" && (el.tagName === "TD" || el.classList.contains("dash-skeleton") || a.value.split(/\s+/).every((c) => !c || c.startsWith("oa-"))));
+    const was = JSON.parse(el.getAttribute("data-oa-own") || "{}");      // null: only the reader put it there
+    const plain = (a) => a.name === "id" || was[a.name] === null || a.name.startsWith("data-") || (a.name === "class" && (el.tagName === "TD" || el.classList.contains("dash-skeleton") || a.value.split(/\s+/).every((c) => !c || c.startsWith("oa-"))));
     return !Array.from(el.attributes).every(plain);
   }
   const said = (v) => { const s = typeof v === "number" ? String(v) : JSON.stringify(v) ?? String(v); return s.length > 200 ? `${s.slice(0, 200)}…` : s; };
@@ -1131,8 +1141,9 @@
     const root = rootEl();
     if (!root) return { html: "", truncated: false };
     const clone = root.cloneNode(true);
+    reader.bare?.(clone);
     clone.querySelectorAll("script, style, link, template, noscript, .oa-ui").forEach((n) => n.remove());
-    clone.querySelectorAll("svg, canvas, img, picture, video").forEach((n) => { const img = document.createElement("img"); const l = n.getAttribute("aria-label") || n.getAttribute("alt"); if (l) img.setAttribute("aria-label", l); n.replaceWith(img); });
+    clone.querySelectorAll("svg, canvas, img, picture, video").forEach((n) => { const img = document.createElement("img"); const l = n.closest("[data-oa-says]")?.getAttribute("data-oa-says") || n.getAttribute("aria-label") || n.getAttribute("alt"); if (l) img.setAttribute("aria-label", l); n.replaceWith(img); });
     clone.querySelectorAll("input, textarea").forEach((n) => n.remove());
     clone.querySelectorAll("select").forEach((n) => { const o = document.createElement("output"); const live = document.querySelector(`[data-oa-n="${n.getAttribute("data-oa-n")}"]`); o.textContent = live && live.selectedOptions && live.selectedOptions[0] ? live.selectedOptions[0].textContent : ""; for (const a of ["id", "aria-label", "data-source", "data-draw"]) if (n.hasAttribute(a)) o.setAttribute(a, n.getAttribute(a)); n.replaceWith(o); });
     const all = [clone, ...clone.querySelectorAll("*")];
@@ -1163,13 +1174,15 @@
     // the formats' markup (a Visual short's chapters and captions, a Scrollyteller's steps, data-read): viewer/dash-formats.js
     try { for (const e of (window.__oaFormatChecks ? window.__oaFormatChecks() : [])) problems.push({ what: e.what, where: e.where }); } catch {}
     const st = state || (loadingIds.length ? "still_loading" : problems.length ? "failed" : "passed");
-    const check = { state: st, page: dedupe(problems).slice(0, 60), at, ...(loadingIds.length ? { loading: loadingIds } : {}) };
+    // what is right, but could say more to whoever can't see it
+    let hints = []; try { hints = dedupe(reader.hints?.() || []).slice(0, 20); } catch {}
+    const check = { state: st, page: dedupe(problems).slice(0, 60), ...(hints.length ? { hints } : {}), at, ...(loadingIds.length ? { loading: loadingIds } : {}) };
     const runs = st === "passed" ? null : { sources, errors: dedupe(errors).slice(0, 40).map(({ what, where }) => ({ what, where })), marks: marks.slice(0, 60), at };
     const pg = pageHtml();
     const filters = {};
     for (const [k, v] of Object.entries(setVals)) if (JSON.stringify(v) !== JSON.stringify(defaults[k])) filters[k] = v;
     const page = { at, width: window.innerWidth, filters, html: pg.html, ...(pg.truncated ? { truncated: true } : {}) };
-    const sig = JSON.stringify([check.state, check.page, runs && runs.sources, page.html, filters]);
+    const sig = JSON.stringify([check.state, check.page, hints, runs && runs.sources, page.html, filters]);
     if (sig === lastReport && reportedOnce) return;
     lastReport = sig;
     reportedOnce = true;
@@ -1214,6 +1227,7 @@
     ask: '<path d="M12 4.5c.6 3.6 1.9 5.9 6.5 7.5-4.6 1.6-5.9 3.9-6.5 7.5-.6-3.6-1.9-5.9-6.5-7.5 4.6-1.6 5.9-3.9 6.5-7.5z"/>',
     bold: '<path d="M7.5 5h5.25a3.25 3.25 0 0 1 0 6.5H7.5zM7.5 11.5h6a3.5 3.5 0 0 1 0 7h-6z"/>',
     italic: '<path d="M10 5h8M6 19h8M14.5 5l-5 14"/>',
+    source: '<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>',
   };
   const svgI = (n) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
   let mode = INIT.mode || "select";
@@ -1267,22 +1281,25 @@
     return null;
   }
 
-  function select(el, { quiet = false } = {}) {
-    sel = el ? { el, info: infoOf(el) } : null;
+  // key: picked with the keyboard, where the bar leads to the source too (a click opens it by itself)
+  function select(el, { quiet = false, key = false } = {}) {
+    sel = el ? { el, info: infoOf(el), key } : null;
     placeSel();
     if (!quiet) post({ t: "pick", info: sel ? { ...sel.info, rect: rectOf(sel.el) } : null });
   }
   function rectOf(el) { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
+  const barButton = (a, name, text) => `<button type="button" data-a="${a}" ${text ? 'class="wide"' : `aria-label="${name}" title="${name}"`}>${svgI(a === "thread" ? "comment" : a)}${text ? `<span>${name}</span>` : ""}</button>`;
+  let barHtml = "";
   function placeSel() {
     if (!sel || !sel.el.isConnected) { selBox.hidden = true; bar.hidden = true; if (sel && !sel.el.isConnected) sel = null; return; }
     const r = sel.el.getBoundingClientRect();
     const sx = window.scrollX, sy = window.scrollY;
     selBox.hidden = false;
     Object.assign(selBox.style, { left: `${r.left + sx - 2}px`, top: `${r.top + sy - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
-    bar.innerHTML = mode === "pencil"
-      ? `<button type="button" data-a="bold" aria-label="Bold" title="Bold">${svgI("bold")}</button><button type="button" data-a="italic" aria-label="Italic" title="Italic">${svgI("italic")}</button><button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button>`
-      : `<button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button><button type="button" data-a="ask" class="wide">${svgI("ask")}<span>Ask agent</span></button>`
-        + (window.innerWidth <= 640 && sel.info.source ? `<button type="button" data-a="source" class="wide">${svgI("source")}<span>Source</span></button>` : "");   // a phone: its source covers the page, so it waits to be asked for
+    const html = mode === "pencil" ? barButton("bold", "Bold") + barButton("italic", "Italic") + barButton("comment", "Comment")
+      // (a phone: its source covers the page, so it waits to be asked for; by keyboard it is asked for too)
+      : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true);
+    if (html !== barHtml) bar.innerHTML = barHtml = html;      // the same buttons stay: one of them may have the focus
     bar.hidden = false;
     const bw = bar.offsetWidth || 160, bh = bar.offsetHeight || 34;
     let top = r.bottom + sy + 8;
@@ -1292,13 +1309,17 @@
     left = Math.max(sx + 6, Math.min(left, sx + window.innerWidth - bw - 6));
     Object.assign(bar.style, { left: `${left}px`, top: `${top}px` });
   }
+  const threadOn = ({ info }) => (info.elId ? pins.find((t) => t.el === info.elId) : null);
   bar.addEventListener("mousedown", (e) => e.preventDefault());
   bar.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-a]");
     if (!b || !sel) return;
     const a = b.dataset.a;
     if (a === "bold" || a === "italic") { document.execCommand(a); queueSave(sel.el); return; }
-    post({ t: "bar", action: a, info: { ...sel.info, rect: rectOf(sel.el) } });
+    const info = { ...sel.info, rect: rectOf(sel.el) }, key = sel.key ? { key: true } : {};
+    if (a === "source") post({ t: "pick", key: true, info });
+    else if (a === "thread") post({ t: "openthread", key: true, id: threadOn(sel).id });
+    else post({ t: "bar", action: a, ...key, info });
   });
 
   document.addEventListener("click", (e) => {
@@ -1315,10 +1336,6 @@
     const t = pickTarget(e.target);
     select(t);
   }, true);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (sel) { select(null); e.preventDefault(); } post({ t: "key", key: "Escape" }); }
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && ["z", "f", "k", "/", "\\"].includes(e.key.toLowerCase()) && !(e.target.closest && e.target.closest(".oa-edit, input, textarea"))) post({ t: "key", key: e.key, meta: true, shift: e.shiftKey });
-  });
   window.addEventListener("scroll", () => placeSel(), { passive: true });
   window.addEventListener("resize", () => { placeSel(); rerunAll(); });
 
@@ -1351,12 +1368,14 @@
       el.classList.add("oa-edit");
       el.setAttribute("contenteditable", "true");
       el.setAttribute("spellcheck", "false");
+      // a box of words, to a screen reader; one with a role or a name of its own keeps that
+      if (!el.hasAttribute("role") && !el.hasAttribute("aria-label")) { el.setAttribute("role", "textbox"); el.setAttribute("aria-multiline", "true"); el.setAttribute("aria-label", /^H[1-6]$/.test(el.tagName) ? "Heading" : el.tagName === "LI" ? "List item" : "Text"); el.setAttribute("data-oa-own", '{"role":null,"aria-multiline":null,"aria-label":null}'); }
       for (const d of el.querySelectorAll("[data-draw]")) d.setAttribute("contenteditable", "false");
       for (const c of el.querySelectorAll("[data-oa-n]")) asMarked.set(c, c.innerHTML);
     }
   }
   function unmarkEditable() {
-    for (const el of document.querySelectorAll(".oa-edit")) { el.classList.remove("oa-edit"); el.removeAttribute("contenteditable"); el.removeAttribute("spellcheck"); }
+    for (const el of document.querySelectorAll(".oa-edit")) { el.classList.remove("oa-edit"); el.removeAttribute("contenteditable"); el.removeAttribute("spellcheck"); if (el.hasAttribute("data-oa-own")) for (const k of ["role", "aria-multiline", "aria-label", "data-oa-own"]) el.removeAttribute(k); }
     for (const d of document.querySelectorAll("[data-draw][contenteditable]")) d.removeAttribute("contenteditable");
   }
   const escT = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1395,7 +1414,7 @@
   document.addEventListener("keydown", (e) => {
     const ed = e.target.closest && e.target.closest(".oa-edit");
     if (!ed || mode !== "pencil") return;
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ed.blur(); saveNow(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ed.blur(); saveNow(); post({ t: "pencil", edits: [], done: true }); }
     if ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "i")) { e.preventDefault(); document.execCommand(e.key === "b" ? "bold" : "italic"); queueSave(ed); }
   });
   document.addEventListener("focusout", (e) => { if (e.target.closest && e.target.closest(".oa-edit")) saveNow(); });
@@ -1412,6 +1431,7 @@
     const prev = mode;
     if (mode === "pencil") { saveNow(); unmarkEditable(); }
     mode = m;
+    if (m === "pencil" || prev === "pencil") reader.mode?.();
     document.documentElement.classList.toggle("oa-sources", m === "sources");
     document.documentElement.classList.toggle("oa-pencil", m === "pencil");
     if (m === "pencil") markEditable();
@@ -1516,6 +1536,7 @@
   function printOn(tall) {
     document.documentElement.classList.add("oa-print");
     select(null, { quiet: true });
+    reader.mode?.();
     for (const s of document.querySelectorAll("#dash-root section[hidden], #dash-root [role='tabpanel'][hidden]")) { s.removeAttribute("hidden"); unhidden.push(s); }
     try { window.dispatchEvent(new Event("beforeprint")); } catch {}
     printFoot = document.createElement("div");
@@ -1587,9 +1608,10 @@
       const pin = document.createElement("button");
       pin.type = "button";
       pin.className = "oa-ui oa-pin" + (t.agent ? " agent" : "");
-      pin.title = "Comment";
+      pin.title = t.label || "Comment";
+      pin.setAttribute("aria-label", t.label || "Comment");
       pin.innerHTML = svgI("comment");
-      pin.addEventListener("click", (e) => { e.stopPropagation(); post({ t: "openthread", id: t.id }); });
+      pin.addEventListener("click", (e) => { e.stopPropagation(); post({ t: "openthread", id: t.id, ...(e.detail ? {} : { key: true }) }); });
       document.body.append(pin);
       const r = el.getBoundingClientRect();
       Object.assign(pin.style, { left: `${r.right + window.scrollX - 12}px`, top: `${r.top + window.scrollY - 10}px` });
@@ -1615,6 +1637,7 @@
     if (e.source !== parentWin) return;
     const m = e.data;
     if (!m || m.oa !== "dash") return;
+    reader.message?.(m);
     switch (m.t) {
       case "data": for (const [id, raw] of Object.entries(m.results || {})) receive(id, raw); break;
       case "params": setVals = dict(copyOf(m.params || {})); rerunAll(); break;
@@ -1663,6 +1686,7 @@
   function start() {
     if (started) return;
     document.body.append(selBox, bar);
+    reader.start?.();
     started = true;
     document.documentElement.dataset.theme = INIT.theme || document.documentElement.dataset.theme || "light";
     const root = rootEl();
@@ -1682,6 +1706,20 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 0));
   else setTimeout(start, 0);
+
+  // For viewer/dash-read.js, which comes right after this file and takes it away.
+  const resultOf = (id) => (calcs.has(id) ? calcResult(id) : results.get(id));
+  // the sources a part of the page reads: the one it names, then those its drawing asked for
+  function depsOf(el) {
+    const out = new Set(), src = el.closest("[data-source]");
+    if (src && rootEl().contains(src)) out.add(sourceOf(src));
+    for (let n = el.closest("[data-draw]"); n; n = n.parentElement && n.parentElement.closest("[data-draw]")) for (const i of draws.get(n.getAttribute("data-draw"))?.els.get(n)?.deps || []) out.add(i);
+    return [...out].filter((i) => datasets[i] || calcs.has(i));
+  }
+  window.__oaPage = {
+    INIT, STATIC, post, reader, datasets, calcs, results, resultOf, rowsOf, isRow, titleOf, depsOf, root: rootEl, visible, sourceOf, isFigure, infoOf, shownOf, tableCells, headsOf, whereOf, rectOf, params, settleSoon,
+    isNone: (s) => !String(s ?? "").trim() || NONE.test(clean(s)), bar, select, selected: () => sel, mode: () => mode, pins: () => pins,
+  };
 
   // For tests in Node: the parts that need no page.
   window.__dashTest = { dash, receive, flush: () => flush(), errors, report: () => report(), markProblems, agrees, setMode, serialize, start };

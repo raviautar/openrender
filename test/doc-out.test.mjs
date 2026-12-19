@@ -114,6 +114,9 @@ test("every tab as one Markdown file: the title, then each tab under its name, i
   await j("PUT", `${base}/tabs/t1`, { markdown: "# Plan\n\nIntro.\n\n## Goals\n\nMore.\n\n```\n# code\n```\n" });
   const name = (await j("GET", base)).v.tabs[0].title;
   assert.equal((await out(base, "md")).body.toString(), `# Plan\n\n## ${name}\n\nIntro.\n\n### Goals\n\nMore.\n\n\`\`\`\n# code\n\`\`\`\n\n## Notes\n\n### Monday\n\n#### Who\n\nAll.\n`);
+  // In the other files too: a tab is never level with a heading in one.
+  const heads = [...(await out(base, "html")).body.toString().matchAll(/<h(\d)[^>]*>([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(heads, ["1 Plan", `1 ${name}`, "2 Plan", "3 Goals", "1 Notes", "2 Monday", "3 Who"]);
 });
 
 test("every tab in one file: each tab's footnotes keep their own number and their own note", async () => {
@@ -124,7 +127,8 @@ test("every tab in one file: each tab's footnotes keep their own number and thei
   assert.match(txt, /One\[1\] and\[2\][\s\S]*Two\[3\][\s\S]*\[1\] first\n\[2\] odd\n\[3\] second/);
   const ids = [...html.matchAll(/class="footnote" id="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([ids.length, new Set(ids).size], [4, 4]);
-  for (const [, to] of html.matchAll(/fn-ref"><a href="#([^"]+)"/g)) assert.ok(ids.includes(to), to);
+  for (const [, to] of html.matchAll(/fn-ref"[^>]*><a href="#([^"]+)"/g)) assert.ok(ids.includes(to), to);
+  assert.equal([...html.matchAll(/id="fnref-/g)].length, 4, "each note leads back to its place");
   assert.ok(md.includes("Two[^1-3].") && md.includes("[^1-3]: second") && md.includes("b[^x]"), md);
 });
 

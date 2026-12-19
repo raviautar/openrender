@@ -153,7 +153,9 @@
       return go(svg, {});
     }
     const cased = (text, how) => (how === "uppercase" ? text.toUpperCase() : how === "lowercase" ? text.toLowerCase() : how === "capitalize" ? text.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()) : text);
-    const altOf = (el) => words(el.getAttribute("aria-label") || el.getAttribute("alt") || el.querySelector?.("title")?.textContent || "").slice(0, 300);
+    // What the drawing says of itself (dash.describe), else its label; a long one ends where a sentence does.
+    const cut300 = (s) => (s.length <= 300 ? s : s.slice(0, 300).match(/^.*[.!?](?=\s)/)?.[0] || s.slice(0, 300));
+    const altOf = (el) => cut300(words(el.closest("[data-oa-says]")?.getAttribute("data-oa-says") || el.getAttribute("aria-label") || el.getAttribute("alt") || el.querySelector?.("title")?.textContent || ""));
 
     // small coloured squares with words beside them
     function legend(el) {

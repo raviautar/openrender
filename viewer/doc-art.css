@@ -26,7 +26,8 @@
 .art-bar button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 13px var(--sans); cursor: pointer; }
 .art-bar button.icon-btn { width: 26px; padding: 0; justify-content: center; }
 .art-bar button:hover { background: var(--hover); }
-.blk.picked > .art > .art-bar { opacity: 1; pointer-events: auto; }
+.blk.picked > .art > .art-bar, .art-bar:focus-within { opacity: 1; pointer-events: auto; }
+.blk.picked > figure img { box-shadow: 0 0 0 2px var(--accent); }
 @media (hover: hover) { .blk:hover > .art > .art-bar { opacity: 1; pointer-events: auto; } }
 @media (hover: none) { .art-bar button { height: 36px; padding: 0 12px; font-size: 14px; } .art-bar button.icon-btn { width: 36px; } }
 .art-grip { position: absolute; top: 50%; right: -5px; width: 10px; height: 44px; margin-top: -22px; cursor: ew-resize; touch-action: none; opacity: 0; }
@@ -44,6 +45,17 @@
 .art-mark { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0 !important; border-radius: 7px !important; color: var(--ink); }
 .art-mark.sg-del { background: var(--doc-rem-bg); color: var(--doc-del); }
 .ghost .art-bar, .ghost .art-grip, .doc-version .art-bar, .doc-version .art-grip, .art-panel + .art-bar { display: none; }
+
+/* ---------- a chart's numbers as a plain table */
+
+dialog.oa-dialog.art-numbers { width: max-content; min-width: 280px; max-width: min(720px, calc(100vw - 32px)); }
+.art-numbers .sh-head { display: flex; align-items: center; gap: 12px; }
+dialog.oa-dialog.art-numbers h2 { flex: 1; margin: 0; }
+.an-table { margin-top: 12px; max-height: calc(100dvh - 180px); overflow: auto; overscroll-behavior: contain; }
+.an-table table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.an-table :is(th, td) { padding: 5px 10px; border: 1px solid var(--line); text-align: right; }
+.an-table :is(thead th, tbody th) { background: var(--surface-2); font-weight: 500; }
+.an-table tr > :first-child { text-align: left; }
 
 /* ---------- the panel under a block */
 

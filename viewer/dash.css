@@ -156,6 +156,20 @@ dialog.oa-dialog.dx-edit { width: min(620px, calc(100vw - 32px)); }
 .dx-draftbar b, .dx-oldbar b { font-weight: 600; }
 body.dx-viewing .dx-draftbar:not([hidden]) ~ .dx-version:not([hidden]) { top: 62px; }
 
+.dx-panel:focus, .dx-card:focus { outline: none; box-shadow: var(--shadow-menu); }
+
+/* a window as low as a page at 400% zoom: the bars are lower and the tools stand in the corner, so the dashboard shows */
+@media (max-height: 400px) {
+  body.is-dash:not(.oa-full) { --sub-h: 30px; --bars-h: calc(var(--top-h) + var(--sub-h)); }
+  body.is-dash:not(.oa-full):not(.oa-noheader) { --top-h: 34px; }
+  body.is-dash .dx-toolbar, body.is-dash.dx-panel-open .dx-toolbar, body.is-dash.chat-open .dx-toolbar { left: auto; right: 4px; bottom: 4px; transform: none; height: 32px; padding: 0 2px; }
+  body.is-dash .dx-toolbar .ask span { display: none; }
+  body.is-dash .dx-toolbar .icon-btn, body.is-dash .dx-toolbar .ask { height: 28px; }
+  body.dx-short:not(.oa-hide-toolbar):not(.dx-bare):not(.dx-embed) #dash-stage { bottom: 40px; }
+  .dx-table-wrap, .dx-code pre, .dx-raw { max-height: none; }
+  .dx-version { position: absolute; top: 4px; }
+}
+
 /* printing: the page alone, its full height */
 body.dx-printing #dash-stage { position: static; }
 body.dx-printing .dx-frame { position: static; width: var(--dx-paper, 100%); margin: 0 auto; }

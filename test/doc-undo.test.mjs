@@ -732,12 +732,12 @@ test("page: while suggesting, tabs, the page's width and earlier versions wait f
 
 test("page: one Outline button; Escape closes its list, also from inside it, but first a tab's menu or name", async () => {
   const d = await openPage(server({ t1: "# Head\n\nOne.\n", t2: "Two.\n" })), btn = document.querySelector("#doc-outline-btn"), card = () => document.querySelector(".outline-card");
-  assert.equal(document.querySelectorAll("button").filter((b) => b.getAttribute("aria-label") === "Outline").length, 1);
+  assert.equal(document.querySelectorAll("button").filter((b) => /^Tabs and outline/.test(b.getAttribute("aria-label"))).length, 1);
   const esc = (el) => fire(el, "keydown", { key: "Escape" });
   d.root.focus();
   fire(btn, "click"); assert.ok(card()); assert.equal(btn.getAttribute("aria-expanded"), "true");
   esc(d.root); assert.ok(!card()); assert.ok(document.activeElement === d.root, "the writing goes on where it was");
-  fire(btn, "click"); card().querySelector(".ol-name").focus();
+  btn.focus(); fire(btn, "click"); card().querySelector(".ol-name").focus();
   fire(card().querySelector(".ol-more"), "click"); assert.ok(document.querySelector(".menu"));
   esc(document.activeElement); assert.ok(card() && !document.querySelector(".menu"));
   esc(document.activeElement); assert.ok(!card()); assert.ok(document.activeElement === btn);
