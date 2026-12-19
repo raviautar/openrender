@@ -7,7 +7,7 @@
 import { icon, toast, openMenu } from "./ui.js";
 import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX } from "./board-ops.js";
 import { fillOf } from "./wb-draw.js";
-import { webHref, typedHref } from "./links.js";
+import { safeHref, webHref, typedHref } from "./links.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -271,7 +271,7 @@ export function initBoardMore(X) {
           el.addEventListener("click", (e) => {
             const l = e.target.closest("[data-l]")?.dataset.l;
             if (l === "save") save();
-            if (l === "open") webHref(it.link) && window.open(webHref(it.link), "_blank", "noopener");
+            if (l === "open") safeHref(it.link) && window.open(it.link, "_blank", "noopener");
             if (l === "remove") { X.setAll({ link: null }, "Remove link", ["sticky", "shape", "text"]); closePop(); }
           });
           setTimeout(() => input.focus(), 0);

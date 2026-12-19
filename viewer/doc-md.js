@@ -23,7 +23,7 @@ export const ATOM = "\uFFFC";
 export const TEXT_TYPES = ["p", "h1", "h2", "h3", "bullet", "number", "check", "toggle", "quote", "callout", "footnote"];
 export const LIST_TYPES = ["bullet", "number", "check"];
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"];
-import { safeHref } from "./links.js";
+import { safeHref, runsScript } from "./links.js";
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
@@ -56,10 +56,11 @@ export function pushRun(out, r) {
   else out.push({ ...r });
 }
 const unlinked = ({ link, ...r }) => r;
-// A link that may not be one (javascript: and the like, links.js) goes; its words stay.
+// A link that runs a script (links.js) goes; its words stay. One to another app (slack:, a PROJ:123) stays as written
+// and is drawn as plain words.
 export function normRuns(runs) {
   const out = [];
-  for (const r of runs || []) pushRun(out, r.link != null && !safeHref(r.link) ? unlinked(r) : r);
+  for (const r of runs || []) pushRun(out, r.link != null && runsScript(r.link) ? unlinked(r) : r);
   return out;
 }
 export const plainRuns = (runs) => (runs || []).map((r) => (r.atom ? ATOM : r.text)).join("");
@@ -317,8 +318,8 @@ function parseSeg(s, ctx, out) {
         if (s[e + 1] === "(") {
           const pe = closeParen(s, e + 1);
           const url = pe > 0 ? unescapeUrl(s.slice(e + 2, pe)) : "";
-          // An address no link may have ([x](javascript:…)) leaves the words as they were written.
-          if (pe > 0 && (!url || safeHref(url))) {
+          // An address that runs a script ([x](javascript:…)) leaves the words as they were written.
+          if (pe > 0 && !runsScript(url)) {
             flush();
             const img = s[i - 1] === "!" && buf.endsWith("!");
             if (img) buf = buf.slice(0, -1), flush();

@@ -15,7 +15,7 @@ import {
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
 import { icon } from "./ui.js";
-import { safeHref } from "./links.js";
+import { safeHref, runsScript } from "./links.js";
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
@@ -99,6 +99,7 @@ export function createEditor(root, opts = {}) {
     if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
     if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
     if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>`;
+    else if (r.link) h = `<span data-off="${escHtml(r.link)}" title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
     return h;
   }
 
@@ -386,6 +387,7 @@ export function createEditor(root, opts = {}) {
           case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) k.link = c.dataset.href || c.getAttribute("href"); break;
           case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
         }
+        if (c.dataset.off) k.link = c.dataset.off;
         if (c.dataset.c) k.color = c.dataset.c;
         if (c.dataset.bg) k.bg = c.dataset.bg;
         if (c.dataset.font) k.font = c.dataset.font;
@@ -1869,7 +1871,7 @@ export function htmlToMarkdown(html) {
         if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
         if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
         if (tag === "CODE") k.code = true;
-        if (tag === "A" && safeHref(c.getAttribute("href"))) k.link = c.getAttribute("href");
+        if (tag === "A" && c.getAttribute("href")?.trim() && !runsScript(c.getAttribute("href"))) k.link = c.getAttribute("href");
         if (tag === "BR") { out.push({ ...mk, text: "\n" }); continue; }
         if (tag === "IMG" || tag === "SCRIPT" || tag === "STYLE") continue;
         if (c.matches?.("input[type=checkbox]")) continue;

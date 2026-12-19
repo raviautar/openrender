@@ -5,7 +5,7 @@ import { FILLS, INKS, SHAPES } from "./board-ops.js";
 import { roundedPath, midpoint, boundsOfPoints } from "./board-geom.js";
 import { stickerSvg } from "./stickers.js";
 import { icon } from "./ui.js";
-import { webHref } from "./links.js";
+import { safeHref } from "./links.js";
 import { fillRich, hasRefs } from "./wb-refs.js";
 import { DELETED } from "./page-refs.js";
 
@@ -124,7 +124,7 @@ function textDiv(text, it = {}, ctx = {}) {
   t.className = "wb-txt";
   const lines = String(text || "").split("\n");
   const pageOf = ctx.page || (() => null);
-  const href = webHref(it.link);
+  const href = safeHref(it.link);
   const words = (s, host) => {
     if (hasRefs(s)) {
       const h = href ? Object.assign(document.createElement("a"), { className: "wb-link", href, target: "_blank", rel: "noopener noreferrer" }) : host;
