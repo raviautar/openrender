@@ -56,6 +56,7 @@ async function open({ motion = start(), ctx = {}, A = {}, problems = null } = {}
   await until(() => page._state.boxes.length);
   return { page, S: page._state, sync: page._sync, srv, log, view: document.querySelector(".mo-view"), root: document.querySelector("#motion-stage") };
 }
+globalThis.CSS ||= { escape: (s) => String(s).replace(/["\\]/g, "\\$&") };
 const until = async (ok, what = "it happened") => { for (let i = 0; i < 300; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 5)); } assert.fail(`never: ${what}`); };
 const rest = () => new Promise((r) => setTimeout(r, 40));
 const ev = (type, x, y, more = {}) => ({ type, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true, preventDefault: noop, stopPropagation: noop, stopImmediatePropagation: noop, ...more });
@@ -243,4 +244,28 @@ test("what goes wrong in it is said, and can be sent to the agent", async () => 
   assert.match(p.textContent, /stopped with an error/);
   p.onclick({ target: p.querySelector('[data-p="fix"]') });
   assert.match(said[0], /Fix this animation/);
+});
+
+test("by keyboard: Tab goes along the scene's things, a scene is taken on the timeline, and the focus stays", async (t) => {
+  const { S, view, sync } = await open(), press = (el, k, more = {}) => { const e = { type: "keydown", key: k, code: "", shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, bubbles: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation: noop, stopImmediatePropagation: noop, ...more }; el.dispatchEvent(e); return e; };
+  const proto = Object.getPrototypeOf(Object.getPrototypeOf(view)), P = Object.hasOwn(proto, "focus") ? proto : Object.getPrototypeOf(view), was = P.focus;
+  P.focus = function () { document.activeElement = this; };
+  t.after(() => { P.focus = was; document.activeElement = body; });
+  view.focus();
+  press(view, "Tab");
+  await until(() => S.sel?.id === "box", "the first thing");
+  press(view, "Tab");
+  await until(() => S.sel?.id === "title", "the next");
+  press(view, "Tab", { shiftKey: true });
+  await until(() => S.sel?.id === "box", "and back");
+  press(view, "ArrowDown", { altKey: true });
+  await until(() => sync.m.scenes[0].elements[1].id === "box", "its place in the order");
+  const block = () => document.querySelector('.mt-b[data-scene="two"]');
+  assert.equal(block().getAttribute("tabindex"), "0");
+  block().focus();
+  press(block(), "Enter");
+  await until(() => S.sel?.kind === "scene" && S.sel.id === "two");
+  await rest();
+  assert.ok(document.activeElement === block(), "drawn anew, and still where the keyboard is");
+  assert.equal(block().getAttribute("aria-pressed"), "true");
 });

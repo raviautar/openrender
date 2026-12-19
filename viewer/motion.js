@@ -6,6 +6,7 @@
 import { icon, esc, toast, openMenu, openDialogOrMenu, artifactFileUrl, relTime, store, promptDialog } from "./ui.js";
 import { K, pressed, openShortcuts } from "./keys.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
+import { initKeyboard } from "./keyboard.js";
 import { keepTouchFocus } from "./pinch.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { detailsItems, handoffItem } from "./details.js";
@@ -35,6 +36,7 @@ export async function startMotion(A, ctx = {}) {
   const readNow = async () => { const r = await fetch(version ? `${base}?version=${enc(version)}` : base), j = await r.json().catch(() => null); if (!r.ok || !j) throw new Error(j?.error || `${r.status} ${r.statusText}`); return j; };
 
   const S = { t: 0, playing: false, sel: null, key: null, open: null, boxes: [], drawn: 0, problems: {}, loop: store("oa-motion-loop") === "on", muted: store("oa-motion-muted") === "on", full: false, text: null, z: 1, paper: { x: 0, y: 0 }, n: 0, ready: false, bad: {}, pictures: new Map(), fonts: [], closed: "" };
+  let KB = null;
   const on = { view: new Set(), render: new Set() };
   const fire = (what) => { for (const fn of on[what]) fn(); };
 
@@ -271,8 +273,8 @@ export async function startMotion(A, ctx = {}) {
   }
   function saying() { if (!S.built) return; const s = sync.state.state, el = $(".mo-state", bar); if (el) el.textContent = s === "waiting" ? "Not saved yet" : s === "saving" ? "Saving…" : ""; }
   const edit = (ops, o) => { if (ro() || !ops?.length) return false; return sync.edit(ops, o); };
-  function undo() { S.text?.done(false); sync.undo(); buttons(); }
-  function redo() { sync.redo(); buttons(); }
+  function undo() { S.text?.done(false); if (sync.undo()) KB?.speaker.note("Undid a change"); buttons(); }
+  function redo() { if (sync.redo()) KB?.speaker.note("Redid a change"); buttons(); }
 
   // ---------- what is selected
 
@@ -294,6 +296,7 @@ export async function startMotion(A, ctx = {}) {
     if (!quiet || t) { tl.render(); props.render(); drawOver(); }
     buttons();
     if (t && !quiet) setTimeout(() => tl.reveal(), 40);
+    KB?.speaker.update();
   }
   // [from, to, when it is there whole], from the start of the animation.
   function spanOfSel(sel) {
@@ -631,6 +634,33 @@ export async function startMotion(A, ctx = {}) {
     if (is.has("back")) return go(() => act("back"));
     if (is.has("in") && !e.target.closest?.("button, a")) return go(() => words(S.sel));
   });
+  // By keyboard (keyboard.js): Tab goes along the things of the scene in the order they come in, with what is over and
+  // under them all; one that isn't in the picture yet is gone to in time.
+  const WORDS = { text: "Text", shape: "Shape", image: "Picture", video: "Video", svg: "Drawing", group: "Group", code: "Code" };
+  function level() {
+    const s = placeOf(m(), openScene()), list = [...(s.scene?.elements || []).map((e) => [e, spanOf(e, { scene: s }).from]), ...[...(m().under || []), ...(m().over || [])].map((e) => [e, 1e6])].filter(([e]) => e.type !== "group" && !e.hidden);
+    const items = list.map(([e, t], i) => [e.id, t, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([id]) => id);
+    return { items, at: S.sel?.kind === "el" ? items.indexOf(S.sel.id) : -1 };
+  }
+  const selBox = () => { const x = S.sel?.kind === "el" && S.boxes.find((q) => q.id === S.sel.id); if (!x) return null; const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => at(x.m, x.x + i * x.w, x.y + j * x.h)), l = Math.min(...c.map((p) => p.x)), t = Math.min(...c.map((p) => p.y)); return { x: l, y: t, w: Math.max(...c.map((p) => p.x)) - l, h: Math.max(...c.map((p) => p.y)) - t }; };
+  KB = initKeyboard({
+    kind: "motion", stage: view, level, pick: (id) => { pause(); select({ kind: "el", id }, { at: "in" }); },
+    off: () => S.full || !!version || body.classList.contains("vh-viewing"), typing: () => !!S.text, holds: () => !!S.sel,
+    into() { if (!S.sel) { const id = level().items[0]; if (id) select({ kind: "el", id }, { at: "in" }); return !!id; } if (ro() || (S.sel.kind === "el" && thing(S.sel).type !== "text")) return false; words(S.sel, { touch: false }); return true; },
+    up() { if (!S.sel) return false; const p = S.sel.kind === "el" && thing(S.sel).parent; select(p ? { kind: "el", id: p } : null); return true; },
+    menu() { const r = view.getBoundingClientRect(), b0 = selBox(), p = b0 ? toView({ x: b0.x + b0.w / 2, y: b0.y + b0.h / 2 }) : { x: r.width / 2, y: r.height / 2 }; menu(S.sel, r.left + Math.max(8, Math.min(r.width - 8, p.x)), r.top + Math.max(8, Math.min(r.height - 8, p.y))); },
+    order(dir) { if (ro() || S.sel?.kind !== "el") return; const f = findEl(m(), S.sel.id); edit([{ op: "el.move", el: S.sel.id, to: Math.max(0, f.at + dir) }]); },
+    comment() { if (S.sel?.kind !== "el") return false; commentOn(S.sel); return true; },
+    tell() {
+      const x = S.sel && thing(S.sel);
+      if (!x) return null;
+      if (S.sel.kind !== "el") return { key: `${S.sel.kind} ${S.sel.id}`, name: S.sel.kind === "scene" ? `Scene “${x.name || x.id}”` : S.sel.kind === "caption" ? `Caption “${x.text}”` : `Sound “${x.name || x.id}”`, nth: S.sel.kind === "scene" ? `${m().scenes.indexOf(x) + 1} of ${m().scenes.length}` : "", more: S.sel.kind === "scene" ? `${x.length} seconds` : "" };
+      const l = level(), f = findEl(m(), x.id), s = placeOf(m(), f.place), sp = spanOf(x, { scene: s }), r1 = (v) => Math.round((s.start + v) * 10) / 10;
+      return { key: `el ${x.id}`, box: selBox(), name: x.type === "text" ? `Text “${nameOf(x)}”` : x.name ? `${WORDS[x.type]} “${x.name}”` : nameOf(x), nth: l.at < 0 ? "" : `${l.at + 1} of ${l.items.length}`, more: [`from ${r1(sp.from)} to ${r1(sp.leave)} seconds`, x.hidden && "hidden"].filter(Boolean).join(", ") };
+    },
+    quiet: () => S.playing || sync.dragging || !!S.text,
+  });
+  on.render.add(KB.speaker.update);
   function nudgeKey(d, by) {
     const t = Math.max(0, snapFrame(d.t + by, m().fps)), s = d.camera ? m().scenes.find((x) => x.id === d.id).camera : findEl(m(), d.id).el, place = placeOf(m(), d.camera ? d.id : findEl(m(), d.id).place);
     const ops = d.props.map((p) => { const k = s.keys?.[p]?.find((q) => Math.abs(timeOf(q[0], place) - d.t) < 0.5 / m().fps); return k && { op: "key.move", [d.camera ? "scene" : "el"]: d.id, prop: p, t: k[0], to: t }; }).filter(Boolean);

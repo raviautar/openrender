@@ -33,7 +33,7 @@ export function createTimeline({ root, get, act }) {
 
   // ---------- drawing
 
-  const block = (cls, data, a, b, html, extra = "") => `<div class="mt-b ${cls}" ${data} style="left:${x(a).toFixed(1)}px;width:${Math.max(3, x(b - a)).toFixed(1)}px${extra}">${html}</div>`;
+  const block = (cls, data, a, b, html, extra = "") => `<div class="mt-b ${cls}" ${data}${data.includes("role=") ? ` tabindex="0" aria-pressed="${/ on\b/.test(cls)}"` : ""} style="left:${x(a).toFixed(1)}px;width:${Math.max(3, x(b - a)).toFixed(1)}px${extra}">${html}</div>`;
   const row = (cls, name, lane, attrs = "") => `<div class="mt-row ${cls}" ${attrs}>${nameW() ? `<div class="mt-name">${name}</div>` : ""}<div class="mt-lane">${lane}</div></div>`;
   const grips = (on) => (on ? '<i class="mt-g l" data-edge="start"></i><i class="mt-g r" data-edge="end"></i>' : "");
   const diamond = (t, o, on) => `<i class="mt-k${on ? " on" : ""}" data-key="${o.t}" data-props="${esc(o.props.join(" "))}" style="left:${x(t).toFixed(1)}px"></i>`;
@@ -72,11 +72,15 @@ export function createTimeline({ root, get, act }) {
       const p = heard.find((h) => h.id === s.id), at = placed(s, L, "at") ?? 0, len = p ? (p.open && !p.loop && g.lasts(s.src) ? Math.min(p.length, g.lasts(s.src) - p.start) : p.length) : 0.5;
       out.push(row("mt-sound", `${icon("sound", 14)}<span>${esc(s.name || "Sound")}</span>`, block(`snd${picked("sound", s.id) ? " on" : ""}${g.bad?.[s.src] ? " bad" : ""}`, `data-sound="${esc(s.id)}" data-length="${len}" role="button" aria-label="${esc(`Sound: ${s.name || s.id}`)}"`, at, at + Math.max(0.05, len), `${wave(g.peaks(s.src, 400), p, len, g.lasts(s.src))}<b>${esc(g.bad?.[s.src] || s.name || "Sound")}</b>${grips(can)}`)));
     }
+    // The rows are drawn anew: what had the focus has it again.
+    const had = inner.contains(document.activeElement) && document.activeElement !== inner ? focusKey(document.activeElement) : null;
     inner.style.width = `${nameW() + x(L.total) + PAD}px`;
     inner.innerHTML = `${out.join("")}<div class="mt-head" style="left:${nameW()}px"><i></i></div>`;
     if (drag?.over != null) { const at = L.scenes[drag.over]?.start ?? L.total; inner.insertAdjacentHTML("beforeend", `<div class="mt-drop" style="left:${(nameW() + x(at)).toFixed(1)}px"></div>`); }
+    if (had) inner.querySelector(had)?.focus({ preventScroll: true });
     time(g.t);
   }
+  const focusKey = (el) => { for (const k of ["hide", "mark", "scene", "caption", "sound"]) if (el.dataset[k] != null) return `[data-${k}="${CSS.escape(el.dataset[k])}"]`; return el.dataset.el != null ? `button[data-el="${CSS.escape(el.dataset.el)}"]` : null; };
   function keysOf(keys, place) {
     const by = [];
     for (const [p, list] of Object.entries(keys || {})) for (const k of list) { const t = timeOf(k[0], place), o = by.find((q) => near(q.t, t)); if (o) o.props.push(p); else by.push({ t, props: [p] }); }
@@ -86,7 +90,7 @@ export function createTimeline({ root, get, act }) {
   function element(e, place, where, depth, g, can) {
     const s = spanOf(e, { scene: place }), w = windows(e, s, 1), on = g.sel?.kind === "el" && g.sel.id === e.id, a = place.start, all = keysOf(e.keys, place);
     const soft = (f, u) => (u > f ? `<i class="mt-f" style="left:${x(f - s.from).toFixed(1)}px;width:${x(u - f).toFixed(1)}px"></i>` : "");
-    const name = `<button type="button" class="mt-el" data-el="${esc(e.id)}" style="padding-left:${8 + depth * 12}px">${icon({ text: "text", shape: e.shape === "ellipse" ? "ellipse" : e.shape === "line" ? "line" : "rect", image: "image", video: "play", svg: "image", group: "layers", code: "code" }[e.type], 14)}<span>${esc(nameOf(e))}</span>${LAYERS.includes(where) ? `<small>${where === "over" ? "over all" : "under all"}</small>` : ""}</button>${can ? `<button type="button" class="mt-eye" data-hide="${esc(e.id)}" aria-pressed="${!!e.hidden}" aria-label="${e.hidden ? "Show it" : "Hide it"}">${icon(e.hidden ? "eyeOff" : "eye", 14)}</button>` : ""}`;
+    const name = `<button type="button" class="mt-el" data-el="${esc(e.id)}" aria-pressed="${on}" style="padding-left:${8 + depth * 12}px">${icon({ text: "text", shape: e.shape === "ellipse" ? "ellipse" : e.shape === "line" ? "line" : "rect", image: "image", video: "play", svg: "image", group: "layers", code: "code" }[e.type], 14)}<span>${esc(nameOf(e))}</span>${LAYERS.includes(where) ? `<small>${where === "over" ? "over all" : "under all"}</small>` : ""}</button>${can ? `<button type="button" class="mt-eye" data-hide="${esc(e.id)}" aria-pressed="${!!e.hidden}" aria-label="${e.hidden ? "Show it" : "Hide it"}">${icon(e.hidden ? "eyeOff" : "eye", 14)}</button>` : ""}`;
     let html = row(`mt-elrow${on ? " on" : ""}${e.hidden ? " off" : ""}`, name, block(`el t-${e.type}`, `data-el="${esc(e.id)}"`, a + Math.min(s.from, s.leave), a + Math.max(s.leave, s.from + 0.05), `${soft(w.in.start, w.in.end)}${soft(w.out.start, w.out.end)}${grips(can)}`) + (on ? "" : all.map((o) => diamond(a + o.t, o, false)).join("")), `data-row="${esc(e.id)}"`);
     // The one selected has a row for each thing that moves.
     if (on) for (const p of Object.keys(e.keys || {})) html += row("mt-prop", `<span style="padding-left:${26 + depth * 12}px">${esc(propName(p))}</span>`, `<i class="mt-l" style="left:${x(a + Math.min(...e.keys[p].map((k) => timeOf(k[0], place)))).toFixed(1)}px;width:${x(Math.max(...e.keys[p].map((k) => timeOf(k[0], place))) - Math.min(...e.keys[p].map((k) => timeOf(k[0], place)))).toFixed(1)}px"></i>${keysOf({ [p]: e.keys[p] }, place).map((o) => diamond(a + o.t, o, isOn(g, "el", e.id, o))).join("")}`, `data-row="${esc(e.id)}"`);
@@ -220,6 +224,13 @@ export function createTimeline({ root, get, act }) {
     if (hide) act.hide(hide.dataset.hide);
     else if (mark) act.mark(mark.dataset.mark);
     else if (e.detail === 0 && e.target.closest(".mt-el")) act.select({ kind: "el", id: e.target.closest(".mt-el").dataset.el }, { at: "in" });      // by keyboard
+  });
+  // A scene, a caption or a sound by keyboard: Return or Space takes it; Return again, on the one taken, opens its words.
+  scroll.addEventListener("keydown", (e) => {
+    const b = e.target.matches?.(".mt-b[tabindex]") && e.target, d = b && whatAt(e), { sel } = get();
+    if (!d || !["Enter", " "].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (sel?.kind === d.what && sel.id === d.id)) return;
+    e.preventDefault(); e.stopPropagation();
+    act.select(selOf(d), { at: "in" });
   });
   scroll.addEventListener("contextmenu", (e) => { const d = whatAt(e); if (!d) return; e.preventDefault(); act.select(selOf(d), { still: true, key: d.what === "key" ? { props: d.props, t: d.t } : null }); act.menu(selOf(d), e.clientX, e.clientY); });
   // Pinch, or ⌘ with the wheel: the time gets wider where the mouse is.
