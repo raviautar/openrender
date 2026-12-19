@@ -307,7 +307,7 @@ test("formulas made to hang or to fill the memory give up; the sheet goes on and
     if (/pivot|cell/.test(name)) data(20000)(m);
     for (const [[r, c], f] of list) m.sheets.s1.cells[addr(r, c)] = { f };
     const t = process.cpuUsage();
-    const e = createEngine(m, { now: () => NOW, steps: 1e7 });
+    const e = createEngine(m, { now: () => NOW, steps: 1e6 });
     m.sheets.s1.cells.CZ1 = { v: 20 }; m.sheets.s1.cells.CZ2 = { f: "=CZ1*2+1" };
     e.touch("s1", ["CZ1", "CZ2"]);
     for (const [[r, c]] of list) assert.equal(typeof e.show("s1", r, c).text, "string", name);

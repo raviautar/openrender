@@ -206,7 +206,7 @@ def("RANDARRAY", "[rows], [columns], [min], [max], [whole_numbers]", "A grid of 
   const rows = Math.trunc(R), cols = Math.trunc(C);
   if (rows < 0 || cols < 0 || rows * cols > MOST_CELLS || lo > hi || (whole && !(Number.isInteger(lo) && Number.isInteger(hi)))) return E.VALUE;
   if (!rows || !cols) return E.CALC;
-  X.step(rows * (cols * 8 + 4));
+  X.step(rows * (cols * 20 + 4));
   return Array.from({ length: rows }, () => Array.from({ length: cols }, () => (whole ? randInt(lo, hi, X) : lo + X.rand() * (hi - lo))));
 }), { volatile: true });
 
@@ -297,7 +297,7 @@ def("MUNIT", "size", "A square matrix with ones on its diagonal.", (a, X) => {
   const v = toNum(scalar(a[0], X), X.locale), n = isErr(v) ? 0 : Math.trunc(v);
   if (isErr(v)) return v;
   if (n < 1 || n * n > MOST_CELLS) return E.VALUE;
-  X.step(n * n);
+  X.step(n * n * 10);
   return unit(n);
 });
 

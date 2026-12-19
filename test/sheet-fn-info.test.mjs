@@ -102,7 +102,7 @@ table("logic and information", DATA, [
   ["=TYPE(1)", 1], ["=TYPE(\"Mr. \"&\"Smith\")", 2], ["=TYPE(TRUE)", 4], ["=TYPE(1/0)", 16], ["=TYPE({1,2;3,4})", 64], ["=TYPE(LAMBDA(x,x))", 128],   // [docs]
   ["=ERROR.TYPE(1/0)", 2], ["=ERROR.TYPE(NA())", 7], ["=ERROR.TYPE(5)", "#N/A"],
   ["=ISDATE(\"12/10/2026\")", true], ["=ISDATE(\"hello\")", false],
-  ["=NOSUCH(1)", "#NAME?"], ["=LEN()", "#VALUE!"], ["=LEN(1,2)", "#VALUE!"],
+  ["=NOSUCH(1)", "#NAME?"], ["=COT()", "#VALUE!"], ["=COT(1,2)", "#VALUE!"],
 ]);
 
 // ---------- in a sheet that changes

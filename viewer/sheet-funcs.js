@@ -24,7 +24,7 @@ def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { let m = n
 function tally(args, X, is, own = is) {
   let k = 0;
   for (const a of args) {
-    if (isRef(a) || Array.isArray(a)) { for (const row of toArr(a, X)) for (let i = 0; i < row.length; i++) if (is(row[i])) k++; } else if (own(a === null ? 0 : a)) k++;
+    if (isRef(a) || Array.isArray(a)) { for (const row of toArr(a, X)) for (let i = 0; i < row.length; i++) if (is(row[i])) k++; } else if (own(a)) k++;
   }
   return k;
 }
@@ -58,9 +58,10 @@ def("PI", "", "The number π.", () => Math.PI);
 
 // Conditional sums and counts
 // The cells SUMIF adds: from sum_range's first cell, as many as the tested range has (the engine's depsOf reads the same).
+const tested = (v, X) => { const t = toArr(v, X); X.step(t.length * (t[0]?.length || 0)); return t; };
 const resized = (to, like) => (isRef(to) && isRef(like) ? new Ref(to.sheet, to.r1, to.c1, to.r1 + like.rows - 1, to.c1 + like.cols - 1) : to);
 def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const r = toArr(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
+  const r = tested(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
   let t = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") t += v; }
   return t;
@@ -73,7 +74,7 @@ def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds 
   return t;
 }));
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const r = toArr(a[0], X), test = criterion(scalar(a[1], X), X.locale);
+  const r = tested(a[0], X), test = criterion(scalar(a[1], X), X.locale);
   let k = 0;
   for (const row of r) for (const v of row) if (test(v)) k++;
   return k;
@@ -87,7 +88,7 @@ def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cel
   return k;
 }));
 def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const r = toArr(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
+  const r = tested(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
   let t = 0, k = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") { t += v; k++; } }
   return k ? t / k : E.DIV0;
@@ -104,7 +105,6 @@ lazily("IF", "condition, value_if_true, [value_if_false]", "One value when the c
   return isErr(b) ? b : b ? a[1].get() : a[2] ? a[2].get() : false;
 });
 lazily("IFS", "condition1, value1, [condition2, value2, …]", "The value for the first condition that holds.", (a, X) => {
-  if (a.length % 2) return E.VALUE;
   for (let i = 0; i + 1 < a.length; i += 2) {
     const c = a[i].get();
     if (many(c)) { const rest = a.slice(i).map((x, k) => (k ? x.get() : c)); return lift((v) => { for (let k = 0; k < v.length; k += 2) { const b = toBool(v[k]); if (isErr(b)) return b; if (b) return v[k + 1]; } return E.NA; }, rest.length)(rest, X); }
@@ -115,7 +115,7 @@ lazily("IFS", "condition1, value1, [condition2, value2, …]", "The value for th
 const unless = (bad) => (a, X) => { const v = a[0].get(); return many(v) ? lift(([x, y]) => (bad(x) ? y ?? 0 : x), 2)([v, a[1].get()], X) : bad(scalar(v, X)) ? a[1].get() ?? 0 : v; };
 lazily("IFERROR", "value, value_if_error", "The value, or another when it is an error.", unless(isErr));
 lazily("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", unless((v) => v === E.NA));
-const bools = (a, X) => { const out = []; for (const { v, ref } of each(a, X)) { if (isErr(v)) return v; if (ref && (v == null || typeof v === "string")) continue; const b = toBool(v); if (isErr(b)) return b; out.push(b); } return out; };
+const bools = (a, X) => { const out = []; for (const { v, ref } of each(a, X, null)) { if (isErr(v)) return v; if (ref && (v == null || typeof v === "string")) continue; const b = toBool(v); if (isErr(b)) return b; out.push(b); } return out; };
 def("AND", "logical1, [logical2, …]", "TRUE when every argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.every(Boolean) : E.VALUE; });
 def("OR", "logical1, [logical2, …]", "TRUE when any argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.some(Boolean) : E.VALUE; });
 def("XOR", "logical1, [logical2, …]", "TRUE when an odd number of arguments are true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.filter(Boolean).length % 2 === 1 : E.VALUE; });
@@ -139,8 +139,8 @@ def("NA", "", "The error #N/A.", () => E.NA);
 const count = (n, X) => { X.step(n * 4); return Array.from({ length: n }, (_, i) => i); };
 def("ROWS", "range", "How many rows the range has.", (a, X) => (isRef(a[0]) ? a[0].rows : toArr(a[0], X).length));
 def("COLUMNS", "range", "How many columns the range has.", (a, X) => (isRef(a[0]) ? a[0].cols : toArr(a[0], X)[0]?.length || 0));
-def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : count(a[0].rows, X).map((r) => [a[0].r1 + r + 1])));
-def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [count(a[0].cols, X).map((c) => a[0].c1 + c + 1)]));
+def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : count(X.size(a[0]).rows, X).map((r) => [a[0].r1 + r + 1])));
+def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [count(X.size(a[0]).cols, X).map((c) => a[0].c1 + c + 1)]));
 
 // Lookups
 def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first column and gives the value in another column.", spread((i) => i === 0 || i === 2, (a, X) => {
@@ -197,7 +197,8 @@ def("MATCH", "search_key, range, [type]", "The position of a value in a row or c
   const i = lookupIn(list, key, type > 0 ? 1 : type < 0 ? -1 : 0);
   return i < 0 ? E.NA : i + 1;
 }));
-def("INDEX", "range, row, [column]", "The value at a row and column of the range.", spread((i) => i === 1 || i === 2, (a, X) => {
+def("INDEX", "range, row, [column], [area]", "The value at a row and column of the range.", spread((i) => i === 1 || i === 2, (a, X) => {
+  if (a[3] != null && toNum(scalar(a[3], X)) !== 1) return E.REF;       // there is one area
   const r = a[1] == null ? 0 : toNum(scalar(a[1], X)), c = a[2] == null ? 0 : toNum(scalar(a[2], X));
   if (firstErr(r, c)) return firstErr(r, c);
   if (isRef(a[0])) {
@@ -217,12 +218,12 @@ def("INDEX", "range, row, [column]", "The value at a row and column of the range
 }));
 
 // Text
-def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X)) { if (isErr(v)) return v; s += toStr(v, X.locale); if (s.length > 32767) return E.VALUE; } return s; });
+def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X, null)) { if (isErr(v)) return v; s += toStr(v, X.locale); if (s.length > 32767) return E.VALUE; } return s; });
 def("CONCATENATE", "value1, [value2, …]", "Joins values into one text.", (a, X) => F.CONCAT.fn(a, X));
 def("TEXTJOIN", "delimiter, ignore_empty, value1, [value2, …]", "Joins values with a delimiter between them.", (a, X) => {
   const d = textOf(a[0], X), skip = toBool(scalar(a[1], X));
   const parts = [];
-  for (const { v } of each(a.slice(2), X)) { if (isErr(v)) return v; const s = toStr(v, X.locale); if (skip && s === "") continue; parts.push(s); }
+  for (const { v } of each(a.slice(2), X, null)) { if (isErr(v)) return v; const s = toStr(v, X.locale); if (skip && s === "") continue; parts.push(s); }
   return parts.reduce((n, s) => n + s.length + d.length, 0) > 40000 ? E.VALUE : longest(parts.join(d));
 });
 def("LEFT", "text, [count]", "The first characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(0, k); }, 2));
@@ -313,7 +314,7 @@ def("SEQUENCE", "rows, [columns], [start], [step]", "A grid of numbers in order.
   const R = toNum(scalar(a[0], X)), C = a[1] == null ? 1 : toNum(scalar(a[1], X)), st = a[2] == null ? 1 : toNum(scalar(a[2], X)), sp = a[3] == null ? 1 : toNum(scalar(a[3], X));
   if (firstErr(R, C, st, sp)) return firstErr(R, C, st, sp);
   if (R < 1 || C < 1 || R * C > 1e6) return E.VALUE;
-  X.step(R * (C * 2 + 4));
+  X.step(R * (C * 20 + 4));
   const out = [];
   for (let r = 0; r < Math.trunc(R); r++) { const row = []; for (let c = 0; c < Math.trunc(C); c++) row.push(st + (r * Math.trunc(C) + c) * sp); out.push(row); }
   return out;
@@ -323,6 +324,7 @@ def("UNIQUE", "range, [by_column], [exactly_once]", "The rows without repeats.",
   const byCol = a[1] != null && toBool(scalar(a[1], X)) === true, once = a[2] != null && toBool(scalar(a[2], X)) === true;
   if (byCol) t = t[0].map((_, c) => t.map((r) => r[c]));
   const key = (row) => JSON.stringify(row.map((v) => (typeof v === "string" ? v.toLowerCase() : isErr(v) ? v.error : v)));
+  X.step(t.length * (10 + (t[0]?.length || 0)));
   const count = new Map();
   for (const row of t) count.set(key(row), (count.get(key(row)) || 0) + 1);
   const seen = new Set(), out = [];
@@ -340,6 +342,7 @@ def("SORT", "range, [sort_index], [order], [by_column]", "The rows in order: ord
   if (byCol) t = t[0].map((_, c) => t.map((r) => r[c]));
   const keys = idx.map((k, i) => [Math.trunc(k) - 1, (ord.length === 1 ? ord[0] : ord[i] ?? 1) < 0 ? -1 : 1]);
   if (keys.some(([k]) => k < 0 || k >= (t[0]?.length || 0))) return E.VALUE;
+  X.step(t.length * 8);
   t.sort((x, y) => {
     for (const [k, dir] of keys) {
       const p = x[k], q = y[k];
@@ -507,3 +510,7 @@ def("PIVOT", "column_field, kind, range, [kind, range, …]", "A pivot table: ro
 
 export const FUNCS = F;
 export const FUNC_NAMES = Object.keys(F).sort();
+
+// The functions there were before arguments were counted: a sheet may hold one with an argument too many or too few, and
+// its answer stays.
+for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI PMT IPMT PPMT PV FV NPER RATE NPV IRR SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW DATE YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF NETWORKDAYS SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;

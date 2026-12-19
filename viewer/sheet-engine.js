@@ -17,9 +17,11 @@
 // it shows #SPILL!. Cells that read spilled values are worked out again in a second pass, and so are formulas whose
 // cells are only known once they run (INDIRECT, OFFSET, A1:INDEX(...)): what they read is written down as they read it.
 //
-// Nothing a formula says can hang the page or the server. A formula has so many STEPS to take (an item made or a part
-// worked out is one, a cell read a half, a cell spilled fifty, a character kept one), all of them together ALL_STEPS; past that it shows #ERROR!. Calls of a LAMBDA go DEPTH deep,
-// then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
+// Nothing a formula says can hang the page or the server. A formula has so many STEPS to take and all of them together
+// ALL_STEPS; past that it shows #ERROR!. The room is for big honest sheets: a step is some 30 ns, and 50,000 lookups in
+// 100,000 rows fit, as what a formula does with the cells it names ends by itself. What can go on for ever counts LOOP times: a step inside a
+// LAMBDA or deep in names that name each other, and a cell made out of nothing that has to be kept. Calls of a LAMBDA
+// go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
@@ -28,7 +30,7 @@ import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, loc } from "./sh
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
-const MOST = 1e8, FEW_STEPS = 1e4, DEPTH = 200;
+const LOOP = 100, MOST = 1e8, FEW_STEPS = 2e5, DEPTH = 200, KEEP_CELLS = 1e7;
 // A formula out of steps, or a server out of time: no function may take it for an error of its own.
 class Stop extends Error {}
 // Functions that ask where a reference is, not what is in it: =ROW(A5) in A5 is no loop.
@@ -43,19 +45,20 @@ const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
 const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
   XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0) };
 
-// opts.steps: how many steps all formulas together may take. opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
+// opts.steps: how many steps inside LAMBDAs all formulas together may take (LOOP times as many outside them). opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
   const until = opts.until || 0;
   const inTime = () => { if (until && Date.now() > until) throw new Stop("the sheet takes too long to work out"); };
-  const ALL_STEPS = opts.steps || MOST, STEPS = ALL_STEPS / 5;
-  let left = STEPS, all = ALL_STEPS, since = 0, depth = 0;
+  const ALL_STEPS = (opts.steps || MOST) * LOOP, STEPS = ALL_STEPS / 5;
+  let left = STEPS, all = ALL_STEPS, since = 0, depth = 0, calls = 0;      // calls: the LAMBDAs at work, one inside another
   function step(n = 1) {
-    left -= n;
-    if (left < 0) throw new Stop();
     if (until && (since += n) > 1e5) { since = 0; inTime(); }
+    if (n > 1e7) n *= 20;             // an array this large has to fit in memory too
+    left -= calls || depth > 10 ? n * LOOP : n;
+    if (left < 0) throw new Stop();
   }
   // The steps of one formula: fewer once the sheet as a whole has had its share.
-  function begin() { left = all > 0 ? STEPS : FEW_STEPS; depth = 0; return left; }
+  function begin() { left = all > 0 ? STEPS : FEW_STEPS; depth = 0; calls = 0; return left; }
   const sheets = new Map();          // sid -> S
   let byName = new Map();            // lower name -> sid
   let names = new Map();             // lower name -> {sid, r1, c1, r2, c2} | null
@@ -277,21 +280,25 @@ export function createEngine(model, opts = {}) {
   const turned = (S, c1, c2 = c1) => { for (let c = c1; c <= c2; c++) S.news.set(c, (S.news.get(c) || 0) + 1); };
   function keeping(fn) { const was = reads; reads ||= new Map(); try { return fn(); } finally { reads = was; if (!was) kept = 0; } }
 
+  // A whole column or row, or most of one, goes as far as the sheet is filled.
+  function filled({ r1, c1, r2, c2 }, S) {
+    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.min(r2, Math.max(r1, S.maxR));
+    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.min(c2, Math.max(c1, S.maxC));
+    return { r2, c2 };
+  }
   function read(ref) {
     const S = sheets.get(ref.sheet);
     if (!S) return [[E.REF]];
-    let { r1, c1, r2, c2 } = ref;
-    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.min(r2, Math.max(r1, S.maxR));
-    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.min(c2, Math.max(c1, S.maxC));
-    const W = c2 - c1 + 1, H = r2 - r1 + 1;
-    step(H * W / 2);
+    const { r1, c1 } = ref, { r2, c2 } = filled(ref, S), W = c2 - c1 + 1, H = r2 - r1 + 1;
     // kept by where it starts, so A$1:A9 is the first part of A$1:A10, or A$1:A10 is it and one row more
     const key = reads && H * W > 32 && `${ref.sheet} ${r1} ${c1} ${c2}`, at = key && fresh(S, c1, c2);
     let had = key && reads.get(key);
     if (had && had.at !== at) had = null;
+    step(H * Math.min(W, 2) / 2);      // to go through them
     if (had && had.rows.length >= H) { step(had.text * H / had.rows.length); return had.rows.length === H ? had.rows : had.rows.slice(0, H); }
     const out = had ? had.rows.slice() : [];
     let text = had ? had.text : 0;
+    step((H - out.length) * W * 4);
     for (let r = r1 + out.length; r <= r2; r++) {
       const row = new Array(W);
       for (let c = c1; c <= c2; c++) { const v = valueAt(ref.sheet, r, c); if (typeof v === "string" && v.length > 64) text += v.length >> 5; row[c - c1] = v; }
@@ -309,6 +316,8 @@ export function createEngine(model, opts = {}) {
   let reading = null;        // the cells the formula at work reads that its text does not show
   const X = {
     read, step,
+    // the rows and columns a reference gives when it is read
+    size(ref) { const S = sheets.get(ref.sheet), { r2, c2 } = S ? filled(ref, S) : ref; return { rows: r2 - ref.r1 + 1, cols: c2 - ref.c1 + 1 }; },
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
@@ -377,8 +386,8 @@ export function createEngine(model, opts = {}) {
     if (depth >= DEPTH) return E.NUM;
     let scope = fn.scope;
     fn.params.forEach((p, i) => { scope = { name: p.name, value: i < args.length ? args[i] : OMITTED, up: scope }; });
-    depth++;
-    try { return ev(fn.body, fn.rec, scope); } finally { depth--; }
+    depth++; calls++;
+    try { return ev(fn.body, fn.rec, scope); } finally { depth--; calls--; }
   }
   function run(name, args) {
     if (!PEEK_FNS.has(name)) for (const a of args) if (Array.isArray(a)) step(a.length * (a[0]?.length || 0) / 2);
@@ -419,7 +428,7 @@ export function createEngine(model, opts = {}) {
         const get = (a) => (a.t === "blank" ? null : ev(a, rec, scope));
         if (!f) { const g = own ? own.value : names.get(n.name.toLowerCase()); return !g ? E.NAME : call(own ? g : g.ast ? ev(g.ast, rec) : E.NAME, n.args.map(get)); }
         const [min, max] = argRange(f);
-        if (n.args.length < min || n.args.length > max) return E.VALUE;
+        if (!f.loose && (n.args.length < min || n.args.length > max)) return E.VALUE;
         if (n.name === "LET") return letIn(n, rec, scope);
         if (n.name === "LAMBDA") {
           const params = n.args.slice(0, -1);
@@ -551,6 +560,13 @@ export function createEngine(model, opts = {}) {
   let working = new Set();           // the formulas of this pass
   function unsettled(deps, rec) { return precedents({ deps, sid: rec.sid, r: rec.r, c: rec.c }, working, rec).length > 0; }
 
+  // how many cells its ranges hold, as far as the sheets are filled
+  function cellsNamed(rec) {
+    let n = 0;
+    for (const d of rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps) { const S = sheets.get(d.sid); if (S) n += Math.max(0, Math.min(d.r2, S.maxR) - d.r1 + 1) * Math.max(0, Math.min(d.c2, S.maxC) - d.c1 + 1); }
+    return n;
+  }
+
   // Evaluate one formula; returns the cells whose shown value changed through its spill.
   function evaluate(rec, changed) {
     const S = sheets.get(rec.sid);
@@ -560,10 +576,11 @@ export function createEngine(model, opts = {}) {
     else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); }
     const old = rec.area;
     const oldArr = rec.arr, oldV = rec.v;
-    // what stays in memory: the cells it fills and the characters in them
-    let cost = out.arr ? out.arr.length * out.arr[0].length * 50 : 0;
-    for (const row of out.arr || [[out.v]]) for (const v of row) if (typeof v === "string" && v.length > 64) cost += v.length;
-    if (cost) { if (cost > all && cost > FEW_STEPS) out = { v: E.ERROR }; else all -= cost; }
+    // what stays in memory: the cells it fills, above all those that are no cells it names listed again, and their text
+    const fills = out.arr ? out.arr.length * out.arr[0].length : 0;
+    let cost = fills > 100 ? Math.max(0, fills - cellsNamed(rec)) * 50 * LOOP : 0;
+    for (const row of out.arr || [[out.v]]) for (const v of row) if (typeof v === "string" && v.length > 64) cost += v.length * LOOP / 4;
+    if ((cost > all && cost > FEW_STEPS) || fills + S.spills.size > KEEP_CELLS) out = { v: E.ERROR }; else all -= cost;
     // take back the old spill
     if (old) { for (let r = rec.r; r <= old.r2; r++) for (let c = rec.c; c <= old.c2; c++) if (r !== rec.r || c !== rec.c) { if (S.spills.get(KEY(r, c)) === rec) S.spills.delete(KEY(r, c)); } }
     unanchor(S, rec);
@@ -600,20 +617,36 @@ export function createEngine(model, opts = {}) {
 
   // ---------- recalculating
 
+  // the formulas being worked out, by sheet and column, from the top down
+  let laid = null, laidFor = null;
+  function byColumn(dirty) {
+    if (laidFor === dirty) return laid;
+    laid = new Map(); laidFor = dirty;
+    for (const p of dirty) {
+      let cols = laid.get(p.sid); if (!cols) laid.set(p.sid, (cols = new Map()));
+      const list = cols.get(p.c); if (list) list.push(p); else cols.set(p.c, [p]);
+    }
+    for (const cols of laid.values()) for (const list of cols.values()) list.sort((a, b) => a.r - b.r);
+    return laid;
+  }
   function precedents(rec, dirty, self = rec) {
     const out = [];
     for (const d of rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps) {
       const S = sheets.get(d.sid);
       if (!S) continue;
-      const area = (d.r2 - d.r1 + 1) * (d.c2 - d.c1 + 1);
-      if (area <= 64 || area <= dirty.size) {
-        const r2 = Math.min(d.r2, S.maxR), c2 = Math.min(d.c2, S.maxC);
+      const r2 = Math.min(d.r2, S.maxR), c2 = Math.min(d.c2, S.maxC);
+      if ((r2 - d.r1 + 1) * (c2 - d.c1 + 1) <= 64) {
         for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
           const p = S.cells.get(KEY(r, c));
           if (p && p.f && dirty.has(p)) out.push(p);
         }
       } else {
-        for (const p of dirty) if (p.sid === d.sid && p.r >= d.r1 && p.r <= d.r2 && p.c >= d.c1 && p.c <= d.c2) out.push(p);
+        const cols = byColumn(dirty).get(d.sid);
+        if (cols) for (const [c, list] of cols) if (c >= d.c1 && c <= c2) {
+          let lo = 0, hi = list.length;
+          while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].r < d.r1) lo = m + 1; else hi = m; }
+          for (; lo < list.length && list[lo].r <= r2; lo++) out.push(list[lo]);
+        }
       }
       const had = new Set(), look = (set) => { for (const a of set) if (a !== self && dirty.has(a) && !had.has(a) && over(a, d.r1, d.c1, d.r2, d.c2)) { had.add(a); out.push(a); } };
       const b1 = d.r1 >> 8, b2 = d.r2 >> 8;
@@ -624,6 +657,7 @@ export function createEngine(model, opts = {}) {
   }
 
   function order(dirty) {
+    laidFor = null;
     const state = new Map(), out = [];
     for (const start of dirty) {
       if (state.get(start)) continue;
@@ -727,7 +761,7 @@ export function createEngine(model, opts = {}) {
       }
       positions.push([sid, p.r, p.c]);
     }
-    for (const rec of vols) if (rec.costs < 1e6) dirty.add(rec);      // a heavy one waits for its own cells, or tick()
+    for (const rec of vols) if (rec.costs < 2e6) dirty.add(rec);      // a heavy one waits for its own cells, or tick()
     recalc(dirty, positions);
   }
 
@@ -811,10 +845,10 @@ export function createEngine(model, opts = {}) {
     const g = table && at && areaOf(table, rec);
     if (!g) return null;
     // a look at the column's number, in between whatever is being worked out; one that takes long gives no format
-    const was = [left, depth, X.here, reading];
+    const was = [left, depth, calls, X.here, reading];
     let k;
-    X.here = { sheet: rec.sid, r: rec.r, c: rec.c }; left = FEW_STEPS; depth = 0; reading = null;
-    try { k = Math.trunc(toNum(scalar(ev(at, rec), X))); } catch (e) { if (e instanceof Stop && left >= 0) throw e; k = 0; } finally { [left, depth, X.here, reading] = was; }
+    X.here = { sheet: rec.sid, r: rec.r, c: rec.c }; left = FEW_STEPS; depth = 0; calls = 0; reading = null;
+    try { k = Math.trunc(toNum(scalar(ev(at, rec), X))); } catch (e) { if (e instanceof Stop && left >= 0) throw e; k = 0; } finally { [left, depth, calls, X.here, reading] = was; }
     if (!(k >= 1)) return null;
     return n.name === "HLOOKUP" ? { ...g, r1: g.r1 + k - 1, r2: g.r1 + k - 1 } : { ...g, c1: g.c1 + k - 1, c2: g.c1 + k - 1 };
   }

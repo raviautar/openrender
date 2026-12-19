@@ -96,11 +96,11 @@ export function toBool(v) {
 }
 
 // Every value of the arguments, flat: from references and arrays as they are; direct arguments as given, and one left
-// out between commas is 0, as in Excel.
-export function* each(args, X) {
+// out between commas is gap: 0, as in Excel, or null where texts are joined.
+export function* each(args, X, gap = 0) {
   for (const a of args) {
     if (isRef(a) || isArr(a)) { for (const row of toArr(a, X)) for (const v of row) yield { v, ref: true }; }
-    else yield { v: a === null ? 0 : a, ref: false };
+    else yield { v: a === null ? gap : a, ref: false };
   }
 }
 // Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
@@ -113,7 +113,7 @@ export function eachNum(args, X, fn) {
       for (let r = 0; r < t.length; r++) for (let row = t[r], i = 0; i < row.length; i++) { const v = row[i]; if (typeof v === "number") fn(v); else if (isErr(v)) return v; }
       continue;
     }
-    if (a === undefined) continue;
+    if (a == null) continue;
     const n = toNum(a, X.locale);
     if (isErr(n)) return n;
     fn(n);
@@ -253,7 +253,9 @@ export function ifsCollect(args, X, from) {
   const pairs = [];
   for (let i = from; i + 1 < args.length; i += 2) {
     if (size(args[i]) !== size(args[0])) return E.VALUE;
-    pairs.push([toArr(args[i], X), criterion(scalar(args[i + 1], X), X.locale)]);
+    const t = toArr(args[i], X);
+    X.step(t.length * (t[0]?.length || 0));
+    pairs.push([t, criterion(scalar(args[i + 1], X), X.locale)]);
   }
   return pairs;
 }
