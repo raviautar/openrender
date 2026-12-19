@@ -10,7 +10,7 @@
 //   what shows with nothing selected, textStyle(info): [options, value, onChange] for the Text style field}
 // hooks: {onPanel(which), duplicate(), ask(text), exportBoard(file)}
 
-import { icon, esc, toast, placeUnder } from "./ui.js";
+import { icon, esc, decoded, toast, placeUnder } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
@@ -752,7 +752,7 @@ export function initPanel(host, hooks = {}) {
 
   // ---------- the design system a design or a deck uses: its tokens.css loads first in every board and slide
 
-  const artifactId = () => decodeURIComponent((location.pathname.match(/^\/a\/([^/]+)/) || [])[1] || "");
+  const artifactId = () => decoded((location.pathname.match(/^\/a\/([^/]+)/) || [])[1] || "");
   function systemSection(body) {
     const s = section(body, "Design system");
     s.classList.add("sp-ds");

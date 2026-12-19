@@ -3,14 +3,12 @@
 //
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
-import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide } from "./ui.js";
+import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide, decoded } from "./ui.js";
 import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
 import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
 
-// (A link can be typed with a % that is no address.)
-const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
   table: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'),
@@ -451,8 +449,7 @@ export function initDocBars(ctx) {
     }
     if (person) {
       // A person has no page to open: who it is, and taking it out again.
-      let name = person[1];
-      try { name = decodeURIComponent(name); } catch {}
+      const name = decoded(person[1]);
       const pc = openCard(linkEl, `<div class="lk-peek">${DI.at}<span class="lp-url">${esc(name)}</span><button type="button" class="icon-btn" data-a="remove" aria-label="Only their name" data-tip="Only their name">${icon("x", 14)}</button></div>`, "lk-card");
       pc.addEventListener("mousedown", (e) => e.preventDefault());
       pc.querySelector("[data-a]").addEventListener("click", () => { closeCard(); if (page.suggesting?.()) { toast("Switch to Editing to change the link"); return; } E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); });

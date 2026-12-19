@@ -7,7 +7,7 @@
 // agent's operations arrive on the event stream. Editing on a slide is the design editor's (inspect.js and
 // inspect-more.js): the slide is a board to it, and its writes go as slide.html. Presenting is present.js.
 
-import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom } from "./ui.js";
+import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
@@ -915,7 +915,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (focus) stage.focus({ preventScroll: true });
   }
   function fromHash() {
-    const m = /^#slide-(.+)$/.exec(decodeURIComponent(location.hash || ""));
+    const m = /^#slide-(.+)$/.exec(decoded(location.hash || ""));
     if (!m) return;
     const i = indexOf(m[1]);
     if (i >= 0 && i !== S.cur) go(i);
@@ -1708,7 +1708,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       try { S.deck = applyDeckOps(S.deck, b.ops).deck; } catch {}
       for (const o of htmlOps(b.ops)) { Object.assign(b.meta, { file: slides()[indexOf(o.slide ?? o.file)]?.file, html: o.html }); if (b.meta.file) goesOn(b); }
     }
-    const m = /^#slide-(.+)$/.exec(decodeURIComponent(location.hash || ""));
+    const m = /^#slide-(.+)$/.exec(decoded(location.hash || ""));
     const i = m ? indexOf(m[1]) : -1;
     if (i >= 0) S.cur = i;
     if (back.saved) toast("Saved what was left from your last visit.");
