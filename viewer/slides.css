@@ -222,16 +222,20 @@ body.notes-off #slide-notes { display: none; }
 /* ---------- presenting */
 
 .player { position: fixed; inset: 0; z-index: 200; background: #000; outline: 0; }
-.player .pl-stage { position: absolute; inset: 0; overflow: hidden; }
-.player.with-notes .pl-stage { bottom: 22vh; }
+.player .pl-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y pinch-zoom; }   /* a swipe sideways is ours */
+.player.with-notes .pl-stage { bottom: var(--pl-notes, 22vh); }
 .player .pl-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #000; }
 .player .pl-frame { position: absolute; inset: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: #fff; }
 .player .pl-frame.on { visibility: visible; }
 .player .pl-notes {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 22vh; box-sizing: border-box; overflow: auto; padding: 16px 28px 70px;
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--pl-notes, 22vh); box-sizing: border-box; overflow: auto; padding: 16px 28px 70px;
   background: #111; color: #e8eaf0; font: 18px/1.55 var(--sans); white-space: pre-wrap; border-top: 1px solid #222;
 }
 .player .pl-notes.empty { color: #7d8394; }
+.player .pl-say {
+  position: absolute; left: 50%; top: 16px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px);
+  padding: 10px 16px; border-radius: 10px; background: rgba(28, 30, 36, 0.94); color: #fff; font: 14px/1.45 var(--sans); pointer-events: none;
+}
 .player .pl-pill {
   position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 6px;
   border-radius: 22px; background: rgba(28, 30, 36, 0.88); color: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
@@ -248,9 +252,16 @@ body.notes-off #slide-notes { display: none; }
 .pl-count { min-width: 58px; text-align: center; font: 500 13.5px var(--sans); font-variant-numeric: tabular-nums; }
 .pl-sep { width: 1px; height: 20px; margin: 0 4px; background: rgba(255, 255, 255, 0.22); }
 
+/* A phone held sideways: the notes get a third of it, and the pill floats above them instead of taking their room. */
+@media (max-height: 500px) {
+  .player { --pl-notes: 34vh; }
+  .player .pl-notes { padding: 10px 20px; font-size: 16px; }
+  .player.with-notes .pl-pill { bottom: calc(var(--pl-notes) + 8px); }
+}
+
 /* ---------- the presenter window */
 
-body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8eaf0; font: 14px/1.45 var(--sans); overflow: hidden; }
+body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0f14; color: #e8eaf0; font: 14px/1.45 var(--sans); overflow: hidden; }
 #presenter { display: flex; flex-direction: column; height: 100%; }
 .pr-bar { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid #23262f; }
 .pr-bar .grow { flex: 1; }
@@ -272,6 +283,15 @@ body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8e
 .pr-notes { flex: 1; overflow: auto; padding: 12px 14px; border-radius: 8px; background: #171a22; font-size: 19px; line-height: 1.55; }
 .pr-notes .faint { color: #7d8394; }
 .pr-gone { padding: 40px; }
+/* A narrow window or a phone: one column that scrolls, the buttons in a row of their own. */
+@media (max-width: 720px) {
+  .pr-bar { flex-wrap: wrap; height: auto; padding: 10px 12px; }
+  .pr-bar .grow { flex: none; width: 100%; }
+  .pr-btn { flex: 1; justify-content: center; height: 44px; }
+  .pr-main { display: block; overflow: auto; padding: 12px; }
+  .pr-side { margin-top: 14px; }
+  .pr-notes { flex: none; overflow: visible; }
+}
 
 /* A phone: the slide thumbnails run in a row under the slide (tap one to go there; the current one shows its
    actions button, since a phone has no hover or right-click), and the speaker notes take less room. */

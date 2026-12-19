@@ -6,6 +6,7 @@ import { icon, esc, openMenu, closeMenu, toast, confirmDialog } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
+import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES } from "./sheet-ops.js";
 import { draftStore } from "./comment-drafts.js";
@@ -46,7 +47,7 @@ export function createSide(X) {
         els.set(ch.id, o);
         bindChart(el);
       }
-      const d = chartData(G.engine, G.sid, ch.range, G.hiddenRows, G.sheet());
+      const d = chartData(G.engine, G.sid, ch, G.hiddenRows, G.sheet(), G.model.sheets);
       const key = JSON.stringify([ch, d.labels, d.series, th]);
       if (key !== o.key || dirty) {
         o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h, ...th });
@@ -130,7 +131,7 @@ export function createSide(X) {
       const id = el.dataset.id;
       selectChart(id);
       openMenu(null, [
-        { label: "Go to cells", icon: "table", onSelect: () => { const ch = chartsOf().find((c) => c.id === id); if (ch) X.goTo(ch.range); } },
+        { label: "Go to cells", icon: "table", onSelect: () => { const ch = chartsOf().find((c) => c.id === id); const at = chartParts(ch?.range); if (at) X.goTo(partsText(at.slice(0, 1))); } },
         { label: "Ask agent", icon: "sparkle", onSelect: () => askChart(id) },
         { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copyChart(id) },
         { label: "Settings", icon: "sliders", onSelect: () => chartSettings(id) },
@@ -179,7 +180,7 @@ export function createSide(X) {
       const dated = d.labelCol && /\d{4}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\/|-/i.test(d.labels.join(" "));
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
-    const title = autoTitle(d, G.engine, G.sid);
+    const title = autoTitle(d);
     const out = apply([{ op: "chart.add", type, range: rangeText(g), title }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
@@ -206,12 +207,12 @@ export function createSide(X) {
     p.addEventListener("change", (e) => {
       const n = e.target.name;
       if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !["bar", "column", "stacked"].includes(e.target.value); }
-      if (n === "range") { if (parseRange(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9", { error: true }); }
+      if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
       if (n === "legend") set({ legend: e.target.checked });
       if (n === "stacked") set({ stacked: e.target.checked });
     });
-    p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape") { p.remove(); X.focusSink(); } });
+    p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape") { p.remove(); X.focusSink(); } });
     p.querySelector("[data-x]").addEventListener("click", () => { p.remove(); X.focusSink(); });
   }
 

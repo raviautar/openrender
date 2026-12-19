@@ -110,6 +110,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // ---------- the board as layers: the file's elements, matched with the live board's
 
   async function fetchText(file) {
+    if (D.boardText) return D.boardText(file);   // a deck's: words the server doesn't have yet are in it (slides.js)
     const res = await fetch(D.boardUrl(file), { cache: "no-store" });
     if (!res.ok) throw new Error(`could not read ${file} (${res.status})`);
     return res.text();

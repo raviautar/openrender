@@ -256,8 +256,8 @@ test("a slow list of tools stops with the page, and asking has a limit", async (
   await wait(400);
   c.abort();
   assert.equal(await gone, "gone");
-  let again;
-  for (const end = Date.now() + 8000; Date.now() < end; await wait(150)) {
+  let again;                              // the list itself would take 3 s
+  for (const end = Date.now() + 2000; Date.now() < end; await wait(100)) {
     again = await s.req("POST", `${s.base}/runtime/call`, { hash, server: "h", tool: "x" });
     if (again.json.code !== "busy") break;
   }

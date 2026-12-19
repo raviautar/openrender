@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import { contentHash } from "../lib/base.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
+import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
 // server written as localhost.
@@ -38,6 +39,11 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender archive <id> | openrender unarchive <id>   off the home page, kept and still found by search; or back
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
+  openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]
+                                           save it as a file (in Downloads): a design as html (one file that works with no
+                                           network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
+                                           whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
+  openrender import <file.zip> [title]     a design from a .zip that export source made; prints its id and URL
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
@@ -111,7 +117,7 @@ class CliError extends Error {}
 const CALL_MS = Number(process.env.OPENRENDER_CALL_MS) > 0 ? Number(process.env.OPENRENDER_CALL_MS) : 300000;
 const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes((() => { try { return new URL(BASE).hostname; } catch { return ""; } })());
 
-async function call(method, p, body, { raw = false, type } = {}) {
+async function call(method, p, body, { raw = false, type, file = false } = {}) {
   const at = p.split(/[?#]/)[0];
   if (new URL(p, "http://x").pathname !== at) throw new CliError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
   if (TOKEN && !LOCAL && BASE.startsWith("http:")) throw new CliError(`OPENRENDER_TOKEN would go to ${BASE} unencrypted; use its https address`);
@@ -132,6 +138,7 @@ async function call(method, p, body, { raw = false, type } = {}) {
     try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
     throw Object.assign(new CliError(msg), { status: res.status });
   }
+  if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
   return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
 }
 
@@ -418,6 +425,23 @@ async function main(argv) {
       process.stdout.write(buf);
       sayBase(contentHash(buf), "put");
       return;
+    }
+
+    case "export": {
+      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "to"].map((k) => [k, option(args, `--${k}`)]));
+      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]");
+      const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
+      let at, r;
+      try { r = await call("GET", exportUrl(a, { ...opt, format: args[1] }).url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
+      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
+    }
+
+    case "import": {
+      need(args, 1, "openrender import <file.zip> [title]");
+      let body;
+      try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
+      const r = await call("POST", importUrl(args.slice(1).join(" "), args[0], AGENT), body, { type: "application/zip" });
+      return show(r, imported(r, LINK + r.url));
     }
 
     case "kept": {

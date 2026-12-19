@@ -217,6 +217,7 @@ dialog.oa-dialog {
 dialog.oa-dialog::backdrop { background: rgba(14, 20, 34, 0.38); }
 dialog.oa-dialog h2 { margin: 0 0 6px; font: 600 16px/1.35 var(--sans); }
 dialog.oa-dialog p { margin: 0 0 18px; color: var(--muted); }
+dialog.oa-dialog .left-list { margin: -8px 0 18px; padding-left: 18px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 dialog.oa-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* a question a render's code raised (render-host.js) */

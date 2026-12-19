@@ -15,6 +15,7 @@
 import readline from "node:readline";
 import { start, publicBase, DEFAULT_PORT, defaultDataDir, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
+import { downloaded } from "./file-tools.mjs";
 
 // Nothing but protocol on stdout, whatever a library might print.
 console.log = console.info = console.debug = (...a) => console.error(...a);
@@ -136,7 +137,7 @@ const neverSent = (e) => ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREAC
 const broke = (e, ms = CALL_MS) => (timedOut(e) ? `OpenRender at ${base} gave no answer in ${Math.round(ms / 1000)} seconds` : `the connection to OpenRender at ${base} broke`);
 
 const client = {
-  async call(method, p, body, { raw = false, type, ms = CALL_MS } = {}) {
+  async call(method, p, body, { raw = false, type, file = false, ms = CALL_MS } = {}) {
     await whenReady();
     const send = async () => {
       const res = await fetch(base + p, {
@@ -150,6 +151,7 @@ const client = {
         try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
         throw Object.assign(new ToolError(msg), { status: res.status });
       }
+      if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
       return raw ? Buffer.from(await res.arrayBuffer()) : await res.json();
     };
     try { return await send(); } catch (e) {

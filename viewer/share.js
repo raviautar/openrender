@@ -1,8 +1,9 @@
 // OpenRender share and export: the Share dialog (who can open the link, Copy link, Export ›) and the exports
-// (a board or a page as PNG, taken by the server's Chrome; a board's HTML file).
+// (a board or a page as PNG, taken by the server's Chrome; a design's files are viewer/design-files.js).
 
 import { icon, esc, toast } from "./ui.js";
 import { K } from "./keys.js";
+import { designFileItems } from "./design-files.js";
 
 let info = null;
 export async function serverInfo() {
@@ -48,13 +49,16 @@ export async function exportPng(id, what, fallback = "export.png") {
 export async function exportDeck(id, query, fallback = "slides") {
   const i = await serverInfo();
   if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
-  const busy = toast("Exporting…", { ms: 120000 });
+  await download(id, query, fallback, () => toast("Exported"));
+}
+async function download(id, query, fallback, done) {
+  const busy = toast("Exporting…", { ms: 180000 });
   try {
     const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export?${new URLSearchParams(query)}`);
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
     save(await res.blob(), fileName(res, fallback));
     busy.remove();
-    toast("Exported");
+    done(res);
   } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
 }
 
@@ -76,16 +80,8 @@ function deckItems(ctx, i) {
   ];
 }
 
-export async function downloadBoardHtml(url, file) {
-  try {
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(res.statusText);
-    save(new Blob([await res.text()], { type: "text/html" }), file);
-  } catch (e) { toast(`Not downloaded: ${e.message}`, { error: true }); }
-}
-
 // The export items of the title menu and the Share dialog. ctx: {type, board(): the selected board or null,
-// boards(): every selected board, png(what, name), html(file)}
+// boards(): every selected board, page(): the page on show, png(what, name)}
 export async function exportItems(ctx) {
   const i = await serverInfo();
   if (ctx.type === "doc") return ctx.docItems(i);
@@ -102,7 +98,7 @@ export async function exportItems(ctx) {
       items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
       items.push({ label: "Whole design as PDF", icon: "download", desc: "Every page, one PDF page each", onSelect: () => ctx.png({ pdf: true }, "design.pdf") });
     }
-    items.push({ label: "Download artboard HTML", icon: "download", disabled: !board, tip: board ? undefined : "Select an artboard first", onSelect: () => ctx.html(board) });
+    items.push(...designFileItems(ctx, i, download));
   } else if (i.export) items.push({ label: "This page as PNG", icon: "image", onSelect: () => ctx.png({ page: ctx.page() }, "page.png") });
   return items;
 }

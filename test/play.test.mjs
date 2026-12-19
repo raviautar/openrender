@@ -190,3 +190,222 @@ test("a #play- link in a board names the board to play", async () => {
   assert.equal(boardNamed("Detail.dc.html", boards), "Detail.dc.html");
   assert.equal(boardNamed("Detail-copy", boards), "Detail-copy.dc.html");
 });
+
+// ---------- presenting a deck (viewer/present.js): the room's window and the presenter window, on a fake page each
+
+const deckSlides = ["a", "b", "c", "d", "e"].map((id) => ({ id, file: `slide-${id}.html`, notes: `Notes ${id}` }));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 20000) { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error(`waited too long: ${fn}`); await sleep(5); } }
+
+// A window with slide frames that say they are drawn after drawMs, and channels that take lag ms.
+const channels = new Set();
+let lag = 0;
+class Channel {
+  constructor(name) { this.name = name; this.fns = []; this.said = []; channels.add(this); }
+  addEventListener(_t, fn) { this.fns.push(fn); }
+  postMessage(m) {
+    this.said.push(m);
+    const data = JSON.parse(JSON.stringify(m));
+    for (const c of channels) if (c !== this && c.name === this.name) setTimeout(() => c.fns.forEach((fn) => fn({ data })), lag);
+  }
+  close() { channels.delete(this); }
+}
+function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {} } = {}) {
+  channels.clear();
+  lag = 0;
+  const { document: doc } = makeWindow();
+  const on = {};
+  const add = (t, fn) => { (on[t] ||= []).push(fn); }, remove = (t, fn) => { on[t] = (on[t] || []).filter((x) => x !== fn); };
+  const w = {
+    doc, opened: [],
+    $: (s) => doc.querySelector(s),
+    fire: (type, o = {}) => { for (const fn of [...(on[type] || [])]) fn({ type, preventDefault() {}, ...o }); },
+    key: (key, o = {}) => { for (const fn of [...(doc._listeners.get("keydown") || [])]) fn({ type: "keydown", key, preventDefault() {}, ...o }); },
+    click: (el, o = {}) => el.dispatchEvent({ type: "click", bubbles: true, timeStamp: performance.now(), clientX: 600, clientY: 100, ...o }),
+    count: () => w.$(".pl-count").textContent,
+  };
+  const create = doc.createElement.bind(doc);
+  doc.createElement = (t) => {
+    const e = create(t);
+    if (t === "iframe") {
+      e.contentWindow = { postMessage() {} };
+      Object.defineProperty(e, "src", { get: () => e._src, set(v) { e._src = v; setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "ready" } }); }, drawMs); } });
+    }
+    return e;
+  };
+  // Full screen as a browser does it: the element is there, then the page hears of it.
+  const root = Object.getPrototypeOf(doc.body);
+  delete root.requestFullscreen;
+  doc.fullscreenElement = null;
+  const change = (el) => { doc.fullscreenElement = el; for (const fn of doc._listeners.get("fullscreenchange") || []) fn({}); };
+  if (fullScreen) root.requestFullscreen = async function () { change(this); };
+  doc.exitFullscreen = async () => change(null);
+  doc.removeEventListener = (t, fn) => { doc._listeners.set(t, (doc._listeners.get(t) || []).filter((x) => x !== fn)); };
+  w.escape = () => change(null);
+  Object.assign(globalThis, {
+    document: doc, window: globalThis, addEventListener: add, removeEventListener: remove, BroadcastChannel: Channel,
+    ResizeObserver: class { observe() {} disconnect() {} }, matchMedia: (q) => ({ matches: !!media(q) }), screen: { width: 1440, height: 900 },
+    open: (...a) => { w.opened.push(a); return popup; }, close() {},
+  });
+  return w;
+}
+const P = await import("../viewer/present.js");
+const play = (o = {}) => P.openPlayer({ id: "x", deck: { slides: deckSlides }, w: 1920, h: 1080, start: "a", mode: "window", ...o });
+
+test("quick Next presses add up, and the show goes straight to the last one", async () => {
+  const went = [];
+  const w = P.walker({ count: 5, at: 0, show: async (i, dir) => { went.push([i, dir]); await sleep(10); } });
+  w.start();
+  w.step(1); w.step(1); w.step(1);
+  await until(() => went.length === 2);
+  await sleep(15);
+  assert.deepEqual(went, [[0, 1], [3, 1]]);
+  w.step(-1);
+  w.to(99);
+  await sleep(40);
+  assert.deepEqual(went.slice(2), [[2, -1], [4, 1]]);
+  w.step(1);
+  await sleep(15);
+  assert.equal(went.length, 4, "the end stays the end");
+});
+
+test("the presenter window: quick Next presses all count, and the room never goes back", async () => {
+  const w = show({ drawMs: 20 });
+  const room = play({ mode: "presenter" });
+  await until(() => w.count() === "1 / 5");
+  // The presenter's own page, talking to it over a slow channel.
+  const main = w.doc.createElement("div");
+  main.id = "presenter";
+  w.doc.body.append(main);
+  globalThis.location = { search: "?id=x&slide=a" };
+  const was = { fetch: globalThis.fetch, setInterval: globalThis.setInterval };
+  // A slide deleted since the show began: the room's slides count.
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ deck: { slides: deckSlides.filter((s) => s.id !== "c") }, w: 1920, h: 1080 }) });
+  globalThis.setInterval = () => 0;
+  await P.startPresenter();
+  Object.assign(globalThis, was);
+  lag = 30;
+  await until(() => w.$(".pr-count").textContent === "Slide 1 of 5");
+  const seen = [];
+  const next = w.$('#presenter [data-a="next"]');
+  for (let i = 0; i < 4; i++) { w.click(next); await sleep(15); seen.push(w.$(".pr-count").textContent); }
+  for (let i = 0; i < 30; i++) { await sleep(10); seen.push(w.$(".pr-count").textContent); }
+  assert.deepEqual([...new Set(seen)], ["Slide 2 of 5", "Slide 3 of 5", "Slide 4 of 5", "Slide 5 of 5"], "never back");
+  assert.equal(room.index, 4);
+  assert.equal(w.$(".pr-notes").textContent, "Notes e");
+  // The room's own keys still move the presenter.
+  w.key("ArrowLeft");
+  await until(() => w.$(".pr-count").textContent === "Slide 4 of 5");
+  room.close();
+});
+
+// A finger from one point to another on the slide, with others down too when told.
+function drag(w, x0, y0, x1, y1, { fingers = 1, click = false } = {}) {
+  const st = w.$(".pl-stage"), timeStamp = performance.now();
+  const at = (x, y) => Array.from({ length: fingers }, (_, i) => ({ clientX: x + i * 50, clientY: y }));
+  st.dispatchEvent({ type: "touchstart", bubbles: true, touches: at(x0, y0), timeStamp });
+  st.dispatchEvent({ type: "touchend", bubbles: true, touches: [], changedTouches: at(x1, y1), timeStamp });
+  if (click) w.click(st, { clientX: x1, clientY: y1, pointerType: "touch", timeStamp: timeStamp + 5 });
+}
+
+test("on a phone a swipe goes to the next or the last slide, and taps on the sides still do", async () => {
+  const w = show({ media: (q) => /hover: none/.test(q) });
+  const p = play();
+  await until(() => w.count() === "1 / 5");
+  drag(w, 300, 100, 200, 110, { click: true });
+  await until(() => w.count() === "2 / 5");
+  drag(w, 300, 100, 200, 110);
+  await until(() => w.count() === "3 / 5");
+  drag(w, 200, 100, 300, 90);
+  await until(() => w.count() === "2 / 5");
+  drag(w, 200, 100, 220, 300);                    // up or down
+  drag(w, 200, 100, 180, 100);                    // hardly moved
+  drag(w, 300, 100, 200, 100, { fingers: 2 });    // a pinch
+  globalThis.visualViewport = { scale: 2 };
+  drag(w, 300, 100, 200, 100);                    // moving around in a zoomed-in page
+  delete globalThis.visualViewport;
+  await sleep(30);
+  assert.equal(w.count(), "2 / 5");
+  await sleep(400);
+  w.click(w.$(".pl-stage"), { clientX: 1100, pointerType: "touch" });
+  await until(() => w.count() === "3 / 5");
+  w.click(w.$(".pl-stage"), { clientX: 50, pointerType: "touch" });
+  await until(() => w.count() === "2 / 5");
+  w.click(w.$(".pl-stage"), { clientX: 600, pointerType: "touch" });
+  await sleep(30);
+  assert.equal(w.count(), "2 / 5", "the middle only brings the pill");
+  p.close();
+});
+
+test("leaving full screen by the button or F goes on presenting; Esc ends it", async () => {
+  let ended = 0;
+  const w = show();
+  play({ mode: "full", onExit: () => { ended++; } });
+  await until(() => w.count() === "1 / 5");
+  assert.equal(w.doc.fullscreenElement, w.$(".player"));
+  w.click(w.$('[data-a="full"]'));
+  assert.equal(w.doc.fullscreenElement, null);
+  assert.ok(w.$(".player"), "still presenting");
+  w.key("f");
+  assert.ok(w.doc.fullscreenElement);
+  w.key("f");
+  assert.ok(w.$(".player") && !w.doc.fullscreenElement);
+  w.key("f");
+  w.escape();
+  assert.deepEqual([w.$(".player"), ended], [null, 1]);
+});
+
+test("no Full screen button where the browser has none (an iPhone)", async () => {
+  const w = show({ fullScreen: false });
+  const p = play({ mode: "full" });
+  assert.equal(w.$('[data-a="full"]'), null);
+  w.key("f");
+  assert.ok(w.$('[data-a="exit"]'));
+  p.close();
+});
+
+test("the presenter window blocked: the notes show in this window, and it says why", async () => {
+  const w = show({ popup: null });
+  const p = play({ mode: "presenter" });
+  await until(() => w.count() === "1 / 5");
+  assert.equal(w.$(".pl-notes").hidden, false);
+  assert.equal(w.$(".pl-notes").textContent, "Notes a");
+  assert.equal(w.$('[data-a="notes"]').getAttribute("aria-pressed"), "true");
+  assert.match(w.$(".pl-say").textContent, /blocked the presenter window/);
+  p.close();
+  const ok = show();
+  const q = play({ mode: "presenter" });
+  await until(() => ok.count() === "1 / 5");
+  assert.deepEqual([ok.$(".pl-notes").hidden, ok.$(".pl-say")], [true, null]);
+  q.close();
+});
+
+test("a first tap where the faded pill's buttons are brings the pill back and doesn't change the slide", async () => {
+  const w = show({ media: (q) => /hover: none/.test(q) });
+  const p = play();
+  await until(() => w.count() === "1 / 5");
+  const st = w.$(".pl-stage"), root = w.$(".player");
+  w.$(".pl-pill").getBoundingClientRect = () => ({ left: 700, right: 1000, top: 700, bottom: 744 });
+  root.classList.add("idle");
+  w.click(st, { clientX: 980, clientY: 720, pointerType: "touch" });
+  await sleep(30);
+  assert.equal(w.count(), "1 / 5");
+  assert.ok(!root.classList.contains("idle"), "the pill is back");
+  root.classList.add("idle");
+  w.click(st, { clientX: 980, clientY: 300, pointerType: "touch" });
+  await until(() => w.count() === "2 / 5");
+  p.close();
+});
+
+test("the presenter window is offered on a computer and a tablet, not on a phone", () => {
+  show({ media: (q) => /hover: none/.test(q) });
+  globalThis.screen = { width: 390, height: 844 };
+  assert.equal(P.canPresenterView(), false);
+  globalThis.screen = { width: 844, height: 390 };
+  assert.equal(P.canPresenterView(), false);
+  globalThis.screen = { width: 820, height: 1180 };
+  assert.equal(P.canPresenterView(), true);
+  show();
+  globalThis.screen = { width: 1440, height: 500 };
+  assert.equal(P.canPresenterView(), true);
+});

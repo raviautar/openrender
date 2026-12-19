@@ -865,7 +865,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (ok) return r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
-        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it." });
+        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
   }
@@ -981,6 +981,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title }));
         }
         return jsonOut(405, { error: "use GET or POST" });
+      }
+      // A design from a .zip: made by the person's own app, like a new one.
+      if (p === "/api/artifacts/import") {
+        const person = await personOf(user);
+        const r = await runApp(person.app, method, pathAndQuery, h, body);
+        // The design system that came with it first, so the design's row never names one that isn't there.
+        const sys = r.status === 201 ? JSON.parse(r.body.toString()).designSystem : null;
+        if (sys) await adoptNew(supabase, user, person, { status: 201, body: Buffer.from(JSON.stringify({ id: sys })) });
+        await adoptNew(supabase, user, person, r);
+        return r;
       }
       let m = p.match(/^\/api\/artifacts\/([^/]+)(\/.*)?$/) || p.match(/^\/a\/([^/]+)(\/.*)?$/);
       if (m) {

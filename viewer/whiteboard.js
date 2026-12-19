@@ -1,18 +1,21 @@
 // OpenRender whiteboard: reads a whiteboard.json and draws one page at a time, on a white board with a faint
 // grid, with pan and zoom. It stays live: an agent's edits (or a file written on disk) are drawn as they land.
 // People edit it too (wb-edit.js): every edit is a list of board ops (board-ops.js), shown at once and sent to the
-// server, which applies them to the latest whiteboard.json, so an agent's edits and theirs both land.
+// server (wb-sync.js), which applies them to the latest whiteboard.json, so an agent's edits and theirs both land.
 //
 // Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
 // are drawn again only when they change. ?perf shows frames per second.
 
 import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { wheelZoom } from "./view.js";
-import { applyBoardOps, invertBoardOps, normalize, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { createBoardSync } from "./wb-sync.js";
+import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPageList } from "./page-list.js";
 import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
+import { composing } from "./wb-refs.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
@@ -25,8 +28,7 @@ const GRID = 24;
 
 const S = {
   a: null, readOnly: false, user: "You",
-  server: null, data: null, shown: null, previewOps: null,
-  rev: null, ackSeq: 0, pending: [], sending: false, undo: [], redo: [],
+  data: null, shown: null, previewOps: null,      // data: the board; shown: the board with what is being dragged on it
   pageId: null, z: 1, tx: 0, ty: 0, views: {},
   els: new Map(),          // id -> {el, key}
   measured: new Map(),     // a text's drawn size: id -> {w, h}
@@ -40,7 +42,7 @@ const listeners = { view: [], render: [] };
 export function on(name, fn) { listeners[name].push(fn); }
 const fire = (name) => { for (const fn of listeners[name]) { try { fn(); } catch (e) { console.error(e); } } };
 
-let E = null;
+let E = null, sync = null;
 
 // ---------- start
 
@@ -58,10 +60,16 @@ export async function startWhiteboard(artifact, { user } = {}) {
     <button type="button" data-zoom="fit" role="menuitem">Fit the board <kbd>⇧1</kbd></button><hr>
     <button type="button" data-zoom="0.25" role="menuitem">25%</button><button type="button" data-zoom="0.5" role="menuitem">50%</button>
     <button type="button" data-zoom="1" role="menuitem">100% <kbd>⌘0</kbd></button><button type="button" data-zoom="2" role="menuitem">200%</button>`;
-  await loadData();
-  restoreHistory();
+  const notice = saveNotice(toast, () => sync.Q);
+  sync = createBoardSync({ S, id: S.a.id, client: CLIENT, read: fetchBoard, toast, changed: afterData, onState: notice });
+  await sync.start();
+  S.shown = S.data;
   E = initBoardEdit(api);
   bindUi();
+  // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
+  if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => E.finishTyping(), draft: () => E.typedOps() });
+  if (missed) sync.reread();
+  addEventListener("pagehide", () => sync.saveHistory());
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   fromHash(true);
@@ -71,13 +79,6 @@ async function fetchBoard() {
   const res = await fetch(artifactReadUrl(S.a.id, "board"));
   if (!res.ok) throw new Error(`could not read whiteboard.json (${res.status})`);
   return res.json();
-}
-
-async function loadData() {
-  const j = await fetchBoard();
-  S.server = normalize(j.board);
-  S.rev = j.rev;
-  rebuildData();
 }
 
 const fileUrl = (rel) => artifactFileUrl(S.a.id, rel);
@@ -314,175 +315,42 @@ function updateEmpty(n) {
 
 // ---------- live: what changed on disk or through the API
 
-let dataTimer = null;
+let dataTimer = null, missed = false;      // missed: a change told while the first read was under way
 export function onChange(path, evt = {}) {
-  if (!S.data) return;
   if (path !== "whiteboard.json" && path !== "") return;
   if (evt.client === CLIENT) return;
+  if (!E) { missed = true; return; }
   clearTimeout(dataTimer);
-  dataTimer = setTimeout(reloadData, 30);
-}
-
-let reloading = false, reloadAgain = false;
-async function reloadData() {
-  if (reloading) { reloadAgain = true; return; }
-  reloading = true;
-  try {
-    let tries = 0;
-    do {
-      reloadAgain = false;
-      let j;
-      try { j = await fetchBoard(); } catch { return; }
-      if (j.seq < S.ackSeq && tries++ < 5) { reloadAgain = true; continue; }
-      S.server = normalize(j.board);
-      S.rev = j.rev;
-      rebuildData();
-      afterData();
-    } while (reloadAgain);
-  } finally { reloading = false; }
+  dataTimer = setTimeout(() => sync.reread(), 30);
 }
 
 // The hosted site reconnects every few seconds to catch edits made elsewhere. Redraw only when the server's copy has
 // moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
 const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
 export async function refreshIfChanged() {
-  if (S.pending.length || S.sending || S.previewOps || typing()) return;
+  if (!E) { missed = true; return; }
+  sync.Q.kick();
+  const busy = () => S.pending.length || S.previewOps || typing();
+  if (busy()) return;
   let j;
   try { j = await fetchBoard(); } catch { return; }
-  if (j.rev === S.rev || S.pending.length || S.sending || typing()) return;
+  if ((j.rev === S.rev && !sync.stale) || busy()) return;
   return refresh();
 }
 
 export async function refresh() {
-  S.ackSeq = 0;
-  await loadData();
-  afterData();
-}
-
-function rebuildData() {
-  let d = S.server;
-  for (const batch of S.pending) {
-    try { d = applyBoardOps(d, batch.ops, { defaultPage: S.pageId }).board; } catch {}
-  }
-  S.data = d;
-  S.shown = d;
+  if (!E) { missed = true; return; }
+  sync.Q.kick();
+  if (!await sync.reread()) throw new Error("OpenRender can't be reached");
 }
 
 function afterData() {
+  if (!E) return;      // not drawn yet
   if (S.previewOps) {
     try { S.shown = applyBoardOps(S.data, S.previewOps, { defaultPage: S.pageId }).board; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
   } else S.shown = S.data;
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) { S.pageId = null; go(null, false); return; }
   render();
-}
-
-// ---------- edits: shown at once, sent in order, undone by their inverse
-
-function commit(ops, { record = true, label, quiet = false } = {}) {
-  if (S.readOnly || !ops.length) return false;
-  let out, inverse = null;
-  try {
-    out = applyBoardOps(S.data, ops, { defaultPage: S.pageId });
-    if (record) inverse = invertBoardOps(S.data, ops);
-  } catch (e) {
-    if (!quiet) toast(e.message.replace(/^op \d+ \([^)]*\): /, ""), { error: true });
-    return false;
-  }
-  S.data = out.board;
-  const batch = { ops, sent: false };
-  S.pending.push(batch);
-  if (record) {
-    batch.entry = { ops, inverse, label };
-    S.undo.push(batch.entry);
-    if (S.undo.length > 300) S.undo.shift();
-    S.redo.length = 0;
-  }
-  S.previewOps = null;
-  afterData();
-  send();
-  return out;
-}
-
-async function send() {
-  if (S.sending) return;
-  S.sending = true;
-  try {
-    for (;;) {
-      const batch = S.pending.find((b) => !b.sent);
-      if (!batch) break;
-      batch.sent = true;
-      let res, j = null;
-      try {
-        res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/board/ops`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT }),
-        });
-        j = await res.json().catch(() => null);
-      } catch (e) { j = { error: `OpenRender did not answer (${e.message})` }; }
-      S.pending.splice(S.pending.indexOf(batch), 1);
-      if (res?.ok) {
-        S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
-        S.rev = j.rev;
-        try { S.server = applyBoardOps(S.server, batch.ops, { defaultPage: S.pageId }).board; } catch {}
-        keepHistory();
-      } else {
-        toast(`Not saved: ${(j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "")}`, { error: true });
-        if (batch.entry) { S.undo = S.undo.filter((e) => e !== batch.entry); S.redo = S.redo.filter((e) => e !== batch.entry); }
-        await reloadData();
-      }
-    }
-  } finally { S.sending = false; }
-}
-
-function undo() {
-  const e = S.undo.pop();
-  if (!e) return;
-  if (!e.inverse?.length || !commit(e.inverse, { record: false, quiet: true })) { toast("Can't undo that: it was changed since", { error: true }); return; }
-  S.redo.push(e);
-  keepHistory();
-}
-
-function redo() {
-  const e = S.redo.pop();
-  if (!e) return;
-  if (!commit(e.ops, { record: false, quiet: true })) { toast("Can't redo that: it was changed since", { error: true }); return; }
-  S.undo.push(e);
-  keepHistory();
-}
-
-// The undo list kept over a reload: the last 100 steps, in this tab's session storage, with the revision of
-// whiteboard.json they lead to. Read back only while the file is still at that revision (a change made
-// meanwhile, by an agent say, drops the list).
-const histKey = () => `oa-undo:${S.a.id}`;
-let histTimer = null;
-function keepHistory() {
-  if (S.readOnly || !S.a) return;
-  clearTimeout(histTimer);
-  histTimer = setTimeout(saveHistory, 250);
-}
-function saveHistory(force = false) {
-  if (S.pending.length && !force) { keepHistory(); return; }
-  const pack = (e) => ({ ops: e.ops, inverse: e.inverse, label: e.label });
-  try {
-    if (!S.undo.length && !S.redo.length) sessionStorage.removeItem(histKey());
-    else sessionStorage.setItem(histKey(), JSON.stringify({ rev: S.rev, undo: S.undo.slice(-100).map(pack), redo: S.redo.slice(-100).map(pack) }));
-  } catch { /* too big or not allowed: the list lives as long as the page */ }
-}
-function restoreHistory() {
-  if (S.readOnly) return;
-  let h = null;
-  try { h = JSON.parse(sessionStorage.getItem(histKey()) || "null"); } catch {}
-  if (!h) return;
-  if (h.rev !== S.rev) { try { sessionStorage.removeItem(histKey()); } catch {} return; }
-  S.undo = h.undo || [];
-  S.redo = h.redo || [];
-}
-addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
-
-// Take the last undo entry off the stack (an edit that turned out to be nothing, like an empty text).
-function dropLastUndo(entryOps) {
-  const last = S.undo[S.undo.length - 1];
-  if (last && last.ops === entryOps) S.undo.pop();
 }
 
 function preview(ops) {
@@ -570,7 +438,7 @@ function pageList() {
       const set = new Set(ids);
       return { items: Object.values(S.shown.items).filter((it) => set.has(pageOf(it))).length };
     },
-    commit: (ops, opts) => commit(ops, opts),
+    commit: (ops, opts) => sync.commit(ops, opts),
     go: (id) => go(id),
     duplicate: async (id) => duplicatePageOps(S.data, id),
   });
@@ -603,10 +471,11 @@ function bindUi() {
     if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
   });
   window.addEventListener("resize", () => frame());
-  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
+  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js), also from the
+  // words being typed: a lone finger there is the text's, as its press goes on to it.
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => setView(z, tx, ty), zoomAt, min: MIN_Z, max: MAX_Z,
-    skip: ".wb-pop, .pop, .menu, input, textarea, [contenteditable]",
+    skip: ".wb-pop, .pop, .menu, input, textarea",
   });
   // Scroll pans; pinch, or ⌘ or Ctrl with the wheel, zooms around the pointer.
   stage.addEventListener("wheel", (e) => {
@@ -619,8 +488,8 @@ function bindUi() {
     E?.scrolled?.();
   }, { passive: false });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { togglePages(false); toggleZoomMenu(false); }
-    if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
+    if (e.key === "Escape" && !composing(e)) { togglePages(false); toggleZoomMenu(false); }
+    if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog") || composing(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); zoomTo(1); return; }     // 100%, as on designs
     if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
@@ -671,7 +540,8 @@ const api = {
     return { x: (cx - r.left - S.tx) / S.z, y: (cy - r.top - S.ty) / S.z };
   },
   toScreen(x, y) { return { x: x * S.z + S.tx, y: y * S.z + S.ty }; },
-  setView, zoomAt, zoomTo, fit, render, commit, preview, undo, redo, dropLastUndo, pageOf, go,
+  setView, zoomAt, zoomTo, fit, render, preview, pageOf, go,
+  commit: (ops, opts) => sync.commit(ops, opts), undo: () => sync.undo(), redo: () => sync.redo(), dropLastUndo: (ops) => sync.dropLastUndo(ops),
   idsOnPage: () => idsOnPage(), itemBox: (id) => itemBox(id), routeOf: (id) => S.routes.get(id) || null,
   el: (id) => S.els.get(id)?.el || null, assetUrl, pageInfo,
   // A mention, a link or a card opens its page.
@@ -725,7 +595,7 @@ export function commentHost() {
 }
 
 // What the side panel (panel.js) and the title menu work with.
-const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
+const editHistory = { undo: () => sync.undo(), redo: () => sync.redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
 export function panelHost() {
   return {
     kind: "whiteboard",

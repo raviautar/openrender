@@ -11,14 +11,15 @@
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom } from "./ui.js";
-import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
+import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
-import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
+import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
+import { keepAboveKeyboard } from "./wb-keyboard.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -29,6 +30,8 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const round = (v) => Math.round(v);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const DRAFT = "draft-connector";
+// A phone or a tablet: a finger, no mouse, and a keyboard that covers half of what shows.
+const touchOnly = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 
 const TOOLS = {
   select: { label: "Select", key: "V", icon: "cursor" },
@@ -189,16 +192,17 @@ export function initBoardEdit(D) {
       Object.assign(sel.style, { left: p.x + "px", top: p.y + "px", width: w + "px", height: h + "px" });
       if (it.locked) lockBadge(p.x + w - 8, p.y - 18);
       if (!single || !editable || it.locked || E.editing) continue;
+      // The handles go over the dots: a finger's reach of a dot (whiteboard.css) doesn't cover a handle.
+      if (DOTTED.has(it.kind)) {
+        const off = 14;
+        sideDot(id, "top", p.x + w / 2, p.y - off, w);
+        sideDot(id, "right", p.x + w + off, p.y + h / 2, h);
+        sideDot(id, "bottom", p.x + w / 2, p.y + h + off, w);
+        sideDot(id, "left", p.x - off, p.y + h / 2, h);
+      }
       if (it.kind === "text") { handle(id, "l", p.x, p.y + h / 2); handle(id, "r", p.x + w, p.y + h / 2); }
       else if (it.kind !== "stroke") for (const c of ["nw", "ne", "sw", "se"]) handle(id, c, p.x + (c[1] === "e" ? w : 0), p.y + (c[0] === "s" ? h : 0));
       if (it.kind === "table") more?.overlay(id, p, w, h);
-      if (DOTTED.has(it.kind)) {
-        const off = 14;
-        sideDot(id, "top", p.x + w / 2, p.y - off);
-        sideDot(id, "right", p.x + w + off, p.y + h / 2);
-        sideDot(id, "bottom", p.x + w / 2, p.y + h + off);
-        sideDot(id, "left", p.x - off, p.y + h / 2);
-      }
     }
     if (!single) {
       const u = union(ids.map((k) => (item(k).kind === "connector" ? null : boxOf(k))));
@@ -231,8 +235,10 @@ export function initBoardEdit(D) {
     el.style.top = y + "px";
     el.addEventListener("pointerdown", (e) => startResize(e, id, which));
   }
-  function sideDot(id, side, x, y) {
-    const el = mark("wb-dot");
+  // length: the side's, on the screen. What a finger can hit of the dot (whiteboard.css) stays between the corners.
+  function sideDot(id, side, x, y, length) {
+    const el = mark("wb-dot d-" + side);
+    el.style.setProperty("--hit", Math.round(Math.max(14, Math.min(36, length - 12))) + "px");
     el.style.left = x + "px";
     el.style.top = y + "px";
     el.title = "Drag to connect";
@@ -691,7 +697,8 @@ export function initBoardEdit(D) {
       move(ev) { look(D.toWorld(ev.clientX, ev.clientY)); },
       up() {
         D.hide([]);
-        if (gone.size) D.commit([...gone].map((id) => ({ op: "item.remove", id })), { label: "Erase" });
+        const ids = [...gone].filter((id) => S.data.items[id]);      // one may have been deleted meanwhile
+        if (ids.length) D.commit(ids.map((id) => ({ op: "item.remove", id })), { label: "Erase" });
       },
       cancel() { D.hide([]); },
     });
@@ -749,11 +756,12 @@ export function initBoardEdit(D) {
     e.stopPropagation();
     e.preventDefault();
     const from = { item: src, side };
-    const skip = new Set([src, DRAFT]);
+    const skip = new Set([src, DRAFT]), touch = e.pointerType === "touch";
     let to = null, moved = false;
     begin(e, {
       hideMarks: true,
       move(ev) {
+        if (!moved && touch && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
         const p = D.toWorld(ev.clientX, ev.clientY);
         moved = true;
         to = endAt(p, skip);
@@ -763,7 +771,13 @@ export function initBoardEdit(D) {
       },
       up() {
         marks.querySelector(".wb-target")?.remove();
-        if (!moved || !to) { D.preview(null); return; }
+        if (!moved || !to) {
+          D.preview(null);
+          // A finger's tap on the dot's wide reach was for the item that shows there, if one does.
+          const under = touch && hitTest(D.toWorld(e.clientX, e.clientY), skip, (it) => it.kind !== "section");
+          if (under) setSel(groupOf(under));
+          return;
+        }
         if (to.item) {
           D.preview(null);
           const id = newId();
@@ -799,7 +813,7 @@ export function initBoardEdit(D) {
     const el = document.createElement("div");
     el.className = "wb-ghost";
     Object.assign(el.style, { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px" });
-    el.innerHTML = "<span>Click or Return</span>";
+    el.innerHTML = `<span>${touchOnly() ? "Tap to add" : "Click or Return"}</span>`;
     world.append(el);
     E.ghost = { el, src, from, g, side };
     el.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); makeGhost(); });
@@ -881,7 +895,7 @@ export function initBoardEdit(D) {
     if (!src) return;
     E.connectFrom = src;
     stage.classList.add("connecting");
-    toast("Click the item to connect to. Esc to stop.");
+    toast(touchOnly() ? "Tap the item to connect to" : "Click the item to connect to. Esc to stop.");
   }
   function finishConnectTo(w) {
     const src = E.connectFrom;
@@ -936,14 +950,14 @@ export function initBoardEdit(D) {
     } else { target = el.querySelector(".wb-txt"); field = "text"; }
     if (!target) return;
     D.setEditing(id);
-    const before = it[field] || "";
     target.contentEditable = "plaintext-only";
     target.spellcheck = true;
-    if (replace != null) target.textContent = replace;
-    else if (field === "text" && hasRefs(it.text)) { target.replaceChildren(); fillRich(target, it.text, D.pageInfo); }
+    if (field === "text" && hasRefs(it.text)) { target.replaceChildren(); fillRich(target, it.text, D.pageInfo); }
     else if (it.list || it.link) target.textContent = it[field] || "";
+    const from = typed(target);
+    if (replace != null) target.textContent = replace;
     el.classList.add("editing");
-    E.editing = { id, field, target, el, before, isNew };
+    E.editing = { id, field, target, el, from, isNew, was: clone(it) };
     renderOverlay();
     target.focus({ preventScroll: true });
     if (lastPointer === "touch") keepTouchFocus(target);
@@ -953,6 +967,7 @@ export function initBoardEdit(D) {
     const s = getSelection();
     s.removeAllRanges();
     s.addRange(r);
+    aboveKeyboard(target, el, () => E.editing?.target === target);
     const single = field !== "text" || it.kind === "text";
     // "@" mentions, links or cards a page (wb-refs.js); its keys come first.
     const at = field === "text" ? atMenu(target, { pages: () => pagesForAt(S.shown.pages, S.pageId), onCard: (pid) => { finishEdit(); addPageCard(id, pid); } }) : null;
@@ -960,6 +975,7 @@ export function initBoardEdit(D) {
     target.addEventListener("keydown", (ev) => { if (at?.keydown(ev)) ev.stopPropagation(); });
     target.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
+      if (composing(ev)) return;
       if (ev.key === "Escape") { ev.preventDefault(); finishEdit(); return; }
       if (ev.key === "Enter" && (mod(ev) || (single && !ev.shiftKey && it.kind !== "text"))) { ev.preventDefault(); finishEdit(); return; }
       if (ev.key === "Enter" && it.kind === "text" && !ev.shiftKey) { ev.preventDefault(); finishEdit(); }
@@ -973,6 +989,8 @@ export function initBoardEdit(D) {
     target.addEventListener("pointerdown", (ev) => ev.stopPropagation());
   }
 
+  const aboveKeyboard = (target, el, open) => keepAboveKeyboard({ stage, item: el, target, open, pan: (dy) => D.setView(S.z, S.tx, S.ty + dy, true) });
+
   function midOf(pts) {
     let total = 0;
     for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -985,29 +1003,46 @@ export function initBoardEdit(D) {
     return pts[0];
   }
 
+  // The words in an element being typed in, as they are stored.
+  const typed = (target) => readRich(target).replace(/\n+$/, "").replace(/\u00a0/g, " ");
+
+  // What was typed, as ops: none when the words are as they were (someone else's since then stay).
+  function wordsOps(ed, text) {
+    if (text === ed.from) return [];
+    const it = S.data.items[ed.id];
+    const value = ed.field === "label" && !text.trim() ? null : text;
+    if (it) return text === (it[ed.field] || "") ? [] : [{ op: "item.update", id: ed.id, set: { [ed.field]: value } }];
+    return text.trim() ? backWith(ed.id, ed.was, { [ed.field]: value }) : [];
+  }
+  // An item that was deleted while someone typed in it comes back with their words, unless what it stood on is gone too.
+  function backWith(id, was, set) {
+    const b = S.data, it = { ...clone(was), ...set };
+    if (!b.pages.some((p) => p.id === (it.page ?? b.pages[0].id)) || [it.from, it.to].some((e) => e?.item != null && !b.items[e.item])) return [];
+    if (it.parent && b.items[it.parent]?.kind !== "section") delete it.parent;
+    return [{ op: "item.add", id, item: it }];
+  }
+
   function finishEdit() {
     const ed = E.editing;
     if (!ed) return;
     E.editing = null;
     E.at?.close(); E.at = null;
-    const text = readRich(ed.target).replace(/\n+$/, "").replace(/ /g, " ");
+    const text = typed(ed.target);
     ed.target.contentEditable = "false";
     ed.target.removeAttribute("contenteditable");
     ed.el.classList.remove("editing");
     D.setEditing(null);
     const d = S.els.get(ed.id);
     if (d) d.key = null;
-    const it = S.data.items[ed.id];
-    if (it) {
-      if (ed.isNew && !text.trim()) {
-        D.commit([{ op: "item.remove", id: ed.id }], { record: false });
-        D.dropLastUndo(ed.isNew);
-        E.sel.delete(ed.id);
-      } else if (text !== (it[ed.field] || "")) {
-        const value = ed.field === "label" && !text.trim() ? null : text;
-        D.commit([{ op: "item.update", id: ed.id, set: { [ed.field]: value } }], { label: "Edit text" });
-      } else D.render();
-    } else D.render();
+    const there = !!S.data.items[ed.id];
+    const ops = wordsOps(ed, text);
+    if (ed.isNew && !text.trim()) {
+      if (there) D.commit([{ op: "item.remove", id: ed.id }], { record: false }); else D.render();
+      D.dropLastUndo(ed.isNew);
+      E.sel.delete(ed.id);
+    } else if (ops.length) D.commit(ops, { label: "Edit text" });
+    else D.render();
+    if (!there && text !== ed.from && text.trim()) toast(ops.length ? "It was deleted while you typed. It's back, with your words." : "It was deleted while you typed", { error: !ops.length });
     renderOverlay();
     stage.focus({ preventScroll: true });
   }
@@ -1270,6 +1305,7 @@ export function initBoardEdit(D) {
     const input = row.querySelector("input");
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
+      if (composing(e)) return;
       if (e.key === "Enter") { const v = Math.round(Number(input.value)); if (v >= min && v <= max) { closePop(); onSet(v); } }
       if (e.key === "Escape") closePop();
     });
@@ -1331,9 +1367,14 @@ export function initBoardEdit(D) {
     return out;
   }
 
+  // Moves made without a drag: what ends up in a section, or out of one, joins or leaves it as after a drag.
+  function commitMoves(ids, ops, label) {
+    const after = ops.length ? applyPreview(ops) : null;
+    if (after) D.commit(ops.concat(membershipOps(ids, after)), { label });
+  }
   function nudge(dx, dy) {
     const ids = withChildren([...E.sel]).filter((k) => !isLocked(k));
-    if (ids.length) D.commit(moveOps(ids, dx, dy), { label: "Nudge" });
+    commitMoves(ids, moveOps(ids, dx, dy), "Nudge");
   }
 
   function reorder(front) {
@@ -1373,7 +1414,7 @@ export function initBoardEdit(D) {
       const x = u.x + (i % cols) * (cw + gap) + (cw - b.w) / 2, y = u.y + Math.floor(i / cols) * (ch + gap) + (ch - b.h) / 2;
       ops.push(...moveOps(withChildren([k]), round(x - b.x), round(y - b.y)));
     });
-    D.commit(ops, { label: "Tidy up" });
+    commitMoves(withChildren(ids), ops, "Tidy up");
   }
 
   // ---------- copy, paste, duplicate (between whiteboards too)
@@ -1443,25 +1484,8 @@ export function initBoardEdit(D) {
       }
       E.pasteAt = clip.at;
     }
-    const map = new Map(clip.items.map((c) => [c.id, newId()]));
-    const groups = new Map();
-    const ops = [], ids = [];
-    for (const { id, item: src } of clip.items) {
-      const it = clone(src);
-      delete it.locked;
-      it.page = S.pageId;
-      if (it.parent) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
-      if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); }
-      if (it.kind === "connector") {
-        for (const end of ["from", "to"]) {
-          const e0 = it[end];
-          if (e0?.item) it[end] = { ...e0, item: map.get(e0.item) };
-          else if (e0) it[end] = { x: round(e0.x + dx), y: round(e0.y + dy) };
-        }
-      } else { it.x = round(it.x + dx); it.y = round(it.y + dy); }
-      ops.push({ op: "item.add", id: map.get(id), item: it });
-      ids.push(map.get(id));
-    }
+    const { ops, ids, left } = pasteOps(S.data, clip.items, { page: S.pageId, dx, dy, itemIdOf: newId });
+    if (left) toast("A card to a page that isn't on this whiteboard was left out");
     if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) setSel(ids.filter((k) => item(k)?.kind !== "connector" || ids.length === 1));
   }
 
@@ -1481,7 +1505,7 @@ export function initBoardEdit(D) {
     const imgs = [...files].filter((f) => /^image\//.test(f.type));
     if (!imgs.length || D.readOnly) return false;
     const view = { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
-    const c = at || view;
+    const c = at || view, page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
     const ops = [], ids = [];
     let x = c.x;
     for (const f of imgs) {
@@ -1491,7 +1515,7 @@ export function initBoardEdit(D) {
       const scale = Math.min(1, 480 / Math.max(size.w, size.h));
       const w = round(size.w * scale), h = round(size.h * scale);
       const id = newId();
-      ops.push({ op: "item.add", id, item: { kind: "image", page: S.pageId, x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h, src } });
+      ops.push({ op: "item.add", id, item: { kind: "image", page, x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h, src } });
       ids.push(id);
       x += w + 24;
     }
@@ -1583,7 +1607,7 @@ export function initBoardEdit(D) {
   // ---------- keys
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen()) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || composing(e)) return;
     const key = e.key;
     if (key === " " && !mod(e)) {
       e.preventDefault();
@@ -1669,7 +1693,7 @@ export function initBoardEdit(D) {
         if (t === "media") { if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; } more.media(b, () => fileInput.click()); return; }
         if (t === "sticker") { toggleStickers(b); return; }
         // On a phone the bar has no Select button: a tool tapped again puts it down.
-        if (E.tool === t && b.getAttribute("aria-pressed") === "true" && matchMedia("(hover: none) and (pointer: coarse)").matches) { setTool("select"); return; }
+        if (E.tool === t && b.getAttribute("aria-pressed") === "true" && touchOnly()) { setTool("select"); return; }
         setTool(t, false);
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true" && !["media", "sticker"].includes(b.dataset.tool)) setTool(b.dataset.tool, true); });
@@ -1771,6 +1795,7 @@ export function initBoardEdit(D) {
       input.addEventListener("input", fill);
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
+        if (composing(e)) return;
         if (e.key === "Escape") closeTrays(false);
         if (e.key === "Enter") grid.querySelector(".wb-st")?.click();
       });
@@ -1780,10 +1805,10 @@ export function initBoardEdit(D) {
         closeTrays(false);
         E.sticker = name;
         setTool("sticker");
-        toast(`${stickerLabel(name)}: click the board to place it`);
+        toast(`${stickerLabel(name)}: ${touchOnly() ? "tap" : "click"} the board to place it`);
       });
     });
-    el?.querySelector("input")?.focus();
+    if (!touchOnly()) el?.querySelector("input")?.focus();
   }
 
   // One tool lit at a time: the sticker picker's button while it is open, else the tool in use. While any tray
@@ -1815,7 +1840,7 @@ export function initBoardEdit(D) {
     else if (E.tray?.kind === "draw") closeTrays(false);
   }
 
-  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard });
+  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith, aboveKeyboard });
 
   buildToolbar();
 
@@ -1830,10 +1855,18 @@ export function initBoardEdit(D) {
       if (E.tool === "draw") setTool("select");        // the pen and its tray don't follow to another page
       if (E.editing) finishEdit();
       if (E.act) { const a = E.act; E.act = null; a.cancel?.(); }
+      E.connectFrom = null;
+      stage.classList.remove("connecting");
       cancelGhost();
       E.sel = new Set();
       hideBar();
       marks.replaceChildren();
+    },
+    // What is being typed: finished, as a click elsewhere does, or as ops with the typing left open (null: nothing new).
+    finishTyping() { finishEdit(); more.finishCell(); },
+    typedOps() {
+      const ops = E.editing ? wordsOps(E.editing, typed(E.editing.target)) : more.typedOps();
+      return ops.length ? ops : null;
     },
     cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
     selection: () => [...E.sel],
