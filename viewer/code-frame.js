@@ -71,8 +71,8 @@
   var quiet = function (name, answer) { return function (t) { say("error", { kind: "blocked", message: name + "() doesn't work in a render" + (t ? ": “" + str(t, 120) + "”" : "") + ". Show the question in the page itself." }); return answer; }; };
   try { window.alert = quiet("alert"); window.confirm = quiet("confirm", false); window.prompt = quiet("prompt", null); window.print = quiet("print"); } catch (e) {}
 
-  // No browser has a policy that stops WebRTC, which talks to any address. Taking it away stops code that just uses it,
-  // not code that digs a fresh one out of a frame of its own (lib/code-frame.mjs says what that means).
+  // WebRTC talks to any address, and only Chrome and Edge let the server say no to it (lib/code-frame.mjs). Elsewhere,
+  // taking it away stops code that just uses it, not code that gets a fresh one from a frame of its own.
   ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport", "RTCDtlsTransport"].forEach(function (k) { try { if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false }); } catch (e) {} });
 
   // Copying goes through the page, which shows the person what was copied.

@@ -227,7 +227,7 @@ export async function startDash(A, ctx = {}) {
     // Its scripts may ask Claude, once the person says yes (lib/runtime.mjs). A dashboard saves rows with its own
     // store, and its frame may load from other sites, so it gets neither render storage nor tools.
     f.code = docs.code || "";
-    if (!version && !draft && !bare && !S.embed) f.rt = attachRuntime(el, { id: A.id, hash: () => f.code, readOnly: !!A.readOnly, only: ["claude"], title: () => A.title, oneLoad: true, key, shown: () => f === S.frame && !S.draftFrame && !el.hidden });
+    if (!version && !draft && !bare && !S.embed) f.rt = attachRuntime(el, { id: A.id, hash: () => f.code, readOnly: !!A.readOnly, only: ["claude"], title: () => A.title, web: true, oneLoad: true, key, shown: () => f === S.frame && !S.draftFrame && !el.hidden });
     el.srcdoc = html;
     return f;
   }

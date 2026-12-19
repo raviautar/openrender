@@ -8,6 +8,7 @@
 //   const rt = attachRuntime(iframe, {id, hash, readOnly, version, only, title, oneLoad});
 //        hash: the running code's, or a function that gives it; only: the features to give, all by default;
 //        key: what the frame's document was given to sign its messages with; shown: whether the person sees this frame now (a frame with the class "next" isn't shown yet);
+//        web: its frame may reach other sites (a dashboard's), which the question to the person says;
 //        oneLoad: the frame is written once, so a second load means it went somewhere else and gets nothing more
 //   rt.detach();                                                              the frame was reloaded or the page closes
 //   openRuntimePermissions({id, title})                                       what this render may do, with a way back
@@ -93,34 +94,37 @@ const callJson = async (...a) => (await call(...a)).json();
 
 // ---------- the question to the person
 
-function questionHtml(title, q, args) {
+// What a yes hands over can leave with the code: said in every question, as it is for this kind of render.
+const leaves = (web) => `<p class="oa-ask-by">${web ? "This render's code can reach the web, so what it gets back could be sent on." : "It can't talk to other servers, but a few words of what it gets back could still slip out to the web, above all outside Chrome and Edge."} Say yes only if you trust where it came from.</p>`;
+
+function questionHtml(title, q, args, web) {
   const name = theirs(title || "This render", 80), server = theirs(q.server, 60);
   const by = q.author ? (q.author.kind === "person" ? "You changed its code last." : q.author.kind === "agent" ? `The agent that changed its code last calls itself ${theirs(q.author.name, 60)}.` : "Its code was last changed outside OpenRender, by nobody we know.") : "";
   if (q.what === "claude") return {
     title: `Let ${name} ask Claude?`,
-    body: `<p>It can send Claude what's on it and any file you give it. Its questions go through Claude Code on this computer and count towards your usage.</p><p class="oa-ask-by">${by} If somebody else changes it, you're asked again.${q.ready === false ? " Claude Code isn't installed here yet, so it won't get answers." : ""}</p>`,
+    body: `<p>It can send Claude what's on it and any file you give it. Its questions go through Claude Code on this computer and count towards your usage.</p><p class="oa-ask-by">${by} If somebody else changes it, you're asked again.${q.ready === false ? " Claude Code isn't installed here yet, so it won't get answers." : ""}</p>${leaves(web)}`,
   };
   if (q.what === "server") return {
     title: `Let ${name} use the tools of ${server}?`,
-    body: `<p>The render will see which tools there are, and you're asked before each one is used the first time.</p><p class="oa-ask-by">It starts this program on your computer:</p><pre class="oa-ask-code" tabindex="0">${esc(plainly(q.command))}</pre><p class="oa-ask-by">${by}</p>`,
+    body: `<p>The render will see which tools there are, and you're asked before each one is used the first time.</p><p class="oa-ask-by">It starts this program on your computer:</p><pre class="oa-ask-code" tabindex="0">${esc(plainly(q.command))}</pre><p class="oa-ask-by">${by}</p>${leaves(web)}`,
   };
   const says = q.description ? `<p class="oa-ask-by">In its own words:</p><blockquote class="oa-ask-says" tabindex="0">${esc(plainly(q.description))}</blockquote>` : "";
   return {
     title: `Let ${name} use the tool ${theirs(q.title, 80)}?`,
-    body: `<p>It's <code>${esc(plainly(q.tool))}</code>, from ${server}. ${q.readOnly ? "It says it only reads." : "It may change or delete things."}</p>${says}${argsHtml(args)}<p class="oa-ask-by">${by}</p>`,
+    body: `<p>It's <code>${esc(plainly(q.tool))}</code>, from ${server}. ${q.readOnly ? "It says it only reads." : "It may change or delete things."}</p>${says}${argsHtml(args)}<p class="oa-ask-by">${by}</p>${leaves(web)}`,
     once: true,
   };
 }
 
 // Resolves with "yes", "once" or "no". One question at a time.
-function question(title, q, signal, { refused, args }) {
+function question(title, q, signal, { refused, args, web }) {
   if (inLine >= MAX_QUESTIONS) return Promise.reject(new Refusal("busy", "This render is already asking you something."));
   inLine++;
   const run = line.then(() => new Promise((resolve) => {
     if (signal.aborted) return resolve("gone");
     // A no to the same thing while this one waited is a no to this one.
     if (refused()) return resolve("no");
-    const h = questionHtml(title, q, args);
+    const h = questionHtml(title, q, args, web);
     const d = document.createElement("dialog");
     d.className = "oa-dialog oa-ask";
     d.setAttribute("aria-labelledby", "oa-ask-title");
@@ -182,7 +186,7 @@ function turnDone() { asked--; held.shift()?.(); }
 
 // ---------- one frame
 
-export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, oneLoad = false, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
+export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, web = false, oneLoad = false, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
   const gone = new AbortController();
   const open = new Map();            // request id -> AbortController
   const asking = new Map();          // what -> the question already on its way
@@ -208,7 +212,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
       }
       const q = await callJson(id, "POST", "/ask", { what, hash: running(), ...extra }, gone.signal);
       if (q.allowed) return null;
-      const said = await question(name(), q, gone.signal, { refused: () => no.has(key), args: extra.args });
+      const said = await question(name(), q, gone.signal, { refused: () => no.has(key), args: extra.args, web });
       if (said === "gone") throw new Refusal("cancelled", "The render was closed.");
       if (said !== "yes" && said !== "once") { no.add(key); throw new Refusal("denied", "The person didn't allow this."); }
       return (await callJson(id, "POST", "/allow", { ask: q.ask, once: said === "once" }, gone.signal)).pass || null;
