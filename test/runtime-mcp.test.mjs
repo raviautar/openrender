@@ -26,7 +26,7 @@ test("an agent reads, loads and clears a render's saved data", async (t) => {
   await tools.call("set_render_storage", { id, entries: { votes: "{}" }, scope: "shared" });
   const o = JSON.parse(await tools.call("get_render_storage", { id }));
   assert.deepEqual([o.personal.map((e) => e.key), o.shared.map((e) => e.key)], [["todo:old", "todos"], ["votes"]]);
-  assert.deepEqual(o.allowed, { claude: false, servers: [] });
+  assert.deepEqual(o.allowed, { claude: false, files: false, servers: [] });
   assert.equal(await tools.call("get_render_storage", { id, key: "todos" }), "[1,2]");
   await tools.call("set_render_storage", { id, entries: { "todo:old": null } });
   assert.deepEqual(JSON.parse(await tools.call("get_render_storage", { id, scope: "personal" })).personal.map((e) => e.key), ["todos"]);

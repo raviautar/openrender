@@ -7,20 +7,21 @@ import path from "node:path";
 
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|woff2?|ttf|otf|ttc)$/i;
 const DATA = /\.(csv|tsv|json|txt|md|xlsx|geojson|ndjson)$/i;
+const OFFICE = /\.(docx|xlsx|pptx|zip)$/i;       // with the two above, what a render can be given to keep
 const KEYS = /(^|[^a-z])(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|private[-_ ]?keys?|tokens?|id_(rsa|ed25519|ecdsa|dsa))([^a-z]|$)|\.(pem|key|p12|pfx|env|keystore)(\.|$)/i;
 const MAX = 100 << 20;
 
-// kind: "media", or "data" for a dataset's file. -> Buffer
+// kind: "media", "data" for a dataset's file, or "keep" for a file a render keeps. -> Buffer
 export function localFile(from, { hosted = false, kind = "media", ToolError = Error } = {}) {
   if (hosted) throw new ToolError("a file can't be read from here: send its bytes, or the user adds it on the page");
   if (typeof from !== "string" || !from.trim()) throw new ToolError("from is the file's path on this computer");
   const at = path.resolve(from.trim().replace(/^file:\/\//, "").replace(/^~(?=$|\/)/, os.homedir()));
   let real;
   try { real = fs.realpathSync(at); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${at}` : `cannot read ${at}: ${e.code || e.message}`); }
-  const ok = kind === "data" ? DATA : MEDIA;
+  const ok = kind === "data" ? [DATA] : kind === "keep" ? [MEDIA, DATA, OFFICE] : [MEDIA];
   for (const p of [at, real]) {
-    if (!ok.test(p)) throw new ToolError(`from takes ${kind === "data" ? "a CSV, TSV, JSON or text file" : "a picture, a font, sound, video or a PDF"}, not ${path.basename(p)}`);
-    if (kind === "data" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so from doesn't read it; the user can add it on the page`);
+    if (!ok.some((x) => x.test(p))) throw new ToolError(`from takes ${kind === "data" ? "a CSV, TSV, JSON or text file" : kind === "keep" ? "a picture, a PDF, text, data, an Office file, a .zip, sound or video" : "a picture, a font, sound, video or a PDF"}, not ${path.basename(p)}`);
+    if (kind !== "media" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so from doesn't read it; the user can add it on the page`);
     if (p.split(path.sep).some((x) => x.startsWith("."))) throw new ToolError("from doesn't read hidden files or folders");
   }
   const st = fs.statSync(real);

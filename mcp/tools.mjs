@@ -852,7 +852,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
-  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
+  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.

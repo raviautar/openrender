@@ -264,7 +264,7 @@ test("the same bytes twice are one blob, counted once, kept as long as anything 
   assert.deepEqual([s.ls(id, "blobs"), l.total, l.files.length], [[sha(big)], { files: 2, bytes: 100 * KB }, 2]);
   await s.f(id, "DELETE", `/${a.id}`);
   assert.deepEqual((await s.f(id, "GET", `/${b.id}`)).buf, big);
-  await s.f(id, "DELETE", `/${b.id}`, { keep: 1, as: "agent", name: "Claude" });
+  await s.f(id, "DELETE", `/${b.id}`, { keep: 1, as: "agent", agent: "Claude" });
   l = await s.all(id);
   assert.deepEqual([s.ls(id, "blobs"), l.total], [[sha(big)], { files: 0, bytes: 0 }], "a cleared entry holds it");
   assert.equal((await s.f(id, "DELETE", "", { cleared: l.cleared[0].set })).cleared, 1);
@@ -339,10 +339,10 @@ test("the permission: asked with what is there, taken back, ended by another's w
   const list = (q = {}, v) => s.f(id, "GET", "", { hash: h, ...q }, null, s.via(v));
   const state = async (v) => { const l = await list({}, v); return [l.status, l.access, l.files.length, l.kept]; };
   assert.deepEqual(await state(), [200, "ask", 0, 0]);
-  await s.add(id, "by agent.txt", "x", { as: "agent", name: "Claude" });       // an agent needs no permission, and can't give it
+  await s.add(id, "by agent.txt", "x", { as: "agent", agent: "Claude" });       // an agent needs no permission, and can't give it
   assert.deepEqual(await state(), [200, "ask", 0, 1]);
   const fid = (await s.all(id)).files[0].id;
-  assert.equal((await s.all(id)).files[0].by, "agent");
+  assert.deepEqual([(await s.all(id)).files[0].by, (await s.all(id)).files[0].name], ["agent", "by agent.txt"]);
   assert.equal((await s.all(id)).files[0].byName, "Claude");
   for (const [m, p, body] of [["POST", "", "x"], ["GET", `/${fid}`], ["GET", `/${fid}/preview`], ["PUT", `/${fid}/preview`, JPEG], ["DELETE", `/${fid}`]]) {
     let r = await s.f(id, m, p, { hash: h, name: "n" }, body);
@@ -465,7 +465,7 @@ test("the disk keeps its room: refused before the upload and after it, in words;
 
 test("what an agent clears can be put back for 30 days, each call a set of its own; what the person deletes is gone", async (t) => {
   let time = Date.now();
-  const s = await setup(t, { now: () => time, limits: { bytes: 100 * KB, files: 6 } }), id = await s.make(), agent = { as: "agent", name: "Claude" };
+  const s = await setup(t, { now: () => time, limits: { bytes: 100 * KB, files: 6 } }), id = await s.make(), agent = { as: "agent", agent: "Claude" };
   const one = await s.add(id, "1", bytes(30 * KB, 1)), two = await s.add(id, "2", bytes(30 * KB, 2), { scope: "shared" }), three = await s.add(id, "3", bytes(10 * KB, 3));
   for (const f of [one, two]) { const r = await s.f(id, "DELETE", `/${f.id}`, { ...agent, set: "onecall001" }); assert.deepEqual([r.deleted, r.set], [true, "onecall001"]); }
   time += 1000;
@@ -537,7 +537,7 @@ test("a copy takes the shared files with the same ids and nobody's own; the tras
   assert.equal((await dup()).files, undefined, "nothing kept, nothing said");
   const a = await s.add(id, "a.png", PNG, { scope: "shared" }), b = await s.add(id, "b", PNG, { scope: "shared" }), mine = await s.add(id, "mine", "mine"), gone = await s.add(id, "gone", "gone", { scope: "shared" });
   await s.f(id, "PUT", `/${a.id}/preview`, {}, JPEG);
-  await s.f(id, "DELETE", `/${gone.id}`, { as: "agent", name: "Claude" });
+  await s.f(id, "DELETE", `/${gone.id}`, { as: "agent", agent: "Claude" });
   const [c, same] = await Promise.all([dup(id, "page-mid-0001"), dup(id, "page-mid-0001")]);
   assert.equal(c.id, same.id, "asked twice at once is one copy");
   assert.deepEqual(c.files, { copied: 2, left: 1 });
