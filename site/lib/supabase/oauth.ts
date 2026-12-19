@@ -23,9 +23,11 @@ export async function providersOn(): Promise<Record<string, boolean>> {
   return cached.on;
 }
 
-export async function startOAuth(request: Request, provider: Provider) {
+// forApp: the phone app's sign-in (app/api/auth/app), which picks where it ends and always shows Google's account
+// chooser, so a browser that's already signed in to Google still asks which account goes to the app.
+export async function startOAuth(request: Request, provider: Provider, forApp?: { next: string }) {
   if (!isConfigured()) return notConfigured(request, "/signin");
-  const next = safeNext(new URL(request.url).searchParams.get("next"));
+  const next = forApp ? forApp.next : safeNext(new URL(request.url).searchParams.get("next"));
   if (!(await providersOn())[provider]) return go(request, "/signin", { error: `${provider}_soon`, next });
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -34,6 +36,7 @@ export async function startOAuth(request: Request, provider: Provider) {
       redirectTo: `${authOrigin(request)}/api/auth/callback?via=oauth&next=${encodeURIComponent(next)}`,
       // Name and email only: returning people see no consent screen.
       scopes: provider === "github" ? "read:user user:email" : "openid email profile",
+      ...(forApp && provider === "google" ? { queryParams: { prompt: "select_account" } } : {}),
     },
   });
   if (error || !data.url) {
