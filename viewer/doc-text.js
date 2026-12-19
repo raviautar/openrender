@@ -22,7 +22,7 @@ function runs(list, fn) {
   let out = "";
   for (let i = 0; i < (list || []).length;) {
     const r = list[i];
-    if (r.atom) { out += r.atom === "fn" ? `[${fn.get(r.id) ?? r.id}]` : r.atom === "img" ? `[Image: ${r.alt || r.src}]` : atom(r); i++; continue; }
+    if (r.atom) { out += r.atom === "fn" ? `[${fn.get(r.id) ?? r.id}]` : r.atom === "img" ? `[Picture: ${r.alt || r.src}]` : atom(r); i++; continue; }
     if (!r.link) { out += r.text; i++; continue; }
     let j = i, words = "";
     while (j < list.length && list[j].link === r.link) { words += list[j].atom ? atom(list[j]) : list[j].text; j++; }
@@ -61,7 +61,7 @@ export function plainText(title, blocks) {
       case "code": put(b.text || "", pad + "    "); break;
       case "divider": put("* * *", ""); break;
       case "toc": put(tocOf(headings(blocks), b).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
-      case "image": put(`[${b.video ? "Video" : "Image"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : ""}]`, pad); break;
+      case "image": put(`[${b.video ? "Video" : "Picture"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : ""}]`, pad); break;
       case "footnote": notes.push(`[${fn.get(b.fid) ?? b.fid}] ${text}`); break;
       case "table": put(table(b.rows.map((r) => r.map((c) => runs(c, fn))), b.aligns, b.header !== false), pad); break;
       case "chart": { const a = readArt(b); put([a.title, a.big ? a.rows.map((r) => r.join(", ")).join("\n") : a.rows.length ? table(a.rows, ["", ...a.rows[0].slice(1).map(() => "right")]) : "", a.caption].filter(Boolean).join("\n"), pad); break; }

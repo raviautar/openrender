@@ -184,7 +184,7 @@ export function initDocArt(ctx) {
     P = { id, type: b.type, el, text: b.text };
     const a = readArt(b);
     const fields = (title) => `<div class="ap-fields">${title ? field("title", "Title", a.title, "Name it") : ""}${field("caption", "Caption", a.caption, "Words under it")}
-      ${field("alt", "Description", a.alt, artAlt({ type: b.type, text: setArt(b, { alt: "" }) }).slice(0, 120), "Read aloud to someone who can't see it, and in Word and PDF. Empty: made from what it shows.")}</div>`;
+      ${field("alt", "Description", a.alt, artAlt({ type: b.type, text: setArt(b, { alt: "" }) }).slice(0, 120), "Read aloud to people who can't see it, and in Word and PDF. Leave it empty to have one made.")}</div>`;
     const done = `<button type="button" class="btn primary ap-done">Done</button>`;
     if (b.type === "chart") {
       el.innerHTML = `<div class="ap-head"><div class="ap-kinds" role="radiogroup" aria-label="Kind of chart">${CHART_KINDS.map((k) => `<button type="button" role="radio" data-kind="${k}" aria-label="${kindName(k)}" data-tip="${kindName(k)}" title="${kindName(k)}">${KIND_ICONS[k]}</button>`).join("")}</div><span class="grow"></span>${done}</div>
@@ -466,12 +466,12 @@ export function initDocArt(ctx) {
       c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
       const g = c.getContext("2d");
       g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-      return new Promise((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error("the browser made no picture"))), "image/png"));
+      return new Promise((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error("the browser couldn't make the picture"))), "image/png"));
     })();
     png.catch(() => {});
     // (The promise goes in at once: Safari wants the copy to start in the click.)
     try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); toast("Picture copied"); }
-    catch (e) { const why = await png.then(() => null, (x) => x.message); toast(`Not copied${why ? `: ${why}` : ""}`, { error: true }); }
+    catch (e) { const why = await png.then(() => null, (x) => x.message); toast(`Couldn't copy it${why ? `: ${why}` : ". Try again."}`, { error: true }); }
   }
   // kind: chart, diagram or timeline. The new block's panel opens on it.
   function insert(kind) {

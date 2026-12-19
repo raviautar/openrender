@@ -71,7 +71,7 @@ const TOOL_ITEMS = () => [
   { id: "date", label: "Date", icon: DI.date, words: "today day" },
   { id: "divider", label: "Divider", icon: DI.divider, words: "line rule hr separator" },
   { id: "footnote", label: "Footnote", icon: DI.footnote, words: "note reference" },
-  { id: "media", label: "Image or video", icon: DI.media, words: "picture photo movie upload" },
+  { id: "media", label: "Picture or video", icon: DI.media, words: "image photo movie upload" },
   { id: "number", label: "Numbered list", icon: icon("numbered", 16), words: "ordered" },
   { id: "pagebreak", label: "Page break", icon: DI.pagebreak, words: "new page print pdf word divider" },
   { id: "quote", label: "Quote", icon: DI.quote, words: "blockquote citation" },
@@ -79,7 +79,7 @@ const TOOL_ITEMS = () => [
   { id: "toggle", label: "Toggle list", icon: DI.toggle, words: "collapse details fold" },
   "-",
   { id: "align-left", label: "Align left", icon: DI.alignLeft, words: "" },
-  { id: "align-center", label: "Align center", icon: DI.alignCenter, words: "middle" },
+  { id: "align-center", label: "Align centre", icon: DI.alignCenter, words: "middle" },
   { id: "align-right", label: "Align right", icon: DI.alignRight, words: "" },
   "-",
   { id: "indent", label: "Increase indent", icon: DI.indent, words: "tab nest" },
@@ -309,7 +309,7 @@ export function initDocBars(ctx) {
     if (a === "color" || a === "bg") return colorCard(b, a);
     if (a === "list") return page.suggesting?.() ? toast("Switch to Editing to make a list") : openMenu(b, listItems());
     if (a === "spacing") return openMenu(b, [1, 1.15, 1.5, 2].map((v) => ({ label: String(v), checked: (E.state()?.spacing || 1) === v, onSelect: () => E.setAttr("spacing", v) })));
-    if (a === "align") return openMenu(b, [["left", "Align left", DI.alignLeft], ["center", "Align center", DI.alignCenter], ["right", "Align right", DI.alignRight], ["justify", "Justify", DI.alignJustify]].map(([v, l, ic]) => ({ label: l, iconHtml: ic, checked: (E.state()?.align || "left") === v, onSelect: () => E.setAttr("align", v) })));
+    if (a === "align") return openMenu(b, [["left", "Align left", DI.alignLeft], ["center", "Align centre", DI.alignCenter], ["right", "Align right", DI.alignRight], ["justify", "Justify", DI.alignJustify]].map(([v, l, ic]) => ({ label: l, iconHtml: ic, checked: (E.state()?.align || "left") === v, onSelect: () => E.setAttr("align", v) })));
     if (a === "link") return linkMenu(b);
     if (a === "comment") { page.comment(); return; }
     if (a === "style") return styleCard(b);
@@ -504,7 +504,7 @@ export function initDocBars(ctx) {
     c.querySelector("form").addEventListener("submit", (e) => {
       e.preventDefault();
       const typed = input.value.trim(), v = typedHref(typed);
-      if (typed && !v) { toast("That is not a web address", { error: true }); input.focus(); return; }
+      if (typed && !v) { toast("That isn't a web address. Paste the whole link.", { error: true }); input.focus(); return; }
       closeCard();
       if (sel) E.setSel(sel.a, sel.f);
       // With no words selected the address goes in as a link, as a pasted one does.
@@ -632,7 +632,7 @@ export function initDocBars(ctx) {
   dock.setAttribute("aria-label", "Insert");
   dock.innerHTML = `
     <button type="button" class="icon-btn" data-d="table" aria-label="Table" data-tip="Table" data-tip-pos="top">${DI.table}</button>
-    <button type="button" class="icon-btn wide" data-d="media" aria-label="Image or video" aria-haspopup="menu" data-tip="Image or video" data-tip-pos="top">${DI.media}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="media" aria-label="Picture or video" aria-haspopup="menu" data-tip="Picture or video" data-tip-pos="top">${DI.media}${icon("down", 12)}</button>
     <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists" data-tip-pos="top">${icon("bullets", 16)}${icon("down", 12)}</button>
     <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert" data-tip-pos="top">${icon("plus", 16)}${icon("down", 12)}</button>
     <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts" data-tip-pos="top">${icon("more", 16)}</button>
@@ -655,10 +655,10 @@ export function initDocBars(ctx) {
     if (!b) return;
     const d = b.dataset.d;
     if (d === "ask") { page.ask(); return; }
-    if (ro() && d !== "more") { toast("This doc is read-only"); return; }
+    if (ro() && d !== "more") { toast("Read-only. Duplicate to edit."); return; }
     if (d === "table") run("table");
     if (d === "media") openMenu(b, [
-      { label: "Image…", iconHtml: DI.media, onSelect: () => run("image") },
+      { label: "Picture…", iconHtml: DI.media, onSelect: () => run("image") },
       { label: "Video…", iconHtml: DI.video, onSelect: () => run("video") },
     ]);
     if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, listItems()); }
@@ -847,7 +847,7 @@ export function initDocBars(ctx) {
         { label: "Delete table", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     } else {
       if (TEXT_TYPES.includes(b.type) && b.type !== "footnote") {
-        items.push({ label: "Turn into", icon: "refresh", items: [["p", "Text"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
+        items.push({ label: "Turn into", icon: "refresh", items: [["p", "Body"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
       }
       if (b.type === "image" && !b.video) {
         items.push({ label: "Describe the picture", icon: "edit", onSelect: () => altCard(id) });

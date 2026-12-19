@@ -1747,7 +1747,7 @@ export function createEditor(root, opts = {}) {
     const sel = getSel();
     if (!sel || sel.collapsed) return;
     // Cutting while suggesting copies only: taking words out is a suggestion made with Delete.
-    if (cut && opts.suggesting?.()) { cut = false; opts.onToast?.("Copied. Press Delete to suggest taking it out"); }
+    if (cut && opts.suggesting?.()) { cut = false; opts.onToast?.("Copied. Press Delete to suggest taking it out."); }
     const tr = trimSel(sel);
     // A triple-clicked line copies as that line, without an empty start of the line after it.
     let frag = fragment(tr?.sel || sel);
@@ -1860,7 +1860,7 @@ export function createEditor(root, opts = {}) {
     for (const p of ups) {
       const { f, src, err } = await p;
       if (held("add pictures")) return;          // switched to Suggesting while it uploaded
-      if (err) { opts.onToast?.(`Not added: ${err.message}`, true); continue; }
+      if (err) { opts.onToast?.(`Couldn't add it: ${err.message}`, true); continue; }
       const blk = { type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") };
       if (lastId && byId(lastId)) {
         // The rest go right after the one before, wherever the caret has gone since.

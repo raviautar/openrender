@@ -49,7 +49,7 @@ test("Windows and Mac files read the same, and pictures beside the file are name
   const u = await bring("u.md", Buffer.from("\ufeff# Wide\n\nyes\n", "utf16le"));
   assert.equal(u.title, "Wide");
   const p = await bring("p.md", "![a](img/one.png)\n\nand ![b](two.png) in a line, ![c](https://example.com/c.png)\n\n![a](img/one.png)\n");
-  assert.deepEqual(p.skipped, ["2 pictures lie beside the file and not in it: img/one.png, two.png. Put them in by hand."]);
+  assert.deepEqual(p.skipped, ["2 pictures are named in the file but didn't come with it: img/one.png, two.png. Add them by hand."]);
 });
 
 test("a file that isn't text, or is too big, is refused and leaves nothing", async () => {
@@ -73,7 +73,7 @@ test("for agents: import_doc, and openrender import goes by the file's name", as
   fs.writeFileSync(file, "# The plan\n\nGo now.\n\n![map](map.png)\n");
   const client = { call: (m, p, b) => fetch(S.url + p, { method: m, body: b }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }) };
   const make = (platform) => makeFileTools({ client, link: (u) => `http://or.test${u}`, agent: () => "Codex", platform, ToolError: Error }).handlers;
-  assert.match(await make().import_doc({ path: file }), /^Made the doc "The plan" \(\w+\): \d+ words\nhttp:\/\/or\.test\/a\/\w+\nTell the user: A picture lies beside the file and not in it: map\.png/);
+  assert.match(await make().import_doc({ path: file }), /^Made the doc "The plan" \(\w+\): \d+ words\nhttp:\/\/or\.test\/a\/\w+\nTell the user: A picture is named in the file but didn't come with it: map\.png/);
   await assert.rejects(make("hosted").import_doc({ path: file }), /New, Import a Markdown file/);
   const out = await new Promise((done, fail) => execFile(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), "import", file], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "" } }, (e, o) => (e ? fail(e) : done(o))));
   assert.match(out, /^Made the doc "The plan"/);

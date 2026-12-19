@@ -412,7 +412,7 @@ export function initDocSide(ctx) {
         openMenu(e.target.closest(".mc-more"), [
           ...(t.messages[0] && myMessage(t.messages[0]) ? [{ label: "Edit", icon: "edit", onSelect: () => startEdit(t, t.messages[0]) }] : []),
           { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${ctx.origin?.() || location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
-          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
+          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete comment", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
         ], { align: "right" });
         return;
       }
@@ -733,7 +733,7 @@ export function initDocSide(ctx) {
     const real = S.items.find((x) => x === s || x.id === s.id);
     if (!real) return;
     if (real.id.startsWith("tmp-") && what === "reject" && mine(real)) { removeLocal(real); refresh(); toast("Rejected"); return; }
-    if (real.id.startsWith("tmp-") || S.sync.has(real.id) || real.refused) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
+    if (real.id.startsWith("tmp-") || S.sync.has(real.id) || real.refused) { toast("This suggestion isn't saved yet. Try again in a moment.", { error: true }); return; }
     await ctx.flush?.();
     try {
       await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {}))?.hash));
@@ -772,7 +772,7 @@ export function initDocSide(ctx) {
     if (S.active?.kind === "sg" && !S.items.some((y) => y.id === S.active.id)) S.active = null;
     refresh(); renderPanel();
     const verb = what === "accept" ? "Accepted" : "Rejected";
-    toast(left ? `${verb} ${done}. ${left} couldn't be (their words changed): open them to look` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
+    toast(left ? `${verb} ${done}. ${left} couldn't be: their words changed. Open them to look.` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
   }
 
   // On a phone the open comment is a sheet over the bottom of the screen: its words move up above it, not under it.
@@ -862,7 +862,7 @@ export function initDocSide(ctx) {
     while (ib > ia && (!txt(ib) || e <= 0)) { ib--; e = txt(ib) ? len(ib) : -1; }
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
-    if (!an.quote.trim()) { toast("Select some words"); return; }
+    if (!an.quote.trim()) { toast("Select some words first"); return; }
     begin(an, { bi: ia, start: s, bi2: ib, end: e }, carry);
   }
   function begin(an, at, carry) {
@@ -1027,7 +1027,7 @@ export function initDocSide(ctx) {
       return;
     }
     e.preventDefault();
-    if (t === "insertParagraph" || t === "insertLineBreak") toast("In Suggesting mode, new lines are for Editing; switch with Editing ▾");
+    if (t === "insertParagraph" || t === "insertLineBreak") toast("Switch to Editing to start a new line");
   }
 
   function removeLocal(s) {
@@ -1266,12 +1266,12 @@ export function initDocSide(ctx) {
         it.className = "dp-item ver" + (P.open === v.id ? " on" : "");
         it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
           <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
+          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
         it.addEventListener("click", () => showVersion(v));
         box.append(it);
       }
     } else {
-      if (!P.files.length) box.innerHTML = `<p class="dp-empty">Images, videos, and other files added to this document will appear here.</p>`;
+      if (!P.files.length) box.innerHTML = `<p class="dp-empty">Pictures, videos and other files in this doc show up here.</p>`;
       for (const f of P.files) {
         const it = document.createElement("a");
         it.className = "dp-item file";
@@ -1304,7 +1304,7 @@ export function initDocSide(ctx) {
       for (const rel of Object.keys(data.pictures || {})) html = html.replaceAll(`"/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}"`, `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
       ctx.openVersion({
         v, tab, html,
-        summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
+        summary: data.previous ? `${added} part${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
         restore: async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
           catch (er) { toast(er.message, { error: true }); }
@@ -1321,9 +1321,9 @@ export function initDocSide(ctx) {
     d.setAttribute("aria-labelledby", "dx-title");
     const row = (f, label, badge, ok = true, note = "") => `<button type="button" class="dx-row" data-f="${f}" ${ok ? "" : "disabled"}><span class="dx-ic dx-${f}">${badge}</span><span class="dx-label">${label}${note ? `<span class="dx-note">${esc(note)}</span>` : ""}</span>${icon("download", 16)}</button>`;
     d.innerHTML = `<div class="dx-head"><h2 id="dx-title">Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dx-sec">Download as</div>
+      <div class="dx-sec">Export as</div>
       ${row("docx", "Word", "W")}
-      ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Google Chrome or Chromium on this computer")}
+      ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Chrome or Chromium where OpenRender runs")}
       ${row("md", "Markdown", "M↓")}
       ${row("html", "HTML", "&lt;/&gt;")}
       ${row("txt", "Plain text", "Aa")}
@@ -1338,7 +1338,7 @@ export function initDocSide(ctx) {
       b.addEventListener("click", async () => {
         const f = b.dataset.f;
         await ctx.flush?.();
-        const busy = toast(f === "pdf" ? "Printing the PDF…" : "Exporting…", { ms: 60000 });
+        const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
         try {
           const res = await fetch(`${base}/export?format=${f}${all ? "" : `&tab=${enc(ctx.tab())}`}`);
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
@@ -1350,9 +1350,9 @@ export function initDocSide(ctx) {
           a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           busy.remove();
-          toast(`Downloaded ${name}`);
+          toast(`Exported ${name}`);
           d.close();
-        } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
+        } catch (er) { busy.remove(); toast(`Couldn't export it: ${er.message}`, { error: true }); }
       });
     }
     d.showModal();
