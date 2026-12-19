@@ -2,6 +2,7 @@
 // /api/events. comments.js and chat.js draw them.
 
 const enc = encodeURIComponent;
+const newId = () => "m" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join("");
 
 // A comment that can't reach the server says so within half a minute (the words stay in the box), instead of
 // leaving its send arrow waiting for good.
@@ -70,6 +71,25 @@ export function createThreads(artifactId) {
     return t;
   }
 
+  // A message that may have got there although no answer came keeps its id, so the same words sent once more are there
+  // once (lib/comments.mjs). Kept in this browser: the page may be read again in between.
+  const KEY = `oa-unanswered:${artifactId}`;
+  let sure = {};
+  try { sure = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+  const keep = () => { try { if (Object.keys(sure).length) localStorage.setItem(KEY, JSON.stringify(sure)); else localStorage.removeItem(KEY); } catch {} };
+  async function post(url, body) {
+    const words = JSON.stringify([url, body]), mid = Object.hasOwn(sure, words) ? sure[words] : newId();
+    const settled = () => { if (Object.hasOwn(sure, words)) { delete sure[words]; keep(); } };
+    let t;
+    try { t = await req("POST", url, { ...body, mid }); } catch (e) {
+      if (e.status && e.status < 500) settled();
+      else { sure = Object.fromEntries([...Object.entries(sure).filter(([k]) => k !== words), [words, mid]].slice(-20)); keep(); load(); }
+      throw e;
+    }
+    settled();
+    return upsert(t);
+  }
+
   let timer = null;
   function onEvent(evt) {
     if (evt.type === "comments" && evt.id === artifactId) {
@@ -86,8 +106,8 @@ export function createThreads(artifactId) {
     comments: () => T.threads.filter((t) => t.kind !== "chat"),
     chats: () => T.threads.filter((t) => t.kind === "chat"),
     thread: (tid) => T.threads.find((t) => t.id === tid) || null,
-    create: (body) => req("POST", base, body).then(upsert),
-    reply: (tid, text) => req("POST", `${tUrl(tid)}/messages`, { text }).then(upsert),
+    create: (body) => post(base, body),
+    reply: (tid, text) => post(`${tUrl(tid)}/messages`, { text }),
     edit: (tid, mid, text) => req("PATCH", `${tUrl(tid)}/messages/${enc(mid)}`, { text }).then(upsert),
     removeMessage: (tid, mid) => req("DELETE", `${tUrl(tid)}/messages/${enc(mid)}`).then((r) => upsert(r.deleted ? { id: tid, deleted: true } : r)),
     removeThread: (tid) => req("DELETE", tUrl(tid)).then(() => upsert({ id: tid, deleted: true })),

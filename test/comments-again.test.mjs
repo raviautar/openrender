@@ -1,0 +1,79 @@
+// A comment, a reply or a chat message whose answer never came: sent once more it is there once, and the words of a chat
+// message not sent yet stay when the panel or the page is closed.
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { makeWindow } from "./fake-dom.mjs";
+import { startServer } from "./helpers.mjs";
+
+const { document } = makeWindow();
+const realFetch = fetch, kept = new Map(), realTimeout = setTimeout;
+let S, net = "ok";
+Object.assign(globalThis, {
+  document, window: { addEventListener() {} }, location: { hash: "", origin: "http://x", pathname: "/a/x", search: "" }, history: { replaceState() {} },
+  matchMedia: () => ({ matches: false, addEventListener() {} }), setInterval: () => 0,
+  setTimeout: (fn, ms, ...a) => { const t = realTimeout(fn, ms, ...a); t.unref?.(); return t; },
+  localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) },
+  fetch: async (url, { signal, ...o } = {}) => {
+    if (net === "down") throw new TypeError("fetch failed");
+    const r = await realFetch(S.url + url, o);
+    if (net === "lost" && o.method === "POST") { await r.text(); throw new TypeError("fetch failed"); }
+    return r;
+  },
+});
+document.body.innerHTML = '<button id="chat-btn"></button>';
+Object.assign(Object.getPrototypeOf(document.body), { focus() {}, setSelectionRange() {} });
+const { createThreads } = await import("../viewer/threads.js");
+const { initChat } = await import("../viewer/chat.js");
+let id;
+before(async () => {
+  S = await startServer({ watch: false });
+  id = (await (await realFetch(`${S.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "design", title: "T" }) })).json()).id;
+});
+after(async () => { await S.stop(); });
+const there = async () => (await (await realFetch(`${S.url}/api/artifacts/${id}/comments`)).json()).threads;
+
+test("a comment and a reply sent again after their answer was lost are there once, also from the page opened anew", async () => {
+  let T = createThreads(id);
+  const body = { text: "Move this", anchor: { x: 5, y: 6 }, page: null };
+  net = "lost";
+  await assert.rejects(T.create(body), /Your words are kept/);
+  T = createThreads(id);
+  net = "ok";
+  const t = await T.create(body);
+  assert.equal((await there()).length, 1);
+  net = "lost";
+  await assert.rejects(T.reply(t.id, "Yes"));
+  net = "ok";
+  await T.reply(t.id, "Yes");
+  assert.deepEqual((await there())[0].messages.map((m) => m.text), ["Move this", "Yes"]);
+  await T.reply(t.id, "Yes");                       // the same words on purpose
+  assert.equal((await there())[0].messages.length, 3);
+  assert.equal([...kept.keys()].some((k) => /unanswered/.test(k)), false);
+});
+
+test("a chat message not sent yet is in the box again after Escape and on the next visit", async () => {
+  const open = async () => { const c = initChat(createThreads(id)); c.open(); return c; };
+  const box = () => document.querySelector("#chat-panel textarea");
+  const ev = (type, o = {}) => ({ type, bubbles: true, preventDefault() {}, stopPropagation() {}, ...o });
+  let c = await open();
+  box().value = "Make the header";
+  box().dispatchEvent(ev("input"));
+  box().dispatchEvent(ev("keydown", { key: "Escape" }));
+  assert.equal(box(), null);
+  c.open();
+  assert.equal(box().value, "Make the header");
+  c.close();
+  c = await open();
+  assert.equal(box().value, "Make the header");
+  net = "down";
+  document.querySelector("#chat-panel .c-send").dispatchEvent(ev("click"));
+  await new Promise((r) => realTimeout(r, 50));
+  assert.equal(box().value, "Make the header");
+  net = "ok";
+  document.querySelector("#chat-panel .c-send").dispatchEvent(ev("click"));
+  for (let i = 0; i < 100 && box().value; i++) await new Promise((r) => realTimeout(r, 10));
+  assert.equal(box().value, "");
+  assert.equal((await there()).filter((t) => t.kind === "chat").length, 1);
+  c.close(); c.open();
+  assert.equal(box().value, "");
+});
