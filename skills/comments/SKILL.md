@@ -27,8 +27,12 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Add `resolve: true` when it's fully handled.
 5. When you can't do it, or it needs a decision, reply with the question and leave it open.
 
+6. Asked to undo what you did for one comment: `undo_change {id, only: ["<the board, item or slide>"]}` takes back just that place.
+
 ## Rules
 
+- A comment whose premise is wrong (the number is right, the button is already there) gets what you found, with where to see it, and stays open. Don't change the work to fit it.
+- `note` in the answer of `list_comments` says when another agent is at work on the same artifact: take the threads it hasn't answered, and read the thread again before you reply.
 - Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question.
 - One reply per thread per round. Don't reply only to say you read it.
 - Chat messages are answered with `reply_to_comment` too; there is nothing to resolve.

@@ -55,7 +55,7 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 
 - Tell the user what the answer lists: what differs from the file, and on which slide.
 - `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
-- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series, unit, colours}`). To change it, draw a new one from those numbers and keep the attribute up to date.
+- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series: [{name, values}], unit, colours}`). To change it, draw a new one from those numbers and keep the attribute up to date.
 - `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
 
 ## Using a design system
