@@ -9,7 +9,8 @@
 //   z() -> zoom, pageId() -> the page shown (null on a whiteboard), pages() -> [{id, name}], go(pageId)
 //   centerOn(x, y, z?), board(file) -> {x, y, w, h, title, page} | null, note(id) -> {x, y, box, kind, text, page} | null
 //   item(id) -> {x, y, box, kind, text, page} | null        a whiteboard's item
-//   areas() -> [{board | note | item, box, in?}] what an area can sit on (a design's and a whiteboard's: comment-area.js),
+//   areas() -> [{board | note | item, box, in?}] what an area can sit on (a design's, a whiteboard's and a deck's: comment-area.js),
+//   cutArea(r) -> r | null: the part of a drawn rectangle that counts (a deck's: what is on the slide),
 //   describeArea(file, {x, y, w, h}) -> [what is in it, in words], panTap(e, onTap) and endPan() for a finger
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
@@ -21,7 +22,7 @@ import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 import { keepTouchFocus } from "./pinch.js";
-import { areaPress, areaOn, areaSpot } from "./comment-area.js";
+import { areaPress, areaOn, areaSpot, tapOnly } from "./comment-area.js";
 
 const PIN = 28;
 const GAP = 8;
@@ -353,7 +354,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     e.preventDefault();
     e.stopImmediatePropagation();
     // A finger: one that moves pans the design (as with Select); one that lifts where it was comments there.
-    // On a design or a whiteboard one that holds still first draws an area, as a mouse does by dragging.
+    // One that holds still first draws an area, as a mouse does by dragging.
     if (host.areas) {
       const touch = e.pointerType === "touch";
       const shut = touch ? false : closing();
@@ -361,18 +362,24 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const stop = areaPress(e, {
         stage, toWorld: (x, y) => host.toWorld(x, y),
         show(r) { C.drawn = r; if (r) setHover(null); else if (endArea === stop) endArea = null; placeArea(); },
-        held() { host.endPan?.(); closing(); },
+        held() { host.endPan?.(); endTap?.(); closing(); },
         tap() { if (!shut) startAt(e); },
-        done(r) { startDraft({ x: r.x, y: r.y }, areaOn(r, host.areas()), r); if (touch) keepKeyboard(); },
+        done(drawn) {
+          const r = host.cutArea ? host.cutArea(drawn) : drawn;
+          if (!r) return;
+          startDraft({ x: r.x, y: r.y }, areaOn(r, host.areas()), r);
+          if (touch) keepKeyboard();
+        },
       });
       endArea = stop;
       if (touch && host.panTap) host.panTap(e, () => commentPress(e));
+      else if (touch) endTap = tapOnly(e, () => commentPress(e));
       return;
     }
     if (e.pointerType === "touch" && host.panTap) { host.panTap(e, () => commentPress(e)); return; }
     commentPress(e);
   }, true);
-  let endArea = null;      // stops the area being drawn
+  let endArea = null, endTap = null;      // stops the area being drawn, and the tap it might have been
   function commentPress(e) { if (!closing()) startAt(e); }
   // True when the press only closed what was open.
   function closing() {

@@ -58,7 +58,7 @@ test("the keys round every page ask the list: find, the list itself, the bottom 
     for (const f of files) for (const id of asks(f)) assert.ok(ids.has(id), `${f} asks for ${id}, which the ${kind} list doesn't have`);
   }
   const dash = new Set(asks("dash.js"));
-  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar"].includes(id), `dash.js never asks for ${id}`);
+  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar", "full"].includes(id), `dash.js never asks for ${id}`);
 });
 
 test("with single keys turned off no letter, digit or sign by itself does anything; the others still do", () => {

@@ -51,6 +51,11 @@ export const FILE_TOOLS = [
     description: "Make a deck from a PowerPoint file (.pptx) on this computer: ordinary slides, with words, pictures, shapes, tables, charts, notes and transitions. The answer lists what differs (tell the user); what couldn't be read has a marked place (data-oa-missing) on its slide, to replace or remove.",
     inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
   },
+  {
+    name: "import_doc",
+    description: "Make a doc from a Markdown file (.md) on this computer, to show it as a page and edit it there. The text stays as it is written; its first heading becomes the title. Pictures that lie beside the file don't come along and are named: tell the user.",
+    inputSchema: obj({ path: str("The .md file's path."), title: str("The doc's title. The file's own when left out.") }, ["path"]),
+  },
 ];
 
 // The address that exports an artifact: {url, format}. a: {id, type}. Throws a plain message for a format it doesn't have.
@@ -136,12 +141,15 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
       },
       import_design: ({ path: from, title }) => bring(from, title, "the .zip file", "a design"),
       import_deck: ({ path: from, title }) => bring(from, title, "the PowerPoint file", "a PowerPoint"),
+      import_doc: ({ path: from, title }) => bring(from, title, "the Markdown file", "a Markdown file"),
     },
   };
 }
 export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;
 const n = (k, what) => `${k} ${what}${k === 1 ? "" : "s"}`;
 // What an import made, for an agent: a deck says how its slides differ from the file, and where.
-export const imported = (r, url) => (r.type === "slides"
+export const imported = (r, url) => (r.type === "doc"
+  ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
+  : r.type === "slides"
   ? [`Made the deck "${r.title}" (${r.id}): ${n(r.slides, "slide")}`, url, ...(r.skipped.length ? ["What differs from the file (a marked place on the slide where something is missing). Tell the user:", ...r.skipped.map((s) => `- ${s}`)] : ["Everything in the file came in."])]
   : [`Made the design "${r.title}" (${r.id}): ${n(r.boards, "artboard")} on ${n(r.pages, "page")}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])]).join("\n");

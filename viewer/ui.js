@@ -230,6 +230,7 @@ export const api = {
   trash: () => req("GET", "/api/trash"),
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
+  together: (id) => req("GET", `/api/artifacts/${enc(id)}/together`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
   turnInto: (id, to, more = {}) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { ...more, to }),
 };
@@ -249,14 +250,15 @@ export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${
 // open tab holds one. So a page lets go of it as soon as it is left (or about to be), and a tab hidden for a while
 // lets go too and reconnects, reading again, when it is shown: a click on a link never waits behind them.
 const HIDDEN_MS = 10000;
-export function onEvents(handler, onReconnect = () => {}) {
+// onState(there): the server doesn't answer, or does again.
+export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
   let es = null, lost = false, stopped = false, hideTimer = null;
   const open = () => {
     if (es || stopped) return;
     es = new EventSource("/api/events");
     es.onmessage = (m) => { try { handler(JSON.parse(m.data)); } catch {} };
-    es.addEventListener("hello", () => { if (lost) { lost = false; onReconnect(); } });
-    es.onerror = () => { lost = true; };
+    es.addEventListener("hello", () => { onState(true); if (lost) { lost = false; onReconnect(); } });
+    es.onerror = () => { lost = true; onState(false); };
   };
   const shut = () => {
     if (!es) return;

@@ -1029,6 +1029,7 @@ export function createMenus(X) {
       { label: "View", icon: "zoomIn", items: [
         { label: "Show formulas", checked: showFormulas, onSelect: () => { showFormulas = !showFormulas; G.showFormulas = showFormulas; grid.schedule(); } },
         { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
+        ...(H.fullItem ? [H.fullItem] : []),
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },

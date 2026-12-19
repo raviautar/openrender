@@ -1365,6 +1365,7 @@ export async function startDs(A, ctx = {}) {
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Hide header for session", icon: "eyeOff", onSelect: () => hideHeader(true) },
+      ...(H.fullItem ? [H.fullItem] : []),
       { label: "Refresh", icon: "refresh", onSelect: () => refresh().then(() => toast("Refreshed")) },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         header: { hidden: () => document.body.classList.contains("ds-noheader"), set: (on) => hideHeader(on) },

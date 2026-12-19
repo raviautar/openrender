@@ -238,6 +238,10 @@ export function detailsItems(A, opts = {}) {
   if (opts.pins) items.push({ label: opts.pins.hidden() ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => opts.pins.set(!opts.pins.hidden()) });
   if (opts.toolbar) items.push({ label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "toolbarIcon", hint: K("⌥⌘."), onSelect: () => hideToolbar(!toolbarHidden()) });
   if (opts.extra?.length) items.push("-", ...opts.extra);
+  const app = A.installItems?.() || [];
+  if (app.length) items.push("-", ...app);
+  const others = A.together?.() || [];
+  if (others.length) items.push("-", { label: "Made together", icon: "sparkle", items: others });
   if (A.uses) items.push("-", { label: `Uses ${A.uses.title}`, icon: "palette", onSelect: () => { location.href = A.uses.url; } });
   if (A.synced) items.push("-", { label: `Synced from ${A.synced.name}`, icon: "refresh", disabled: true });
   if (A.basedOn) items.push("-", { label: `Based on ${A.basedOn.title}`, icon: "copy", disabled: !A.basedOn.url, onSelect: () => { location.href = A.basedOn.url; } });

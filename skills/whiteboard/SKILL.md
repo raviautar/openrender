@@ -59,6 +59,12 @@ Every call lands whole or not at all. `locked` items refuse to move.
 
 People go through a board with Tab, in rows from left to right and then down, into a group with Return, and hear each item's kind and words. Give every section a title, and put the words on the item itself, not in a text laid over it.
 
+## Votes
+
+People vote by putting stickers on items. `get_whiteboard` gives `votes` when there are any: what was voted on, the most votes first, with `votes` (a thumbs up, +1, heart, star, check or a person's own dot), `against` (a thumbs down or a cross) and the stickers they were. Any other sticker is a remark, not a vote. Read the result from there; don't count stickers by their places. The user sees the same totals on the items, and the list under ··· Votes.
+
+To set up a vote, put each option on its own sticky or shape with room between them, so that a sticker sits on one only.
+
 ## Into a doc or slides
 
 `turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, any other a drawing with its steps in words, a page card or a mention a link. `left` in the answer names what didn't come along; the doc doesn't say it. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.

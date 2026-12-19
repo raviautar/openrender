@@ -19,6 +19,9 @@ import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
+import { installItems, initApp, serverState } from "./install.js";
+import { initTogether } from "./together.js";
+import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decodeURIComponent(location.pathname.split("/")[2] || "");
@@ -53,6 +56,8 @@ let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
+let together = null;     // what was made in the same agent session (together.js)
+let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
@@ -94,6 +99,8 @@ async function start() {
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
+  if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
+  if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
   if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
@@ -105,7 +112,7 @@ async function start() {
     });
     threads.load();
     timer?.load();
-  });
+  }, (there) => { if (!HOSTED) serverState(there); });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -213,6 +220,7 @@ async function start() {
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
   if (design) live = initAgentLive(A, { design });
+  if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
 }
@@ -473,6 +481,7 @@ async function moreMenu(anchor) {
       systemItems: defaults ? [defaultItem(A, defaults)] : [],
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
+      fullItem: full?.item(),
       agentChanges: live?.has ? () => live.openChanges() : null,
       turnItems: (more) => turnItems(A, { chat: () => chat, ...more }),
     });
@@ -496,7 +505,10 @@ async function moreMenu(anchor) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !h?.canRedo, onSelect: () => h.redo() },
         { label: "Find", hint: K("⌘F"), disabled: !find, onSelect: () => find?.open() },
       ],
-    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() }, "-");
+    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() });
+    const voted = design.voteRows?.() || [];      // a whiteboard people voted on
+    if (voted.length) items.push({ label: "Votes", icon: "sticker", items: [{ head: "Votes on this page" }, ...voted] });
+    items.push("-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
@@ -536,6 +548,7 @@ function viewItems() {
     { el: row },
     { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
     { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    ...(full ? [full.item()] : []),
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
   if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
@@ -685,6 +698,7 @@ async function pushSystem() {
 }
 
 function onEvent(evt) {
+  together?.onEvent(evt);
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();

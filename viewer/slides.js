@@ -16,6 +16,7 @@ import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfC
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
+import { cutTo } from "./comment-area.js";
 import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
@@ -1754,6 +1755,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const info = await ask("info", { path });
       return info ? describeSlideEl(info) : null;
     },
+    // A comment's area is on the slide shown: what of the rectangle lies beside it doesn't count (comment-area.js).
+    areas: () => (current() && S.view === "one" ? [{ board: curFile(), box: { x: 0, y: 0, w: S.w, h: S.h } }] : []),
+    cutArea: (r) => (current() && S.view === "one" ? cutTo(r, { x: 0, y: 0, w: S.w, h: S.h }) : null),
+    describeArea: (file, area) => inside.inArea?.(file, area) ?? Promise.resolve(null),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => S.presenting,

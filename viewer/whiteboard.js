@@ -20,6 +20,7 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
 import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
+import { votesOn, voteItems, initTotals, totalText } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");
@@ -70,6 +71,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   S.shown = S.data;
   E = initBoardEdit(api);
   keyboard();
+  if (!EXPORTING) totals();
   bindUi();
   // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
   if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
@@ -78,6 +80,19 @@ export async function startWhiteboard(artifact, { user } = {}) {
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   fromHash(true);
+}
+
+// Votes (votes.js): what was voted on, on this page, and the totals on it.
+const votes = () => votesOn(S.shown, S.pageId, (id) => itemBox(id));
+const votedOn = (id) => { const v = votes().find((x) => x.id === id); return v ? totalText(v) : ""; };
+export const voteRows = () => (S.shown && S.pageId ? voteItems(votes(), S.shown.items, showItem) : []);
+function totals() {
+  const T = initTotals({
+    layer: $("#labels"), toScreen: (x, y) => api.toScreen(x, y), zoom: () => S.z, boxOf: (id) => itemBox(id),
+    open: (el) => openMenu(el, [{ head: "Votes on this page" }, ...voteRows()], { label: "Votes on this page" }),
+  });
+  on("render", () => T.render(votes()));
+  on("view", T.place);
 }
 
 // By keyboard (keyboard.js): Tab goes along the items in reading order, a group as one; Return goes into a group or the words.
@@ -132,7 +147,7 @@ function keyboard() {
       if (!ids.length) return null;
       const l = level(), group = ids.length > 1 && groupOf(ids[0]).length === ids.length;
       return { key: ids.join(), box: around(ids), name: ids.length > 1 ? (group ? `Group of ${ids.length}` : `${ids.length} selected`) : nameOf(ids[0]),
-        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: ids.every((id) => S.shown.items[id].locked) ? "locked" : "" };
+        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: [ids.every((id) => S.shown.items[id].locked) && "locked", ids.length === 1 && votedOn(ids[0])].filter(Boolean).join(", ") };
     },
     quiet: () => E.busy() || E.typing(),
   });

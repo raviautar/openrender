@@ -81,7 +81,7 @@ const noteFields = {
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. To find one by what it says: search_artifacts.",
+    description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. madeIn is the same for what one agent session made. To find one by what it says: search_artifacts.",
     inputSchema: obj({
       type: str("design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code."),
       folder: str("A folder's id or name."),
@@ -516,7 +516,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
-        ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
+        ...(a.session ? { madeIn: a.session } : {}), ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },

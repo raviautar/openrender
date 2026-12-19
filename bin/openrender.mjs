@@ -58,8 +58,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), or a design from a .zip that export
-                                           source made; prints its id, its URL and what didn't come along
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
+                                           design from a .zip that export source made; prints its id, its URL and what didn't come along
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is

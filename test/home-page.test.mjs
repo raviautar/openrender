@@ -254,8 +254,13 @@ test("a PowerPoint file dropped on the page is a deck, with what differs said fi
   const { open } = await import("../viewer/palette.js");
   open({});
   type($("dialog.palette input"), "import");
-  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 2, "both ways in");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 3, "every way in");
   $("dialog.palette").close();
+  gone.length = 0;
+  drop(new File(["# Dropped\n\nHello.\n"], "dropped.md"));
+  await until(() => gone.length, "a Markdown file is a doc, and its page opens");
+  const doc = await call("GET", `/api/artifacts/${/\/a\/(\w+)/.exec(gone[0])[1]}`);
+  assert.deepEqual([doc.type, doc.title], ["doc", "Dropped"]);
 });
 
 test("New, With a design system: pick one and what to make; it can be the default from then on, and is marked so next time", async () => {
@@ -303,6 +308,23 @@ test("by ear and by keyboard: one named list, a number for what a search left, a
   assert.equal($(".main").inert, true);
   click($("#scrim"));
   assert.equal($(".main").inert, false);
+});
+
+test("made together: a mark on the card, a menu row to a page with just those, and the way back", async () => {
+  const by = async (title, session) => (await realFetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json", "x-openrender-session": session }, body: JSON.stringify({ type: "doc", title }) })).json();
+  await by("Session one", "home-session-1"); await by("Session two", "home-session-1"); await by("Session alone", "home-session-2");
+  tick();
+  await until(() => titles().includes("Session alone"), "the new ones");
+  const cardOf = (t) => $$("#results [data-id]").find((c) => c.textContent.includes(t));
+  assert.ok(cardOf("Session one").querySelector('[title="Made together with 1 other: in the menu"]'));
+  assert.ok(!cardOf("Session alone").querySelector('[title="Made together with 1 other: in the menu"]'));
+  click(cardOf("Session alone").querySelector(".more"));
+  assert.ok(!button($(".menu"), "Made together"));
+  click(cardOf("Session one").querySelector(".more"));
+  click(button($(".menu"), "Made together"));
+  assert.equal($("#heading").textContent, "Made together");
+  assert.deepEqual(titles().sort(), ["Session one", "Session two"]);
+  assert.equal($("#folder-row a").getAttribute("href"), "/");
 });
 
 test("what shows, as plain rules", () => {

@@ -20,6 +20,7 @@ document.body.classList.toggle("no-guides", !guidesOn());
 const AREAS = [["area", "Next area: top bar, page, panel, tools", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"]];
 const ALWAYS = [["find", "Find", "⌘F"], ["search", "Search every render", "⌘K", "⇧⌘K"]];
 const HELP = ["help", "Keyboard shortcuts", "⌘/"];
+const FULL = ["full", "Full screen, and back", "⇧⌘F"];
 const UNDO = [["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"]];
 const COMMENT = ["comment", "Comment", "C", "⌥⌘M"];
 const ALIGN = [["alignLeft", "Align left", "⌥A"], ["alignCenter", "Align horizontal centers", "⌥H"], ["alignRight", "Align right", "⌥D"],
@@ -48,7 +49,7 @@ const DESIGN = [
   ["View", [["zoomIn", "Zoom in", "⌘+", "+"], ["zoomOut", "Zoom out", "⌘-", "-"], ["fit", "Fit artboards", "⇧1"], ["zoomSel", "Zoom to selection", "⇧2"],
     ["zoom100", "Zoom to 100%", "⌘0", "⇧0"], ["zoomHold", "Hold, then click or drag to zoom", "Z"], ["pan", "Hold to move the view", "Space"],
     ["guides", "Layout guides", "⇧G"], ["play", "Play (the selected artboard, if any)", "⌘↵"], ["playStep", "Next or previous screen while playing", "→", "←"],
-    ["panels", "Show or hide panels", "⌘\\"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
+    FULL, ["panels", "Show or hide panels", "⌘\\"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const WHITEBOARD = [
   ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group, or edit the words", "↵"],
@@ -60,7 +61,7 @@ const WHITEBOARD = [
   ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
     ["nudgeMore", "Move more", "⇧Arrows"], ["cell", "Next table cell", "⇥"]]],
   ["View", [["zoomIn", "Zoom in", "⌘+"], ["zoomOut", "Zoom out", "⌘-"], ["fit", "Fit the board", "⇧1"], ["zoom100", "Zoom to 100%", "⌘0", "⇧0"],
-    ["pan", "Hold to move the view", "Space"], ["nextPage", "Next page", "Page Down"], ["prevPage", "Previous page", "Page Up"],
+    ["pan", "Hold to move the view", "Space"], ["nextPage", "Next page", "Page Down"], ["prevPage", "Previous page", "Page Up"], FULL,
     ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const SLIDES = [
@@ -88,18 +89,18 @@ const SHEET = [
     ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
   ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
-    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
 const DATA = [
   ["Tools", [["select", "Select", "V"], ["pencil", "Edit words", "E"], ["cancel", "Back to Select", "Esc"]]],
-  ["General", [["undo", "Undo", "⌘Z"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+  ["General", [["undo", "Undo", "⌘Z"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
-const SYSTEM = [["General", [...ALWAYS, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP]]];
+const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP]]];
 
 const DOC = [
   ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
     ["search", "Search every render", "⇧⌘K"], ["area", "To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌘F6", "⌥F10"],
-    ["close", "Close a menu, a card or a comment", "Esc"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
+    ["close", "Close a menu, a card or a comment", "Esc"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
   ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"]]],
   ["Text", [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X", "⇧⌘S"], ["codeMark", "Code", "⌘E"], ["link", "Link", "⌘K"],
     ["openLink", "Open the link", "⌥↵"]]],
@@ -111,15 +112,15 @@ const DOC = [
   ["Comments", [["comment", "Comment on what is selected", "⌥⌘M"], ["post", "Post the comment", "↵"], ["postLine", "New line in a comment", "⇧↵"]]],
 ];
 // A doc you can only read.
-const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS]]];
+const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS, FULL]]];
 const CODE = [
   ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
-  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
+  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], FULL, ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
 ];
 const TABLES = { design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
 
 // Read-only: only the keys that look, move the view or copy out; the rest would only say "Read-only".
-const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help",
+const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help", "full",
   "select", "hand", "nextSlide", "prevSlide", "first", "last", "ask", "copyProps", "print", "cancel", "leave", "nextPage", "prevPage",
   "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column"]);
 export function keyList(kind, { readOnly = false } = {}) {

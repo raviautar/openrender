@@ -168,7 +168,7 @@ body.dx-printing .dx-frame { position: static; width: 100%; }
   .doc-panel.dx-panel { width: 100%; }
   body.dx-panel-open #dash-stage, body.is-dash.chat-open #dash-stage { right: 0; }
   body.is-dash.dx-panel-open .subbar { right: 0; }
-  .dx-updated { display: none; }
+  .dx-updated, #dx-refresh-more { display: none; }      /* in the ··· menu */
   .dx-version { white-space: normal; flex-wrap: wrap; }
   body.is-dash.dx-panel-open .dx-toolbar, body.is-dash.chat-open .dx-toolbar { left: 50%; }
 }
