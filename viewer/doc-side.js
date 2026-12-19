@@ -802,6 +802,12 @@ export function initDocSide(ctx) {
     }
   }
 
+  // A phone: the tap that puts the caret in commented words opens their card too, over half of what the keyboard leaves.
+  // Once the person writes, it was the words they wanted, so the card goes. A reply begun is kept.
+  E.root.addEventListener("keydown", () => cardAside());
+  E.root.addEventListener("beforeinput", () => cardAside());
+  function cardAside() { if (S.active && !S.draft && innerWidth <= 640) { S.active = null; refresh(); } }
+
   // Clicking highlighted words opens their card.
   E.root.addEventListener("click", (e) => {
     const m = e.target.closest(".dm.cm[data-thread]");
