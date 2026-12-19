@@ -194,6 +194,26 @@ test("a type nobody has is refused by its name, and the word is searched for lik
   assert.equal((await api("GET", "search?q=pattern&type=constructor")).status, (await api("GET", "search?q=pattern&type=nothing")).status);
 });
 
+// ---------- decks
+
+test("a deck: a size is one of two, and slides and sections may be called constructor", async () => {
+  const id = await make("slides"), ops = (...list) => api("POST", `artifacts/${id}/deck/ops`, { ops: list });
+  for (const w of ALL) {
+    refused(await ops({ op: "deck.update", size: w }), /size is/);
+    refused(await ops({ op: "slide.update", slide: w, notes: "x" }), /no slide/);
+  }
+  for (const w of WORDS) {
+    const r = ok(await ops({ op: "slide.add", id: w, undo: true }, { op: "section.add", id: w, name: "Part", slides: [w], undo: true }), w);
+    assert.equal(ok(await api("GET", `artifacts/${id}/deck`)).deck.slides.find((s) => s.id === w).section, w);
+    ok(await ops(...r.results[1].undo), w);
+    const d = ok(await api("GET", `artifacts/${id}/deck`)).deck;
+    assert.deepEqual([d.sections.length, d.slides.find((s) => s.id === w).section], [0, undefined], `${w} is undone`);
+    ok(await ops(...r.results[0].undo), w);
+  }
+  fs.writeFileSync(path.join(S.dataDir, "artifacts", id, "project", "deck.json"), '{"v":1,"size":"constructor","slides":[]}');
+  assert.equal(ok(await api("GET", `artifacts/${id}/deck`)).deck.size, "16:9");
+});
+
 // ---------- looks, links and words in files
 
 test("names in files that pick from a list of ours", () => {
