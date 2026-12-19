@@ -6,7 +6,6 @@
 
 import { icon } from "./ui.js";
 import { K } from "./keys.js";
-import * as B from "./board-source.js";
 
 export function initFind(source) {
   const F = { el: null, hits: [], i: -1, q: "", seq: 0 };
@@ -146,22 +145,4 @@ export function initFind(source) {
   return { open, close, get isOpen() { return !!F.el; } };
 }
 
-// The words of a board file, element by element: [{src: path, words}] for each element with words of its own.
-export function boardWords(text) {
-  const root = B.parse(text);
-  const out = [];
-  const walk = (n, path) => {
-    B.kids(n).forEach((k, i) => {
-      const p = path.concat(i);
-      if (k.tag === "svg") return;
-      let own = "";
-      for (const c of k.children) if (c.text && !c.raw) own += B.decode(text.slice(c.start, c.end));
-      own = own.replace(/\s+/g, " ").trim();
-      if (own) out.push({ src: p, words: B.isLeaf(k) ? B.textOf(k, text) : own, tag: k.tag });
-      walk(k, p);
-    });
-  };
-  walk(B.bodyOf(root), []);
-  return out;
-}
-
+export { boardWords } from "./board-source.js";
