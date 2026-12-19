@@ -5,7 +5,7 @@
 
 import { addr, colName } from "./sheet-formula.js";
 import { lastDataRow, filteredRows } from "./sheet-ops.js";
-import { isDateFormat } from "./sheet-format.js";
+import { isDateFormat, isPercentFormat } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
 import { chartSvg as drawChart, PALETTE } from "./chart-draw.js";
@@ -113,14 +113,15 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   }
   // a scatter's x values: the first numeric column, when there is no label column
   const xNumbers = !labelCol && series.length > 1 ? series[0].values : null;
-  // each series' unit, as its cells show it: a money sign before ($120K) or a percent; a bare number among them takes
+  // each series' unit, as its cells show it: a money sign before ($120K) or a percent (a % that is only words behind the
+  // number, 45"%", is none: 45 is no 4,500%); a bare number among them takes
   // theirs. The axis has one only when every series shares it.
   for (const s of series) {
     const units = new Set();
     s.values.forEach((v, i) => {
       if (v == null) return;
-      const t = txt(s.vec, rowsIn[i]).trim();
-      const u = /%$/.test(t) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1];
+      const sh = engine.show(s.vec.sid, ...rc(s.vec, rowsIn[i])), t = sh.text.trim();
+      const u = isPercentFormat(sh.fmt) ? "%" : (t.match(/^-?\(?([$€£¥])/) || [])[1];
       if (u) units.add(u);
     });
     s.unit = units.size === 1 ? [...units][0] : "";

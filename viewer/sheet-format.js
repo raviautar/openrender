@@ -165,7 +165,7 @@ export function elapsedFormat(a, b = a) {
   const parts = [a, b].map((f) => (dateKind(f) ? bare(compile(f).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h") : ""));
   return parts.every((s) => /[hs]/i.test(s)) ? (parts.some((s) => /s/i.test(s)) ? "[h]:mm:ss" : "[h]:mm") : null;
 }
-export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"/g, "")); }
+export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"|\\./g, "")); }
 
 // |n| in a numeric section, as {text, zero}: zero when every digit shown is 0. The section is read into pieces: {lit}
 // text, {d} a digit place (0 # ?), {dot}, {exp} and {general}. Digits go into the places right to left, around any text
