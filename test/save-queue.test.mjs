@@ -120,7 +120,7 @@ test("a batch applied before the server stopped is known after it starts again",
     await s.down(); await s.up();
     const again = await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 1 }], batch: "batch-0001" });
     assert.equal(again.body.repeated, true);
-    assert.notEqual(again.body.run, first.body.run);
+    assert.deepEqual([again.body.run, again.body.seq], [first.body.run, first.body.seq]);      // it counts on where it was
     assert.deepEqual(await filled(at), ["A2"]);
   } finally { await s.stop(); }
 });
@@ -162,7 +162,7 @@ test("a page that closes sends what it has left and keeps a copy; the next visit
     assert.equal(storage.length, 1);
     p.mode = "pass";
     const back = await make("two").recover();
-    assert.deepEqual(back, { saved: 0, refused: [], waiting: [] });
+    assert.deepEqual([back.saved, back.refused, back.waiting], [0, [], []]);
     assert.equal(storage.length, 0);
     assert.deepEqual(await filled(at), ["A1", "A2"]);
     // Closed offline: the next visit has them, and still keeps them while the server can't be reached.
@@ -220,7 +220,7 @@ test("others hear of a write once, with the server's run, and read which rows mo
     const mine = (await heard).filter((e) => e.type === "changed");
     assert.equal(mine.length, 2);
     const now = await get(at);
-    assert.deepEqual(now.moves, [{ seq: 1, client: "x", sheet: "s1", axis: "rows", at: 1, count: 1 }]);
+    assert.deepEqual(now.moves, [{ seq: 1, client: "x", batch: "batch-0003", sheet: "s1", axis: "rows", at: 1, count: 1 }]);
     assert.equal(mine[0].run, now.run);
   } finally { await s.stop(); }
 });
@@ -272,7 +272,7 @@ test("edits a visit left, whose answers were lost, are not joined under a new id
     a.leave();                                  // they get there, and the page never hears
     a.stop();
     const b = s.open("two");
-    assert.equal((await b.recover()).waiting.length, 3);
+    assert.equal((await b.recover()).waiting.length, 2);      // the two that went together come together
     b.add([4]);
     s.state.lose = false;
     b.kick();
@@ -332,7 +332,7 @@ test("what a closing page sent is known as applied after hundreds of other edits
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-batches-"));
   try {
     let n = 0;
-    const once = (b, id, left) => b.once("a", id, () => { n++; return {}; }, () => ({}), left);
+    const once = (b, id, left) => b.once("a", id, () => { n++; return {}; }, () => ({}), { left });
     const b = openBatches({ rootOf: () => dir });
     once(b, "batch-left", true);
     once(b, "batch-sent", false); once(b, "batch-sent", true);      // its answer was lost: the closing page sent it again

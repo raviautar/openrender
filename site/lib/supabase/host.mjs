@@ -57,7 +57,7 @@ export const UPLOADS = {
 };
 
 export class HostError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, data = null) { super(message); this.status = status; this.data = data; }
 }
 
 // A path inside a render, as stored: relative, forward slashes, nothing that climbs out.
@@ -1072,7 +1072,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
         const full = !reads || READS_ASIDE.test(url);
         const row = await ensureLoaded(supabase, user, p, id, { full });
-        if (!row) throw new HostError(404, `no artifact ${id}`);
+        if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
         for (const also of alsoFor(p, id, url, body)) await loadAlso(supabase, user, p, also);
         const r = await runApp(p.app, method, url, headers, body);
         let ok;
@@ -1297,7 +1297,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     } catch (e) {
       const status = e instanceof HostError ? e.status : 500;
       if (status === 500) console.error(e);
-      return jsonOut(status, { error: e.message });
+      return jsonOut(status, { error: e.message, ...(e.data || {}) });
     }
   }
 
