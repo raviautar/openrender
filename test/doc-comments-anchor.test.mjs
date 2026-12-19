@@ -234,9 +234,18 @@ test("a comment on a long paragraph keeps all its words", async () => {
 
 test("on a phone, what sits at the bottom of a doc sits above the keyboard", () => {
   const css = fs.readFileSync(new URL("../viewer/doc.css", import.meta.url), "utf8");
-  for (const sel of ["body.is-doc .toasts", "body.doc-draft-kept .toasts", ".mcard.draft.kept", ".doc-dock"]) {
+  for (const sel of [".mcard.draft.kept", ".doc-dock"]) {
     const rules = css.split("}").filter((r) => r.split("{")[0].trim().endsWith(sel) && /[\s;{]bottom: (?!auto)/.test(r));
     assert.ok(rules.length, `${sel} has a place at the bottom`);
     for (const r of rules) assert.match(r, /bottom: calc\([^;]*var\(--kb, 0px\)\)/, sel);
   }
+  // Messages are lifted once, by the margin every view has: a view's own place adds no keyboard to it.
+  const dir = new URL("../viewer/", import.meta.url), toasts = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".css"))) for (const r of fs.readFileSync(new URL(f, dir), "utf8").split("}")) {
+    const [sel, body = ""] = r.split("{").slice(-2);
+    if (/\.toasts\s*$/.test(sel)) toasts.push([f, sel.trim(), body]);
+  }
+  assert.deepEqual(toasts.filter(([, , b]) => b.includes("--kb")).map(([f]) => f), ["theme.css"]);
+  assert.match(toasts.find(([f]) => f === "theme.css")[2], /margin-bottom: var\(--kb, 0px\)/);
+  for (const sel of ["body.is-doc .toasts", "body.doc-draft-kept .toasts"]) assert.ok(toasts.some(([f, s, b]) => f === "doc.css" && s.endsWith(sel) && /bottom: \d+px/.test(b)), `${sel} stands above the tool bar`);
 });

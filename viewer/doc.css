@@ -355,8 +355,8 @@ ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
 .doc-textbar[hidden] { display: none; }
 /* On a narrow screen the bar wraps onto two rows rather than running off the edge. */
 .doc-textbar { max-width: calc(100vw - 16px); flex-wrap: wrap; }
-/* Toasts sit above the bottom tool bar, not on it. */
-body.is-doc .toasts { bottom: calc(78px + var(--kb, 0px)); }
+/* Toasts sit above the bottom tool bar, not on it (theme.css lifts them over a phone's keyboard). */
+body.is-doc .toasts { bottom: 78px; }
 .doc-textbar .icon-btn { width: 30px; height: 30px; border-radius: 7px; }
 .doc-textbar .icon-btn.wide { width: auto; padding: 0 3px 0 5px; gap: 0; display: inline-flex; align-items: center; }
 .doc-textbar .icon-btn.caret-btn { width: 16px; margin-left: -2px; }
@@ -579,7 +579,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-margin .mcard.on, .doc-margin .mcard.draft:not(.kept) { max-height: min(55vh, calc(100dvh - var(--kb, 0px) - var(--bars-h, 88px) - 16px)); }
   /* A kept draft sits above the bottom tool bar (it shows again once the sheet closes), and toasts above the draft. */
   .doc-margin .mcard.draft.kept { max-height: none; bottom: calc(66px + var(--kb, 0px)); }
-  body.doc-draft-kept .toasts { bottom: calc(140px + var(--kb, 0px)); }
+  body.doc-draft-kept .toasts { bottom: 140px; }
   body.doc-card-open .doc-dock { display: none; }
   body.doc-card-open .doc-page { padding-bottom: 60vh; }
   body.doc-card-open .toasts { bottom: auto; top: calc(var(--bars-h, 88px) + 12px); }
