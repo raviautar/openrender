@@ -17,7 +17,7 @@ import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, saveFile } from "./dash-saves.js";
-import { decodeText, freeId, withFonts } from "./dash-page.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
 import { checkFile } from "./save-wait.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
@@ -499,9 +499,9 @@ export async function startDash(A, ctx = {}) {
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
-    const off = (S.report?.runs?.marks || []).length;
+    const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report).length;
     const sb = $("#dx-sources");
-    if (sb) { sb.classList.toggle("dx-has-off", !!off); sb.setAttribute("data-tip", off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
+    if (sb) { sb.classList.toggle("dx-has-off", !!(off || threw)); sb.setAttribute("data-tip", threw ? "Sources: something on the page didn't work" : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
   }
   setInterval(renderSub, 30000);
 
@@ -806,10 +806,10 @@ export async function startDash(A, ctx = {}) {
       groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span><span class="dx-r">${right}</span></button>`);
     }
     for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span><span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
-    const marks = [...(S.report?.runs?.marks || [])];
+    const marks = [...(S.report?.runs?.marks || [])], threw = pageErrors(S.report);
     const any = Object.values(groups).some((g) => g.length);
     p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-list">${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
+      <div class="dp-list">${threw.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${threw.length === 1 ? "Something on the page didn't work" : `${threw.length} things on the page didn't work`}</div>${threw.slice(0, 12).map((e) => `<div class="dx-warn-i">${esc(e.what)}<span>${esc(e.where)}</span></div>`).join("")}</div>` : ""}${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
         ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${esc(m.k)}">${esc(offText(m))}<span>Show it on the page</span></button>`
         : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
       ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">A CSV, TSV or JSON file. Or ask your agent to add data: a file, a sheet, a URL or a SQLite query.</p>`}</div>`}</div>`;
@@ -843,6 +843,8 @@ export async function startDash(A, ctx = {}) {
       body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
+    const note = sourceNote(r);
+    if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
     if (calc) {
       body += `<details class="dx-sec" open><summary>Formula</summary>
