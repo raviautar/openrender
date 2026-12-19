@@ -182,6 +182,6 @@ export function createMine(X, { button, redraw }) {
   const readSwitch = (el) => el.querySelector('[data-who][aria-checked="true"]')?.dataset.who || "me";
   const whoItems = (t) => [{ label: "Just for you", checked: who(t) === "me", onSelect: () => turn(t, "me") }, { label: "For everyone", checked: who(t) === "all", disabled: G.readOnly, onSelect: () => turn(t, "all") }];
 
-  return { load, save, draw, items, set, turn, seen, own, who, whoItems, carry, saveAs, switchHtml, bindSwitch, readSwitch, link,
+  return { load, save, draw, view: viewNow, leave, showAll, items, set, turn, seen, own, who, whoItems, carry, saveAs, switchHtml, bindSwitch, readSwitch, link,
     fold(id, closed) { const S = sheet(); S.mine = { tables: {}, ...S.mine, folds: { ...S.mine?.folds, [id]: closed } }; shown({ sort: false }); } };
 }

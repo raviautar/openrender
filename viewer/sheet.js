@@ -15,12 +15,13 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, pa
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
+import { createWhose } from "./sheet-whose.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -162,6 +163,7 @@ export async function startSheet(A, ctx) {
   X.hiddenForAll = () => (G.sheet() ? filteredRows(G.sheet(), G.sid, (sid, r, c) => G.engine.show(sid, r, c), null) : new Set());
   // What this person sees of the tables for themselves (sheet-mine.js): read back before anything is drawn.
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
+  X.whose = createWhose(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -384,6 +386,7 @@ export async function startSheet(A, ctx) {
     const fresh = sorts ? viewOrder(S, (r, c) => G.engine.value(sid, r, c)) : [];
     G.order = orderOf(!sorts ? [] : sort ? fresh : keepSegments(orders.get(sid) || [], S, fresh));
     orders.set(sid, G.order.segments);
+    X.whose.update();
   }
   function followOrder(sh) { const o = orders.get(sh.sheet); if (o) orders.set(sh.sheet, shiftSegments(o, sh)); }
   function hiddenNow() { const S = G.sheet(); return S ? filteredRows(S, G.sid, (sid, r, c) => G.engine.show(sid, r, c)) : new Set(); }
@@ -1218,27 +1221,31 @@ export async function startSheet(A, ctx) {
   const sumEl = foot.querySelector(".sx-sum");
   let sumKind = "sum";
   try { sumKind = localStorage.getItem("oa-sheet-sum") || "sum"; } catch {}
+  const MOST_SUMMED = 2e6;           // past it the sum says that it is of the first ones
   function stats() {
     let sum = 0, count = 0, n = 0, min = Infinity, max = -Infinity, seen = 0, fmt;
+    const S = G.sheet(), shut = { rows: foldedLines(S, "rows", S.mine?.folds), cols: foldedLines(S, "cols", S.mine?.folds) };
     for (const g0 of G.sel.ranges) {
       const g = X.clip(g0);
       for (let r = g.r1; r <= g.r2; r++) {
-        if (G.hiddenRows.has(r)) continue;
+        if (G.hiddenRows.has(r) || S.rows?.[r + 1]?.hidden || shut.rows.has(r)) continue;
         for (let c = g.c1; c <= g.c2; c++) {
-          if (++seen > 300000) break;
+          if (S.cols?.[colName(c)]?.hidden || shut.cols.has(c)) continue;
+          if (++seen > MOST_SUMMED) break;
           const v = G.engine.value(G.sid, r, c);
           if (v == null || v === "") continue;
           count++;
           if (typeof v === "number") {
             n++; sum += v; if (v < min) min = v; if (v > max) max = v;
             // the numbers' own format ($, %), when they share one
+            if (fmt === null) continue;
             const f = G.engine.fmtOf(G.sid, r, c);
             if (f && f !== "General" && f !== "@") fmt = fmt === undefined || fmt === f ? f : null;
           }
         }
       }
     }
-    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null };
+    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null, cut: seen > MOST_SUMMED };
   }
   function updateSum() {
     const g = selRange();
@@ -1249,7 +1256,7 @@ export async function startSheet(A, ctx) {
     const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[sumKind];
     const val = sumKind === "count" ? s.count : !s.n ? null : s[sumKind];
     sumEl.hidden = false;
-    sumEl.innerHTML = `${label} ${val == null ? "–" : esc(sumKind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt))}${icon("down", 12)}`;
+    sumEl.innerHTML = `${label}${s.cut ? " of the first 2,000,000 cells" : ""} ${val == null ? "–" : esc(sumKind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt))}${icon("down", 12)}`;
     sumEl._stats = s;
   }
   // A sum, average, min or max in the cells' own format ($129,200.00, 100%) when they share one.

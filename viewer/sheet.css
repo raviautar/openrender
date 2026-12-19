@@ -144,6 +144,20 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-chart-tools .icon-btn { width: 26px; height: 26px; color: var(--muted); }
 .sx-h { position: absolute; width: 9px; height: 9px; border: 1.5px solid var(--accent); background: var(--surface); border-radius: 2px; display: none; }
 .sx-chart.on .sx-h { display: block; }
+/* whose rows a chart or a total counts, where its reader sees others */
+.sx-chart-note { position: absolute; left: 10px; right: 10px; bottom: 5px; display: none; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.sx-chart.noted .sx-chart-note { display: flex; }
+.sx-chart.noted .sx-chart-svg { bottom: 24px; height: auto; }
+.sx-chart-note span { overflow: hidden; text-overflow: ellipsis; }
+.sx-chart-note button { flex: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.sx-chart-note button:hover { text-decoration: underline; }
+.sx-apart {
+  position: absolute; top: 0; left: 0; height: 16px; padding: 0 4px; border: 0; border-radius: 4px; pointer-events: auto; cursor: pointer;
+  background: var(--accent-soft, var(--hover)); color: var(--accent); font-size: 10.5px; line-height: 16px; white-space: nowrap;
+}
+.sx-apart:hover { text-decoration: underline; }
+.sx-apart[hidden] { display: none; }
+@media (pointer: coarse) { .sx-apart::before { content: ""; position: absolute; inset: -12px -6px; } }
 .sx-h.nw { left: -5px; top: -5px; cursor: nwse-resize; } .sx-h.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
 .sx-h.ne { right: -5px; top: -5px; cursor: nesw-resize; } .sx-h.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .sx-tbtns { position: absolute; inset: 0; pointer-events: none; }

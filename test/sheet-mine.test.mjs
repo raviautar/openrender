@@ -219,3 +219,70 @@ test("the page: at random, no row comes apart, none goes that nobody deleted, an
     }
   } finally { p.stop(); }
 });
+
+// ---------- whose rows a total and a chart count
+
+const COSTS = [{ op: "cells.set", at: "A1", values: [["Name", "Open", "Cost"], ["a", "yes", 10], ["b", "no", 20], ["c", "yes", 30]] }, { op: "cells.set", at: "C6", values: [["=SUBTOTAL(9,C2:C4)"], ["=SUBTOTAL(109,C2:C4)"], ["=AGGREGATE(9,5,C2:C4)"], ["=SUM(C2:C4)"]] },
+  { op: "table.add", id: "t1", range: "A1:C4" }, { op: "chart.add", id: "c1", type: "bar", range: "A1:A4,C1:C4", at: "E1" }];
+const yes = { col: "B", filter: { values: ["yes"] } };
+const chips = () => [...document.querySelectorAll(".sx-apart")].map((b) => [b._x.r + 1, b.dataset.tip]);
+const note = () => { const n = document.querySelector(".sx-chart.noted .sx-chart-note"); return n ? n.textContent.replaceAll("&#39;", "'") : null; };
+const drawn = async () => { hooks.X.side.place(); hooks.X.side.changed(); await sleep(5); };
+
+test("a filter just for me: a total and a chart that count everyone's rows say so, and one press filters for everyone", async () => {
+  const p = await openSheet(COSTS), { X } = hooks, { G } = X;
+  try {
+    await drawn();
+    assert.deepEqual([chips(), note()], [[], null]);
+    X.mine.set(G.sheet().tables[0], yes, "me");
+    await drawn();
+    assert.equal(G.engine.value("s1", 5, 2), 60);
+    const says = "Counts everyone's rows, not yours. With yours it is 40";
+    assert.deepEqual(chips(), [[6, says], [7, says], [8, says]]);
+    assert.equal(note(), "Everyone's rows, not yoursFilter for everyone");
+    // the same filter for everyone: every number follows, and there is nothing to say
+    X.mine.showAll();
+    await drawn();
+    assert.deepEqual([G.engine.value("s1", 5, 2), G.sheet().tables[0].filters, chips(), note()], [40, { 1: { values: ["yes"] } }, [], null]);
+    // cleared only for me: they leave out a row I see
+    X.mine.set(G.sheet().tables[0], { clear: true }, "me");
+    await drawn();
+    assert.equal(chips()[0][1], "Counts everyone's rows, not yours. With yours it is 60");
+    assert.match(note(), /^Everyone's rows/);
+    X.mine.leave();
+    await drawn();
+    assert.deepEqual([chips(), note()], [[], null]);
+  } finally { await p.stop(); }
+});
+
+test("a view, an order of my own, a total on another tab, and a filter that hides nothing that counts", async () => {
+  const p = await openSheet([...COSTS, { op: "view.add", id: "v1", name: "Open ones", table: "t1", filters: [{ col: "B", values: ["yes"] }] }, { op: "sheet.add", id: "s2", name: "Sums" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=SUBTOTAL(9,Sheet1!C2:C4)"]] }]), { X } = hooks, { G } = X, t = () => G.model.sheets.s1.tables[0];
+  try {
+    X.switchSheet("s1");
+    X.mine.set(t(), { sort: [{ col: "C", desc: true }] }, "me");
+    await drawn();
+    assert.deepEqual([chips(), note()], [[], "In the sheet's order, not yoursSort for everyone"]);
+    X.mine.set(t(), yes, "me");
+    X.switchSheet("s2");
+    await drawn();
+    assert.deepEqual(chips(), [[1, "Counts everyone's rows, not yours. With yours it is 40"]]);
+    X.switchSheet("s1");
+    X.mine.leave();
+    X.mine.set(t(), { col: "C", filter: { op: "gt", value: 0 } }, "me");
+    await drawn();
+    assert.deepEqual([chips(), note()], [[], null]);
+  } finally { await p.stop(); }
+});
+
+test("the sum in the bottom bar leaves out what doesn't show: rows a filter or a hand hides, a closed group, hidden columns", async () => {
+  const p = await openSheet([...COSTS, { op: "cells.set", at: "D1", values: [["More"], [1], [1], [1]] }]), { X } = hooks, { G } = X, sum = () => { X.setSel(1, 2, { range: { r1: 1, c1: 2, r2: 3, c2: 3 } }); X.updateBars(); return document.querySelector(".sx-sum").textContent; };
+  try {
+    assert.equal(sum(), "Sum 63");
+    X.apply([{ op: "rows.hide", at: 2, hidden: true }]);
+    assert.equal(sum(), "Sum 52");
+    X.apply([{ op: "rows.hide", at: 2, hidden: false }, { op: "rows.group", at: 3, count: 1 }, { op: "rows.fold", at: 3, closed: true }]);
+    assert.equal(sum(), "Sum 42");
+    X.apply([{ op: "cols.hide", at: "D", hidden: true }]);
+    assert.equal(sum(), "Sum 40");
+  } finally { await p.stop(); }
+});

@@ -8,6 +8,7 @@
 //   e.touch(sid, ["A1", ...])           after those cells changed in the model: recalculates only what depends on them
 //   e.rebuild()                         after rows, columns, sheets or names changed
 //   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
+//   e.apart(of) -> [{sid, r, c, v, on}]   the totals that count other rows than someone sees
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
 //
@@ -100,6 +101,7 @@ export function createEngine(model, opts = {}) {
   let mix = null;                    // what RAND goes by: the content of the book, as a number
   let folds = new Map();             // sid -> the rows in closed groups, the same while
   let hides = new Map();             // sid -> the rows its filters hide, while SUBTOTAL asks
+  let lens = null;                   // sid -> what someone sees of it ({tables, folds}), while apart() asks; else what everyone sees
 
   function loadNames() {
     byName = new Map();
@@ -375,13 +377,30 @@ export function createEngine(model, opts = {}) {
       const own = model.sheets?.[sid]?.rows?.[r + 1]?.hidden;       // "filter": by one of an Excel file we have no words for
       if (set.has(r) || own === "filter") return 1;
       let shut = folds.get(sid);
-      if (!shut) folds.set(sid, (shut = foldedLines(model.sheets?.[sid], "rows")));
+      if (!shut) folds.set(sid, (shut = foldedLines(model.sheets?.[sid], "rows", lens?.(sid)?.folds)));
       return own || shut.has(r) ? 2 : 0;
     },
     rand,
     call,
   };
-  const filterHides = (sid) => { const S = model.sheets?.[sid]; return S?.tables?.some((t) => t.filters || t.query) ? filteredRows(S, sid, show, null) : new Set(); };
+  const filterHides = (sid) => { const S = model.sheets?.[sid], own = lens?.(sid) || null; return S?.tables?.some((t) => t.filters || t.query || own?.tables?.[t.id]) ? filteredRows(S, sid, show, own) : new Set(); };
+  // Where SUBTOTAL and AGGREGATE would give something else to someone who sees other rows: [{sid, r, c, v: what it would
+  // be, on: the sheets where they do}]. of(sid): what they see of a sheet, as in its own `mine` ({tables, folds}), or null.
+  function apart(of) {
+    const out = [], was = [hides, folds, lens];
+    hides = new Map(); folds = new Map(); lens = of; all = Math.max(all, STEPS);
+    try {
+      keeping(() => {
+        for (const rec of totals) {
+          const on = rec.ast && !rec.cyc ? [...new Set((rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps).map((d) => d.sid))].filter(of) : [];
+          if (!on.length) continue;
+          const { v } = workOut(rec.ast, rec);
+          if (v !== rec.v && !(typeof v === "number" && typeof rec.v === "number" && sameNumber(v, rec.v))) out.push({ sid: rec.sid, r: rec.r, c: rec.c, v, on });
+        }
+      });
+    } finally { [hides, folds, lens] = was; }
+    return out;
+  }
 
   // Random numbers made from what the book holds: new ones with every change, and the same on the page and the server.
   let roll = 0;
@@ -962,7 +981,7 @@ export function createEngine(model, opts = {}) {
 
   rebuild();
   return {
-    rebuild, touch, show, bounds, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
+    rebuild, touch, show, bounds, apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },

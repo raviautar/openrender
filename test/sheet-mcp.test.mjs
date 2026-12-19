@@ -194,6 +194,22 @@ test("list_versions and restore_version work on a sheet", async () => {
   assert.equal((await C.ok("list_versions", { id: a.id })).length, 3);
 });
 
+test("a view read or exported has totals of its own rows, and says what they are in the sheet", async () => {
+  const { id } = await C.ok("create_artifact", { type: "sheet", title: "Costs" });
+  await C.tool("set_cells", { id, at: "A1", values: [["Name", "Open", "Cost"], ["a", "yes", 10], ["b", "no", 20], ["c", "yes", 30], [null, null, null], ["Total", null, "=SUBTOTAL(9,C2:C4)"], ["With tax", null, "=C6*2"]] });
+  await C.tool("edit_sheet", { id, ops: [{ op: "table.add", range: "A1:C4", id: "t1" }, { op: "view.add", name: "Open", table: "t1", filters: [{ col: "B", values: ["yes"] }] }] });
+  const seen = (await C.tool("get_sheet", { id, view: "Open" })).text;
+  assert.match(seen, /Total +\| +\| 40/);
+  assert.match(seen, /With tax +\| +\| 80/);
+  assert.match(seen, /The totals count this view's rows\. In the sheet they count everyone's: C6 60/);
+  const all = (await C.tool("get_sheet", { id })).text;
+  assert.match(all, /Total +\| +\| 60/);
+  assert.doesNotMatch(all, /count/);
+  const csv = async (q) => (await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=csv${q}`)).text()).replace(/\r\n/g, " ").trim();
+  assert.equal(await csv("&view=Open"), "Name,Open,Cost a,yes,10 c,yes,30 ,, Total,,40 With tax,,80");
+  assert.match(await csv(""), /Total,,60 With tax,,120/);
+});
+
 test("views, groups, moves and find and replace through the tools; a view read and exported in its own order", async () => {
   const { id } = await C.ok("create_artifact", { type: "sheet", title: "Tasks" });
   const edit = (...ops) => C.tool("edit_sheet", { id, ops });

@@ -9,6 +9,8 @@ import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
+import { createEngine } from "./sheet-engine.js";
+import { asViewed } from "./sheet-order.js";
 import { editText } from "./sheet-format.js";
 import { toDelimited } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
@@ -43,7 +45,7 @@ export function createSide(X) {
         const el = document.createElement("div");
         el.className = "sx-chart";
         el.dataset.id = ch.id;
-        el.innerHTML = `<div class="sx-chart-svg"></div><div class="sx-chart-tools"><button type="button" class="icon-btn" data-c="settings" aria-label="Chart settings" data-tip="Settings">${icon("sliders", 15)}</button><button type="button" class="icon-btn" data-c="ask" aria-label="Ask agent" data-tip="Ask agent">${icon("sparkle", 15)}</button><button type="button" class="icon-btn" data-c="delete" aria-label="Delete chart" data-tip="Delete chart">${icon("trash", 15)}</button></div>`
+        el.innerHTML = `<div class="sx-chart-svg"></div><div class="sx-chart-note"></div><div class="sx-chart-tools"><button type="button" class="icon-btn" data-c="settings" aria-label="Chart settings" data-tip="Settings">${icon("sliders", 15)}</button><button type="button" class="icon-btn" data-c="ask" aria-label="Ask agent" data-tip="Ask agent">${icon("sparkle", 15)}</button><button type="button" class="icon-btn" data-c="delete" aria-label="Delete chart" data-tip="Delete chart">${icon("trash", 15)}</button></div>`
           + ["nw", "ne", "sw", "se"].map((h) => `<span class="sx-h ${h}" data-h="${h}"></span>`).join("");
         layer.append(el);
         o = { el, key: "" };
@@ -51,9 +53,11 @@ export function createSide(X) {
         bindChart(el);
       }
       const d = chartData(G.engine, G.sid, ch, hidden, G.sheet(), G.model.sheets);
-      const key = JSON.stringify([ch, d.labels, d.series, th]);
+      const note = X.whose.chart(ch, d), key = JSON.stringify([ch, d.labels, d.series, th, note]);
       if (key !== o.key || dirty) {
-        o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h, ...th });
+        o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h - (note ? 24 : 0), ...th });
+        o.el.querySelector(".sx-chart-note").innerHTML = X.whose.noteHtml(note);
+        o.el.classList.toggle("noted", !!note);
         o.key = key;
       }
       o.el.classList.toggle("on", chartSel === ch.id);
@@ -86,7 +90,7 @@ export function createSide(X) {
       const id = el.dataset.id;
       const ch = chartsOf().find((c) => c.id === id);
       if (!ch) return;
-      if (e.target.closest(".sx-chart-tools")) return;
+      if (e.target.closest(".sx-chart-tools, .sx-chart-note button")) return;
       e.preventDefault(); e.stopPropagation();
       if (G.editing) X.commitEdit();
       selectChart(id);
@@ -125,6 +129,7 @@ export function createSide(X) {
       const b = e.target.closest("[data-c]");
       if (!b) return;
       const id = el.dataset.id;
+      if (b.dataset.c === "everyone") X.mine.showAll();
       if (b.dataset.c === "delete") removeChart(id);
       if (b.dataset.c === "ask") askChart(id);
       if (b.dataset.c === "settings") chartSettings(id);
@@ -575,7 +580,10 @@ export function createSide(X) {
     return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length} of ${n} rows` };
   }
   function downloadSeen() {
-    const seen = seenNow(), cols = G.engine.bounds(G.sid).cols, body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => G.engine.show(G.sid, r, c).text)));
+    const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
+    // the file goes without the page's words, so its totals count the rows in it
+    const E = X.whose.list().length ? createEngine(asViewed(G.model, G.sid, G.sheet().mine)) : G.engine;
+    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => E.show(G.sid, r, c).text)));
     const clean = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_"), name = `${clean(X.A.title || "Spreadsheet").slice(0, 120)} - ${clean(X.sheetName())} - ${clean(seen.name)}.csv`, a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" })); a.download = name;
     document.body.append(a); a.click(); a.remove();
@@ -682,9 +690,9 @@ export function createSide(X) {
 
   // ---------- what the page tells us
 
-  function place() { placeCharts(); placeTables(); X.sources.place(); placeCard(); }
-  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); X.sources.place(); }
-  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); if (cardFor) { renderCard(); placeCard(); } }
+  function place() { placeCharts(); placeTables(); X.sources.place(); X.whose.place(); placeCard(); }
+  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); X.sources.place(); X.whose.place(); }
+  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
   function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
   function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }
   // Delete or ⌘C on a selected chart

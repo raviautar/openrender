@@ -32,7 +32,7 @@ There are 508 functions: Excel's, under their Excel names, and PIVOT. `sheet_fun
 - `name.set {name: "WithTax", ref: "=LAMBDA(x, x*1.21)"}` gives the workbook a function of its own: `=WithTax(B2)`.
 - A formula that gives a block (FILTER, SORT, SORTBY, UNIQUE, SEQUENCE, TEXTSPLIT, VSTACK, GROUPBY, PIVOT) spills: the result fills the cells below and to the right. Leave those cells empty, or it shows `#SPILL!`. `A1#` reads the whole block that starts in A1.
 - A formula has a set number of steps to take; one that needs more (a LAMBDA that calls itself without end, a product of huge ranges) gives `#ERROR!` and the rest of the sheet goes on.
-- SUBTOTAL and AGGREGATE leave out the rows everyone's filters hide; 109 also the ones hidden by hand or in a closed group.
+- SUBTOTAL and AGGREGATE leave out the rows everyone's filters hide; 109 also the ones hidden by hand or in a closed group. A filter just for one person or a view doesn't change them: `get_sheet` with a view works them out over the view's rows and says what they are in the sheet.
 
 Dates are numbers (days since 1899-12-30) with a date format, as in Excel.
 

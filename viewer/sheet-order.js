@@ -4,6 +4,8 @@
 //   a segment   {table, at, rows}   the places from at on show these rows (the same ones, in another order)
 //   orderOf(segments) -> {on, row(place), place(row), places(r1, r2) -> [[p1, p2]], rows(p1, p2) -> [[r1, r2]]}
 //                                   places and rows give runs, so a block on the screen is a few ranges of the sheet
+//   asViewed(model, sid, view)      the workbook as someone sees it: the view's filters are the tables' own, so an engine on it
+//                                   counts the rows they see
 //   shiftSegments(segments, shift)  after rows went in or out, or moved
 //   seenRows(sheet, sid, engine, n, view)   the first n rows as a view shows them: in its order, without the ones it hides.
 //                                   view {tables} (null: what everyone sees)
@@ -11,8 +13,8 @@
 //                                   sheet, beside the row below them. fresh: viewOrder() as it would be now, for a table
 //                                   that had no segment yet
 
-import { shiftIndex } from "./sheet-formula.js";
-import { sortedSpan, viewOrder, filteredRows } from "./sheet-ops.js";
+import { shiftIndex, parseRange } from "./sheet-formula.js";
+import { sortedSpan, viewOrder, viewOf, filteredRows } from "./sheet-ops.js";
 
 export function orderOf(segments = []) {
   const segs = segments.map((s) => { const back = new Map(); s.rows.forEach((r, i) => back.set(r, s.at + i)); return { ...s, end: s.at + s.rows.length, back }; }).sort((a, b) => a.at - b.at);
@@ -39,6 +41,16 @@ export function seenRows(sheet, sid, engine, n, view = null) {
   const hidden = filteredRows(sheet, sid, engine.show, view), o = orderOf(view ? viewOrder(sheet, (r, c) => engine.value(sid, r, c), view) : []), out = [];
   for (let p = 0; p < n; p++) { const r = o.row(p); if (!hidden.has(r)) out.push(r); }
   return out;
+}
+
+export function asViewed(model, sid, view) {
+  const S = model.sheets[sid], tables = (S.tables || []).map((t) => {
+    const x = view?.tables?.[t.id], g = x && parseRange(t.range);
+    if (!g) return t;
+    const { filters, query, ...rest } = t, v = viewOf(x, g);
+    return { ...rest, ...(v.filters.length ? { filters: Object.fromEntries(v.filters.map(([c, f]) => [c - g.c1, f])) } : {}), ...(v.query ? { query: v.query } : {}) };
+  });
+  return { ...model, sheets: { ...model.sheets, [sid]: { ...S, tables, ...(view?.folds ? { groups: S.groups?.map((g) => ({ ...g, closed: view.folds[g.id] ?? g.closed })) } : {}) } } };
 }
 
 export function shiftSegments(segments, { axis, at, count, to = null }) {
