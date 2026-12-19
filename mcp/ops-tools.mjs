@@ -1,0 +1,303 @@
+// OpenRender MCP tools that take a list of operations in one go, all or none, as whiteboard_ops does: design_ops over
+// POST canvas/ops (viewer/canvas-ops.js) and deck_ops over POST deck/ops (viewer/deck-ops.js). For what has no tool of its
+// own: many things at once, locks, groups, stacking, a value taken off, an empty slide's layout, sections.
+//
+// They are no way round the tools that do have one. What replaces or removes a board's or a slide's file, or a slide's
+// notes, goes by what was last read (seen.mjs), as in update_board, write_slide, update_slide and the removals. What is locked
+// isn't touched before an op unlocks it. Each op is checked here first, on the design or deck as it will be by then, so a
+// refusal comes before anything is sent and says what that op takes; the server checks them all again.
+
+import { randomId, applyInPlace, pageOfItem, OpError, BLANK_BOARD } from "../viewer/canvas-ops.js";
+import { applyDeckOps, liftAside } from "../viewer/deck-ops.js";
+import { contentHash } from "../lib/base.mjs";
+import { isStale, staleText, unreadText } from "./seen.mjs";
+import { noteSet, newNote, checkNote, ends, kindOf, NOTE_KINDS } from "./notes.mjs";
+import { boardIn, pageIn, pick, listed } from "./parts.mjs";
+import { say } from "./say.mjs";
+
+const inputSchema = { type: "object", properties: { id: { type: "string" }, ops: { type: "array", items: { type: "object" } } }, required: ["id", "ops"], additionalProperties: false };
+
+export const OPS_TOOLS = [
+  {
+    name: "design_ops",
+    description: "Design ops in one batch, all or none, for what the other tools don't cover: board.update {file, set}, note.update {id, set} (set: the fields of update_board and update_note, also group and locked; null takes one off, a fill or an arrow's from), note.add {note}, note.remove {id}, board.html {file, html, base?}, board.remove {file, base?}, page.add {page: {name}}, page.update {id, set: {name}}, page.move {id, at}, group {ids}, ungroup {ids} (board files, note ids), order.set {ids, to: \"front\" | \"back\"} (boards always sit behind notes). What is locked is refused; unlock it, set: {locked: false}, only when the user asks.",
+    inputSchema,
+  },
+  {
+    name: "deck_ops",
+    description: "Deck ops in one batch, all or none, for what the other tools don't cover: slide.layout {slide, layout} (only a slide nobody has written on), section.add {name, slides} (slides in a row), section.update {id, name}, section.remove {id} (its slides stay), and many slides at once: slide.update {slide, notes?, notes_base?, skip?, transition?, section?} (null clears one), slide.move {slide, after | to}, slide.html {slide, html, base?}, slide.remove {slide, base?}. A slide by its id or number before the batch, a section by its id or name.",
+    inputSchema,
+  },
+];
+
+// op -> [what it takes as it is said, the keys it needs, the others]
+const DESIGN = {
+  "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
+  "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
+  "board.remove": ["{file, base?}", ["file"], ["base"]],
+  "note.add": ["{note: {kind, x, y, and the fields of add_note}}", ["note"], ["id"]],
+  "note.update": ["{id, set: the fields of update_note, group, locked}", ["id", "set"]],
+  "note.remove": ["{id}", ["id"]],
+  "page.add": ["{page: {name, id?}, at?}", ["page"], ["at"]],
+  "page.update": ["{id, set: {name}}", ["id", "set"]],
+  "page.move": ["{id, at: its place, from 0}", ["id", "at"]],
+  group: ["{ids: two or more boards and notes}", ["ids"]],
+  ungroup: ["{ids}", ["ids"]],
+  "order.set": ["{ids, to: \"front\" or \"back\"}, or {order: boards, noteOrder: notes}, bottom to top", [], ["ids", "to", "order", "noteOrder"]],
+};
+const DECK = {
+  "slide.update": ["{slide, notes?, notes_base?, skip?, transition?, section?}", ["slide"], ["notes", "notes_base", "skip", "transition", "section"]],
+  "slide.html": ["{slide, html, base?}", ["slide", "html"], ["base"]],
+  "slide.layout": ["{slide, layout}", ["slide", "layout"]],
+  "slide.remove": ["{slide, base?}", ["slide"], ["base"]],
+  "slide.move": ["{slide, after: a slide, 0 for first} or {slide, to: a number from 1}", ["slide"], ["after", "to"]],
+  "section.add": ["{name, slides?: [slides]}", ["name"], ["slides"]],
+  "section.update": ["{id, name}", ["id", "name"]],
+  "section.remove": ["{id}", ["id"]],
+};
+const OTHER = { "board.add": "add_board", "page.remove": "remove_page", "slide.add": "add_slide", "deck.update": "set_deck" };
+// Other names for an op's own, by the kind of thing it is about.
+const ALSO = { board: { name: "file", board: "file" }, note: { note: "id" }, page: { page: "id" }, slide: { id: "slide" }, section: { section: "id" } };
+const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
+
+// Goes through a list of ops: each(op, fail) for every one, after its name and keys are checked. fail(message) throws with
+// the op's number, and what it takes when that helps.
+async function walk(list, all, tool, ToolError, each) {
+  if (!Array.isArray(list) || !list.length) throw new ToolError(`ops is a list with at least one op; ${tool} has ${Object.keys(all).join(", ")}`);
+  for (const [i, given] of list.entries()) {
+    const name = given?.op, takes = Object.hasOwn(all, String(name)) ? all[name] : null;
+    const fail = (m, more = true) => { throw new ToolError(`Nothing was done: op ${i + 1} (${name ?? "?"}): ${m}${more && takes ? `. ${name} takes ${takes[0]}` : ""}`); };
+    if (!takes) fail(OTHER[name] ? `${OTHER[name]} does that` : `unknown op; the ops are ${Object.keys(all).join(", ")}`);
+    const op = {}, also = ALSO[name.split(".")[0]] || {}, knows = [...takes[1], ...(takes[2] || [])];
+    for (const [k, v] of Object.entries(given)) {
+      if (k === "op" || v === undefined) continue;
+      const to = knows.includes(k) ? k : knows.includes(also[k]) && given[also[k]] === undefined ? also[k] : fail(`it has no ${k}`);
+      op[to] = v;
+    }
+    const need = takes[1].filter((k) => op[k] == null);
+    if (need.length) fail(`${need.join(", ")} ${need.length === 1 ? "is" : "are"} needed`);
+    await each(op, name, fail, i);
+  }
+}
+// A server's refusal names an op by its place in what was sent: the one the agent gave, then.
+const ownNumber = (message, from) => message.replace(/^op (\d+) /, (all, n) => (from[n - 1] == null ? all : `op ${from[n - 1] + 1} `));
+
+export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
+  const { loadCanvas, ops: sendCanvas, readBytes, boardHtml } = canvas;
+
+  async function design_ops({ id: aid, ops: list }) {
+    const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
+    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map();
+    await walk(list, DESIGN, "design_ops", ToolError, async (op, name, fail, i) => {
+      const put = (o) => { let r; try { r = applyInPlace(c, o, ctx); } catch (e) { if (e instanceof OpError) fail(e.message.replace(/^op 1 \([^)]*\): /, "")); throw e; } sent.push(o); from.push(i); return r; };
+      const note = (nid) => (typeof nid === "string" && Object.hasOwn(c.notes, nid) ? c.notes[nid] : fail(`no note ${JSON.stringify(nid)}; get_canvas shows them`, false));
+      const board = (file) => boardIn(c, file, (m) => fail(m, false));
+      const free = (item, what, key) => { if (item.locked) fail(`${what} ${key} is locked. Only when the user asks, unlock it with an op before this one: {"op": "${what}.update", "${what === "board" ? "file" : "id"}": "${key}", "set": {"locked": false}}`, false); };
+      // Unlocked in the same op: first that, then the rest.
+      const update = (o, item, what, key) => {
+        if (item.locked && !("locked" in o.set && o.set.locked !== true)) { if (Object.keys(o.set).some((k) => k !== "locked")) free(item, what, key); }
+        else if (item.locked) { put({ ...o, set: { locked: null } }); o.set = Object.fromEntries(Object.entries(o.set).filter(([k]) => k !== "locked")); if (!Object.keys(o.set).length) return; }
+        put(o);
+      };
+      // A board or a note, by the name it has here or as an arrow's end names it: {what, key, item}.
+      const thing = (ref) => {
+        const s = String(ref), bare = s.replace(/^[nb]:/, "");
+        if (!s.startsWith("b:") && Object.hasOwn(c.notes, bare)) return { what: "note", key: bare, item: c.notes[bare] };
+        if (s.startsWith("n:")) fail(`no note ${bare}`, false);
+        const file = board(bare);
+        return { what: "board", key: file, item: c.boards[file] };
+      };
+      const things = (ids, least) => { if (!Array.isArray(ids) || ids.length < least) fail(`ids lists ${least > 1 ? "two or more" : "one or more"} boards and notes`); return ids.map(thing); };
+      const setOn = ({ what, key }, set) => put(what === "board" ? { op: "board.update", file: key, set } : { op: "note.update", id: key, set });
+      if (op.set !== undefined && (!isObj(op.set) || !Object.keys(op.set).length)) fail("set is an object with the fields to change");
+      switch (name) {
+        case "board.update": {
+          const file = board(op.file), set = {};
+          for (const [k, v] of Object.entries(op.set)) {
+            if (!["x", "y", "w", "h", "title", "page", "interactive", "radius", "group", "locked"].includes(k)) fail(`a board has no ${k}`);
+            if (v === null && ["x", "y", "w", "h", "page"].includes(k)) fail(`${k} can't be taken off a board`);
+            set[k === "interactive" ? "is_interactive" : k] = k === "page" ? pageIn(c.pages, v, (m) => fail(m, false)) : k === "locked" && v === false ? null : v;
+          }
+          return update({ op: name, file, set }, c.boards[file], "board", file);
+        }
+        case "note.update": {
+          const n = note(op.id), kind = kindOf(n), set = ends(noteSet(kind, op.set, n, (m) => fail(m, false), ["group", "locked"]), c, (m) => fail(m, false));
+          if (set.page != null) set.page = pageIn(c.pages, set.page, (m) => fail(m, false));
+          if (!Object.keys(set).length) fail("there is nothing to change in it");
+          checkNote(kind, { ...n, ...set }, (m) => fail(m, false));
+          return update({ op: name, id: op.id, set }, n, "note", op.id);
+        }
+        case "note.add": {
+          if (!isObj(op.note)) fail("note is an object");
+          const { kind = "sticky", ...given } = op.note;
+          if (kind !== "title1" && !NOTE_KINDS.includes(kind)) fail(`kind is one of ${NOTE_KINDS.join(", ")}`, false);
+          const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), ["group", "locked"]), c, (m) => fail(m, false));
+          if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
+          n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
+          return added.push(put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id);
+        }
+        case "note.remove": free(note(op.id), "note", op.id); return put({ op: name, id: op.id });
+        case "board.remove": {
+          const file = board(op.file), base = op.base ?? seen.get(a.id, dir + file);
+          free(c.boards[file], "board", file);
+          htmls.delete(file);
+          return put({ op: name, file, ...(base != null ? { base } : {}) });
+        }
+        case "board.html": {
+          const file = board(op.file), b = c.boards[file], path = dir + file;
+          free(b, "board", file);
+          if (typeof op.html !== "string" || !op.html.trim()) fail("html must be the board's markup");
+          let base = op.base ?? seen.get(a.id, path);
+          if (base == null) {
+            const cur = await readBytes(a.id, path);
+            if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops"));
+            base = contentHash(cur ?? "");
+          }
+          const html = boardHtml(op.html, b.w, b.h);
+          htmls.set(file, html);
+          return put({ op: name, file, html, base });
+        }
+        case "page.add": {
+          if (!isObj(op.page)) fail("page is an object");
+          const strange = Object.keys(op.page).find((k) => !["name", "id"].includes(k));
+          if (strange) fail(`a design's page has no ${strange}`);
+          return pages.push(put({ op: name, page: { id: "pg" + randomId(6), ...op.page }, ...(op.at != null ? { at: op.at } : {}) }).id);
+        }
+        case "page.update": case "page.move": {
+          const id = pageIn(c.pages, op.id, (m) => fail(m, false));
+          if (name === "page.move") return put({ op: name, id, at: op.at });
+          if (Object.keys(op.set).some((k) => k !== "name")) fail("a page has only a name to change");
+          return put({ op: name, id, set: { name: op.set.name } });
+        }
+        case "group": {
+          const on = things(op.ids, 2), group = "g" + randomId(8);
+          for (const t of on) free(t.item, t.what, t.key);
+          for (const t of on) setOn(t, { group });
+          return groups.push(group);
+        }
+        case "ungroup": {
+          // The whole group, as on the page: picking one of it picks them all.
+          const of = new Set(things(op.ids, 1).map((t) => t.item.group).filter(Boolean));
+          const on = [...Object.entries(c.boards).map(([key, item]) => ({ what: "board", key, item })), ...Object.entries(c.notes).map(([key, item]) => ({ what: "note", key, item }))].filter((t) => of.has(t.item.group));
+          if (!on.length) fail("none of them is in a group", false);
+          for (const t of on) free(t.item, t.what, t.key);
+          for (const t of on) setOn(t, { group: null });
+          return;
+        }
+        case "order.set": {
+          const all = { board: [...new Set([...c.order.filter((f) => c.boards[f]), ...Object.keys(c.boards)])], note: [...new Set([...c.noteOrder.filter((k) => c.notes[k]), ...Object.keys(c.notes)])] };
+          const out = { op: name };
+          if (op.ids !== undefined || op.to !== undefined) {
+            if (op.order !== undefined || op.noteOrder !== undefined || !["front", "back"].includes(op.to)) fail("give ids and to: \"front\" or \"back\"");
+            const on = things(op.ids, 1);
+            for (const t of on) free(t.item, t.what, t.key);
+            for (const [what, key] of [["board", "order"], ["note", "noteOrder"]]) {
+              const its = new Set(on.filter((t) => t.what === what).map((t) => t.key)), moved = all[what].filter((k) => its.has(k)), rest = all[what].filter((k) => !its.has(k));
+              if (its.size) out[key] = op.to === "front" ? [...rest, ...moved] : [...moved, ...rest];
+            }
+          } else {
+            for (const [key, find] of [["order", board], ["noteOrder", (k) => note(k) && k]]) if (op[key] !== undefined) out[key] = Array.isArray(op[key]) ? op[key].map(find) : fail(`${key} is a list`);
+            if (!out.order && !out.noteOrder) fail("give ids and to");
+          }
+          return put(out);
+        }
+      }
+    });
+    // A line and what it is stuck to on different pages afterwards: that end lets go, as on the page.
+    const away = (cv, n, end) => { const t = /^([nb]):(.+)$/.exec(n?.[end] || ""), it = t && (t[1] === "b" ? cv.boards : cv.notes)[t[2]]; return !!it && pageOfItem(cv, it) !== pageOfItem(cv, n); }, freed = [];
+    for (const [nid, n] of Object.entries(c.notes)) {
+      const set = Object.fromEntries(["from", "to"].filter((end) => away(c, n, end) && !away(was, was.notes[nid], end)).map((end) => [end, null]));
+      if (Object.keys(set).length) { sent.push({ op: "note.update", id: nid, set }); freed.push(nid); }
+    }
+    try { await sendCanvas(a.id, sent); } catch (e) {
+      if (isStale(e)) { const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1]; throw new ToolError(staleText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(dir + file)})`, "design_ops")); }
+      throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;
+    }
+    const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));
+    return say({ done: list.length, ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), url: artifactLink(a.id) });
+  }
+
+  async function deck_ops({ id: aid, ops: list }) {
+    const { d } = await deck.deckOf(aid), sections = d.deck.sections.map((s) => ({ ...s })), sent = [], from = [], touched = { html: new Set(), notes: new Set(), sections: false };
+    const gone = new Set();
+    await walk(list, DECK, "deck_ops", ToolError, async (op, name, fail, i) => {
+      const put = (o) => { sent.push(o); from.push(i); };
+      const slide = (ref) => { const s = deck.find(d, ref); return gone.has(s.id) ? fail(`slide ${s.id} was removed by an op before it`, false) : s; };
+      const section = (ref) => pick(ref, sections, "section", (m) => fail(`${m} section.add makes one`, false)).id;
+      switch (name) {
+        case "slide.update": {
+          const s = slide(op.slide), o = { op: name, slide: s.id };
+          if (Object.keys(op).length === 1) fail("give what to change");
+          if (op.notes_base !== undefined && op.notes === undefined) fail("notes_base goes with notes");
+          if (op.notes !== undefined) { Object.assign(o, { notes: op.notes ?? "", notesBase: deck.notesBase(aid, s, op.notes_base, "deck_ops") }); touched.notes.add(s.id); }
+          if (op.skip !== undefined) o.skip = op.skip === null ? false : typeof op.skip === "boolean" ? op.skip : fail("skip is true or false");
+          if (op.transition !== undefined) o.transition = op.transition;
+          if (op.section !== undefined) o.section = op.section == null || op.section === "" ? null : section(op.section);
+          return put(o);
+        }
+        case "slide.html": {
+          const s = slide(op.slide);
+          if (typeof op.html !== "string" || !op.html.trim()) fail("html is the slide's whole file, or markup for its body");
+          const l = liftAside(op.html);
+          if (l.notes) fail("speaker notes go in slide.update, not in an <aside>", false);
+          put({ op: name, slide: s.id, html: l.html, base: await deck.slideBase(aid, d, s, op.base, "deck_ops") });
+          return touched.html.add(s.id);
+        }
+        case "slide.layout": { const s = slide(op.slide); touched.html.add(s.id); return put({ op: name, slide: s.id, layout: op.layout }); }
+        case "slide.remove": {
+          const s = slide(op.slide), base = op.base ?? seen.get(aid, `project/${s.file}`);
+          gone.add(s.id);
+          return put({ op: name, slide: s.id, ...(base != null ? { base } : {}) });
+        }
+        case "slide.move": {
+          const s = slide(op.slide);
+          if ((op.after == null) === (op.to == null)) fail("give after or to");
+          if (op.to != null && !(Number.isInteger(op.to) && op.to > 0)) fail("to is a number from 1");
+          const after = op.after == null || String(op.after) === "0" ? null : slide(op.after);
+          if (after?.id === s.id) fail("a slide can't go after itself", false);
+          return put({ op: name, slide: s.id, ...(op.to != null ? { index: op.to - 1 } : after ? { after: after.id } : { index: 0 }) });
+        }
+        case "section.add": {
+          if (typeof op.name !== "string" || !op.name.trim()) fail("name is the section's name");
+          if (op.slides !== undefined && !Array.isArray(op.slides)) fail("slides is a list of slides");
+          const id = `sec-${randomId(6)}`;
+          sections.push({ id, name: op.name });
+          touched.sections = true;
+          return put({ op: name, id, name: op.name, slides: (op.slides || []).map((r) => slide(r).id) });
+        }
+        case "section.update": {
+          if (typeof op.name !== "string") fail("name is the section's new name");
+          const id = section(op.id);
+          sections.find((x) => x.id === id).name = op.name;
+          touched.sections = true;
+          return put({ op: name, id, name: op.name });
+        }
+        case "section.remove": {
+          const id = section(op.id);
+          sections.splice(sections.findIndex((x) => x.id === id), 1);
+          touched.sections = true;
+          return put({ op: name, id });
+        }
+      }
+    });
+    const refused = (e) => new ToolError(`Nothing was done: ${ownNumber(e.message, from).replace(/(the slide is not empty any more)$/, "$1: its words would be lost. Make a new slide with add_slide, or change its html")}`);
+    let after;
+    try { after = applyDeckOps(d.deck, sent).deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
+    // A section whose last slide left it goes: the page shows none of it, and get_deck would go on listing it.
+    const inIt = (dk) => new Set(dk.slides.map((s) => s.section).filter(Boolean)), had = inIt(d.deck), has = inIt(after);
+    for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) sent.push({ op: "section.remove", id: s.id });
+    let r;
+    try { r = await deck.ops(aid, sent); } catch (e) {
+      if (isStale(e)) { const sid = e.data?.slide, notes = /notes changed/.test(e.message); throw new ToolError(staleText(sid ? `slide ${sid}${notes ? "'s notes" : ""}` : "a slide", `Read ${notes ? "them" : "it"} with get_deck (${notes ? "" : "html: true, "}slide: "${sid}")`, "deck_ops")); }
+      throw e instanceof ToolError ? refused(e) : e;
+    }
+    const bases = {}, notes_bases = {};
+    for (const s of r.deck.slides) {
+      if (touched.html.has(s.id)) bases[s.id] = seen.wrote(aid, `project/${s.file}`, r.bases?.[s.file]);
+      if (touched.notes.has(s.id)) notes_bases[s.id] = seen.wrote(aid, `notes/${s.id}`, contentHash(s.notes || ""));
+    }
+    return say({ done: list.length, ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
+  }
+
+  return { handlers: { design_ops, deck_ops } };
+}

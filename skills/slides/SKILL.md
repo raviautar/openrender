@@ -67,8 +67,10 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 - A few words or a style: `edit_file {id, path: "project/<file>", edits: [{find, replace}]}` on the slide's `file` from `get_deck`; what the user changed elsewhere on it stays.
 - `write_slide {id, slide, html}` replaces a slide. Read it first with `get_deck {id, slide, html: true}`; when the user changed it since, the write is refused: read again and redo your change on theirs.
 - `update_slide {id, slide, notes?, skip?, transition?, section?}`: speaker notes, skip when presenting and exporting, the transition (`none`, `fade`, `push`, `magic`), the section by name (made when new; `""` takes it out).
+- A copy to work from: `add_slide {id, copy_of: "3"}` lands after slide 3; `from` names another deck it is in.
+- `deck_ops {id, ops}` for many slides at once, all or none, for sections, and for another layout on a slide that is still empty: `[{"op": "section.add", "name": "Results", "slides": ["4", "5"]}, {"op": "section.update", "id": "Intro", "name": "Start"}, {"op": "slide.layout", "slide": "6", "layout": "quote"}, {"op": "slide.update", "slide": "7", "skip": true}]`.
 - `move_slide {id, slide, after | to}`, `remove_slide {id, slide}`.
-- `set_deck {id, size?, background?, theme_css?}`: 16:9 or 4:3 (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
+- `set_deck {id, size?, background?, theme_css?}`: 16:9, 4:3 or a size like `1728x1080` (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
 - `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).

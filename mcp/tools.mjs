@@ -9,6 +9,12 @@
 
 import crypto from "node:crypto";
 import { isUtf8 } from "node:buffer";
+import { shown } from "./show-file.mjs";
+import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, kindOf as noteKind } from "./notes.mjs";
+import { boardIn, pageIn, slideIn, pick } from "./parts.mjs";
+import { makeCopier } from "./copy.mjs";
+import { OPS_TOOLS, makeOpsTools } from "./ops-tools.mjs";
+export { STICKY_FILLS, NOTE_KINDS };
 import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
@@ -28,7 +34,7 @@ import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
 import { localFile } from "./local-file.mjs";
 import { contentHash } from "../lib/base.mjs";
-import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
+import { BLANK_BOARD, merge, normalize, pageOfItem } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
 import { COMMENT_TOOLS, makeCommentTools } from "./comment-tools.mjs";
 
@@ -41,8 +47,6 @@ const encPath = (p) => String(p).split("/").map(enc).join("/");
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).join("");
 
-export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
-export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
 const TYPES = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system", "code"];
 const BOARD_GAP = 80;                         // between boards in a row
 const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
@@ -76,8 +80,12 @@ const noteFields = {
   x2: num("arrow, line: the end; an arrow's head is here."), y2: px,
   from: str("arrow, line: what the start sticks to and follows: \"n:<note id>\" or \"b:<board file>\"."), to: str("The same for the end."),
   d: str("pen: an SVG path from (x, y)."),
-  color: str("pen: the stroke's colour. rect, oval: the border's."), width: num("Stroke width."),
+  color: str("The words', the stroke's, or a shape's border's."), width: num("Stroke width."),
+  bold: { type: "boolean", description: "sticky, title." }, italic: { type: "boolean" },
 };
+
+// What a note can do without.
+const OFF = ["fill", "color", "width", "from", "to"];
 
 export const TOOLS = [
   {
@@ -122,9 +130,9 @@ export const TOOLS = [
   },
   {
     name: "open_url",
-    description: "The link to an artifact, or to one page or board of it.",
+    description: "The link to an artifact, or to one part of it, by its id or name.",
     inputSchema: obj({
-      id, page: { type: "string" }, board: { type: "string" },
+      id, page: { type: "string" }, board: { type: "string" }, slide: { type: "string" }, tab: str("A doc's or a sheet's."), item: str("A whiteboard's."),
       play: { type: "boolean", description: "With board: the link plays it as a prototype, full size." },
       open: { type: "boolean", description: "Also open it in the user's browser (macOS)." },
     }, ["id"]),
@@ -165,8 +173,8 @@ export const TOOLS = [
   },
   {
     name: "add_board",
-    description: "Add a board (one screen or web page) to a design. Without x and y it goes 80 px right of the page's last one.",
-    inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields }, ["id", "name", "html", "w", "h"]),
+    description: "Add a board (one screen or web page) to a design. Without x and y it goes 80 px right of the page's last one. Give html, w and h, or copy_of.",
+    inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields, copy_of: str("The board to copy."), from: str("The design that one is in, if another.") }, ["id", "name"]),
   },
   {
     name: "update_board",
@@ -185,8 +193,8 @@ export const TOOLS = [
   },
   {
     name: "update_note",
-    description: "Change a note: only the fields you give, as add_note has them.",
-    inputSchema: obj({ id, note: { type: "string" }, ...Object.fromEntries(Object.entries(noteFields).map(([k, { type }]) => [k, { type }])) }, ["id", "note"]),
+    description: "Change a note: only the fields you give, as add_note has them; null takes one off (a fill, an arrow's from).",
+    inputSchema: obj({ id, note: { type: "string" }, ...Object.fromEntries(Object.entries(noteFields).map(([k, { type }]) => [k, { type: OFF.includes(k) ? [type, "null"] : type }])) }, ["id", "note"]),
   },
   {
     name: "remove_note",
@@ -195,8 +203,8 @@ export const TOOLS = [
   },
   {
     name: "add_page",
-    description: "Add a page to a design or a whiteboard, after the others.",
-    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboards: the page it goes under.") }, ["id", "name"]),
+    description: "Add a page to a design or a whiteboard, after the others; with copy_of, a copy with all that is on it.",
+    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboards: the page it goes under."), copy_of: str("The page to copy."), from: str("The artifact that one is in, if another.") }, ["id", "name"]),
   },
   {
     name: "move_page",
@@ -240,6 +248,7 @@ export const TOOLS = [
       },
     }, ["id", "tweaks"]),
   },
+  ...OPS_TOOLS,
   ...BOARD_TOOLS,
   ...DOC_TOOLS,
   ...CHANGE_TOOLS,
@@ -416,45 +425,39 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return b;
   }
 
-  function noteFromArgs(kind, args, n = {}) {
-    const set = (k, v) => { if (v != null) n[k] = v; };
-    for (const k of ["x", "y", "w", "h", "x2", "y2", "size", "maxW", "width"]) {
-      if (args[k] != null && !isNum(args[k])) throw new ToolError(`${k} must be a number`);
-    }
-    set("x", args.x); set("y", args.y);
-    const css = () => (n.css = n.css && typeof n.css === "object" ? n.css : {});
-    if (kind === "sticky") {
-      set("text", args.text); set("w", args.w); set("size", args.size);
-      if (args.fill != null) {
-        if (!STICKY_FILLS.includes(args.fill)) throw new ToolError(`a sticky's fill is one of ${STICKY_FILLS.join(", ")}`);
-        n.fill = args.fill;
-      }
-    } else if (kind === "title1") {
-      set("text", args.text); set("size", args.size); set("maxW", args.maxW);
-    } else if (kind === "arrow" || kind === "line") {
-      set("x2", args.x2); set("y2", args.y2);
-      for (const k of ["from", "to"]) if (args[k] != null) n[k] = String(args[k]);
-      if (args.width != null) css()["stroke-width"] = String(args.width);
-    } else if (kind === "rect" || kind === "oval") {
-      set("w", args.w); set("h", args.h); set("fill", args.fill);
-      if (args.color != null) css().stroke = String(args.color);
-      if (args.width != null) css()["stroke-width"] = String(args.width);
-    } else if (kind === "image") {
-      set("w", args.w); set("h", args.h); set("src", args.src); set("alt", args.alt);
-    } else if (kind === "pen") {
-      set("d", args.d);
-      if (args.color != null) css().stroke = String(args.color);
-      if (args.width != null) css()["stroke-width"] = String(args.width);
-    }
-    return n;
-  }
+  const copier = makeCopier({ client, agent, ToolError });
+  const refuse = (m) => { throw new ToolError(m); };
+  // A lock refuses, and says the way on.
+  const lockedSays = (e, what, key) => (/ is locked$/.test(e.message) ? new ToolError(`Nothing was changed: ${what} ${key} is locked. Only when the user asks, unlock it: design_ops {ops: [{"op": "${what}.update", "${what === "board" ? "file" : "id"}": "${key}", "set": {"locked": false}}]}`) : e);
 
-  function checkNote(kind, n) {
-    const miss = (keys) => keys.filter((k) => n[k] == null || n[k] === "");
-    const want = { sticky: ["x", "y", "text"], title1: ["x", "y", "text"], arrow: ["x", "y", "x2", "y2"], line: ["x", "y", "x2", "y2"],
-      rect: ["x", "y", "w", "h"], oval: ["x", "y", "w", "h"], pen: ["x", "y", "d"], image: ["x", "y", "w", "h", "src"] }[kind];
-    const m = miss(want);
-    if (m.length) throw new ToolError(`${kind === "image" || kind === "oval" || kind === "arrow" ? "an" : "a"} ${kind === "title1" ? "title" : kind} needs ${m.join(", ")}`);
+  // The part of an artifact a link opens, as its page reads it (fromHash and the like in viewer/): checked to be there, for a
+  // link that leads nowhere looks like a good one.
+  const PARTS = { design: ["board", "page"], whiteboard: ["item", "page"], slides: ["slide"], doc: ["tab"], sheet: ["tab"] };
+  async function hashOf(a, want, play) {
+    const given = Object.keys(want).filter((k) => want[k] != null && want[k] !== ""), has = PARTS[a.type] || [], at = `/api/artifacts/${enc(a.id)}`;
+    const strange = given.find((k) => !has.includes(k));
+    if (strange) throw new ToolError(`${a.id} is a ${a.type}, which has no ${strange} to link to${has.length ? `; it takes ${has.join(" or ")}` : ""}`);
+    if (!given.length) return "";
+    const on = (pages, it, what) => { if (want.page != null && pageIn(pages, want.page, refuse) !== it) throw new ToolError(`that ${what} is on page ${it}, not ${want.page}; leave page out`); };
+    if (a.type === "design") {
+      const { c } = await loadCanvas(a.id, { write: false });
+      if (!want.board) return `#page-${enc(pageIn(c.pages, want.page, refuse))}`;
+      const file = boardIn(c, want.board, refuse);
+      on(c.pages, pageOfItem(c, c.boards[file]), "board");
+      return play ? `#play-${enc(file.replace(/\.dc\.html$/, ""))}` : `#artboard-${enc(file)}`;
+    }
+    if (a.type === "whiteboard") {
+      const { board: b } = await client.call("GET", `${at}/board`);
+      if (!want.item) return `#page-${enc(pageIn(b.pages, want.page, refuse))}`;
+      if (!Object.hasOwn(b.items, want.item)) throw new ToolError(`no item ${want.item}; get_whiteboard shows them`);
+      on(b.pages, b.items[want.item].page ?? b.pages[0].id, "item");
+      return `#item-${enc(want.item)}`;
+    }
+    if (a.type === "slides") return `#slide-${enc(slideIn((await client.call("GET", `${at}/deck`)).deck.slides, want.slide, refuse).id)}`;
+    if (a.type === "doc") return `#tab=${enc(pick(want.tab, (await client.call("GET", `${at}/doc`)).tabs, "tab", refuse, (t) => [t.id, t.title]).id)}`;
+    const tab = pick(want.tab, (await client.call("GET", `${at}/sheet/info`)).sheets, "tab", refuse);
+    if (tab.hidden) throw new ToolError(`the tab ${tab.name} is hidden, so a link can't open it`);
+    return `#sheet=${enc(tab.id)}`;
   }
 
   const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);
@@ -558,15 +561,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return `Moved ${aid} to the trash. restore_artifact {id: "${aid}"} brings it back.`;
     },
 
-    async open_url({ id: aid, page, board, play, open }) {
+    async open_url({ id: aid, play, open, ...want }) {
       const a = await getArtifact(aid);
-      let hash = "";
-      if (play && !board) throw new ToolError("play needs a board: the board to play");
-      if (board && play) {
-        if (a.type !== "design") throw new ToolError(`${aid} is a ${a.type}; play links are for a design's boards`);
-        hash = `#play-${enc(boardFile(board).replace(/\.dc\.html$/, ""))}`;
-      } else if (board) hash = `#artboard-${enc(boardFile(board))}`;
-      else if (page) hash = `#page-${enc(page)}`;
+      if (play && !want.board) throw new ToolError("play needs a board: the board to play");
+      const hash = await hashOf(a, want, play);
       const url = artifactLink(a.id, hash);
       if (!open) return url;
       if (platform !== "darwin") return `${url}\n(Opening a browser from here works on macOS only; give the user the link.)`;
@@ -586,16 +584,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`); if (buf != null) path = `project/${path}`; }
       if (buf == null) throw new ToolError(await noFile(aid, path));
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
-      // Text that isn't UTF-8 would come back changed: as bytes, like a picture.
-      if (buf.includes(0) || !isUtf8(buf)) {
-        // A picture is shown, not spelled out: its bytes as text would fill a chat and say nothing.
-        // (By its first bytes: one that isn't what its name says would make the chat refuse the whole answer.)
-        const kind = buf.length < 64 ? null : buf.readUInt32BE(0) === 0x89504e47 ? "png" : buf.readUInt16BE(0) === 0xffd8 ? "jpeg" : /^GIF8/.test(buf.toString("latin1", 0, 4)) ? "gif" : /^RIFF....WEBP/s.test(buf.toString("latin1", 0, 12)) ? "webp" : null;
-        if (kind && buf.length <= 4 << 20) return { content: [{ type: "image", data: buf.toString("base64"), mimeType: `image/${kind}` }, { type: "text", text: `(a picture, ${buf.length} bytes)` }, { type: "text", text: note }] };
-        if (buf.length > 64 << 10) return { text: `(binary, ${buf.length} bytes: too much to read here; export_artifact saves the whole artifact as files)`, note };
-        return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
-      }
-      return { text: buf.toString("utf8"), note };
+      return shown(buf, note);
     },
 
     async write_file({ id: aid, path, content, encoding = "utf8", from: local, base }) {
@@ -658,22 +647,23 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     },
 
     async add_board(args) {
-      const file = boardFile(args.name);
-      if (typeof args.html !== "string" || !args.html.trim()) throw new ToolError("html is needed: the board's markup");
-      for (const k of ["w", "h"]) if (!isNum(args[k]) || args[k] <= 0) throw new ToolError(`${k} is needed: a number of pixels`);
+      const file = boardFile(args.name), isCopy = args.copy_of != null || args.from != null;
+      if (isCopy ? args.html != null : typeof args.html !== "string" || !args.html.trim()) throw new ToolError(isCopy ? "copy_of copies a board as it is: leave html out, and change the copy after with edit_file" : "html is needed: the board's markup, or copy_of: a board to copy");
+      for (const k of ["w", "h"]) if (!(isCopy && args[k] == null) && (!isNum(args[k]) || args[k] <= 0)) throw new ToolError(`${k} is needed: a number of pixels`);
       const { c, a, dir } = await loadCanvas(args.id);
       // "HOME" is "Home" on a Mac's disk, and a file nobody placed on the canvas may be there too.
       const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
       if (same) throw new ToolError(`board ${same} is already there. If you made it, update_board or edit_file changes it; if not (you weren't told of it, or another agent just added it), it is somebody's: look at it first, or give yours another name`);
       if ((await readBytes(args.id, dir + file))?.length) throw new ToolError(`${dir + file} is already there, though not on the canvas; read it with read_file, or pick another name`);
-      const page = pageFor(c, args.page);
+      const copy = isCopy ? await copier.board(a.id, args.copy_of, args.from, { a, c, dir }) : null;
+      const page = args.page == null && copy?.entry.page ? copy.entry.page : pageFor(c, args.page);
       const spot = freeSpot(c, page);
-      const b = boardPatch({ ...args, x: args.x ?? spot.x, y: args.y ?? spot.y }, { page });
+      const b = boardPatch({ ...args, x: args.x ?? spot.x, y: args.y ?? spot.y }, { ...copy?.entry, page });
       if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
-      const html = boardHtml(args.html, b.w, b.h);
+      const html = copy ? await copy.html(file) : boardHtml(args.html, b.w, b.h);
       await ops(a.id, [{ op: "board.add", file, entry: b, html }]);
       seen.wrote(a.id, dir + file, contentHash(html));
-      return pretty({ board: file, ...b, base: contentHash(Buffer.from(html, "utf8")), url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
+      return pretty({ board: file, ...b, base: contentHash(Buffer.from(html, "utf8")), ...(copy?.notes.length ? { notes: copy.notes } : {}), url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
     },
 
     async update_board(args) {
@@ -701,7 +691,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (!list.length) throw new ToolError("nothing to change: give html, x, y, w, h, title, page, interactive or radius");
       try { await ops(a.id, list); } catch (e) {
         if (isStale(e)) throw new ToolError(staleText(`board ${file}`, how, "update_board"));
-        throw e;
+        throw lockedSays(e, "board", file);
       }
       const base = html != null ? seen.wrote(a.id, path, contentHash(html)) : null;
       return pretty({ board: file, ...b, ...set, ...(base ? { base } : {}), url: artifactLink(a.id, `#artboard-${enc(file)}`) });
@@ -714,7 +704,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const base = args.base ?? seen.get(a.id, dir + file);
       try { await ops(a.id, [{ op: "board.remove", file, ...(base != null ? { base } : {}) }]); } catch (e) {
         if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. Read it with read_file, ask whether it can still go, then call remove_board with the base that read prints.`);
-        throw e;
+        throw lockedSays(e, "board", file);
       }
       return `Removed ${file}.`;
     },
@@ -724,10 +714,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (!NOTE_KINDS.includes(args.kind)) throw new ToolError(`kind is one of ${NOTE_KINDS.join(", ")}`);
       const { c, a } = await loadCanvas(args.id);
       const page = pageFor(c, args.page);
-      const n = noteFromArgs(kind, args, kind === "sticky" ? { page } : { kind, page });
-      if (kind === "sticky") { n.w ??= 240; n.size ??= 16; }
-      if (kind === "title1") n.size ??= 75;
-      checkNote(kind, n);
+      const { id: _id, kind: _kind, ...given } = args;
+      const n = { page, ...ends(newNote(kind, given, refuse), c, refuse) };
       let nid;
       do nid = "n" + shortId(); while (c.notes[nid]);
       await ops(a.id, [{ op: "note.add", id: nid, note: n }]);
@@ -739,14 +727,14 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a } = await loadCanvas(args.id);
       const n = c.notes[args.note];
       if (!n) throw new ToolError(`no note ${args.note}`);
-      const kind = n.kind || "sticky";
-      const set = noteFromArgs(kind, args, {});
-      if (set.css) set.css = { ...(n.css || {}), ...set.css };
-      if (args.page != null) set.page = pageFor(c, args.page);
+      const { id: _id, note: _note, ...given } = args, kind = noteKind(n);
+      const set = ends(noteSet(kind, given, n, refuse), c, refuse);
+      if (set.page != null) set.page = pageFor(c, set.page);
       if (!Object.keys(set).length) throw new ToolError("nothing to change");
-      const merged = { ...n, ...set };
-      checkNote(kind, merged);
-      await ops(a.id, [{ op: "note.update", id: args.note, set }]);
+      const merged = { ...n };
+      merge(merged, set);
+      checkNote(kind, merged, refuse);
+      try { await ops(a.id, [{ op: "note.update", id: args.note, set }]); } catch (e) { throw lockedSays(e, "note", args.note); }
       return pretty({ note: args.note, ...merged });
     },
 
@@ -754,15 +742,27 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       need(args.note, "note");
       const { c, a } = await loadCanvas(args.id);
       if (!c.notes[args.note]) throw new ToolError(`no note ${args.note}`);
-      await ops(a.id, [{ op: "note.remove", id: args.note }]);
+      try { await ops(a.id, [{ op: "note.remove", id: args.note }]); } catch (e) { throw lockedSays(e, "note", args.note); }
       return `Removed note ${args.note}.`;
     },
 
     async add_page(args) {
       const name = pageName(args.name);
-      if (await isBoard(args.id)) return board.pages.add(args.id, name, args.parent);
+      const isCopy = args.copy_of != null || args.from != null;
+      if (await isBoard(args.id)) {
+        if (!isCopy) return board.pages.add(args.id, name, args.parent);
+        const made = await copier.boardPage(args.id, args.copy_of, args.from, name, args.parent);
+        await client.call("POST", `/api/artifacts/${enc(args.id)}/board/ops`, { ops: made.ops, client: "mcp", as: "agent", name: agent() || "Agent" });
+        return pretty({ page: made.page, name, ...(made.notes.length ? { notes: made.notes } : {}), url: artifactLink(args.id, `#page-${enc(made.page)}`) });
+      }
       if (args.parent != null) throw new ToolError("a design's pages don't nest; parent works on whiteboards");
-      const { a } = await loadCanvas(args.id);
+      const { c, a, dir } = await loadCanvas(args.id);
+      if (isCopy) {
+        const made = await copier.page(a.id, args.copy_of, args.from, name, { a, c, dir });
+        await ops(a.id, made.ops);
+        for (const [file, html] of made.files) seen.wrote(a.id, dir + file, contentHash(html));
+        return pretty({ page: made.page, name, boards: made.ops.filter((o) => o.op === "board.add").map((o) => o.file), ...(made.notes.length ? { notes: made.notes } : {}), url: artifactLink(a.id, `#page-${enc(made.page)}`) });
+      }
       const r = await ops(a.id, [{ op: "page.add", page: { name } }]);
       const pid = r.results[0].id;
       return pretty({ page: pid, name, url: artifactLink(a.id, `#page-${enc(pid)}`) });
@@ -806,7 +806,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, board.handlers);
   Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
+  Object.assign(handlers, slides.handlers);
+  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml }, deck: slides.deck }).handlers);
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);

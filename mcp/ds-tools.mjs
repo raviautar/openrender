@@ -7,6 +7,7 @@ import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
 import { localFile } from "./local-file.mjs";
+import { shown } from "./show-file.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -21,7 +22,7 @@ export const DS_TOOLS = [
   },
   {
     name: "read_design_system_file",
-    description: "One file of a design system, e.g. tokens.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html. Binary files come as base64.",
+    description: "One file of a design system, e.g. tokens.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html. A picture is shown, other binary files come as base64.",
     inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
@@ -95,8 +96,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const p = path.replace(/^project\//, "");
       const buf = await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true });
       const note = `base: ${seen.note(aid, `project/${p}`, contentHash(buf))}`;
-      if (buf.includes(0) || /\.(woff2?|ttf|otf|ttc|png|jpe?g|gif|webp|avif|mp4|webm|pdf)$/i.test(p)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
-      return { text: buf.toString("utf8"), note };
+      return shown(buf, note, "export_artifact with format zip saves every file");
     },
     async write_design_system({ id: aid, files, note, bases: given = {} }) {
       await dsOf(aid);
@@ -170,8 +170,10 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
     async use_design_system({ id: aid, system }) {
       if (aid == null || aid === "") throw new ToolError("id is needed");
       if (system != null) await dsOf(system);
-      const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null });
-      return system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`;
+      const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
+      const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
+      const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
+      return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`) + back;
     },
     async set_default_design_system({ system } = {}) {
       const d = system === undefined ? await client.call("GET", "/api/defaults") : await client.call("PUT", "/api/defaults", { designSystem: system });

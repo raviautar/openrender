@@ -1,0 +1,78 @@
+// A design's notes as agents give them (add_note, update_note, design_ops): which fields each kind has (viewer/notes.js
+// draws them), and what those are in canvas.json. A field a kind doesn't have is refused, never dropped.
+
+export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
+export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
+
+const HAS = {
+  sticky: ["text", "w", "size", "fill", "color", "bold", "italic"], title1: ["text", "size", "maxW", "color", "bold", "italic"],
+  arrow: ["x2", "y2", "from", "to", "color", "width"], line: ["x2", "y2", "from", "to", "color", "width"],
+  rect: ["w", "h", "fill", "color", "width"], oval: ["w", "h", "fill", "color", "width"],
+  pen: ["d", "w", "h", "color", "width"], image: ["src", "alt", "w", "h"],
+};
+const NEEDS = { sticky: ["x", "y", "text"], title1: ["x", "y", "text"], arrow: ["x", "y", "x2", "y2"], line: ["x", "y", "x2", "y2"],
+  rect: ["x", "y", "w", "h"], oval: ["x", "y", "w", "h"], pen: ["x", "y", "d"], image: ["x", "y", "w", "h", "src"] };
+const NUMS = ["x", "y", "w", "h", "x2", "y2", "size", "maxW", "width"];
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+export const kindOf = (n) => n?.kind || "sticky";
+export const kindName = (kind) => { const k = kind === "title1" ? "title" : kind; return `${/^[aeio]/.test(k) ? "an" : "a"} ${k}`; };
+
+// What given sets on a note of a kind: the set of a note.update, where null takes a field off. was: the note as it is.
+// more: fields every kind has too. fail(message) throws.
+export function noteSet(kind, given, was, fail, more = []) {
+  const takes = [...HAS[kind], "x", "y", "page", ...more], set = {}, css = { ...(was.css || {}) };
+  // A stroke's colour and width are in css; a sticky's and a title's colour is their words'.
+  const drawn = !HAS[kind].includes("text");
+  let styled = false;
+  for (const [k, v] of Object.entries(given)) {
+    if (v === undefined) continue;
+    if (!takes.includes(k)) {
+      if (v === null) continue;
+      fail(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}`);
+    }
+    if (v === null && (NEEDS[kind].includes(k) || k === "page")) fail(`${k} can't be taken off ${kindName(kind)}`);
+    if (v !== null && NUMS.includes(k) && !isNum(v)) fail(`${k} must be a number`);
+    if (k === "fill" && v !== null && kind === "sticky" && !STICKY_FILLS.includes(v)) fail(`a sticky's fill is one of ${STICKY_FILLS.join(", ")}`);
+    if (drawn && (k === "color" || k === "width")) {
+      const name = k === "color" ? "stroke" : "stroke-width";
+      styled = true;
+      if (v === null) delete css[name]; else css[name] = String(v);
+      if (k === "color" && v === null && was.color != null && !HAS[kind].includes("fill")) set.color = null;      // where older ones have it
+    } else {
+      set[k] = k === "locked" && v === false ? null : v;
+      if (k === "fill" && drawn && was.color != null) set.color = null;
+    }
+  }
+  if (styled) set.css = Object.keys(css).length ? css : null;
+  return set;
+}
+
+// A new note of a kind, from what was given: what is left out or null gets its usual.
+export function newNote(kind, given, fail, more) {
+  const own = Object.fromEntries(Object.entries(given).filter(([, v]) => v != null));
+  const n = { ...(kind === "sticky" ? {} : { kind }), ...noteSet(kind, own, {}, fail, more) };
+  for (const k of Object.keys(n)) if (n[k] === null) delete n[k];
+  if (kind === "sticky") { n.w ??= 240; n.size ??= 16; }
+  if (kind === "title1") n.size ??= 75;
+  checkNote(kind, n, fail);
+  return n;
+}
+
+export function checkNote(kind, n, fail) {
+  const miss = NEEDS[kind].filter((k) => n[k] == null || n[k] === "");
+  if (miss.length) fail(`${kindName(kind)} needs ${miss.join(", ")}`);
+}
+
+// Where an arrow or a line is stuck, as it is kept: "b:Home" is "b:Home.dc.html". One to something that isn't there would
+// hold on to nothing.
+export function ends(set, c, fail) {
+  for (const k of ["from", "to"]) {
+    if (set[k] == null) continue;
+    const [, what, name] = /^([nb]):(.+)$/.exec(String(set[k])) || fail(`${k} is "n:<note id>" or "b:<board file>"`);
+    const file = what === "b" && (Object.hasOwn(c.boards, name) ? name : `${name}.dc.html`);
+    if (file ? !Object.hasOwn(c.boards, file) : !Object.hasOwn(c.notes, name)) fail(`no ${file ? "board" : "note"} ${name} for ${k}`);
+    set[k] = `${what}:${file || name}`;
+  }
+  return set;
+}
