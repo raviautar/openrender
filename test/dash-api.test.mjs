@@ -157,7 +157,7 @@ test("versions: one a minute with every author named; an older one read whole; r
   // make the newest look older than a minute so the next write starts a new version
   const idx = path.join(S.dataDir, "artifacts", id, ".dash-history", "index.json");
   const list = JSON.parse(fs.readFileSync(idx, "utf8"));
-  list.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  list.at(-1).startedAt = list.at(-1).at = new Date(Date.now() - 120000).toISOString();
   fs.writeFileSync(idx, JSON.stringify(list));
   await write([{ op: "set", path: "dash/meta", data: { title: "Sales v2" } }], { as: "agent", name: "Test agent" });
   const vs = (await api("GET", `/api/artifacts/${id}/dash/versions`)).data;
