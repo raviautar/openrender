@@ -318,10 +318,12 @@ export function locate(blocks, an) {
   });
   // The same words with other space between them: text an older version read differently (a line break that was a space).
   if (!best && quote.trim().length >= 12) {
-    const want = quote.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), re = new RegExp(want, "g");
+    const parts = quote.trim().split(/\s+/), rare = parts.reduce((x, w) => (w.length > x.length ? w : x), "");
+    const want = parts.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), re = new RegExp(want, "g");
     blocks.forEach((b, bi) => {
-      if (!isText(b)) return;
-      for (const m of plainOf(b).matchAll(re)) {
+      const p = isText(b) ? plainOf(b) : "";
+      if (!p.includes(rare)) return;
+      for (const m of p.matchAll(re)) {
         const score = -Math.abs(bi - (an.hint ?? bi));
         if (!best || score > best.score) best = { bi, start: m.index, end: m.index + m[0].length, score };
       }
