@@ -263,7 +263,7 @@ export function initBoardEdit(D) {
     if (E.editing) {
       // A double-tap: its first tap opened the words, the second lands on the same item, and typing goes on. (Ending it
       // there left iPhone Safari with half a page: it had begun to make room for the keyboard.)
-      if (e.pointerType === "touch" && hitTest(D.toWorld(e.clientX, e.clientY)) === E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.target); return; }
+      if (e.pointerType === "touch" && hitTest(D.toWorld(e.clientX, e.clientY)) === E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.target, undefined, 2000); return; }
       finishEdit();
       return;
     }
@@ -997,7 +997,7 @@ export function initBoardEdit(D) {
     target.addEventListener("pointerdown", (ev) => ev.stopPropagation());
   }
 
-  const aboveKeyboard = (target, el, open) => keepAboveKeyboard({ stage, item: el, target, open, pan: (dy) => D.setView(S.z, S.tx, S.ty + dy, true) });
+  const aboveKeyboard = (target, el, open) => keepAboveKeyboard({ stage, item: el, target, open, pan: (dy) => D.setView(S.z, S.tx, S.ty + dy, true), at: () => [S.z, S.tx, S.ty, S.pageId] });
 
   function midOf(pts) {
     let total = 0;

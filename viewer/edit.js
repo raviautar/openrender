@@ -297,7 +297,7 @@ export function initEdit(D) {
     if (e.target.closest(right ? "#float-bar, .pop, .board-label, .note-edit, .menu" : "#float-bar, .handle, .pop, .board-label, .note-edit, .menu")) return;
     if (E.editing) {
       // A double-tap on a note: its first tap opened it, the second lands on it too, and typing goes on.
-      if (e.pointerType === "touch" && E.editing.id && hitTest(D.toWorld(e.clientX, e.clientY))?.key === "n:" + E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.ta); return; }
+      if (e.pointerType === "touch" && E.editing.id && hitTest(D.toWorld(e.clientX, e.clientY))?.key === "n:" + E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.ta, undefined, 2000); return; }
       finishEdit();
       return;
     }
@@ -892,10 +892,16 @@ export function initEdit(D) {
   function keepNoteInSight(ta, note) {
     const vv = window.visualViewport;
     if (!vv) return;
+    const here = () => JSON.stringify([S.z, S.tx, S.ty, S.pageId]);
+    let moved = 0, left = null;
     const check = () => {
-      if (E.editing?.ta !== ta) { vv.removeEventListener("resize", check); return; }
-      if (vv.height >= innerHeight - 120) return;
-      vv.removeEventListener("resize", check);
+      if (E.editing?.ta !== ta) {
+        vv.removeEventListener("resize", check);
+        // The keyboard goes: the design goes back to where it was, unless the person moved it since.
+        if (moved && here() === left) D.setView(S.z, S.tx, S.ty + moved, true);
+        return;
+      }
+      if (moved || vv.height >= innerHeight - 120) return;
       const top = stage.getBoundingClientRect().top;
       // iPhone Safari counts its keyboard's ^ v Done bar as visible.
       const shown = vv.offsetTop + vv.height - top - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
@@ -903,7 +909,9 @@ export function initEdit(D) {
       if (r.top - top >= 8 && r.bottom - top <= shown - 8) return;
       // Moved up by what puts the note's top a third down the part above the keyboard.
       const want = Math.max(16, Math.min(shown / 3, shown - r.height - 16));
-      D.setView(S.z, S.tx, S.ty - (r.top - top - want), true);
+      moved = r.top - top - want;
+      D.setView(S.z, S.tx, S.ty - moved, true);
+      left = here();
     };
     vv.addEventListener("resize", check);
     setTimeout(check, 600);

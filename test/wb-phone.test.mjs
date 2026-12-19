@@ -56,6 +56,24 @@ test("the keyboard coming up over a sticky pans the board once; a person's own p
   assert.equal(view().ty, done, "nothing moves once the typing is over");
 });
 
+test("the keyboard gone, the board is back where it was, unless the person moved it meanwhile", () => {
+  for (const own of [0, 40]) {
+    const from = view().ty;
+    fire(stage, "dblclick", at(310, 610));
+    const t = open(), item = t.closest(".wb-item");
+    item.getBoundingClientRect = () => rect(600 + view().ty - from, 700 + view().ty - from);
+    net.caret = rect(620, 640);
+    viewport.height = 440; tell("vv:resize");
+    const up = view().ty;
+    assert.ok(up < from);
+    if (own) globalThis.openRender.setView(view().z, view().tx, up + own);
+    key("Escape", {}, t);
+    viewport.height = 800; tell("vv:resize");
+    assert.equal(view().ty, own ? up + own : from);
+    net.caret = null;
+  }
+});
+
 test("with a mouse and no keyboard the board doesn't move", () => {
   const from = view().ty;
   fire(stage, "dblclick", at(310, 610));
