@@ -1,0 +1,94 @@
+// OpenRender sheets: what the cells of a CSV file, a web address or a filled range stand for. Shared by the page and the
+// server. No server imports.
+//
+//   readColumns(rows, locale) -> {rows, said}
+//
+// rows     lists of texts in (numbers, TRUE and null go through as they are); each text a cell can be read for comes back
+//          as {v, fmt?}, every other one as it was, for the cell to read by itself.
+// said     what a person should know: ["Column B: 1.234 was read as 1.234, not as 1,234", ...]
+//
+// A column is read one way. 12,50 proves a decimal comma, 12.50 a decimal point, 1,234,567 and 1.234.567 what stands
+// between thousands, 13/02/2026 that the day comes first and 02/13/2026 the month. What nothing proves is read as the
+// sheet's own language does, and said. When two cells prove the opposite, those that can be read both ways stay text
+// (numbers), or all of them do (dates).
+
+import { LOCALES, loc, parseInput, parseDate, isDateFormat } from "./sheet-format.js";
+import { colName } from "./sheet-formula.js";
+
+// The figures of a cell without what stands around them: $, %, brackets and a sign.
+const bare = (t) => t.replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
+const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
+// what a cell's figures prove about the mark before the decimals: "," or ".", "" when either could be, null when neither
+function proof(b) {
+  const comma = /^\d+,\d*$/.test(b) ? (/^(?:[1-9]\d{0,2}),\d{3}$/.test(b) ? "" : ",") : /^[1-9]\d{0,2}(?:\.\d{3})+,\d+$/.test(b) || /^[1-9]\d{0,2}(?:\.\d{3}){2,}$/.test(b) ? "," : null;
+  if (comma != null) return comma;
+  return /^\d+\.\d*$/.test(b) ? (/^(?:[1-9]\d{0,2})\.\d{3}$/.test(b) ? "" : ".") : /^[1-9]\d{0,2}(?:,\d{3})+\.\d+$/.test(b) || /^[1-9]\d{0,2}(?:,\d{3}){2,}$/.test(b) ? "." : null;
+}
+const DAY = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?=$|[T\s])/;
+// (1) and (20) are notes and (020) an area code, unless the column is one of numbers
+const SMALL = /^\(\d{1,2}\)$/;
+
+// All of it in one text: the first three, and how many more there are.
+export const saidOf = (said) => (said?.length ? `${said.slice(0, 3).join(". ")}.${said.length > 3 ? ` And ${said.length - 3} more columns like that.` : ""}` : "");
+
+export function readColumns(rows, locale = "en-US") {
+  const L = loc(locale), said = [], out = rows.map((r) => r.slice());
+  const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
+  for (let c = 0; c < width; c++) {
+    const name = `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
+    let texts = 0, figures = 0, dates = 0, plain = 0, minus = null;
+    for (let r = 0; r < rows.length; r++) {
+      const v = rows[r][c];
+      if (typeof v === "number") { plain++; continue; }
+      if (typeof v !== "string" || !v.trim()) continue;
+      const t = v.trim(), m = DAY.exec(t);
+      if (r) texts++;                                  // the first row may be the names
+      if (m) {
+        const a = +m[1], b = +m[3];
+        if (a > 12 && b >= 1 && b <= 12 && a <= 31) day.dmy++; else if (b > 12 && a >= 1 && a <= 12 && b <= 31) day.mdy++; else if (a !== b && a && b && a <= 12 && b <= 12) day[""] ??= t;
+        if (r) dates++;
+        continue;
+      }
+      const b = bare(t);
+      if (!NUMBER.test(b)) { if (/^\d[\d.,]*-$/.test(t)) minus ??= t; continue; }
+      if (r) figures++;
+      if (!/^\(/.test(t)) plain++;
+      const p = proof(b);
+      if (p === "") dec[""] ??= b; else if (p) dec[p]++;
+    }
+    const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
+
+    // the numbers
+    const both = dec[","] && dec["."], mark = !mostly(figures) ? null : both ? "both" : dec[","] ? "," : dec["."] ? "." : "";
+    const other = mark && mark !== "both" && mark !== L.dec ? [locale, ...Object.keys(LOCALES)].find((l) => loc(l).dec === mark) : null;
+    if (mark === "both" && dec[""]) said.push(`${name} has both 1,5 and 1.5, so ${dec[""]} could be read two ways and stays text`);
+    else if (mark === "" && dec[""]) { const p = parseInput(dec[""], locale); if (typeof p.v === "number") said.push(`${name}: the ${dec[""].includes(",") ? "comma" : "point"} in ${dec[""]} was read as the ${dec[""].includes(L.dec) ? "decimal" : "thousands"} mark. Nothing in the column says which it is`); }
+    if (minus) said.push(`${name}: ${minus} stays text, with its minus sign at the end`);
+
+    // the dates
+    const order = day.dmy && day.mdy ? "both" : day.dmy ? true : day.mdy ? false : null;
+    if (order === "both") said.push(`${name} has dates with the day first and with the month first, so they stay text`);
+    else if (order == null && day[""]) said.push(`${name}: ${day[""].split(/[T\s]/)[0]} was read with the ${L.dmy ? "day" : "month"} first. No date in the column says which it is`);
+
+    if (!other && mark !== "both" && order == null && !plain) continue;
+    for (let r = 0; r < rows.length; r++) {
+      const v = rows[r][c];
+      if (typeof v !== "string" || !v.trim()) continue;
+      const t = v.trim();
+      if (DAY.test(t)) {
+        if (order === "both") out[r][c] = { v };
+        else if (order != null && order !== L.dmy) { const p = parseDate(t, locale, order); out[r][c] = p ? { v: p.v, fmt: p.fmt } : { v }; }
+        continue;
+      }
+      if (SMALL.test(t)) { if (r && plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
+      const b = bare(t);
+      if (!NUMBER.test(b)) continue;
+      const p = proof(b), by = mark === "both" ? (p === "" ? "text" : p && p !== L.dec ? Object.keys(LOCALES).find((l) => loc(l).dec === p) : null) : other;
+      if (by === "text") { out[r][c] = { v }; continue; }
+      if (!by) continue;
+      const x = parseInput(t, loc(by).dec === "," && /\d\s\d{3}/.test(t) ? "fr-FR" : by);
+      out[r][c] = typeof x.v === "number" && !isDateFormat(x.fmt) ? { v: x.v, ...(x.fmt ? { fmt: x.fmt } : {}) } : { v };
+    }
+  }
+  return { rows: out, said };
+}

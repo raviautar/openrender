@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { FUNC_NAMES } from "../viewer/sheet-funcs.js";
-import { parseAddr, moveFormula, shiftFormula, renameSheetIn } from "../viewer/sheet-formula.js";
+import fs from "node:fs";
+import { FUNCS, FUNC_NAMES, argRange } from "../viewer/sheet-funcs.js";
+import { addr, parseAddr, moveFormula, shiftFormula, renameSheetIn } from "../viewer/sheet-formula.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
 const DATA = [
@@ -138,10 +139,15 @@ test("every function gives the right value", () => {
   CASES.forEach(([f, want], i) => assert.deepEqual(at(e, `H${i + 1}`), want, f));
 });
 
-test("every function the engine knows has a case above", () => {
-  const used = new Set(CASES.flatMap(([f]) => [...f.toUpperCase().matchAll(/([A-Z][A-Z0-9.]*)\(/g)].map((x) => x[1])));
-  const missing = FUNC_NAMES.filter((n) => !used.has(n));
-  assert.deepEqual(missing, []);
+test("every function the engine knows has a case, here or in a sheet-fn test, and its line of help", () => {
+  const dir = new URL(".", import.meta.url), texts = [CASES.map(([f]) => f).join("\n"), ...fs.readdirSync(dir).filter((f) => /^sheet-fn-.*\.test\.mjs$/.test(f)).map((f) => fs.readFileSync(new URL(f, dir), "utf8"))];
+  const used = new Set(texts.flatMap((t) => [...t.toUpperCase().matchAll(/([A-Z][A-Z0-9._]*)\(/g)].map((x) => x[1])));
+  assert.deepEqual(FUNC_NAMES.filter((n) => !used.has(n)), []);
+  for (const n of FUNC_NAMES) {
+    const { args, desc } = FUNCS[n], [min, max] = argRange(FUNCS[n]);
+    assert.ok(typeof args === "string" && desc.length > 8 && desc.length < 130 && /[.)]$/.test(desc) && !/\u2014/.test(desc), `${n}: ${desc}`);
+    assert.ok(min <= max && (args ? max > 0 : max === 0), `${n}(${args}): ${min} to ${max}`);
+  }
 });
 
 test("errors: divide by zero, unknown names, bad values, not found, bad numbers, bad formulas", () => {
@@ -268,4 +274,57 @@ test("a reference to a formula on another sheet shows the format that formula ta
   assert.equal(e.fmtOf("s2", 0, 0), "$#,##0.00");
   assert.equal(e.fmtOf("s2", 0, 1), "$#,##0.00");
   assert.equal(e.fmtOf("s2", 0, 2), null);
+});
+
+// ---------- limits
+
+test("many formulas over one range see each change in it, and one that reads a part of it sees that part", () => {
+  const m = book(Array.from({ length: 60 }, (_, i) => [i + 1, "x"])), e0 = engineOf(m), S = m.sheets.s1.cells;
+  for (let i = 0; i < 60; i++) { S[`D${i + 1}`] = { f: `=SUM(A$1:A${i + 1})` }; S[`E${i + 1}`] = { f: "=COUNTA(A$1:B$60)+SUM(D$1:D$50)*0" }; }
+  S.G1 = { f: "=SORT(A1:A60,1,-1)" }; S.H1 = { f: "=SUM(G1:G60)" }; S.I1 = { f: "=SUM(G1:G40)" };
+  const e = engineOf(m), same = () => { const f = engineOf(m); for (const a of [...Object.keys(S), "G2", "G40"]) assert.deepEqual([a, at(e, a)], [a, at(f, a)]); };
+  assert.deepEqual([at(e, "D60"), at(e, "D40"), at(e, "H1"), at(e, "E1")], [1830, 820, 1830, 120]);
+  for (const [a, v] of [["A1", 100], ["A41", 0], ["A60", "word"], ["B7", null], ["A2", "=A1*2"]]) {
+    if (v == null) delete S[a]; else S[a] = typeof v === "string" && v[0] === "=" ? { f: v } : { v };
+    e.touch("s1", [a]);
+    same();
+  }
+  assert.equal(at(e, "D1"), 100);
+  assert.ok(e0);
+});
+
+// Each would take minutes or gigabytes. Cells beside them still answer, and what was typed is still there. The times
+// are the processor's, and wide: what is counted is steps.
+test("formulas made to hang or to fill the memory give up; the sheet goes on and the formulas stay", () => {
+  const down = (n, f) => Array.from({ length: n }, (_, i) => [[i * 1, 3], f(i)]);
+  const data = (n) => (m) => { for (let r = 1; r <= n; r++) { m.sheets.s1.cells[`A${r}`] = { v: r }; m.sheets.s1.cells[`B${r}`] = { v: `t${r % 100}` }; } };
+  const cases = {
+    "a million rows, forty times": Array.from({ length: 40 }, (_, i) => [[0, i + 3], "=SEQUENCE(1000000)"]),
+    "long texts, spilled": down(100, () => '=MAP(SEQUENCE(1000),LAMBDA(x,REPT(x&"b",8000)))').map(([p, f], i) => [[i * 1000, 3], f]),
+    "a text doubled each time": down(20, () => '=REDUCE("ab",SEQUENCE(100000),LAMBDA(a,b,a&a))'),
+    "a name that calls itself": down(100, () => "=Loop"),
+    "a function that calls itself twice": down(100, () => "=Rec(1)"),
+    "itself, through OFFSET": down(500, (i) => `=SUM(OFFSET(D1,0,0,${500 - i},1))+1`),
+    "itself, through INDIRECT": down(500, () => '=IFERROR(INDIRECT("D"&(500-ROW())),0)+1'),
+    "a pattern that tries every way": down(50, () => '=REGEXTEST(REPT("a",30000),"(a+)+\\1b")'),
+    "a pivot with a column for every row": [[[0, 3], '=PIVOT(A1:B20000,"rows",B1:B20000,"cols",A1:A20000,"sum",A1:A20000)']],
+    "a place worked out the long way": down(60, () => "=INDEX(A1:C9,1,REDUCE(0,SEQUENCE(1000,900),LAMBDA(a,b,a+b)))"),
+    "every cell against every cell": down(20, () => "=SUM(COUNTIFS(A1:B20000,A1:B20000))"),
+  };
+  for (const [name, list] of Object.entries(cases)) {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    m.book.names = { Loop: "=Loop+Loop", Rec: "=LAMBDA(x,Rec(x+1)+Rec(x+2))" };
+    if (/pivot|cell/.test(name)) data(20000)(m);
+    for (const [[r, c], f] of list) m.sheets.s1.cells[addr(r, c)] = { f };
+    const t = process.cpuUsage();
+    const e = createEngine(m, { now: () => NOW, steps: 1e6 });
+    m.sheets.s1.cells.CZ1 = { v: 20 }; m.sheets.s1.cells.CZ2 = { f: "=CZ1*2+1" };
+    e.touch("s1", ["CZ1", "CZ2"]);
+    for (const [[r, c]] of list) assert.equal(typeof e.show("s1", r, c).text, "string", name);
+    const took = process.cpuUsage(t);
+    assert.ok(took.user + took.system < 8e6, `${name}: ${Math.round((took.user + took.system) / 1000)} ms`);
+    assert.equal(at(e, "CZ2"), 41, name);
+    for (const [[r, c], f] of list) assert.equal(m.sheets.s1.cells[addr(r, c)].f, f, name);
+  }
+  assert.ok(process.memoryUsage().rss < 2e9);
 });

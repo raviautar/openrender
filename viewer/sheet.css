@@ -144,6 +144,20 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-chart-tools .icon-btn { width: 26px; height: 26px; color: var(--muted); }
 .sx-h { position: absolute; width: 9px; height: 9px; border: 1.5px solid var(--accent); background: var(--surface); border-radius: 2px; display: none; }
 .sx-chart.on .sx-h { display: block; }
+/* whose rows a chart or a total counts, where its reader sees others */
+.sx-chart-note { position: absolute; left: 10px; right: 10px; bottom: 5px; display: none; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.sx-chart.noted .sx-chart-note { display: flex; }
+.sx-chart.noted .sx-chart-svg { bottom: 24px; height: auto; }
+.sx-chart-note span { overflow: hidden; text-overflow: ellipsis; }
+.sx-chart-note button { flex: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.sx-chart-note button:hover { text-decoration: underline; }
+.sx-apart {
+  position: absolute; top: 0; left: 0; height: 16px; padding: 0 4px; border: 0; border-radius: 4px; pointer-events: auto; cursor: pointer;
+  background: var(--accent-soft, var(--hover)); color: var(--accent); font-size: 10.5px; line-height: 16px; white-space: nowrap;
+}
+.sx-apart:hover { text-decoration: underline; }
+.sx-apart[hidden] { display: none; }
+@media (pointer: coarse) { .sx-apart::before { content: ""; position: absolute; inset: -12px -6px; } }
 .sx-h.nw { left: -5px; top: -5px; cursor: nwse-resize; } .sx-h.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
 .sx-h.ne { right: -5px; top: -5px; cursor: nesw-resize; } .sx-h.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .sx-tbtns { position: absolute; inset: 0; pointer-events: none; }
@@ -154,6 +168,11 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-tbtn:hover { color: var(--ink); background: var(--hover); }
 .sx-tbtn.on { color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sx-tbtn[hidden] { display: none; }
+.sx-tbtn.busy svg { animation: sx-turn 1s linear infinite; }
+@keyframes sx-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sx-tbtn.busy svg { animation: none; opacity: .5; } }
+/* a finger gets more room than the button shows */
+@media (pointer: coarse) { .sx-tbtn::before { content: ""; position: absolute; inset: -11px; } }
 
 .sx-chartset {
   position: fixed; top: calc(var(--bars-h) + 10px); right: 14px; z-index: 30; width: 260px; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px;
@@ -293,3 +312,43 @@ dialog.oa-dialog .actions .grow { flex: 1; }
   .sx-version > span:first-child { flex: 1 0 100%; }
 }
 .sx-comment-cell { margin: 0 10px; }
+
+/* ---------- just you or everyone, and the saved views */
+.sx-who { display: flex; gap: 2px; margin: 0 0 8px; padding: 2px; border-radius: 8px; background: var(--surface-2); }
+.sx-who button { flex: 1; min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 500 13px var(--sx-font); cursor: pointer; }
+.sx-who button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.12)); }
+.sx-who button:disabled { opacity: 0.5; cursor: default; }
+.sx-views { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; flex: none; font-size: 13px; color: var(--ink-2); }
+.sx-views[hidden] { display: none; }
+.sx-views .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-views.on { color: var(--accent); }
+
+/* ---------- groups that fold: the strips beside the row numbers and above the column letters */
+.sx-folds { position: absolute; z-index: 3; overflow: hidden; background: var(--stage); }
+.sx-folds[hidden] { display: none; }
+.sx-folds.rows { left: 0; top: 0; bottom: 0; border-right: 1px solid var(--line); }
+.sx-folds.cols { left: 0; right: 0; top: 0; border-bottom: 1px solid var(--line); }
+.sx-folds i { position: absolute; box-sizing: border-box; pointer-events: none; }
+.sx-folds.rows i { border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); }
+.sx-folds.cols i { border-top: 1.5px solid var(--line-strong); border-right: 1.5px solid var(--line-strong); }
+.sx-folds button {
+  position: absolute; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface);
+  color: var(--ink-2); font: 600 12px/1 var(--sx-font); cursor: pointer;
+}
+.sx-folds button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- rows and columns carried by their headers */
+.sx-drop, .sx-ghost { position: absolute; pointer-events: none; z-index: 4; }
+.sx-drop { background: var(--accent); }
+.sx-drop.row { left: 0; right: 0; height: 2px; }
+.sx-drop.col { top: 0; bottom: 0; width: 2px; }
+.sx-drop.none { opacity: 0.25; }
+.sx-ghost { background: var(--accent); opacity: 0.12; }
+.sx-ghost.row { left: 0; right: 0; }
+.sx-ghost.col { top: 0; bottom: 0; }
+body.sx-moving .sg-scroll { cursor: grabbing !important; }
+
+@media (max-width: 640px) {
+  .sx-who button { min-height: 36px; }
+  .sx-views { min-height: 36px; max-width: 130px; }
+}

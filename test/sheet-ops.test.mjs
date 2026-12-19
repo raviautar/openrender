@@ -1,7 +1,7 @@
 // Sheet ops: a list applies all or none, the undo list puts things back, and the ops a person and an agent use most.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, normalizeSheet, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
+import { applySheetOps, normalizeSheet, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows, regionAround } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, withUnit } from "../viewer/sheet-chart.js";
 
@@ -271,4 +271,26 @@ test("rows and columns put in never push cells off the sheet, and a chart or tab
 test("a sheet's file with ranges that can't be read opens without those parts", () => {
   const S = normalizeSheet({ tables: [{ id: "t", range: "zz" }, { id: "u", range: "A1:B2" }, 5], merges: ["x", 5, "A1:B1"], cf: [{ range: "A1" }, { range: "A1", rule: { kind: "scale" } }], protectedRanges: [{}], charts: ["x", { id: "c" }] });
   assert.deepEqual([S.tables.length, S.merges, S.cf.length, S.protectedRanges, S.charts.length], [1, ["A1:B1"], 1, [], 1]);
+});
+
+test("the block of cells around one is found whole, however long or ragged", () => {
+  const S = emptySheet(), put = (a) => { S.cells[a] = { v: 1 }; };
+  for (let r = 1; r <= 9000; r++) put(`B${r}`);
+  for (let r = 4000; r <= 9001; r++) put(`D${r}`);
+  put("C8999"); put("G1");
+  const t = process.cpuUsage().user;
+  assert.deepEqual(regionAround(S, 10, 1), { r1: 0, c1: 1, r2: 9000, c2: 3 });
+  assert.ok(process.cpuUsage().user - t < 3e6);
+  assert.deepEqual(regionAround(S, 0, 6), { r1: 0, c1: 6, r2: 0, c2: 6 });
+});
+
+test("what is taken can't be taken again: the id of a table or a rule", () => {
+  const m = book(DATA), on = (op) => applySheetOps(m, [op]);
+  on({ op: "table.add", range: "A1:C3", id: "t" }); on({ op: "cf.add", range: "A1:C3", rule: { kind: "scale" }, id: "f" });
+  const before = clone(m);
+  assert.throws(() => on({ op: "table.add", range: "F1:G3", id: "t" }), /there is a table t already/);
+  assert.throws(() => on({ op: "cf.add", range: "F1:G3", rule: { kind: "scale" }, id: "f" }), /there is a rule f already/);
+  assert.throws(() => on({ op: "name.set", name: "__proto__", ref: "Sheet1!A1" }), /a name starts/);
+  assert.deepEqual(m, before);
+  assert.notEqual(on({ op: "table.add", range: "F1:G3", id: "__proto__" }).results[0].id, "__proto__");
 });

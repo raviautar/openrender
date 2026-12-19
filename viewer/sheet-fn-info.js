@@ -1,0 +1,229 @@
+// OpenRender sheets: functions that make and call functions (LET, LAMBDA, MAP), that find cells (OFFSET, INDIRECT), and
+// for logic and information. See sheet-values.js for what a function gets.
+
+import { colName, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { dateKind, isPercentFormat } from "./sheet-format.js";
+import { def, E, isErr, isRef, isArr, Ref, Lambda, toArr, scalar, toNum, toStr, toBool, many, lift, firstErr, compareValues, pick } from "./sheet-values.js";
+
+const whole = (v, X) => { const n = toNum(scalar(v, X), X.locale); return isErr(n) ? n : Math.trunc(n); };
+// What a LAMBDA gives for one item: one value.
+const one = (v, X) => { if (isRef(v)) return v.single ? X.cellOf(v) : E.CALC; if (isArr(v)) return v.length === 1 && v[0].length === 1 ? v[0][0] : E.CALC; return v instanceof Lambda ? E.CALC : v; };
+const fnOf = (f) => (isErr(f) ? f : f instanceof Lambda ? null : E.VALUE);
+
+// ---------- functions made of functions
+
+// The engine works these three out itself: they make names.
+def("LET", "name1, value1, calculation, [name2, value2, …]", "Gives names to values, then uses them in a calculation.", () => E.VALUE, { count: [3, Infinity] });
+def("LAMBDA", "[parameter1, parameter2, …], calculation", "Makes a function of your own: =LAMBDA(x, x*2)(5) is 10.", () => E.VALUE, { count: [1, Infinity] });
+def("ISOMITTED", "argument", "TRUE when a LAMBDA was called without this argument.", () => false);
+
+def("MAP", "array1, [array2, …], lambda", "Each value put through a LAMBDA.", (a, X) => {
+  const fn = a.at(-1), bad = fnOf(fn); if (bad) return bad;
+  const arrs = a.slice(0, -1).map((x) => toArr(x, X)), R = Math.max(...arrs.map((x) => x.length)), C = Math.max(...arrs.map((x) => x[0]?.length || 0));
+  X.step(R * C);
+  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => one(X.call(fn, arrs.map((x) => pick(x, r, c))), X)));
+}, { count: [2, Infinity] });
+const fold = (keep) => (a, X) => {
+  const fn = a.at(-1), bad = fnOf(fn); if (bad) return bad;
+  const t = toArr(a.length > 2 ? a[1] : a[0], X);
+  let acc = a.length > 2 && a[0] !== null ? a[0] : undefined;
+  const out = [];
+  for (const row of t) {
+    const line = [];
+    for (const v of row) {
+      if (acc === undefined) acc = v; else acc = X.call(fn, [acc, v]);
+      if (keep) line.push((acc = one(acc, X)));
+    }
+    out.push(line);
+  }
+  return keep ? out : acc ?? null;
+};
+def("REDUCE", "[initial_value], array, lambda", "One value from many: a LAMBDA takes the result so far and the next value.", fold(false), { wide: true, count: [2, 3] });
+def("SCAN", "[initial_value], array, lambda", "The results so far, one for each value.", fold(true), { wide: true, count: [2, 3] });
+def("BYROW", "array, lambda", "Each row put through a LAMBDA, one result per row.", (a, X) => {
+  const bad = fnOf(a[1]); if (bad) return bad;
+  return toArr(a[0], X).map((row, r) => [one(X.call(a[1], [isRef(a[0]) ? new Ref(a[0].sheet, a[0].r1 + r, a[0].c1, a[0].r1 + r, a[0].c2) : [row]]), X)]);
+});
+def("BYCOL", "array, lambda", "Each column put through a LAMBDA, one result per column.", (a, X) => {
+  const bad = fnOf(a[1]); if (bad) return bad;
+  const t = toArr(a[0], X);
+  return [(t[0] || []).map((_, c) => one(X.call(a[1], [isRef(a[0]) ? new Ref(a[0].sheet, a[0].r1, a[0].c1 + c, a[0].r2, a[0].c1 + c) : t.map((row) => [row[c]])]), X))];
+});
+def("MAKEARRAY", "rows, columns, lambda", "A grid made by a LAMBDA that gets each row and column number.", (a, X) => {
+  const R = whole(a[0], X), C = whole(a[1], X), bad = firstErr(R, C) || fnOf(a[2]); if (bad) return bad;
+  if (R < 1 || C < 1 || R * C > 1e6) return E.VALUE;
+  X.step(R * C);
+  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => one(X.call(a[2], [r + 1, c + 1]), X)));
+});
+
+// GROUPBY and PIVOTBY: a summary of values by the rows (and columns) they belong to.
+const keyOf = (row) => JSON.stringify(row.map((v) => (typeof v === "string" ? v.toLowerCase() : isErr(v) ? v.error : v)));
+function grouped(t) {
+  const at = new Map(), list = [];
+  t.forEach((row, i) => { const k = keyOf(row); let g = at.get(k); if (!g) { at.set(k, (g = { key: row, rows: [] })); list.push(g); } g.rows.push(i); });
+  return list;
+}
+// [1, 2] or -2 -> [[0, 1], [1, -1]...]
+const ordersOf = (v, X) => (v == null ? [] : toArr(v, X).flat().map((x) => toNum(x)).filter((k) => !isErr(k) && k).map((k) => [Math.abs(Math.trunc(k)) - 1, k < 0 ? -1 : 1]));
+// The groups in order, with their totals between them: [{key, idx, out, total}]. Each field sorts inside the one before
+// it, so a group's rows stay together: a group goes by its name, or by its own totals where a value column is asked for.
+// depth: 0 no totals, 1 a grand total, 2 the groups' of the first field as well, 3 of the second too; below 0 above them.
+// flat: the fields have no hierarchy, the rows sort as rows.
+function arranged(groups, n, order, depth, work, rows, flat) {
+  const out = (g) => (g.out ||= work(g.idx)), levels = Math.min(Math.abs(depth) - 1, n - 1);
+  const by = (cols) => (x, y) => {
+    for (const [c, dir] of order) if (c >= n || cols.includes(c)) { const k = dir * (c < n ? compareValues(x.key[c], y.key[c]) : compareValues(out(x)[c - n], out(y)[c - n])); if (k) return k; }
+    for (const c of cols) { const k = compareValues(x.key[c], y.key[c]); if (k) return k; }
+    return 0;
+  };
+  const total = (label, idx) => ({ key: [...label, ...Array(n - label.length).fill("")], idx, total: true });
+  const level = (list, l) => {
+    if (l === n - 1) return list.sort(by([l]));
+    const inner = grouped(list.map((g) => [g.key[l]])).map((g) => { const own = g.rows.map((i) => list[i]); return { key: own[0].key, own, idx: own.length > 1 ? own.flatMap((x) => x.idx) : own[0].idx }; });
+    return inner.sort(by([l])).flatMap((g) => {
+      const lines = level(g.own, l + 1);
+      if (l >= levels) return lines;
+      const sub = { ...total(g.key.slice(0, l + 1), g.idx), out: g.out };
+      return depth < 0 ? [sub, ...lines] : [...lines, sub];
+    });
+  };
+  const lines = flat ? groups.sort(by(Array.from({ length: n }, (_, c) => c))) : level(groups, 0);
+  const all = depth ? total([levels > 0 && !flat ? "Grand Total" : "Total"], rows) : null;
+  return !all ? lines : depth < 0 ? [all, ...lines] : [...lines, all];
+}
+// how deep the totals go: where nothing is asked, as deep as the groups of the first field
+const depthOf = (v, n, flat, X) => (v == null ? (n > 1 && !flat ? 2 : 1) : whole(v, X));
+const anyText = (t) => t[0]?.some((v) => typeof v === "string") && t.slice(1).some((row) => row.some((v) => typeof v === "number"));
+function summaryParts(values, fn, headersAsked, X) {
+  const vals = toArr(values, X), fns = fn instanceof Lambda ? [fn] : isArr(fn) ? fn.flat() : [];
+  if (!fns.length || fns.some((f) => !(f instanceof Lambda))) return null;
+  const h = headersAsked == null ? (anyText(vals) ? 1 : 0) : whole(headersAsked, X);
+  return { vals, fns, has: h === 1 || h === 3, show: h === 2 || h === 3 };
+}
+def("GROUPBY", "row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship]", "Groups rows and sums up the values of each group.", (a, X) => {
+  const P = summaryParts(a[1], a[2], a[3], X); if (!P) return isErr(a[2]) ? a[2] : E.VALUE;
+  const keys = toArr(a[0], X); if (keys.length !== P.vals.length) return E.VALUE;
+  const from = P.has ? 1 : 0, head = P.has ? [keys[0], P.vals[0]] : null, keep = a[6] == null ? null : toArr(a[6], X).flat();
+  const rows = []; for (let i = from; i < keys.length; i++) if (!keep || toBool(keep[keep.length === keys.length ? i : i - from] ?? false) === true) rows.push(i);
+  if (!rows.length) return E.CALC;
+  const n = keys[0].length, m = P.vals[0].length, flat = a[7] == null ? 0 : whole(a[7], X), depth = depthOf(a[4], n, flat === 1, X); if (firstErr(flat, depth)) return firstErr(flat, depth);
+  if ((flat !== 0 && flat !== 1) || (flat && Math.abs(depth) > 1)) return E.VALUE;
+  X.step(rows.length * (n + m * P.fns.length) * 2);
+  const all = rows.map((i) => [null, i]).map(([, i]) => i);
+  const work = (idx) => P.fns.flatMap((f) => Array.from({ length: m }, (_, c) => one(X.call(f, argsFor(f, idx.map((i) => [P.vals[i][c]]), () => all.map((i) => [P.vals[i][c]]))), X)));
+  const list = grouped(rows.map((i) => keys[i])).map((g) => ({ key: g.key, idx: g.rows.map((k) => rows[k]) }));
+  const lines = arranged(list, n, ordersOf(a[5], X), depth, work, rows, flat === 1).map((g) => [...g.key, ...(g.out || work(g.idx))]);
+  if (P.show || (a[3] == null && P.has)) { const names = head ? head : [Array.from({ length: n }, (_, c) => `Row Field ${c + 1}`), Array.from({ length: m }, (_, c) => `Value ${c + 1}`)]; lines.unshift([...names[0], ...P.fns.flatMap(() => names[1])]); }
+  return lines;
+}, { wide: true });
+// PERCENTOF is asked with the group and with all of them.
+const argsFor = (f, part, all) => (f.native === "PERCENTOF" || f.params?.length === 2 ? [part, all()] : [part]);
+def("PIVOTBY", "row_fields, col_fields, values, function, [field_headers], [row_total_depth], [row_sort_order], [col_total_depth], [col_sort_order], [filter_array], [relative_to]", "Sums up values by rows and by columns.", (a, X) => {
+  const P = summaryParts(a[2], a[3], a[4], X); if (!P) return isErr(a[3]) ? a[3] : E.VALUE;
+  const rk = toArr(a[0], X), ck = toArr(a[1], X); if (rk.length !== P.vals.length || ck.length !== rk.length) return E.VALUE;
+  const from = P.has ? 1 : 0, keep = a[9] == null ? null : toArr(a[9], X).flat();
+  const rows = []; for (let i = from; i < rk.length; i++) if (!keep || toBool(keep[keep.length === rk.length ? i : i - from] ?? false) === true) rows.push(i);
+  if (!rows.length) return E.CALC;
+  const n = rk[0].length, q = ck[0].length, f = P.fns[0], rd = depthOf(a[5], n, false, X), cd = depthOf(a[7], q, false, X);
+  if (firstErr(rd, cd)) return firstErr(rd, cd);
+  const work = (idx) => (idx.length ? one(X.call(f, argsFor(f, idx.map((i) => [P.vals[i][0]]), () => rows.map((i) => [P.vals[i][0]]))), X) : "");
+  const group = (t) => grouped(rows.map((i) => t[i])).map((g) => ({ key: g.key, idx: g.rows.map((k) => rows[k]) }));
+  const rl = arranged(group(rk), n, ordersOf(a[6], X), rd, (idx) => [work(idx)], rows), cl = arranged(group(ck), q, ordersOf(a[8], X), cd, (idx) => [work(idx)], rows);
+  X.step((rl.length + 1) * (cl.length + 1) * 4 + rows.length * 8);
+  X.step(rl.length * rows.length * 2);
+  const body = rl.map((g) => { const set = new Set(g.idx); return [...g.key, ...cl.map((h) => work(g.total && g.idx === rows ? h.idx : h.total && h.idx === rows ? g.idx : h.idx.filter((i) => set.has(i))))]; });
+  const heads = Array.from({ length: q }, (_, k) => [...Array(n).fill(""), ...cl.map((h) => h.key[k])]);
+  return [...heads, ...body];
+}, { wide: true });
+
+// ---------- finding cells
+
+def("OFFSET", "reference, rows, columns, [height], [width]", "The cells a number of rows and columns away from others.", (a, X) => {
+  const g = a[0]; if (isErr(g)) return g; if (!isRef(g)) return E.VALUE;
+  const dr = whole(a[1], X), dc = whole(a[2], X), h = a[3] == null ? g.rows : whole(a[3], X), w = a[4] == null ? g.cols : whole(a[4], X);
+  const bad = firstErr(dr, dc, h, w); if (bad) return bad;
+  if (!h || !w) return E.REF;
+  // a height or width below zero counts up or to the left
+  const r = g.r1 + dr, c = g.c1 + dc, r1 = h < 0 ? r + h + 1 : r, c1 = w < 0 ? c + w + 1 : c, r2 = r1 + Math.abs(h) - 1, c2 = c1 + Math.abs(w) - 1;
+  return r1 < 0 || c1 < 0 || r2 >= MAX_ROWS || c2 >= MAX_COLS ? E.REF : X.uses(new Ref(g.sheet, r1, c1, r2, c2));
+});
+const R1C1 = /^(?:(?:'((?:[^']|'')+)'|([^!']+))!)?R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?(?::R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?)?$/i;
+def("INDIRECT", "reference_text, [a1]", "The cells a text names: =INDIRECT(\"B\"&5) is B5.", (a, X) => {
+  const t = toStr(scalar(a[0], X), X.locale), a1 = a[1] == null ? true : toBool(scalar(a[1], X)); if (firstErr(t, a1)) return firstErr(t, a1);
+  let ref = null;
+  if (a1 || a[1] === undefined) ref = X.refOf(t, X.here.sheet);
+  else {
+    const m = R1C1.exec(t.trim()); if (!m) return E.REF;
+    const at = (p, here) => (p == null ? here : p[0] === "[" ? here + Number(p.slice(1, -1)) : Number(p) - 1);
+    const name = m[1] != null ? m[1].replace(/''/g, "'") : m[2], sid = name == null ? X.here.sheet : X.sheets().find((s) => s.name.toLowerCase() === name.toLowerCase())?.id;
+    const r1 = at(m[3], X.here.r), c1 = at(m[4], X.here.c), two = t.includes(":"), r2 = two ? at(m[5], X.here.r) : r1, c2 = two ? at(m[6], X.here.c) : c1;
+    if (!sid || Math.min(r1, r2, c1, c2) < 0 || Math.max(r1, r2) >= MAX_ROWS || Math.max(c1, c2) >= MAX_COLS) return E.REF;
+    ref = new Ref(sid, Math.min(r1, r2), Math.min(c1, c2), Math.max(r1, r2), Math.max(c1, c2));
+  }
+  return ref ? X.uses(ref) : E.REF;
+});
+def("FORMULATEXT", "reference", "The formula in a cell, as text.", (a, X) => (isRef(a[0]) ? X.formulaAt(a[0].sheet, a[0].r1, a[0].c1) ?? E.NA : isErr(a[0]) ? a[0] : E.VALUE));
+def("ISFORMULA", "reference", "TRUE when the cell holds a formula.", (a, X) => {
+  const g = a[0]; if (!isRef(g)) return isErr(g) ? g : E.VALUE;
+  if (g.single) return !!X.formulaAt(g.sheet, g.r1, g.c1);
+  const t = X.read(g);
+  return t.map((row, r) => row.map((_, c) => !!X.formulaAt(g.sheet, g.r1 + r, g.c1 + c)));
+});
+def("ISREF", "value", "TRUE for a reference to cells.", (a) => isRef(a[0]));
+def("SHEET", "[value]", "The number of a sheet, counted from the left.", (a, X) => {
+  const list = X.sheets(), n = (id) => list.findIndex((s) => s.id === id) + 1;
+  if (a[0] === undefined) return n(X.here.sheet);
+  if (isRef(a[0])) return n(a[0].sheet);
+  const name = scalar(a[0], X); if (isErr(name)) return name;
+  return list.findIndex((s) => s.name.toLowerCase() === String(name).toLowerCase()) + 1 || E.NA;
+});
+def("SHEETS", "[reference]", "How many sheets there are.", (a, X) => (a[0] === undefined ? X.sheets().length : isRef(a[0]) ? 1 : isErr(a[0]) ? a[0] : E.REF));
+def("CELL", "info_type, [reference]", "What is known of a cell: \"address\", \"row\", \"col\", \"contents\", \"type\", \"format\".", (a, X) => {
+  const what = toStr(scalar(a[0], X), X.locale), g = a[1] === undefined ? new Ref(X.here.sheet, X.here.r, X.here.c) : a[1];
+  if (firstErr(what, g)) return firstErr(what, g); if (!isRef(g)) return E.VALUE;
+  const name = () => X.sheets().find((s) => s.id === g.sheet)?.name ?? "", fmt = () => X.fmtOf(g.sheet, g.r1, g.c1);
+  switch (what.toLowerCase()) {
+    case "address": return `${g.sheet === X.here.sheet ? "" : sheetRef(name()) + "!"}$${colName(g.c1)}$${g.r1 + 1}`;
+    case "row": return g.r1 + 1;
+    case "col": return g.c1 + 1;
+    case "contents": return a[1] === undefined ? 0 : X.cellOf(g);
+    case "type": { const v = X.cellOf(g); return v == null ? "b" : typeof v === "string" ? "l" : "v"; }
+    case "sheet": return X.sheets().findIndex((s) => s.id === g.sheet) + 1;
+    case "filename": return `[${"Workbook"}]${name()}`;
+    case "format": { const f = fmt(), k = dateKind(f), d = (/\.(0+)/.exec(f || "") || ["", ""])[1].length; return !f || f === "General" || f === "@" ? "G" : k === "date" ? "D1" : k === "time" ? "D9" : isPercentFormat(f) ? `P${d}` : /[$€£¥]/.test(f) ? `C${d}` : /E[+-]/i.test(f) ? `S${d}` : /,/.test(f) ? `,${d}` : `F${d}`; }
+    case "color": return /\[(red|blue|green)/i.test(fmt() || "") ? 1 : 0;
+    case "parentheses": return /\(/.test(fmt() || "") ? 1 : 0;
+    case "prefix": return typeof X.cellOf(g) === "string" ? "'" : "";
+    default: return E.VALUE;
+  }
+});
+def("INFO", "type_text", "About this workbook: \"numfile\" gives the number of sheets.", (a, X) => {
+  const t = toStr(scalar(a[0], X), X.locale); if (isErr(t)) return t;
+  return { numfile: X.sheets().length, recalc: "Automatic", release: "OpenRender", system: "pcdos", osversion: "OpenRender", origin: "$A:$A$1", directory: "" }[t.toLowerCase()] ?? E.VALUE;
+});
+
+// ---------- logic and information
+
+const same = (x, y) => compareValues(x, y) === 0 && (typeof x === typeof y || x == null || y == null);
+def("SWITCH", "expression, value1, result1, [value2, result2, …], [default]", "The result beside the value that matches.", (a, X) => {
+  const rest = a.length - 1, pairs = Math.floor(rest / 2), last = rest % 2 ? a[a.length - 1] : null, on = a[0].get();
+  if (many(on)) {
+    const all = a.map((x, i) => (i ? x.get() : on));
+    return lift((v) => { if (isErr(v[0])) return v[0]; for (let i = 0; i < pairs; i++) if (same(v[0], v[1 + 2 * i])) return v[2 + 2 * i]; return last ? v.at(-1) : E.NA; }, all.length)(all, X);
+  }
+  const v = scalar(on, X); if (isErr(v)) return v;
+  for (let i = 0; i < pairs; i++) { const w = scalar(a[1 + 2 * i].get(), X); if (isErr(w)) return w; if (same(v, w)) return a[2 + 2 * i].get(); }
+  return last ? last.get() : E.NA;
+}, { lazy: true, count: [3, Infinity] });
+const is = (name, desc, test) => def(name, "value", desc, lift(([v], X) => test(v, X)));
+is("ISERR", "TRUE for any error but #N/A.", (v) => isErr(v) && v !== E.NA);
+is("ISLOGICAL", "TRUE for TRUE or FALSE.", (v) => typeof v === "boolean");
+is("ISNONTEXT", "TRUE for anything that is not text.", (v) => typeof v !== "string");
+const parity = (odd) => (v, X) => { if (typeof v === "boolean") return E.VALUE; const n = toNum(v, X.locale); return isErr(n) ? n : (Math.abs(Math.trunc(n)) % 2 === 1) === odd; };
+is("ISEVEN", "TRUE for an even number.", parity(false));
+is("ISODD", "TRUE for an odd number.", parity(true));
+is("N", "The number in a value: TRUE is 1, text is 0.", (v) => (isErr(v) || typeof v === "number" ? v : v === true ? 1 : 0));
+def("TYPE", "value", "What kind of value: 1 number, 2 text, 4 TRUE or FALSE, 16 error, 64 array, 128 function.", (a, X) => { const v = a[0] instanceof Lambda ? a[0] : many(a[0]) ? null : scalar(a[0], X); return a[0] instanceof Lambda ? 128 : many(a[0]) ? 64 : isErr(v) ? 16 : typeof v === "string" ? 2 : typeof v === "boolean" ? 4 : 1; });
+const ERR_NUM = { "#NULL!": 1, "#DIV/0!": 2, "#VALUE!": 3, "#REF!": 4, "#NAME?": 5, "#NUM!": 6, "#N/A": 7, "#SPILL!": 9, "#CALC!": 14 };
+is("ERROR.TYPE", "The number of an error: 2 for #DIV/0!, 7 for #N/A.", (v) => (isErr(v) ? ERR_NUM[v.error] ?? E.NA : E.NA));
+is("ISDATE", "TRUE when a text or a number reads as a date.", (v, X) => typeof v === "number" ? v >= 0 && v < 2958466 : typeof v === "string" && !isErr(toNum(v, X.locale)) && /[-/.\s]\S*[-/.\s]|[a-z]/i.test(v.trim()));

@@ -87,3 +87,13 @@ export function toDelimited(rows, delim = ",") {
     return needs.test(s) || (delim === "," && /^\s|\s$/.test(s) && s.trim() !== s) ? `"${s.replace(/"/g, '""')}"` : s;
   }).join(delim)).join(delim === "\t" ? "\n" : "\r\n") + (delim === "\t" ? "" : "\r\n");
 }
+
+// What a cell is, beside what it shows, in the HTML table a copy puts on the clipboard: the attributes of its <td>, and
+// the cell they give back in another sheet ({v, fmt?}; null for a table from elsewhere).
+const attr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+export const copiedCell = (v, fmt) => (v == null || v === "" || typeof v === "object" ? "" : ` data-or-v="${attr(JSON.stringify(v))}"${fmt && fmt !== "General" ? ` data-or-f="${attr(fmt)}"` : ""}`);
+export function pastedCell(v, fmt) {
+  let x; try { x = JSON.parse(v); } catch { return null; }
+  if (!["string", "number", "boolean"].includes(typeof x) || (typeof x === "number" && !Number.isFinite(x))) return null;
+  return { v: x, ...(typeof fmt === "string" && fmt && fmt.length <= 200 ? { fmt } : {}) };
+}

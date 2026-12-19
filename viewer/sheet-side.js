@@ -10,7 +10,11 @@ import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
-import { CHART_TYPES } from "./sheet-ops.js";
+import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
+import { createEngine } from "./sheet-engine.js";
+import { asViewed } from "./sheet-order.js";
+import { editText } from "./sheet-format.js";
+import { toDelimited } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 
 const enc = encodeURIComponent;
@@ -36,23 +40,26 @@ export function createSide(X) {
     const keep = new Set(list.map((c) => c.id));
     for (const [id, o] of els) if (!keep.has(id)) { o.el.remove(); els.delete(id); }
     const th = themeColors();
+    const hidden = X.hiddenForAll();
     for (const ch of list) {
       let o = els.get(ch.id);
       if (!o) {
         const el = document.createElement("div");
         el.className = "sx-chart";
         el.dataset.id = ch.id;
-        el.innerHTML = `<div class="sx-chart-svg"></div><div class="sx-chart-tools"><button type="button" class="icon-btn" data-c="settings" aria-label="Chart settings" data-tip="Settings">${icon("sliders", 15)}</button><button type="button" class="icon-btn" data-c="ask" aria-label="Ask agent" data-tip="Ask agent">${icon("sparkle", 15)}</button><button type="button" class="icon-btn" data-c="delete" aria-label="Delete chart" data-tip="Delete chart">${icon("trash", 15)}</button></div>`
+        el.innerHTML = `<div class="sx-chart-svg"></div><div class="sx-chart-note"></div><div class="sx-chart-tools"><button type="button" class="icon-btn" data-c="settings" aria-label="Chart settings" data-tip="Settings">${icon("sliders", 15)}</button><button type="button" class="icon-btn" data-c="ask" aria-label="Ask agent" data-tip="Ask agent">${icon("sparkle", 15)}</button><button type="button" class="icon-btn" data-c="delete" aria-label="Delete chart" data-tip="Delete chart">${icon("trash", 15)}</button></div>`
           + ["nw", "ne", "sw", "se"].map((h) => `<span class="sx-h ${h}" data-h="${h}"></span>`).join("");
         layer.append(el);
         o = { el, key: "" };
         els.set(ch.id, o);
         bindChart(el);
       }
-      const d = chartData(G.engine, G.sid, ch, G.hiddenRows, G.sheet(), G.model.sheets);
-      const key = JSON.stringify([ch, d.labels, d.series, th]);
+      const d = chartData(G.engine, G.sid, ch, hidden, G.sheet(), G.model.sheets);
+      const note = X.whose.chart(ch, d), key = JSON.stringify([ch, d.labels, d.series, th, note]);
       if (key !== o.key || dirty) {
-        o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h, ...th });
+        o.el.querySelector(".sx-chart-svg").innerHTML = chartSvg(ch, d, { w: ch.w, h: ch.h - (note ? 24 : 0), ...th });
+        o.el.querySelector(".sx-chart-note").innerHTML = X.whose.noteHtml(note);
+        o.el.classList.toggle("noted", !!note);
         o.key = key;
       }
       o.el.classList.toggle("on", chartSel === ch.id);
@@ -65,7 +72,7 @@ export function createSide(X) {
       const o = els.get(ch.id);
       if (!o) continue;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
-      const b = grid.cellBox(p.r, p.c);
+      const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });        // a chart stays put when someone sorts for themselves
       o.el.style.transform = `translate(${b.x + (ch.dx || 0)}px, ${b.y + (ch.dy || 0)}px)`;
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
@@ -75,8 +82,8 @@ export function createSide(X) {
   function anchorAt(x, y) {
     const rect = grid.canvas.getBoundingClientRect();
     const h = grid.hit(rect.left + Math.max(47, x), rect.top + Math.max(25, y));
-    const r = Math.max(0, h.r ?? 0), c = Math.max(0, h.c ?? 0);
-    const b = grid.cellBox(r, c);
+    const r = Math.max(0, h.place ?? h.r ?? 0), c = Math.max(0, h.c ?? 0);
+    const b = grid.placeBox({ r1: r, c1: c, r2: r, c2: c });
     return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
   }
   function scrollOrPick(e, id) {
@@ -104,7 +111,7 @@ export function createSide(X) {
       const id = el.dataset.id;
       const ch = chartsOf().find((c) => c.id === id);
       if (!ch) return;
-      if (e.target.closest(".sx-chart-tools")) return;
+      if (e.target.closest(".sx-chart-tools, .sx-chart-note button")) return;
       e.preventDefault(); e.stopPropagation();
       if (G.editing) X.commitEdit();
       // A finger on a chart that isn't selected scrolls the sheet under it, or, lifted where it came down, selects the
@@ -114,7 +121,7 @@ export function createSide(X) {
       if (G.readOnly) return;
       const hnd = e.target.closest("[data-h]")?.dataset.h;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
-      const b0 = grid.cellBox(p.r, p.c);
+      const b0 = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });
       const x0 = b0.x + (ch.dx || 0), y0 = b0.y + (ch.dy || 0);
       const sx = e.clientX, sy = e.clientY;
       let box = { x: x0, y: y0, w: ch.w, h: ch.h }, moved = false;
@@ -146,6 +153,7 @@ export function createSide(X) {
       const b = e.target.closest("[data-c]");
       if (!b) return;
       const id = el.dataset.id;
+      if (b.dataset.c === "everyone") X.mine.showAll();
       if (b.dataset.c === "delete") removeChart(id);
       if (b.dataset.c === "ask") askChart(id);
       if (b.dataset.c === "settings") chartSettings(id);
@@ -213,7 +221,8 @@ export function createSide(X) {
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
     X.undoToast("Chart added");
   }
-  // the chart's settings: type, range, title, legend, stacked
+  // the chart's settings: type, range, title, legend, stacked, hidden rows
+  const STACKS = ["bar", "column", "stacked", "area"];
   function chartSettings(id) {
     const ch = chartsOf().find((c) => c.id === id);
     if (!ch) return;
@@ -225,16 +234,18 @@ export function createSide(X) {
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
-      <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${["bar", "column", "stacked"].includes(ch.type) ? "" : "disabled"}>Stacked</label>`;
+      <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
+      <label class="ck"><input type="checkbox" name="hidden" ${ch.hidden ? "checked" : ""}>Show hidden rows and columns</label>`;
     document.body.append(p);
     const set = (patch) => { if (G.readOnly) return; apply([{ op: "chart.update", chart: id, ...patch }]); };
     p.addEventListener("change", (e) => {
       const n = e.target.name;
-      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !["bar", "column", "stacked"].includes(e.target.value); }
+      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
       if (n === "legend") set({ legend: e.target.checked });
-      if (n === "stacked") set({ stacked: e.target.checked });
+      if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
+      if (n === "hidden") set({ hidden: e.target.checked });
     });
     p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape") { p.remove(); X.focusSink(); } });
     p.querySelector("[data-x]").addEventListener("click", () => { p.remove(); X.focusSink(); });
@@ -262,7 +273,8 @@ export function createSide(X) {
       const r = g.r1, c = g.c2 + 1, cell = X.cell(r, c);
       const busy = (cell && (cell.v != null && cell.v !== "" || cell.f)) || (G.sel.r === r && G.sel.c === c) || (G.editing && G.editing.r === r && G.editing.c === c);
       b.hidden = box.y < 22 || box.x + box.w < 46 || !!busy;
-      b.classList.toggle("on", !!(t.filters || t.query));
+      const now = X.mine.seen(t);
+      b.classList.toggle("on", !!(now.query || now.sort?.length || Object.keys(now.filters || {}).length));
       b.style.transform = `translate(${box.x + box.w + 6}px, ${box.y + (box.h - 22) / 2}px)`;
     });
   }
@@ -297,13 +309,28 @@ export function createSide(X) {
 
   // ---------- comments on cells
 
+  const whereOf = (an) => (an.gone ? `On a ${an.gone.rows ? "row" : "column"} that was deleted` : esc(an.cell));
   const cellKey = (sid, a) => `${sid}!${a}`;
   let marks = new Map();       // "sid!A1" -> thread
+  // Rows or columns moved, went or were sorted: the comments go along, and the one being written. mine: here (what others
+  // moved is in the comments the server sends).
+  function moved(trail, mine = true) {
+    if (!trail.length) return;
+    followFound(trail);
+    if (mine) { for (const t of cellThreads()) t.anchor = followAnchor(t.anchor, trail); rebuildMarks(); renderPanel(); }
+    if (!cardFor?.new) return;
+    const { sid, a } = cardFor.new, an = followAnchor({ sheet: sid, cell: a }, trail), key = draftKey();
+    if (an.gone) { closeCard(); toast("The cell you were commenting on is gone. What you typed is kept on the cell that took its place."); return; }
+    if (an.cell === a) return;
+    if (drafts.has(key)) { const text = drafts.get(key); drafts.delete(key); drafts.set(cellKey(sid, an.cell), text); }
+    cardFor.new.a = an.cell;
+    placeCard();
+  }
   function cellThreads() { return threads.comments().filter((t) => t.anchor && typeof t.anchor.cell === "string"); }
   function rebuildMarks() {
     marks = new Map();
     for (const t of cellThreads()) {
-      if (t.resolved) continue;
+      if (t.resolved || t.anchor.gone) continue;
       const sid = t.anchor.sheet;
       marks.set(cellKey(sid, t.anchor.cell), t);
     }
@@ -335,7 +362,7 @@ export function createSide(X) {
     const key = draftKey();
     if (!ta || !key) return;
     if (drafts.has(key)) { ta.value = drafts.get(key); ta.setSelectionRange(ta.value.length, ta.value.length); }
-    ta.addEventListener("input", () => { if (ta.value.trim()) drafts.set(key, ta.value); else drafts.delete(key); });
+    ta.addEventListener("input", () => { const key = draftKey(); if (ta.value.trim()) drafts.set(key, ta.value); else drafts.delete(key); });
   }
   function placeCard() {
     if (card.hidden || !cardFor) return;
@@ -384,7 +411,7 @@ export function createSide(X) {
     const t = threads.thread(cardFor.thread);
     if (!t) { closeCard(); return; }
     card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="more" aria-label="More">${icon("more", 15)}</button><button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
-      <div class="mc-quote">${esc(t.anchor.cell)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
+      <div class="mc-quote">${whereOf(t.anchor)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${!t.anchor.gone && t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>`}`;
     card.hidden = false;
@@ -408,6 +435,9 @@ export function createSide(X) {
       if (k === "post") {
         const text = card.querySelector("textarea").value.trim();
         if (!text) return;
+        // the server has to have the rows we put in or moved before it hears of a cell among them
+        await X.settled();
+        if (!cardFor?.new) return;
         const { sid, a } = cardFor.new;
         const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
         drafts.delete(cellKey(sid, a));
@@ -447,7 +477,7 @@ export function createSide(X) {
     const t = threads.thread(tid);
     if (!t?.anchor?.cell) return;
     if (t.anchor.sheet !== G.sid && G.model.sheets[t.anchor.sheet]) X.switchSheet(t.anchor.sheet);
-    const p = parseAddr(t.anchor.cell);
+    const p = t.anchor.gone ? null : parseAddr(t.anchor.cell);
     if (p) { X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
     cardFor = { thread: tid };
     renderCard();
@@ -504,7 +534,7 @@ export function createSide(X) {
       it.type = "button";
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
-      it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${esc(t.anchor.cell)}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
+      it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${whereOf(t.anchor)}${!t.anchor.gone && t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
         <div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } if (innerWidth <= 640) closePanel(); openThread(t.id); });   // a phone's list covers the sheet
       box.append(it);
@@ -585,17 +615,39 @@ export function createSide(X) {
         const r = await res.json();
         if (!res.ok) throw new Error(r.error || res.statusText);
         busy.remove();
+        await X.settled();      // the sheet is read once our own edits are in
         await X.refetch();
         const target = r.sheet || r.sheets?.[0]?.id;
         if (target && G.model.sheets[target]) X.switchSheet(target);
-        const said = fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`;
-        if (!r.left?.length) toast(said);
-        else toast(`${said}, but not all of it`, { ms: 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
+        const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
+        if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
+        else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
       } catch (e) { busy.remove(); toast(`Not imported: ${e.message}`, { error: true }); }
     });
     input.click();
   }
+  // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
+  // in the sheet's order.
+  function seenNow() {
+    const S = G.sheet(), n = G.engine.bounds(G.sid).rows, mine = S.mine?.tables && Object.keys(S.mine.tables).length ? S.mine : null, rows = [];
+    for (let p = 0; p < n; p++) { const r = G.order.row(p); if (!G.hiddenRows.has(r)) rows.push(r); }
+    if (rows.length === n && rows.every((r, i) => r === i)) return null;
+    const v = (S.views || []).find((x) => x.id === S.mine?.view);
+    return { rows, n, name: v ? v.name : mine ? "Just you" : "filtered", says: `${v ? `The view “${v.name}”` : mine ? "Your own filters and order" : "The filters everyone sees"}: ${rows.length} of ${n} rows` };
+  }
+  function downloadSeen() {
+    const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
+    // the file goes without the page's words, so its totals count the rows in it
+    const E = X.whose.list().length ? createEngine(asViewed(G.model, G.sid, G.sheet().mine)) : G.engine;
+    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => E.show(G.sid, r, c).text)));
+    const clean = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_"), name = `${clean(X.A.title || "Spreadsheet").slice(0, 120)} - ${clean(X.sheetName())} - ${clean(seen.name)}.csv`, a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" })); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Downloaded ${name}`);
+  }
   async function download(format) {
+    if (format === "seen") return downloadSeen();
     const busy = toast("Exporting…", { ms: 60000 });
     try {
       const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}`);
@@ -611,13 +663,15 @@ export function createSide(X) {
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
   function openExport() {
+    const seen = seenNow();
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
     d.setAttribute("aria-label", "Export");
     d.innerHTML = `<div class="dx-head"><h2>Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dx-sec">Download as</div>
-      <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet, with formulas and formats</span></span>${icon("download", 16)}</button>
-      <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”</span></span>${icon("download", 16)}</button>`;
+      <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet and every row, with formulas and formats${seen ? ". Filters and views stay here" : ""}</span></span>${icon("download", 16)}</button>
+      <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”${seen ? ", every row in the sheet's order" : ""}</span></span>${icon("download", 16)}</button>
+      ${seen ? `<button type="button" class="dx-row" data-f="seen"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV as you see it<span class="dx-note">${esc(seen.says)}</span></span>${icon("download", 16)}</button>` : ""}`;
     document.body.append(d);
     d.querySelector(".dx-close").addEventListener("click", () => d.close());
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); const b = e.target.closest("[data-f]"); if (b) { d.close(); download(b.dataset.f); } });
@@ -628,38 +682,73 @@ export function createSide(X) {
     return [
       { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
       { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
+      ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }] : []),
     ];
   }
 
-  // ---------- find: every sheet's shown values
+  // ---------- find and replace: in this tab, every tab or what is selected; in what cells show and, asked to, in formulas
 
-  function findIn(q) {
-    const needle = q.toLowerCase();
+  let found = { hits: [], opts: {} };      // what the last search gave, and where it looked
+  function followFound(trail) {
+    for (const h of found.hits) { const an = h.a && followAnchor({ sheet: h.sid, cell: h.a }, trail); if (!an || an.cell === h.a && !an.gone) continue; h.a = an.gone ? null : an.cell; if (h.a) Object.assign(h, parseAddr(h.a)); }
+    const { opts } = found;
+    for (const s of opts.ranges ? trail : []) if (s.axis && s.sheet === opts.sid) opts.ranges = opts.ranges.map((g) => parseRange(shiftRangeText(rangeText(g), s.axis, s.at, s.count, s.to) || "")).filter(Boolean);
+  }
+  // Where to look, as the parts of a cells.replace: rows out of sight in a filter are left alone, as by a paste.
+  function scopes(opts) {
+    if (opts.scope === "sel") return [{ sheet: opts.sid ?? G.sid, range: (opts.ranges || X.selRanges().map(X.clip)).map(rangeText), ...X.hiddenRows(G.sid) }];
+    const ids = opts.scope === "all" ? [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)] : [G.sid];
+    return ids.filter((id) => G.model.sheets[id]).map((id) => ({ sheet: id, ...X.hiddenRows(id) }));
+  }
+  function findIn(q, opts = { scope: "all" }) {
+    // the selection stays the one it was when it was chosen: going to a match selects that one
+    if (opts.scope === "sel") { if (!opts.ranges) { opts.ranges = X.selRanges().map(X.clip); opts.sid = G.sid; } } else delete opts.ranges;
+    const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
+    const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
     const out = [];
-    const order = [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)];
-    for (const sid of order) {
-      const S = G.model.sheets[sid];
-      if (!S) continue;
-      const hits = [];
-      for (const a of Object.keys(S.cells)) {
+    for (const at of scopes(opts)) {
+      const sid = at.sheet, S = G.model.sheets[sid], hits = [], skip = new Set(at.skip || []), gs = at.range?.map((g) => parseRange(g));
+      for (const [a, cell] of Object.entries(S.cells)) {
         const p = parseAddr(a);
+        if (skip.has(p.r + 1) || (gs && !gs.some((g) => p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2))) continue;
         const t = G.engine.show(sid, p.r, p.c).text;
-        if (t && t.toLowerCase().includes(needle)) hits.push({ p, a, t });
+        // a number is found as it shows (1,200) and as it is typed (1200)
+        if (fits(t) || (!cell.f && typeof cell.v === "number" && fits(editText(cell, G.model.book.locale)))) hits.push({ p, a, t });
+        else if (opts.formulas && cell.f && fits(cell.f)) hits.push({ p, a, t: cell.f });
       }
       hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
-      for (const h of hits.slice(0, 200)) out.push({
-        label: `${h.a}: ${h.t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null,
-        go: () => { if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.p.r, h.p.c); X.reveal(h.p.r, h.p.c); },
-      });
+      for (const { a, p, t } of hits.slice(0, 2000)) {
+        const h = { sid, a, ...p, label: `${a}: ${t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null, go: () => { if (!h.a) return; if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.r, h.c); X.reveal(h.r, h.c); } };
+        out.push(h);
+      }
     }
+    found = { hits: out, opts };
     return out;
+  }
+  // The match that comes after another, tab by tab in the order find goes through them.
+  const findAfter = (h, was) => (h.sid === was.sid ? h.r > was.r || (h.r === was.r && h.c > was.c) : false);
+  // One match or all of them, as one step back -> how many were changed, or null when nothing may be.
+  async function replaceIn(q, words, all, hit, opts = {}) {
+    if (G.readOnly) { toast("This sheet can't be edited here", { error: true }); return null; }
+    if (!all && !hit.a) return 0;       // its row or column is gone
+    const still = X.still(), how = { op: "cells.replace", find: q, replace: words, in: opts.formulas ? "both" : "values", ...(opts.matchCase ? { matchCase: true } : {}), ...(opts.whole ? { whole: true } : {}) };
+    const ops = all ? scopes(opts).map((at) => ({ ...how, ...at })) : [{ ...how, sheet: hit.sid, range: hit.a }];
+    const found = ops.map((op) => replacements(G.model, op)), list = found.flatMap((f) => f.list), kept = found.flatMap((f) => f.kept);
+    const said = kept.length ? ` ${kept.length === 1 ? `The formula in ${kept[0]} was` : `${kept.length} formulas were`} left as ${kept.length === 1 ? "it is: it" : "they are: they"} wouldn't work any more.` : "";
+    if (!list.length) { if (said) toast(said.trim()); return 0; }
+    if (list.some((x) => { const p = parseAddr(x.a); return X.isProtected(p.r, p.c, x.sid); }) && !(await confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they are not changed by mistake.", confirm: "Change them" }) && still())) return null;
+    const out = X.apply(ops.filter((op, i) => found[i].list.length));
+    if (!out) return null;
+    const n = list.reduce((s, x) => s + x.n, 0);
+    if (all) X.undoToast(`Replaced ${n} in ${list.length} cell${list.length === 1 ? "" : "s"}.${said}`);
+    return n;
   }
 
   // ---------- what the page tells us
 
-  function place() { placeCharts(); placeTables(); placeCard(); }
-  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); }
-  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); if (cardFor) { renderCard(); placeCard(); } }
+  function place() { placeCharts(); placeTables(); X.sources.place(); X.whose.place(); placeCard(); }
+  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); X.sources.place(); X.whose.place(); }
+  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
   function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
   function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }
   // Delete or ⌘C on a selected chart
@@ -674,8 +763,8 @@ export function createSide(X) {
 
   renderCharts();
   return {
-    place, changed, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
+    place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn,
+    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findAfter, replaceIn,
   };
 }

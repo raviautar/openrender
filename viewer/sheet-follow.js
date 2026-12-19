@@ -4,6 +4,7 @@
 //
 // The moves of a sheet are a list, oldest first (lib/sheets.mjs keeps it), each one as the sheet was right before it:
 //   {seq, client, by?, sheet, axis, at, count}    rows or columns put in, or taken out (count < 0); at counts from 0
+//   {seq, client, by?, sheet, axis, at, count, to}   rows or columns moved, in front of the one at to
 //   {seq, client, by?, sheet, from, to}           a tab given another name
 //   {seq, client, by?, sheet, at, count, c1, c2, order}    rows sorted: the one now at at + i was at at + order[i]
 //   {seq, client, by?, sheet, of}                a tab copied from another one, with the rows that one had then
@@ -19,7 +20,7 @@
 // for one that was still on its way can come in with the old page's name on it.
 
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf } from "./sheet-ops.js";
+import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
 export class Lost extends Error {}      // the edit can't be placed; its message says why, for the person
@@ -28,12 +29,12 @@ const MEANWHILE = { rows: "rows", cols: "columns" };
 
 const isShift = (m) => m.axis != null;
 const isSort = (m) => m.order != null;
-const isRename = (m) => m.to != null;
-const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count } : { sheet: m.sheet, from: m.from, to: m.to });
+const isRename = (m) => m.axis == null && m.order == null && m.to != null;
+const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
 
 const inverse = (order) => { const to = []; order.forEach((from, i) => { to[from] = i; }); return to; };
 // What takes these moves back.
-const undone = (moves) => moves.filter((m) => isShift(m) || isSort(m)).reverse().map((m) => (isSort(m) ? { ...m, order: inverse(m.order) } : { ...m, count: -m.count }));
+const undone = (moves) => moves.filter((m) => isShift(m) || isSort(m)).reverse().map((m) => (isSort(m) ? { ...m, order: inverse(m.order) } : m.to != null ? { ...m, ...moveBack(m.at, m.count, m.to) } : { ...m, count: -m.count }));
 const asUndo = (m) => ({ op: "undo.sort", sheet: m.sheet, at: m.at, c1: m.c1, c2: m.c2, order: inverse(m.order) });
 const asSort = (op) => ({ sheet: op.sheet, at: op.at, count: op.order.length, c1: op.c1, c2: op.c2, order: inverse(op.order) });
 
@@ -68,15 +69,15 @@ function pair(m, o) {
   if (m.sheet === o.sheet && isSort(m) && isShift(o)) { const r = carrySort(o, asUndo(m)); return { own: r.moves, moves: r.ops.map(asSort) }; }
   if (m.sheet === o.sheet && isShift(m) && isSort(o)) { const r = carrySort(m, asUndo(o)); return { own: r.ops.map(asSort), moves: r.moves }; }
   if (!isShift(m) || !isShift(o) || m.sheet !== o.sheet || m.axis !== o.axis) return { own: [o], moves: [m] };
-  const r = carryShift(m, o);
-  return { own: r.ops, moves: r.moves };
+  const r = m.to == null && o.to == null ? carryShift(m, o) : carryRuns(m, o);
+  return { own: r.ops.map((x) => one({ ...o, to: null, ...x })), moves: r.moves };
 }
 
 // What a page says it moved, as far as it can be so.
 const within = (n, max) => Number.isInteger(n) && n >= 0 && n < max;
 const fits = (m) => (m.back === true || typeof m.of === "string" || typeof m.to === "string" || (within(m.at, MAX_ROWS) && (isSort(m)
   ? isOrder(m.order) && m.order.length === m.count && within(m.c2, MAX_COLS) && within(m.c1, m.c2 + 1)
-  : /^(rows|cols)$/.test(m.axis) && Number.isInteger(m.count) && m.count && Math.abs(m.count) <= MAX_ROWS)));
+  : /^(rows|cols)$/.test(m.axis) && Number.isInteger(m.count) && m.count && Math.abs(m.count) <= MAX_ROWS && (m.to == null || (m.count > 0 && within(m.to, MAX_ROWS + 1))))));
 const fit = (moves) => (Array.isArray(moves) ? moves : []).filter((m) => m && typeof m.sheet === "string" && fits(m));
 
 // What others moved after `seq`, as it is on top of what the pages in `by` did since: in this order it brings a page that
@@ -103,6 +104,11 @@ export function othersSince(log, { seq, by, also }) {
 const shiftOf = (op, idOf) => {
   const m = /^(rows|cols)\.(insert|delete)$/.exec(op.op);
   if (m) { const n = op.count == null ? 1 : Number(op.count), at = placeOf(m[1], op.at); return !(Number.isInteger(at) && at >= 0 && Number.isInteger(n) && n > 0 && n <= 100000) ? null : { sheet: idOf(op.sheet), axis: m[1], at, count: m[2] === "insert" ? n : -n }; }
+  const v = /^(rows|cols)\.move$/.exec(op.op);
+  if (v || op.op === "undo.move") {
+    const axis = v ? v[1] : op.axis, at = v ? placeOf(axis, op.at) : op.at, count = v && op.count == null ? 1 : Number(op.count), to = v ? placeOf(axis, op.to) : op.to;
+    return /^(rows|cols)$/.test(axis) && [at, count, to].every((x) => Number.isInteger(x) && x >= 0) && count && count <= 100000 && (to < at || to > at + count) ? { sheet: idOf(op.sheet), axis, at, count, to } : null;
+  }
   if ((op.op === "sort" || op.op === "undo.sort") && isOrder(op.order)) { if (![op.at, op.c1, op.c2].every((x) => Number.isInteger(x) && x >= 0)) return null; const s = { ...op, sheet: idOf(op.sheet) }; return op.op === "sort" ? one({ ...s, count: s.order.length }) : asSort(s); }
   if (op.op === "sheet.rename") return { sheet: idOf(op.sheet), to: String(op.name) };
   if (op.op === "sheet.duplicate") return typeof op.id === "string" ? { sheet: op.id, of: idOf(op.sheet) } : null;
@@ -195,7 +201,7 @@ export function followOps(ops, moves, book) {
   if (!moves.length) return { ops, gone: [], moves };
   // what the tabs were called before the moves
   const names = new Map(book.sheets.map((s) => [s.id, s.name]));
-  for (const m of moves.slice().reverse()) if (m.to != null) names.set(m.sheet, m.from);
+  for (const m of moves.slice().reverse()) if (isRename(m)) names.set(m.sheet, m.from);
   const idOf = idsIn({ sheets: [...names].map(([id, name]) => ({ id, name })) });
   const out = [], gone = [];
   for (const op of ops) {
@@ -203,8 +209,8 @@ export function followOps(ops, moves, book) {
     let mine = [op.sheet != null && typeof op.sheet === "string" ? { ...op, sheet: idOf(op.sheet) } : op];
     for (const m of moves) {
       const ctx = { m, names: called, idOf: (ref) => idsIn({ sheets: [...called].map(([id, name]) => ({ id, name })) })(ref), gone };
-      mine = mine.flatMap((o) => followOp(o, ctx));
-      if (m.to != null) called.set(m.sheet, m.to);
+      mine = past(mine, [m], ctx);
+      if (isRename(m)) called.set(m.sheet, m.to);
     }
     out.push(...mine);
     const own = shiftOf(op, idOf);
@@ -215,6 +221,19 @@ export function followOps(ops, moves, book) {
   return { ops: out, gone, moves };
 }
 
+// Ops, one after the other, past moves: one that moves rows itself changes what the moves are to the next (an op that came
+// apart into two of them, say).
+function past(ops, moves, ctx) {
+  const out = [];
+  for (const op of ops) {
+    let mine = [op];
+    for (const m of moves) mine = mine.length === 1 ? followOp(mine[0], { ...ctx, m }) : past(mine, [m], ctx);
+    out.push(...mine);
+    const own = ops.length > 1 && shiftOf(op, ctx.idOf);
+    if (own) moves = cross(moves, [own]).moves;
+  }
+  return out;
+}
 function followOp(op, { m, names, idOf, gone }) {
   if (m.of) return [op];
   if (m.back) { if (op.op !== "undo.deleted" && [op.sheet, op.fromSheet].some((s) => s != null && idOf(s) === m.sheet)) lost("its tab was deleted and put back meanwhile"); return [op]; }
@@ -227,7 +246,7 @@ function followOp(op, { m, names, idOf, gone }) {
     return step.undo;
   }
   const sid = op.sheet != null ? idOf(op.sheet) : [...names.keys()][0], here = names.get(sid) ?? "";
-  const formula = (f, at = here) => (m.to != null ? renameSheetIn(f, name, m.to) : shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, here: at }));
+  const formula = (f, at = here) => (isRename(m) ? renameSheetIn(f, name, m.to) : shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, to: m.to, here: at }));
   // Cells named in an op, as in "A1:B4" or "Data!A1:A9,Data!C1:C9": what a formula with them would become.
   const refs = (t, at = here) => { const r = formula(`=${t}`, at).slice(1); if (r.includes("#REF!") && !String(t).includes("#REF!")) lost(`the cells it was about were deleted meanwhile`); return r; };
   const value = (v) => (typeof v === "string" && v.startsWith("=") && v.length > 1 ? formula(v) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: formula(v.f) } : v);
@@ -237,34 +256,47 @@ function followOp(op, { m, names, idOf, gone }) {
   if (op.op === "cells.put" && op.cells) op = { ...op, cells: Object.fromEntries(Object.entries(op.cells).map(([a, c]) => [a, value(c)])) };
   if (op.op === "sheet.add" && op.data?.cells) op = { ...op, data: { ...op.data, cells: Object.fromEntries(Object.entries(op.data.cells).map(([a, c]) => [a, value(c)])) } };
   if (/^chart\./.test(op.op) && op.range != null) op = { ...op, range: refs(op.range) };
-  if (op.op === "name.set" && op.ref != null) op = { ...op, ref: refs(op.ref) };
+  if (op.op === "name.set" && op.ref != null) op = { ...op, ref: String(op.ref).startsWith("=") ? formula(op.ref) : refs(op.ref) };
   if (/^pivot\./.test(op.op)) for (const k of ["from", "range"]) if (op[k] != null) op = { ...op, [k]: refs(op[k]) };
   if (!isShift(m)) return [op];
 
   // ---------- what is at a place on the sheet that moved
-  const { axis, at, count } = m, rows = axis === "rows", k = rows ? "r" : "c", k1 = `${k}1`, k2 = `${k}2`;
-  const index = (i) => shiftIndex(i, at, count), what = MEANWHILE[axis];
+  const { axis, at, count, to: goal = null } = m, rows = axis === "rows", k = rows ? "r" : "c", k1 = `${k}1`, k2 = `${k}2`;
+  const index = (i) => shiftIndex(i, at, count, goal), what = MEANWHILE[axis];
+  // The rows a list names (from 1), where they are now.
+  const listed = (list) => list.map((r) => { const i = rows ? index(Number(r) - 1) : Number(r) - 1; if (i == null) lost("rows it was about were deleted meanwhile"); return i + 1; });
+  // The lines lo to hi where they are now, in stretches that stay together: [{i: how far from lo, to, n}].
+  const stretches = (lo, hi) => {
+    const cuts = [...new Set([lo, at, at + Math.abs(count), goal].filter((i) => i != null && i >= lo && i <= hi))].sort((a, b) => a - b), out = [];
+    cuts.forEach((a, j) => {
+      const to = index(a), n = (cuts[j + 1] ?? hi + 1) - a, last = out.at(-1);
+      if (to == null) return;
+      if (last && last.to + last.n === to && last.i + last.n === a - lo) last.n += n; else out.push({ i: a - lo, to, n });
+    });
+    return out;
+  };
   const spot = (a) => { const p = parseAddr(String(a)); if (!p) return a; const i = index(p[k]); return i == null ? null : addr(rows ? i : p.r, rows ? p.c : i); };
   // A block that has to stay whole: moved, or lost when something went in or out in the middle of it.
   const whole = (text, why) => {
     const g = parseRange(String(text));
     if (!g) return text;
-    const a = index(g[k1]), b = index(g[k2]);
-    if (a == null || b == null || b - a !== g[k2] - g[k1]) lost(`${why} changed meanwhile: ${what} were ${count > 0 ? "added" : "deleted"} in it`);
-    return rangeText({ ...g, [k1]: a, [k2]: b });
+    const [x, more] = stretches(g[k1], g[k2]);
+    if (!x || more || x.n !== g[k2] - g[k1] + 1) lost(`${why} changed meanwhile: ${what} were ${goal != null ? "moved" : count > 0 ? "added" : "deleted"} in it`);
+    return rangeText({ ...g, [k1]: x.to, [k2]: x.to + x.n - 1 });
   };
   if (op.op === "cells.copy" && idOf(op.fromSheet ?? op.sheet) === m.sheet) {
-    const n = { ...op, from: whole(op.from, "the block that was copied") };
+    const n = { ...op, from: rows && op.fromRows ? op.from : whole(op.from, "the block that was copied"), ...(Array.isArray(op.fromRows) ? { fromRows: listed(op.fromRows) } : {}) };
     if (rows && Array.isArray(op.skip)) n.skip = op.skip.map((r) => index(Number(r) - 1)).filter((i) => i != null).map((i) => i + 1);
     if (sid !== m.sheet) return [n];
-    return [{ ...n, to: placed(n, op) }];
+    return [{ ...n, ...target(op) }];
   }
   if (sid !== m.sheet) return [op];
-  // Where a pasted block goes: all of it has to be there still.
-  function placed(n, was) {
+  // Where a pasted block goes: all of it has to be there still. With toRows each row has its own place.
+  function target(was) { return !Array.isArray(was.toRows) ? { to: placed(was) } : { to: rows ? was.to : placed({ ...was, fromRows: [1] }), toRows: listed(was.toRows) }; }
+  function placed(was) {
     const f = parseRange(String(was.from)), to = String(was.to), p = parseRange(to) || null;
     if (!f || !p) return was.to;
-    const h = f.r2 - f.r1 + 1 - (Array.isArray(was.skip) && !was.cut ? was.skip.filter((r) => r - 1 >= f.r1 && r - 1 <= f.r2).length : 0);
+    const h = Array.isArray(was.fromRows) && !was.cut ? was.fromRows.length : f.r2 - f.r1 + 1 - (Array.isArray(was.skip) && !was.cut ? was.skip.filter((r) => r - 1 >= f.r1 && r - 1 <= f.r2).length : 0);
     const g = to.includes(":") ? p : { r1: p.r1, c1: p.c1, r2: p.r1 + Math.max(1, h) - 1, c2: p.c1 + f.c2 - f.c1 };
     const now = whole(rangeText(g), "the place it was pasted in");
     return to.includes(":") ? now : now.split(":")[0];
@@ -273,6 +305,7 @@ function followOp(op, { m, names, idOf, gone }) {
   const pieces = (text) => {
     const g = parseRange(String(text));
     if (!g) return [text];
+    if (goal != null) return movedPieces(rangeText(g), axis, at, count, goal);
     const r = shiftRangeText(rangeText(g), axis, at, count);
     if (r == null) return [];
     if (count > 0 && at > g[k1] && at <= g[k2] && r !== rangeText(g)) return [rangeText({ ...g, [k2]: at - 1 }), rangeText({ ...g, [k1]: at + count, [k2]: g[k2] + count })];
@@ -284,27 +317,31 @@ function followOp(op, { m, names, idOf, gone }) {
       const p = parseAddr(String(op.at));
       if (!p || !Array.isArray(op.values)) return [op];
       const size = rows ? op.values.length : widthOf(op.values);
-      const groups = [];
-      for (let i = 0; i < size; i++) {
-        const to = index(p[k] + i);
-        if (to == null) { for (const [r, c, v] of rows ? op.values[i].map((x, c) => [i, c, x]) : op.values.map((row, r) => [r, i, row[i]])) if (v != null && v !== "") gone.push(addr(p.r + r, p.c + c)); continue; }
-        const last = groups.at(-1);
-        if (last && last.to + last.n === to && last.i + last.n === i) last.n++; else groups.push({ to, i, n: 1 });
+      const lose = (i) => { for (const [r, c, v] of rows ? op.values[i].map((x, c) => [i, c, x]) : op.values.map((row, r) => [r, i, row[i]])) if (v != null && v !== "") gone.push(addr(op.rows ? op.rows[r] - 1 : p.r + r, p.c + c)); };
+      if (rows && Array.isArray(op.rows)) {
+        const left = op.rows.map((r, i) => [index(Number(r) - 1), i]).filter(([to, i]) => to != null || lose(i));
+        return left.length ? [{ ...op, rows: left.map(([to]) => to + 1), values: left.map(([, i]) => op.values[i]) }] : [];
       }
-      if (groups.length === 1 && groups[0].n === size) return [{ ...op, at: addr(rows ? groups[0].to : p.r, rows ? p.c : groups[0].to) }];
-      return groups.map((g) => ({ ...op, at: addr(rows ? g.to : p.r, rows ? p.c : g.to), values: rows ? op.values.slice(g.i, g.i + g.n) : op.values.map((r) => r.slice(g.i, g.i + g.n)) }));
+      const parts = size ? stretches(p[k], p[k] + size - 1) : [];
+      for (let i = 0, j = 0; i < size; i++) { while (parts[j] && i >= parts[j].i + parts[j].n) j++; if (!parts[j] || i < parts[j].i) lose(i); }
+      if (parts.length === 1 && parts[0].n === size) return [{ ...op, at: addr(rows ? parts[0].to : p.r, rows ? p.c : parts[0].to) }];
+      return parts.map((g) => ({ ...op, at: addr(rows ? g.to : p.r, rows ? p.c : g.to), values: rows ? op.values.slice(g.i, g.i + g.n) : op.values.map((r) => r.slice(g.i, g.i + g.n)) }));
     }
     case "cells.put": {
       const cells = {};
       for (const [a, c] of Object.entries(op.cells || {})) { const to = spot(a); if (to != null) cells[to] = c; else if (c && (c.f || (c.v != null && c.v !== ""))) gone.push(a); }
       return Object.keys(cells).length ? [{ ...op, cells }] : [];
     }
+    case "cols.fit": { const ranges = Array.isArray(op.ranges) ? op.ranges.flatMap(pieces) : []; return ranges.length ? [{ ...op, ranges }] : []; }
     case "cells.clear": case "cells.format": return pieces(op.range).map((range) => ({ ...op, range }));
     case "cells.borders": case "merge": case "unmerge": case "cf.add": case "protect.range": {
-      const r = shiftRangeText(String(op.range), axis, at, count);
+      const r = shiftRangeText(String(op.range), axis, at, count, goal);
       return r == null ? [] : [{ ...op, range: r }];
     }
     case "cells.fill": {
+      // With its rows named one by one, the rows in from and to only say which way it goes.
+      if (Array.isArray(op.fromRows) || Array.isArray(op.toRows)) return [{ ...op, ...(rows ? {} : { from: whole(op.from, "the cells it was filled from"), to: whole(op.to, "the cells it filled") }), ...(op.fromRows ? { fromRows: listed(op.fromRows) } : {}), ...(op.toRows ? { toRows: listed(op.toRows) } : {}) }];
+      if (goal != null) return [{ ...op, from: whole(op.from, "the cells it was filled from"), to: whole(op.to, "the cells it filled"), ...(Array.isArray(op.skip) && rows ? { skip: listed(op.skip) } : {}) }];
       const from = whole(op.from, "the cells it was filled from"), to = shiftRangeText(String(op.to), axis, at, count);
       const f = from && parseRange(from), t = to && parseRange(to);
       if (!f) lost("the cells it was filled from were deleted meanwhile");
@@ -317,17 +354,39 @@ function followOp(op, { m, names, idOf, gone }) {
       if (rangeText(f) === rangeText(t)) return [];
       return [{ ...op, from, to, ...(skip.length ? { skip } : {}) }];
     }
-    case "cells.copy": return [{ ...op, to: placed(op, op) }];
-    case "rows.insert": case "rows.delete": case "cols.insert": case "cols.delete": {
+    case "cells.copy": return [{ ...op, ...target(op) }];
+    case "rows.insert": case "rows.delete": case "cols.insert": case "cols.delete": case "rows.move": case "cols.move": {
       const own = shiftOf(op, idOf);
-      if (own.axis !== axis) return [op];
-      return carryShift(m, own).ops.map((o) => ({ ...op, at: placeAs(axis, o.at, op.at), count: Math.abs(o.count) }));
+      if (!own || own.axis !== axis) return [op];
+      return pair(m, own).own.map((o, i, all) => {
+        const { to: was, id, ...rest } = op;
+        return { ...rest, ...(id && all.length === 1 && Math.abs(o.count) === Math.abs(own.count) ? { id } : {}), op: `${axis}.${o.to != null ? "move" : o.count > 0 ? "insert" : "delete"}`, at: placeAs(axis, o.at, op.at), count: Math.abs(o.count), ...(o.to != null ? { to: placeAs(axis, o.to, was) } : {}) };
+      });
     }
+    case "rows.group": case "cols.group": case "rows.ungroup": case "cols.ungroup":
     case "rows.resize": case "cols.resize": case "rows.hide": case "cols.hide": {
       if (!op.op.startsWith(axis)) return [op];
       const a = placeOf(axis, op.at), n = op.count == null ? 1 : Number(op.count);
       const text = rangeText(rows ? { r1: a, r2: a + n - 1, c1: 0, c2: 0 } : { c1: a, c2: a + n - 1, r1: 0, r2: 0 });
-      return pieces(text).map((r) => { const g = parseRange(r); return { ...op, at: placeAs(axis, g[k1], op.at), count: g[k2] - g[k1] + 1 }; });
+      return pieces(text).map((r, i) => { const g = parseRange(r), { id, ...rest } = op; return { ...rest, ...(id && !i ? { id } : {}), at: placeAs(axis, g[k1], op.at), count: g[k2] - g[k1] + 1 }; });
+    }
+    case "rows.fold": case "cols.fold": {
+      if (!op.op.startsWith(axis) || op.at == null) return [op];
+      const i = index(placeOf(axis, op.at));
+      return i == null ? [] : [{ ...op, at: placeAs(axis, i, op.at) }];
+    }
+    case "cells.replace": {
+      if (op.range == null && op.skip == null) return [op];
+      const n = { ...op };
+      if (op.range != null) { n.range = [op.range].flat().flatMap(pieces); if (!n.range.length) return []; if (n.range.length === 1 && !Array.isArray(op.range)) n.range = n.range[0]; }
+      if (rows && Array.isArray(op.skip)) n.skip = op.skip.map((r) => index(Number(r) - 1)).filter((i) => i != null).map((i) => i + 1);
+      return [n];
+    }
+    case "source.add": return [{ ...op, at: spot(op.at) ?? lost("the place it was to fill was deleted meanwhile") }];
+    case "view.add": case "view.update": {
+      if (rows) return [op];
+      const at2 = (list) => list.flatMap((x) => { const i = index(placeOf("cols", x?.col)); return i == null ? [] : [{ ...x, col: placeAs("cols", i, x.col) }]; });
+      return [{ ...op, ...(Array.isArray(op.filters) ? { filters: at2(op.filters) } : {}), ...(Array.isArray(op.sort) ? { sort: at2(op.sort) } : {}), ...(op.tables && typeof op.tables === "object" ? { tables: shiftView({ tables: op.tables }, m).tables } : {}) }];
     }
     case "table.add": case "table.update": return op.range == null ? [op] : [{ ...op, range: refs(op.range) }];
     case "sort": {
@@ -369,12 +428,22 @@ function followSort(op, m, idOf, names) {
     if (g.r1 !== g.r2 || g.c1 < c1 || g.c2 > c2) lost("the rows were sorted meanwhile");
     return rangeText({ ...g, r1: goes(g.r1), r2: goes(g.r1) });
   };
+  // The rows a list names (from 1), for something in the columns a to b.
+  const listed = (list, a, b) => {
+    if (!Array.isArray(list) || b < c1 || a > c2 || !list.some((r) => inRows(Number(r) - 1))) return list;
+    if (a < c1 || b > c2) lost("the rows were sorted meanwhile");
+    return list.map((r) => goes(Number(r) - 1) + 1);
+  };
   // The rows a filter hid go on being left out.
   const hidden = (o) => (Array.isArray(o.skip) ? { ...o, skip: o.skip.map((r) => goes(Number(r) - 1) + 1).sort((x, y) => x - y) } : { ...o });
   switch (op.op) {
     case "cells.set": {
       const p = parseAddr(String(op.at));
       if (!p || !Array.isArray(op.values)) return [op];
+      if (Array.isArray(op.rows)) {
+        const now = listed(op.rows, p.c, p.c + op.values.reduce((n, r) => Math.max(n, r.length), 1) - 1);
+        return [{ ...op, rows: now, values: op.values.map((row, i) => row.map((v) => moved(v, now[i] - op.rows[i]))) }];
+      }
       const runs = [];
       op.values.forEach((row, i) => {
         const r = p.r + i, d = goes(r) - r;
@@ -403,14 +472,30 @@ function followSort(op, m, idOf, names) {
       return out.map((x) => ({ ...op, range: rangeText(x) }));
     }
     case "cells.borders": case "merge": case "unmerge": return [{ ...op, range: block(op.range) }];
-    case "cells.fill": for (const t of [op.from, op.to]) { const g = parseRange(String(t)); if (g && part(g)) lost("the rows were sorted meanwhile"); } return [hidden(op)];
+    case "cells.fill": if (op.fromRows || op.toRows) {
+      const f = parseRange(String(op.from)), t = parseRange(String(op.to));
+      if (!f || !t) return [op];
+      return [{ ...op, ...(op.fromRows ? { fromRows: listed(op.fromRows, f.c1, f.c2) } : {}), ...(op.toRows ? { toRows: listed(op.toRows, t.c1, t.c2) } : {}) }];
+    }
+    for (const t of [op.from, op.to]) { const g = parseRange(String(t)); if (g && part(g)) lost("the rows were sorted meanwhile"); } return [hidden(op)];
     case "cells.copy": {
       const n = on(op.fromSheet ?? op.sheet) ? hidden(op) : { ...op }, f = parseRange(String(op.from)), p = parseRange(String(op.to));
       if (!f || !p) return [op];
-      if (on(op.sheet)) n.to = String(op.to).includes(":") ? block(op.to) : block(rangeText({ r1: p.r1, c1: p.c1, r2: p.r1 + f.r2 - f.r1, c2: p.c1 + f.c2 - f.c1 })).split(":")[0];
-      if (on(op.fromSheet ?? op.sheet)) n.from = block(op.from);
+      const here = on(op.fromSheet ?? op.sheet);
+      if (here && op.fromRows) n.fromRows = listed(op.fromRows, f.c1, f.c2);
+      if (on(op.sheet) && op.toRows) n.toRows = listed(op.toRows, p.c1, p.c1 + f.c2 - f.c1);
+      else if (on(op.sheet)) n.to = String(op.to).includes(":") ? block(op.to) : block(rangeText({ r1: p.r1, c1: p.c1, r2: p.r1 + (op.fromRows ? op.fromRows.length - 1 : f.r2 - f.r1), c2: p.c1 + f.c2 - f.c1 })).split(":")[0];
+      if (here && !op.fromRows) n.from = block(op.from);
       return [n];
     }
+    case "cells.replace": {
+      if (op.range == null) return [hidden(op)];
+      const list = [op.range].flat();
+      if (list.some((t) => { const g = parseRange(String(t)); return g && part(g) && (g.r1 !== g.r2 || g.c1 < c1 || g.c2 > c2); })) lost("the rows were sorted meanwhile");
+      const out = list.map(block);
+      return [{ ...hidden(op), range: Array.isArray(op.range) ? out : out[0] }];
+    }
+    case "rows.move": case "undo.move": return [op];       // whole rows, from one place to another
     case "rows.insert": case "rows.delete": case "undo.shift": case "undo.sort": case "sort": {
       const own = shiftOf(op, idOf);
       if (!own) return [op];

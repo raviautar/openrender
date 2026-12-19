@@ -81,7 +81,7 @@ export function fitSizes(bag, axis) {
     if (i < 0 || i >= (axis === "cols" ? MAX_COLS : MAX_ROWS)) continue;
     const o = isObj(v) ? v : { [size]: v };
     const px = (n) => (n > 0 ? clamp(n, 1, 2000) : undefined);
-    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") ? true : undefined });
+    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") === "filter" ? "filter" : own(o, "hidden") ? true : undefined });
     if (Object.keys(fit).length) out[axis === "cols" ? colName(i) : String(i + 1)] = fit;
   }
   return out;
@@ -107,7 +107,7 @@ export function fitChart(c) {
   return {
     ...withFields(c, {
       id: idOf(c), type: CHART_TYPES.includes(c.type) ? c.type : "bar", range: typeof c.range === "string" ? c.range : "", at: at ? addr(at.r, at.c) : "A1",
-      title: wordOf(c.title) || undefined, legend: flag(c.legend), head: flag(c.head), labels: flag(c.labels), stacked: c.stacked ? true : undefined, byRows: c.byRows ? true : undefined,
+      title: wordOf(c.title) || undefined, legend: flag(c.legend), head: flag(c.head), labels: flag(c.labels), stacked: c.stacked === "percent" ? "percent" : c.stacked ? true : undefined, byRows: c.byRows ? true : undefined, hidden: c.hidden ? true : undefined,
     }),
     dx: numOf(c.dx) ?? 0, dy: numOf(c.dy) ?? 0, w: clamp(numOf(c.w) ?? 400, 160, 2400), h: clamp(numOf(c.h) ?? 240, 120, 1600),
   };
