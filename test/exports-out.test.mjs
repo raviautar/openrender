@@ -166,6 +166,13 @@ test("a dashboard's PDF has its last words, no row cut in two, no grey blocks, a
 
 // ---------- decks and designs
 
+test("a kind of file a design or a whiteboard doesn't have is refused, with the ones it has", async () => {
+  const ask = async (type, q) => { const a = await api("POST", "/api/artifacts", { type, title: "X" }); const r = await fetch(`${S.url}/api/artifacts/${a.id}/export?format=${q}`); return `${r.status} ${(await r.json()).error.replace(a.id, "ID")}`; };
+  assert.equal(await ask("design", "jpg"), "400 a design is saved as html, source, pptx, pdf, png, not jpg");
+  assert.equal(await ask("whiteboard", "pdf"), "400 a whiteboard is saved as png, not pdf");
+  assert.equal(await ask("doc", "pdf"), "400 a doc is exported at /api/artifacts/ID/doc/export?format=");
+});
+
 test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview shows it whole", () => {
   const item = { kind: "shape", geom: "poly", points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], x: 0, y: 0, w: 200, h: 100, fill: "rgb(1, 2, 3)" };
   const s = part(pptx({ title: "T", w: 1920, h: 1080, slides: [{ w: 1920, h: 1080, items: [item] }] }), "ppt/slides/slide1.xml");
