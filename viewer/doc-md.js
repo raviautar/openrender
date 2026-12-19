@@ -1467,7 +1467,7 @@ export function inlineHtml(runs, { footnotes = null, assetUrl } = {}) {
     if (r.b) h = `<strong>${h}</strong>`;
     const st = [];
     if (r.color) st.push(`color:${cssColor(r.color)}`);
-    if (r.bg) st.push(`background:${cssColor(r.bg)}`);
+    if (r.bg) st.push(`background:${cssColor(r.bg, true)}`);
     if (r.font) st.push(`font-family:${cssFont(r.font)}`);
     if (r.size) st.push(`font-size:${Number(r.size)}pt`);
     if (st.length) h = `<span style="${escHtml(st.join(";"))}">${h}</span>`;
@@ -1515,6 +1515,17 @@ const isCaption = (runs) => { const w = (runs || []).filter((r) => r.atom || r.t
 
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
 // diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out.
+// Whether words run from the right: their first letter says it, as in an editor (dates and numbers don't).
+const RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+export function isRtl(runs) {
+  for (const r of runs || []) { const m = !r.atom && /\p{L}/u.exec(r.text || ""); if (m) return RTL_LETTER.test(m[0]); }
+  return false;
+}
+const dirOf = (runs) => (isRtl(runs) ? ' dir="rtl"' : "");
+// A word no column can hold: its cell may break it anywhere (others keep their words whole).
+const LONG_WORD = 28, MANY_COLUMNS = 8;
+const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${LONG_WORD}}`).test(r.text || ""));
+
 export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
@@ -1550,24 +1561,24 @@ function htmlRange(blocks, from, to, base, ctx) {
         const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl ? b.start ?? 1 : 1) : 1;
         // A level opened only to hold a deeper item keeps the count it had (a numbered list goes on after it).
         if (at === lvl - 1 || !counts[at]) counts[at] = { tag, n: from - 1 };
-        out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${from !== 1 ? ` start="${from}"` : ""}>`);
+        out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${dirOf(b.inl)}${from !== 1 ? ` start="${from}"` : ""}>`);
       }
       counts.length = lvl; counts[lvl - 1].n++;
       const box = b.type === "check" ? `<input type="checkbox" disabled${b.checked ? " checked" : ""}> ` : "";
-      out.push(`<li${b.checked ? ' class="done"' : ""}${style(b, ind)}>${box}${inlineHtml(b.inl, opt)}</li>`);
+      out.push(`<li${b.checked ? ' class="done"' : ""}${dirOf(b.inl)}${style(b, ind)}>${box}${inlineHtml(b.inl, opt)}</li>`);
       continue;
     }
-    if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
+    if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
     closeLists(); counts.length = 0;
     switch (b.type) {
       case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
         const h = hs.find((x) => x.index === i);
-        out.push(`<${b.type} id="${escHtml(h?.slug || "")}"${style(b, 0)}>${inlineHtml(b.inl, opt)}</${b.type}>`);
+        out.push(`<${b.type} id="${escHtml(h?.slug || "")}"${dirOf(b.inl)}${style(b, 0)}>${inlineHtml(b.inl, opt)}</${b.type}>`);
         break;
       }
-      case "p": out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
-      case "quote": out.push(`<blockquote${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
-      case "callout": out.push(`<div class="callout ${escHtml(b.kind)}"${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
+      case "p": out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
+      case "quote": out.push(`<blockquote${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
+      case "callout": out.push(`<div class="callout ${escHtml(b.kind)}"${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
       case "code": out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
@@ -1581,21 +1592,21 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "toggle": {
         let j = i + 1;
         while (j < to && (blocks[j].indent || 0) > (b.indent || 0)) j++;
-        out.push(`<details${b.open ? " open" : ""}${style(b, ind)}><summary>${inlineHtml(b.inl, opt)}</summary>\n${htmlRange(blocks, i + 1, j, (b.indent || 0) + 1, ctx)}\n</details>`);
+        out.push(`<details${b.open ? " open" : ""}${dirOf(b.inl)}${style(b, ind)}><summary>${inlineHtml(b.inl, opt)}</summary>\n${htmlRange(blocks, i + 1, j, (b.indent || 0) + 1, ctx)}\n</details>`);
         i = j - 1;
         break;
       }
-      case "footnote": out.push(`<p class="footnote" id="fn-${escHtml(b.fid)}"><sup>${escHtml(fnNum.get(b.fid) ?? b.fid)}</sup> ${inlineHtml(b.inl, opt)}</p>`); break;
+      case "footnote": out.push(`<p class="footnote" id="fn-${escHtml(b.fid)}"${dirOf(b.inl)}><sup>${escHtml(fnNum.get(b.fid) ?? b.fid)}</sup> ${inlineHtml(b.inl, opt)}</p>`); break;
       case "table": {
-        const cls = [b.borders && b.borders !== "all" ? `borders-${b.borders}` : "", b.width === "full" ? "full" : ""].filter(Boolean).join(" ");
+        const cls = [b.borders && b.borders !== "all" ? `borders-${b.borders}` : "", b.width === "full" ? "full" : "", Math.max(0, ...b.rows.map((r) => r.length)) > MANY_COLUMNS ? "many" : "", Math.max(0, ...b.rows.map((r) => r.length)) > 11 ? "lots" : ""].filter(Boolean).join(" ");
         const rows = b.rows.map((r, ri) => `<tr>${r.map((c, ci) => {
           const tag = ri === 0 && b.header !== false ? "th" : "td";
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
-          return `<${tag}${al}>${inlineHtml(c, opt)}</${tag}>`;
+          return `<${tag}${longIn(c) ? ' class="long"' : ""}${dirOf(c)}${al}>${inlineHtml(c, opt)}</${tag}>`;
         }).join("")}</tr>`);
         // (Its header row in a thead: a table that goes on over the page says it again there.)
         const head = b.header !== false && rows.length > 1 ? `<thead>${rows.shift()}</thead>` : "";
-        out.push(`<table${cls ? ` class="${cls}"` : ""}>${head}<tbody>${rows.join("")}</tbody></table>`);
+        out.push(`<table${cls ? ` class="${cls}"` : ""}${dirOf(b.rows[0]?.find((c) => c.length))}>${head}<tbody>${rows.join("")}</tbody></table>`);
         break;
       }
     }
@@ -1614,25 +1625,26 @@ thead{display:table-header-group;break-inside:avoid}tr,figure,.callout,blockquot
 thead,tbody>tr:first-child{break-after:avoid}figure.cap{break-after:avoid}
 figure img,figure video,figure.art>svg{max-height:85vh;object-fit:contain}
 figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[style]>img{max-height:calc(${100 * PAPER_CAP.asked}vh*var(--w,1))}
+table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
 pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
 export const DOC_CSS = `
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
-main{max-width:640px;margin:48px auto;padding:0 24px}main.wide{max-width:1040px}
+main{max-width:640px;margin:48px auto;padding:0 24px;overflow-wrap:break-word}main.wide{max-width:1040px}
 h1,h2,h3,h4,h5,h6,.doc-title{font-family:"Source Serif 4",Georgia,"Times New Roman",serif;font-weight:500;line-height:1.25}
 .doc-title{font-size:28pt;margin:0 0 18px}
 h1{font-size:20pt;margin:28px 0 8px}h2{font-size:16pt;margin:22px 0 6px}h3{font-size:13pt;margin:18px 0 4px}h4{font-size:11.5pt;margin:16px 0 4px;font-weight:600}h5,h6{font-size:10.5pt;margin:14px 0 4px;font-weight:600}h6{color:#5b6472}
-p{margin:6px 0}blockquote{margin:10px 0;padding:2px 14px;border-left:3px solid #c9d1df;color:#4a5468}
-.callout{margin:10px 0;padding:10px 14px 10px 38px;border-radius:8px;background:#e8effc;position:relative}
-.callout::before{content:"";position:absolute;left:13px;top:13px;width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a5bd7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 11v5.5M12 7.8v.2'/%3E%3C/svg%3E") no-repeat center/16px}
+p{margin:6px 0}blockquote{margin:10px 0;padding:2px 14px;border-inline-start:3px solid #c9d1df;color:#4a5468}
+.callout{margin:10px 0;padding-block:10px;padding-inline:38px 14px;border-radius:8px;background:#e8effc;position:relative}
+.callout::before{content:"";position:absolute;inset-inline-start:13px;top:13px;width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a5bd7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 11v5.5M12 7.8v.2'/%3E%3C/svg%3E") no-repeat center/16px}
 .callout.tip{background:#e4f5ea}.callout.tip::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231e8a4c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z'/%3E%3C/svg%3E")}
 .callout.important{background:#efe8fc}.callout.important::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a3fd1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 5.5a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h0a1 1 0 0 1-1-1z'/%3E%3Cpath d='M12 7.8v4.2M12 14.3v.2'/%3E%3C/svg%3E")}
 .callout.warning{background:#fdf0dc}.callout.warning::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c2620a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 19.5h18.4z'/%3E%3Cpath d='M12 10v4.5M12 16.8v.2'/%3E%3C/svg%3E")}
 .callout.caution{background:#fdecea}.callout.caution::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c0392b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.3 3.5h7.4l5.3 5.3v7.4l-5.3 5.3H8.3L3 16.2V8.8z'/%3E%3Cpath d='M12 8v5M12 15.8v.2'/%3E%3C/svg%3E")}
 pre{background:#f4f5f7;border-radius:8px;padding:12px 14px;overflow:auto;font:10pt/1.5 ui-monospace,Menlo,Consolas,monospace}
 code{font:0.92em ui-monospace,Menlo,Consolas,monospace;background:#f1f2f5;padding:1px 4px;border-radius:4px}pre code{background:none;padding:0}
-table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #d8dde6;padding:6px 9px;text-align:left;vertical-align:top}
-th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
+table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #d8dde6;padding:6px 9px;text-align:start;vertical-align:top}
+.long{overflow-wrap:anywhere}th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
 hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
 ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done{color:#6b7280;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}

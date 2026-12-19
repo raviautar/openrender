@@ -33,6 +33,9 @@ export function statusOf(t) {
   return t.messages[t.messages.length - 1]?.author?.kind === "agent" ? "answered" : "open";
 }
 
+// ?plain: the page as anybody may see it, for the picture that goes with a link to it: no comments, no suggestions.
+export const PLAIN = new URLSearchParams(globalThis.location?.search || "").has("plain");
+
 export function createThreads(artifactId) {
   const base = `/api/artifacts/${enc(artifactId)}/comments`;
   const T = {
@@ -51,7 +54,7 @@ export function createThreads(artifactId) {
           const j = await req("GET", base);
           T.user = j.user || T.user;
           setMe(T.user);
-          T.threads = j.threads || [];
+          T.threads = PLAIN ? [] : j.threads || [];
           T.loaded = true;
           wentOn();
         } catch {}

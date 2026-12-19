@@ -71,9 +71,10 @@ test("a sheet with a table, dropdowns, a colour rule, a merge and a chart has ev
   assert.deepEqual([again.book.sheets.length, S.tables.length, S.cf.length, S.merges, S.charts.length, S.cells.B3.options.length, S.cells.E1.options.length], [1, 1, 1, ["G1:H1"], 1, 2, 60]);
 });
 
-test("what a file leaves out names a table only when it is plain cells there, or its filter's rows show", () => {
+test("what a file leaves out names a table only when it is plain cells there, or its filter is one Excel has no words for", () => {
   const said = (...ops) => { const m = book({ op: "cells.set", at: "A1", values: [["k", "v"], ["a", 1], ["b", 2]] }, ...ops), left = []; xlsx(m, { left }); return left.map((l) => l.why); };
   assert.deepEqual(said({ op: "table.add", range: "A1:B3" }), []);
-  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", values: ["a"] }), ["the rows its filter hides show"]);
+  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", values: ["a"] }), []);
+  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", test: "contains", value: "a" }), ["the rows its filter hides are hidden rows"]);
   assert.deepEqual(said({ op: "cells.set", at: "B1", values: [["k"]] }, { op: "table.add", range: "A1:B3" }), ["its cells are there as plain cells"]);
 });

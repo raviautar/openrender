@@ -204,6 +204,10 @@ test("which answers mean later and which mean no", () => {
   for (const s of [400, 403, 404, 409, 413]) assert.ok(!wait.isLater(s, "no"), String(s));
   assert.ok(wait.isLater(404, "no artifact abc"));
   assert.ok(!wait.isLater(500, "", 5), "a server that keeps breaking on it is not asked forever");
+  // What the server said itself counts: not this edit's doing, or just that.
+  assert.ok(wait.isLater(507, "the disk is full", 99, true));
+  assert.ok(wait.isLater(502, "", 4, false) && !wait.isLater(502, "", 5, false), "a refusal of what is in it ends");
+  assert.ok(wait.isLater(502, "", 99));
 });
 
 test("a request: an answer that comes down slowly is read whole, one that goes silent ends without a status", async (t) => {

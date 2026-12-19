@@ -151,6 +151,7 @@
 @media (max-width: 560px) {
   .app-trash .app-trash-row { flex-wrap: wrap; }
   .app-trash .app-kind { display: none; }
+  .app-trash .app-name .app-summary { display: block; }   /* two untitled ones differ only in their dates */
   .app-trash-acts { width: 100%; }
 }
 

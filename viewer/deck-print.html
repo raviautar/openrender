@@ -5,6 +5,7 @@
 <html><head><meta charset="utf-8"><title>Slides</title>
 <style>
   html, body { margin: 0; padding: 0; background: #fff; }
+  .page > iframe + iframe { position: absolute; left: 0; top: 0; }
   .page { position: relative; overflow: hidden; break-after: page; page-break-after: always; }
   .page:last-child { break-after: auto; page-break-after: auto; }
   iframe { display: block; border: 0; }
@@ -15,10 +16,9 @@
   var id = q.get("id") || "", mode = q.get("mode") || "print", only = q.get("slide");
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) return;
   var enc = encodeURIComponent;
-  var frame = function (file, w, h, how) {
-    var box = document.createElement("div");
-    box.className = "page";
-    box.style.width = w + "px"; box.style.height = h + "px";
+  var frame = function (file, w, h, how, over) {
+    var box = over || document.createElement("div");
+    if (!over) { box.className = "page"; box.style.width = w + "px"; box.style.height = h + "px"; }
     var f = document.createElement("iframe");
     // The server sends a slide sandboxed (lib/http.mjs), and lib/slides-export.mjs starts Chrome with sandboxed
     // frames in this page's process, where it lays them out and prints them reliably.
@@ -27,7 +27,8 @@
     f.height = h;
     f.src = "/a/" + enc(id) + "/files/project/" + file.split("/").map(enc).join("/") + "?" + how;
     box.appendChild(f);
-    document.body.appendChild(box);
+    if (!over) document.body.appendChild(box);
+    return f;
   };
   var json = function (r) { return r.json(); };
   if (mode === "measure") {
@@ -52,11 +53,18 @@
     });
     return;
   }
+  document.title = q.get("title") || document.title;        // the PDF's own title, as its window and a screen reader say it
   fetch("/api/artifacts/" + enc(id) + "/deck").then(json).then(function (d) {
     var page = document.createElement("style");
     page.textContent = "@page { size: " + d.w + "px " + d.h + "px; margin: 0; }";
     document.head.appendChild(page);
-    d.deck.slides.filter(function (s) { return only ? s.id === only || s.file === only : !s.skip; }).forEach(function (s) { frame(s.file, d.w, d.h, "present=1"); });
+    // A slide that went in partly as a picture (viewer/print-soft.js) gets the words of it over it.
+    var made = d.deck.slides.filter(function (s) { return only ? s.id === only || s.file === only : !s.skip; }).map(function (s) { return { s: s, f: frame(s.file, d.w, d.h, "present=1&print=1") }; });
+    window.addEventListener("message", function (ev) {
+      var m = ev.data;
+      if (!m || m.source !== "oa-board" || m.type !== "print" || !(m.soft > 0)) return;
+      made.forEach(function (x) { if (x.f.contentWindow === ev.source && !x.words) x.words = frame(x.s.file, d.w, d.h, "present=1&print=words", x.f.parentNode); });
+    });
   });
 })();
 </script></body></html>

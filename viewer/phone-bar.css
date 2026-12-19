@@ -1,0 +1,71 @@
+/* OpenRender on a phone: one bar at the top (phone-bar.js moves the second bar's buttons into the first). */
+
+@media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+  /* the room the second bar took goes to the render, from the first paint; an earlier version's own page keeps its one row */
+  :root { --sub-h: 0px; }
+  body.is-sheet { --sub-h: 44px; --bars-h: calc(var(--top-h) + var(--sub-h)); }
+  body.version-view { --sub-h: 48px; --bars-h: var(--sub-h); }
+}
+@media (pointer: coarse) and (max-height: 500px) { :root { --top-h: 46px; } }
+
+.one-bar .topbar { gap: 0; padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left)); }
+.one-bar .topbar .subbar { display: contents; }
+.one-bar .topbar .spacer { flex: 0 0 0; }
+.one-bar .topbar :is(.left, .right) { display: flex; align-items: center; flex: none; gap: 0; min-width: 0; }
+.one-bar .topbar #more-btn { order: 9; }
+
+/* the name takes what is left, over the page it shows */
+.one-bar .title-wrap { flex: 1 1 auto; flex-direction: column; justify-content: center; min-width: 0; height: 100%; padding: 0 4px; }
+.one-bar .title-btn, .one-bar .title-text { max-width: 100%; padding: 0 4px; font-size: 15px; font-weight: 600; }
+.one-bar .title-input { width: 100%; height: 36px; }
+.one-bar .title-wrap:has(#pages:not([hidden])) .title-btn, .one-bar .title-wrap:has(#pages:not([hidden])) .title-text { height: 20px; line-height: 20px; }
+.one-bar .title-wrap:has(.title-input:not([hidden])) #pages { display: none; }
+.one-bar .title-wrap #pages { min-width: 0; }
+.one-bar .topbar #page-button { height: 18px; max-width: 100%; padding: 0 4px; gap: 4px; color: var(--muted); font-size: 12.5px; font-weight: 400; background: none; }
+.one-bar .topbar #page-button #page-name { max-width: 34vw; }
+.one-bar .topbar #page-button .count { display: none; }
+.one-bar #page-list { position: fixed; top: calc(var(--top-h) + 4px); left: 8px; }
+
+/* what moved under ··· (phone-bar.js FOLDED), and what a phone does without */
+.one-bar .topbar :is(#panel-btn, #dx-props, #dx-sources, #cv-copy, #cv-download, #cv-full, #chat-btn, #comments-more, #dx-comments-more, #ds-comments-more,
+  #play-more, #view-btn, .dx-updated, .doc-saved:not(.waiting)), .one-bar .topbar #timer-btn:has(.t-left[hidden]) { display: none !important; }
+.one-bar .topbar #share-btn { width: 40px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+.one-bar .topbar :is(#doc-mode-btn, .ds-sections-btn) { width: 40px; padding: 0; justify-content: center; }
+.one-bar .topbar :is(#doc-mode-btn, .ds-sections-btn) > span, .one-bar .topbar :is(#doc-mode-btn, .ds-sections-btn) > span + * { display: none; }
+.one-bar .topbar #doc-outline-btn.with-tab { width: 40px; padding: 0; justify-content: center; }
+.one-bar .topbar #doc-outline-btn .ob-tab { display: none; }
+.one-bar .topbar #doc-mode-btn.suggesting { background: var(--accent-soft); }
+.one-bar .topbar .cv-seg button { padding: 0 10px; }
+.one-bar .topbar .cv-seg button > svg { display: block; }
+.one-bar .topbar .cv-seg button > span { display: none; }
+
+/* what isn't saved is said over the name's end, in red; saving as usual says nothing */
+.one-bar .topbar :is(.doc-saved.waiting, .sx-saving.waiting) { flex: none; max-width: 84px; margin: 0 2px; color: var(--danger); font-size: 11.5px; line-height: 1.2; white-space: normal; text-align: right; }
+.one-bar .topbar .sx-saving:not(.waiting) { display: none; }
+
+/* a board opened full size has the bar to itself: back, its name, how it fits, comment */
+.one-bar body.play-open .topbar :is([data-home], .title-wrap, #more-btn, #share-btn) { display: none; }
+.one-bar body.play-open .topbar .left { flex: 1 1 auto; }
+
+/* a sheet's cell and formula, under the bar */
+.one-bar .sx-namebox { width: 68px; }
+
+/* while words are typed on a canvas the tools are away: over a keyboard they sat on the sticky being typed in, and as
+   the keyboard rose they came up under a finger still tapping */
+.one-bar body:has(.wb-item.editing, .note-edit) .toolbar { display: none; }
+/* Play on a phone is for looking at the board: nothing over it */
+.one-bar body.play-open .toolbar { display: none; }
+/* a toast stands above an agent's card, not on its Undo */
+.one-bar body:has(.al-card:not([hidden])) .toasts { bottom: 152px; }
+/* what a selection can do goes on a second row where one is too narrow: nothing runs off the edge */
+.one-bar #float-bar { flex-wrap: wrap; width: max-content; max-width: calc(100vw - 16px); height: auto; overflow: visible; }
+.one-bar #float-bar .icon-btn { height: 36px; min-width: 36px; }
+/* a finger held on a button doesn't pick its words */
+.one-bar :is(.topbar, .toolbar, #float-bar, .doc-dock, .doc-textbar, .sx-dock, .sx-strip, .sx-tabs, .ds-ask, .menu, .al-card) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.one-bar :is(.topbar, .toolbar, .menu) :is(input, textarea) { -webkit-user-select: text; user-select: text; }
+/* A phone on its side has some five rows to show: a sheet's tools share the row with its tabs instead of lying over them */
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
+  .one-bar .sx-dock { left: auto; right: 4px; bottom: 0; transform: none; height: 40px; max-width: calc(100vw - 250px); overflow-x: auto; scrollbar-width: none; background: none; box-shadow: none; }
+  .one-bar .sx-tabs { padding-right: max(0px, calc(100vw - 250px)); }
+  .one-bar .sx-sum { display: none; }
+}

@@ -392,6 +392,23 @@ test("an agent writes while the person types: both are on the page, and the same
   assert.deepEqual(p.toasts().filter((t) => !/Copied/.test(t)), []);
 });
 
+test("on a phone a picked figure shows its small bar, and its source only when asked for", async () => {
+  const d = await board([...(await sales()), html(WORDS)]);
+  const p = await openPage(d);
+  const frame = p.st.frame, from = (data) => p.fire("message", { source: frame.el.contentWindow, data: { oa: "dash", ...data } });
+  const info = { elId: "p", kind: "figure", source: "sales" };
+  innerWidth = 402;
+  try {
+    from({ t: "pick", info }); await sleep(50);
+    assert.equal(p.q(".doc-panel"), null);
+    from({ t: "bar", action: "source", info }); await sleep(50);
+    assert.ok(p.q(".doc-panel"));
+    p.q(".dp-close").click();
+  } finally { innerWidth = 1200; }
+  from({ t: "pick", info }); await sleep(50);
+  assert.ok(p.q(".doc-panel"), "a wide window shows it beside the page");
+});
+
 test("a comment and a source's request being written stay when the agent writes", async () => {
   const d = await board([...(await sales()), html(`${WORDS}`)]);
   const p = await openPage(d);

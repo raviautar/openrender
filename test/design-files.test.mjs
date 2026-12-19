@@ -250,6 +250,8 @@ test("the source comes back as the same design, its design system with it", asyn
       else { assert.ok(meta.designSystem && meta.designSystem !== sys.id); assert.equal((await at.call("GET", `/api/artifacts/${meta.designSystem}`)).body.title, "Brand"); }
       assert.equal((await at.call("GET", `/api/artifacts/${r.id}/versions`)).body.length, 1);
     }
+    const again = await (await fetch(`${s.base}/api/artifacts/import?title=Other%20name&file=x.zip`, { method: "POST", body: z.buf })).json();
+    assert.equal(again.title, "Other name", "a title asked for is the one it gets");
   } finally { await s.close(); await t.close(); }
 });
 

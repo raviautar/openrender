@@ -316,6 +316,13 @@ test("home, the Trash and back, an agent over MCP, another site, signing out", {
   const got = ok(await call("tools/call", { name: "get_doc", arguments: { id: d.id } }), "get_doc").json.result;
   assert.equal(got.isError, false, got.content[0].text);
   assert.equal((await call("tools/list", {}, {})).status, 401, "no token, no tools");
+  // It signs with its token's name, and one that was revoked is nobody at once.
+  const second = ok(await me.page("/api/tokens", { json: { name: "second walk" } }), "another token").json;
+  const said = (name, args, token) => call("tools/call", { name, arguments: args }, { authorization: `Bearer ${token}` });
+  for (const [token, words] of [[t, "First."], [second.token, "Second."]]) { const r = ok(await said("edit_doc", { id: d.id, edits: [{ append: words }] }, token), "edit_doc").json.result; assert.equal(r.isError, false, r.content[0].text); }
+  assert.deepEqual(ok(await me.page(`/api/artifacts/${d.id}/agent`), "what agents changed").json.changes.map((c) => c.agent.name), ["second walk", "walk"]);
+  ok(await me.page(`/api/tokens/${second.row.id}`, { method: "DELETE" }), "revoke it");
+  assert.equal((await said("get_doc", { id: d.id }, second.token)).status, 401, "revoked");
   // The native app opens a render's page with its token, then goes on with its cookies.
   ok(await raw(`/a/${d.id}`, { headers: { authorization: `Bearer ${t}`, cookie: [...me.jar].map(([k, c]) => `${k}=${c.value}`).join("; "), "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" } }), "the app's web view");
   ok(await raw(`/api/artifacts/${d.id}/comments`, { headers: { authorization: `Bearer ${t}` } }), "the app's own request");

@@ -176,3 +176,38 @@ test("hosted MCP: OpenRender's own tools make and edit the token's person's rend
   assert.equal((await mcp.handle([], ctxA)).status, 400);
   await host.close();
 });
+
+test("each agent signs with its token's name: two of one name are two, a revoked one is nobody, and both write one render from two instances", async () => {
+  const as = (token) => personForToken(env.url, env.anon, token, { service: admin });
+  const toks = [await tokenFor(A, "Claude Code"), await tokenFor(A, "Codex"), await tokenFor(A, "Codex"), await tokenFor(B, "Zoë’s helper")];
+  const ctx = await Promise.all(toks.map(as));
+  assert.deepEqual(ctx.map((c) => c.agent.name), ["Claude Code", "Codex", "Codex", "Zoë’s helper"], "read from the database with the token's own hash");
+  assert.equal(new Set(ctx.map((c) => c.agent.session)).size, 4);
+
+  const hosts = [0, 1].map((i) => createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, `named-${i}`) }));
+  const mcps = hosts.map((host) => createMcp({ host, repoRoot: REPO, siteUrl: "https://openrender.example" }));
+  const call = async (i, who, name, args) => (await mcps[i].handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx[who])).json.result;
+  const good = (r) => { assert.equal(r.isError, false, r.content[0].text); return r.content[0].text; };
+  const { data: row } = await A.client.from("renders").insert({ kind: "doc", title: "Shared", content: { files: { "doc/t1.md": "One.\n\nTwo.\n\nThree.\n" }, blobs: {} } }).select("id").single(), id = row.id;
+  const read = async () => (await hosts[0].handle({ method: "GET", url: `http://x/api/artifacts/${id}/doc/tabs/t1` }, { supabase: A.client, user: A.user })).body.toString();
+  const changes = async (i) => JSON.parse((await hosts[i].handle({ method: "GET", url: `http://x/api/artifacts/${id}/agent` }, { supabase: A.client, user: A.user })).body).changes;
+
+  // At the same moment, on two instances of the site: nobody's words are lost, and each has its own name on its change.
+  await Promise.all([call(0, 0, "edit_doc", { id, edits: [{ find: "One.", replace: "One by Claude." }] }).then(good), call(1, 1, "edit_doc", { id, edits: [{ find: "Two.", replace: "Two by Codex." }] }).then(good)]);
+  good(await call(0, 2, "edit_doc", { id, edits: [{ find: "Three.", replace: "Three by the other Codex." }] }));
+  assert.match(await read(), /One by Claude\.[^]*Two by Codex\.[^]*Three by the other Codex\./);
+  for (const i of [0, 1]) assert.deepEqual((await changes(i)).map((c) => c.agent.name).sort(), ["Claude Code", "Codex", "Codex"], `instance ${i}`);
+
+  // Each takes back its own, on the instance that never saw it made.
+  good(await call(0, 1, "undo_change", { id }));
+  assert.match(await read(), /One by Claude\.[^]*Two\.[^]*Three by the other Codex\./);
+  good(await call(1, 2, "undo_change", { id }));
+  assert.match(await read(), /One by Claude\.[^]*Two\.[^]*Three\./);
+
+  assert.equal((await call(0, 3, "get_doc", { id })).isError, true, "someone else's agent");
+  const { data: mine } = await A.client.from("agent_tokens").select("id").eq("name", "Codex").order("created_at");
+  await A.client.from("agent_tokens").delete().eq("id", mine[0].id);
+  assert.equal((await as(toks[1])).user, null, "revoked, though its name was known");
+  assert.equal((await as(toks[2])).agent.name, "Codex", "the other one of that name works on");
+  for (const h of hosts) await h.close();
+});
