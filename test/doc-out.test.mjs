@@ -227,6 +227,11 @@ test("the command line: a doc out as a file, and its page's width", async () => 
     assert.equal((await cli("doc-page", a.id, "--narrow")).code, 0);
     assert.equal((await j("GET", base)).v.wide, false);
     assert.notEqual((await cli("doc-page", a.id)).code, 0);
+    assert.equal((await cli("undo", a.id, "--last", "1")).code, 0);
+    assert.equal((await j("GET", base)).v.wide, true, "the width is an agent's change, and goes back as one");
+    await j("PUT", `${base}/tabs/t1`, { markdown: "[[toc]]\n\n# One\n" });
+    const md = await cli("doc-export", a.id, "--format", "md", "-o", file);
+    assert.match(md.said, /The contents list: Markdown has none\./);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

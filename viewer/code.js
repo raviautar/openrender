@@ -530,6 +530,15 @@ export async function startCode(A, ctx = {}) {
     if (as === "png" && r?.ok === true && r.png instanceof Blob && r.png.size < 100 * 1024 * 1024) return saveBlob(new Blob([r.png], { type: "image/png" }), fileName("png"));
     toast(words(r?.error, 200) || "The picture isn't drawn yet. Fix its error first, then save it.", { error: true, ms: 5000 });
   }
+  // For an agent's export the server opens the bare page and asks it for the picture a person would save (lib/page-file.mjs).
+  if (bare) window.openRenderFile = async (as) => {
+    const r = await ask("export", { as }, 15000);
+    if (as === "svg" && r?.ok === true && typeof r.svg === "string") return { text: r.svg };
+    if (as === "png" && r?.ok === true && r.png instanceof Blob && r.png.size < 100 * 1024 * 1024) {
+      return { data: await new Promise((done) => { const f = new FileReader(); f.onload = () => done(String(f.result).split(",")[1]); f.readAsDataURL(r.png); }) };
+    }
+    return { error: words(r?.error, 200) || "the picture isn't drawn: fix the render's error first" };
+  };
   function exportItems() {
     const ext = extOf(S.c.kind, S.c.language);
     const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; } };

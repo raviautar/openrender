@@ -66,6 +66,31 @@ export const FONTS = dict({
 export const TEXT_SIZES = [12, 13, 14, 15, 16, 18];
 export const FONT_LINK = "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap";
 
+// A look an agent names ({system: {name: "Sky"}}): resolveLook knows its colours, so those of the look before it go.
+// given: what was written; value: what it makes of the document. A name or a tweak nobody has is said, not kept:
+// -> {value} or {problem}.
+const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+export function namedLook(value, given = value) {
+  const names = LOOKS.map((l) => l.system.name), want = given?.system?.name, t = given?.tweaks, gone = (v) => v == null || (typeof v === "object" && v.__delete__);
+  const one = (k, ok, says) => (gone(t?.[k]) || ok(t[k]) ? null : `${k} is ${says}`);
+  const has = (d) => (v) => typeof v === "string" && Object.hasOwn(d, v), say = (d) => Object.keys(d).join(", ");
+  if (!gone(t)) {
+    if (typeof t !== "object" || Array.isArray(t)) return { problem: "tweaks is {chartColors?, pageColor?, font?, corners?, textSize?}" };
+    const strange = Object.keys(t).filter((k) => !["chartColors", "pageColor", "font", "corners", "textSize"].includes(k));
+    const bad = [strange.length ? `tweaks has no ${strange.join(", ")}: only chartColors, pageColor, font, corners and textSize` : null,
+      one("chartColors", (v) => has(CHART_PALETTES)(v) || (Array.isArray(v) && v.length > 0 && v.every((c) => HEX.test(c))), `${say(CHART_PALETTES)}, or a list of #hex colours`),
+      one("pageColor", (v) => has(PAGE_COLORS)(v) || HEX.test(v), `${say(PAGE_COLORS)}, or a #hex colour`),
+      one("font", has(FONTS), say(FONTS)), one("corners", (v) => v !== "" && +v >= 0 && +v <= 32, "0 to 32"), one("textSize", (v) => TEXT_SIZES.includes(+v), TEXT_SIZES.join(", "))].filter(Boolean);
+    if (bad.length) return { problem: bad.join("; ") };
+  }
+  if (typeof want !== "string" || given.light || given.dark || value.system?.designSystem) return { value };
+  const w = want.trim().toLowerCase(), look = LOOKS.find((l) => l.system.name.toLowerCase() === w);
+  const { light, dark, fonts, corners, fontFaces, note, ...rest } = value;
+  if (look) return { value: { ...rest, system: { name: look.system.name } } };
+  if (w === "default look" || w === "default") return { value: { ...rest, system: { name: DEFAULT_LOOK.system.name } } };
+  return { problem: `there is no look ${JSON.stringify(want)}: it is ${names.join(", ")} or Default look, {system: {designSystem: "<id>"}} for a design system's, or one of your own with light and dark, each {ground, card, text, muted, border, good, warning, bad, charts: [8 colours]}` };
+}
+
 export function lookName(look) { return look?.system?.name || (look?.light ? "Custom look" : "Default look"); }
 
 // The look's palettes with the person's tweaks on top: {light, dark, font, fonts, corners, textSize, fontFaces}. A look

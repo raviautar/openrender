@@ -148,7 +148,11 @@ test("the agent writes over a cell the person just filled: what they had is in t
   await type("B2", "rent 1200");
   await C.ok("set_cells", { id: a.id, at: "C2", values: [["checked"]] });
   assert.equal(await count(), 1);
-  await C.ok("set_cells", { id: a.id, at: "A1", values: [["x", "y"], ["z", "rent 1300"]] });
+  const over = { id: a.id, at: "A1", values: [["x", "y"], ["z", "rent 1300"]] }, no = await C.tool("set_cells", over);
+  assert.equal(no.isError, true, "it hasn't seen the rent");
+  assert.match(no.text, /B2: “rent 1200”/);
+  assert.equal(await count(), 1);
+  await C.ok("set_cells", { ...over, confirm: /confirm: "(\w+)"/.exec(no.text)[1] });
   assert.equal(await count(), 2);
   const past = (await api("GET", `${url}/versions`)).data[1];
   const then = (await api("GET", `${url}/versions/${past.id}`)).data;
@@ -183,6 +187,7 @@ test("list_versions and restore_version work on a sheet", async () => {
   const a = await C.ok("create_artifact", { type: "sheet", title: "History" });
   await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["first"]] }] });
   ageLastVersion(S.dataDir, a.id, ".sheet-history");
+  await C.ok("get_sheet", { id: a.id });
   await C.ok("set_cells", { id: a.id, at: "A1", values: [["agent wrote this"]] });
   const vs = await C.ok("list_versions", { id: a.id });
   assert.equal(vs.length, 2);
@@ -205,7 +210,7 @@ test("an agent's write after someone moved the rows it read is refused before an
   await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] });      // a cell written moves nothing
   await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "rows.insert", at: 2, count: 2 }], client: "page" });
   const was = await rows();
-  assert.match(await C.err("set_cells", { id: a.id, at: "B3", values: [[4]] }), /^Nothing was written: rows or columns .* since you read it.* get_sheet/);
+  assert.match(await C.err("set_cells", { id: a.id, at: "B3", values: [[4]] }), /Nothing was written: somebody put in, took out or sorted rows or columns after you read the sheet, so B3 is B5 now\. Read it again/);
   assert.match(await C.err("edit_sheet", { id: a.id, ops: [{ op: "cells.clear", range: "B2:B9" }] }), /Nothing was written/);
   assert.match(await C.err("format_cells", { id: a.id, range: "B3", bold: true }), /Nothing was written/);
   assert.deepEqual(await rows(), was);

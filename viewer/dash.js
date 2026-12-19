@@ -18,7 +18,7 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote, docsToSend } from "./dash-page.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend } from "./dash-page.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
@@ -101,7 +101,7 @@ export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", them
 
 const fmtShort = (v) => {
   if (v == null) return "—";
-  if (typeof v === "number") return Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : String(Math.round(v * 1000) / 1000);
+  if (typeof v === "number") return Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : String(Math.abs(v) < 0.1 ? Number(v.toPrecision(3)) : Math.round(v * 1000) / 1000);
   if (typeof v === "string") return v.length > 18 ? v.slice(0, 17) + "…" : v;
   if (Array.isArray(v)) return `${v.length} row${v.length === 1 ? "" : "s"}`;
   if (typeof v === "object") return "1 row";
@@ -177,9 +177,10 @@ export async function startDash(A, ctx = {}) {
   // ?run=1: the server's browser opens the page when nobody else has, so it can say how it ran (lib/look.mjs).
   const running = bare && H.has("run");
   // With &params=<filters as JSON> it opens with those filters, and what it reports is put on this page: it is no report
-  // on the dashboard as it opens.
-  const asked = running && H.has("params");
-  if (asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
+  // on the dashboard as it opens. &draft=<id>: that draft in the page's place, the same way.
+  const drafted = running ? H.get("draft") : null;
+  const asked = running && (H.has("params") || !!drafted);
+  if (H.has("params") && asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
@@ -345,7 +346,7 @@ export async function startDash(A, ctx = {}) {
     if (!cardWords()) closeCard();
     S.undo = [];
     showUndo();
-    const f = makeFrame(S.docs);
+    const f = makeFrame(drafted ? draftDocs(S.docs.drafts?.[drafted] || {}) : S.docs);
     if (!bare && !S.embed) checking(f.seq);
     return f;
   }
@@ -380,8 +381,9 @@ export async function startDash(A, ctx = {}) {
   const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
+    const from = f.version || (drafted ? `draft:${drafted}` : null);
     try {
-      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(f.version && ds ? { from: f.version } : {}) });
+      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(from && ds ? { from } : {}) });
     } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
   }
   // S.cache: key -> {id, p, r: the answer once it is in, old: to be asked again}. A file's rows never change: another
@@ -501,6 +503,7 @@ export async function startDash(A, ctx = {}) {
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info); break;
+      case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
@@ -686,8 +689,10 @@ export async function startDash(A, ctx = {}) {
 
   function renderSub() {
     if (bare) return;
+    showOld();
     const times = Object.values(S.docs.datasets || {}).map((d) => d.updated?.at).filter(Boolean);
-    for (const r of S.results.values()) if (r?.at) times.push(r.at);
+    // a file is as old as when it was added, however often it is read
+    for (const [id, r] of S.results) if (r?.at && S.docs.datasets?.[id]?.source?.kind !== "file") times.push(r.at);
     times.push(A.updatedAt);
     const last = times.filter(Boolean).sort().at(-1);
     const u = $(".dx-updated");
@@ -830,6 +835,15 @@ export async function startDash(A, ctx = {}) {
     if (innerWidth > 640) showSource(info);       // on a phone it would cover the page: the small bar has Source
   }
   function showSource(info) { if (info.source && !bare) openSources({ view: info.source, pick: info }); }
+  // The page was drawn again and what is picked says something else now, or is gone: the open panel follows, a closed
+  // one stays closed.
+  function onRepick(info) {
+    S.pick = info;
+    const p = S.panel;
+    if (p?.kind !== "sources" || !p.pick || p.editing) return;
+    p.pick = info;
+    renderSources();
+  }
   function aboutText(info) {
     if (!info) return "";
     const t = titleOf(info.source);
@@ -1087,7 +1101,7 @@ export async function startDash(A, ctx = {}) {
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
-      body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
     const note = sourceNote(r);
@@ -1131,7 +1145,7 @@ export async function startDash(A, ctx = {}) {
     if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
   function resultHtml(v, hlRow, hlField) {
-    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
+    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) + (v.length > 50 ? `<p class="dx-muted dx-size">The first 50 of ${v.length.toLocaleString("en-US")} rows</p>` : "") : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
     if (v && typeof v === "object") return table(Object.keys(v), [v], { max: 1, hlRow: hlRow === -1 ? -1 : 0, hlField });
     return `<div class="dx-value big">${esc(cellText(v))}</div>`;
   }
@@ -1171,6 +1185,8 @@ export async function startDash(A, ctx = {}) {
     a.href = csvUrl(id);
     a.download = "";
     document.body.append(a); a.click(); a.remove();
+    const r = S.results.get(id);
+    if (r?.truncated) toast(`The file has the ${(r.rows || []).length.toLocaleString("en-US")} rows that came; there are more`, { ms: 6000 });
   }
   async function sourceAction(id, a, btn) {
     const p = S.panel, ds = S.docs.datasets?.[id], r = S.results.get(id);
@@ -1425,6 +1441,7 @@ export async function startDash(A, ctx = {}) {
     if (S.draftFrame) document.body.classList.add("dx-viewing");
     const name = FORMATS[d.head?.kind] || "Dashboard";
     draftBar.hidden = false;
+    showOld();
     draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · the agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
     draftBar.querySelector(".dx-save")?.addEventListener("click", saveDraft);
     draftBar.querySelector(".dx-discard")?.addEventListener("click", discardDraft);
@@ -1434,6 +1451,7 @@ export async function startDash(A, ctx = {}) {
     S.draft = null;
     keepDraft();
     draftBar.hidden = true;
+    showOld();
     if (!S.versionFrame) document.body.classList.remove("dx-viewing");
     if (S.panel?.kind === "props") renderProps();
     if (S.frame) { checking(S.frame.seq); post(S.frame, { t: "report" }); }
@@ -1459,6 +1477,39 @@ export async function startDash(A, ctx = {}) {
   }
   function remixMenu(anchor, v) {
     openMenu(anchor, [{ head: "Remix as a new draft" }, ...Object.entries(FORMATS).map(([k, l]) => ({ label: l, iconHtml: FI[k], onSelect: () => pickFormat(k, { from: v.id, when: day(v.at) }) }))]);
+  }
+  // ---------- made from a sheet when total rows still counted (lib/dash.mjs oldOf): it says so, and makes the numbers
+  // again when asked, never by itself
+
+  const oldBar = document.createElement("div");
+  oldBar.className = "dx-version dx-oldbar";
+  oldBar.hidden = true;
+  stage.append(oldBar);
+  function showOld() {
+    const old = S.docs.old;
+    const on = !!old && !bare && !S.embed && !S.oldLater && !S.versionFrame && !S.draft;
+    const key = on ? JSON.stringify(old) : "";
+    if (oldBar.dataset.key === key) return;
+    oldBar.dataset.key = key;
+    oldBar.hidden = !on;
+    if (!on) { oldBar.innerHTML = ""; return; }
+    const can = !A.readOnly && !old.gone;
+    const more = old.gone ? " The sheet is gone, so they can’t be made again." : can && old.edited ? " Changes made to this page since go too; Version history keeps them." : "";
+    oldBar.innerHTML = `<span role="status"><b>The totals here may be too high.</b> An older OpenRender made this page from ${old.title ? `“${esc(old.title)}”` : "a sheet"} and could count its total rows twice.${more}</span><span class="grow"></span>`
+      + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">Make the numbers again</button>` : ""}`;
+    oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
+    oldBar.querySelector(".dx-again")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; remake().finally(() => { const b = oldBar.querySelector(".dx-again"); if (b) b.disabled = false; }); });
+  }
+  async function remake() {
+    const from = S.docs.old?.title;
+    if (S.tool === "pencil") setTool("select");
+    await pencilQ;
+    if (S.unsaved) { toast("Your last words on the page aren’t saved yet. Try again in a moment.", { error: true }); return; }
+    let r;
+    try { r = await postDash("remake", {}); } catch (e) { toast(e.message, { error: true }); catchUp(); return; }
+    await catchUp();
+    const undo = async () => { try { await postDash(`versions/${enc(r.before)}/restore`, {}); await catchUp(); toast("The page is as it was"); } catch (e) { toast(e.message, { error: true }); } };
+    toast(`Numbers made again${from ? ` from “${from}”` : ""}. Version history has the page before.`, { ms: 12000, ...(r.before ? { action: { label: "Undo", onClick: undo } } : {}) });
   }
   // change(look) -> look: the one thing the person changed. It shows at once, and is made again on whatever look the
   // dashboard has by the time it is saved.
@@ -1564,7 +1615,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.remade ? `<div class="dp-n">Made the numbers again from the sheet</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }
         try { const data = await req("GET", `${base}/versions/${enc(v.id)}`); p.open = v.id; showVersion(v, data); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -1583,6 +1634,7 @@ export async function startDash(A, ctx = {}) {
     for (const [k, e] of S.cache) if (k.startsWith(`${v.id}|`)) e.old = true;    // on today's data
     S.versionFrame = makeFrame(docs, { version: v.id });
     document.body.classList.add("dx-viewing");
+    showOld();
     const bar = stage.querySelector(".dx-version");
     bar.hidden = false;
     bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}, on today's data</span><span class="grow"></span><button type="button" class="btn dx-back-cur">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn dx-remix" aria-haspopup="menu">Remix</button><button type="button" class="btn primary dx-restore">Restore this version</button>`}`;
@@ -1602,6 +1654,7 @@ export async function startDash(A, ctx = {}) {
     S.versionFrame = null;
     document.body.classList.remove("dx-viewing");
     stage.querySelector(".dx-version").hidden = true;
+    showOld();
     if (behind()) redraw();
     if (S.draft) { if (S.draftFrame) S.draftFrame.el.hidden = false; showDraft(); }
   }
@@ -1626,6 +1679,7 @@ export async function startDash(A, ctx = {}) {
   function doPrint(f, height) {
     if (!S.printing || f !== S.frame) return;
     f.el.style.height = `${Math.max(200, height)}px`;
+    if (bare) { S.laidOut?.(); return; }      // the server's own browser prints it (lib/page-file.mjs)
     setTimeout(() => { try { window.print(); } catch {} if (!("onafterprint" in window)) afterPrint(); }, 80);
   }
   function afterPrint() {
@@ -1637,18 +1691,25 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("afterprint", afterPrint);
 
+  // The page in one file that works without this server, with each source's rows in it.
+  // left: gets a line for each source whose rows were cut.
+  async function pageHtml(f, left = []) {
+    const results = {}, sent = docsToSend(S.docs, f.wanted);
+    await Promise.all(Object.keys(sent.datasets).map(async (id) => {
+      const e = S.cache.get(keyFor(f, id));
+      results[id] = e ? await e.p : await fetchSource(f, id);
+    }));
+    left.push(...cutSources(results));
+    const look = await withFonts(sysLook(S.docs.look), readFont);
+    return buildSrcdoc(sent, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look }).html;
+  }
+  const cutSources = (results) => Object.entries(results).filter(([, r]) => r?.truncated).map(([id, r]) => cutRows(id, (r.rows || []).length));
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
     const busy = toast("Making the page…", { ms: 30000 });
     try {
-      const results = {}, sent = docsToSend(S.docs, f.wanted);
-      await Promise.all(Object.keys(sent.datasets).map(async (id) => {
-        const e = S.cache.get(keyFor(f, id));
-        results[id] = e ? await e.p : await fetchSource(f, id);
-      }));
-      const look = await withFonts(sysLook(S.docs.look), readFont);
-      const { html } = buildSrcdoc(sent, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
+      const html = await pageHtml(f);
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1659,6 +1720,15 @@ export async function startDash(A, ctx = {}) {
     } catch (e) { busy.remove(); toast(e.message, { error: true }); }
   }
 
+  // For an agent's export the server opens the bare page and asks it for the file a person would get (lib/page-file.mjs).
+  if (bare) window.openRenderFile = async (as) => {
+    for (const end = Date.now() + 25000; !(S.frame?.ready && ["passed", "failed"].includes(S.report?.check?.state)) && Date.now() < end;) await new Promise((r) => setTimeout(r, 80));
+    if (!S.frame?.ready) return { error: "the page didn't load in 25 seconds" };
+    if (as === "html") { const left = []; return { text: await pageHtml(S.frame, left), left }; }
+    const laid = new Promise((r) => { S.laidOut = () => r(true); setTimeout(() => r(false), 8000); });
+    print();
+    return (await laid) ? { print: true, left: cutSources(Object.fromEntries(S.results)) } : { error: "the page didn't lay itself out for print" };
+  };
   function exportItems() {
     const ids = Object.keys(S.docs.datasets || {});
     return [

@@ -531,7 +531,7 @@ test("the pencil: what is inside an edited element stays: scripts, options, spac
 
 test("the look and a source saved from the page: only what the person changed is put on what the agent wrote since", async () => {
   const b = await board("Look");
-  await b.write([{ op: "set", path: "dash/look", data: { system: { name: "Harbor" }, tweaks: { corners: 4, font: "Serif" } } }], AGENT);
+  await b.write([{ op: "set", path: "dash/look", data: { system: { name: "Harbor" }, tweaks: { corners: 4, font: "Mono" } } }], AGENT);
   const docs = await b.get();
   await b.write([{ op: "set", path: "dash/look", data: { system: { name: "Harbor" }, tweaks: { corners: 4, textSize: 16 } } }, { op: "update", path: "datasets/runs", data: { title: "All runs", description: "Every run" } }], AGENT);
   const save = (build) => saveOn({ post: thrower(b), read: b.get, docs, build });

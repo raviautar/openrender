@@ -5,7 +5,7 @@
 // and the agent see it like any other change.
 
 import { icon, toast, openMenu } from "./ui.js";
-import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX, tableGrid } from "./board-ops.js";
+import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX, tableGrid, tableWith } from "./board-ops.js";
 import { fillOf } from "./wb-draw.js";
 import { safeHref, webHref, typedHref } from "./links.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
@@ -69,67 +69,28 @@ export function initBoardMore(X) {
   function addRow(id, at = null) {
     const it = item(id);
     if (!it) return false;
-    const rows = square(rowsOf(it), colsOf(it));
-    if (rows.length >= TABLE_MAX.rows) { toast(`A table has at most ${TABLE_MAX.rows} rows`); return false; }
-    const grid = tableGrid(it), rh = grid.wraps ? (TABLE_ROW * grid.size) / 14 : it.h / rows.length;
-    const i = at ?? rows.length;
-    rows.splice(i, 0, Array(colsOf(it)).fill(""));
-    return setTable(id, { rows, h: Math.round(it.h + rh), fills: shiftFills(it.fills, "r", i, 1) }, "Add row");
+    if (rowsOf(it).length >= TABLE_MAX.rows) { toast(`A table has at most ${TABLE_MAX.rows} rows`); return false; }
+    return setTable(id, tableWith(it, "r", at ?? rowsOf(it).length, 1), "Add row");
   }
   function addCol(id, at = null) {
     const it = item(id);
     if (!it) return false;
-    const cols = colsOf(it);
-    if (cols >= TABLE_MAX.cols) { toast(`A table has at most ${TABLE_MAX.cols} columns`); return false; }
-    const cw = it.w / cols;
-    const i = at ?? cols;
-    const rows = square(rowsOf(it), cols).map((r) => { const n = r.slice(); n.splice(i, 0, ""); return n; });
-    const heat = (it.heat || []).map((c) => (c >= i ? c + 1 : c));
-    return setTable(id, { rows, w: Math.round(it.w + cw), ...widths(it, (list) => list.splice(i, 0, cw)), fills: shiftFills(it.fills, "c", i, 1), heat: heat.length ? heat : null }, "Add column");
+    if (colsOf(it) >= TABLE_MAX.cols) { toast(`A table has at most ${TABLE_MAX.cols} columns`); return false; }
+    return setTable(id, tableWith(it, "c", at ?? colsOf(it), 1), "Add column");
   }
   function delRow(id, i) {
     const it = item(id);
-    if (!it) return;
-    const rows = square(rowsOf(it), colsOf(it));
-    if (i >= rows.length) return;
-    if (rows.length < 2) { toast("A table keeps one row at least"); return; }
-    const rh = tableGrid(it).rows[i];
-    rows.splice(i, 1);
+    if (!it || i >= rowsOf(it).length) return;
+    if (rowsOf(it).length < 2) { toast("A table keeps one row at least"); return; }
     M.cell = null;
-    setTable(id, { rows, h: Math.round(it.h - rh), fills: shiftFills(it.fills, "r", i, -1) }, "Delete row");
+    setTable(id, tableWith(it, "r", i, -1), "Delete row");
   }
   function delCol(id, i) {
     const it = item(id);
-    if (!it) return;
-    const cols = colsOf(it);
-    if (i >= cols) return;
-    if (cols < 2) { toast("A table keeps one column at least"); return; }
-    const cw = tableGrid(it).cols[i];
-    const rows = square(rowsOf(it), cols).map((r) => r.filter((_, c) => c !== i));
-    const heat = (it.heat || []).filter((c) => c !== i).map((c) => (c > i ? c - 1 : c));
+    if (!it || i >= colsOf(it)) return;
+    if (colsOf(it) < 2) { toast("A table keeps one column at least"); return; }
     M.cell = null;
-    setTable(id, { rows, w: Math.round(it.w - cw), ...widths(it, (list) => list.splice(i, 1)), fills: shiftFills(it.fills, "c", i, -1), heat: heat.length ? heat : null }, "Delete column");
-  }
-  // The column widths after a column added or taken away, in a table that has its own.
-  function widths(it, change) {
-    const grid = tableGrid(it);
-    if (!grid.wraps) return {};
-    const cols = grid.cols.map((w) => Math.max(1, Math.round(w)));
-    change(cols);
-    return { cols };
-  }
-  // The fills of the cells after a row or column added (d 1) or taken away (d -1) at i.
-  function shiftFills(fills, axis, i, d) {
-    if (!fills) return null;
-    const out = {};
-    for (const [k, v] of Object.entries(fills)) {
-      let [r, c] = k.split(",").map(Number);
-      const n = axis === "r" ? r : c;
-      if (d < 0 && n === i) continue;
-      if (n >= i + (d < 0 ? 1 : 0)) { if (axis === "r") r += d; else c += d; }
-      out[`${r},${c}`] = v;
-    }
-    return Object.keys(out).length ? out : null;
+    setTable(id, tableWith(it, "c", i, -1), "Delete column");
   }
 
   // A new table: three columns, three rows, "Column" across the top; the first cell opens for typing.

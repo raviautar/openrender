@@ -70,6 +70,9 @@ export function sourceNote(r) {
   return m ? m[0].toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".") : null;
 }
 
+// A source with more rows than a dashboard takes, as what is said with a file made of it.
+export const cutRows = (id, n) => ({ what: `The rows of ${id} after the first ${n.toLocaleString("en-US")}`, why: "there are more than came in, so a total of these isn't the whole" });
+
 // The docs of a page that leaves as a file: only the sources it asked for, or names in its code ("budget", 'a budget'). A
 // source nobody sees on the page would go along in its text, with whatever is in it. asked: a Set of ids.
 export function docsToSend(docs, asked) {

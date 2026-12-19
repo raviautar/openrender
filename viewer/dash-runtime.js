@@ -122,24 +122,38 @@
   }
 
   // An answer that isn't rows is a value: for a loader, or read by the page itself. One nobody reads is said in the check.
+  // Rows that are cut are said there too, unless the page looks whether they are.
   const valueRead = new Set();
-  function watchValue(id, r) {
-    if (!r || r.value === undefined) return r;
-    const v = r.value;
-    return Object.defineProperty({ ...r }, "value", { enumerable: true, get() { valueRead.add(id); return v; } });
+  let cutRead = false, inside = 0;
+  function watched(id, r) {
+    if (!r || (r.value === undefined && !r.truncated)) return r;
+    const v = r.value, out = { ...r };
+    if (v !== undefined) Object.defineProperty(out, "value", { enumerable: true, get() { valueRead.add(id); return v; } });
+    if (r.truncated) Object.defineProperty(out, "truncated", { enumerable: true, get() { if (!inside) cutRead = true; return true; } });
+    return out;
   }
   function data(id) {
     id = String(id);
     if (reading) reading.ids.add(id);
-    if (calcs.has(id)) { if (tracking) tracking.add(id); return calcResult(id); }
+    if (calcs.has(id)) { if (tracking) tracking.add(id); return watched(id, calcResult(id)); }
     if (!datasets[id]) return { status: "missing", data: [], columns: [], message: `no source ${id}`, refreshing: false, truncated: false };
     if (tracking) tracking.add(id);
     request(id);
-    return watchValue(id, results.get(id)) || loadingResult();
+    return watched(id, results.get(id)) || loadingResult();
   }
 
   // A calc's value, worked out again when an input changed, or something else its fn read: the filters, or a source it
   // doesn't name in its inputs.
+  // Each run gets lists of its own, so sorting one moves nothing for anybody else. The rows in them are the rows
+  // themselves: a calc may pick one and another look for it. Rows it changes are remembered as they were (c.was), and
+  // its next run starts from that.
+  const isRow = (v) => { if (!v || typeof v !== "object" || Array.isArray(v)) return false; const p = Object.getPrototypeOf(v); return p === null || Object.getPrototypeOf(p) === null; };
+  const differs = (a, b) => { const k = Object.keys(a); return k.length !== Object.keys(b).length || k.some((x) => !Object.is(a[x], b[x])); };
+  function runFresh(c, key) {
+    const was = (c.was ||= new WeakMap()), before = [];
+    const given = key.map((v) => (Array.isArray(v) ? v.map((x) => { if (!isRow(x)) return x; if (was.has(x)) return { ...was.get(x) }; before.push([x, { ...x }]); return x; }) : v));
+    try { return c.fn(...given); } finally { for (const [x, old] of before) if (differs(x, old)) was.set(x, old); }
+  }
   const filterKey = () => JSON.stringify({ ...defaults, ...setVals });
   const sameRead = ([i, was]) => { const r = data(i); return r.status === was.status && (r.status !== "ok" || Object.is(r.data, was.data)); };
   function calcResult(id) {
@@ -160,7 +174,7 @@
         ranAgain(by);
         reading = { filters: false, ids: new Set() };
         try {
-          const v = c.fn(...key);
+          const v = runFresh(c, key);
           c.cache = { status: "ok", data: v, columns: Array.isArray(v) && v[0] && typeof v[0] === "object" ? Object.keys(v[0]) : [], message: null };
         } catch (e) {
           c.cache = bad(e && e.message ? e.message : String(e));
@@ -173,7 +187,8 @@
         c.reads = [...read.ids].map((i) => { const r = data(i); return [i, { status: r.status, data: r.data }]; });
       }
       // rows on their way again, or cut, are so for what is worked out from them too
-      return c.cache.status === "ok" ? { ...c.cache, refreshing: ins.some((r) => !!r.refreshing), truncated: ins.some((r) => !!r.truncated) } : c.cache;
+      inside++;
+      try { return c.cache.status === "ok" ? { ...c.cache, refreshing: ins.some((r) => !!r.refreshing), truncated: ins.some((r) => !!r.truncated) } : c.cache; } finally { inside--; }
     } finally { reading = outer; c.busy = false; }
   }
 
@@ -307,15 +322,17 @@
   const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
   // region=EMEA;year=2026 as [["region", "EMEA"], ["year", "2026"]]; a ; or & with no name= after it is part of the value (R&D)
   const whereOfRow = (where) => where.split(/[;&](?=[^=;&]+=)/).map((p) => { const k = p.indexOf("="); return k > 0 ? [p.slice(0, k).trim(), p.slice(k + 1).trim()] : null; }).filter(Boolean);
+  const holds = (r, conds) => conds.every(([c, v]) => { const x = String(r[c] ?? "").trim(); return x === v || x === decoded(v); });
   function rowIndex(el, rows) {
     const where = el.getAttribute("data-where"), row = el.getAttribute("data-row");
     if (row != null && row !== "") { const i = Number(row); return Number.isInteger(i) && i >= 0 && i < rows.length ? i : -1; }
     if (where) {
       const conds = whereOfRow(where);
-      return rows.findIndex((r) => conds.every(([c, v]) => { const x = String(r[c] ?? "").trim(); return x === v || x === decoded(v); }));
+      return rows.findIndex((r) => holds(r, conds));
     }
     return rows.length === 1 ? 0 : -1;
   }
+  const fitting = (el, rows) => { const conds = el.getAttribute("data-row") ? [] : whereOfRow(el.getAttribute("data-where") || ""); return conds.length ? rows.filter((r) => holds(r, conds)).length : 0; };
   const isFigure = (el) => el.hasAttribute("data-field") || (!["TABLE", "TBODY", "THEAD", "TR", "UL", "OL", "SELECT", "svg"].includes(el.tagName) && !el.querySelector("svg, canvas, table, div, p, li, tr"));
 
   // A marked table's cells: each <td> under a <th data-field> in a row whose key is one row's of the data, as the data
@@ -362,13 +379,29 @@
       return (last = left.splice(best, 1)[0]);   // the next row of this key is another one
     };
   }
+  // A table's headings by column: with more than one line of them, or a cell across several, the lowest that names a
+  // field, else the lowest.
+  function headsOf(t) {
+    const heads = Array.from(t.querySelectorAll("thead th, tr:first-child th")), lines = Array.from(t.querySelectorAll("thead tr"));
+    const span = (c, a) => Math.max(1, Math.min(1000, Number(c.getAttribute(a)) || 1));
+    if (lines.length < 2 && !heads.some((h) => span(h, "colspan") > 1)) return heads;
+    const grid = [];   // line -> column -> its cell
+    (lines.length ? lines : [heads[0].parentElement]).forEach((tr, y) => {
+      let x = 0;
+      for (const c of Array.from(tr.children)) {
+        while (grid[y]?.[x]) x++;
+        for (let j = 0; j < span(c, "rowspan") && y + j < (lines.length || 1); j++) for (let i = 0; i < span(c, "colspan"); i++) (grid[y + j] ||= [])[x + i] = c;
+        x += span(c, "colspan");
+      }
+    });
+    return Array.from({ length: Math.max(...grid.map((l) => l.length)) }, (_, x) => { const col = grid.map((l) => l[x]).filter(Boolean).reverse(); return col.find((c) => c.getAttribute("data-field")) || col[0]; });
+  }
   function markTables() {
     for (const t of document.querySelectorAll("#dash-root table[data-source]")) {
       if (!visible(t)) continue;
       const src = sourceOf(t);
       const keyCols = (t.getAttribute("data-row-key") || "").split(",").map((s) => s.trim()).filter(Boolean);
-      const heads = Array.from(t.querySelectorAll("thead th, tr:first-child th"));
-      const fields = heads.map((th) => ({ th, field: th.getAttribute("data-field"), source: th.getAttribute("data-source") || src }));
+      const fields = headsOf(t).map((th) => ({ th, field: th?.getAttribute("data-field"), source: th?.getAttribute("data-source") || src }));
       const found = new Map();   // source -> {rows, take}
       const finder = (source) => { let f = found.get(source); if (!f) { const rows = rowsOf(data(source)); found.set(source, (f = { rows, take: keyCols.length ? rowFinder(rows, keyCols) : () => -1 })); } return f; };
       for (const tr of t.querySelectorAll("tbody tr")) {
@@ -392,7 +425,7 @@
           const idx = rowFor(f.source);
           if (idx < 0) { td.removeAttribute("data-oa-field"); tableCells.delete(td); return; }
           td.setAttribute("data-oa-field", f.field);
-          tableCells.set(td, { source: f.source, field: f.field, row: idx, key: keys[keys.length - 1], th: f.th });
+          tableCells.set(td, { source: f.source, field: f.field, row: idx, key: keys[keys.length - 1], th: f.th, named: attr != null && keyCols.includes(f.field) });
         });
       }
     }
@@ -431,6 +464,11 @@
       el.classList.toggle("oa-box", !isFigure(el));
     }
     for (const td of root.querySelectorAll("td[data-oa-field]")) td.classList.add("oa-cell");
+    if (sel) {
+      // what is picked says what it says now, without asking for the panel again
+      const info = sel.el.isConnected ? infoOf(sel.el) : null;
+      if (!info || ["value", "shown", "row", "off"].some((k) => info[k] !== sel.info[k])) { if (info) sel.info = info; post({ t: "repick", info }); }
+    }
     placeSel();
     if (mode === "pencil") markEditable();
   }
@@ -461,11 +499,12 @@
   // uses). With another value the source says so, as a source that didn't load does, until the value is back.
   const savedWith = copyOf({ ...defaults, ...setVals });
   const held = new Set();
+  const asText = (v) => (Array.isArray(v) ? v.map(asText) : v == null ? null : String(v));   // a picker gives 2024 as "2024"
   function holdStatic() {
     if (!STATIC) return;
     const now = { ...defaults, ...setVals };
     for (const [id, names] of Object.entries(INIT.filters || {})) {
-      const off = names.filter((n) => JSON.stringify(now[n] ?? null) !== JSON.stringify(savedWith[n] ?? null));
+      const off = names.filter((n) => JSON.stringify(asText(now[n])) !== JSON.stringify(asText(savedWith[n])));
       if (off.length) {
         held.add(id);
         receive(id, { status: "loading" });
@@ -781,14 +820,22 @@
     return m ? { k: 1e3, t: m[1].startsWith("th") ? 1e3 : 1e12, m: 1e6, b: 1e9 }[m[1][0]] : 0;
   });
 
+  // The unit a name says outright, as its last word: revenue_k, sales_mln. Not distance_m, which may be metres, nor
+  // 401k. A value too big to be in that unit (5,000,000 in sales_mln) is taken as it stands.
+  const inUnitBelow = kept((name) => {
+    const m = /(?:^|[^a-z\d])(k|thousands?|mln|millions?|bn|billions?)$/.exec(name.replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase());
+    return m ? { k: 1e4, t: 1e4, m: 1e6, b: 1e9 }[m[1][0]] : 0;
+  });
+
   // Whether a number is what one of the readings says. about: {name, wide()}, wide being whether its column has values
   // past 1: a share is kept as 0.34 or as 34, so 0.45% is right for 0.45 only where the column is in percents.
   function isNumber(reads, value, about) {
-    const unit = about.name ? nameUnit(about.name) : 0;
+    const unit = about.name ? nameUnit(about.name) : 0, outright = about.name && Math.abs(value) < inUnitBelow(about.name);
+    const percents = /pct|perc/i.test(about.name || "");
     const is = ({ n, lo, hi }, x) => { const eps = 1e-9 * Math.abs(x) + 1e-15; return x >= n - lo - eps && x <= n + hi + eps; };
     return reads.some((r) => {
-      const by = r.pct && (Math.abs(value) >= 1 || /pct|perc/i.test(about.name || "") || (about.wide && about.wide())) ? [...r.by, 1] : r.by;
-      const values = unit && r.size >= 1e3 ? [value, value * unit] : [value];
+      const by = !r.pct ? r.by : percents && (Math.abs(value) > 1 || (about.wide && about.wide())) ? [1] : Math.abs(value) >= 1 || percents || (about.wide && about.wide()) ? [...r.by, 1] : r.by;
+      const values = unit && r.size >= 1e3 ? (outright ? [value * unit] : [value, value * unit]) : [value];
       return values.some((v) => by.some((f) => r.signs.some((s) => r.amounts.some((a) => is(a, (s * v) / f)))));
     });
   }
@@ -1039,7 +1086,12 @@
       const none = !shown || NONE.test(clean(shown));
       let value, rows = null;
       if (field == null) {
-        if (!isFigure(el) || Array.isArray(r.data) || (r.data && typeof r.data === "object")) continue;
+        if (!isFigure(el) || Array.isArray(r.data)) continue;
+        if (isRow(r.data) && calcs.has(src)) {
+          const one = readNumbers(clean(shown));
+          if (one.length === 1 && one[0].alone && !fits(el, shown, r.data, { source: src })) out.push({ where: whereOf(el), problem: `shows "${shown.slice(0, 60)}" and none of ${src}'s values is that: name the one it shows with data-field`, source: src });
+        }
+        if (r.data && typeof r.data === "object") continue;
         value = r.data;
       } else {
         rows = rowsOf(r);
@@ -1051,7 +1103,8 @@
         value = rows[i][field];
       }
       if (!shown && blankIsDrawn(el)) continue;
-      if (!fits(el, shown, value, { rows, source: src, field })) out.push({ where: whereOf(el), problem: `shows ${shown ? `"${shown.slice(0, 60)}"` : "nothing"} but ${src}${field ? `.${field}` : ""} is ${said(value)}`, source: src, field, shown, value, el });
+      const of = field == null ? 0 : fitting(el, rows);
+      if (!fits(el, shown, value, { rows, source: src, field })) out.push({ where: whereOf(el), problem: `shows ${shown ? `"${shown.slice(0, 60)}"` : "nothing"} but ${src}${field ? `.${field}` : ""} is ${said(value)}${of > 1 ? ` (the first of ${of} rows with ${el.getAttribute("data-where")})` : ""}`, source: src, field, shown, value, el });
     }
     const rowsIn = new Map();   // source -> its rows
     for (const td of root.querySelectorAll("td[data-oa-field]")) {
@@ -1061,12 +1114,12 @@
       const rows = rowsIn.get(c.source), row = rows[c.row];
       if (!row) continue;
       const shown = shownOf(td);
-      if (!shown && blankIsDrawn(td)) continue;
+      if ((!shown && blankIsDrawn(td)) || c.named) continue;   // a row with data-key may show its key under another name
       if (!fits(td, shown, row[c.field], { ...c, rows })) out.push({ where: whereOf(td), problem: `a cell shows ${shown ? `"${shown.slice(0, 60)}"` : "nothing"} but ${c.source}.${c.field} for ${c.key.join(", ")} is ${said(row[c.field])}`, source: c.source, field: c.field, shown, value: row[c.field], el: td });
     }
     for (const t of root.querySelectorAll("table[data-source][data-row-key]")) {
       if (!visible(t)) continue;
-      const heads = Array.from(t.querySelectorAll("thead th, tr:first-child th")).map((th) => th.getAttribute("data-field"));
+      const heads = headsOf(t).map((th) => th?.getAttribute("data-field"));
       const keyCols = t.getAttribute("data-row-key").split(",").map((s) => s.trim());
       for (const k of keyCols) if (!heads.includes(k) && !t.querySelector("tbody tr[data-key]")) out.push({ where: whereOf(t), problem: `data-row-key names ${k}, but no <th data-field="${k}">`, source: sourceOf(t) });
     }
@@ -1101,6 +1154,7 @@
       const r = results.get(id);
       sources[id] = { status: r ? r.status : "loading", rows: r && Array.isArray(r.data) ? r.data.length : r && r.status === "ok" ? 1 : 0, ...(r && r.message ? { message: r.message } : {}), ...(r && r.value !== undefined && !(r.data && r.data.length) ? { value: true } : {}) };
       if (r && r.status === "ok" && r.value !== undefined && !loaders.has(id) && !valueRead.has(id)) problems.push({ what: `the source ${id} came back as a value, not rows, and nothing reads it: make rows of it with dash.loader('${id}', {fn})`, where: `datasets/${id}` });
+      if (r && r.status === "ok" && r.truncated && !cutRead) problems.push({ what: `the source ${id} has more rows than the ${(Array.isArray(r.data) ? r.data.length : 0).toLocaleString("en-US")} that came, so a total of them is too low: ask it for fewer rows, or say on the page that some are missing (dash.data('${id}').truncated)`, where: `datasets/${id}` });
       if (r && r.status === "error") problems.push({ what: `the source ${id} didn't load: ${r.message || "no message"}`, where: `datasets/${id}` });
     }
     for (const [id, c] of calcs) { sources[id] = sources[id] || { status: c.cache ? c.cache.status : "unused", calc: true, ...(c.cache && c.cache.message ? { message: c.cache.message } : {}) }; }
@@ -1180,19 +1234,19 @@
       const c = tableCells.get(el);
       const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
       const raw = rows[c.row] && rows[c.row][c.field];
-      return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(raw), shown: base.text, ...(rows[c.row] && !(!base.text && blankIsDrawn(el)) && !fits(el, shownOf(el), raw, { ...c, rows }) ? { off: true } : {}) };
+      return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(raw), shown: base.text, ...(rows[c.row] && !c.named && !(!base.text && blankIsDrawn(el)) && !fits(el, shownOf(el), raw, { ...c, rows }) ? { off: true } : {}) };
     }
     const src = sourceOf(el);
     if (src && isFigure(el)) {
       const field = el.getAttribute("data-field");
       const r = calcs.has(src) ? calcResult(src) : results.get(src);
-      let value = base.text, row = null, key = null, off = false;
+      let value = null, row = null, key = null, off = false;   // no value: nothing in the data is tied to it
       if (r && r.status === "ok") {
         if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && Object.hasOwn(rows[row], field)) { value = valueText(rows[row][field]); off = !!base.text && !fits(el, shownOf(el), rows[row][field], { rows, source: src, field }); } }
         else if (!Array.isArray(r.data)) { value = valueText(r.data); off = !!base.text && !(r.data && typeof r.data === "object") && !fits(el, shownOf(el), r.data, { source: src }); }
       }
       if (el.getAttribute("data-where")) key = whereOfRow(el.getAttribute("data-where")).map(([, v]) => decoded(v));
-      return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text, ...(off ? { off: true } : {}) };
+      return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text, ...(value == null && r && r.status === "ok" ? { untied: true } : {}), ...(off ? { off: true } : {}) };
     }
     if (src) return { ...base, kind: el.tagName === "TABLE" ? "table" : "chart", source: src, field: null, value: null };
     return { ...base, kind: "element", tag: el.tagName.toLowerCase() };
@@ -1464,14 +1518,11 @@
     select(null, { quiet: true });
     for (const s of document.querySelectorAll("#dash-root section[hidden], #dash-root [role='tabpanel'][hidden]")) { s.removeAttribute("hidden"); unhidden.push(s); }
     try { window.dispatchEvent(new Event("beforeprint")); } catch {}
-    // When the oldest of the numbers was loaded, not when it is printed.
-    const times = [...raws.values()].map((r) => Date.parse(r?.at)).filter(Number.isFinite);
-    if (times.length) {
-      printFoot = document.createElement("div");
-      printFoot.className = "oa-ui oa-print-foot";
-      printFoot.textContent = `Data as of ${new Date(Math.min(...times)).toLocaleString()}`;
-      rootEl()?.append(printFoot);
-    }
+    printFoot = document.createElement("div");
+    printFoot.className = "oa-ui oa-print-foot";
+    const times = [...raws.values()].map((x) => Date.parse(x?.at)).filter((x) => !Number.isNaN(x));
+    printFoot.textContent = `Printed ${new Date().toLocaleString()}.${times.length ? ` Data loaded ${new Date(Math.min(...times)).toLocaleString()}.` : ""}`;
+    rootEl()?.append(printFoot);
     rerunAll();
     const t0 = Date.now();
     const wait = () => { if (busy() && Date.now() - t0 < 20000) { setTimeout(wait, 120); return; } setTimeout(() => {

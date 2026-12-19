@@ -71,7 +71,7 @@ test("the board shows a total where there are two stickers or more, and it follo
 });
 
 test("an agent reads the votes with the board, and nothing about them when there are none", async () => {
-  const tools = makeBoardTools({ artifactLink: () => "x", agent: () => "A", ToolError: Error, client: { call: async (_m, url) => (url.endsWith("/board") ? { board: net.board } : url.endsWith("/versions") ? [] : { id: "x1", type: "whiteboard", title: "T" }) } });
+  const tools = makeBoardTools({ artifactLink: () => "x", agent: () => "A", ToolError: Error, client: { call: async (_m, url) => (url.split("?")[0].endsWith("/board") ? { board: net.board } : url.endsWith("/versions") ? [] : { id: "x1", type: "whiteboard", title: "T" }) } });
   net.board = board();
   const read = async (page) => JSON.parse(await tools.handlers.get_whiteboard({ id: "x1", page }));
   assert.deepEqual((await read("p1")).votes[0], { id: "b", what: "Write the guide", votes: 3, against: 1, stickers: "1 dot, 1 heart, 1 star, 1 thumbs down" });

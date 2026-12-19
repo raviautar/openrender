@@ -108,7 +108,8 @@ test("arrays: summaries, grouping, bins, bisect", () => {
   assert.equal(d3.rollup(rows, (v) => v.length, (d) => d.k).get("b"), 1);
   assert.equal(d3.index(rows.slice(0, 2), (d) => d.k).get("b").v, 2);
   assert.deepEqual(plain(d3.groups(rows, (d) => d.k).map(([k, v]) => [k, v.length])), [["a", 2], ["b", 1]]);
-  assert.deepEqual(plain(d3.bin()([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).map((b) => b.length)), [1, 2, 2, 2, 3]);
+  // counted: 0-2 holds the 1, 2-4 the 2 and 3, and so on; 10-12 holds the 10
+  assert.deepEqual(plain(d3.bin()([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).map((b) => b.length)), [1, 2, 2, 2, 2, 1]);
   assert.deepEqual(plain(d3.range(0, 1, 0.25)), [0, 0.25, 0.5, 0.75]);
   assert.deepEqual(plain(Array.from(d3.cumsum([1, 2, 3]))), [1, 3, 6]);
   assert.equal(d3.bisector((d) => d.x).left([{ x: 1 }, { x: 3 }], 2), 1);
@@ -244,4 +245,132 @@ test("time: weeks, quarters and microseconds both ways; a date that can't be rea
   assert.equal(p("%Y-%U", "2024-10"), "2024-03-10");
   assert.equal(p("%Y-Q%q", "2024-Q3"), "2024-07-01");
   for (const spec of ["%b %d", "%A %-d %B", "%a %H:%M", "%G-W%V", "%x", "%j %U %W %q"]) assert.equal(typeof d3.timeFormat(spec)(new Date("nope")), "string");
+});
+
+const bars = (b) => b.map((x) => `${x.x0}-${x.x1}: ${x.length}`).join(", ");
+
+test("a histogram's top value on a round number has a bar of its own", () => {
+  // counted by hand: three fours, two fives
+  assert.equal(bars(d3.bin()([1, 2, 2, 3, 4, 4, 4, 5, 5])), "1-2: 1, 2-3: 2, 3-4: 1, 4-5: 3, 5-6: 2");
+  assert.deepEqual(plain(d3.bin().thresholds(12)(d3.range(1, 13)).map((b) => b.length)), Array(12).fill(1));
+  const scores = d3.bin().thresholds(10)([5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 100, 100, 100]);
+  assert.equal(bars(scores.slice(-2)), "90-100: 1, 100-110: 3");
+  // steps below one, and a top of zero: as d3 gives them
+  assert.equal(bars(d3.bin().thresholds(5)([0.1, 0.2, 0.3, 0.4, 0.5, 0.5])), "0.1-0.2: 1, 0.2-0.3: 1, 0.3-0.4: 1, 0.4-0.5: 1, 0.5-0.6: 2");
+  assert.equal(bars(d3.bin()([-5, -4, -4, -1, 0, 0]).slice(-2)), "-1-0: 1, 0-1: 2");
+  // a top between two steps needs no bar more
+  assert.equal(bars(d3.bin()([1, 2, 2, 3, 4.5])), "1-2: 1, 2-3: 2, 3-4: 1, 4-5: 1");
+  // in a domain or with thresholds of the page's own the top stays in the last bar
+  assert.equal(bars(d3.bin().domain([0, 20]).thresholds(2)([5, 15, 20, 20])), "0-10: 1, 10-20: 3");
+  assert.equal(bars(d3.bin().thresholds([0, 10, 20])([0, 15, 20])), "0-10: 1, 10-20: 2");
+  assert.equal(d3.bin()([]).length, 0);
+});
+
+test("a histogram's bars are equally wide, and blanks don't decide how many there are", () => {
+  // as d3 gives it; counted by hand: 6 7 | 16 | 22 24 | 32 34
+  assert.equal(bars(d3.bin().thresholds(4)([6, 7, 16, 22, 24, 32, 34])), "0-10: 2, 10-20: 1, 20-30: 2, 30-40: 2");
+  const list = [1, 2, 3, 4.5];
+  assert.equal(bars(d3.bin()([...list, ...Array(60).fill(null)])), bars(d3.bin()(list)));
+});
+
+test("a date in another format is null, as d3 gives it, so the next format can be tried", () => {
+  const p = (spec, text) => d3.utcParse(spec)(text)?.toISOString() ?? null;
+  for (const [spec, text] of [["%Y%m%d", "2024-01-05"], ["%Y%m%d", "2024-12-31"], ["%Y%m", "2024-01"], ["%Y %m %d", "2024-01-05"], ["%b %d %Y", "May 2024"],
+    ["%s", "2024-01-05"], ["%Q", "2024-01-05"], ["%Y-W%V", "2024-W54"], ["%Y-W%V", "2024-W00"], ["%Y-%m-%d", "2024--1-05"]]) assert.equal(p(spec, text), null, `${spec} on ${text}`);
+  const either = (s) => (d3.utcParse("%Y%m%d")(s) || d3.utcParse("%Y-%m-%d")(s)).toISOString().slice(0, 10);
+  assert.deepEqual(["20240105", "2024-01-05"].map(either), ["2024-01-05", "2024-01-05"]);
+  assert.equal(p("%b %d %Y", "Jan  5 2024"), "2024-01-05T00:00:00.000Z");
+  assert.equal(p("%d %B %Y", "5\u00a0January 2024"), "2024-01-05T00:00:00.000Z");
+  // 1,704,412,800 seconds after 1970 is 5 January 2024; a day before 1970 is 31 December 1969
+  assert.equal(p("%s", "1704412800"), "2024-01-05T00:00:00.000Z");
+  assert.equal(p("%s.%L", "1704412800.250"), "2024-01-05T00:00:00.250Z");
+  assert.equal(p("%Q", "-86400000"), "1969-12-31T00:00:00.000Z");
+});
+
+test("a date with a week and a day's name, a short zone, or the locale's own form is read as d3 reads it", () => {
+  const p = (spec, text) => d3.utcParse(spec)(text)?.toISOString() ?? null;
+  // from a calendar: week 1 of 2024 from Monday is 1 to 7 January, from Sunday 7 to 13 January
+  assert.equal(p("%Y %W %a", "2024 1 Sun"), "2024-01-07T00:00:00.000Z");
+  assert.equal(p("%Y %W %a", "2024 1 Mon"), "2024-01-01T00:00:00.000Z");
+  assert.equal(p("%Y %U %A", "2024 1 Saturday"), "2024-01-13T00:00:00.000Z");
+  assert.equal(p("%a %Y-%m-%d", "Fri 2024-01-05"), "2024-01-05T00:00:00.000Z");
+  // ten o'clock two hours east of Greenwich is eight there
+  assert.equal(p("%Y-%m-%d %H:%M%Z", "2024-01-05 10:00+02"), "2024-01-05T08:00:00.000Z");
+  assert.equal(p("%Y-%m-%d %H:%M%Z", "2024-01-05 10:00-03:30"), "2024-01-05T13:30:00.000Z");
+  assert.equal(p("%x", "1/5/2024"), "2024-01-05T00:00:00.000Z");
+  assert.equal(p("%c", "1/5/2024, 1:05:06 PM"), "2024-01-05T13:05:06.000Z");
+  assert.equal(p("%H %X", "1 1:05:06 AM"), "1900-01-01T01:05:06.000Z");
+  assert.equal(p("%g-W%V", "24-W02"), "2024-01-08T00:00:00.000Z");
+  assert.equal(p("%%x %Y", "%x 2024"), "2024-01-01T00:00:00.000Z");
+});
+
+test("a tick count of null is the default of 10, on every scale and on an axis", () => {
+  const day = (m, d) => new Date(Date.UTC(2024, m, d));
+  const scales = [d3.scaleLinear([0, 2e6], [200, 0]), d3.scaleLog([1, 1000], [0, 1]), d3.scaleUtc([day(0, 3), day(10, 3)], [0, 1]), d3.scaleTime([day(0, 3), day(10, 3)], [0, 1]), d3.scaleSequential([0, 50], String)];
+  for (const s of scales) {
+    assert.ok(s.ticks(null).length > 5);
+    assert.deepEqual(plain(s.ticks(null)), plain(s.ticks(10)));
+    assert.deepEqual(plain(s.ticks(10).map(s.tickFormat(null))), plain(s.ticks(10).map(s.tickFormat(10))));
+    assert.deepEqual(plain(s.copy().nice(null).domain()), plain(s.copy().nice(10).domain()));
+  }
+  assert.deepEqual(plain(d3.scaleLinear([3, 97], [0, 1]).nice(null).domain()), [0, 100]);
+  const g = d3.create("svg").append("g").call(d3.axisLeft(scales[0]).ticks(null, "s"));
+  assert.deepEqual(plain(g.selectAll("text").nodes().map((n) => n.textContent)), ["0.0M", "0.2M", "0.4M", "0.6M", "0.8M", "1.0M", "1.2M", "1.4M", "1.6M", "1.8M", "2.0M"]);
+  g.call(d3.axisLeft(scales[0]).ticks(null, "s").tickValues([1.5e6]));
+  assert.equal(g.select("text").text(), "1.5M");
+});
+
+test("a log scale is read backwards at every spot, not only at whole powers", () => {
+  const l = d3.scaleLog([1e3, 1e6], [0, 300]);
+  // half way between 10^3 and 10^6 is 10^4.5
+  assert.equal(Math.round(l.invert(150) * 10) / 10, 31622.8);
+  assert.deepEqual([0, 100, 200, 300].map(l.invert), [1e3, 1e4, 1e5, 1e6]);
+  for (const v of [1234, 50000, 987654]) assert.ok(Math.abs(l.invert(l(v)) / v - 1) < 1e-9);
+  const below = d3.scaleLog([-1e6, -1e3], [0, 300]);
+  assert.equal(Math.round(below.invert(150) * 10) / 10, -31622.8);
+});
+
+test("profit and loss stack away from zero, each on its own side", () => {
+  const pairs = (st) => plain(st.map((s) => s.map((p) => [p[0], p[1]])));
+  const rows = [{ profit: 10, cost: -4, tax: -1 }, { profit: 0, cost: 3, tax: 2 }];
+  const s = d3.stack().keys(["profit", "cost", "tax"]);
+  s.offset(d3.stackOffsetDiverging);
+  // by hand: 10 up from zero; 4 down from zero, then 1 more. Second row: nothing, 3 up, 2 more
+  assert.deepEqual(pairs(s(rows)), [[[0, 10], [0, 0]], [[-4, 0], [0, 3]], [[-5, -4], [3, 5]]]);
+  assert.equal(s(rows)[1][0].data, rows[0]);
+  assert.deepEqual(pairs(d3.stack().keys(["profit", "cost"]).order([1, 0]).offset(d3.stackOffsetDiverging)([{ profit: -2, cost: -3 }])), [[[-5, -3]], [[-3, 0]]]);
+  assert.deepEqual(pairs(d3.stack().keys([]).offset(d3.stackOffsetDiverging)(rows)), []);
+});
+
+test("a setter given undefined sets it and never answers with the old value, so a missing name isn't passed over", () => {
+  const s = d3.stack().keys(["a"]);
+  assert.equal(s.offset(d3.noSuchOffset), s);
+  assert.throws(() => s([{ a: 1 }]));
+  assert.throws(() => s.order(d3.noSuchOrder));
+  assert.equal(d3.stack().keys(["a"]).offset(null).order(null)([{ a: 1 }])[0][0][1], 1);
+  assert.throws(() => d3.scaleLinear().domain(undefined));
+  assert.throws(() => d3.scaleOrdinal().domain(undefined));
+  // as d3 gives it: no sort at all is the order of the rows
+  assert.deepEqual(plain(d3.pie().sort(undefined)([1, 2, 3]).map((a) => a.index)), [0, 1, 2]);
+  const ax = d3.axisLeft(d3.scaleLinear());
+  assert.equal(ax.tickFormat(undefined).tickValues(undefined), ax);
+  // a curve that isn't here is drawn straight, through the same points
+  const pts = [[0, 0], [10, 5], [20, 0]];
+  assert.equal(d3.line().curve(d3.curveNatural)(pts), "M0,0L10,5L20,0");
+  assert.equal(d3.area().curve(d3.curveNatural).y0(0)(pts), d3.area().y0(0)(pts));
+});
+
+test("a text that counts up to another ends as that text", () => {
+  const end = (a, b) => d3.interpolate(a, b)(1);
+  for (const [a, b] of [["$1,050", "$2,050"], ["$1,050", "$1,050"], ["3.50", "3.50"], ["$0", "$1,050"], ["", "2,050"], ["$1,200", "$2,050"], ["3.40", "3.50"]]) assert.equal(end(a, b), b, `${a} to ${b}`);
+  assert.equal(d3.interpolate("$1,050", "$3,050")(0.5), "$2,050");
+  assert.equal(d3.interpolate("a 10 b 20", "a 20 b 20 c 5")(0.5), "a 15 b 20 c 5");
+  assert.equal(d3.interpolateString("translate(0,0)", "translate(10,20)")(0.5), "translate(5,10)");
+});
+
+test("line and area: defined may answer with any value, not only true and false", () => {
+  const rows = [5, 6, null, 7, 8].map((v) => ({ v }));
+  const x = (d, i) => i * 10, v = (d) => d.v;
+  assert.equal(d3.line().defined(v).x(x).y(v)(rows), "M0,5L10,6M30,7L40,8");
+  assert.equal(d3.area().defined(v).x(x).y0(0).y1(v)(rows), "M0,5L10,6L10,0L0,0ZM30,7L40,8L40,0L30,0Z");
 });

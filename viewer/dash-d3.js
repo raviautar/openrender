@@ -9,8 +9,8 @@
 //               paddingInner, paddingOuter, align, bandwidth, step, unknown, interpolator, copy)
 //   axes        axisBottom, axisLeft, axisTop, axisRight (ticks, tickArguments, tickValues, tickFormat, tickSize,
 //               tickSizeInner, tickSizeOuter, tickPadding, offset, scale)
-//   shapes      line, area, arc, pie, stack (stackOrderNone, stackOffsetNone, stackOffsetExpand), path, curveLinear,
-//               curveMonotoneX, curveStep, curveStepBefore, curveStepAfter
+//   shapes      line, area, arc, pie, stack (stackOrderNone, stackOffsetNone, stackOffsetExpand, stackOffsetDiverging), path,
+//               curveLinear, curveMonotoneX, curveStep, curveStepBefore, curveStepAfter
 //   arrays      min, max, sum, mean, median, extent, group, groups, rollup, rollups, index, bin, range, ticks, tickStep,
 //               tickIncrement, ascending, descending, sort, cumsum, quantile, variance, deviation, bisector, bisectLeft,
 //               bisectRight, bisect, least, greatest, count, InternMap
@@ -179,8 +179,20 @@
     return (reverse ? -1 : 1) * (inc < 0 ? 1 / -inc : inc);
   }
 
+  // The ends rounded out to whole steps, and again until the step stays the same; null when there is no step to round to.
+  function niceEnds(start, stop, count) {
+    for (let i = 0, step, before; i < 10; i++, before = step) {
+      step = tickIncrement(start, stop, count);
+      if (step === before) return [start, stop];
+      if (!step || !isFinite(step)) return null;
+      if (step > 0) { start = Math.floor(start / step) * step; stop = Math.ceil(stop / step) * step; }
+      else { start = Math.ceil(start * step) / step; stop = Math.floor(stop * step) / step; }
+    }
+    return null;
+  }
+
   function bin() {
-    let value = identity, domain = extent, thresholds = (vals) => Math.max(1, Math.ceil(Math.log2(vals.length) + 1));
+    let value = identity, domain = extent, thresholds = (vals) => Math.max(1, Math.ceil(Math.log2(count(vals)) + 1));
     function b(data) {
       const arr = Array.from(data), vals = arr.map((d, i) => value(d, i, arr)).map(num);
       let [x0, x1] = typeof domain === "function" ? domain(vals) : domain;
@@ -188,13 +200,13 @@
       if (!Array.isArray(tz)) {
         const n = +tz;
         if (x0 === undefined) return [];
-        const step = tickIncrement(x0, x1, n);
-        if (domain === extent && step && isFinite(step)) {
-          if (step > 0) { x0 = Math.floor(x0 / step) * step; x1 = Math.ceil(x1 / step) * step; }
-          else { x0 = Math.ceil(x0 * step) / step; x1 = Math.floor(x1 * step) / step; }
-        }
+        const top = x1;
+        if (domain === extent) [x0, x1] = niceEnds(x0, x1, n) || [x0, x1];
         tz = ticks(x0, x1, n);
-        if (tz[tz.length - 1] >= x1) tz.pop();
+        // A bar holds its lower end and not its upper one, so a top value on the last threshold gets a bar of its own,
+        // as wide as the others. A domain set by the page stays as it is, and its last bar holds the top value too.
+        const step = tickIncrement(x0, x1, n);
+        if (domain === extent && top >= x1 && step && isFinite(step)) x1 = step > 0 ? (Math.round(x1 / step) + 1) * step : (Math.round(x1 * -step) + 1) / -step;
       }
       tz = tz.filter((t) => t > x0 && t < x1);
       const bins = [];
@@ -202,9 +214,9 @@
       arr.forEach((d, i) => { const x = vals[i]; if (x == null || !(x >= x0 && x <= x1)) return; bins[bisectNum.right(tz, x)].push(d); });
       return bins;
     }
-    b.value = (f) => (f === undefined ? value : ((value = typeof f === "function" ? f : () => f), b));
-    b.domain = (f) => (f === undefined ? domain : ((domain = f), b));
-    b.thresholds = (f) => (f === undefined ? thresholds : ((thresholds = f), b));
+    b.value = function (f) { return !arguments.length ? value : ((value = typeof f === "function" ? f : () => f), b); };
+    b.domain = function (f) { return !arguments.length ? domain : ((domain = f), b); };
+    b.thresholds = function (f) { return !arguments.length ? thresholds : ((thresholds = f), b); };
     return b;
   }
 
@@ -470,22 +482,26 @@
     f.toString = () => spec;
     return f;
   }
-  function makeParse(spec, utc) {
+  const LOCALE = { c: "%-m/%-d/%Y, %-I:%M:%S %p", x: "%-m/%-d/%Y", X: "%-I:%M:%S %p" };
+  // Strict: a text that isn't written as the pattern says is null, so the page can try the next pattern on it.
+  function makeParse(pattern, utc) {
+    const spec = String(pattern).replace(/%[-_0]?(.)/g, (all, c) => LOCALE[c] || all);
     return (text) => {
       const s = String(text);
-      const t = { y: 1900, m: 0, d: 1, H: 0, M: 0, S: 0, L: 0, p: null, Z: null, u: null, week: null };
+      const t = { y: 1900, m: 0, d: 1, H: 0, M: 0, S: 0, L: 0, p: null, Z: null, u: null, week: null, at: null };
       let j = 0;
       for (let i = 0; i < spec.length; i++) {
         let c = spec[i];
-        if (c !== "%") { if (s[j] !== c) { if (/\s/.test(c)) { while (/\s/.test(s[j] || "")) j++; continue; } return null; } j++; continue; }
+        if (c !== "%") { if (s[j] !== c && !(/\s/.test(c) && /\s/.test(s[j] || ""))) return null; j++; continue; }
         c = spec[++i];
         if (c === "-" || c === "_" || c === "0") c = spec[++i];
-        const numRe = (n) => { const m = new RegExp(`^\\s*[-+]?\\d{1,${n}}`).exec(s.slice(j)); if (!m) return null; j += m[0].length; return +m[0]; };
+        // only a moment counted from 1970 can be below zero; anywhere else a dash is a separator
+        const numRe = (n, sign = "") => { const m = new RegExp(`^\\s*${sign}\\d{1,${n}}`).exec(s.slice(j)); if (!m) return null; j += m[0].length; return +m[0]; };
         const name = (list) => { const rest = s.slice(j).toLowerCase(); for (let k = 0; k < list.length; k++) for (const v of [list[k], list[k].slice(0, 3)]) if (rest.startsWith(v.toLowerCase())) { j += v.length; return k; } return null; };
         let v;
         switch (c) {
           case "Y": case "G": v = numRe(4); if (v == null) return null; t.y = v; break;
-          case "y": v = numRe(2); if (v == null) return null; t.y = v + (v > 68 ? 1900 : 2000); break;
+          case "y": case "g": v = numRe(2); if (v == null) return null; t.y = v + (v > 68 ? 1900 : 2000); break;
           case "m": v = numRe(2); if (v == null) return null; t.m = v - 1; break;
           case "d": case "e": v = numRe(2); if (v == null) return null; t.d = v; break;
           case "H": case "I": v = numRe(2); if (v == null) return null; t.H = v; break;
@@ -495,19 +511,20 @@
           case "f": v = numRe(6); if (v == null) return null; t.L = Math.floor(v / 1000); break;
           case "q": v = numRe(1); if (v == null) return null; t.m = (v - 1) * 3; break;
           case "u": case "w": v = numRe(1); if (v == null) return null; t.u = v % 7; break;
-          case "U": case "V": case "W": v = numRe(2); if (v == null) return null; t.week = [c, v]; break;
+          case "U": case "V": case "W": v = numRe(2); if (v == null || (c === "V" && (v < 1 || v > 53))) return null; t.week = [c, v]; break;
           case "j": v = numRe(3); if (v == null) return null; t.m = 0; t.d = v; break;
           case "b": case "B": v = name(MONTHS); if (v == null) return null; t.m = v; break;
-          case "a": case "A": v = name(DAYS); if (v == null) return null; break;
+          case "a": case "A": v = name(DAYS); if (v == null) return null; t.u = v; break;
           case "p": { const r = /^\s*([AaPp])\.?[Mm]\.?/.exec(s.slice(j)); if (!r) return null; t.p = /[Pp]/.test(r[1]); j += r[0].length; break; }
-          case "Z": { const r = /^\s*(Z|[+-]\d\d:?\d\d)/.exec(s.slice(j)); if (!r) return null; j += r[0].length; t.Z = r[1] === "Z" ? 0 : (r[1][0] === "-" ? -1 : 1) * (+r[1].slice(1, 3) * 60 + +r[1].slice(-2)); break; }
-          case "s": v = numRe(13); if (v == null) return null; return new Date(v * 1000);
-          case "Q": v = numRe(16); if (v == null) return null; return new Date(v);
+          case "Z": { const r = /^\s*(?:Z|([+-])(\d\d)(?::?(\d\d))?)/.exec(s.slice(j)); if (!r) return null; j += r[0].length; t.Z = r[1] ? (r[1] === "-" ? -1 : 1) * (+r[2] * 60 + +(r[3] || 0)) : 0; break; }
+          case "s": v = numRe(13, "-?"); if (v == null) return null; t.at = v * 1000; break;
+          case "Q": v = numRe(16, "-?"); if (v == null) return null; t.at = v; break;
           case "%": if (s[j] !== "%") return null; j++; break;
           default: return null;
         }
       }
       if (j < s.length) return null;
+      if (t.at != null) return new Date(t.at + t.L);
       if (t.week) {
         // a week and its weekday (its first day when none is given) are a day of the year, counted from 1 January
         const [c, n] = t.week, jan1 = new Date(Date.UTC(t.y, 0, 1)).getUTCDay(), u = t.u == null ? (c === "U" ? 0 : 1) : t.u;
@@ -638,6 +655,7 @@
     };
   }
   const NUMBER = /[-+]?(?:\d+\.?\d*|\.?\d+)(?:[eE][-+]?\d+)?/g;
+  // The numbers in b count up from those in a; one that is the same in both stays as it is written, and the end is b itself.
   function interpolateString(a, b) {
     a = a + ""; b = b + "";
     const an = a.match(NUMBER) || [];
@@ -649,11 +667,11 @@
     while ((m = re.exec(b))) {
       pieces.push(b.slice(last, m.index));
       const x = an[i++];
-      pieces.push(x != null ? interpolateNumber(x, m[0]) : () => m[0]);
+      pieces.push(x == null || x === m[0] ? m[0] : interpolateNumber(x, m[0]));
       last = re.lastIndex;
     }
     pieces.push(b.slice(last));
-    return (t) => pieces.map((p) => (typeof p === "function" ? p(t) : p)).join("");
+    return (t) => (t === 1 ? b : pieces.map((p) => (typeof p === "function" ? p(t) : p)).join(""));
   }
   function interpolate(a, b) {
     const t = typeof b;
@@ -691,6 +709,9 @@
   // ---------------------------------------------------------------- scales
 
   const isDate = (v) => v instanceof Date;
+  const tenOr = (count) => (count == null ? 10 : count); // null is no count given, as undefined is
+  // A setter given nothing answers with what is set. Given undefined it sets that, so a name this module lacks is an
+  // error or a blank, never quietly the old value; only a curve it lacks is drawn straight.
   function continuous(transform, untransform, kind) {
     let domain = [0, 1], rangeV = [0, 1], clamp = false, unknown, interp = interpolate, round = false;
     function scale(x) {
@@ -717,12 +738,12 @@
       const v = untransform(transform(+domain[i]) * (1 - t) + transform(+domain[i + 1]) * t);
       return kind === "time" ? new Date(v) : v;
     };
-    scale.domain = (d) => (d === undefined ? domain.map((v) => (kind === "time" ? new Date(+v) : v)) : ((domain = Array.from(d, (v) => (kind === "time" ? (isDate(v) ? v : new Date(v)) : +v))), scale));
-    scale.range = (r) => (r === undefined ? rangeV.slice() : ((rangeV = Array.from(r)), (round = false), scale));
+    scale.domain = function (d) { return !arguments.length ? domain.map((v) => (kind === "time" ? new Date(+v) : v)) : ((domain = Array.from(d, (v) => (kind === "time" ? (isDate(v) ? v : new Date(v)) : +v))), scale); };
+    scale.range = function (r) { return !arguments.length ? rangeV.slice() : ((rangeV = Array.from(r)), (round = false), scale); };
     scale.rangeRound = (r) => ((rangeV = Array.from(r)), (round = true), scale);
-    scale.clamp = (c) => (c === undefined ? clamp : ((clamp = !!c), scale));
+    scale.clamp = function (c) { return !arguments.length ? clamp : ((clamp = !!c), scale); };
     scale.unknown = function (u) { return arguments.length ? ((unknown = u), scale) : unknown; };
-    scale.interpolate = (f) => (f === undefined ? interp : ((interp = f), scale));
+    scale.interpolate = function (f) { return !arguments.length ? interp : ((interp = f), scale); };
     scale._raw = () => domain;
     scale._set = (d) => { domain = d; return scale; };
     scale._state = () => ({ domain: domain.slice(), rangeV: rangeV.slice(), clamp, unknown, interp, round });
@@ -730,20 +751,14 @@
     return scale;
   }
   function linearish(scale) {
-    scale.ticks = (count = 10) => { const d = scale._raw(); return ticks(+d[0], +d[d.length - 1], count); };
-    scale.tickFormat = (count = 10, specifier) => { const d = scale._raw(); return linearTickFormat(+d[0], +d[d.length - 1], count, specifier); };
-    scale.nice = (count = 10) => {
+    scale.ticks = (count) => { const d = scale._raw(); return ticks(+d[0], +d[d.length - 1], tenOr(count)); };
+    scale.tickFormat = (count, specifier) => { const d = scale._raw(); return linearTickFormat(+d[0], +d[d.length - 1], tenOr(count), specifier); };
+    scale.nice = (count) => {
       const d = scale._raw().slice();
-      let i0 = 0, i1 = d.length - 1, start = +d[i0], stop = +d[i1], prestep, step, iter = 10;
-      if (stop < start) { [start, stop] = [stop, start]; [i0, i1] = [i1, i0]; }
-      while (iter-- > 0) {
-        step = tickIncrement(start, stop, count);
-        if (step === prestep) { d[i0] = start; d[i1] = stop; return scale._set(d); }
-        else if (step > 0) { start = Math.floor(start / step) * step; stop = Math.ceil(stop / step) * step; }
-        else if (step < 0) { start = Math.ceil(start * step) / step; stop = Math.floor(stop * step) / step; }
-        else break;
-        prestep = step;
-      }
+      let i0 = 0, i1 = d.length - 1;
+      if (+d[i1] < +d[i0]) [i0, i1] = [i1, i0];
+      const ends = niceEnds(+d[i0], +d[i1], tenOr(count));
+      if (ends) { [d[i0], d[i1]] = ends; scale._set(d); }
       return scale;
     };
     return scale;
@@ -755,7 +770,7 @@
     const tf = (x) => (x < 0 ? -Math.pow(-x, exponent) : Math.pow(x, exponent));
     const ut = (x) => (x < 0 ? -Math.pow(-x, 1 / exponent) : Math.pow(x, 1 / exponent));
     const s = linearish(continuous((x) => (exponent === 1 ? x : tf(x)), (x) => (exponent === 1 ? x : ut(x))));
-    s.exponent = (e) => (e === undefined ? exponent : ((exponent = +e), s));
+    s.exponent = function (e) { return !arguments.length ? exponent : ((exponent = +e), s); };
     s.copy = () => scalePow()._load(s._state()).exponent(exponent);
     return init(s, a);
   }
@@ -764,19 +779,20 @@
     let base = 10;
     const neg = () => +scaleLogObj._raw()[0] < 0;
     const logs = (x) => (base === 10 ? Math.log10(x) : base === Math.E ? Math.log(x) : Math.log(x) / Math.log(base));
-    const pows = (x) => (base === 10 ? (isFinite(x) ? +("1e" + x) : x < 0 ? 0 : x) : Math.pow(base, x));
+    // a whole power of ten is exact as text; Math.pow can be a hair off
+    const pows = (x) => (base === 10 && Number.isInteger(x) ? +("1e" + x) : Math.pow(base, x));
     // a domain below zero is the mirror of the one above it
     const to = (x) => (neg() ? -logs(-x) : logs(x)), from = (x) => (neg() ? -pows(-x) : pows(x));
     const scaleLogObj = continuous(to, from);
     const s = scaleLogObj;
-    s.base = (b) => (b === undefined ? base : ((base = +b), s));
-    s.ticks = (count = 10) => {
+    s.base = function (b) { return !arguments.length ? base : ((base = +b), s); };
+    s.ticks = (count) => {
       const d = s._raw();
       let u = +d[0], v = +d[d.length - 1];
       const r = v < u;
       if (r) [u, v] = [v, u];
       let i = to(u), j = to(v), z = [];
-      const n = +count;
+      const n = +tenOr(count);
       if (!(base % 1) && j - i < n) {
         i = Math.floor(i); j = Math.ceil(j);
         if (u > 0) { for (; i <= j; ++i) for (let k = 1; k < base; ++k) { const t = i < 0 ? k / from(-i) : k * from(i); if (t < u) continue; if (t > v) break; z.push(t); } }
@@ -785,7 +801,8 @@
       } else z = ticks(i, j, Math.min(j - i, n)).map(from);
       return r ? z.reverse() : z;
     };
-    s.tickFormat = (count = 10, specifier) => {
+    s.tickFormat = (count, specifier) => {
+      count = tenOr(count);
       let f = specifier;
       if (typeof f !== "function") {
         f = formatSpecifier(f == null ? (base === 10 ? "s" : ",") : f);
@@ -831,21 +848,21 @@
       : { ms: timeFormat(".%L"), sec: timeFormat(":%S"), min: timeFormat("%I:%M"), hour: timeFormat("%I %p"), day: timeFormat("%a %d"), week: timeFormat("%b %d"), month: timeFormat("%B"), year: timeFormat("%Y") };
     const [sec, min, hour, day, week, month, year] = utc ? [utcSecond, utcMinute, utcHour, utcDay, utcSunday, utcMonth, utcYear] : [timeSecond, timeMinute, timeHour, timeDay, timeSunday, timeMonth, timeYear];
     const multi = (date) => (sec(date) < date ? fmts.ms : min(date) < date ? fmts.sec : hour(date) < date ? fmts.min : day(date) < date ? fmts.hour : month(date) < date ? (week(date) < date ? fmts.day : fmts.week) : year(date) < date ? fmts.month : fmts.year)(date);
-    s.ticks = (c = 10) => {
+    s.ticks = (c) => {
       const d = s._raw();
       let t0 = +d[0], t1 = +d[d.length - 1];
       const r = t1 < t0;
       if (r) [t0, t1] = [t1, t0];
-      const iv = typeof c === "function" || (c && c.range) ? c : timeTickInterval(t0, t1, c, utc);
+      const iv = typeof c === "function" || (c && c.range) ? c : timeTickInterval(t0, t1, tenOr(c), utc);
       const out = iv ? iv.range(new Date(t0), new Date(t1 + 1)) : [];
       return r ? out.reverse() : out;
     };
     s.tickFormat = (count, specifier) => (specifier == null ? multi : (utc ? utcFormat : timeFormat)(specifier));
-    s.nice = (c = 10) => {
+    s.nice = (c) => {
       const d = s._raw().slice();
       let i0 = 0, i1 = d.length - 1;
       if (d[i1] < d[i0]) [i0, i1] = [i1, i0];
-      const iv = typeof c === "function" || (c && c.floor) ? c : timeTickInterval(+d[i0], +d[i1], c, utc);
+      const iv = typeof c === "function" || (c && c.floor) ? c : timeTickInterval(+d[i0], +d[i1], tenOr(c), utc);
       if (iv) { d[i0] = iv.floor(d[i0]); d[i1] = iv.ceil(d[i1]); }
       return s._set(d);
     };
@@ -864,13 +881,13 @@
       if (i === undefined) { if (unknown !== implicit) return unknown; index.set(d, (i = domain.push(d) - 1)); }
       return rangeV.length ? rangeV[i % rangeV.length] : undefined;
     }
-    scale.domain = (d) => {
-      if (d === undefined) return domain.slice();
+    scale.domain = function (d) {
+      if (!arguments.length) return domain.slice();
       domain = []; index = new InternMap();
       for (const v of d) if (!index.has(v)) index.set(v, domain.push(v) - 1);
       return scale;
     };
-    scale.range = (r) => (r === undefined ? rangeV.slice() : ((rangeV = Array.from(r)), scale));
+    scale.range = function (r) { return !arguments.length ? rangeV.slice() : ((rangeV = Array.from(r)), scale); };
     scale.unknown = function (u) { return arguments.length ? ((unknown = u), scale) : unknown; };
     scale.copy = () => scaleOrdinal(domain, rangeV).unknown(unknown);
     if (a.length === 1) scale.range(a[0]);
@@ -894,16 +911,16 @@
       ord.range(reverse ? values.reverse() : values);
       return scale;
     }
-    scale.domain = (d) => (d === undefined ? ord.domain() : (ord.domain(d), rescale()));
-    scale.range = (r) => (r === undefined ? [r0, r1] : (([r0, r1] = Array.from(r, Number)), rescale()));
+    scale.domain = function (d) { return !arguments.length ? ord.domain() : (ord.domain(d), rescale()); };
+    scale.range = function (r) { return !arguments.length ? [r0, r1] : (([r0, r1] = Array.from(r, Number)), rescale()); };
     scale.rangeRound = (r) => (([r0, r1] = Array.from(r, Number)), (round = true), rescale());
     scale.bandwidth = () => bandwidth;
     scale.step = () => step;
-    scale.round = (v) => (v === undefined ? round : ((round = !!v), rescale()));
-    scale.padding = (p) => (p === undefined ? paddingInner : ((paddingInner = Math.min(1, (paddingOuter = +p))), rescale()));
-    scale.paddingInner = (p) => (p === undefined ? paddingInner : ((paddingInner = Math.min(1, p)), rescale()));
-    scale.paddingOuter = (p) => (p === undefined ? paddingOuter : ((paddingOuter = +p), rescale()));
-    scale.align = (v) => (v === undefined ? align : ((align = Math.max(0, Math.min(1, v))), rescale()));
+    scale.round = function (v) { return !arguments.length ? round : ((round = !!v), rescale()); };
+    scale.padding = function (p) { return !arguments.length ? paddingInner : ((paddingInner = Math.min(1, (paddingOuter = +p))), rescale()); };
+    scale.paddingInner = function (p) { return !arguments.length ? paddingInner : ((paddingInner = Math.min(1, p)), rescale()); };
+    scale.paddingOuter = function (p) { return !arguments.length ? paddingOuter : ((paddingOuter = +p), rescale()); };
+    scale.align = function (v) { return !arguments.length ? align : ((align = Math.max(0, Math.min(1, v))), rescale()); };
     scale.unknown = function (u) { return arguments.length ? (ord.unknown(u), scale) : ord.unknown(); };
     scale.copy = () => scaleBand(ord.domain(), [r0, r1]).round(round).paddingInner(paddingInner).paddingOuter(paddingOuter).align(align);
     if (a.length === 1) scale.range(a[0]);
@@ -928,14 +945,14 @@
       if (clamp) t = Math.max(0, Math.min(1, t));
       return interpolator(t);
     }
-    scale.domain = (d) => (d === undefined ? [x0, x1] : (([x0, x1] = Array.from(d, Number)), scale));
-    scale.interpolator = (f) => (f === undefined ? interpolator : ((interpolator = f), scale));
-    scale.range = (r) => (r === undefined ? [interpolator(0), interpolator(1)] : ((interpolator = interpolate(r[0], r[1])), scale));
-    scale.clamp = (c) => (c === undefined ? clamp : ((clamp = !!c), scale));
+    scale.domain = function (d) { return !arguments.length ? [x0, x1] : (([x0, x1] = Array.from(d, Number)), scale); };
+    scale.interpolator = function (f) { return !arguments.length ? interpolator : ((interpolator = f), scale); };
+    scale.range = function (r) { return !arguments.length ? [interpolator(0), interpolator(1)] : ((interpolator = interpolate(r[0], r[1])), scale); };
+    scale.clamp = function (c) { return !arguments.length ? clamp : ((clamp = !!c), scale); };
     scale.unknown = function (u) { return arguments.length ? ((unknown = u), scale) : unknown; };
-    scale.ticks = (c = 10) => ticks(x0, x1, c);
-    scale.tickFormat = (c = 10, sp) => linearTickFormat(x0, x1, c, sp);
-    scale.nice = (c = 10) => { const l = scaleLinear().domain([x0, x1]).nice(c); [x0, x1] = l.domain(); return scale; };
+    scale.ticks = (c) => ticks(x0, x1, tenOr(c));
+    scale.tickFormat = (c, sp) => linearTickFormat(x0, x1, tenOr(c), sp);
+    scale.nice = (c) => { const l = scaleLinear().domain([x0, x1]).nice(c); [x0, x1] = l.domain(); return scale; };
     scale.copy = () => scaleSequential([x0, x1], interpolator).clamp(clamp).unknown(unknown);
     if (a.length === 1) { if (typeof a[0] === "function") interpolator = a[0]; else scale.domain(a[0]); }
     else if (a.length > 1) { scale.domain(a[0]); interpolator = typeof a[1] === "function" ? a[1] : interpolate(a[1][0], a[1][1]); }
@@ -1051,18 +1068,18 @@
       const arr = Array.from(data), buf = context ? null : path(), out = curve(context || buf);
       let on = false;
       arr.forEach((d, i) => {
-        const ok = defined(d, i, arr);
+        const ok = !!defined(d, i, arr);
         if (ok !== on) { if ((on = ok)) out.lineStart(); else out.lineEnd(); }
         if (on) out.point(+X(d, i, arr), +Y(d, i, arr));
       });
       if (on) out.lineEnd();
       return buf ? buf.toString() || null : undefined;
     }
-    l.x = (v) => (v === undefined ? X : ((X = fn(v)), l));
-    l.y = (v) => (v === undefined ? Y : ((Y = fn(v)), l));
-    l.defined = (v) => (v === undefined ? defined : ((defined = fn(v)), l));
-    l.curve = (v) => (v === undefined ? curve : ((curve = v), l));
-    l.context = (v) => (v === undefined ? context : ((context = v), l));
+    l.x = function (v) { return !arguments.length ? X : ((X = fn(v)), l); };
+    l.y = function (v) { return !arguments.length ? Y : ((Y = fn(v)), l); };
+    l.defined = function (v) { return !arguments.length ? defined : ((defined = fn(v)), l); };
+    l.curve = function (v) { return !arguments.length ? curve : ((curve = v || curveLinear), l); };
+    l.context = function (v) { return !arguments.length ? context : ((context = v), l); };
     return l;
   }
   function area(x0, y0, y1) {
@@ -1073,7 +1090,7 @@
       let j = 0, on = false;
       const x0z = [], y0z = [];
       for (let i = 0; i <= arr.length; i++) {
-        const ok = i < arr.length && defined(arr[i], i, arr);
+        const ok = i < arr.length && !!defined(arr[i], i, arr);
         if (ok !== on) {
           if ((on = ok)) { j = i; out.areaStart(); out.lineStart(); }
           else {
@@ -1090,15 +1107,15 @@
       }
       return buf ? buf.toString() || null : undefined;
     }
-    a.x = (v) => (v === undefined ? X0 : ((X0 = fn(v)), (X1 = null), a));
-    a.x0 = (v) => (v === undefined ? X0 : ((X0 = fn(v)), a));
-    a.x1 = (v) => (v === undefined ? X1 : ((X1 = v == null ? null : fn(v)), a));
-    a.y = (v) => (v === undefined ? Y0 : ((Y0 = fn(v)), (Y1 = null), a));
-    a.y0 = (v) => (v === undefined ? Y0 : ((Y0 = fn(v)), a));
-    a.y1 = (v) => (v === undefined ? Y1 : ((Y1 = v == null ? null : fn(v)), a));
-    a.defined = (v) => (v === undefined ? defined : ((defined = fn(v)), a));
-    a.curve = (v) => (v === undefined ? curve : ((curve = v), a));
-    a.context = (v) => (v === undefined ? context : ((context = v), a));
+    a.x = function (v) { return !arguments.length ? X0 : ((X0 = fn(v)), (X1 = null), a); };
+    a.x0 = function (v) { return !arguments.length ? X0 : ((X0 = fn(v)), a); };
+    a.x1 = function (v) { return !arguments.length ? X1 : ((X1 = v == null ? null : fn(v)), a); };
+    a.y = function (v) { return !arguments.length ? Y0 : ((Y0 = fn(v)), (Y1 = null), a); };
+    a.y0 = function (v) { return !arguments.length ? Y0 : ((Y0 = fn(v)), a); };
+    a.y1 = function (v) { return !arguments.length ? Y1 : ((Y1 = v == null ? null : fn(v)), a); };
+    a.defined = function (v) { return !arguments.length ? defined : ((defined = fn(v)), a); };
+    a.curve = function (v) { return !arguments.length ? curve : ((curve = v || curveLinear), a); };
+    a.context = function (v) { return !arguments.length ? context : ((context = v), a); };
     a.lineY0 = () => line().x(X0).y(Y0).curve(curve).defined(defined);
     a.lineY1 = () => line().x(X1 || X0).y(Y1 || Y0).curve(curve).defined(defined);
     return a;
@@ -1139,13 +1156,13 @@
       const r = (+inner.apply(this, args) + +outer.apply(this, args)) / 2, t = (+start.apply(this, args) + +end.apply(this, args)) / 2 - Math.PI / 2;
       return [Math.cos(t) * r, Math.sin(t) * r];
     };
-    a.innerRadius = (v) => (v === undefined ? inner : ((inner = fn(v)), a));
-    a.outerRadius = (v) => (v === undefined ? outer : ((outer = fn(v)), a));
-    a.startAngle = (v) => (v === undefined ? start : ((start = fn(v)), a));
-    a.endAngle = (v) => (v === undefined ? end : ((end = fn(v)), a));
-    a.padAngle = (v) => (v === undefined ? pad : ((pad = fn(v)), a));
-    a.cornerRadius = (v) => (v === undefined ? corner : ((corner = fn(v)), a));
-    a.context = (v) => (v === undefined ? context : ((context = v), a));
+    a.innerRadius = function (v) { return !arguments.length ? inner : ((inner = fn(v)), a); };
+    a.outerRadius = function (v) { return !arguments.length ? outer : ((outer = fn(v)), a); };
+    a.startAngle = function (v) { return !arguments.length ? start : ((start = fn(v)), a); };
+    a.endAngle = function (v) { return !arguments.length ? end : ((end = fn(v)), a); };
+    a.padAngle = function (v) { return !arguments.length ? pad : ((pad = fn(v)), a); };
+    a.cornerRadius = function (v) { return !arguments.length ? corner : ((corner = fn(v)), a); };
+    a.context = function (v) { return !arguments.length ? context : ((context = v), a); };
     return a;
   }
   function pie() {
@@ -1167,12 +1184,12 @@
       }
       return arcs;
     }
-    p.value = (f) => (f === undefined ? value : ((value = fn(f)), p));
-    p.sortValues = (f) => (f === undefined ? sortValues : ((sortValues = f), (sort = null), p));
-    p.sort = (f) => (f === undefined ? sort : ((sort = f), (sortValues = null), p));
-    p.startAngle = (f) => (f === undefined ? startAngle : ((startAngle = fn(f)), p));
-    p.endAngle = (f) => (f === undefined ? endAngle : ((endAngle = fn(f)), p));
-    p.padAngle = (f) => (f === undefined ? padAngle : ((padAngle = fn(f)), p));
+    p.value = function (f) { return !arguments.length ? value : ((value = fn(f)), p); };
+    p.sortValues = function (f) { return !arguments.length ? sortValues : ((sortValues = f), (sort = null), p); };
+    p.sort = function (f) { return !arguments.length ? sort : ((sort = f), (sortValues = null), p); };
+    p.startAngle = function (f) { return !arguments.length ? startAngle : ((startAngle = fn(f)), p); };
+    p.endAngle = function (f) { return !arguments.length ? endAngle : ((endAngle = fn(f)), p); };
+    p.padAngle = function (f) { return !arguments.length ? padAngle : ((padAngle = fn(f)), p); };
     return p;
   }
   const stackOrderNone = (series) => range(series.length);
@@ -1191,6 +1208,19 @@
     }
     stackOffsetNone(series, order);
   }
+  // What is above zero piles up from zero and what is below piles down from it, so a loss never lies inside a profit.
+  function stackOffsetDiverging(series, order) {
+    const n = series[0] ? series[0].length : 0;
+    for (let j = 0; j < n; j++) {
+      let up = 0, down = 0;
+      for (const k of order) {
+        const p = series[k][j], v = p[1] - p[0];
+        if (v > 0) { p[0] = up; p[1] = up += v; }
+        else if (v < 0) { p[1] = down; p[0] = down += v; }
+        else { p[0] = 0; p[1] = v; }
+      }
+    }
+  }
   function stack() {
     let keys = constant([]), order = stackOrderNone, offset = stackOffsetNone, value = (d, k) => d[k];
     function s(data) {
@@ -1201,13 +1231,13 @@
       offset(series, oz);
       return series;
     }
-    s.keys = (f) => (f === undefined ? keys : ((keys = fn(Array.isArray(f) ? Array.from(f) : f)), s));
-    s.value = (f) => (f === undefined ? value : ((value = fn(f)), s));
-    s.order = (f) => (f === undefined ? order : ((order = f == null ? stackOrderNone : typeof f === "function" ? f : constant(Array.from(f))), s));
-    s.offset = (f) => (f === undefined ? offset : ((offset = f == null ? stackOffsetNone : f), s));
+    s.keys = function (f) { return !arguments.length ? keys : ((keys = fn(Array.isArray(f) ? Array.from(f) : f)), s); };
+    s.value = function (f) { return !arguments.length ? value : ((value = fn(f)), s); };
+    s.order = function (f) { return !arguments.length ? order : ((order = f === null ? stackOrderNone : typeof f === "function" ? f : constant(Array.from(f))), s); };
+    s.offset = function (f) { return !arguments.length ? offset : ((offset = f === null ? stackOffsetNone : f), s); };
     return s;
   }
-  Object.assign(d3, { path, line, area, arc, pie, stack, stackOrderNone, stackOffsetNone, stackOffsetExpand, curveLinear, curveMonotoneX, curveStep, curveStepBefore, curveStepAfter });
+  Object.assign(d3, { path, line, area, arc, pie, stack, stackOrderNone, stackOffsetNone, stackOffsetExpand, stackOffsetDiverging, curveLinear, curveMonotoneX, curveStep, curveStepBefore, curveStepAfter });
 
   // ---------------------------------------------------------------- selection
 
@@ -1495,16 +1525,16 @@
         g.attr("fill", "none").attr("font-size", 10).attr("font-family", "sans-serif").attr("text-anchor", orient === RIGHT ? "start" : orient === LEFT ? "end" : "middle");
       });
     }
-    ax.scale = (s) => (s === undefined ? scale : ((scale = s), ax));
+    ax.scale = function (s) { return !arguments.length ? scale : ((scale = s), ax); };
     ax.ticks = (...a) => ((tickArguments = a), ax);
-    ax.tickArguments = (a) => (a === undefined ? tickArguments.slice() : ((tickArguments = a == null ? [] : Array.from(a)), ax));
-    ax.tickValues = (v) => (v === undefined ? tickValues && tickValues.slice() : ((tickValues = v == null ? null : Array.from(v)), ax));
-    ax.tickFormat = (f) => (f === undefined ? tickFormat : ((tickFormat = f), ax));
-    ax.tickSize = (v) => (v === undefined ? tickSizeInner : ((tickSizeInner = tickSizeOuter = +v), ax));
-    ax.tickSizeInner = (v) => (v === undefined ? tickSizeInner : ((tickSizeInner = +v), ax));
-    ax.tickSizeOuter = (v) => (v === undefined ? tickSizeOuter : ((tickSizeOuter = +v), ax));
-    ax.tickPadding = (v) => (v === undefined ? tickPadding : ((tickPadding = +v), ax));
-    ax.offset = (v) => (v === undefined ? offset : ((offset = +v), ax));
+    ax.tickArguments = function (a) { return !arguments.length ? tickArguments.slice() : ((tickArguments = a == null ? [] : Array.from(a)), ax); };
+    ax.tickValues = function (v) { return !arguments.length ? tickValues && tickValues.slice() : ((tickValues = v == null ? null : Array.from(v)), ax); };
+    ax.tickFormat = function (f) { return !arguments.length ? tickFormat : ((tickFormat = f), ax); };
+    ax.tickSize = function (v) { return !arguments.length ? tickSizeInner : ((tickSizeInner = tickSizeOuter = +v), ax); };
+    ax.tickSizeInner = function (v) { return !arguments.length ? tickSizeInner : ((tickSizeInner = +v), ax); };
+    ax.tickSizeOuter = function (v) { return !arguments.length ? tickSizeOuter : ((tickSizeOuter = +v), ax); };
+    ax.tickPadding = function (v) { return !arguments.length ? tickPadding : ((tickPadding = +v), ax); };
+    ax.offset = function (v) { return !arguments.length ? offset : ((offset = +v), ax); };
     return ax;
   }
   Object.assign(d3, {

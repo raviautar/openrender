@@ -13,7 +13,7 @@ OpenRender keeps artifacts as files on the user's machine and shows them in the 
 2. Give the user the link before you build: they watch.
 3. Build with the type's tools.
 4. Look at it: `look_at {id}` gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc or a code render, as the user sees it. Fix what's cut off, crowded, empty or ugly, and look again.
-5. Say in a line or two what changed, and give the link. `open_url {id, page | board}` links to a part; `play: true` plays a board.
+5. Say in a line or two what changed, and give the link. `open_url {id, page | board | slide | tab | item}` links to a part; `play: true` plays a board.
 
 ## Read before every change
 
@@ -28,16 +28,22 @@ The user edits while you work, and other agents may too: `get_canvas` (then `rea
 
 The user sees your work as a card with your name, what changed, and Undo. Writes less than a minute apart are one change there.
 
-- Got it wrong, or the user says undo that: `undo_change {id}` takes back your last change and keeps everything done since; `writes: 1` takes back only your very last write of it, `only: ["Home"]` only what it did to that board (note, item, slide). `list_changes {id}` shows them (without `id`: all you did in the last day), `{change}` one with its text before and after.
+- Got it wrong, or the user says undo that: `undo_change {id}` takes back your last write, one tool call, and keeps everything done since. Its answer names your earlier ones that still stand: the user's "that" is all you did for their last request, so when it took several calls, go on as the answer says (`change` alone takes back all of them, with `writes: 3` the last three). `only: ["Home"]` takes back only what the latest change did to that board (note, item, slide). `list_changes {id}` shows them (without `id`: all you did in the last day), `{change}` one with its text before and after.
 - When the user edited the same place since, nothing is undone and you get the list: ask, then call again with `overlaps`.
+- Your last write was in a draft or a suggestion, or set a design system: `undo_change` says so and how to take that back, and undoes nothing older.
+- Deleted an artifact: `restore_artifact {id}` brings it back from the trash, `restore_artifact {}` lists what is there. Deleting for good is the user's.
 - Don't undo by writing the old text back, or with `restore_version`: both lose what came after. `restore_version {id, version}` (from `list_versions`) is for when the user asks for an earlier version.
 
 ## Files out and in
 
-- `export_artifact {id, format}` saves a file to send: HTML, PDF, PowerPoint, Word, Excel and so on. Tell the user what the answer says didn't come along. To look at something yourself, `look_at` is quicker.
-- `import_design {path}` takes a .zip, `import_deck {path}` a PowerPoint file, `import_doc {path}` a Markdown file as a doc.
+- `export_artifact {id, format}` saves a file to send: HTML, PDF, PowerPoint, Word, Excel, a dashboard as one page or a source's CSV, code as its own file. Tell the user what the answer says didn't come along. To look at something yourself, `look_at` is quicker.
+- `import_design {path}` takes a .zip, `import_deck {path}` a PowerPoint file, `import_doc {path}` a Markdown file as a doc, `import_sheet {path, id?}` an Excel, CSV or TSV file.
 - A picture goes in with `write_file {id, path: "assets/<name>.png", from: "<its path on this computer>"}`; drawn by you, as an `.svg` file of text.
-- Comments, suggestions and the timer have their own tools and can't be written as files.
+- Comments, suggestions (`suggest_doc`, `answer_suggestion`) and a whiteboard's timer (`whiteboard_ops {timer}`) have their own tools and can't be written as files.
+
+## Ask on the spot
+
+Not sure about something the user has to decide: `add_comment {id, text, on}` puts your question right on the board, slide, words, cell or line it is about, where you would otherwise guess. One at a time, and say in chat that it's there.
 
 ## Turn one into another
 
@@ -48,7 +54,7 @@ It gives you the content, not the story. Look at every page of the result and fi
 ## Tidying
 
 - `search_artifacts`: every word has to be there, anywhere in the artifact; `"words in quotes"` together. Each hit has a link that opens at the spot: give that one.
-- `list_folders`, `edit_folder`, `organize_artifact {id, folder, archived, pinned}`, `rename_artifact`, `duplicate_artifact`. Move, archive, pin or delete (`delete_artifact`) only what the user asked you to, or drafts you made yourself.
+- `list_folders`, `edit_folder`, `organize_artifact {id, folder, archived, pinned, thumbnail}`, `rename_artifact`, `duplicate_artifact`. Move, archive, pin or delete (`delete_artifact`) only what the user asked you to, or drafts you made yourself.
 
 ## From a shell
 

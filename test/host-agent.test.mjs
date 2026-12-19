@@ -4,6 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import { register } from "node:module";
 import { hosted } from "./fake-supabase.mjs";
@@ -114,6 +115,51 @@ test("hosted: nothing is remembered between calls, so the tools ask for the base
   assert.match(await call("get_doc", { id }), /One\./);
 });
 
+test("hosted: an agent's own words stay its own when its next call reaches another server", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } };
+  const [one, two] = [w.host(), w.newHost()].map((host) => createMcp({ host, repoRoot: ROOT, siteUrl: "http://localhost" }));
+  const id = await ann.doc("Notes", "Its own.\n");
+  let r = await call(one, ctx, "edit_doc", { id, edits: [{ find: "Its own.", replace: "First words." }] });
+  assert.ok(!r.error, r.text);
+  for (const [mcp, from, to] of [[two, "First words.", "Second words."], [one, "Second words.", "Third words."]]) {
+    r = await call(mcp, ctx, "edit_doc", { id, edits: [{ find: from, replace: to }] });
+    assert.ok(!r.error, r.text);
+    const read = await call(mcp, ctx, "get_doc", { id });
+    r = await call(mcp === one ? two : one, ctx, "write_doc", { id, markdown: `${to}\n\nAnd more.\n`, base: /base: (\S+)/.exec(read.text)[1] });
+    assert.ok(!r.error, r.text);
+  }
+  // A sheet's cells too.
+  const sid = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Numbers" })).body.id;
+  for (const [mcp, v] of [[one, "a"], [two, "b"], [one, "c"]]) { r = await call(mcp, ctx, "edit_sheet", { id: sid, ops: [{ op: "cells.set", sheet: "s1", at: "A1", values: [[v]] }] }); assert.ok(!r.error, r.text); }
+  // What it wrote over is said, and not that it hadn't read it. There is nothing a confirm would answer.
+  assert.match(r.text, /This wrote over: A1 \(“b”\)/);
+  assert.doesNotMatch(r.text, /hadn't read/);
+  const { tools } = (await one.handle({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ctx)).json.result;
+  assert.deepEqual(tools.filter((x) => x.inputSchema.properties.confirm).map((x) => x.name), []);
+});
+
+test("hosted: a dashboard made from a sheet by an older OpenRender knows its sheet on a server that never opened it", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), two = w.newHost();
+  const sheet = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Sales" })).body.id;
+  await ann.call("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Region", "Shop", "Sales"], ["North", "A", 100], ["North", "B", 200], ["Total", null, 300]] }] });
+  const id = (await ann.call("POST", "/api/artifacts", { type: "data", title: "Old" })).body.id, at = `/api/artifacts/${id}/dash`;
+  const d = JSON.parse(fs.readFileSync(new URL("./fixtures/old-sheet-dashboard.json", import.meta.url), "utf8").replaceAll("SHEET", sheet));
+  const made = await ann.call("POST", `${at}/write`, { writes: [{ op: "set", path: "dash/params", data: d.params }, ...Object.entries(d.datasets).map(([k, x]) => ({ op: "set", path: `datasets/${k}`, data: x })), { op: "set", path: "files/parts.js", data: { text: d.parts } }, { op: "set", path: "files/index.html", data: { text: d.page } }] });
+  assert.equal(made.status, 200);
+  assert.deepEqual((await ann.call("GET", at, null, two)).body.old, { sheet, title: "Sales" });
+  const three = w.newHost(), r = await ann.call("POST", `${at}/remake`, {}, three);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+});
+
+test("hosted: a new logo goes into a design system, and one that is there is asked about", async (t) => {
+  const { raw, call } = agent(t), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const { id } = await call("create_artifact", { type: "design-system", title: "House" }), at = { id, path: "assets/Logos/a.png" };
+  await call("upload_design_system_asset", { ...at, base64: png.toString("base64") });
+  const r = await raw("upload_design_system_asset", { ...at, base64: Buffer.concat([png, Buffer.from("x")]).toString("base64") });
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, /is there already, and the user may have put it there/);
+});
+
 const browser = findBrowser();
 test("hosted: look_at gives a picture, and a dashboard nobody has open is run", { skip: !browser, timeout: 180000 }, async (t) => {
   const { raw, call } = agent(t, { browser: { path: browser, ready: async () => {} } });
@@ -124,4 +170,28 @@ test("hosted: look_at gives a picture, and a dashboard nobody has open is run", 
   const dash = await call("create_artifact", { type: "data", title: "N" });
   await call("edit_dashboard", { id: dash.id, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>x</h1><script>boom()</script>" } }] });
   assert.match(await call("get_dashboard_report", { id: dash.id, wait_s: 5 }), /failed[\s\S]*boom is not defined/);
+});
+
+test("hosted: comments of its own, the trash, a dashboard's draft and an older version", async (t) => {
+  const { raw, call } = agent(t);
+  const { id } = await call("create_artifact", { type: "doc", title: "T" });
+  await call("write_doc", { id, markdown: "Some words here.\n" });
+  const c = await call("add_comment", { id, text: "Which?", on: { quote: "Some words" } });
+  await call("edit_comment", { id, thread: c.thread, text: "Which ones?" });
+  await call("edit_comment", { id, thread: c.thread, deleted: true });
+  await call("edit_comment", { id, thread: c.thread, deleted: false });
+  assert.equal((await call("list_comments", { id, status: "all" }))[0].messages[0].text, "Which ones?");
+  await call("delete_artifact", { id });
+  assert.ok((await call("restore_artifact", {})).some((x) => x.id === id));
+  assert.equal((await call("restore_artifact", { id })).id, id);
+  assert.match(await call("get_doc", { id }), /Some words/);
+  const d = await call("create_artifact", { type: "dashboard", title: "N" });
+  await call("edit_dashboard", { id: d.id, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>x</h1>" } }] });
+  const n = await call("edit_dashboard", { id: d.id, new_draft: { kind: "visual-short" }, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>y</h1>" } }] });
+  assert.match(await call("get_dashboard", { id: d.id, draft: n.draft.split("/")[1] }), /<h1>y/);
+  const r = await raw("undo_change", { id: d.id });
+  assert.match(r.content[0].text, /your last write was in the draft/);
+  const [v] = await call("list_versions", { id: d.id });
+  assert.match(await call("get_dashboard", { id: d.id, version: v.version }), /as it was in version/);
+  assert.match(await call("export_artifact", { id: d.id, format: "html" }), /https:\/\/site\.example\/api\/artifacts\/.*export\?format=html/);
 });

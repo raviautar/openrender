@@ -29,7 +29,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 | --- | --- |
 | `dash/meta` | `{title, lang?}`. The title is the artifact's title. |
 | `dash/params` | `{filter: default}`, each a plain value or a list. |
-| `dash/look` | `{system: {name}}` (Harbor, Iris or Sky; none is the default), or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners, and the person's `tweaks`. Change it only when asked. |
+| `dash/look` | `{system: {name}}`: Harbor, Iris, Sky or Default look; or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners. And the person's `tweaks`: `chartColors` (Default, Ocean, Violet, Bright, Muted), `pageColor` (Default, White, Mist, Frost, Lilac, Paper or a #hex), `font` (Public Sans, Source Serif 4, System, Mono), `corners` (0 to 32), `textSize` (12 to 16, 18). Change it only when asked, with `update`, so their other tweaks stay. |
 | `dash/settings` | `{refresh: {minutes}}`: the open page loads its sources again after that many whole minutes (1 to 1440; 0: only when it opens). The person picks it beside "Updated"; set it, with `update`, only when they ask. The page waits while it is hidden or something on it is being edited. |
 | `datasets/<id>` | `{title, description?, link?, source, fixed?}`. id: up to 64 letters, digits, `_` and `-`. |
 | `files/index.html` | `{text}`: the page. Other `.js` and `.css` files load when the page names them (`<script src="chart.js">`). |
@@ -39,17 +39,23 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 
 | kind | Fields | Notes |
 | --- | --- | --- |
-| `file` | `url, name, format` (csv, tsv, json, text) | `upload_dashboard_file` gives the url (`/_blob/<hash>`). CSV splits on whichever of comma, semicolon or tab the header has most; cells are text, an empty cell null. |
-| `sheet` | `artifact, sheet?, range?` | Live rows from an OpenRender sheet, values worked out: the first row names the columns, numbers stay numbers. |
+| `file` | `url, name, format` (csv, tsv, json, text) | `upload_dashboard_file` gives the url (`/_blob/<hash>`). CSV splits on whichever of comma, semicolon or tab the header has most; cells are text, an empty cell null (see Numbers and dates). |
+| `sheet` | `artifact, sheet?, range?` | Live rows from an OpenRender sheet, values worked out: the first row names the columns, numbers stay numbers, a date comes as the sheet shows it: give its column the format `yyyy-mm-dd`. |
 | `url` | `url, format?` (json, csv), `headers?` | Fetched on the server: http and https only, 15 s, 5 MB, no redirect to another scheme, and `headers` stay with the host they were written for. Private and local addresses are refused unless the host is in `OPENRENDER_DATA_HOSTS`. JSON rows are a list of flat objects, bare or under `rows`, `data` or `results`; anything else loads as a value for a loader. |
 | `sqlite` | `file, query` | Read-only, on a file under `OPENRENDER_DATA_SQL_DIR`: one `SELECT` or `WITH` statement. Needs Node 22.13 or newer. |
 | `store` | `path` | Saved rows: `notes` for everyone's, `users/me/notes` for each reader's own. |
 
-At most 50,000 rows come back; more is cut and marked `truncated`.
+At most 50,000 rows come back. When there are more, or a JSON answer says it goes on (`has_more`, a next page), the rows are marked `truncated`: the check fails until the page looks at it and says that some are missing, or the source asks for fewer rows.
 
 ### Filters
 
-`{{name}}` in a url, a sheet's range or a query is a filter, filled with the view's value, else the `dash/params` default. Give each a rule in `source.rules`: `{region: {enum: ["EMEA", "APAC"]}}`, `{month: {pattern: "^\\d{4}-\\d{2}$"}}`, `{n: {type: "number", minimum: 1, maximum: 50}}`, or a list with `type: "array"`, `items` and `minItems`. A refused value never runs: the source shows an error saying why. A filter with no rule takes only plain values, no quotes or backslashes. In a query a value is bound, never pasted in; in a url it is percent-encoded.
+`{{name}}` in a url, a sheet's range or a query is a filter, filled with the view's value, else the `dash/params` default. Give each a rule in `source.rules`: `{region: {enum: ["EMEA", "APAC"]}}`, `{month: {pattern: "^\\d{4}-\\d{2}$"}}`, `{n: {type: "number", minimum: 1, maximum: 50}}`, or a list with `type: "array"`, `items` and `minItems`. A refused value never runs: the source shows an error saying why. A filter with no rule takes only plain values, no quotes or backslashes. A picker gives text: with `type: "number"`, or a number as default, "10" is 10 in the query. In a query a value is bound, never pasted in; in a url it is percent-encoded.
+
+### Numbers and dates
+
+- **CSV cells are text.** `"9" > "10"` and `"2024" === 2024` is false. `+r.amount` reads `1200` and `12.5`, but `1,200` becomes NaN, which `d3.sum` leaves out without a word, and `parseFloat` makes it 1. Clean the cells in one calc and let the others read that: `rows.map((r) => ({...r, amount: r.amount == null ? null : +r.amount.replace(/,/g, "")}))`. `query_source` says which columns need it. An empty cell is null and `+null` is 0, so leave it out of an average.
+- **Make new rows, don't change them.** A calc gets a list of its own, a drawing and `onData` don't: `[...rows].sort()` or `d3.sort(rows, ...)`, and `{...r, n: r.n * 2}`.
+- **A date without a time** ("2024-01-01"): use `d3.utcParse("%Y-%m-%d")`, `d3.utcMonth` and `d3.utcFormat`, or cut the text (`r.date.slice(0, 7)`). `new Date("2024-01-01")` with `timeMonth` is December for a reader in New York. `utcWeek` starts on Sunday, `utcMonday` on Monday.
 
 ## The page
 
@@ -58,11 +64,11 @@ Start with `<meta name="dash-one-writer">`. One writer per part: words you know 
 Scripts get `d3` and `dash`:
 
 - `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error.
-- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing.
+- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing, and name every source it reads in `inputs`.
 - `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
 - `dash.onData(fn)` runs before the drawings on every load. `dash.colors` is the look's eight chart colours as `var(--dash-chart-N)`.
-- `dash.params()`, `dash.setParams({region: "APAC"})`, `dash.resetParams()` read and set filters; the sources that use them run again. `dash.refresh(id)` loads a source again. `dash.setLink(name)` sets the part a link points at.
+- `dash.params()`, `dash.setParams({region: "APAC"})`, `dash.resetParams()` read and set filters; the sources that use them run again. `null` takes a filter back to its default, so give "All" a value of its own, like `""`. `dash.refresh(id)` loads a source again. `dash.setLink(name)` sets the part a link points at.
 - `claude.use("db")` saves rows: `db.collection("notes").add(row)`, `db.doc("notes/x").set(row)`, `.update(row)`, `.delete()`. `claude.use("user")` gives `user.id()`.
 - `claude.complete(prompt, {schema?, files?, onText?})` asks Claude, once the person allows it: on a click, never on load. Pass it the rows it needs (`JSON.stringify(dash.data(id).data)`). The render-runtime skill has the options and the errors.
 
@@ -89,13 +95,13 @@ Mark every number the page shows, or the check can't test it:
 
 - A figure: `data-source="sales" data-field="amount"`, plus `data-row="0"` or `data-where="region=EMEA"` to name the row. A calc's figure needs only `data-source="total"`.
 - A chart: `data-source` on its container.
-- A table: `data-source` and `data-row-key="region"` on the `<table>`, `data-field` on each `<th>`. The cells are marked for you. When a row doesn't show its key, or shows another name for it, put it on the `<tr>`: `data-key="EMEA"`.
+- A table: `data-source` and `data-row-key="region"` on the `<table>`, `data-field` on each `<th>`. The cells are marked for you. When a row doesn't show its key, or shows another name for it, put it on the `<tr>`: `data-key="EMEA"`. A Total row is no row of the data and isn't checked: mark its figures with a calc (`<td data-source="total">`).
 - `data-embeddable` and an `id` on a card lets another artifact show that card alone by `#id`.
 - `class="dash-skeleton"` on a mark shows a placeholder until its data loads.
 
-The check compares each marked figure with its data and reports one that disagrees, with where it is. Rounding, units, currencies, arrows, brackets for a minus, short forms (1.2M, €3 mln) and dates written another way all pass. The sign counts: for a shortfall shown as "€24.3k short", mark a value that is worked out as positive. To keep it right:
+The check compares each marked figure with its data and reports one that disagrees, with where it is. Rounding, units, currencies, arrows, brackets for a minus, short forms (1.2M, €3 mln) and dates written another way all pass. The sign counts: for a shortfall shown as "€24.3k short", mark a value that is worked out as positive, and let the calc, not a typed word, say whether it is up or down. To keep it right:
 
-- A percentage is a share of 1 (0.34 shows as 34%). A column in percents needs a value past 1 or a name that says so (`growth_pct`).
+- A percentage is a share of 1 (0.34 shows as 34%). A column in percents needs a value past 1 or a name that says so (`growth_pct`). A name that ends in its unit (`revenue_k`, `sales_mln`) is held to it: 1200 in `revenue_k` is $1.2M.
 - In `1.234` the page's `lang` says whether that is a thousand, so set it in `dash/meta` when the page isn't in English.
 - A figure left blank or at "—" while its data has a value is reported.
 
@@ -109,10 +115,12 @@ A failed check names what threw and where: the nearest `data-draw` or `id`; for 
 
 When the person picks a format in Properties, or remixes an earlier version, the app makes a draft (a copy of that version) and leaves you a chat message like "Remix this dashboard as a Visual short (request: remix, format: visual-short, draft: drafts/dX1y2Z3)". They see the draft in place of the page, with Save and Discard.
 
+To propose another form or a big change yourself: `edit_dashboard {id, new_draft: {kind: "visual-short"}, writes: [{op: "set", path: "files/index.html", data: {text}}]}`. `from: "<version>"` in `new_draft` starts from an earlier one.
+
 - `get_dashboard {id}` lists the drafts; `get_dashboard {id, draft}` shows one with its files.
 - Write under its paths with `edit_dashboard`: `drafts/<draft>/files/index.html` (and other files), `drafts/<draft>/datasets/<id>` only for a new or changed source, and `drafts/<draft>/dash/params`. These writes make no version, and nobody else sees them.
 - Write the draft's page whole, from the published page and its datasets, marks kept. Save brings in what the draft changed; what changed on the dashboard meanwhile stays, and what changed in both is asked about. `get_dashboard {id, draft}` says when that is so: put those changes into the draft and write it with `merged`, the hash it gives.
-- `get_dashboard_report` says `showing: drafts/<draft>` while they look at the draft; read it after each write.
+- After each write: `get_dashboard_report {id, draft}` runs the draft and says how it went, `look_at {id, draft}` shows it, also when nobody has it open.
 - Save and Discard are theirs. A write to a draft that was saved, discarded or replaced is refused; say so in chat.
 
 | Format | What it is |

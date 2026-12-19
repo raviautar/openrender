@@ -15,11 +15,13 @@ Follow the loop in the openrender skill. Read with `get_whiteboard` before each 
 
 - Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
 - `ref` names an item inside the call, so a connector or a `section` can point at it.
-- `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare. Its title stands above its box, so with your own `x` and `y` leave 1.3 × the title's `size` + 10 px free there and none inside.
+- `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare. Its title stands above its box, so with your own `x` and `y` leave 1.3 × the title's `size` + 10 px free there and none inside. One given `x`, `y`, `w` and `h` round things that are there takes them in, as when a person draws it.
+- A picture (`src: "assets/x.png"`, put there with `write_file` first) keeps its own shape, 480 px at most; `w` or `h` alone makes it another size. `alt` says what it shows. A drawing's `d` gets its box by itself.
+- Stickers: me (a vote, with `initial`), thumbs-up, thumbs-down, plus-one, heart, star, check, cross, question, warning, flag, fire, idea, rocket, clap, eyes, party, pin, target, clock, coffee, sparkle, smile, sad.
 - For a wall or a print, make headings larger: `size` on a section is its title's (14 px by default), on a table its text's.
 - Colours: see the tool. When colours mean something, say so on the board ("Blue is Facilities, green is HR", or a row of small boxes, each in one colour with its name in it): `turn_into` then writes it in the doc too.
 
-The answer gives each item's `ref`, `id` and box, and `notes` on what came out other than you asked: a section that grew and what it now covers, a title that is cut, a word too wide for its column. Put those right.
+The answer gives each item's `ref`, `id` and box (of more than 40, only the `ids` in order, the `refs` and the area), and `notes` on what came out other than you asked: a section that grew and what it now covers, a title that is cut, a word too wide for its column. Put those right.
 
 A flow chart:
 
@@ -41,12 +43,16 @@ A table: `{"kind": "table", "rows": [["Option", "Votes"], ["A", "4"], ["B", "9"]
 
 ## Change
 
-- `update_items {id, items: [{id, ...fields}]}`; `null` takes a field off. A section that moves takes its items along. `section` puts an item in a section, `null` takes it out.
+- `update_items {id, items: [{id, ...fields}]}`; `null` takes a field off. A section that moves takes its items along. An item moved onto a section joins it and one moved off leaves it, and `notes` says so; `section` says it outright and, without `x` and `y`, puts the item in the section's grid (so a messy board is sorted with one call), `null` takes it out. Stickers lie loose: move one with what it was put on. The rest of a group doesn't move along: move each.
 - `page` moves an item to another page; a section takes what it holds. An item leaves a section that stays behind (give `section` too to put it in one there), and a connector whose ends are then on two pages goes. What would cover something there is placed clear of it.
-- A table takes all its `rows`: read them first, the user types in cells too. `table.cells` in `whiteboard_ops` sets single cells.
+- A table takes all its `rows`: read them first, the user types in cells too. `whiteboard_ops` leaves the other cells alone: `{op: "table.cells", id, cells: {"1,0": "Ada"}}`, `{op: "row.add", id, at: 1, cells: ["Cy", "9"]}`, `row.remove`, `col.add`, `col.remove`. The fills and the heat map move along.
 - `connect {id, from, to, label?}` joins two items that are there. Leave sides out and it picks the ones that face each other. Connectors follow their items and keep clear of each other; leave 80 px or more between items for a label.
 - `remove_items {id, ids}`: its connectors go too, what was in a removed section stays.
-- `whiteboard_ops {id, ops}` for the rest: order, groups, pages, single cells.
+- `whiteboard_ops {id, ops}` for the rest:
+  - Copy: `{op: "item.copy", ids: ["s1"]}` (a section with what it holds, and the connectors between) goes beside everything; `dx`, `dy` or `page` put it elsewhere. `{op: "page.copy", id, name}` copies a page, not its subpages. The answer has each old id with its new one.
+  - Order: `{op: "order.set", ids, to: "front"}` or `"back"`. Groups: `group {ids}`, `ungroup {ids}`.
+- The clock: `whiteboard_ops {id, timer: {action: "start", minutes: 10}}`, also `pause`, `reset`, `set`, `add`. Everyone on the board sees it; one that is under way is refused unless `force: true`, which is for when the user asks. `get_whiteboard` has the time left.
+- On a long board read one section: `get_whiteboard {id, section}`. `version` (from `list_versions`) reads it as it was.
 
 Every call lands whole or not at all. `locked` items refuse to move.
 

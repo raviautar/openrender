@@ -8,9 +8,9 @@ import { idOf, forget } from "./asked-once.js";
 export function leftOut(res) {
   try { const l = JSON.parse(decodeURIComponent(res.headers.get("x-openrender-left-out") || "%5B%5D")); return Array.isArray(l) ? l : []; } catch { return []; }
 }
-const sentence = (l) => `${l.what}: ${l.why}${l.boards?.length ? ` (${l.boards.join(", ")}${l.more ? ` and ${l.more} more` : ""})` : ""}.`;
+export const sentence = (l) => `${l.what}: ${l.why}${l.boards?.length ? ` (${l.boards.join(", ")}${l.more ? ` and ${l.more} more` : ""})` : ""}.`;
 
-function listDialog(title, lead, lines) {
+export function listDialog(title, lead, lines) {
   const d = document.createElement("dialog");
   d.className = "oa-dialog";
   d.setAttribute("aria-label", title);

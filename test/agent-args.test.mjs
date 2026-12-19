@@ -52,7 +52,7 @@ test("an argument nobody knows is refused before anything happens, with every pr
   const before = (await ok("list_artifacts", {})).length;
   await refused("create_artifact", { type: "doc", colour: "red", langauge: "nl" }, /^Nothing was done: colour is not an argument; langauge is not an argument \(did you mean language\?\)/, /create_artifact takes type \(needed\), title/);
   await refused("create_artifact", { type: "doc", title: "A", name: "B" }, /both title and name were given/);
-  await refused("add_board", { id: "x", nme: "Home", html: "<p>x</p>" }, /nme is not an argument \(did you mean name\?\); name, w, h are needed/);
+  await refused("add_board", { id: "x", nme: "Home", html: "<p>x</p>" }, /nme is not an argument \(did you mean name\?\); name is needed/);
   await refused("set_cells", { id: "x", at: "A1", values: 5 }, /values is a list/);
   assert.equal((await ok("list_artifacts", {})).length, before);
 });
@@ -113,13 +113,25 @@ test("edit_file changes part of a board, a slide or a page, on the file as it is
 
 test("what every chat pays for the tools stays small, and an answer's JSON takes few lines", async () => {
   const size = JSON.stringify(T.list).length;
-  assert.ok(size < 62000, `the tools take ${size} characters in every chat: say it in fewer words, or in a skill`);
+  // (91 tools. 82 took 93,840 characters before they were cut short; a tool more should pay for itself in fewer words elsewhere.)
+  assert.ok(size < 67000, `the tools take ${size} characters in every chat: say it in fewer words, or in a skill`);
   for (const t of T.list) assert.ok(t.inputSchema.type === "object" && t.description, t.name);
   const { say } = await import("../mcp/say.mjs");
   const v = { none: undefined, list: Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, text: `words "${i}"\n` })), at: new Date(0), gap: [undefined, null] };
   assert.deepEqual(JSON.parse(say(v)), JSON.parse(JSON.stringify(v)));
   assert.ok(say(v).split("\n").length < 40);
   assert.equal(say({ id: "x", ok: true }), '{"id": "x", "ok": true}');
+});
+
+test("the fields a tool names in words alone are read as its schema would have them", async () => {
+  const b = await ok("create_artifact", { type: "whiteboard" }), one = (await ok("add_items", { id: b.id, items: [{ kind: "sticky", text: "x" }] })).added[0].id;
+  assert.equal(T.list.find((t) => t.name === "update_items").reads, undefined);
+  await ok("update_items", { id: b.id, items: JSON.stringify([{ id: one, x: "40", bold: "true" }]) });
+  assert.match(await T.call("get_whiteboard", { id: b.id }), /40/);
+  await ok("update_items", { id: b.id, items: { id: one, text: "y" } });
+  const d = await ok("create_artifact", { type: "doc" });
+  await ok("write_doc", { id: d.id, markdown: "Old words.\n" });
+  assert.equal((await ok("suggest_doc", { id: d.id, find: "Old", replace: "New" })).suggestions.length, 1);
 });
 
 test("a picture, a font or a data file goes in by its path, and nothing else of the computer does", async () => {

@@ -10,7 +10,7 @@ export const TURN_INTO = [...new Set(Object.values(TARGETS).flat())];
 
 export const TURN_TOOLS = [{
   name: "turn_into",
-  description: `Make a new artifact of another type from this one, in a second, the original unchanged: ${PAIRS}. It keeps what is there and rewrites nothing; what has no place comes back as left. For the same content in another form, or a first draft you then improve (look at it). To tell it another way (a pitch from a long doc), read this one and write the new one yourself.`,
+  description: `Make a new artifact of another type from this one, in a second, the original unchanged: ${PAIRS}. It keeps what is there and rewrites nothing; what has no place comes back as left. Look at it and improve it. To tell it another way (a pitch from a long doc), read this one and write the new one yourself.`,
   inputSchema: {
     type: "object", additionalProperties: false, required: ["id", "to"],
     properties: {

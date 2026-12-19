@@ -77,7 +77,7 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
   + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
   + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused. "
-  + "undo_change takes back your own last change and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
+  + "undo_change takes back your own last write and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
   + "export_artifact gives a link the user opens, signed in, to download a render as a file, PNG, PDF, PowerPoint, Word and more; not a dashboard. "
   + "There are no folders, no archive, no code renders and no SQLite sources here, and nothing on the user's computer can be read from here.";
 
@@ -108,7 +108,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         if (r.status >= 400) {
           let data = null, msg = `${r.status}`;
           try { data = JSON.parse(r.body.toString("utf8")); if (data.error) msg = data.error; } catch {}
-          throw Object.assign(new ToolError(msg), { data });
+          throw Object.assign(new ToolError(msg), { status: r.status, data });
         }
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },

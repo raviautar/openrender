@@ -5,17 +5,24 @@
 const SEP_LINE = /^\uFEFF?\s*"?sep=([^\w\s"]|\t)"?[,;\t ]*(?:\r\n?|\n|$)/i;
 
 // The delimiter a text uses: what a sep= line says, else tab, comma or semicolon, whichever its first line with something
-// in it has most of outside quotes (which may hold line breaks).
+// in it has most of outside quotes (which may hold line breaks). A first line with none of them may be a title above the
+// rows: then the lines after it say, when every one has as many as the next.
 export function sniff(text) {
   const s = String(text), sep = SEP_LINE.exec(s);
   if (sep) return sep[1];
-  let q = false, any = false;
-  const n = { "\t": 0, ",": 0, ";": 0 };
+  let q = false, any = false, n = { "\t": 0, ",": 0, ";": 0 };
+  const lines = [], best = (c) => (c["\t"] ? "\t" : c[";"] > c[","] ? ";" : ","), of = (c) => c["\t"] + c[","] + c[";"];
   for (const ch of s) {
     if (ch === '"') { q = !q; any = true; } else if (q) continue;
-    else if (ch === "\n" || ch === "\r") { if (any) break; } else if (ch in n) { n[ch]++; any = true; } else if (ch.trim() && ch !== "\uFEFF") any = true;
+    else if (ch === "\n" || ch === "\r") {
+      if (any) { lines.push(n); if (of(lines[0]) || lines.length > 20) break; }
+      any = false; n = { "\t": 0, ",": 0, ";": 0 };
+    } else if (ch in n) { n[ch]++; any = true; } else if (ch.trim() && ch !== "\uFEFF") any = true;
   }
-  return n["\t"] ? "\t" : n[";"] > n[","] ? ";" : ",";
+  if (any && lines.length <= 20 && !of(lines[0] || n)) lines.push(n);
+  if (!lines.length) return best(n);
+  const first = lines.findIndex(of), d = first > 0 ? best(lines[first]) : null;
+  return d && lines.length > first + 1 && lines.slice(first).every((c) => c[d] === lines[first][d]) ? d : best(lines[0]);
 }
 
 // Rows of fields. Quotes may hold delimiters, line breaks and doubled quotes.

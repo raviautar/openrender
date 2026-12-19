@@ -24,8 +24,8 @@ export const RUNTIME_TOOLS = [
   },
   {
     name: "clear_render_storage",
-    description: "Delete everything a render saved. It can't be undone: only when the user asks.",
-    inputSchema: obj({ id, scope: { type: "string", enum: ["personal", "shared", "all"] } }, ["id", "scope"]),
+    description: "Delete everything a render saved. Only when the user asks.",
+    inputSchema: obj({ id, scope: { type: "string", enum: ["personal", "shared", "all"] }, undo: { type: "boolean", description: "Bring back what you cleared last, within 30 days." } }, ["id"]),
   },
 ];
 
@@ -69,12 +69,16 @@ export function makeRuntimeTools({ client, artifactLink, ToolError }) {
       }
       return `Wrote ${done.length} ${s} entr${done.length === 1 ? "y" : "ies"} of ${artifactLink(aid)}`;
     },
-    async clear_render_storage({ id: aid, scope: s }) {
+    async clear_render_storage({ id: aid, scope: s, undo }) {
       need(aid);
+      if (undo) {
+        const r = await client.call("PUT", `${base(aid)}/storage`, { restore: true });
+        return `Brought back ${r.back} saved entr${r.back === 1 ? "y" : "ies"}.${r.kept ? ` ${r.kept} had been saved again since and stay as they are now.` : ""}`;
+      }
       if (!["personal", "shared", "all"].includes(s)) throw new ToolError("scope is personal, shared or all");
-      const r = await client.call("DELETE", `${base(aid)}/storage?scope=${s}`);
+      const r = await client.call("DELETE", `${base(aid)}/storage?scope=${s}&keep=1`);
       for (const k of last.keys()) if (k.startsWith(`${aid}\0`)) last.delete(k);
-      return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes).`;
+      return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes). clear_render_storage {id: "${aid}", undo: true} brings ${r.cleared === 1 ? "it" : "them"} back.`;
     },
   };
   return { handlers };

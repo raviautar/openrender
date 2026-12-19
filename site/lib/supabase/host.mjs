@@ -331,7 +331,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
       const secret = newSecret();
-      const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set() };
@@ -1020,7 +1020,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     scan(read("artifact.json"), "designSystem");
     scan(read("project/dash/look.json"), "designSystem");
     scan(sent, "designSystem");
-    if (/\/dash\/source\//.test(url)) {
+    // A dashboard made from a sheet says whether that sheet is still here, and is made again from it.
+    const made = /\/dash(\/remake)?\/?(\?|$)/.test(url) && read("project/files/parts.js").startsWith("// The parts this page is drawn with.");
+    if (made || /\/dash\/source\//.test(url)) {
       for (const folder of ["project/datasets", "project/drafts"]) for (const [rel, buf] of readFolder(path.join(dir, folder))) if (rel.endsWith(".json")) scan(buf.toString("utf8"), "artifact");
       const from = new URL(url, "http://localhost").searchParams.get("from") || /"from"\s*:\s*"([\w-]{1,40})"/.exec(sent)?.[1];
       if (from && /^[\w-]{1,40}$/.test(from)) scan(read(`.dash-history/${from}.json`), "artifact");
@@ -1370,6 +1372,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (p.startsWith("/api/") && !m[2] && method === "GET" && r.status === 200) return await withOriginal(supabase, r);
         return r;
       }
+      // The trash for an agent, as on one's own computer: what is in it, and back out. For good is only the page's.
+      if (p === "/api/trash" && method === "GET") return jsonOut(200, (await trashed(supabase, user)).map((x) => ({ trashId: x.id, ...x })));
+      const back = method === "POST" && /^\/api\/trash\/([A-Za-z0-9_-]{1,64})\/restore$/.exec(p);
+      if (back) {
+        const x = (await trashed(supabase, user)).find((r) => r.id === back[1]);
+        if (!x) throw new HostError(404, `no artifact ${back[1]} in the trash`);
+        await restore(supabase, user, back[1]);
+        return jsonOut(200, { id: x.id, type: x.type, title: x.title, url: `/a/${encodeURIComponent(x.id)}` });
+      }
       if (p === "/api/comments") {
         const person = await personOf(user);
         await loadForComments(supabase, user, person, u.searchParams.get("id"));
@@ -1404,7 +1415,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
     const secret = newSecret();
-    anon = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    anon = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
     secrets.set(anon, secret);
     return anon;
   }

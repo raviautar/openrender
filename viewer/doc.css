@@ -48,6 +48,8 @@ body.doc-panel-open .subbar { right: 360px; }
 #doc-mode-btn { gap: 6px; }
 #doc-outline-btn.with-tab { width: auto; max-width: min(260px, 45vw); gap: 6px; padding: 0 8px 0 6px; display: inline-flex; align-items: center; color: var(--ink-2); font-size: 13.5px; }
 #doc-outline-btn .ob-tab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.oa-full > #doc-outline-btn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 8px); left: calc(env(safe-area-inset-left, 0px) + 8px); z-index: 40; background: var(--surface); box-shadow: var(--shadow-pill, var(--shadow-menu)); }
+@media (min-width: 901px) { body.oa-full.doc-outline-on > #doc-outline-btn { display: none; } }      /* pinned, it is there already */
 #doc-mode-btn.suggesting { color: var(--doc-ins); }
 
 .doc-wrap {

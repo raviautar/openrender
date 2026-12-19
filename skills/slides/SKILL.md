@@ -49,13 +49,16 @@ Other classes the theme has: `oa-bullet` (a bullet point on a `<p>`), `oa-cols` 
 
 For Magic move, set `transition: "magic"` on the second of two slides. An element both slides show moves and resizes from where it was (and stays put when its box is the same); the rest fade in. Elements are matched by the same `id`; without one, a text or a table by the same words, and shapes and pictures by the same kind or source in the same order (the second ellipse with the second ellipse). A duplicated slide matches everything, so move what should move.
 
+## Charts
+
+A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is bar (upright), column (lying across), stacked, line, area, pie or scatter. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`.
+
 ## From a PowerPoint file
 
 `import_deck {path, title?}` (or `openrender import <file.pptx>`) makes a deck from a .pptx on this computer: ordinary slides, placed as they were, with words, styles, bullets, pictures, shapes, tables, notes, sections, skipped slides, links and transitions. On the hosted site the user imports it: New, Import a PowerPoint.
 
 - Tell the user what the answer lists: what differs from the file, and on which slide.
 - `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
-- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series: [{name, values}], unit, colours}`; type is bar, column, stacked, line, area, pie or scatter). To change it, draw a new one from those numbers and keep the attribute up to date.
 - `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
 
 ## Using a design system
@@ -67,8 +70,10 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 - A few words or a style: `edit_file {id, path: "project/<file>", edits: [{find, replace}]}` on the slide's `file` from `get_deck`; what the user changed elsewhere on it stays.
 - `write_slide {id, slide, html}` replaces a slide. Read it first with `get_deck {id, slide, html: true}`; when the user changed it since, the write is refused: read again and redo your change on theirs.
 - `update_slide {id, slide, notes?, skip?, transition?, section?}`: speaker notes, skip when presenting and exporting, the transition (`none`, `fade`, `push`, `magic`), the section by name (made when new; `""` takes it out).
+- A copy to work from: `add_slide {id, copy_of: "3"}` lands after slide 3; `from` names another deck it is in.
+- `deck_ops {id, ops}` for many slides at once, all or none, for sections, and for another layout on a slide that is still empty: `[{"op": "section.add", "name": "Results", "slides": ["4", "5"]}, {"op": "section.update", "id": "Intro", "name": "Start"}, {"op": "slide.layout", "slide": "6", "layout": "quote"}, {"op": "slide.update", "slide": "7", "skip": true}]`.
 - `move_slide {id, slide, after | to}`, `remove_slide {id, slide}`.
-- `set_deck {id, size?, background?, theme_css?}`: 16:9 or 4:3 (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
+- `set_deck {id, size?, background?, theme_css?}`: 16:9, 4:3 or a size like `1728x1080` (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
 - `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).

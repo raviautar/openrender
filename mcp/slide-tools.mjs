@@ -3,10 +3,11 @@
 // as small operations on the latest deck, so a person editing the same deck keeps their work and sees each change.
 
 import crypto from "node:crypto";
-import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
+import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
+import { makeCopier } from "./copy.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { say } from "./say.mjs";
 
@@ -26,16 +27,17 @@ const styleHelp = TEXT_STYLES.map((s) => `${s.cls} ${s.size}px`).join(", ");
 export const SLIDE_TOOLS = [
   {
     name: "get_deck",
-    description: "A deck: its size, background and sections, and each slide's number, id, file, layout, words in reading order (an empty placeholder as [placeholder: …]) and notes. Read it before you change a deck: the user edits it too.",
+    description: "A deck: its size, background and sections, and each slide's number, id, file, layout, words in reading order (an empty placeholder as [placeholder: …]) and notes.",
     inputSchema: obj({ id, html: { type: "boolean", description: "Each slide's whole HTML file too." }, slide: str("Only this one: its id or number.") }, ["id"]),
   },
   {
     name: "add_slide",
-    description: `Add a slide: a layout with its words, or your own html. Layouts and their keys: ${layoutHelp}. A slide is 1920 × 1080 (4:3: 1440 × 1080), with the deck's theme.css and its text styles ${styleHelp}.`,
+    description: `Add a slide: a layout with its words, or your own html. Layouts and their keys: ${layoutHelp}. A slide is 1920 × 1080 (4:3: 1440 × 1080), with the deck's theme.css and its text styles ${styleHelp}. Or copy_of, put after that one.`,
     inputSchema: obj({
       id, layout: { type: "string", enum: LAYOUT_IDS },
       text: { type: "object", description: "The layout's words by key: {\"title\": \"Q3 in one line\", \"points\": [\"Revenue up\", \"Churn down\"]}; a table as rows of cells.", additionalProperties: true },
       html: str("Instead of a layout: markup for the slide's body (a flex column with padding), or a whole HTML file that keeps <link rel=\"stylesheet\" href=\"./theme.css\"> and <script src=\"./support.js\">."),
+      copy_of: str("A slide to copy."), from: str("The deck that one is in, if another."),
       after: str("The slide to put it after (0: first); the last when left out."), notes: str("Speaker notes."), transition,
     }, ["id"]),
   },
@@ -57,12 +59,12 @@ export const SLIDE_TOOLS = [
   {
     name: "remove_slide",
     description: "Remove a slide. Only when the user asks, or one you made yourself.",
-    inputSchema: obj({ id, slide, base: str("Only after a refusal because the slide changed, when the user still wants it gone: the base get_deck prints with html: true.") }, ["id", "slide"]),
+    inputSchema: obj({ id, slide, base: str("Only after a refusal, when the user still wants it gone: the base get_deck {html: true} prints.") }, ["id", "slide"]),
   },
   {
     name: "set_deck",
     description: "Set a deck's size (what is placed by position moves and scales with it), background, or whole theme.css: the fonts, colours and text styles every slide uses (edit_file on project/theme.css changes part of it).",
-    inputSchema: obj({ id, size: { type: "string", enum: ["16:9", "4:3"] }, background: str("A CSS colour."), theme_css: { type: "string" }, theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
+    inputSchema: obj({ id, size: str("16:9, 4:3, or another with 1080 as its short side, like 1728x1080."), background: str("A CSS colour."), theme_css: { type: "string" }, theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
   },
 ];
 
@@ -70,11 +72,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   const pretty = say;
   const base = (aid) => `/api/artifacts/${enc(aid)}`;
 
-  async function deckOf(aid) {
+  async function deckOf(aid, read = null) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", base(aid));
     if (a.type !== "slides") throw new ToolError(`${aid} is a ${a.type}; this tool works on slides`);
-    const d = await client.call("GET", `${base(aid)}/deck`);
+    const d = await client.call("GET", `${base(aid)}/deck${read ? `?read=${enc(JSON.stringify(read))}` : ""}`);
     return { a, d };
   }
   // A slide named by id, file or number.
@@ -95,10 +97,36 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   async function ops(aid, list, extra = {}) {
     return client.call("POST", `${base(aid)}/deck/ops`, { ops: list, client: "mcp", as: "agent", name: agent() || "Agent", ...extra });
   }
+  // What a slide's whole html, or all of its notes, is written over: the base given, else the last read, else what is
+  // there when there is nothing in it to lose.
+  async function slideBase(aid, d, s, given, tool) {
+    const from = given ?? seen.get(aid, slidePath(s.file));
+    if (from != null) return from;
+    // Only a slide as its layout left it, or an empty one, has nothing to lose (a chart drawn in svg has no words).
+    const cur = await readSlide(aid, s.file);
+    const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(cur))?.[1];
+    const plain = LAYOUT_IDS.includes(layout) ? layoutHtml(layout) : null;
+    if (cur.trim() && cur !== plain && cur !== layoutHtml("blank")) throw new ToolError(unreadText(`slide ${s.id}`, `Read it with get_deck (html: true, slide: "${s.id}")`, tool));
+    return d.hashes[s.file];
+  }
+  function notesBase(aid, s, given, tool) {
+    const from = given ?? seen.get(aid, notesPath(s.id));
+    if (from == null && s.notes) throw new ToolError(unreadText(`slide ${s.id}'s notes`, `Read them with get_deck (slide: "${s.id}")`, tool));
+    return from ?? contentHash("");
+  }
+  const copier = makeCopier({ client, agent, ToolError });
+  // A slide as it is, for add_slide: {html, more: the fields that go with it, notes, said}.
+  async function copied(aid, { a, d }, ref, from) {
+    if (ref == null) throw new ToolError("from goes with copy_of: the slide to copy there");
+    const other = from != null && from !== aid, src = other ? await deckOf(from) : { a, d }, s = find(src.d, ref, "copy_of");
+    let html = rescaleSlide(liftAside(await readSlide(src.a.id, s.file)).html, src.d.deck.size, d.deck.size), said = [];
+    if (other) { const got = await copier.bring(from, aid, [html]); html = got.fix(html); said = [...copier.systems(src.a, a), ...got.notes]; }
+    return { html, notes: s.notes || null, said, more: { ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}) }, after: other ? null : s };
+  }
 
   const handlers = {
     async get_deck({ id: aid, html, slide: only }) {
-      const { a, d } = await deckOf(aid);
+      const at = only == null ? null : find((await deckOf(aid)).d, only).id, { a, d } = await deckOf(aid, { html: !!html, ...(at ? { slide: at } : {}) });
       const { deck } = d;
       const list = only != null ? [find(d, only)] : deck.slides;
       const slides = [];
@@ -126,19 +154,24 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       });
     },
 
-    async add_slide({ id: aid, layout, text, html, after, notes, transition: tr }) {
-      const { d } = await deckOf(aid);
+    async add_slide({ id: aid, layout, text, html, after, notes, transition: tr, copy_of, from }) {
+      const at = await deckOf(aid), { d } = at, isCopy = copy_of != null || from != null;
+      if (isCopy && (layout != null || text != null || html != null)) throw new ToolError("copy_of copies a slide as it is: leave layout, text and html out, and change the copy after");
+      const place = afterOf(d, after), copy = isCopy ? await copied(aid, at, copy_of, from) : null;
+      if (copy) { html = copy.html; notes ??= copy.notes; }
       // A bare <aside> or <aside class="notes"> is speaker notes (as in reveal.js): it goes to the notes, not on the slide.
       if (html != null) { const l = liftAside(html); html = l.html; if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
       if (layout == null && html == null) layout = "blank";
-      const op = { op: "slide.add", ...(layout != null ? { layout } : {}), ...(text ? { text } : {}), ...(html != null ? { html } : {}), ...afterOf(d, after) };
+      const op = { op: "slide.add", ...(layout != null ? { layout } : {}), ...(text ? { text } : {}), ...(html != null ? { html } : {}), ...place, ...copy?.more };
+      // Beside the original, it is in its section too.
+      if (copy?.after && after == null) Object.assign(op, { after: copy.after.id, ...(copy.after.section ? { section: copy.after.section } : {}) });
       if (notes != null) op.notes = notes;
       if (tr != null) op.transition = tr;
       const r = await ops(aid, [op]);
       const made = r.results[0];
       const s = r.deck.slides.find((x) => x.id === made.id);
       if (s) { seen.wrote(aid, slidePath(s.file), r.bases?.[s.file]); seen.wrote(aid, notesPath(s.id), contentHash(s.notes || "")); }
-      return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, url: `${artifactLink(aid)}#slide-${made.id}` });
+      return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, ...(copy?.said.length ? { notes: copy.said } : {}), url: `${artifactLink(aid)}#slide-${made.id}` });
     },
 
     async write_slide({ id: aid, slide: ref, html, base: given }) {
@@ -146,19 +179,12 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const s = find(d, ref);
       if (typeof html !== "string" || !html.trim()) throw new ToolError("html is needed: the slide's whole file");
       const how = `Read it with get_deck (html: true, slide: "${s.id}")`;
-      const from = given ?? seen.get(aid, slidePath(s.file));
-      if (from == null) {
-        // Only a slide as its layout left it, or an empty one, has nothing to lose (a chart drawn in svg has no words).
-        const cur = await readSlide(aid, s.file);
-        const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(cur))?.[1];
-        const plain = LAYOUT_IDS.includes(layout) ? layoutHtml(layout) : null;
-        if (cur.trim() && cur !== plain && cur !== layoutHtml("blank")) throw new ToolError(unreadText(`slide ${s.id}`, how, "write_slide"));
-      }
+      const from = await slideBase(aid, d, s, given, "write_slide");
       const l = liftAside(html);
       let r;
       for (let tries = 0; ; tries++) {
         const notes = d.deck.slides.find((x) => x.id === s.id)?.notes || "";
-        const batch = [{ op: "slide.html", slide: s.id, html: l.html, base: from ?? d.hashes[s.file] }];
+        const batch = [{ op: "slide.html", slide: s.id, html: l.html, base: from }];
         // Notes written in the slide go after the ones that are there.
         if (l.notes) batch.push({ op: "slide.update", slide: s.id, notes: notes ? `${notes}\n\n${l.notes}` : l.notes, notesBase: contentHash(notes) });
         try { r = await ops(aid, batch); break; } catch (e) {
@@ -178,12 +204,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const s = find(d, ref);
       const op = { op: "slide.update", slide: s.id }, batch = [op];
       const how = `Read them with get_deck (slide: "${s.id}")`;
-      if (notes != null) {
-        const from = given ?? seen.get(aid, notesPath(s.id));
-        if (from == null && s.notes) throw new ToolError(unreadText(`slide ${s.id}'s notes`, how, "update_slide"));
-        op.notes = notes;
-        op.notesBase = from ?? contentHash("");
-      }
+      if (notes != null) { op.notes = notes; op.notesBase = notesBase(aid, s, given, "update_slide"); }
       if (skip != null) op.skip = !!skip;
       if (tr != null) op.transition = tr;
       let made = null;
@@ -195,6 +216,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         op.section = hit ? hit.id : made;
       }
       if (Object.keys(op).length === 2) throw new ToolError("give notes, skip, transition or section to change");
+      // The section it was the last slide of goes: the page wouldn't show it, and get_deck would go on listing it.
+      if ("section" in op && s.section && s.section !== op.section && !d.deck.slides.some((x) => x !== s && x.section === s.section)) batch.push({ op: "section.remove", id: s.section });
       let r;
       try { r = await ops(aid, batch); } catch (e) {
         if (isStale(e)) throw new ToolError(staleText(`slide ${s.id}'s notes`, how, "update_slide"));
@@ -263,5 +286,5 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       return pretty({ ...out, url: artifactLink(aid) });
     },
   };
-  return { handlers };
+  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase } };
 }

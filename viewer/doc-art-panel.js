@@ -6,7 +6,7 @@
 // is open shows here too.
 
 import { icon, esc, toast, openMenu, glide } from "./ui.js";
-import { readArt, writeArt, csvOf, isArt, artAlt, cellNumber, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName } from "./doc-art.js";
+import { readArt, writeArt, csvOf, isArt, artAlt, columnNumbers, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName } from "./doc-art.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
 
@@ -277,9 +277,11 @@ export function initDocArt(ctx) {
   function fit() {
     const all = [...P.el.querySelectorAll(".ap-grid input")], wide = [];
     for (const i of all) wide[i.dataset.c] = Math.max(wide[i.dataset.c] || 6, Math.min(26, i.value.length + 1));
+    // (A column is read as one, as the drawing reads it.)
+    const cols = wide.map((_, c) => columnNumbers(all.filter((i) => i.dataset.c === String(c) && i.dataset.r > 0).map((i) => i.value)));
     for (const i of all) {
       i.style.width = `${wide[i.dataset.c]}ch`;
-      const bad = i.dataset.r > 0 && i.dataset.c > 0 && one(i.value) && !cellNumber(i.value);
+      const bad = i.dataset.r > 0 && i.dataset.c > 0 && one(i.value) && !cols[i.dataset.c][i.dataset.r - 1];
       i.classList.toggle("nan", !!bad);
       i.title = bad ? "Not a number, so it isn't drawn" : "";
     }

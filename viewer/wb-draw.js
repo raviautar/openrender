@@ -265,7 +265,7 @@ export function drawItem(id, it, ctx) {
       el.className = "wb-item wb-image";
       box(el, it.x, it.y, it.w, it.h);
       const img = document.createElement("img");
-      img.alt = "";
+      img.alt = it.alt || "";
       img.draggable = false;
       img.decoding = "async";
       img.src = ctx.assetUrl(it.src);

@@ -114,6 +114,20 @@ export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
   return out;
 }
 
+// What plainMarkdown leaves out of these tabs' blocks, for whoever takes the file: [{what, why}].
+export function leftOfMarkdown(tabs) {
+  const all = tabs.flat(), runsOf = (b) => [...(b.inl || []), ...(b.rows || []).flat(2)], out = [], some = (f) => all.some(f);
+  const say = (has, what, why) => { if (has) out.push({ what, why }); };
+  say(tabs.length > 1, "The doc's tabs", "a Markdown file is one text, so each is a part of it under its name");
+  say(some((b) => b.type === "toc"), "The contents list", "Markdown has none");
+  say(some((b) => runsOf(b).some((r) => r.color || r.bg || r.font || r.size)), "Colours and fonts", "Markdown has none");
+  say(some((b) => b.attrs?.align || b.attrs?.spacing), "Alignment and spacing", "Markdown has none");
+  say(some((b) => b.type === "table" && (b.header === false || b.borders !== "all" || b.width)), "A table's own settings", "its width, its lines and having no header row aren't in Markdown");
+  say(some((b) => runsOf(b).some((r) => r.atom === "select")), "The choices in a dropdown", "the one picked is there as words");
+  say(some((b) => runsOf(b).some((r) => /^#(person|tab)=/.test(r.link || ""))), "Links to people and tabs", "they lead nowhere outside OpenRender, so only their words are there");
+  return out;
+}
+
 // Several tabs' blocks for one file: a footnote's name that an earlier tab has too gets one of its own, so each number goes
 // to its own note.
 export function apartNotes(tabs) {
@@ -160,6 +174,29 @@ export function deadLinks(blocks, tabs = null) {
     say(meant ? `write #${meant}.` : slugs.length ? `no heading in this tab has that address. The headings are ${slugs.slice(0, 12).map((s) => "#" + s).join(", ")}${slugs.length > 12 ? ` and ${slugs.length - 12} more` : ""}.` : "this tab has no headings.");
   });
   for (const b of blocks) if (b.rows) b.rows.forEach((r) => r.forEach(look)); else look(b.inl);
+  return out;
+}
+
+// What is wrong with a picture's address, for whoever wrote it: no such file among these paths, or a kind of picture no
+// page shows (an iPhone's HEIC, a TIFF). Null for a picture that is there, or one from elsewhere.
+export function pictureTrouble(src, paths) {
+  let p = String(src || "");
+  if (!/^assets\//.test(p)) return null;
+  try { p = decodeURIComponent(p); } catch {}
+  if (/\.(heic|heif|tiff?)$/i.test(p)) return `${p} is a ${/hei/i.test(p) ? "HEIC" : "TIFF"}, which browsers don't show: put it in as a JPEG or a PNG`;
+  return paths.includes(p) || paths.includes(src) ? null : `there is no file ${p}: write_file puts it there (path: ${JSON.stringify(p)}, from: where it is)`;
+}
+// The pictures and videos of a tab that can't show, as problems. paths: the files there are.
+export function lostPictures(blocks, paths) {
+  const seen = new Set(), out = [];
+  const look = (src, alt) => {
+    if (!src || seen.has(src)) return;
+    seen.add(src);
+    const problem = pictureTrouble(src, paths);
+    if (problem) out.push({ block: "picture", name: alt || src, problem });
+  };
+  const inl = (runs) => (runs || []).forEach((r) => { if (r.atom === "img") look(r.src, r.alt); });
+  for (const b of blocks) { if (b.type === "image") look(b.src, b.alt); else if (b.rows) b.rows.forEach((r) => r.forEach(inl)); else inl(b.inl); }
   return out;
 }
 

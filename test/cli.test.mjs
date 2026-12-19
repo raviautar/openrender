@@ -9,9 +9,9 @@ let S;
 before(async () => { S = await startServer({ watch: false }); });
 after(async () => { await S.stop(); });
 
-function cli(args, { input, url, pub = "" } = {}) {
+function cli(args, { input, url, pub = "", env = {} } = {}) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), ...args], { env: { ...process.env, OPENRENDER_URL: url || S.url, OPENRENDER_PUBLIC_URL: pub } });
+    const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), ...args], { env: { ...process.env, OPENRENDER_URL: url || S.url, OPENRENDER_PUBLIC_URL: pub, ...env } });
     let out = "", err = "";
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
@@ -231,4 +231,14 @@ test("dash, dash-write, dash-upload: a dashboard from a shell", async () => {
   assert.match(bad.err, /ftp/);
   const j = JSON.parse((await cli(["dash", id, "--json"])).out);
   assert.equal(j.datasets.rides.title, "Rides");
+});
+
+test("what a shell that names no agent session makes isn't said to be made together", async () => {
+  const none = { OPENRENDER_SESSION: "", CLAUDE_CODE_SESSION_ID: "", CODEX_THREAD_ID: "", TERM_SESSION_ID: "" };
+  const made = async (title, env) => JSON.parse((await cli(["new", "doc", title, "--json"], { env: { ...none, ...env } })).out);
+  const all = async (a) => (await fetch(`${S.url}/api/artifacts/${a.id}/together`).then((r) => r.json())).map((x) => x.title);
+  for (const env of [{}, { TERM_SESSION_ID: "w0t0p0" }]) { const a = await made("One", env); await made("Two", env); assert.deepEqual(await all(a), []); }
+  const a = await made("Three", { CLAUDE_CODE_SESSION_ID: "abc" });
+  await made("Four", { CLAUDE_CODE_SESSION_ID: "abc" });
+  assert.deepEqual(await all(a), ["Three", "Four"]);
 });

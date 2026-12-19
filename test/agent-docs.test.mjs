@@ -307,7 +307,7 @@ test("edit_doc moves a section and lists dead links; suggest_doc refuses a move;
   assert.match(r.problems[0].problem, /goes nowhere/);
   assert.ok((await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown.indexOf("## Tools") < (await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown.indexOf("## Calendar"));
   await assert.rejects(tool("suggest_doc", { id, edits: [{ move_section: "Calendar", before: "Tools" }] }), /can't be a suggestion/);
-  const props = (n) => DOC_TOOLS.find((t) => t.name === n).inputSchema.properties.edits.items.properties;
+  const props = (n) => { const t = DOC_TOOLS.find((x) => x.name === n); return (t.reads || t.inputSchema.properties).edits.items.properties; };
   const own = Object.keys(props("edit_doc")).filter((k) => !["move_section", "before", "after"].includes(k));
   assert.deepEqual(Object.keys(props("suggest_doc")), own);
   for (const k of own) assert.equal(props("suggest_doc")[k].type, props("edit_doc")[k].type);

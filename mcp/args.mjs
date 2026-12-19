@@ -20,7 +20,7 @@ const ALSO = {
   path: ["file", "file_path", "filename", "file_name"],
   w: ["width"], h: ["height"],
   page: ["page_id"], slide: ["slide_id", "slide_number", "number"], note: ["note_id"], thread: ["thread_id", "comment_id", "comment"],
-  version: ["version_id"], change: ["change_id"], tab: ["tab_id", "tab_title"], sheet: ["sheet_name"],
+  version: ["version_id"], change: ["change_id"], tab: ["tab_id", "tab_title", "sheet", "sheet_name"], copy_of: ["copy", "duplicate_of"], boards: ["board_names"], sheet: ["sheet_name"],
   query: ["q", "search", "text", "term"],
   values: ["cells", "rows", "data"], fmt: ["format", "number_format"],
   edits: ["changes"], ops: ["operations"], items: ["elements"], ids: ["items", "item_ids"],
@@ -93,9 +93,10 @@ function fits(v, s) {
   return types.some((t) => (t === "array" ? Array.isArray(v) : t === "object" ? isObj(v) : t === "null" ? v === null : t === "integer" ? Number.isInteger(v) : t === "number" ? Number.isFinite(v) : typeof v === t));
 }
 
-// args for the tool def ({name, inputSchema}), or an error that says everything that is wrong with them.
+// args for the tool def ({name, inputSchema, reads?}), or an error that says everything that is wrong with them.
 export function readArgs(def, given, ToolError) {
-  const s = def.inputSchema, props = s.properties || {}, names = Object.keys(props);
+  // reads: arguments whose every field is known here, where the schema a client pays for only names them.
+  const s = def.inputSchema, props = { ...s.properties, ...def.reads }, names = Object.keys(props);
   const args = {}, strange = [];
   let range = null;
   for (const [k, v] of Object.entries(given)) {

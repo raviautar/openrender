@@ -78,6 +78,16 @@ test("the reader refuses what is not an Excel file", () => {
   assert.throws(() => readXlsx(Buffer.from("hello")), /not an Excel file/);
 });
 
+test("a title above the rows of a CSV doesn't decide what separates its cells", () => {
+  assert.equal(sniff("Export 2026\nDate;Amount;By\n03/01;-1,50;Bank\n04/01;2,25;Card\n"), ";");
+  assert.equal(sniff("Export 2026\r\n\r\nDate\tAmount\r\n1\t2\r\n"), "\t");
+  // One column of words or amounts stays one column.
+  assert.equal(sniff("Notes\nbread; butter\nmilk"), ",");
+  assert.equal(sniff("Notes\nbread; butter"), ",");
+  assert.equal(sniff("one"), ",");
+  assert.equal(sniff("\n\na;b"), ";");
+});
+
 test("CSV and tab-separated text: quotes, line breaks, delimiters and the byte order mark", () => {
   assert.equal(sniff("a;b;c\n1;2;3"), ";");
   assert.equal(sniff("a\tb,c"), "\t");
