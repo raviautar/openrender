@@ -154,9 +154,12 @@ flowchart LR
 | `OPENRENDER_USER_AVATAR` | none | An `https` address of your photo, shown instead of the letter. |
 | `OPENRENDER_AGENT` | the MCP client's name, else `Agent` | The name on the agent's replies. |
 | `OPENRENDER_BROWSER` | found by itself | The browser for thumbnails and exports, or `none`. |
+| `OPENRENDER_CLAUDE` | `claude`, found by itself | The command a render's questions to Claude go through. |
+| `OPENRENDER_MCP_SERVERS` | `<data>/runtime/mcp-servers.json` | The tool servers renders may ask for, in the usual `{"mcpServers": {...}}` shape. You write it by hand. |
+| `OPENRENDER_RUNTIME_PUBLIC` | | `1` lets renders ask Claude and use tools at the public address too. Anyone who can open it then spends your usage. |
 | `OPENRENDER_DATA_HOSTS`, `OPENRENDER_DATA_SQL_DIR` | | Private hosts and the SQLite folder dashboard sources may read. Anything else is refused. |
 
-The server only listens on 127.0.0.1. To open it from another device, put a reverse proxy in front and set `OPENRENDER_PUBLIC_URL`.
+The server only listens on 127.0.0.1. To open it from another device, put a reverse proxy in front and set `OPENRENDER_PUBLIC_URL`. The proxy has to keep the `Host` header or add `X-Forwarded-For`: without either, a visitor looks like you at your own computer, and renders would ask Claude for them.
 
 ## Tests
 
