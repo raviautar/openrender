@@ -2,6 +2,9 @@
 // cycles refused), duplicating a page (whiteboards and designs), mentions, links and page cards (their stored
 // forms, renames and deleted pages), views and storage counted by the server, and the agent tools for all of it.
 
+import { openActivity, KEEP_VIEWERS } from "../lib/activity.mjs";
+import fs from "node:fs";
+import os from "node:os";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -400,4 +403,18 @@ test("undoing the delete of a note that named no page puts it back on the first 
   const c = { boards: {}, notes: { n3: { text: "loose", x: 0, y: 0 } }, order: [], noteOrder: ["n3"], pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] };
   const inv = O.invertOps(c, [{ op: "note.remove", id: "n3" }], () => undefined);
   assert.equal(inv[0].note.page, "p1");
+});
+
+test("views: made-up visitors can't grow the file without end; the totals stay whole", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-activity-"));
+  const A = openActivity({ dataDir: dir, store: { get: () => ({}) } });
+  A.record("x", { viewer: "Ann" }, 1);
+  for (let i = 0; i < KEEP_VIEWERS + 40; i++) A.record("x", { shared: true, visitor: `v${i}`, viewer: "n".repeat(500) }, 1000 + i);
+  const s = A.summary("x");
+  assert.equal(s.viewers, KEEP_VIEWERS + 41);
+  assert.equal(s.views, KEEP_VIEWERS + 41);
+  assert.equal(s.people.length, KEEP_VIEWERS);
+  assert.ok(s.people.some((p) => p.name === "Ann"), "a person by name outlasts them");
+  assert.ok(fs.statSync(path.join(dir, "activity", "x.json")).size < 200 * KEEP_VIEWERS + 2000);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
