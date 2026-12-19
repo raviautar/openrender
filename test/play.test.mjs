@@ -379,3 +379,20 @@ test("the presenter window blocked: the notes show in this window, and it says w
   assert.deepEqual([ok.$(".pl-notes").hidden, ok.$(".pl-say")], [true, null]);
   q.close();
 });
+
+test("a first tap where the faded pill's buttons are brings the pill back and doesn't change the slide", async () => {
+  const w = show({ media: (q) => /hover: none/.test(q) });
+  const p = play();
+  await until(() => w.count() === "1 / 5");
+  const st = w.$(".pl-stage"), root = w.$(".player");
+  w.$(".pl-pill").getBoundingClientRect = () => ({ left: 700, right: 1000, top: 700, bottom: 744 });
+  root.classList.add("idle");
+  w.click(st, { clientX: 980, clientY: 720, pointerType: "touch" });
+  await sleep(30);
+  assert.equal(w.count(), "1 / 5");
+  assert.ok(!root.classList.contains("idle"), "the pill is back");
+  root.classList.add("idle");
+  w.click(st, { clientX: 980, clientY: 300, pointerType: "touch" });
+  await until(() => w.count() === "2 / 5");
+  p.close();
+});

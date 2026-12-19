@@ -239,12 +239,16 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     if (e.timeStamp - swiped < 400) return;      // the click some browsers send after a swipe
     // A finger has no hover: a tap brings the pill (and its Stop) back. On the click, not the touch: iPhone Safari drops
     // a tap's click when the touch itself changes what shows.
+    const asleep = root.classList.contains("idle");
     wake();
     const b = e.target.closest("[data-a]");
     // A click on the slide goes on. A finger: the right third goes on, the left third back, the middle only brings
     // the controls.
     if (!b) {
       if (!e.target.closest(".pl-stage")) return;
+      // Where the faded pill is, the first tap brings it back: it was meant for a button.
+      const p = root.querySelector(".pl-pill").getBoundingClientRect();
+      if (asleep && e.clientX >= p.left - 6 && e.clientX <= p.right + 6 && e.clientY >= p.top - 6 && e.clientY <= p.bottom + 6) return;
       if (e.pointerType ? e.pointerType !== "touch" : !matchMedia("(hover: none)").matches) { step(1); return; }
       const third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
       if (third) step(third);

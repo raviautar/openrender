@@ -223,12 +223,12 @@ body.notes-off #slide-notes { display: none; }
 
 .player { position: fixed; inset: 0; z-index: 200; background: #000; outline: 0; }
 .player .pl-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y pinch-zoom; }   /* a swipe sideways is ours */
-.player.with-notes .pl-stage { bottom: 22vh; }
+.player.with-notes .pl-stage { bottom: var(--pl-notes, 22vh); }
 .player .pl-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #000; }
 .player .pl-frame { position: absolute; inset: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: #fff; }
 .player .pl-frame.on { visibility: visible; }
 .player .pl-notes {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 22vh; box-sizing: border-box; overflow: auto; padding: 16px 28px 70px;
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--pl-notes, 22vh); box-sizing: border-box; overflow: auto; padding: 16px 28px 70px;
   background: #111; color: #e8eaf0; font: 18px/1.55 var(--sans); white-space: pre-wrap; border-top: 1px solid #222;
 }
 .player .pl-notes.empty { color: #7d8394; }
@@ -251,6 +251,13 @@ body.notes-off #slide-notes { display: none; }
 .pl-btn[aria-pressed="true"] { background: rgba(255, 255, 255, 0.2); }
 .pl-count { min-width: 58px; text-align: center; font: 500 13.5px var(--sans); font-variant-numeric: tabular-nums; }
 .pl-sep { width: 1px; height: 20px; margin: 0 4px; background: rgba(255, 255, 255, 0.22); }
+
+/* A phone held sideways: the notes get a third of it, and the pill floats above them instead of taking their room. */
+@media (max-height: 500px) {
+  .player { --pl-notes: 34vh; }
+  .player .pl-notes { padding: 10px 20px; font-size: 16px; }
+  .player.with-notes .pl-pill { bottom: calc(var(--pl-notes) + 8px); }
+}
 
 /* ---------- the presenter window */
 
