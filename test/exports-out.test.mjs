@@ -130,6 +130,14 @@ test("Excel: columns nobody sized are as wide as here, rows a filter hides are h
   assert.equal(S.app.sheets.exportFile(a.id, "csv").body[0], 0x57, "plain letters need no mark");
 });
 
+test("a CSV's codes come in as they are written, its numbers as numbers", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "sheet", title: "Codes" }), text = "Postcode,Card,Amount,Share\n01234,4111111111111111,12.50,0.5\n";
+  S.app.sheets.importFile(a.id, Buffer.from(text), { format: "csv", name: "x" });
+  const book = S.app.sheets.read(a.id), s = Object.entries(book.sheets).find(([, x]) => x.cells?.A1);
+  assert.deepEqual(["A2", "B2", "C2", "D2"].map((c) => s[1].cells[c].v), ["01234", "4111111111111111", 12.5, 0.5]);
+  assert.match(S.app.sheets.exportFile(a.id, "csv", { sheet: s[0] }).body.toString(), /^01234,4111111111111111,/m);
+});
+
 test("a dashboard's source as CSV: numbers without the dust of adding up, and a mark for letters Excel would misread", async () => {
   const a = await api("POST", "/api/artifacts", { type: "data", title: "D" });
   const up = await (await fetch(`${S.url}/api/artifacts/${a.id}/dash/upload?name=r.json`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: JSON.stringify([{ who: "Zoë", v: 0.1 + 0.2 - 0.54, n: 12 }]) })).json();
