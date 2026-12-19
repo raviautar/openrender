@@ -199,7 +199,7 @@ test("a picture made smaller is written as an <img> with its width and read back
   assert.equal(md, '<img src="assets/a b.png" alt="a &quot;pic&quot; &amp; b" width="50%">\n');
   const b = parseDoc(md)[0];
   assert.deepEqual([b.type, b.src, b.alt, b.width], ["image", "assets/a b.png", 'a "pic" & b', 50]);
-  assert.equal(canon("text\n<img src=\"x.png\" width=\"300\">\nmore\n"), "text\n\n![](x.png)\n\nmore\n");
+  assert.equal(canon("text\n<img src=\"x.png\" width=\"300\">\nmore\n"), "text\n\n<img src=\"x.png\" alt=\"\" width=\"300\">\n\nmore\n");
   assert.match(docHtml(parseDoc(md)), /style="width:50%/);
 });
 

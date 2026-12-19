@@ -15,6 +15,9 @@
 //   {type, indent, inl: runs, attrs: {align?, spacing?}, raw?}   type: p h1 h2 h3 bullet number check toggle quote callout
 //   code {lang, text}  divider  table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc
 //   footnote {fid, inl}; check has checked, toggle has open, callout has kind.
+// Kept for the file only: deep (a heading 4 to 6, shown as a heading 3), info (the words after a code's language), front
+// (code that is the settings at the top of a file), own (a callout's kind alone on its line), more (an <img>'s other
+// attributes), pad (a block in a list item: the column its item's words start at), start (a list's first number).
 // A run is {text, b?, i?, u?, s?, code?, link?, tip?, color?, bg?, font?, size?} or an atom, one character long:
 // {atom: "fn", id}, {atom: "date", value}, {atom: "select", options, selected} or a picture in the line, {atom: "img",
 // src, alt, title?, dim?}. An atom carries the marks and the link around it too. tip is the words a link shows on
@@ -136,6 +139,7 @@ function attrText(obj, keys) {
 export function parseInline(src) {
   const out = [];
   parseSeg(String(src ?? ""), {}, out);
+  for (const r of out) delete r.bare;
   return settle(out);
 }
 
@@ -155,7 +159,7 @@ function codeEnd(s, i, n) {
 // The index of the </tag> that closes a tag whose words start at from, or -1: not one escaped, in code, or of a tag of
 // the same name inside.
 function tagEnd(s, from, tag) {
-  const re = new RegExp(`^<(/?)${tag}(?=[\\s>])[^<>]*>`, "i");
+  const re = new RegExp(`^<(/?)${tag}\\s*>`, "i");
   for (let j = from, depth = 0; j < s.length; j++) {
     if (s[j] === "\\") { j++; continue; }
     if (s[j] === "`") { let k = j; while (s[k] === "`") k++; const e = codeEnd(s, j, k - j); j = (e < 0 ? k : e + (k - j)) - 1; continue; }
@@ -221,10 +225,10 @@ function readPicture(s, i) {
 export function bareUrl(s) {
   // A \ ends it (an escape or a line break after it), and so do a footnote or a link written right after it; a [ in
   // the address itself (?filter[status]=open) stays in.
-  const m = /^(?:https?:\/\/|www\.)[^\s<>\\]+/i.exec(s);
+  const m = /^(?:https?:\/\/|www\.)[^\s<>\\`]+/i.exec(s);
   if (!m) return null;
   let url = m[0];
-  const cut = /\[\^|\[[^\]]*\]\(/.exec(url);
+  const cut = /\[(?![^\s[\]^]*\](?![({]))/.exec(url);
   if (cut) url = url.slice(0, cut.index);
   while (/[.,;:!?'"\u2019\u201d*_~]$/.test(url) || (url.endsWith(")") && url.split("(").length < url.split(")").length)
     || (url.endsWith("]") && url.split("[").length < url.split("]").length)) url = url.slice(0, -1);
@@ -234,9 +238,9 @@ export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
 
 // Right before an @date, these make it part of a word or a path, not a date.
 const ENTITY = /^&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});/i;
-const MATH = /^\$(?![\s$])(?:\\.|[^$\\\n`])*(?<!\s)\$(?![\d$])|^\$\$(?!\s)(?:\\.|[^$\\\n`])+\$\$(?!\$)/;
+const MATH = /^\$(?![\s$])(?:\\.|[^$\\`])*(?<!\s)\$(?![\d$])|^\$\$(?!\s)(?:\\.|[^$\\`])+\$\$(?!\$)/;
 // A tag, a comment or an <address>, whole.
-const HTML_TAG = /^<(?:\/?[a-z][a-z0-9-]*(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?\/?>|!--[\s\S]*?-->|[?!][^<>]*>|[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>)/i;
+const HTML_TAG = /^<(?:\/?[a-z][a-z0-9-]*(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?\/?>|!--[\s\S]*?-->|[?!][^<>]*>|[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>|[a-z][\w.+-]*@[\w-]+(?:\.[\w-]+)+>)/i;
 const DATE_GLUE = /[\p{L}\p{N}/-]/u;
 
 // The *, _ and ~~ of a stretch, paired the way CommonMark pairs them (***a** b*, **a *b***): a closing one looks back for
@@ -268,7 +272,7 @@ function pairMarks(items, ctx, out) {
     if (it.c) { if (it.n) pushRun(out, { ...ctx, ...it.m, text: it.c.repeat(it.n) }); continue; }
     // A web address is a link only in plain words: inside bold, italic or struck words it would split the style when
     // written back.
-    if (it.bare && it.m) { const { link, ...words } = it.r; pushRun(out, { ...words, ...it.m }); } else pushRun(out, { ...it.r, ...it.m });
+    if (it.bare && it.m) { const { link, ...words } = it.r; pushRun(out, { ...words, ...it.m }); } else pushRun(out, { ...it.r, ...it.m, ...(it.bare ? { bare: true } : {}) });
   }
 }
 
@@ -279,16 +283,23 @@ function parseSeg(s, ctx, out) {
   const flush = () => { if (buf) { push({ ...ctx, text: buf }); buf = ""; } };
   const atom = (a) => { flush(); push({ ...ctx, ...a }); };
   // Words kept as they are written.
+  let low = null;
+  const closed = (tag) => (low ??= s.toLowerCase()).lastIndexOf(`</${tag}`);
   const ends = new Set();           // where a ] closes a [ that was kept
-  const keep = (text) => { flush(); push({ ...ctx, text, md: true }); i += text.length; };
-  const inside = (src, more) => { flush(); const runs = []; parseSeg(src, { ...ctx, ...more }, runs); for (const run of runs) push(run); };
+  const keep = (text) => { flush(); push({ ...ctx, text: text.replace(/[ \t]*\n[ \t]*/g, " "), md: true }); i += text.length; };
+  const inside = (src, more) => { flush(); const runs = []; parseSeg(src, { ...ctx, ...more }, runs); for (const { bare, ...run } of runs) push(run, bare && { bare }); };
   while (i < s.length) {
     const c = s[i];
-    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test(s[i - 1]))) {
+    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test(buf.slice(-1) || s[i - 1]))) {
       let raw = bareUrl(s.slice(i, i + 2000));
       // In words a style was opened for, what closes it ends the address: **see https://a.io**, then more.
+      const open = [];
       for (const it of raw ? items : []) {
-        if (!it.c || !it.o || it.n < 1) continue;
+        if (!it.c) continue;
+        const k = it.z ? open.findLastIndex((x) => x.c === it.c && x.n === it.n) : -1;
+        if (k >= 0) open.length = k; else if (it.o) open.push(it);
+      }
+      for (const it of open) {
         const at = raw.search(it.c === "_" ? /_(?![\p{L}\p{N}_])/u : it.c === "~" ? /~~/ : it.n > 1 ? /\*\*/ : /\*/);
         if (at > 0) raw = bareUrl(raw.slice(0, at));
         if (!raw) break;
@@ -319,7 +330,7 @@ function parseSeg(s, ctx, out) {
     if (c === "$" && !isWord(s[i - 1])) {
       const m = MATH.exec(s.slice(i, i + 2000));
       // ($5_a and $6 is no formula, and neither is one with this format's escapes in it, as docs saved before have.)
-      if (m && /[\\^_{*]/.test(m[0]) && !/\*\*|\]\(|\\[\\_*[\]`~<&@]/.test(m[0])) { keep(m[0]); continue; }
+      if (m && /[\\^_{*]/.test(m[0]) && !/\*\*|\]\(|\[\[|\[\^|:\/\/|@\d{4}|\\[\\_*[\]`~<&@]/.test(m[0])) { keep(m[0]); continue; }
     }
     if (c === "`") {
       let k = i; while (s[k] === "`") k++;
@@ -344,10 +355,11 @@ function parseSeg(s, ctx, out) {
     if (c === "<") {
       const rest = s.slice(i, i + 40);
       let m;
-      if ((m = /^<br\s*\/?>/i.exec(rest))) { buf += "\n"; i += m[0].length; continue; }
+      // (Spaces after a line break start no line: they'd be gone the next time.)
+      if ((m = /^<br\s*\/?>[ \t]*\n?[ \t]*/i.exec(s.slice(i, i + 200)))) { buf += "\n"; i += m[0].length; continue; }
       if ((m = /^<(u|ins|i|em|b|strong|s|del|strike|code)>/i.exec(rest))) {
         const tag = m[1].toLowerCase();
-        const end = tag === "code" ? s.toLowerCase().indexOf("</code>", i + m[0].length) : tagEnd(s, i + m[0].length, tag);
+        const end = tag === "code" ? s.toLowerCase().indexOf("</code>", i + m[0].length) : closed(tag) > i ? tagEnd(s, i + m[0].length, tag) : -1;
         if (end > 0) {
           const inner = s.slice(i + m[0].length, end);
           const mk = { u: "u", ins: "u", i: "i", em: "i", b: "b", strong: "b", s: "s", del: "s", strike: "s" }[tag];
@@ -365,7 +377,7 @@ function parseSeg(s, ctx, out) {
       const p = readPicture(s, i);
       if (p) { const { end, ...pic } = p; atom({ atom: "img", ...pic }); i = end + 1; continue; }
       const e = closeBracket(s, i + 1);
-      if (e > 0 && s[i + 2] !== "^" && s[e + 1] !== "{") { ends.add(e); keep("!["); continue; }
+      if (e > 0 && s[i + 2] !== "^" && s[e + 1] !== "{" && !s.startsWith("[[select:", i + 1)) { ends.add(e); keep("!["); continue; }
     }
     if (c === "[") {
       let m;
@@ -387,7 +399,10 @@ function parseSeg(s, ctx, out) {
         if (s[e + 1] === "(") {
           const to = readTarget(s, e + 1);
           // An address that runs a script ([x](javascript:…)) leaves the words as they were written.
-          if (to && to.url && !to.dim && !runsScript(to.url)) {
+          if (to && runsScript(to.url)) { buf += s.slice(i, to.end + 1); i = to.end + 1; continue; }
+          // (With no words to show it would be gone: it stays as written.)
+          if (to && to.url && !inner) { keep(s.slice(i, to.end + 1)); continue; }
+          if (to && to.url && !to.dim) {
             inside(inner, { link: to.url, ...(to.title ? { tip: to.title } : {}) });
             i = to.end + 1;
             continue;
@@ -396,7 +411,7 @@ function parseSeg(s, ctx, out) {
         if (s[e + 1] === "{") {
           const ce = s.indexOf("}", e + 2);
           const attrs = ce > 0 ? parseAttrs(s.slice(e + 2, ce), SPAN) : null;
-          if (attrs) {
+          if (attrs && inner) {
             if (attrs.size != null) attrs.size = Number(attrs.size) || null;
             inside(inner, attrs);
             i = ce + 1;
@@ -475,6 +490,17 @@ function settle(runs) {
   if (runs.some((r) => r.code && r.text?.includes("\n"))) {
     runs = normRuns(runs.flatMap((r) => (r.code ? r.text.split(/(\n)/).map((t) => { const x = { ...r, text: t }; if (t === "\n") delete x.code; return x; }) : [r])));
   }
+  if (runs.some((r) => r.text?.includes("\n"))) {
+    // (Spaces that start a line, or stand before an empty one, have no Markdown.)
+    let nl = false;
+    runs = normRuns(runs.map((r) => {
+      if (r.atom || r.code || r.md) { nl = !!r.md && r.text.endsWith("\n"); return r; }
+      let text = r.text.replace(/\n[ \t]+/g, "\n").replace(/[ \t]+(?=\n\n)/g, "");
+      if (nl) text = text.replace(/^[ \t]+/, "");
+      if (text) nl = text.endsWith("\n");
+      return { ...r, text };
+    }));
+  }
   const edge = (r) => !r.atom && !r.code && !r.md && /^\s|\s$/.test(r.text);
   for (let more = true; more && runs.some((r) => (r.b || r.i || r.s || r.u)) && runs.some(edge);) {
     more = false;
@@ -504,7 +530,7 @@ function urlStart(t, a, prev) {
   return !before || /[\s(]/.test(before);
 }
 
-function escText(t, { table = false, inLink = false, prev = "", next = "", struck = "" } = {}) {
+function escText(t, { table = false, inLink = false, prev = "", next = "", struck = "", dollar = false } = {}) {
   let o = "";
   for (let k = 0; k < t.length; k++) {
     const c = t[k];
@@ -519,6 +545,7 @@ function escText(t, { table = false, inLink = false, prev = "", next = "", struc
     // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
     else if (c === ":" && !inLink && t.startsWith("//", k + 1) && urlStart(t, k - (/https$/i.test(t.slice(Math.max(0, k - 5), k)) ? 5 : 4), prev)) o += "\\:";
     else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && urlStart(t, k - 3, prev)) o += "\\.";
+    else if (c === "$" && dollar) o += "\\$";
     else if (c === "\n") o += table ? "<br>" : "\\\n";
     else o += c;
   }
@@ -550,25 +577,33 @@ function atomMd(r) {
 
 // The text a stretch of runs starts and ends with, for deciding how italic is written.
 const firstCh = (runs, i) => { for (; i < runs.length; i++) { const r = runs[i]; if (r.atom) return "@"; if (r.text) return r.text[0]; } return ""; };
-const lastCh = (runs, i) => { for (; i >= 0; i--) { const r = runs[i]; if (r.atom) return "]"; if (r.text) return r.text[r.text.length - 1]; } return ""; };
+const lastCh = (runs, i) => { for (; i >= 0; i--) { const r = runs[i]; if (r.atom) return r.atom === "date" ? r.value.slice(-1) : "]"; if (r.text) return r.text[r.text.length - 1]; } return ""; };
 
 export function serializeInline(runs, opts = {}) {
   runs = settle(runs);
-  const out = unguard(writeRuns(runs, opts));
-  return !runs.some((r) => r.md) || (!(opts.table && out.includes("\n")) && sameWords(parseInline(out), runs, opts)) ? out : writeRuns(plainly(runs), opts);
+  const out = unguard(writeWords(runs, opts));
+  const back = runs.some((r) => r.md) && !(opts.table && out.includes("\n")) ? parseInline(out) : null;
+  return !runs.some((r) => r.md) || (back && sameWords(back, runs, opts) && unguard(writeRuns(back, opts)) === out) ? out : writeRuns(plainly(runs), opts);
 }
 
 // Words kept as written (md) go out between two characters no text has, their line breaks as a third, so what guards a
 // line's start and end leaves them alone; unguard takes the marks off.
-const MD_A = "\uFDD0", MD_Z = "\uFDD1", MD_NL = "\uFDD2";
+// An empty line in a quote or a footnote (two line breaks in plain words, no more) is one in the Markdown too: GAP.
+const MD_A = "\uFDD0", MD_Z = "\uFDD1", MD_NL = "\uFDD2", GAP = "\uFDD3";
 const kept = (t) => MD_A + t.replace(/\n/g, MD_NL) + MD_Z;
-const unguard = (s) => s.replace(/[\uFDD0\uFDD1]/g, "").replace(/\uFDD2/g, "\n");
+const unguard = (s) => s.replace(/[\uFDD0\uFDD1]/g, "").replace(/\uFDD2/g, "\n").replace(/\uFDD3/g, "\n\n");
 // The same runs with nothing kept as written: every character escaped that has to be.
 const plainly = (runs) => normRuns((runs || []).map(({ md, ...r }) => r));
-const sameWords = (a, b, opts) => writeRuns(settle(plainly(a)), opts) === writeRuns(settle(plainly(b)), opts);
+const sameWords = (a, b, opts) => { const f = (runs) => writeRuns(settle(plainly(runs)), { ...opts, dollar: true }); return f(a) === f(b); };
+// Words with two $ in them that would read as a formula and aren't one have their $ escaped.
+function writeWords(runs, opts) {
+  const out = writeRuns(runs, opts);
+  if (opts.dollar || !/\$[^$]*\$/.test(out) || runs.some((r) => r.md && /\n|^ *(?:[-*+>#]|\d+[.)])/.test(r.text)) || sameWords(parseInline(unguard(out)), runs, opts)) return out;
+  return writeRuns(runs, { ...opts, dollar: true });
+}
 
 // A ! right before a [ would make a picture of the link after it.
-const beforeBracket = (out) => (/(?:^|[^\\])(?:\\\\)*!$/.test(out) ? out.slice(0, -1) + "\\!" : out);
+const beforeBracket = (out) => (out.endsWith("!") && /(?:^|[^\\])(?:\\\\)*!$/.test(out) ? out.slice(0, -1) + "\\!" : out);
 // A letter or a digit right before or after a date would hide the date: it's written as its character code.
 const coded = (ch) => `&#${ch.charCodeAt(0)};`;
 
@@ -584,7 +619,7 @@ function bareLink(runs, k, out) {
     const pm = /^([.,;:!?)]*)([ \t\n]|$)/.exec(nx.text);
     fits = !!pm && (!!pm[2] || k + 2 === runs.length) && bareUrl(t + pm[1]) === t;
   }
-  return fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && (!out || /[ \t(\n]$/.test(out)) ? t : null;
+  return fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && (!out || /[ \t(\n]/.test(out.slice(-1))) ? t : null;
 }
 
 function writeRuns(runs, opts) {
@@ -621,10 +656,20 @@ function writeRuns(runs, opts) {
     }
     if (r.code) { out += codeSpan(r.text); continue; }
     if (r.md) { out = (r.text[0] === "[" ? beforeBracket(out) : out) + kept(r.text); continue; }
-    const esc = { table: opts.table, inLink: !!(r.link || r.b || r.i || r.s || r.u), prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1),
-      struck: (runs[k - 1] && !runs[k - 1].s !== !r.s ? "<" : "") + (runs[k + 1] && !runs[k + 1].s !== !r.s ? ">" : "") };
-    if (/@\d{4}-\d{2}-\d{2}$/.test(out) && /^[\d-]/.test(r.text)) out += coded(r.text) + escText(r.text.slice(1), { ...esc, inLink: true, prev: ";" });
-    else out += escText(r.text, esc);
+    // (An address in styled words takes in whatever is right after it: a style or a date there has it written https\\://.)
+    const runsOn = (opens[k + 1]?.length || runs[k + 1]?.atom === "date") && /(?:https?:\/\/|www\.)\S*$/i.test(r.text);
+    const esc = { table: opts.table, inLink: !!r.link || (!!(r.b || r.i || r.s || r.u) && !runsOn), prev: opens[k].some(bracket) ? "" : lastCh(runs, k - 1), next: firstCh(runs, k + 1),
+      struck: ([...opens[k], ...closes[k]].some((w) => w.k === "s") ? "<" : "") + ([...closes[k + 1], ...(opens[k + 1] || [])].some((w) => w.k === "s") ? ">" : ""), dollar: opts.dollar };
+    if (/@\d{4}-\d{2}-\d{2}$/.test(out.slice(-11)) && /^[\d-]/.test(r.text)) out += coded(r.text) + escText(r.text.slice(1), { ...esc, prev: r.text[0] });
+    else if (opts.gaps && !wraps(r).length && r.text.includes("\n\n")) {
+      const gap = (at) => at > 0 ? r.text[at - 1] !== "\n" : k > 0 && lastCh(runs, k - 1) !== "\n";
+      const ends = (at) => at < r.text.length ? r.text[at] !== "\n" : firstCh(runs, k + 1) !== "\n";
+      const parts = [];
+      let from = 0;
+      for (const m of r.text.matchAll(/\n\n/g)) if (gap(m.index) && ends(m.index + 2)) { parts.push(r.text.slice(from, m.index)); from = m.index + 2; }
+      parts.push(r.text.slice(from));
+      out += parts.map((t, x) => escText(t, { ...esc, prev: x ? "\n" : esc.prev, next: x < parts.length - 1 ? "\n" : esc.next })).join(GAP);
+    } else out += escText(r.text, esc);
   }
   return out;
 }
@@ -632,232 +677,443 @@ function writeRuns(runs, opts) {
 // ---------- blocks: parse
 
 const LIST_RE = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)\s*$/;
-const ATTR_TAIL = /\s\{([a-z]+=(?:"[^"]*"|[^\s"}]+)(?:\s+[a-z]+=(?:"[^"]*"|[^\s"}]+))*)\}\s*$/;
+const ATTR_TAIL = /\s\{([a-z]+=(?:"[^"]*"|[^\s"}]+)(?:\s+[a-z]+=(?:"[^"]*"|[^\s"}]+))*)\}[ \t]*$/;
+const DIVIDER = /^ {0,3}([-*_])( *\1){2,} *$/;
+// A line that says where a [reference] goes.
+const REF_DEF = /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:\s*(?:<[^<>]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
+// Tags that start a block of HTML, which goes on to the next empty line; the others in HTML_RAW go on to their end.
+const HTML_BLOCK = /^ {0,3}<\/?(?:address|article|aside|audio|base|basefont|blockquote|body|canvas|caption|center|col|colgroup|dd|dialog|dir|div|dl|dt|embed|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|input|legend|li|link|main|menu|menuitem|meta|nav|noframes|object|ol|optgroup|option|p|param|picture|search|section|source|table|tbody|td|template|tfoot|th|thead|title|tr|track|ul|video)(?=[\s/>]|$)/i;
+const HTML_RAW = [[/^ {0,3}<(?:script|pre|style|textarea)(?=[\s>]|$)/i, /<\/(?:script|pre|style|textarea)>/i], [/^ {0,3}<!--/, /-->/], [/^ {0,3}<\?/, /\?>/], [/^ {0,3}<!\[CDATA\[/, /\]\]>/], [/^ {0,3}<![a-z]/i, />/]];
+
+const indentOf = (l) => /^ */.exec(l)[0].length;
+// A line without its first n spaces (or the fewer it has).
+const cut = (l, n) => (n ? l.slice(Math.min(n, indentOf(l))) : l);
+
+// The code fenced from line i of get(k) (to: past the last line): {end: past its closing line, lang, info, text}; null
+// when no fence opens there. Words after the language (```js title="x") count only when the fence is closed too.
+function fenceAt(get, i, to) {
+  const m = /^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)[ \t]*(.*?)\s*$/.exec(get(i) || "");
+  if (!m || (m[2][0] === "`" && m[4].includes("`"))) return null;
+  const close = new RegExp(`^ {0,3}${m[2][0]}{${m[2].length},}\\s*$`);
+  let k = i + 1;
+  while (k < to && !close.test(get(k))) k++;
+  if (k >= to && m[4]) return null;
+  const body = [];
+  for (let j = i + 1; j < k; j++) body.push(cut(get(j), m[1].length));
+  if (k >= to && body.length > 1 && !body.at(-1)) body.pop();      // (never closed: the file's last line break isn't code)
+  return { end: Math.min(k + 1, to), lang: m[3], info: m[4], text: body.join("\n"), closed: k < to };
+}
+
+const SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+// A table starts at line i: a row, then a separator row.
+const tableAt = (get, i, to) => i + 1 < to && get(i).includes("|") && SEPARATOR.test(get(i + 1)) && /\||--/.test(get(i + 1)) && get(i + 1).includes("-");
+const tableRow = (l) => !isBlank(l) && l.includes("|") && !/^\s*\{/.test(l);
 
 function takeAttrs(text, allowed = BLOCK_ATTRS) {
   const m = ATTR_TAIL.exec(text);
   if (!m) return { text, attrs: {} };
   const a = parseAttrs(m[1], allowed);
-  if (!a) return { text, attrs: {} };
+  // (A value it can't have is words, not a setting.)
+  if (!a || isBlank(text.slice(0, m.index)) || (a.align && !["left", "center", "right", "justify"].includes(a.align)) || (a.spacing && !(Number(a.spacing) > 0)) || (a.indent && !(Number(a.indent) >= 0))) return { text, attrs: {} };
   return { text: text.slice(0, m.index), attrs: a };
 }
 
 function blockAttrs(a) {
   const out = {};
-  if (a.align && ["left", "center", "right", "justify"].includes(a.align) && a.align !== "left") out.align = a.align;
-  if (a.spacing && Number(a.spacing) > 0) out.spacing = Number(a.spacing);
+  if (a.align && a.align !== "left") out.align = a.align;
+  if (a.spacing) out.spacing = Number(a.spacing);
   return out;
 }
 
-const isBlank = (l) => !l || !l.trim();
+// A text without the spaces and tabs at its end (a loop: a pattern tries every space of a long gap again and again).
+function trimTail(s) {
+  let n = s.length;
+  while (n && (s[n - 1] === " " || s[n - 1] === "\t")) n--;
+  return s.slice(0, n);
+}
+const isBlank = (l) => !l || /^[ \t]*$/.test(l);
 
 export function parseDoc(md) {
-  // Tabs count as four spaces for the shape of the page (list levels), but code fenced at the left edge keeps its tabs
-  // as they are: Go, a Makefile, or anything indented with tabs comes back the same.
-  let fence = null;
-  const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => {
-    if (fence) {
-      if (new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`).test(l)) fence = null;
-      return l;
+  const src = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
+  // Tabs at the start of a line count as four spaces for the shape of the page (list levels). Code in a fence keeps
+  // its own: Go, a Makefile, or anything indented with tabs comes back the same.
+  const flat = src.map((l) => (l.includes("\t") ? l.replace(/^[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|>)[ \t]+)*/, (a) => a.replace(/\t/g, "    ")) : l));
+  const lines = [];
+  for (let i = 0; i < flat.length;) {
+    const l = flat[i], in0 = indentOf(l);
+    const f = /^\s*(?:`{3}|~{3})/.test(l) ? fenceAt((k) => cut(flat[k], in0), i, flat.length) : null;
+    if (!f) { lines.push(l); i++; continue; }
+    lines.push(l);
+    for (let k = i + 1; k < f.end; k++) {
+      // (The spaces a fence in a list item is set in by go; what is left of the line is the code's.)
+      let n = 0, j = 0;
+      while (n < in0 && (src[k][j] === " " || src[k][j] === "\t")) n += src[k][j++] === "\t" ? 4 : 1;
+      lines.push(" ".repeat(n) + src[k].slice(j));
     }
-    const m = FENCE_RE.exec(l);
-    if (m && !/^\s/.test(l)) fence = m[1];
-    return l.replace(/\t/g, "    ");
-  });
-  return parseLines(lines, 0, lines.length, 0, true);
+    i = f.end;
+  }
+  const blocks = [];
+  const at = frontMatter(lines, blocks);
+  return blocks.concat(parseLines(lines, at, lines.length, 0, true));
+}
+
+// Settings at the very top of a file (--- title: x ---, or +++ for TOML) are a code block that is written back between
+// the same lines. Returns the line after them.
+function frontMatter(lines, blocks) {
+  const m = /^(---|\+\+\+) *$/.exec(lines[0]);
+  const key = m?.[1] === "---" ? /^[\w"'$][^:]*:(?:\s|$)/ : /^(?:\[|[\w"'][^=]*=)/;
+  if (!m || !key.test(lines[1] || "")) return 0;
+  const end = lines.findIndex((l, k) => k && (l.trimEnd() === m[1] || (m[1] === "---" && l.trimEnd() === "...")));
+  if (end < 2 || !lines.slice(1, end).every((l) => isBlank(l) || /^(?:\s|#|- |[\]}])/.test(l) || key.test(l))) return 0;
+  blocks.push({ type: "code", lang: m[1] === "---" ? "yaml" : "toml", text: lines.slice(1, end).join("\n"), front: m[1], raw: lines.slice(0, end + 1).join("\n"), indent: 0 });
+  return end + 1;
+}
+
+// The words of a block that is one stretch here but may hold more in Markdown: a quote, a callout, a list item, a
+// footnote. Soft line breaks are spaces. What this format has no block for inside it (a list, a heading, code or a
+// table in a quote) keeps its lines, and its marks stay as written (md). shape: false for a paragraph, where only
+// references have lines of their own.
+function parseFlow(lines, { shape = true } = {}) {
+  const out = [];
+  const get = (k) => lines[k];
+  let src = [], gap = "", own = false;        // gap: what comes before the next words; own: they start on a line of their own
+  const add = (runs) => {
+    if (out.length && gap === "\n\n") pushRun(out, { text: "\n\n" });
+    else if (out.length && gap) pushRun(out, { text: gap, md: true });
+    for (const r of runs) pushRun(out, r);
+    gap = "";
+  };
+  const flush = () => { if (src.length) add(endRuns(parseInline(trimTail(src.join("\n"))))); src = []; };
+  const keep = (from, to) => { flush(); if (out.length && !gap) gap = "\n"; add([{ text: lines.slice(from, to).join("\n").trimEnd(), md: true }]); own = true; };
+  for (let i = 0; i < lines.length;) {
+    const l = lines[i];
+    if (isBlank(l)) { flush(); gap = "\n\n"; own = false; i++; continue; }
+    if (REF_DEF.test(l) && !src.length) { keep(i, i + 1); i++; continue; }
+    if (shape) {
+      const f = fenceAt(get, i, lines.length);
+      if (f?.closed) { keep(i, f.end); i = f.end; continue; }
+      if (tableAt(get, i, lines.length)) { let k = i + 2; while (k < lines.length && tableRow(lines[k])) k++; keep(i, k); i = k; continue; }
+      if (DIVIDER.test(l)) { keep(i, i + 1); i++; continue; }
+      const m = /^ *(?:(?:(?:[-*+]|\d{1,9}[.)])(?= |$)|>|#{1,6}(?= |$))[ \t]*)+/.exec(l);
+      if (m && !(src.length && /^ *\d{4,}/.test(l))) {
+        flush();
+        if (out.length && !gap) gap = "\n";
+        const rest = l.slice(m[0].length);
+        const mark = isBlank(rest) ? m[0].trimEnd() : m[0];
+        add([{ text: out.length ? mark : mark.trimStart(), md: true }]);
+        if (!isBlank(rest)) src.push(rest);
+        // (A heading's line ends with it, unless a line break carries it on.)
+        own = isBlank(rest) || (/#/.test(m[0]) && !/(?:^|[^\\])(?:\\\\)*\\$/.test(rest));
+        if (own) flush();
+        i++;
+        continue;
+      }
+    }
+    if (own && !src.length && !gap) gap = "\n";
+    own = false;
+    src.push(l.replace(/^[ \t]+/, ""));
+    i++;
+  }
+  flush();
+  return endRuns(out);
+}
+// A block's words start and end on a word: a space before it, a space or a line break after it have no Markdown.
+function endRuns(runs, line = "\n") {
+  for (let r = runs[0]; r && !r.atom && !r.code && /^[ \t]/.test(r.text); r = runs[0]) {
+    r.text = r.text.replace(/^[ \t]+/, "");
+    if (r.text) break;
+    runs.shift();
+  }
+  for (let r = runs[runs.length - 1]; r && !r.atom && !r.code && (" \t" + line).includes(r.text.at(-1) ?? " "); r = runs[runs.length - 1]) {
+    let n = r.text.length;
+    while (n && (" \t" + line).includes(r.text[n - 1])) n--;
+    r.text = r.text.slice(0, n);
+    if (r.text) break;
+    runs.pop();
+  }
+  return runs;
+}
+
+// Whether a line starts something of its own, so a paragraph or an item above it ends. (1986. in running words is a
+// year, not the 1986th item.)
+const startsItem = (l, ordered = false) => LIST_RE.test(l) && (ordered || !/^ *\d{4,}/.test(l));
+function startsBlock(get, i, to) {
+  const line = get(i);
+  return /^ {0,3}(#{1,6}\s|#{1,6}$|>|<details|<img\s[^>]*>\s*$|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
+    || DIVIDER.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to);
+}
+
+// Where <details> in the lines from at ends: {line, from, to} of its </details>, or null. Code and escaped tags don't count.
+function detailsEnd(get, at, to) {
+  let last = null;                  // (one opened inside and never closed: the last </details> there is ends this one)
+  for (let k = at, depth = 0, html = false; k < to;) {
+    const l = get(k);
+    html = !isBlank(l) && (html || HTML_BLOCK.test(l));     // (no code is fenced in a block of HTML)
+    const f = html ? null : fenceAt(get, k, to);
+    if (f?.closed) { k = f.end; continue; }
+    if (/^\s*<details[\s>]/i.test(l)) depth++;
+    for (let j = 0; j < l.length; j++) {
+      if (l[j] === "\\") { j++; continue; }
+      if (l[j] === "`") { let n = j; while (l[n] === "`") n++; const e = codeEnd(l, j, n - j); j = (e < 0 ? n : e + (n - j)) - 1; continue; }
+      const m = l[j] === "<" ? /^<\/details\s*>/i.exec(l.slice(j, j + 40)) : null;
+      if (!m) continue;
+      last = { line: k, from: j, to: j + m[0].length };
+      if (depth-- === 0) return last;
+    }
+    k++;
+  }
+  return last;
 }
 
 function parseLines(lines, from, to, base, top) {
   const blocks = [];
   let i = from;
-  const inItem = new Set();         // paragraphs read as inside a list item (by their indentation)
   let levels = [];                  // content columns of the open list items, for nesting
+  let boxes = [];                   // per level: the item has a task box (words under it may line up after the box)
+  let counts = [];                  // per level: {kind, n} of the list there, as the editor counts it
   const add = (b, a, z) => {
-    if (top) b.raw = lines.slice(a, z).join("\n");
+    if (top && b.raw == null) b.raw = lines.slice(a, z).join("\n");
     if (b.indent == null) b.indent = base;
+    if (b.inl && !b.inl.length && b.attrs) b.attrs = {};      // (no words to centre)
     blocks.push(b);
   };
   while (i < to) {
     const line = lines[i];
     if (isBlank(line)) { i++; continue; }
-    const start = i;
-    const t = line.trim();
+    const start = i, s = indentOf(line);
+    const afterBlank = i === from ? top : isBlank(lines[i - 1]);
     let m;
-    // A fenced code block
-    if ((m = FENCE_RE.exec(line))) {
-      const fence = m[1];
-      const body = [];
-      i++;
-      while (i < to && !new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`).test(lines[i])) body.push(lines[i++]);
-      if (i < to) i++;
-      levels = [];
-      add({ type: "code", lang: m[2] || "", text: body.join("\n") }, start, i);
+    if (!DIVIDER.test(line) && (m = LIST_RE.exec(line))) {
+      let depth = 0;
+      while (depth < levels.length && s >= levels[depth]) depth++;
+      levels = levels.slice(0, depth);
+      boxes = boxes.slice(0, depth);
+      const col = s + m[2].length + Math.max(1, m[3].length || 1);
+      levels.push(col);
+      const ordered = /\d/.test(m[2]);
+      let body = [m[4]];
+      // Code fenced right after the marker belongs to the item.
+      const own = (k) => (k === i ? m[4] : cut(lines[k], col));
+      const f = fenceAt(own, i, to);
+      if (f?.closed) { for (let k = i + 1; k < f.end; k++) body.push(own(k)); i = f.end; } else {
+        i++;
+        // Lines that carry on the item: indented, or not starting anything else.
+        while (i < to && !isBlank(lines[i]) && !startsItem(lines[i], ordered) && !startsBlock((k) => lines[k], i, to) && !startsBlock((k) => cut(lines[k], col), i, to)) body.push(cut(lines[i++], col));
+      }
+      let type = ordered ? "number" : "bullet", checked = false;
+      const cm = /^\[([ xX])\](?:[ \t]+|$)(.*)$/.exec(body[0]);
+      if (!ordered && cm) { type = "check"; checked = cm[1] !== " "; body[0] = cm[2]; }
+      boxes.push(type === "check");
+      const ta = takeAttrs(body.join("\n"));
+      const b = { type, inl: parseFlow(ta.text.split("\n")), attrs: blockAttrs(ta.attrs), indent: base + depth };
+      if (type === "check") b.checked = checked;
+      counts = counts.slice(0, depth + 1);
+      const had = counts[depth];
+      if (type === "number") {
+        const n = parseInt(m[2], 10);
+        if (had?.kind === "number") had.n++;
+        else { counts[depth] = { kind: type, n }; if (n !== 1) b.start = n; }
+      } else counts[depth] = { kind: type };
+      add(b, start, i);
       continue;
     }
+    // Anything else indented under a list item is in it: pad is the column the item's words start at.
+    let depth = 0;
+    while (depth < levels.length && s >= levels[depth]) depth++;
+    const pad = depth ? levels[depth - 1] : 0;
+    const get = pad ? (k) => cut(lines[k], pad) : (k) => lines[k];
+    const l = get(i), t = trimBlank(l);
+    // A block that isn't a paragraph: the list goes on after one in an item, and ends at any other.
+    const block = (b, z, count = false) => {
+      if (depth) { b.indent ??= base + depth; b.pad = pad; }
+      add(b, start, z);
+      i = z;
+      levels = levels.slice(0, depth);
+      boxes = boxes.slice(0, depth);
+      counts = count ? counts.slice(0, depth) : [];
+    };
+    const fence = fenceAt(get, i, to);
+    if (fence) { block({ type: "code", lang: fence.lang, ...(fence.info ? { info: fence.info } : {}), text: fence.text }, fence.end); continue; }
     // A toggle
     if ((m = /^<details(?:\s+open)?(?:\s+data-indent="(\d+)")?(?:\s+open)?\s*>(.*)$/i.exec(t))) {
       const open = /\sopen\b/i.test(t.slice(0, t.indexOf(">") + 1));
-      const extra = Number(m[1]) || 0;
-      let rest = m[2];
-      let j = i + 1;
-      let summary = "";
-      const sm = /<summary>([\s\S]*?)<\/summary>(.*)$/i.exec(rest);
-      if (sm) { summary = sm[1]; rest = sm[2]; }
-      else if (j < to && /^\s*<summary>/i.test(lines[j])) {
-        const s2 = /<summary>([\s\S]*?)<\/summary>/i.exec(lines[j]);
-        if (s2) { summary = s2[1]; j++; }
+      // What is inside: the rest of this line, then the lines after it.
+      const inner = [m[2]];
+      for (let k = i + 1; k < to; k++) inner.push(get(k));
+      const at = (k) => inner[k];
+      let first = 0, summary = "";
+      while (first < inner.length && isBlank(inner[first])) first++;
+      if (/^\s*<summary\s*>/i.test(inner[first] || "")) {
+        let z = first, said = inner[first].replace(/^\s*<summary\s*>/i, ""), e;
+        while ((e = tagEnd(said, 0, "summary")) < 0 && z + 1 < inner.length && !isBlank(inner[z + 1])) said += "\n" + inner[++z];
+        if (e >= 0) { summary = said.slice(0, e); first = z; inner[z] = said.slice(said.indexOf(">", e) + 1).replace(/^[ \t]+/, ""); }
       }
-      // Find the matching </details>
-      let depth = 1, k = j;
-      if (/<\/details>\s*$/i.test(rest)) depth = 0, k = j - 1;
-      for (; depth > 0 && k < to; k++) {
-        if (/^\s*<details[\s>]/i.test(lines[k])) depth++;
-        if (/<\/details>\s*$/i.test(lines[k])) { depth--; if (!depth) break; }
-      }
-      const end = Math.min(k, to);
-      const toggle = { type: "toggle", indent: base + extra, inl: parseInline(summary.trim().replace(/<br\s*\/?>/gi, "\\\n")), open, attrs: {} };
-      add(toggle, start, Math.min(end + 1, to));
-      const kids = depth === 0 && end >= j ? parseLines(lines, j, end, base + extra + 1, false) : [];
+      const end = detailsEnd(at, first, inner.length);
+      const z = end ? end.line : inner.length - 1;
+      const after = end ? inner[z].slice(end.to) : "";
+      const kidLines = inner.slice(first, z + 1);
+      if (end) kidLines[kidLines.length - 1] = inner[z].slice(0, end.from);
+      if (isBlank(kidLines[0])) kidLines.shift();
+      const toggle = { type: "toggle", indent: base + depth + (Number(m[1]) || 0), inl: parseInline(summary.replace(/^[ \t\n]+|[ \t\n]+$/g, "")), open, attrs: {} };
+      // Words after </details> on its line are a paragraph of their own.
+      if (!isBlank(after)) {
+        if (top) toggle.raw = lines.slice(start, i + z + 1).join("\n").slice(0, -after.length);
+        lines = lines.slice();
+        lines[i + z] = " ".repeat(pad) + after.replace(/^[ \t]+/, "");
+        block(toggle, i + z, true);
+      } else block(toggle, i + z + 1, true);
+      const kids = parseLines(kidLines, 0, kidLines.length, toggle.indent + 1, false);
       // The toggle's source holds its children too: it is written back as it was only while none of them changed.
       toggle.kidCount = kids.length;
       for (const kid of kids) { kid.fromSrc = toggle; blocks.push(kid); }
-      i = Math.min(end + 1, to);
-      levels = [];
       continue;
     }
-    if (/^\[\[toc\]\]$/i.test(t)) { add({ type: "toc", attrs: {} }, start, ++i); levels = []; continue; }
-    if (/^ {0,3}([-*_])( *\1){2,} *$/.test(line)) { add({ type: "divider" }, start, ++i); levels = []; continue; }
-    if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line))) {
-      const lvl = Math.min(3, m[1].length);
+    if (/^\[\[toc\]\]$/i.test(t)) { block({ type: "toc", attrs: {} }, i + 1); continue; }
+    if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
+    if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
       const { text, attrs } = takeAttrs(m[2] || "");
-      add({ type: "h" + lvl, inl: parseInline(text), attrs: blockAttrs(attrs) }, start, ++i);
-      levels = [];
+      // (Headings 4 to 6 show as a heading 3 and keep their own number of #.)
+      block({ type: "h" + Math.min(3, m[1].length), ...(m[1].length > 3 ? { deep: m[1].length } : {}), inl: endRuns(parseInline(text)), attrs: blockAttrs(attrs) }, i + 1);
       continue;
     }
-    if (/^ {0,3}>/.test(line)) {
+    if (/^ {0,3}>/.test(l)) {
       const body = [];
-      while (i < to && /^ {0,3}>/.test(lines[i])) body.push(lines[i++].replace(/^ {0,3}> ?/, ""));
-      levels = [];
+      let z = i;
+      while (z < to && /^ {0,3}>/.test(get(z))) body.push(get(z++).replace(/^ {0,3}> ?/, ""));
       const cm = /^\[!([A-Za-z]+)\][ ]?(.*)$/.exec(body[0]);
-      let text = body.join("\n");
-      let b;
-      if (cm && CALLOUTS.includes(cm[1].toLowerCase())) {
-        text = [cm[2], ...body.slice(1)].join("\n").replace(/^\n/, "");
-        const ta = takeAttrs(text);
-        b = { type: "callout", kind: cm[1].toLowerCase(), inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs) };
-        if (ta.attrs.indent) b.indent = base + (Number(ta.attrs.indent) || 0);
-      } else {
-        const ta = takeAttrs(text);
-        b = { type: "quote", inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs) };
-        if (ta.attrs.indent) b.indent = base + (Number(ta.attrs.indent) || 0);
-      }
-      add(b, start, i);
+      const callout = cm && CALLOUTS.includes(cm[1].toLowerCase());
+      if (callout) body[0] = cm[2];
+      while (body.length > 1 && isBlank(body[0])) body.shift();
+      const ta = takeAttrs(body.join("\n"));
+      const b = { type: callout ? "callout" : "quote", ...(callout ? { kind: cm[1].toLowerCase() } : {}), inl: parseFlow(ta.text.split("\n")), attrs: blockAttrs(ta.attrs) };
+      // (The kind alone on its line, as GitHub wants it, stays alone.)
+      if (callout && isBlank(cm[2]) && b.inl.length) b.own = true;
+      if (Number(ta.attrs.indent)) b.indent = base + depth + Number(ta.attrs.indent);
+      block(b, z);
       continue;
     }
     if ((m = /^\[\^([A-Za-z0-9_-]{1,32})\]:\s?(.*)$/.exec(t))) {
       const body = [m[2]];
-      i++;
-      while (i < to && /^ {2,}\S/.test(lines[i])) body.push(lines[i++].trim());
-      add({ type: "footnote", fid: m[1], inl: parseInline(body.join("\n")), attrs: {} }, start, i);
-      levels = [];
+      let z = i + 1;
+      // Its next lines are indented; after an empty line, by four.
+      for (; z < to; z++) {
+        if (/^ {2,}[^ \t]/.test(get(z))) { body.push(get(z).replace(/^ {2,4}/, "")); continue; }
+        let k = z;
+        while (k < to && isBlank(get(k))) k++;
+        if (k === z || k >= to || !/^ {4}/.test(get(k))) break;
+        body.push("");
+        z = k - 1;
+      }
+      const b = { type: "footnote", fid: m[1], inl: parseFlow(body), attrs: {} };
+      block(b, z);
       continue;
     }
     if ((m = /^<img\s[^>]*>\s*$/i.exec(t)) && /\ssrc="[^"]+"/i.test(t)) {
       const at = (k) => { const x = new RegExp(`\\s${k}="([^"]*)"`, "i").exec(t); return x ? unescHtml(x[1]) : ""; };
       const b = { type: "image", src: at("src"), alt: at("alt"), video: false };
       if (at("title")) b.title = at("title");
-      // Only a share of the page sets the size (a width in pixels, as READMEs have, is left out).
+      // Only a share of the page sets the size here. A width in pixels, as READMEs have, and whatever else the tag
+      // says goes back into the file with it (more).
       const w = /^(\d{1,3})%$/.exec(at("width"));
       if (w && +w[1] > 0 && +w[1] < 100) b.width = +w[1];
       // align="left" or "right" (as GitHub reads it): the words go beside the picture.
       const al = at("align").toLowerCase();
       if (al === "left" || al === "right") b.float = al;
-      add(b, start, ++i);
-      levels = [];
+      const more = t.slice(4, -1).replace(/\s(src|alt|title|width|align)="([^"]*)"/gi, (all, k, v) => (/^(src|alt|title)$/i.test(k) || (/^width$/i.test(k) && b.width) || (/^align$/i.test(k) && b.float) ? "" : all)).replace(/\/\s*$/, "").trim();
+      if (more) b.more = more;
+      block(b, i + 1);
       continue;
     }
     if ((m = t.startsWith("![") ? readPicture(t, 0) : null) && m.end === t.length - 1) {
       const { end, ...pic } = m;
-      add({ type: "image", ...pic, video: isVideo(pic.src, pic.alt) }, start, ++i);
-      levels = [];
+      block({ type: "image", ...pic, video: isVideo(pic.src, pic.alt) }, i + 1);
       continue;
     }
     // A table: a row, then a separator row
-    if (t.includes("|") && i + 1 < to && /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-")) {
-      const aligns = rowCells(lines[i + 1].trim()).map((c) => (/^:-+:$/.test(c) ? "center" : /^-+:$/.test(c) ? "right" : /^:-+$/.test(c) ? "left" : ""));
+    if (tableAt(get, i, to)) {
+      const aligns = rowCells(trimBlank(get(i + 1))).map((c) => (/^:-+:$/.test(c) ? "center" : /^-+:$/.test(c) ? "right" : /^:-+$/.test(c) ? "left" : ""));
       const head = rowCells(t, aligns.length);
       const n = Math.max(head.length, aligns.length);
       const rows = [head];
-      i += 2;
-      while (i < to && !isBlank(lines[i]) && lines[i].includes("|") && !/^\s*\{/.test(lines[i])) rows.push(rowCells(trimBlank(lines[i++]), n));
+      let z = i + 2;
+      while (z < to && tableRow(get(z))) rows.push(rowCells(trimBlank(get(z++)), n));
       let attrs = {};
-      if (i < to && /^\s*\{[^}]*\}\s*$/.test(lines[i])) {
-        const a = parseAttrs(lines[i].trim().slice(1, -1), TABLE_ATTRS);
-        if (a) { attrs = a; i++; }
+      if (z < to && /^\s*\{[^}]*\}\s*$/.test(get(z))) {
+        const a = parseAttrs(trimBlank(get(z)).slice(1, -1), TABLE_ATTRS);
+        if (a) { attrs = a; z++; }
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
-      const cells = rows.map((r) => Array.from({ length: width }, (_, k) => parseInline(r[k] ?? "")));
-      add({
+      const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "")));
+      block({
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
-      }, start, i);
-      levels = [];
+      }, z);
       continue;
     }
-    if ((m = LIST_RE.exec(line)) && (m[4] !== "" || m[3] === "")) {
-      const s = m[1].length;
-      let depth = 0;
-      while (depth < levels.length && s >= levels[depth]) depth++;
-      levels = levels.slice(0, depth);
-      levels.push(s + m[2].length + Math.max(1, m[3].length || 1));
-      const ordered = /\d/.test(m[2]);
-      let text = m[4];
+    // Code by its indentation: four spaces more than the words around it, after an empty line.
+    const deep = boxes[depth - 1] ? 8 : 4;
+    if (afterBlank && indentOf(l) >= deep && (depth || !levels.length)) {
+      let z = i, last = i;
+      for (; z < to && (isBlank(lines[z]) || indentOf(get(z)) >= deep); z++) if (!isBlank(lines[z])) last = z;
       const body = [];
-      i++;
-      // Lines that carry on the item: indented, or not starting anything else.
-      while (i < to && !isBlank(lines[i]) && !LIST_RE.test(lines[i]) && !startsBlock(lines[i])) body.push(lines[i++].trim());
-      if (body.length) text += "\n" + body.join("\n");
-      let type = ordered ? "number" : "bullet", checked = false;
-      const cm = /^\[([ xX])\](?:\s+|$)([\s\S]*)$/.exec(text);
-      if (!ordered && cm) { type = "check"; checked = cm[1] !== " "; text = cm[2]; }
-      const ta = takeAttrs(text);
-      const b = { type, inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs), indent: base + depth };
-      if (type === "check") b.checked = checked;
-      // (A paragraph under the item before doesn't end the list: the numbers go on after it.)
-      let pk = blocks.length - 1;
-      while (pk >= 0 && inItem.has(blocks[pk])) pk--;
-      if (ordered && depth === 0 && blocks[pk]?.type !== "number") { const n = parseInt(m[2], 10); if (n !== 1) b.start = n; }
-      add(b, start, i);
+      for (let k = i; k <= last; k++) body.push(cut(get(k), deep));
+      block({ type: "code", lang: "", text: body.join("\n") }, last + 1);
       continue;
     }
-    // An indented line inside a list: a paragraph under the item
-    let depth = 0;
-    if (levels.length) {
-      const s = line.length - line.trimStart().length;
-      while (depth < levels.length && s >= levels[depth]) depth++;
-      levels = levels.slice(0, depth);
-    }
-    const body = [line];
-    i++;
-    while (i < to && !isBlank(lines[i]) && !startsBlock(lines[i]) && !LIST_RE.test(lines[i])) body.push(lines[i++]);
-    const ta = takeAttrs(body.map((l) => l.replace(/^ +/, "")).join("\n").replace(/\s+$/, ""));
-    const b = { type: "p", inl: parseInline(ta.text), attrs: blockAttrs(ta.attrs), indent: base + depth + (Number(ta.attrs.indent) || 0) };
-    if (depth) inItem.add(b);
+    // A paragraph: in a list item when it's indented under one.
+    const { z, inl, attrs, type } = readPara(get, i, to);
+    if (type) { block({ type, inl, attrs: blockAttrs(attrs) }, z); continue; }
+    const b = { type: "p", inl, attrs: blockAttrs(attrs), indent: base + depth + (Number(attrs.indent) || 0) };
+    if (depth) b.pad = pad;
     // Indented only by its {indent=N} (how a doc saved before wrote it): it stays outside the list above it.
     else if (b.indent > base) b.loose = true;
-    add(b, start, i);
+    levels = levels.slice(0, depth);
+    boxes = boxes.slice(0, depth);
+    counts = counts.slice(0, depth);
+    i = z;
+    add(b, start, z);
   }
   return blocks;
 }
 
-function startsBlock(line) {
-  return FENCE_RE.test(line) || /^ {0,3}(#{1,6}\s|>|<details|<img\s[^>]*>\s*$|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
-    || /^ {0,3}([-*_])( *\1){2,} *$/.test(line) || /^\s*\{(header|borders|width)=/.test(line);
+// The paragraph from line i: {z: past its last line, inl, attrs}, with type h1 or h2 when a line of = or - under it makes
+// it a heading. A block of HTML or a formula between $$ lines is a paragraph of words kept as written.
+function readPara(get, i, to) {
+  const l = get(i);
+  const raw = HTML_RAW.find(([open]) => open.test(l));
+  let z = i + 1, html = false;
+  if (raw) {
+    let k = i;
+    while (k < to && !raw[1].test(k === i ? get(k).replace(/^\s*<!?-*/, "") : get(k))) k++;
+    if (k < to) { z = k + 1; html = true; }
+  } else if (HTML_BLOCK.test(l)) {
+    html = true;
+    while (z < to && !isBlank(get(z))) z++;
+  } else if (/^ {0,3}\$\$ *$/.test(l)) {
+    let k = z;
+    while (k < to && !isBlank(get(k)) && !/^ {0,3}\$\$ *$/.test(get(k))) k++;
+    if (k < to && k > z && !isBlank(get(k))) { z = k + 1; html = true; }
+  }
+  const body = () => { const out = []; for (let k = i; k < z; k++) out.push(get(k)); return out; };
+  if (html) {
+    const ta = takeAttrs(trimTail(body().join("\n")));
+    return { z, inl: [{ text: ta.text.replace(/^ +/, ""), md: true }], attrs: ta.attrs };
+  }
+  while (z < to && !isBlank(get(z)) && !startsItem(get(z)) && !startsBlock(get, z, to) && !/^ {0,3}={2,} *$/.test(get(z))) z++;
+  const ta = takeAttrs(trimTail(body().join("\n")));
+  // A line of = under words makes them a heading 1, a line of - under one line a heading 2. (Under a sentence that ends,
+  // --- is a line across the page, which is what it was meant as.)
+  const under = z < to ? /^ {0,3}(={2,}|-{3,}) *$/.exec(get(z)) : null;
+  if (under && !REF_DEF.test(get(z - 1)) && (under[1][0] === "=" || (z === i + 1 && !/[.,:;]\s*$/.test(l)))) {
+    return { z: z + 1, type: under[1][0] === "=" ? "h1" : "h2", inl: endRuns(parseInline(ta.text.replace(/^ +/gm, ""))), attrs: ta.attrs };
+  }
+  // (Nothing but <br>: kept as it is, or the empty line it makes would be gone.)
+  const inl = parseFlow(ta.text.split("\n"), { shape: false });
+  return { z, inl: inl.length ? inl : [{ text: trimBlank(ta.text), md: true }], attrs: ta.attrs };
 }
 
 // Spaces and tabs at both ends, and only those: a no-break or an ideographic space is part of the words.
-const trimBlank = (s) => s.replace(/^[ \t]+|[ \t]+$/g, "");
+const trimBlank = (s) => trimTail(s.replace(/^[ \t]+/, ""));
 
 // The cells of a table row. \| is a | in a cell, whatever is around it (GitHub reads it the same), so cellText undoes it
 // exactly. A | inside inline code splits nothing either, as docs saved before wrote it, unless the row only has the
@@ -896,20 +1152,25 @@ const cellText = (md) => md.replace(/\|/g, "\\|");
 
 // ---------- blocks: serialize
 
-// A line of a paragraph that would read as something else gets a backslash.
-function guardLine(s) {
+// A line of a paragraph that would read as something else gets a backslash. later: not the first line, where a line of
+// = or a table's |---| would make something of the line above it.
+function guardLine(s, later = false) {
   if (/^ *\d{1,9}[.)](\s|$)/.test(s)) return s.replace(/^( *\d{1,9})([.)])/, "$1\\$2");
-  if (/^( *)(#{1,6}(\s|$)|[-+*](\s|$)|>|~~~|\|)/.test(s) || /^ {0,3}([-*_])( *\1){2,} *$/.test(s) || /^\s*\{(header|borders|width)=/.test(s)) {
+  if (/^ *\[\^[A-Za-z0-9_-]{1,32}\]:/.test(s)) return s.replace("]:", "]\\:");
+  if (/^( *)(#{1,6}(\s|$)|[-+*](\s|$)|>|~~~|\|)/.test(s) || DIVIDER.test(s) || /^\s*\{(header|borders|width)=/.test(s) || (later && (/^ *=+ *$/.test(s) || (SEPARATOR.test(s) && s.includes("-"))))) {
     const k = s.search(/\S/);
     return s.slice(0, k) + "\\" + s.slice(k);
   }
   return s;
 }
-const guardStart = (s) => s.split("\\\n").map(guardLine).join("\\\n");
+const guardLater = (l) => l.split(MD_NL + MD_Z).map((x, k) => (k ? guardLine(x, true) : x)).join(MD_NL + MD_Z);
+// (A picture alone on a later line would be a block of its own: the line break before it is written <br>.)
+const ALONE = /^ *(?:!\[[^\]]*\]\([^)]*\)|\uFDD0?<img\s[^>]*>\uFDD1?)\s*$/i;
+const guardStart = (s) => s.replace(/^[ \t]+/, "").split(/(\\\n|\uFDD3)/).map((l, k, all) => (k % 2 ? (l !== GAP && ALONE.test(all[k + 1]) ? "<br>" : l) : guardLater(guardLine(l, k > 0)))).join("");
 function guardEnd(s) {
   // A line break at the very end of a block has no Markdown: written out it would come back as a stray backslash.
-  s = s.replace(/(?:\\\n)+$/, "");
-  s = ATTR_TAIL.test(s) ? s.replace(/\{([^{}]*)\}\s*$/, "\\{$1}") : s;
+  s = s.replace(/(?:(?:\\\n|\uFDD3)[ \t]*)+$/, "");
+  s = ATTR_TAIL.test(s) ? s.replace(/\{([^{}]*)\}[ \t]*$/, "\\{$1}") : s;
   return s;
 }
 
@@ -919,51 +1180,74 @@ function attrTail(b, extra = {}) {
   return s ? ` {${s}}` : "";
 }
 
+// (What is kept as written still has its marks around it here: the caller takes them off with unguard.)
+const guarded = (runs, opts = {}) => writeWords(settle(runs), opts);
 const inlineText = (runs) => serializeInline(runs || []);
 
-// One block on its own (lists start at 1), at an indent relative to base.
-export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false } = {}) {
+// One block on its own (lists start at 1), at an indent relative to base. Words kept as they were written are escaped
+// instead when they'd no longer read back as the same block (its words changed around them).
+export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
+  const text = writeBlock(b, { rel, number, lead });
+  if (!b.inl?.some((r) => r.md)) return text;
+  const alone = writeBlock(b, { rel: 0, number: 1, lead: "" });
+  const back = parseDoc(b.type === "toggle" ? alone + "\n\n</details>" : alone);
+  const same = back.length === 1 && back[0].type === b.type && !!back[0].checked === !!b.checked && (back[0].attrs?.align || "") === (b.attrs?.align || "") && sameWords(back[0].inl, b.inl, {})
+    && writeBlock({ ...back[0], indent: 0 }, { rel: 0, number: back[0].start || 1, lead: "" }) === alone;
+  return same ? text : writeBlock({ ...b, inl: plainly(b.inl) }, { rel, number, lead });
+}
+
+function writeBlock(b, { rel, number, lead }) {
   const tail = (extra) => attrTail(b, extra);
   switch (b.type) {
     case "h1": case "h2": case "h3": {
       // A heading is one line in Markdown: a line break in it is kept as <br>.
-      const t = guardEnd(inlineText(b.inl).replace(/(?:\\\n|[ \t])+$/, "")).replace(/\\\n/g, "<br>").replace(/(\s)#(#*)$/, "$1\\#$2");
-      return `${"#".repeat(Number(b.type[1]))} ${t}${tail()}`.replace(/ +$/, "");
+      const t = unguard(guardEnd(guarded(b.inl, { table: true }).replace(/(?:(?<!\\)<br>|[ \t])+$/, "")).replace(/(^|\s)#(#*)$/, "$1\\#$2")).replace(/\n/g, " ");
+      return `${"#".repeat(b.type === "h3" && b.deep > 3 ? b.deep : Number(b.type[1]))} ${t}${t ? tail() : ""}`.replace(/ +$/, "");
     }
     case "p": {
-      const t = guardEnd(guardStart(inlineText(b.inl)));
+      const t = unguard(guardEnd(guardStart(guarded(b.inl))));
       if (!t) return "";
       return t + tail(rel > 0 ? { indent: rel } : {});
     }
     case "bullet": case "number": case "check": {
       const marker = b.type === "number" ? `${number}.` : "-";
       const pad = lead + " ".repeat(marker.length + 1);
-      let t = guardStart(inlineText(b.inl));
-      if (b.type === "check") t = `[${b.checked ? "x" : " "}] ${t}`;
-      t = guardEnd(t);
-      return `${lead}${marker} ${t.replace(/\\\n/g, "\\\n" + pad)}${tail()}`.replace(/ +$/, "");
+      let t = guardEnd(guardStart(guarded(b.inl)));
+      if (/^-[- ]*$/.test(t) && b.type === "bullet") t = "\\" + t;       // (- -- would be a line across the page)
+      t = unguard(t);
+      const box = b.type === "check" ? `[${b.checked ? "x" : " "}] ` : "";
+      return `${lead}${marker} ${box}${t.replace(/\n(?!\n|$)/g, "\n" + pad)}${t ? tail() : ""}`.replace(/ +$/, "");
     }
     case "quote": case "callout": {
-      let t = guardEnd(guardStart(inlineText(b.inl))) + tail(rel > 0 ? { indent: rel } : {});
-      if (b.type === "callout") t = `[!${b.kind || "note"}] ${t}`;
-      return ("> " + t.replace(/\\\n/g, "\\\n> ")).replace(/ +$/gm, "");
+      const words = guardEnd(guardStart(guarded(b.inl, { gaps: true })));
+      let t = unguard(words) + (words ? tail(rel > 0 ? { indent: rel } : {}) : "");
+      // (A list or code in a callout starts on the line after its kind.)
+      if (b.type === "callout") t = `[!${b.kind || "note"}]${words && (b.own || words[0] === MD_A) ? "\n" : " "}${t}`;
+      return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
     }
     case "code": {
       const text = b.text || "";
-      let f = "```";
-      while (text.includes(f)) f += "`";
-      return `${f}${b.lang || ""}\n${text}\n${f}`;
+      const info = (b.lang || "") + (b.lang && b.info ? " " + b.info : "");
+      let f = info.includes("`") ? "~~~" : "```";
+      while (text.includes(f)) f += f[0];
+      return `${f}${info}\n${text}\n${f}`;
     }
     case "divider": return "---";
     case "toc": return "[[toc]]";
     case "image": {
-      // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same.
-      if ((b.width || b.float) && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}"${b.width ? ` width="${b.width}%"` : ""}${b.float ? ` align="${b.float}"` : ""}${b.title ? ` title="${escHtml(b.title)}"` : ""}>`;
       if (b.video) return picMd(VIDEO.test(b.src) && b.alt ? b : { ...b, alt: "video" });
-      // (A picture with no file ending described as "video" would come back as one: as an <img> it doesn't.)
-      return isVideo(b.src, b.alt) ? `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt)}"${b.title ? ` title="${escHtml(b.title)}"` : ""}>` : picMd(b);
+      // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same. (So is
+      // one with no file ending described as "video", which would come back as a video.)
+      if (b.width || b.float || b.more || isVideo(b.src, b.alt)) {
+        const more = b.width ? String(b.more || "").replace(/(^|\s)(width|height)=("[^"]*"|\S+)/gi, "").trim() : b.more;
+        return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}"${b.width ? ` width="${b.width}%"` : ""}${b.float ? ` align="${b.float}"` : ""}${b.title ? ` title="${escHtml(b.title)}"` : ""}${more ? " " + more : ""}>`;
+      }
+      return picMd(b);
     }
-    case "footnote": return `[^${b.fid}]: ${inlineText(b.inl).replace(/\\\n/g, "\\\n  ")}`.replace(/ +$/, "");
+    case "footnote": {
+      const [first, ...more] = unguard(guardEnd(guarded(b.inl, { gaps: true }).replace(/^([^\\\uFDD3]*(?:\\[^\n][^\\\uFDD3]*)*)([\s\S]*)$/, (_, a, rest) => a + guardStart(rest)))).split("\n\n");
+      return [`[^${b.fid}]: ${first.replace(/\n/g, "\n  ")}`, ...more.map((x) => "    " + x.replace(/\n/g, "\n    "))].join("\n\n").replace(/ +$/, "");
+    }
     case "table": {
       const w = Math.max(1, ...b.rows.map((r) => r.length));
       const cell = (r) => (r ? cellText(serializeInline(r, { table: true })) : "");
@@ -974,7 +1258,7 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
       if (a) out.push(`{${a}}`);
       return out.join("\n");
     }
-    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 ? ` data-indent="${rel}"` : ""}><summary>${inlineText(b.inl).replace(/\\\n/g, "<br>")}</summary>`;
+    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
     default: return "";
   }
 }
@@ -1007,27 +1291,38 @@ function serBlocks(blocks, from, to, base, parts, top) {
   for (let i = from; i < to; i++) {
     const b = blocks[i];
     const rel = Math.max(0, (b.indent || 0) - base);
+    // A block under a list item is written indented under the item's words, so the list goes on after it (2. after 1.,
+    // here and in any other Markdown reader). A quote, a callout or a toggle set in with Tab says so itself instead.
+    const inItem = !LIST_TYPES.includes(b.type) && rel > 0 && stack.length >= rel && !b.loose && (b.pad != null || !["quote", "callout", "toggle"].includes(b.type));
+    const pad = inItem ? stack[rel - 1] : 0;
+    const asWas = top && b.raw && !b.dirty && (inItem ? b.pad === pad : rel === 0);
+    const put = (text) => {
+      if (text) parts.push({ text: asWas || !pad ? text : text.replace(/^(?=.)/gm, " ".repeat(pad)) });
+      // After a paragraph or a toggle in an item its list counts on; after another block the editor starts it again
+      // (its next item says where).
+      const on = inItem && (b.type === "p" || b.type === "toggle");
+      stack = inItem ? stack.slice(0, rel) : [];
+      num = on ? num.slice(0, rel) : []; kinds = on ? kinds.slice(0, rel) : []; renum = on ? renum.slice(0, rel) : [];
+    };
     if (b.type === "toggle") {
       let j = i + 1;
       while (j < to && (blocks[j].indent || 0) > (b.indent || 0)) j++;
       const kidBlocks = blocks.slice(i + 1, j);
-      const unchanged = top && b.raw && !b.dirty && rel === 0 && kidBlocks.length === (b.kidCount || 0)
-        && kidBlocks.every((k) => k.fromSrc === b && !k.dirty);
-      if (unchanged) parts.push({ text: b.raw });
+      if (asWas && kidBlocks.length === (b.kidCount || 0) && kidBlocks.every((k) => k.fromSrc === b && !k.dirty)) put(b.raw);
       else {
         const kids = [];
         serBlocks(blocks, i + 1, j, (b.indent || 0) + 1, kids, false);
-        let text = serializeBlock(b, { rel });
         const inner = kids.map((p, k) => (k ? joinOf(kids[k - 1], p) : "") + p.text).join("");
-        text += inner ? `\n\n${inner}\n\n</details>` : "\n\n</details>";
-        parts.push({ text });
+        const text = serializeBlock(b, { rel: inItem ? 0 : rel }) + (inner ? `\n\n${inner}\n\n</details>` : "\n\n</details>");
+        parts.push({ text: text.replace(/^(?=.)/gm, " ".repeat(pad)) });
+        put("");
       }
       i = j - 1;
-      stack = []; num = []; kinds = []; renum = [];
       continue;
     }
     if (LIST_TYPES.includes(b.type)) {
       const lvl = Math.min(rel, stack.length);
+      const under = stack[lvl];     // where the item before at this level has its words
       stack = stack.slice(0, lvl);
       num = num.slice(0, lvl + 1);
       kinds = kinds.slice(0, lvl + 1);
@@ -1036,14 +1331,15 @@ function serBlocks(blocks, from, to, base, parts, top) {
       if (first) num[lvl] = b.start || 1;
       // A list of another kind (bulleted, numbered, checklist) right after one starts after a blank line, so the
       // Markdown keeps them apart as the editor does.
-      const brk = kinds[lvl] != null && kinds[lvl] !== b.type;
+      // (So does a list that starts at 1000 or more: right under words, 1986. is a year.)
+      const brk = (kinds[lvl] != null && kinds[lvl] !== b.type) || (first && num[lvl] > 999);
       kinds[lvl] = b.type;
       const lead = lvl ? " ".repeat(stack[lvl - 1]) : "";
       const n = num[lvl] ?? 1;
-      const prev = blocks[i - 1];
-      // The first number of a list is where it counts from. An item that has become first (the one before it gone, or a
-      // paragraph put in between) writes the number the editor shows, not its old one.
-      const reuse = top && b.raw && !b.dirty && lvl === rel && (lvl === 0 || (i > from && prev && !prev.dirty && prev.raw && LIST_TYPES.includes(prev.type)))
+      // An item is written as it was while it still reads at its level there. The first number of a list is where it
+      // counts from. An item that has become first (the one before it gone, or a paragraph put in between) writes the
+      // number the editor shows, not its old one.
+      const reuse = top && b.raw && !b.dirty && lvl === rel && indentOf(b.raw) >= lead.length && !(indentOf(b.raw) >= under)
         && !(b.type === "number" && (first || renum[lvl]) && parseInt(b.raw.trimStart(), 10) !== n);
       if (first) renum[lvl] = !!b.raw && parseInt(b.raw.trimStart(), 10) !== n;
       const text = reuse ? b.raw : serializeBlock(b, { rel, number: n, lead });
@@ -1054,20 +1350,15 @@ function serBlocks(blocks, from, to, base, parts, top) {
       parts.push({ text, tight: true, brk });
       continue;
     }
-    // A paragraph under a list item is written indented under the item's words, so the list goes on after it
-    // (2. after 1., here and in any other Markdown reader).
-    if (b.type === "p" && !b.loose && rel > 0 && stack.length >= rel) {
-      const t = guardEnd(guardStart(inlineText(b.inl)));
-      stack = stack.slice(0, rel); num = num.slice(0, rel); kinds = kinds.slice(0, rel); renum = renum.slice(0, rel);
-      if (!t) continue;
-      const pad = " ".repeat(stack[rel - 1]);
-      parts.push({ text: (pad + t.replace(/\\\n/g, "\\\n" + pad) + attrTail(b)).replace(/ +$/, "") });
+    // Settings at the top of a file (front matter) are that only there.
+    if (b.front && b.type === "code") {
+      const text = `${b.front}\n${b.text || ""}\n${b.front}`;
+      if (top && i === 0 && asWas) { put(b.raw); continue; }
+      if (top && i === 0 && b.lang === (b.front === "---" ? "yaml" : "toml") && frontMatter(text.split("\n"), []) === text.split("\n").length) { put(text); continue; }
+      put(serializeBlock({ ...b, raw: null }, { rel: inItem ? 0 : rel }));
       continue;
     }
-    stack = []; num = []; kinds = []; renum = [];
-    const reuse = top && b.raw && !b.dirty && rel === 0;
-    const text = reuse ? b.raw : serializeBlock(b, { rel });
-    if (text) parts.push({ text });
+    put(asWas ? b.raw : serializeBlock(b, { rel: inItem ? 0 : rel }));
   }
 }
 
