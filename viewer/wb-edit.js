@@ -11,7 +11,7 @@
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom } from "./ui.js";
-import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
+import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
@@ -1478,25 +1478,8 @@ export function initBoardEdit(D) {
       }
       E.pasteAt = clip.at;
     }
-    const map = new Map(clip.items.map((c) => [c.id, newId()]));
-    const groups = new Map();
-    const ops = [], ids = [];
-    for (const { id, item: src } of clip.items) {
-      const it = clone(src);
-      delete it.locked;
-      it.page = S.pageId;
-      if (it.parent) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
-      if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); }
-      if (it.kind === "connector") {
-        for (const end of ["from", "to"]) {
-          const e0 = it[end];
-          if (e0?.item) it[end] = { ...e0, item: map.get(e0.item) };
-          else if (e0) it[end] = { x: round(e0.x + dx), y: round(e0.y + dy) };
-        }
-      } else { it.x = round(it.x + dx); it.y = round(it.y + dy); }
-      ops.push({ op: "item.add", id: map.get(id), item: it });
-      ids.push(map.get(id));
-    }
+    const { ops, ids, left } = pasteOps(S.data, clip.items, { page: S.pageId, dx, dy, itemIdOf: newId });
+    if (left) toast("A card to a page that isn't on this whiteboard was left out");
     if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) setSel(ids.filter((k) => item(k)?.kind !== "connector" || ids.length === 1));
   }
 

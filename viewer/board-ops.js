@@ -478,6 +478,50 @@ export function invertBoardOps(board, ops) {
   return undo ? [undo] : [];
 }
 
+// Of copied items, {id, item}, those that can be made again: not a card to a page that isn't there, nor a connector to
+// one of them.
+function copyable(b, list) {
+  const pages = new Set(b.pages.map((p) => p.id));
+  const gone = new Set(list.filter(({ item }) => item.kind === "pagecard" && !pages.has(item.target)).map((c) => c.id));
+  return list.filter(({ id, item }) => !gone.has(id) && !gone.has(item.from?.item) && !gone.has(item.to?.item));
+}
+
+// The ops that put copied items on a page, dx and dy from where they were: list [{id, item}], bottom to top. They get
+// new ids, and what they hang on (sections, connectors, groups) is each other. Sections go under what is on the board
+// and the rest on top, stacked as they were. Returns {ops, ids: the new ids, left: how many couldn't come}.
+export function pasteOps(board, list, { page, dx = 0, dy = 0, itemIdOf = () => "i" + randomId(10) }) {
+  const b = normalize(clone(board));
+  const items = copyable(b, list), map = new Map(), groups = new Map();
+  for (const { id } of items) { let n; do n = itemIdOf(); while (b.items[n] || [...map.values()].includes(n)); map.set(id, n); }
+  const by = new Map(items.map((c, i) => [c.id, { ...c, i }]));
+  const depth = (c) => { let d = 0, p = by.get(c.item.parent); while (p && d < 50) { d++; p = by.get(p.item.parent); } return d; };
+  const rank = ({ item }) => (item.kind === "section" ? 0 : item.kind === "connector" ? 2 : 1);
+  // A section before what it holds, connectors last: each finds what it hangs on there.
+  const adds = [...by.values()].sort((x, y) => rank(x) - rank(y) || (rank(x) ? 0 : depth(x) - depth(y)) || x.i - y.i);
+  const ops = adds.map((c, n) => {
+    const it = clone(c.item);
+    delete it.locked;
+    it.page = page;
+    if (it.parent !== undefined) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
+    if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); }
+    if (it.kind === "connector") {
+      for (const end of ["from", "to"]) {
+        const e = it[end];
+        if (e?.item != null) it[end] = { ...e, item: map.get(e.item) };
+        else if (e) it[end] = { x: Math.round(e.x + dx), y: Math.round(e.y + dy) };
+      }
+    } else { it.x = Math.round(it.x + dx); it.y = Math.round(it.y + dy); }
+    const at = rank(c) ? {} : { at: adds.slice(0, n).filter((o) => o.i < c.i).length };
+    return { op: "item.add", id: map.get(c.id), item: it, ...at };
+  });
+  const tops = adds.filter(rank);
+  if (tops.some((c, n) => n && c.i < tops[n - 1].i)) {
+    const inOrder = [...by.values()].map((c) => ({ id: map.get(c.id), top: rank(c) > 0 }));
+    ops.push({ op: "order.set", order: [...inOrder.filter((c) => !c.top).map((c) => c.id), ...ordered(b), ...inOrder.filter((c) => c.top).map((c) => c.id)] });
+  }
+  return { ops, ids: items.map((c) => map.get(c.id)), left: list.length - items.length };
+}
+
 // The ops that copy a page right after it, among its siblings: "<name> copy", with its items under new ids. What
 // the copies hang on (connectors, sections, groups) is the copies, and a mention, link or card inside it that
 // pointed at the page itself points at the copy. Returns {ops, page: the new page's id}.
@@ -495,7 +539,8 @@ export function duplicatePageOps(board, pageId, { pageIdOf = () => "pg" + random
   const page = { id: pid, name };
   if (src.parent) page.parent = src.parent;
   const ops = [{ op: "page.add", page, at }];
-  const ids = ordered(b).filter((k) => pageOfItem(b, b.items[k]) === pageId);
+  const here = ordered(b).filter((k) => pageOfItem(b, b.items[k]) === pageId), can = new Set(copyable(b, here.map((k) => ({ id: k, item: b.items[k] }))).map((c) => c.id));
+  const ids = here.filter((k) => can.has(k));
   const map = new Map(), groups = new Map();
   for (const k of ids) { let n; do n = itemIdOf(); while (b.items[n] || [...map.values()].includes(n)); map.set(k, n); }
   const self = (s) => String(s).replace(REF, (all, at2, nm, ref) => (ref === pageId ? `${at2}[${nm}](page:${pid})` : all));
