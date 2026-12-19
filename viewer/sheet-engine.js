@@ -66,13 +66,14 @@ export function createEngine(model, opts = {}) {
       for (const [a, raw] of Object.entries(cells)) {
         const p = parseAddr(a);
         if (!p || !raw) continue;
+        inTime();
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(rec.key, rec);
         grow(S, p.r, p.c);
         if (rec.f) all.push(rec);
       }
     }
-    for (const rec of all) register(rec);
+    for (const rec of all) { inTime(); register(rec); }
     recalc(new Set(all), []);
   }
 

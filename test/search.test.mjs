@@ -248,10 +248,10 @@ test("a sheet that takes long to work out doesn't hold the server up: its typed 
   const cells = { A1: { v: "Kookaburra" } };
   for (let r = 2; r <= 6000; r++) { cells[`A${r}`] = { v: r }; cells[`B${r}`] = { f: `=SUM(A$2:A${r})` }; cells[`C${r}`] = { f: `=VLOOKUP(A${r},A$2:B$6000,2,FALSE)` }; }
   const files = { list: () => [], read: (f) => JSON.stringify(f.endsWith("sheet.json") ? { v: 1, sheets: [{ id: "s1", name: "Sheet1" }] } : { cells }) };
-  const t = Date.now();
+  const t = process.cpuUsage();               // its own time, not the waiting while other tests run
   const p = passagesOf({ id: "s", type: "sheet", title: "S" }, files);
-  const took = Date.now() - t;
-  assert.ok(took < 1500, `${took} ms`);
+  const took = process.cpuUsage(t).user / 1000;
+  assert.ok(took < 1500, `${took} ms of work`);
   assert.equal(searchPassages({ id: "s", type: "sheet", title: "S" }, p, "kookaburra").hits.length, 1);
 });
 
