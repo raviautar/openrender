@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- What you send looks right to who gets it. The picture that goes with a shared link shows no comments or suggestions. A dashboard's PDF has all of it, with no row or line cut at a page's end, and one saved as a page takes only the sources it uses. Shadows and soft colours are no grey blocks in Preview, Mail and on an iPhone.
+- Docs as files: Hebrew and Arabic stand from the right, highlights have their own colour, a wide table fits the page, Word gets every picture, and no link names this computer.
+- Sheets as files: a CSV keeps every digit and opens in Excel with its € signs, codes like 0031 come in as they are, a table's filter goes to Excel and back, and what is hidden in the file is said. Designs and whiteboards: pictures have even margins, a design's PDF is twice as sharp, and a small picture no longer takes a minute and a half to fail.
 - Nothing typed is lost in more places: a title, a folder's or a tab's name typed while the server is away is kept and saved later; words on a slide somebody just deleted go on a new slide; letters you are still composing in a doc stay when a comment or a save comes in; a render whose record was left blank by a power cut opens again.
 - Docs: dictated words and a spell checker's word go in over a selection across paragraphs, an accepted suggestion keeps bold, italic and links, a comment whose words are deleted says so and comes back with Undo, and a deleted tab doesn't come back by itself. While suggesting, adding, naming and deleting tabs wait for Editing.
 - Docs: the version list says what each version changed. There is one Outline button, and Escape closes its list. A screen reader hears headings and list items as such.
