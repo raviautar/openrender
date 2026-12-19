@@ -269,3 +269,52 @@ test("code-write with nothing on stdin empties nothing; an agent that came back 
   await ok("POST", `${B.at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Sales"], ["Jan", 10], ["Feb", 20]] }] });
   assert.equal(JSON.parse(await mcp("one").call("turn_into", { id: B.id, to: "dashboard" })).type, "data");
 });
+
+// ---------- PowerPoint in, design systems from code, and the page as sent
+
+test("a PowerPoint deck turned into a doc or a design keeps what couldn't be drawn, and a merged cell keeps its columns", async () => {
+  const r = await fetch(`${S.url}/api/artifacts/import?title=Deck`, { method: "POST", body: fs.readFileSync(path.join(ROOT, "test/fixtures/every-kind.pptx")) });
+  const a = await r.json(), A = { id: a.id, at: `/api/artifacts/${a.id}` };
+  assert.ok(r.status < 300, JSON.stringify(a));
+  const md = await docText(await turn(A, "doc"));
+  assert.match(md, /Radar chart: OpenRender has no radar chart/);
+  assert.match(md, /\| North \| 12\.5 \| 14 \|/);
+  const row = md.split("\n").find((l) => /^\| \**All/.test(l)).split("|").slice(1, -1).map((x) => x.replace(/\*/g, "").trim());
+  assert.equal(row.length, 4);
+  assert.equal(row[1], "", JSON.stringify(row));
+  const D = await turn(A, "design");
+  assert.match(file(D, "project/Slide-6.dc.html"), />Radar chart: OpenRender has no radar chart<\/div>/);
+});
+
+test("undoing the sync that made a design system takes its mark too, so the next sync brings everything back", async (t) => {
+  const { syncFolder } = await import("../mcp/ds-sync.mjs");
+  const dir = fs.mkdtempSync(path.join(path.dirname(S.dataDir), "code-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "quay-ui" }));
+  fs.writeFileSync(path.join(dir, "tokens.css"), ":root { --accent: #3d6df2; --ink: #111827; }\n");
+  const call = (m, p, b) => ok(m, p, b), sync = (more = {}) => syncFolder({ call, folder: dir, who: AG, ...more });
+  const s = await sync(), A = { id: s.id, at: `/api/artifacts/${s.id}` };
+  const tokens = async () => JSON.stringify(JSON.parse(file(A, "project/tokens.json")));
+  assert.match(await tokens(), /3d6df2/i);
+  const r = await undo(A, "latest", { overlaps: "undo" });
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  assert.equal(JSON.parse(file(A, "project/design-system.json")).source, undefined);
+  await sync({ id: s.id, edits: "code" });
+  assert.match(await tokens(), /3d6df2/i);
+});
+
+test("the page as sent says nothing that isn't for show: skipped slides, stickies, saved rows, code", async () => {
+  const words = async (A) => /<meta name="description" content="([^"]*)">/.exec(await (await fetch(`${S.url}/a/${A.id}`)).text())[1];
+  const P = await make("slides");
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.add", html: "<div><h1>HIDDEN numbers</h1></div>", skip: true, index: 0 }, { op: "slide.add", html: "<div><h1>Public title</h1></div>" }] });
+  assert.match(await words(P), /Public title/);
+  assert.doesNotMatch(await words(P), /HIDDEN/);
+  const D = await make("design");
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "note.add", note: { x: 0, y: 0, text: "Don't send this" } }, { op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300 }, html: "<p>Welcome aboard</p>" }] });
+  assert.match(await words(D), /Welcome aboard/);
+  assert.doesNotMatch(await words(D), /send this/);
+  const C = await make("code", { kind: "code", language: "python" });
+  await ok("PUT", `${C.at}/code`, { text: "API_KEY = 'sk-test'\n", base: (await ok("GET", `${C.at}/code`)).hash });
+  assert.doesNotMatch(await words(C), /sk-test/);
+  assert.equal((await find("sk-test")).length, 1, "search still finds it");
+});
