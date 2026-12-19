@@ -209,3 +209,23 @@ test("Suggesting: the agent writes in the line of a suggestion being typed, and 
   await until(async () => (await list())[0]?.length >= 8);
   assert.deepEqual(await list(), [" blueish"]);
 });
+
+test("one chart, three hands: a cell here not saved yet, another window's and an agent's; all stay, and Cmd+Z takes back only mine", async () => {
+  const chart = (jan, feb, mar, title = "Signups") => `Words.\n\n\`\`\`chart\ntype: bar\ntitle: ${title}\nid: c1\n\nMonth,People\nJan,${jan}\nFeb,${feb}\nMar,${mar}\n\`\`\`\n`;
+  const D = await make(chart(1, 2, 3)), d = await open(D), run = agent();
+  const { readChart, setArt } = await import("../viewer/doc-art.js");
+  await run("get_doc", { id: D.id });
+  d.at(0, 0);
+  const b = d.E.blocks[1], rows = readChart(b.text).rows.map((r) => [...r]);
+  rows[1][1] = "10";
+  d.E.updateBlock(b.id, (x) => { x.text = setArt(x, { rows }); });
+  // Another window of the same doc, with a page of its own.
+  const { hash } = await api("GET", `${D.base}/tabs/t1`);
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: chart(1, 2, 30), base: hash, client: "window-2" });
+  await run("edit_doc", { id: D.id, edits: [{ find: "title: Signups", replace: "title: Signups, by the agent" }] });
+  await until(async () => (await D.text()) === chart(10, 2, 30, "Signups, by the agent"));
+  await until(() => d.E.markdown() === chart(10, 2, 30, "Signups, by the agent"));
+  assert.equal(d.E.blocks.length, 2, "one chart, not two");
+  d.undo();
+  await until(async () => (await D.text()) === chart(1, 2, 30, "Signups, by the agent"));
+});
