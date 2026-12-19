@@ -54,6 +54,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender archive <id> | openrender unarchive <id>   off the home page, kept and still found by search; or back
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
+  openrender trash [id]                    what is in the trash; with an id, bring that one back
   openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
@@ -139,7 +140,10 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
   openrender reply <id> <thread> <text> [--resolve]       answer a thread (and resolve it)
-  openrender resolve <id> <thread>         resolve a thread
+  openrender resolve <id> <thread> [--open]   resolve a thread, or open it again
+  openrender comment <id> <text> [--on json]   put a comment on a thing, e.g. --on '{"board": "Home", "x": 40, "y": 60}', '{"cell": "B4"}',
+                                           '{"quote": "words in the doc"}'; without --on a message in its chat
+  openrender comment-edit <id> <thread> [text] [--message m] [--delete | --undelete]   change, delete or bring back your own words
                                            Replies are signed OPENRENDER_AGENT, or "Agent".
 
 Add --json to any command for machine output. An open page updates live after every change.
@@ -1070,10 +1074,29 @@ async function main(argv) {
     }
 
     case "resolve": {
-      need(args, 2, "openrender resolve <id> <thread>");
-      const t = await call("PATCH", `/api/artifacts/${enc(args[0])}/comments/${enc(args[1])}`, { resolved: true, as: "agent", name: AGENT });
-      return show(t, `${t.id}\tresolved`);
+      const open = option(args, "--open", { flag: true });
+      need(args, 2, "openrender resolve <id> <thread> [--open]");
+      const t = await call("PATCH", `/api/artifacts/${enc(args[0])}/comments/${enc(args[1])}`, { resolved: !open, as: "agent", name: AGENT });
+      return show(t, `${t.id}\t${open ? "open again" : "resolved"}`);
     }
+
+    case "comment": {
+      const on = option(args, "--on");
+      let place;
+      if (on != null) { try { place = JSON.parse(on); } catch { throw new CliError(`--on is JSON, e.g. '{"cell": "B4"}'`); } }
+      need(args, 2, "openrender comment <id> <text> [--on json]");
+      return out(await runTool("add_comment", { id: args[0], text: args.slice(1).join(" "), ...(place ? { on: place } : {}) }));
+    }
+
+    case "comment-edit": {
+      const message = option(args, "--message"), gone = option(args, "--delete", { flag: true }), back = option(args, "--undelete", { flag: true });
+      need(args, 2, "openrender comment-edit <id> <thread> [text] [--message m] [--delete | --undelete]");
+      const text = args.slice(2).join(" ");
+      return out(await runTool("edit_comment", { id: args[0], thread: args[1], ...(message ? { message } : {}), ...(text ? { text } : {}), ...(gone || back ? { deleted: !!gone } : {}) }));
+    }
+
+    case "trash":
+      return out(await runTool("restore_artifact", args[0] ? { id: args[0] } : {}));
 
     default:
       throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: openrender help`);
