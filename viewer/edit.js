@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, keyboardUp, shownBottom } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
@@ -901,10 +901,9 @@ export function initEdit(D) {
         if (moved && here() === left) D.setView(S.z, S.tx, S.ty + moved, true);
         return;
       }
-      if (moved || vv.height >= innerHeight - 120) return;
+      if (moved || !keyboardUp()) return;
       const top = stage.getBoundingClientRect().top;
-      // iPhone Safari counts its keyboard's ^ v Done bar as visible.
-      const shown = vv.offsetTop + vv.height - top - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+      const shown = shownBottom() - top;
       const r = ta.getBoundingClientRect();
       if (r.top - top >= 8 && r.bottom - top <= shown - 8) return;
       // Moved up by what puts the note's top a third down the part above the keyboard.

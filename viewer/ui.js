@@ -393,7 +393,7 @@ export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
   const put = () => {
     if (!anchor.isConnected) return;
     const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
-    const top0 = Math.round(window.visualViewport?.offsetTop || 0) + 8, bottom = shownBottom() - 8;
+    const top0 = Math.round(shownTop()) + 8, bottom = shownBottom() - 8;
     let top = r.bottom + gap;
     if (top + h > bottom) top = r.top - h - gap >= top0 ? r.top - h - gap : bottom - h;
     const left = align === "right" ? r.right - w : r.left + r.width / 2 - w / 2;
@@ -413,9 +413,25 @@ export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
 // ^ v Done bar as visible), else the window's.
 export function shownBottom() {
   const vv = window.visualViewport;
-  if (!vv || vv.height >= innerHeight - 120) return innerHeight;
-  return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+  if (!vv || (!keyboardUp() && vv.height >= innerHeight - 120)) return innerHeight;
+  return shownTop() + vv.height - keyboardBar();
 }
+// And its top. When iPhone Safari scrolled the page for the keyboard, places on it are told from what shows already.
+export function shownTop() {
+  const d = window.visualViewport?.offsetTop || 0;
+  return window.scrollY > 0 && Math.abs(window.scrollY - d) <= 2 ? 0 : d;
+}
+// A phone's keyboard is up. iPhone Safari (27) makes the window itself shorter with it, so what shows is measured
+// against the tallest the window has been at this width.
+let tall = { w: 0, h: 0 };
+export function keyboardUp() {
+  const vv = window.visualViewport;
+  tall = tall.w === innerWidth ? { w: innerWidth, h: Math.max(tall.h, innerHeight) } : { w: innerWidth, h: innerHeight };
+  return !!vv && vv.height * (vv.scale || 1) < tall.h - 120;
+}
+// The ^ v Done bar iPhone Safari lays over the page above its keyboard, which it counts as visible.
+export const keyboardBar = () => (/iPhone|iPad/.test(navigator.userAgent) && keyboardUp() ? 60 : 0);
+if (typeof window !== "undefined") window.addEventListener?.("resize", () => keyboardUp());
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
@@ -443,7 +459,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     if (!el || el === document.body || el === document.documentElement) {
       // No scroller around it (a sheet's cell editor): the page goes back when the box still shows above the keyboard.
       const f = document.activeElement;
-      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= shownBottom() - d - 8) window.scrollTo(0, 0);
+      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= window.visualViewport.height - keyboardBar() - 8) window.scrollTo(0, 0);
       return;
     }
     if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear

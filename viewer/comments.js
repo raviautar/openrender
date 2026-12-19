@@ -14,7 +14,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
-import { icon, esc, toast, openMenu, menuButton, confirmDialog, touchOnly } from "./ui.js";
+import { icon, esc, toast, openMenu, menuButton, confirmDialog, touchOnly, keyboardUp, shownBottom, shownTop } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
@@ -278,16 +278,13 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     }
     const vv = window.visualViewport;
     if (!vv) return { W, H };
-    // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
-    const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
-    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)), Y0: Math.max(0, vv.offsetTop - top) };
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, shownBottom() - top)), Y0: Math.max(0, shownTop() - top) };
   }
   // A phone keyboard coming up over a low pin: the design moves up once so the pin and its box both show, the box
   // above the pin when there's room, else under it.
   let kbUp = false;
   function keepPinInSight() {
-    const vv = window.visualViewport;
-    const up = vv.height < innerHeight - 120, was = kbUp;
+    const up = keyboardUp(), was = kbUp;
     kbUp = up;
     if (!up || was) return;
     const card = C.draft && !C.draft.kept ? C.draft.card : C.pop?.card;

@@ -3,7 +3,7 @@
 // edge moves it again. Once the keyboard goes, the view goes back to where it was, unless the person moved it since:
 // their own pan is never taken back.
 
-import { shownBottom } from "./ui.js";
+import { shownBottom, shownTop } from "./ui.js";
 
 const PAD = 8, GAP = 16;
 
@@ -46,7 +46,7 @@ export function keepAboveKeyboard({ stage, item, target, open, pan, at = null })
     last = bottom;
     if (bottom > full - 100) { if (!typing) back(); return; }      // no keyboard
     if (!(typing || came)) return;      // it only stays up
-    const top = Math.max(stage.getBoundingClientRect().top, vv.offsetTop);
+    const top = Math.max(stage.getBoundingClientRect().top, shownTop());
     const dy = sightShift({ top, bottom, box: item.getBoundingClientRect(), caret: caretLine(target), typing });
     if (!dy) return;
     if (at && left != null && here() !== left) moved = 0;      // the person's own pan in between: from there
