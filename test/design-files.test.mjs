@@ -11,7 +11,7 @@ import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { startServer as start, ROOT } from "./helpers.mjs";
 import { makeTools } from "../mcp/tools.mjs";
-import { zip, unzip, readZip } from "../lib/zip.mjs";
+import { zip, unzip, readZip, openZip, ZipTooBig } from "../lib/zip.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { scaled, slideSize, notesFor } from "../lib/design-pptx.mjs";
 import { pixels, writePng, cutOut } from "../lib/png.mjs";
@@ -143,6 +143,34 @@ test("an export follows no link out, takes no guessed name, and finds a copied b
   } finally { await s.close(); }
 });
 
+test("a code render's file keeps its own rules when a design names it, and the other way round", async () => {
+  const s = await startServer({ browser: null });
+  try {
+    const put = (id, rel, body) => fetch(`${s.base}/api/artifacts/${id}/files/${rel}`, { method: "PUT", body });
+    const get = async (p) => { const r = await fetch(s.base + p); return { status: r.status, type: r.headers.get("content-type"), csp: r.headers.get("content-security-policy") || "", open: r.headers.get("access-control-allow-origin"), text: await r.text() }; };
+    const code = (await s.call("POST", "/api/artifacts", { type: "html", title: "Code" })).body, d = (await s.call("POST", "/api/artifacts", { type: "design", title: "Design" })).body;
+    const [svg, png, page, mine] = ["a1", "b2", "c3", "d4"].map((x) => x.repeat(16)), evil = '<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/api/artifacts")</script></svg>';
+    assert.equal((await put(code.id, `assets/${svg}.svg`, evil)).status, 200);
+    await put(code.id, `assets/${png}.png`, PNG);
+    await put(d.id, `assets/${page}.html`, "<script>1</script>");
+    await put(d.id, `assets/${mine}.svg`, evil);
+    const locked = (r, what) => { assert.equal(r.status, 200, what); assert.match(r.csp, /default-src 'none'; sandbox$/, what); assert.equal(r.open, null, what); };
+    // Held by the code render: its SVG is never a page, by a design's address or by its name alone.
+    for (const p of [`/a/${d.id}/files/assets/${svg}.svg`, `/_blob/${svg}`]) { const r = await get(p); locked(r, p); assert.match(r.type, /^text\/plain/, p); }
+    const pic = await get(`/a/${d.id}/files/assets/${png}.png`);
+    locked(pic, "its picture"); assert.match(pic.type, /^image\/png/);
+    // Asked for by the code render.
+    const r = await get(`/a/${code.id}/files/assets/${mine}.svg`);
+    locked(r, "a design's"); assert.match(r.type, /^text\/plain/);
+    // Between designs an SVG is a picture, in the sandbox every file of a board has; a page is no picture.
+    const other = (await s.call("POST", "/api/artifacts", { type: "design", title: "Other" })).body;
+    const fine = await get(`/a/${other.id}/files/assets/${mine}.svg`);
+    assert.match(fine.type, /^image\/svg/); assert.match(fine.csp, /^sandbox/);
+    assert.equal((await get(`/a/${other.id}/files/assets/${page}.html`)).status, 404);
+    assert.equal((await get(`/a/${other.id}/files/assets/${page}.png`)).status, 404);
+  } finally { await s.close(); }
+});
+
 test("stylesheets that import each other end, and an @import keeps its layer, supports and media", async () => {
   const s = await startServer({ webFetch: web, browser: null });
   try {
@@ -245,7 +273,7 @@ test("a folder of artboards zipped by hand comes in; a bad zip is refused in pla
     }
     const before = (await s.call("GET", "/api/artifacts")).body.length;
     const big = zip([{ name: "project/a.txt", data: Buffer.alloc(60 << 20) }], { deflate: true });
-    assert.match((await bring(big)).body.error, /bigger than 50 MB/);
+    assert.match((await bring(big)).body.error, /60 MB unpacked, and a file in it can be at most 50 MB/);
     assert.equal((await s.call("GET", "/api/artifacts")).body.length, before, "nothing half made is left");
   } finally { await s.close(); }
 });
@@ -284,8 +312,23 @@ test("readZip: folders left out, a wrong CRC, a password and a bomb refused", ()
   assert.deepEqual(readZip(buf).map((f) => f.name), ["a/b.txt"]);
   const bad = Buffer.from(buf); bad[40] ^= 255;
   assert.throws(() => readZip(bad), /damaged/);
-  assert.throws(() => readZip(buf, { one: 10 }), /bigger/);
+  assert.throws(() => readZip(buf, { one: 10 }), /at most/);
   assert.throws(() => readZip(buf, { files: 0 }), /more than/);
+  assert.throws(() => readZip(buf, { max: 100 }), /unpacks to .* at most/);
+  // Nothing is unpacked to find that out, and a list that lies is stopped at the size it gives.
+  const bomb = zip([{ name: "a", data: Buffer.alloc(40 << 20) }, { name: "b", data: Buffer.alloc(40 << 20) }], { deflate: true });
+  assert.throws(() => openZip(bomb), (e) => e instanceof ZipTooBig && /times its own size/.test(e.message));
+  const lying = Buffer.from(bomb), list = lying.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+  lying.writeUInt32LE(10, list + 24); lying.writeUInt32LE(10, list + 46 + 1 + 24);
+  const [a] = openZip(lying), heap = process.memoryUsage().arrayBuffers;
+  assert.throws(() => a.read(), /damaged/);
+  assert.ok(process.memoryUsage().arrayBuffers - heap < 4 << 20);
+  // Sizes in the extra field, as programs that write as they go put them (zip64).
+  const at = buf.indexOf(Buffer.from([0x50, 0x4b, 1, 2])), name = 7, extra = Buffer.alloc(20);
+  extra.writeUInt16LE(1, 0); extra.writeUInt16LE(16, 2); extra.writeBigUInt64LE(BigInt(buf.readUInt32LE(at + 24)), 4); extra.writeBigUInt64LE(BigInt(buf.readUInt32LE(at + 20)), 12);
+  const wide = Buffer.concat([buf.subarray(0, at + 46 + name), extra, buf.subarray(at + 46 + name)]);
+  wide.writeUInt32LE(0xffffffff, at + 20); wide.writeUInt32LE(0xffffffff, at + 24); wide.writeUInt16LE(20, at + 30);
+  assert.equal(readZip(wide)[0].data.toString(), "hello ".repeat(50));
 });
 
 test("PNG pieces: cut out, with the see-through edge gone", () => {
