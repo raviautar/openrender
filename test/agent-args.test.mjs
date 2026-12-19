@@ -159,7 +159,7 @@ test("part of a design system's file changed in place is a save: tokens.css foll
   await T.call("edit_file", { id, path: "tokens.json", edits: [{ find: "#e4572e", replace: "#d94a1e" }] });
   assert.match(await T.call("read_file", { id, path: "tokens.css" }), /--buoy: #d94a1e/i);
   assert.match(await T.call("search_artifacts", { id, query: "#E4572E" }), /is nowhere in the \d+ files/);
-  await assert.rejects(T.call("edit_file", { id, path: "project/tokens.json", edits: [{ find: "\"Kelp\",", replace: "\"Kelp\"" }] }), /is not JSON/);
+  await assert.rejects(T.call("edit_file", { id, path: "project/tokens.json", edits: [{ find: "\"Kelp\",", replace: "\"Kelp\"" }] }), /is not (valid )?JSON/);
   assert.match(await T.call("read_file", { id, path: "project/tokens.json" }), /"name": "Kelp",/);
   await assert.rejects(T.call("edit_file", { id, path: "project/tokens.css", edits: [{ find: "#d94a1e", replace: "#000000" }] }), /generated on every save|writes? it itself|made from/);
   // the page's colour goes by what it is for, and what is see-through is read on it
