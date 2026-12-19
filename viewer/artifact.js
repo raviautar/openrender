@@ -19,6 +19,7 @@ import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
+import { initTogether } from "./together.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
@@ -54,6 +55,7 @@ let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
+let together = null;     // what was made in the same agent session (together.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
@@ -96,6 +98,7 @@ async function start() {
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
+  if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
   if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
@@ -690,6 +693,7 @@ async function pushSystem() {
 }
 
 function onEvent(evt) {
+  together?.onEvent(evt);
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();

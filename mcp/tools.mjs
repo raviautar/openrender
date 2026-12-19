@@ -85,7 +85,7 @@ const noteFields = {
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, its folder (list_folders names them), archived when it is, and the link to open it. To find one by what it says, use search_artifacts.",
+    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, its folder (list_folders names them), archived when it is, and the link to open it. To find one by what it says, use search_artifacts. madeIn is the same for what one agent session made.",
     inputSchema: obj({}),
   },
   {
@@ -420,7 +420,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
-        ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
+        ...(a.session ? { madeIn: a.session } : {}), ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },

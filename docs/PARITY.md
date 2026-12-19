@@ -49,6 +49,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | By keyboard and screen reader: F6 between areas, Tab, Return and Escape on the stage, Option+arrow for the order, what is selected read out, and a list of shortcuts that is true for the type | ✅ designs, slides and whiteboards; docs have their own way in and out of the toolbar, sheets and dashboards their own keys. Not walked in a browser yet, nor with a screen reader |
 | A doc laid out first and filled after | ✅ placeholders with a short intent, filled one at a time, never in an export, removable by hand |
 | Full screen | ✅ on every type, by button, ⇧⌘F and the ... menu, back with Escape at the same place. Where a page can't (an iPhone) it fills the window. Decks present, code and a played design show the render alone. Claude documents it for presenting only |
+| Several renders made in one chat, and going from one to another | ✅ on your own machine: an arrow beside the title, and a page of them from home, by the session the MCP tools send. One made from the command line or by hand has none. Claude's is a dropdown in its desktop app |
 
 ## Design
 

@@ -305,6 +305,23 @@ test("by ear and by keyboard: one named list, a number for what a search left, a
   assert.equal($(".main").inert, false);
 });
 
+test("made together: a mark on the card, a menu row to a page with just those, and the way back", async () => {
+  const by = async (title, session) => (await realFetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json", "x-openrender-session": session }, body: JSON.stringify({ type: "doc", title }) })).json();
+  await by("Session one", "home-session-1"); await by("Session two", "home-session-1"); await by("Session alone", "home-session-2");
+  tick();
+  await until(() => titles().includes("Session alone"), "the new ones");
+  const cardOf = (t) => $$("#results [data-id]").find((c) => c.textContent.includes(t));
+  assert.ok(cardOf("Session one").querySelector('[title="Made together with 1 other: in the menu"]'));
+  assert.ok(!cardOf("Session alone").querySelector('[title="Made together with 1 other: in the menu"]'));
+  click(cardOf("Session alone").querySelector(".more"));
+  assert.ok(!button($(".menu"), "Made together"));
+  click(cardOf("Session one").querySelector(".more"));
+  click(button($(".menu"), "Made together"));
+  assert.equal($("#heading").textContent, "Made together");
+  assert.deepEqual(titles().sort(), ["Session one", "Session two"]);
+  assert.equal($("#folder-row a").getAttribute("href"), "/");
+});
+
 test("what shows, as plain rules", () => {
   const now = new Date(2026, 11, 19, 9, 0);
   const a = (o) => ({ id: "x", title: "T", type: "doc", updatedAt: now.toISOString(), ...o });

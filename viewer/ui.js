@@ -230,6 +230,7 @@ export const api = {
   trash: () => req("GET", "/api/trash"),
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
+  together: (id) => req("GET", `/api/artifacts/${enc(id)}/together`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
   turnInto: (id, to, more = {}) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { ...more, to }),
 };

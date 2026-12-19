@@ -68,6 +68,9 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .based-on a { color: var(--muted); }
 @media (max-width: 760px) { .based-on, #jump-btn { display: none; } }
 .topbar .spacer { flex: 1; }
+#together-btn { width: 20px; margin-left: -4px; color: var(--faint); }
+#together-btn:hover, #together-btn[aria-expanded="true"] { color: var(--ink); }
+@media (max-width: 640px) { #together-btn { display: none; } }      /* under Details in the ··· menu */
 
 /* ---------- second bar */
 

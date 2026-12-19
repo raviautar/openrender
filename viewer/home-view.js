@@ -44,7 +44,8 @@ export function sorted(list, sort = "recent") {
 }
 
 // The renders of a place: home (all but the archive), a folder, or the archive.
-export const inPlace = (a, place) => (place.archive ? !!a.archivedAt : !a.archivedAt && (!place.folder || a.folder === place.folder));
+// What one agent session made shows whole, wherever each was put since.
+export const inPlace = (a, place) => (place.together ? a.session === place.together : place.archive ? !!a.archivedAt : !a.archivedAt && (!place.folder || a.folder === place.folder));
 
 // Folders as a tree, in the order they show: [{...folder, depth}].
 export function folderTree(folders) {
