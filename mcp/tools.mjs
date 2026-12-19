@@ -847,10 +847,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
     const given = readArgs(byName.get(name), args, ToolError);
     const r = await seen.call(() => h(given));
+    if (r?.content) return r.content;
     return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
   }
   // The first part alone, as text.
-  const call = async (name, args) => (await run(name, args))[0].text;
+  const call = async (name, args) => (await run(name, args)).find((c) => c.type === "text").text;
 
   return { list: TOOLS, call, run, has };
 }

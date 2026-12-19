@@ -118,6 +118,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
     return new ToolError("Nothing was written: the code changed since you read it, or base was left out. Read it again with get_code, make your change on top of that text, and send its hash as base.");
   }
 
+  const onPage = (r) => (r.by === "server" ? "in OpenRender's own browser (nobody has the page open)" : "on the user's open page");
   const handlers = {
     async create_code({ kind: k, language: l, title, code }) {
       text(code, "code");
@@ -137,8 +138,8 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const by = c.author ? `${c.author.name}${c.author.kind === "agent" ? " (agent)" : ""}` : null;
       const said = c.problem || c.run?.errors?.length;
       const ran = !c.run ? null : c.run.errors?.length
-        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} on the user's open page (${c.run.at}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
-        : `It ran without errors on the user's open page (${c.run.at}).`;
+        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${c.run.at}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
+        : `It ran without errors ${onPage(c.run)} (${c.run.at}).`;
       const head = [
         `${KINDS[c.kind].one} “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `kind: ${c.kind} · language: ${c.language} · ${one(linesIn(c.text), "line")}`,
@@ -182,11 +183,11 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       if (c.problem) return pretty({ ...about, ran: false, ok: false, errors: [quoted(c.problem)], about_errors: SAID, note: "The code doesn't compile, so it can't run. Fix it with edit_code.", url: artifactLink(aid) });
       const s = Math.min(60, Math.max(0, Number.isFinite(Number(wait)) ? Number(wait) : 10));
       const r = await client.call("GET", `${base(aid)}/report?wait=${s}`);
-      if (!r.ran) return pretty({ ...about, ran: false, note: `No open page has run this text${s ? ` (waited ${one(s, "second")})` : ""}. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
+      if (!r.ran) return pretty({ ...about, ran: false, note: `No open page has run this text${s ? ` (waited ${one(s, "second")})` : ""}, and OpenRender has no browser of its own here to run it. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
       return pretty({
         ...about, ran: true, ok: r.ok, at: r.at,
         ...(r.errors.length ? { errors: r.errors.map(quoted), about_errors: SAID } : {}),
-        note: !r.errors.length ? "It ran without errors on the user's open page." : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
+        note: !r.errors.length ? `It ran without errors ${onPage(r)}.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
           : "It ran with errors. Read it with get_code, fix it with edit_code, then check again.",
         url: artifactLink(aid),
       });

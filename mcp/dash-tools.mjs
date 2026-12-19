@@ -54,10 +54,10 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
   function reportText(r, { page = true } = {}) {
     const out = [];
     const c = r.check;
-    if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open. Ask the person to open the link, then call get_dashboard_report again.");
+    if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
       out.push(`showing: ${c.showing && c.showing !== "published" ? c.showing : "the dashboard itself"}`);
-      out.push(`check: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.fresh ? "" : r.open ? " (not after your last write yet: the page is still working)" : " (from before your last write; nobody has the page open now)"}`);
+      out.push(`check: ${c.state}${c.at ? ` at ${c.at}` : ""}${c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}${r.fresh ? "" : r.open ? " (not after your last write yet: the page is still working)" : " (from before your last write; nobody has the page open now)"}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
     }

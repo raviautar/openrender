@@ -450,7 +450,7 @@ export async function startCode(A, ctx = {}) {
     reportTimer = setTimeout(() => {
       if (S.ran !== S.c.hash) return;
       const errors = (S.c.problem ? [S.c.problem] : [...S.errors].sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
-      send({ hash: S.c.hash, errors });
+      send({ hash: S.c.hash, errors, ...(bare ? { by: "server" } : {}) });
     }, bare ? 0 : 250);
   }
   function showProblem() {
