@@ -214,6 +214,19 @@ test("a deck: a size is one of two, and slides and sections may be called constr
   assert.equal(ok(await api("GET", `artifacts/${id}/deck`)).deck.size, "16:9");
 });
 
+// ---------- docs
+
+test("a doc: a tab called constructor is written, kept in versions and restored", async () => {
+  const id = await make("doc"), tab = `artifacts/${id}/doc/tabs/constructor`;
+  refused(await api("PUT", tab, { markdown: "x" }), /no tab/, 404);
+  fs.writeFileSync(path.join(S.dataDir, "artifacts", id, "doc", "constructor.md"), "First");
+  ok(await api("PUT", tab, { markdown: "Second" }));
+  ok(await api("PUT", tab, { markdown: "Third" }));
+  assert.equal(ok(await api("GET", tab)).markdown, "Third");
+  const [v] = ok(await api("GET", `artifacts/${id}/doc/versions`));
+  assert.equal(ok(await api("GET", `artifacts/${id}/doc/versions/${v.id}`)).md.constructor, "Third");
+});
+
 // ---------- looks, links and words in files
 
 test("names in files that pick from a list of ours", () => {
