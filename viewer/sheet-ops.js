@@ -63,7 +63,7 @@
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, dateKind } from "./sheet-format.js";
+import { parseInput, isDateFormat, dateKind, finer } from "./sheet-format.js";
 import { compareValues } from "./sheet-funcs.js";
 import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
@@ -363,8 +363,8 @@ function cellFromValue(old, val, { raw, locale }) {
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
   c.v = p.v;
-  // 25:30 in a cell that shows a clock's time shows as 25:30, not as 01:30
-  if (p.fmt && (!c.fmt || c.fmt === "General" || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
+  // the cell keeps its format, but $9.50 in $#,##0 has cents, and 25:30 in a cell for a clock's time is no 01:30
+  if (p.fmt && (!c.fmt || c.fmt === "General" || finer(c.fmt, p.fmt) || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
   return c;
 }
 

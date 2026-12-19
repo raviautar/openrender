@@ -18,7 +18,7 @@
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick } from "./sheet-funcs.js";
-import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, loc } from "./sheet-format.js";
+import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
@@ -496,11 +496,21 @@ export function createEngine(model, opts = {}) {
   // A formula with no format of its own takes a date, currency or percent format from the cells its result comes from.
   function autoFmt(rec, depth = 0) {
     if (rec.raw?.fmt) return rec.raw.fmt;
-    return rec.ast ? nodeFmt(rec.ast, rec, depth, true) : null;
+    return rec.ast ? withCents(rec, nodeFmt(rec.ast, rec, depth, true)) : null;
+  }
+  // Money without cents has them where a bare number it is worked out from does: $4 and 3.5 are $7.50.
+  function withCents(rec, f) {
+    if (!/^([$€£¥]#,##0|#,##0 [€£])$/.test(f || "") || !Number.isFinite(rec.v) || Number.isInteger(rec.v)) return f;
+    const bare = rec.deps.some((d) => {
+      const S = sheets.get(d.sid);
+      for (let r = d.r1; S && r <= Math.min(d.r2, d.r1 + 50, S.maxR); r++) for (let c = d.c1; c <= Math.min(d.c2, d.c1 + 10, S.maxC); c++) { const p = S.cells.get(KEY(r, c)); if (p && !p.raw.fmt && typeof p.lit === "number" && !Number.isInteger(p.lit)) return true; }
+      return false;
+    });
+    return bare ? f.replace("#,##0", "#,##0.00") : f;
   }
   function nodeFmt(n, rec, depth, top = false) {
     const of = (x) => (x ? nodeFmt(x, rec, depth) : null);
-    const first = (list) => { for (const x of list) { const f = of(x); if (f) return f; } return null; };
+    const first = (list) => { let out = null; for (const x of list) { const f = of(x); if (!out) out = f; else if (finer(out, f)) return f; } return out; };
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
@@ -524,7 +534,7 @@ export function createEngine(model, opts = {}) {
   // dates with times) the time between them. Else the first format there is.
   function sumFmt(o, a, b) {
     const ka = dateKind(a), kb = dateKind(b);
-    if (!ka && !kb) return a || b;
+    if (!ka && !kb) return a && b && finer(a, b) ? b : a || b;
     if (o === "-") {
       if (ka && kb) return ka === kb ? elapsedFormat(a, b) : ka === "date" ? a : null;
       return ka ? a : kb === "time" ? b : null;
@@ -547,14 +557,14 @@ export function createEngine(model, opts = {}) {
   function fmtAtDep(d, depth = 0) {
     const S = sheets.get(d.sid);
     if (!S) return null;
-    let asked = false;
+    let asked = false, out = null;
     const r2 = Math.min(d.r2, d.r1 + 50, S.maxR), c2 = Math.min(d.c2, d.c1 + 10, S.maxC);
     for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
       const p = S.cells.get(KEY(r, c));
-      if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") return p.raw.fmt;
-      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4 && !asked) { asked = true; const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
+      if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") { if (!out) out = p.raw.fmt; else if (finer(out, p.raw.fmt)) return p.raw.fmt; if (!/^\D?#,##0( \D)?$/.test(out)) return out; }
+      if (!out && p?.f && !p.raw?.fmt && !p.arr && depth < 4 && !asked) { asked = true; const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
     }
-    return null;
+    return out;
   }
 
   function show(sid, r, c) {

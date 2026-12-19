@@ -158,6 +158,8 @@ export function dateKind(fmt) {
   const s = bare(compile(fmt).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h");
   return /[yd]/i.test(s) || !/[hs]/i.test(s) && !/\[m+\]/i.test(s) ? "date" : "time";
 }
+// b is the format a with decimals: $#,##0 and $#,##0.00.
+export const finer = (a, b) => b !== a && typeof b === "string" && b.replace(/0\.0+/g, "0") === a;
 // The format for a time taken from another, both with a time in them ([h]:mm, with seconds when one shows them), or null.
 export function elapsedFormat(a, b = a) {
   const parts = [a, b].map((f) => (dateKind(f) ? bare(compile(f).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h") : ""));
@@ -430,15 +432,17 @@ export function parseInput(text, locale = "en-US") {
     return { v: n, fmt: decs ? "#,##0." + "0".repeat(Math.min(decs, 10)) : "#,##0" };
   }
   let m;
+  // an amount of money typed without cents has none
+  const cents = (s) => (s.includes(L.dec) || !Number.isInteger(n) ? ".00" : "");
   if ((m = /^([+-]?)(.*?)\s*%$/.exec(t)) && (n = parseNumber(m[2], locale)) != null) {
     const decs = (m[2].split(L.dec)[1] || "").length;
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
   if ((m = /^(-?)\s*([$€£¥])\s*(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[3], locale)) != null) {
     const neg = m[1] === "-" || n < 0;
-    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0.00` };
+    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0${cents(m[3])}` };
   }
-  if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0.00 ${m[2]}` };
+  if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
   const d = parseDate(t, locale);
   if (d) return d;
   return { v: s };

@@ -291,3 +291,12 @@ test("hours past 24 typed in a cell are a length of time, so they add up", () =>
   const e = createEngine(m);
   assert.deepEqual([0, 1, 2].map((r) => e.show("s1", r, 0).text), ["26:00", "25:30", "51:30"]);
 });
+
+test("money typed without cents shows none, and a total of amounts shows cents when one of them has them", () => {
+  typed([["$9,200", 9200, "$9,200"], ["$9,200.5", 9200.5, "$9,200.50"], ["$9,200.00", 9200, "$9,200.00"], ["-$40", -40, "-$40"], ["$.50", 0.5, "$0.50"], ["£0", 0, "£0"]]);
+  typed([["€ 9.200", 9200, "€9.200"], ["9.200 €", 9200, "9.200 €"], ["9.200,50 €", 9200.5, "9.200,50 €"]], "nl-NL");
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["$9,200"], ["$350.75"], ["$100"], ["=SUM(A1:A3)"], ["=A1+A3"], ["=A1+A2"], ["=SUM(A1,A2)"], ["$7"], [3.5], ["=SUM(A3,A9)"], ["=AVERAGE(A1,A1,A3)"]] }, { op: "cells.set", at: "A8", values: [["$7.25"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([3, 4, 5, 6, 7, 9, 10].map((r) => e.show("s1", r, 0).text), ["$9,650.75", "$9,300", "$9,550.75", "$9,550.75", "$7.25", "$103.50", "$6,167"]);
+});
