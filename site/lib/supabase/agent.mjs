@@ -84,7 +84,7 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
 // Tools the hosted site has nothing behind.
 const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
   // a file or a folder on the person's own computer
-  "import_design", "import_deck", "sync_design_system",
+  "import_design", "import_deck", "import_doc", "sync_design_system",
   // a design system new renders start from: the site keeps none
   "set_default_design_system",
   // code renders and what a render keeps: on the person's own computer only
@@ -108,7 +108,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         if (r.status >= 400) {
           let data = null, msg = `${r.status}`;
           try { data = JSON.parse(r.body.toString("utf8")); if (data.error) msg = data.error; } catch {}
-          throw Object.assign(new ToolError(msg), { data });
+          throw Object.assign(new ToolError(msg), { status: r.status, data });
         }
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },

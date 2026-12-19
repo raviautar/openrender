@@ -4,7 +4,10 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { register } from "node:module";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
@@ -78,7 +81,7 @@ test("what agents are told is so, and nothing is offered that is always refused"
   const w = hosted(t), ann = w.person("ann"), mcp = createMcp({ host: w.host(), repoRoot: ROOT, siteUrl: "https://site.example" }), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } };
   const ask = async (method) => (await mcp.handle({ jsonrpc: "2.0", id: 1, method, params: {} }, ctx)).json.result;
   const list = (await ask("tools/list")).tools.map((x) => x.name), { instructions } = await ask("initialize");
-  for (const no of ["import_design", "import_deck", "sync_design_system", "set_default_design_system", "open_url", "create_code"]) { assert.ok(!list.includes(no), no); assert.ok((await call(mcp, ctx, no, {})).error, no); }
+  for (const no of ["import_design", "import_deck", "import_doc", "sync_design_system", "set_default_design_system", "open_url", "create_code"]) { assert.ok(!list.includes(no), no); assert.ok((await call(mcp, ctx, no, {})).error, no); }
   for (const [, name] of instructions.matchAll(/\b([a-z]+_[a-z_]+)\b/g)) assert.ok(list.includes(name), `${name} is named and there`);
   // base: refused without it, taken with the one that was read, though nothing is remembered in between.
   const id = await ann.doc("Notes", "One.\n"), read = await call(mcp, ctx, "get_doc", { id }), base = /base: (\S+)/.exec(read.text)[1];
@@ -114,7 +117,26 @@ test("hosted: nothing is remembered between calls, so the tools ask for the base
   assert.match(await call("get_doc", { id }), /One\./);
 });
 
+test("hosted: a new font goes into a design system, one over another file only with its base", async (t) => {
+  const { raw, call } = agent(t), { id } = await call("create_artifact", { type: "design-system", title: "S" });
+  const font = (n) => Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(60, n)]).toString("base64"), at = { id, path: "fonts/Brand.woff2", family: "Brand" };
+  assert.match(await call("upload_design_system_asset", { ...at, base64: font(1) }), /^Stored fonts\/Brand\.woff2/);
+  const r = await raw("upload_design_system_asset", { ...at, base64: font(2) }), base = /base: "([^"]+)"/.exec(r.content[0].text)?.[1];
+  assert.ok(r.isError && base, r.content[0].text);
+  assert.match(await call("upload_design_system_asset", { ...at, base64: font(2), base }), /^Stored/);
+});
+
 const browser = findBrowser();
+test("hosted: a dashboard turns into a doc on an instance whose browser isn't unpacked yet", { skip: !browser || process.platform === "win32", timeout: 180000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-cold-")), at = path.join(dir, "chromium");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { call } = agent(t, { browser: { path: at, ready: async () => fs.writeFileSync(at, `#!/bin/sh\nexec "${browser}" "$@"\n`, { mode: 0o755 }) } });
+  const dash = await call("create_artifact", { type: "data", title: "Numbers" });
+  await call("edit_dashboard", { id: dash.id, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>Forty-two orders</h1><p>All of them shipped.</p>" } }] });
+  const doc = await call("turn_into", { id: dash.id, to: "doc" });
+  assert.match(await call("get_doc", { id: doc.id }), /All of them shipped\./);
+});
+
 test("hosted: look_at gives a picture, and a dashboard nobody has open is run", { skip: !browser, timeout: 180000 }, async (t) => {
   const { raw, call } = agent(t, { browser: { path: browser, ready: async () => {} } });
   const d = await call("create_artifact", { type: "design", title: "D" });
