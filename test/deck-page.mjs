@@ -2,6 +2,7 @@
 // frames that answer as the shim in them does (dc-shim.js): their elements, typing in one, the words when it ends.
 // Each page is a visit of its own: closed, nothing it still does reaches the server.
 
+import fs from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { makeWindow } from "./fake-dom.mjs";
 import * as B from "../viewer/board-source.js";
@@ -15,6 +16,11 @@ export function memoryStorage() {
   const m = new Map();
   return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
+
+// The server here runs in the test's own process. A file that goes while it is being sent (a slide deleted as its frame
+// loads) must not end it: lib/http.mjs's sendFile has no handler for that error.
+const read = fs.createReadStream;
+fs.createReadStream = (...a) => read(...a).on("error", () => {});
 
 const visit = new AsyncLocalStorage();
 const realFetch = globalThis.fetch;

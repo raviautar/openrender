@@ -153,7 +153,7 @@ import { startServer } from "./helpers.mjs";
 import { openDeck, until, sleep } from "./deck-page.mjs";
 
 let S = null;
-after(async () => { await S?.stop(); });
+after(async () => { await sleep(200); await S?.stop(); });   // reads under way end first
 async function deck(ops = [{ op: "slide.add", id: "a", layout: "title" }, { op: "slide.add", id: "b", layout: "title" }, { op: "slide.add", id: "c", layout: "title" }], opts) {
   S ||= await startServer({ watch: false, browser: null });
   const { id } = await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ type: "slides", title: "T" }) })).json();
@@ -493,4 +493,24 @@ test("Play shows the words typed just before it", async () => {
   p.key("Escape");
   assert.equal(p.$(".player"), null);
   done(p);
+});
+
+test("a picture goes in the empty place that was selected, or next to it when someone filled that place meanwhile", async () => {
+  for (const filled of [false, true]) {
+    const p = await deck([{ op: "slide.add", id: "a", layout: "image-caption" }]);
+    await p.frame();
+    await p.in(() => p.deck.editorApi.inside.select("slide-a.html", [0]));
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    p.net = (r) => (r.method === "PUT" ? gate : "up");
+    const file = new File(["x"], "a.mp4", { type: "video/mp4" });
+    p.in(() => p.document.dispatchEvent({ type: "paste", target: p.document.body, clipboardData: { files: [file], getData: () => "" }, preventDefault() {}, stopImmediatePropagation() {} }));
+    await until(() => p.requests.some((r) => r.method === "PUT"));
+    if (filled) await p.agent([{ op: "slide.html", slide: "a", html: layoutHtml("title", { title: "Agent" }) }]);
+    open();
+    await onServer(p, "slide-a.html", /<video/);
+    const text = await p.file("slide-a.html");
+    if (filled) assert.match(text, /Agent[\s\S]*<video/); else assert.doesNotMatch(text, /data-oa-image/);
+    done(p);
+  }
 });

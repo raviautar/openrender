@@ -1195,11 +1195,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }
     addToSlide(file, html, label, { edit: edit || tool === "table", cell: tool === "table" });
   }
-  // As the slide's last element: on top of the others.
+  // As the slide's last element: on top of the others. replace: {path, is(node)}, in the place of that element while it
+  // is still the one there (the picture took a while to arrive, and the slide may have changed).
   function addToSlide(file, html, label, { edit = false, replace = null, cell = false } = {}) {
     return inside.commitEdits(file, (text) => {
-      if (replace) return { edits: [{ op: "replace", path: replace, html }], select: replace };
-      const body = B.bodyOf(B.parse(text));
+      const root = B.parse(text), body = B.bodyOf(root);
+      const there = replace && B.nodeAt(root, replace.path);
+      if (there && replace.is(there)) return { edits: [{ op: "replace", path: replace.path, html }], select: replace.path };
       const index = B.kids(body).length;
       // A new table: its first cell, ready to type.
       return { edits: [{ op: "insert", parent: [], index, html }], select: cell ? [index, 0, 0, 0] : [index] };
@@ -1220,6 +1222,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function addMedia(f, kind, opts = {}) {
     const file = curFile();
     if (!file) return;
+    // What is selected now, before the file is sent. An empty picture of a layout: the picture goes there.
+    const st = inside.state;
+    const ph = inside.active && st.file === file && st.info?.attrs?.["data-oa-image"] != null ? st.src : null;
+    const wasAt = st.src, empty = { path: ph, is: (n) => B.attrOf(n, "data-oa-image") != null };
+    // Replace picture (only that button): the new one in the selected one's place, with its class and its place on
+    // the slide. A picture added any other way (a file, a drop, a paste) is a new one, even with a picture selected.
+    const was = opts.replace && inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
     const ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] || (kind === "image" ? "png" : "mp4")).toLowerCase();
     const name = `${kind}-${randomId(8)}.${ext}`;
     const busy = toast("Adding…", { ms: 30000 });
@@ -1229,26 +1238,20 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     } catch (e) { busy.remove(); toast(`Not added: ${e.message}`, { error: true }); return; }
     busy.remove();
     const src = `../assets/${name}`;
-    // An empty picture of a layout selected (or the only one on the slide): the picture goes there.
-    const st = inside.state;
-    const ph = inside.active && st.file === file && st.info?.attrs?.["data-oa-image"] != null ? st.src : null;
-    // Replace picture (only that button): the new one in the selected one's place, with its class and its place on
-    // the slide. A picture added any other way (a file, a drop, a paste) is a new one, even with a picture selected.
-    const was = opts.replace && inside.active && st.file === file && st.info?.tag === "img" && st.src ? { ...(st.info.attrs || {}), style: st.info.style || null } : null;
     if (kind === "image") {
       if (was) {
         const keep = ["class", "style", "alt"].filter((k) => was[k] != null && was[k] !== "").map((k) => ` ${k}="${esc(was[k])}"`).join("");
-        addToSlide(file, `<img src="${esc(src)}"${keep.includes(" alt=") ? keep : keep + ' alt=""'}>`, "Replace picture", { replace: st.src });
+        addToSlide(file, `<img src="${esc(src)}"${keep.includes(" alt=") ? keep : keep + ' alt=""'}>`, "Replace picture", { replace: { path: wasAt, is: (n) => n.tag === "img" && B.attrOf(n, "src") === was.src } });
         return;
       }
       const dims = await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => resolve({ w: 800, h: 600 }); im.src = URL.createObjectURL(f); });
-      if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add image", { replace: ph }); return; }
+      if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add image", { replace: empty }); return; }
       const sc = Math.min(1, (S.w * 0.5) / dims.w, (S.h * 0.6) / dims.h);
       const w = Math.round(dims.w * sc), h = Math.round(dims.h * sc);
       addToSlide(file, `<img src="${esc(src)}" alt="" style="position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; object-fit: cover">`, "Add image");
     } else {
       const w = Math.round(S.w * 0.5), h = Math.round(w * 9 / 16);
-      if (ph) { addToSlide(file, `<video class="oa-image" src="${esc(src)}" controls playsinline></video>`, "Add video", { replace: ph }); return; }
+      if (ph) { addToSlide(file, `<video class="oa-image" src="${esc(src)}" controls playsinline></video>`, "Add video", { replace: empty }); return; }
       addToSlide(file, `<video src="${esc(src)}" controls playsinline style="position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; background: #000"></video>`, "Add video");
     }
   }
