@@ -32,7 +32,7 @@ const edit = {
 };
 const edits = { type: "array", description: "Applied in order, all or none.", items: edit };
 // The same fields, said once: suggest_doc's reader has edit_doc's schema beside it.
-const bare = { type: "array", description: "Edits as edit_doc takes them; no move_section. Each is made on the tab as it is now.", items: { ...edit, description: "See edit_doc.", properties: Object.fromEntries(Object.entries(edit.properties).filter(([k]) => !["move_section", "before", "after"].includes(k)).map(([k, v]) => [k, { type: v.type }])) } };
+const bare = { type: "array", items: { ...edit, description: "See edit_doc.", properties: Object.fromEntries(Object.entries(edit.properties).filter(([k]) => !["move_section", "before", "after"].includes(k)).map(([k, v]) => [k, { type: v.type }])) } };
 
 export const DOC_TOOLS = [
   {
@@ -53,7 +53,8 @@ export const DOC_TOOLS = [
   {
     name: "suggest_doc",
     description: "Edits as in edit_doc, each landing as a suggestion the user accepts or rejects. For when they asked for suggestions, or for words they wrote themselves.",
-    inputSchema: obj({ id, tab, edits: bare }, ["id", "edits"]),
+    inputSchema: obj({ id, tab, edits: { type: "array", description: "Each on the tab as it is now: {find, replace, all?}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown, under?} or {append}.", items: { type: "object" } } }, ["id", "edits"]),
+    reads: { edits: bare },
   },
   {
     name: "answer_suggestion",

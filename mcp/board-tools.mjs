@@ -76,8 +76,9 @@ export const BOARD_TOOLS = [
   },
   {
     name: "update_items",
-    description: "Change items: each {id, ...fields to change}, the same fields as add_items; null takes one off. page moves an item to another page, a section with what it holds. Moving a section moves what is in it; an item joins the section it is moved onto; section: null takes it out. Give a table all its rows.",
-    inputSchema: obj({ id, items: list({ type: "object", properties: { id: str, page: str, ...bare }, required: ["id"] }) }, ["id", "items"]),
+    description: "Change items: each {id, ...fields to change}, the fields add_items has for its kind; null takes one off. page moves an item to another page, a section with what it holds. Moving a section moves what is in it; an item joins the section it is moved onto; section: null takes it out. Give a table all its rows.",
+    inputSchema: obj({ id, items: list(said(`id, and of ${["page", ...Object.keys(itemFields)].join(", ")} what changes.`, "object")) }, ["id", "items"]),
+    reads: { items: list({ type: "object", properties: { id: str, page: str, ...bare }, required: ["id"] }) },
   },
   {
     name: "remove_items",

@@ -10,7 +10,7 @@ const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
-const sheet = str("A sheet's id (s1) or name; left out, the first.");
+const sheet = str("Its id (s1) or name; the first when left out.");
 const over = { type: "boolean", description: "Protected cells too: only when the user asked." };
 
 export const SHEET_TOOLS = [
@@ -35,11 +35,11 @@ export const SHEET_TOOLS = [
       id, sheet, range: str("The range, e.g. A1:D1, B:B or 2:2."),
       fmt: str("A number format: 0.00, #,##0, 0%, yyyy-mm-dd, mmm d, yyyy, h:mm AM/PM, any currency ($#,##0.00, €#,##0), @ for plain text, or General."),
       bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" }, strike: { type: "boolean" },
-      color: str("The text colour, e.g. #1f2937."), fill: str("The fill colour."),
+      color: str("The words', e.g. #1f2937."), fill: { type: "string" },
       align: { type: "string", enum: ["left", "center", "right"] }, valign: { type: "string", enum: ["top", "middle", "bottom"] },
       wrap: { type: "string", enum: ["wrap", "overflow", "clip"] }, size: { type: "number", description: "Font size in points (default 10)." },
       borders: { type: "string", enum: ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] },
-      borderColor: str("The borders' colour."), borderStyle: { type: "string", enum: ["thin", "medium", "thick", "dashed", "dotted"] },
+      borderColor: { type: "string" }, borderStyle: { type: "string", enum: ["thin", "medium", "thick", "dashed", "dotted"] },
       type: { type: ["string", "null"], enum: ["checkbox", "dropdown", "date", "person", null], description: "A cell type, or null for plain cells." },
       options: { type: "array", description: "A dropdown's options: text or {label, color}.", items: {} }, over,
     }, ["id", "range"]),

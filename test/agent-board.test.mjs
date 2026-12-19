@@ -251,8 +251,8 @@ test("a new page never has the id of one that was removed", async () => {
 
 test("what the tools take in every chat is short, and says what works", () => {
   const size = (n) => { const t = BOARD_TOOLS.find((x) => x.name === n); return JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema }).length; };
-  assert.ok(size("add_items") < 3600, String(size("add_items")));
-  assert.ok(size("update_items") < 1900, String(size("update_items")));
+  assert.ok(size("add_items") < 3700, String(size("add_items")));
+  assert.ok(size("update_items") < 950, String(size("update_items")));
   assert.match(BOARD_TOOLS[1].description, /any CSS name \(red\) or #hex/);
 });
 

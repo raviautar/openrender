@@ -46,7 +46,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save an artifact as a file to send or open elsewhere, and get its path. A design: html (one file that works offline), source (a .zip for import_design), pptx, pdf, png. Slides: pdf, pptx, png (one slide), zip (a PNG each). A whiteboard: png. A doc: docx, pdf, html, md, txt. A sheet: xlsx, csv, tsv. A design system: zip, css. A dashboard: html (one file that works on its own, its rows in it), pdf, csv (a source's rows). Code: file (its own text); a diagram also svg, png; an SVG also png. Tell the user what the answer says didn't come along. To look at something yourself: look_at.",
+    description: "Save an artifact as a file to send or open elsewhere, and get its path. A design: html (one file that works offline), source (a .zip for import_design), pptx, pdf, png. Slides: pdf, pptx, png (one slide), zip (a PNG each). A whiteboard: png. A doc: docx, pdf, html, md, txt. A sheet: xlsx, csv, tsv. A design system: zip, css. A dashboard: html (its rows in it), pdf, csv (a source's rows). Code: file (its own text), a diagram also svg and png, an SVG png. Tell the user what the answer says didn't come along. To look at something yourself: look_at.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The first for its type when left out." },

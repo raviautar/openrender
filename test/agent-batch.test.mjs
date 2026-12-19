@@ -132,7 +132,11 @@ test("notes: colour and text style where a kind has them, refused where it doesn
   const line = await ok("add_note", { id, kind: "line", x: 0, y: 0, x2: 9, y2: 9, color: "#00f", width: 6 });
   assert.deepEqual(line.css, { stroke: "#00f", "stroke-width": "6" });
   assert.equal((await ok("add_note", { id, kind: "title", x: 0, y: 0, text: "T", color: "#00f", bold: false })).color, "#00f");
-  await refused("add_note", { id, kind: "title", x: 0, y: 0, text: "T", w: 300 }, /a title has no w; .*maxW/);
+  // what its kind hasn't got never stops a note that is otherwise fine: it is said
+  const title = await ok("add_note", { id, kind: "title", x: 0, y: 0, text: "T", w: 300 });
+  assert.equal(title.w, undefined);
+  assert.match(title.left_aside[0], /a title has no w; .*maxW/);
+  assert.match((await ok("update_note", { id, note: title.note, text: "T2", h: 9 })).left_aside[0], /a title has no h/);
   await refused("update_note", { id, note: line.note, text: "hi" }, /a line has no text; it takes x2, y2/);
   await refused("update_note", { id, note: a, d: "M0 0" }, /a sticky has no d/);
   assert.equal((await ok("update_note", { id, note: a, fill: "pink" })).fill, "pink");
@@ -332,7 +336,7 @@ test("export_artifact: parts by their names, and nothing given is dropped", asyn
   await refused("export_artifact", { id, format: "html", boards: ["Home"], path }, /boards goes with png, not html/);
   assert.match(await ok("export_artifact", { id, format: "html", fonts: "basic", path }), /fonts goes with pptx, not html: it was left aside/);
   await refused("export_artifact", { id, format: "html", tab: "x", path }, /tab does nothing for a design, which takes board, page, boards, fonts/);
-  await refused("export_artifact", { id, format: "png", board: "Home", page: "p1", path }, /one of board, boards and page/);
+  await refused("export_artifact", { id, format: "png", boards: ["Home"], page: "p1", path }, /boards goes without board and page/);
   assert.equal(exportUrl({ id: "a", type: "design" }, { boards: ["A.dc.html", "B.dc.html"] }).url, "/api/artifacts/a/export?boards=A.dc.html&boards=B.dc.html");
   // With no browser here the route says so, past reading the boards.
   const r = await fetch(`${S.url}/api/artifacts/${id}/export?boards=Home.dc.html`);

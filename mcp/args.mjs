@@ -93,9 +93,10 @@ function fits(v, s) {
   return types.some((t) => (t === "array" ? Array.isArray(v) : t === "object" ? isObj(v) : t === "null" ? v === null : t === "integer" ? Number.isInteger(v) : t === "number" ? Number.isFinite(v) : typeof v === t));
 }
 
-// args for the tool def ({name, inputSchema}), or an error that says everything that is wrong with them.
+// args for the tool def ({name, inputSchema, reads?}), or an error that says everything that is wrong with them.
 export function readArgs(def, given, ToolError) {
-  const s = def.inputSchema, props = s.properties || {}, names = Object.keys(props);
+  // reads: arguments whose every field is known here, where the schema a client pays for only names them.
+  const s = def.inputSchema, props = { ...s.properties, ...def.reads }, names = Object.keys(props);
   const args = {}, strange = [];
   let range = null;
   for (const [k, v] of Object.entries(given)) {

@@ -1,5 +1,5 @@
 // A design's notes as agents give them (add_note, update_note, design_ops): which fields each kind has (viewer/notes.js
-// draws them), and what those are in canvas.json. A field a kind doesn't have is refused, never dropped.
+// draws them), and what those are in canvas.json. A field a kind doesn't have is refused, or left aside and said.
 
 export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
 export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
@@ -19,8 +19,9 @@ export const kindOf = (n) => n?.kind || "sticky";
 export const kindName = (kind) => { const k = kind === "title1" ? "title" : kind; return `${/^[aeio]/.test(k) ? "an" : "a"} ${k}`; };
 
 // What given sets on a note of a kind: the set of a note.update, where null takes a field off. was: the note as it is.
-// more: fields every kind has too. fail(message) throws.
-export function noteSet(kind, given, was, fail, more = []) {
+// more: fields every kind has too. fail(message) throws. aside(message): told of a field the kind doesn't have, which is
+// then left out; without it that fails.
+export function noteSet(kind, given, was, fail, more = [], aside = null) {
   if (!Object.hasOwn(HAS, kind)) fail(`a note of kind ${kind} can only be removed`);      // a file written by hand
   const takes = [...HAS[kind], "x", "y", "page", ...more], set = {}, css = { ...(was.css || {}) };
   // A stroke's colour and width are in css; a sticky's and a title's colour is their words'.
@@ -30,7 +31,8 @@ export function noteSet(kind, given, was, fail, more = []) {
     if (v === undefined) continue;
     if (!takes.includes(k)) {
       if (v === null) continue;
-      fail(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}`);
+      (aside || fail)(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}`);
+      continue;
     }
     if (v === null && (NEEDS[kind].includes(k) || k === "page")) fail(`${k} can't be taken off ${kindName(kind)}`);
     if (v !== null && NUMS.includes(k) && !isNum(v)) fail(`${k} must be a number`);
@@ -50,9 +52,9 @@ export function noteSet(kind, given, was, fail, more = []) {
 }
 
 // A new note of a kind, from what was given: what is left out or null gets its usual.
-export function newNote(kind, given, fail, more) {
+export function newNote(kind, given, fail, more, aside) {
   const own = Object.fromEntries(Object.entries(given).filter(([, v]) => v != null));
-  const n = { ...(kind === "sticky" ? {} : { kind }), ...noteSet(kind, own, {}, fail, more) };
+  const n = { ...(kind === "sticky" ? {} : { kind }), ...noteSet(kind, own, {}, fail, more, aside) };
   for (const k of Object.keys(n)) if (n[k] === null) delete n[k];
   if (kind === "sticky") { n.w ??= 240; n.size ??= 16; }
   if (kind === "title1") n.size ??= 75;

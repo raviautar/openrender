@@ -756,11 +756,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a } = await loadCanvas(args.id);
       const page = pageFor(c, args.page);
       const { id: _id, kind: _kind, ...given } = args;
-      const n = { page, ...ends(newNote(kind, given, refuse), c, refuse) };
+      const aside = [], n = { page, ...ends(newNote(kind, given, refuse, [], (m) => aside.push(m)), c, refuse) };
       let nid;
       do nid = "n" + shortId(); while (c.notes[nid]);
       await ops(a.id, [{ op: "note.add", id: nid, note: n }]);
-      return pretty({ note: nid, ...n, url: artifactLink(a.id, `#page-${enc(page)}`) });
+      return pretty({ note: nid, ...n, ...(aside.length ? { left_aside: aside } : {}), url: artifactLink(a.id, `#page-${enc(page)}`) });
     },
 
     async update_note(args) {
@@ -768,15 +768,15 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a } = await loadCanvas(args.id);
       const n = c.notes[args.note];
       if (!n) throw new ToolError(`no note ${args.note}`);
-      const { id: _id, note: _note, ...given } = args, kind = noteKind(n);
-      const set = ends(noteSet(kind, given, n, refuse), c, refuse);
+      const { id: _id, note: _note, ...given } = args, kind = noteKind(n), aside = [];
+      const set = ends(noteSet(kind, given, n, refuse, [], (m) => aside.push(m)), c, refuse);
       if (set.page != null) set.page = pageFor(c, set.page);
-      if (!Object.keys(set).length) throw new ToolError("nothing to change");
+      if (!Object.keys(set).length) throw new ToolError(aside.join("; ") || "nothing to change");
       const merged = { ...n };
       merge(merged, set);
       checkNote(kind, merged, refuse);
       try { await ops(a.id, [{ op: "note.update", id: args.note, set }]); } catch (e) { throw lockedSays(e, "note", args.note); }
-      return pretty({ note: args.note, ...merged });
+      return pretty({ note: args.note, ...merged, ...(aside.length ? { left_aside: aside } : {}) });
     },
 
     async remove_note(args) {
@@ -950,7 +950,7 @@ const lean = (s) => {
   if (!s || typeof s !== "object") return s;
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
 };
-const LIST = TOOLS.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) }));
+const LIST = TOOLS.map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take.
 const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; return t; });

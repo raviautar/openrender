@@ -56,7 +56,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
   openrender trash [id]                    what is in the trash; with an id, bring that one back
-  openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--sheet s] [--to path]
+  openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d] [--fonts basic|pictures] [--to path]
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
@@ -592,12 +592,12 @@ async function main(argv) {
     }
 
     case "export": {
-      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "to"].map((k) => [k, option(args, `--${k}`)]));
-      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--sheet s] [--to path]");
+      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "tab", "source", "to"].map((k) => [k, option(args, `--${k}`)]));
+      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d] [--fonts basic|pictures] [--to path]");
       const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
       let at, r, x;
       try { x = exportUrl(a, { ...opt, format: args[1] }); r = await call("GET", x.url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
-      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["only the first slide; --slide n takes another, zip takes them all"] : []), ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
+      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["only the first slide; --slide n takes another, zip takes them all"] : []), ...x.aside, ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
     }
 
     case "import": {
