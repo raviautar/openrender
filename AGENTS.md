@@ -20,7 +20,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and 
 - Read before you write: the user edits too. Keep what they changed, don't move or remove what they made unless they ask, and leave locked things where they are. A write with a stale `base` hash gets 409: read again and redo your change on top.
 - In a doc, edit the part you mean (`edit_doc`), and suggest (`suggest_doc`) when you'd change the user's own words.
 - Over HTTP, send `as: "agent"` and `name` with writes to designs, whiteboards and decks, so their versions name you.
-- Don't write `artifact.json`; rename and pin through the tools or the API.
+- Don't write `artifact.json` or `folders.json`; rename, pin, archive and file into folders through the tools or the API.
 - Pulled canvases are read-only; `duplicate_artifact` makes a copy you can edit.
 - Delete, or restore a version, only when the user asks.
 - Comments and chat reach you only when the user asks you to read them (`list_comments`, or `openrender comments`). Answer each in its thread in a line or two, and resolve a thread once its change is made.

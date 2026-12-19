@@ -79,7 +79,7 @@ const CHOICE_KEY = "or-renders-choice";
 const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), unread: 0, failed: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
-// Deleting is done at once, with Undo (it goes to the trash for 30 days).
+// Deleting is done at once, with Undo (it goes to the trash first).
 export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
   const [items, setItems] = useState(initial);
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show

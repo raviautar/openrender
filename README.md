@@ -134,6 +134,7 @@ flowchart LR
   ```sh
   openrender new design "Sign-up"     # prints its id and link
   openrender list                     # every artifact
+  openrender search pricing page      # the ones with those words inside, and where
   openrender comments                 # open comments and chat, on every artifact
   ```
 
