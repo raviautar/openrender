@@ -1,7 +1,7 @@
 // OpenRender deck operations: edits to a deck (project/deck.json and its slide files) as a list of small
 // operations. The server applies them to the latest deck.json (lib/store.mjs), in order and all or none, and the
-// page applies the same ones to what it shows at once and keeps their inverses for undo. So a person and an agent
-// building the same deck never overwrite each other. Plain JavaScript, runs in Node and in browsers.
+// page shows the deck the server answers with. So a person and an agent building the same deck never overwrite each
+// other. Plain JavaScript, runs in Node and in browsers.
 //
 // deck.json: {v: 1, size: "16:9" | "4:3", background, sections: [{id, name}],
 //             slides: [{id, file, section?, notes, skip?, transition?, layout?}]}       slides in order
@@ -13,27 +13,32 @@
 //   slide.update   {slide, notes?, skip?, transition?, section?, layout?}       null clears one
 //   slide.html     {slide | file, html, base?}  the slide's whole file; with base (textHash of the text it was made
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
+//   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
+//                  from it; refused once the slide is anything but its layout
 //   slide.remove   {slide}                      its file goes too
 //   slide.move     {slide, after? | before? | index?}
 //   section.add    {id?, name, slides?: [slide ids]}   a named section; the slides given (in a row) go in it
 //   section.update {id, name}
 //   section.remove {id}                         its slides stay, outside any section
-//   sections.set   {sections, assign: {slide id: section id | null}}   (undo uses it)
+//   sections.set   {sections, assign: {slide id: section id | null}}   all of them at once
 //   deck.update    {size?, background?}         a new size moves and scales what is placed by position on every slide
 //
+// undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { layoutHtml, layoutOf, slideFromHtml, rescaleSlide, SIZES, LAYOUT_IDS } from "./slide-layouts.js";
+import { layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, LAYOUT_IDS } from "./slide-layouts.js";
+import { textHash } from "./board-source.js";
+import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
 import { OpError, randomId } from "./canvas-ops.js";
 
 export { OpError };
-export const DECK_OPS = ["slide.add", "slide.update", "slide.html", "slide.remove", "slide.move", "section.add", "section.update",
+export const DECK_OPS = ["slide.add", "slide.update", "slide.html", "slide.layout", "slide.remove", "slide.move", "section.add", "section.update",
   "section.remove", "sections.set", "deck.update"];
 export const TRANSITIONS = ["none", "fade", "push", "magic"];
 export const SLIDE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.html$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 const MAX_OPS = 500;
-const MAX_NOTES = 20000;
+export const MAX_NOTES = 20000;
 
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -135,14 +140,36 @@ export function applyDeckOps(deck, ops, { read = () => null, makeId = () => rand
   const text = (file) => (write.has(file) ? write.get(file) : gone.has(file) ? null : read(file));
   const used = (file) => (write.has(file) || (!gone.has(file) && d.slides.some((s) => s.file === file)));
   ops.forEach((op, i) => {
-    try { results.push(applyOne(d, op, { write, gone, text, used, makeId }) ?? null); } catch (e) {
+    try { results.push(applyOne(d, op, { write, gone, text, used, makeId }, !!op?.undo) ?? null); } catch (e) {
       throw new OpError(`op ${i + 1} (${op?.op ?? "?"}): ${e.message}`);
     }
   });
   return { deck: d, files: { write, remove: [...gone].filter((f) => !write.has(f)) }, results };
 }
 
-function applyOne(d, op, { write, gone, text, used, makeId }) {
+// The ops that take back a list of ops, from their results: the last op first.
+export const undoOf = (results) => [...(results || [])].reverse().flatMap((r) => r?.undo || []);
+
+function setDeck(d, op, { text, write }) {
+  if ("size" in op && op.size != null) {
+    if (!SIZES[op.size]) throw new Error(`size is ${Object.keys(SIZES).join(" or ")}`);
+    if (op.size !== d.size) {
+      for (const s of d.slides) {
+        const t = text(s.file);
+        if (t != null) write.set(s.file, rescaleSlide(t, d.size, op.size));
+      }
+      d.size = op.size;
+    }
+  }
+  if ("background" in op) {
+    const bg = op.background == null ? "#ffffff" : String(op.background).trim();
+    if (!bg || bg.length > 200 || /[;{}<>]/.test(bg)) throw new Error("background is a CSS colour, like #ffffff");
+    d.background = bg;
+  }
+}
+
+function applyOne(d, op, ctx, undo) {
+  const { write, gone, text, used, makeId } = ctx;
   if (!isObj(op) || typeof op.op !== "string") throw new Error("an op is {op: \"slide.add\", ...}");
   switch (op.op) {
     case "slide.add": {
@@ -168,35 +195,46 @@ function applyOne(d, op, { write, gone, text, used, makeId }) {
       d.slides.splice(at, 0, s);
       write.set(file, html);
       gone.delete(file);
-      return { id, file, index: at };
+      return { id, file, index: at, ...(undo ? { undo: undoAdded(s, html) } : {}) };
     }
     case "slide.update": {
-      const s = slideOf(d, op.slide);
+      const s = slideOf(d, op.slide), was = fieldsOf(s);
       setFields(d, s, op);
-      return { id: s.id };
+      return { id: s.id, ...(undo ? { undo: undoFields(s, was) } : {}) };
     }
     case "slide.html": {
       const s = slideOf(d, op.slide ?? op.file);
       if (typeof op.html !== "string") throw new Error("html is the slide's whole file");
-      write.set(s.file, slideFromHtml(op.html));
-      return { id: s.id, file: s.file };
+      const was = text(s.file), html = slideFromHtml(op.html);
+      write.set(s.file, html);
+      return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html) }] } : {}) };
+    }
+    case "slide.layout": {
+      const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
+      if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
+      if (!was || (html != null && !untouched(html, was))) throw new Error("the slide is not empty any more");
+      s.layout = l.id;
+      write.set(s.file, layoutHtml(l.id));
+      return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was }] } : {}) };
     }
     case "slide.remove": {
       const i = slideIndex(d, op.slide);
       if (i < 0) throw new Error(`no slide ${JSON.stringify(op.slide)}`);
+      const back = undo ? { undo: undoRemoved(d, d.slides[i], text(d.slides[i].file)) } : {};
       const [s] = d.slides.splice(i, 1);
       write.delete(s.file);
       gone.add(s.file);
-      return { id: s.id, file: s.file };
+      return { id: s.id, file: s.file, ...back };
     }
     case "slide.move": {
       const s = slideOf(d, op.slide);
-      const at = placeOf(d, op, s);
-      d.slides.splice(d.slides.indexOf(s), 1);
+      const at = placeOf(d, op, s), near = placeNear(d, s);
+      d.slides.splice(near.index, 1);
       d.slides.splice(at, 0, s);
-      return { id: s.id, index: at };
+      return { id: s.id, index: at, ...(undo && at !== near.index ? { undo: [{ op: "undo.moved", slide: s.id, near, left: placeNear(d, s) }] } : {}) };
     }
     case "section.add": {
+      const was = undo && sectionsNow(d);
       let id = op.id != null ? String(op.id) : null;
       if (id != null && !ID.test(id)) throw new Error("a section id is letters, digits, - and _");
       if (id && d.sections.some((x) => x.id === id)) throw new Error(`there is a section ${id} already`);
@@ -207,23 +245,25 @@ function applyOne(d, op, { write, gone, text, used, makeId }) {
       // Sections in the order their slides come.
       const first = (sid) => { const i = d.slides.findIndex((s) => s.section === sid); return i < 0 ? Infinity : i; };
       d.sections.sort((a, b) => first(a.id) - first(b.id));
-      return { id };
+      return { id, ...(undo ? { undo: undoSections(was, d) } : {}) };
     }
     case "section.update": {
-      const sec = d.sections.find((x) => x.id === op.id);
+      const sec = d.sections.find((x) => x.id === op.id), was = undo && sectionsNow(d);
       if (!sec) throw new Error(`no section ${JSON.stringify(op.id)}`);
       if ("name" in op) sec.name = op.name == null ? "" : String(op.name).replace(/\s+/g, " ").trim().slice(0, 200);
-      return { id: sec.id };
+      return { id: sec.id, ...(undo ? { undo: undoSections(was, d) } : {}) };
     }
     case "section.remove": {
       const i = d.sections.findIndex((x) => x.id === op.id);
       if (i < 0) throw new Error(`no section ${JSON.stringify(op.id)}`);
+      const was = undo && sectionsNow(d);
       d.sections.splice(i, 1);
       for (const s of d.slides) if (s.section === op.id) delete s.section;
-      return { id: op.id };
+      return { id: op.id, ...(undo ? { undo: undoSections(was, d) } : {}) };
     }
     case "sections.set": {
       if (!Array.isArray(op.sections)) throw new Error("sections is a list of {id, name}");
+      const was = undo && sectionsNow(d);
       d.sections = op.sections.filter((s) => isObj(s) && ID.test(String(s.id || ""))).map((s) => ({ id: String(s.id), name: String(s.name ?? "") }));
       const ids = new Set(d.sections.map((s) => s.id));
       for (const s of d.slides) if (s.section && !ids.has(s.section)) delete s.section;
@@ -232,81 +272,20 @@ function applyOne(d, op, { write, gone, text, used, makeId }) {
         if (i < 0) continue;
         if (sec == null || !ids.has(sec)) delete d.slides[i].section; else d.slides[i].section = sec;
       }
-      return null;
+      return undo ? { undo: undoSections(was, d) } : null;
     }
     case "deck.update": {
-      if ("size" in op && op.size != null) {
-        if (!SIZES[op.size]) throw new Error(`size is ${Object.keys(SIZES).join(" or ")}`);
-        if (op.size !== d.size) {
-          for (const s of d.slides) {
-            const t = text(s.file);
-            if (t != null) write.set(s.file, rescaleSlide(t, d.size, op.size));
-          }
-          d.size = op.size;
-        }
-      }
-      if ("background" in op) {
-        const bg = op.background == null ? "#ffffff" : String(op.background).trim();
-        if (!bg || bg.length > 200 || /[;{}<>]/.test(bg)) throw new Error("background is a CSS colour, like #ffffff");
-        d.background = bg;
-      }
-      return null;
+      const was = { size: d.size, background: d.background }, back = {}, now = {};
+      setDeck(d, op, ctx);
+      for (const k of ["size", "background"]) if (was[k] !== d[k]) { back[k] = was[k]; now[k] = d[k]; }
+      return undo && Object.keys(back).length ? { undo: [{ op: "undo.deck", was: back, now }] } : null;
     }
-    default: throw new Error(`unknown op; the ops are ${DECK_OPS.join(", ")}`);
-  }
-}
-
-// The ops that undo `ops` on `deck` (made before they are applied). htmlOf(file) gives a slide's text, so a
-// removed slide comes back as it was.
-export function invertDeckOps(deck, ops, htmlOf = () => null) {
-  let d = normalizeDeck(deck);
-  const inverse = [];
-  for (const op of ops) {
-    const before = d;
-    const { deck: after, results } = applyDeckOps(d, [op], { read: htmlOf });
-    const r = results[0];
-    switch (op.op) {
-      case "slide.add": inverse.unshift({ op: "slide.remove", slide: r.id }); break;
-      case "slide.update": {
-        const s = slideOf(before, op.slide);
-        const back = { op: "slide.update", slide: s.id };
-        for (const k of ["notes", "skip", "transition", "section", "layout"]) if (k in op) back[k] = s[k] ?? (k === "notes" ? "" : null);
-        inverse.unshift(back);
-        break;
-      }
-      case "slide.html": {
-        const s = slideOf(before, op.slide ?? op.file);
-        const old = htmlOf(s.file);
-        if (old != null) inverse.unshift({ op: "slide.html", slide: s.id, html: old });
-        break;
-      }
-      case "slide.remove": {
-        const i = slideIndex(before, op.slide);
-        const s = before.slides[i];
-        const html = htmlOf(s.file);
-        inverse.unshift({ op: "slide.add", id: s.id, file: s.file, index: i, html: html ?? undefined, ...(s.layout ? { layout: s.layout } : {}),
-          notes: s.notes, ...(s.skip ? { skip: true } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) });
-        break;
-      }
-      case "slide.move": {
-        const i = slideIndex(before, op.slide);
-        inverse.unshift({ op: "slide.move", slide: before.slides[i].id, index: i });
-        break;
-      }
-      case "section.add": case "section.update": case "section.remove": case "sections.set":
-        inverse.unshift({ op: "sections.set", sections: clone(before.sections), assign: Object.fromEntries(before.slides.map((s) => [s.id, s.section ?? null])) });
-        break;
-      case "deck.update": {
-        const back = { op: "deck.update" };
-        if ("size" in op) back.size = before.size;
-        if ("background" in op) back.background = before.background;
-        inverse.unshift(back);
-        break;
-      }
+    default: {
+      const r = applyUndoOp(d, op, { ...ctx, slideOf, setFields, setDeck: (dk, set) => setDeck(dk, set, ctx) });
+      if (r) return r;
+      throw new Error(`unknown op; the ops are ${DECK_OPS.join(", ")}`);
     }
-    d = after;
   }
-  return inverse;
 }
 
 // Runs of slides by section, for the grid: [{section: {id, name} | null, slides: [slide]}].

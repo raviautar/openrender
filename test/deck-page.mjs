@@ -1,0 +1,196 @@
+// The deck page (viewer/slides.js) in Node: a fake page (fake-dom.mjs) whose requests go to a real server, and slide
+// frames that answer as the shim in them does (dc-shim.js): their elements, typing in one, the words when it ends.
+// Each page is a visit of its own: closed, nothing it still does reaches the server.
+
+import { AsyncLocalStorage } from "node:async_hooks";
+import { makeWindow } from "./fake-dom.mjs";
+import * as B from "../viewer/board-source.js";
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function until(fn, what = "", ms = 6000) {
+  const t = Date.now();
+  for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error(`waited too long: ${what || fn}`); await sleep(5); }
+}
+export function memoryStorage() {
+  const m = new Map();
+  return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+
+const visit = new AsyncLocalStorage();
+const realFetch = globalThis.fetch;
+// A page's timers don't keep the test process alive.
+const realTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ...a) => { const t = realTimeout(fn, ...a); if (visit.getStore()) t.unref(); return t; };
+globalThis.fetch = async (url, init = {}) => {
+  const p = visit.getStore();
+  if (!p) return realFetch(url, init);
+  if (p.closed && !init.keepalive) return new Promise(() => {});
+  const req = { url: String(url), method: init.method || "GET", body: init.body };
+  p.requests.push(req);
+  const mode = (typeof p.net === "function" ? p.net(req) : p.net) || "up";
+  const hang = () => new Promise((_, no) => init.signal?.addEventListener("abort", () => no(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+  if (mode === "hang") return hang();
+  if (mode === "down") throw new TypeError("fetch failed");
+  if (mode === "broken") return new Response(JSON.stringify({ error: "it broke" }), { status: 503 });
+  if (typeof mode === "object") await mode;
+  const res = await realFetch(new URL(url, p.base), { ...init, headers: { ...init.headers, connection: "close" } });
+  const text = await res.text();
+  if (mode === "lost") throw new TypeError("connection lost");
+  return new Response(text, { status: res.status, headers: { "content-type": res.headers.get("content-type") || "text/plain" } });
+};
+
+let current = null;            // the page shown: what the globals are
+const bus = (set) => ({ addEventListener: (t, fn) => { (set[t] ||= []).push(fn); }, removeEventListener: (t, fn) => { set[t] = (set[t] || []).filter((x) => x !== fn); } });
+
+class Observer { observe() {} unobserve() {} disconnect() {} }
+Object.assign(globalThis, {
+  ResizeObserver: Observer, IntersectionObserver: Observer,
+  CSS: { escape: (s) => String(s), supports: () => true },
+  innerWidth: 1200, innerHeight: 800, matchMedia: (q) => ({ matches: !!current?.media?.(q), addEventListener() {} }),
+  requestAnimationFrame: (fn) => setTimeout(fn, 0), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),
+  KeyboardEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } },
+  window: globalThis,
+});
+
+export const ev = (type, o = {}) => ({ type, bubbles: true, cancelable: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; }, ...o });
+
+// ---------- a slide's frame
+
+function slideFrame(page, frame) {
+  const win = { editing: null, path: null };
+  let body = null, loads = 0;
+  const at = (path) => path.reduce((n, i) => n && B.kids(n)[i], body);
+  const wordsAt = (path) => { const n = at(path); return n ? (win.words.get(String(path)) ?? B.textOf(n)) : null; };
+  const post = (m) => page.later(() => { if (frame.isConnected) page.fire("message", { source: win, data: { source: "oa-board", board: decodeURIComponent(win.src.split("?")[0].split("/").pop()), ...m } }); });
+  const info = (path) => {
+    const n = at(path);
+    if (!n) return null;
+    const attrs = Object.fromEntries(["class", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].map((k) => [k, B.attrOf(n, k)]).filter(([, v]) => v != null));
+    return { path, tag: n.tag, rect: { x: 10, y: 10, w: 100, h: 40 }, style: B.attrOf(n, "style") || "", leaf: !B.kids(n).length, text: wordsAt(path), cs: {}, attrs, inherited: [], kids: B.kids(n).length };
+  };
+  function stop(keep = true) {
+    const e = win.editing;
+    if (!e) return;
+    win.editing = null;
+    if (!keep) win.words.delete(String(e.path));
+    const text = wordsAt(e.path) || "";
+    post({ type: "edited", path: e.path, text, changed: keep && text !== e.before, nav: null, to: null });
+  }
+  win.postMessage = (m) => page.later(() => {
+    if (!frame.isConnected || !body) return;
+    const tree = (n) => ({ t: n.tag, d: "block", x: B.textOf(n).slice(0, 48), a: { ...(B.attrOf(n, "data-oa-placeholder") != null ? { ph: 1 } : {}), ...(B.attrOf(n, "data-oa-image") != null ? { img: 1 } : {}) }, k: B.kids(n).map(tree) });
+    let out = null;
+    if (m.type === "tree") out = B.kids(body).map(tree);
+    else if (m.type === "info") out = info(m.path);
+    else if (m.type === "rects") out = m.paths.map((p) => info(p)?.rect || null);
+    else if (m.type === "hit") out = [0];
+    else if (m.type === "apply") { if (m.change.text != null) win.words.set(String(m.path), m.change.text); out = info(m.path); }
+    else if (m.type === "edit") { stop(); win.editing = { path: m.path, before: wordsAt(m.path) || "" }; if (m.initial) win.type(m.initial); out = true; }
+    else if (m.type === "stop-edit") { stop(m.keep !== false); out = true; }
+    if (m.req != null) post({ type: "reply", req: m.req, data: out });
+  });
+  // The person types: the element's words are these now.
+  win.type = (text) => { win.words.set(String(win.editing.path), text); post({ type: "typing", path: win.editing.path, text }); };
+  win.blur = () => stop();
+  win.words = new Map();
+  win.shown = (path) => wordsAt(path);
+  Object.defineProperty(win, "loads", { get: () => loads });
+  frame.contentWindow = win;
+  Object.defineProperty(frame, "src", {
+    get: () => win.src,
+    set(v) {
+      win.src = v;
+      const n = ++loads;
+      body = null; win.editing = null; win.words = new Map();
+      fetch(v).then((r) => (r.ok ? r.text() : "<body></body>")).then((t) => {
+        if (n !== loads || !frame.isConnected) return;
+        body = B.bodyOf(B.parse(t));
+        win.text = t;
+        post({ type: "ready" });
+      }).catch(() => {});
+    },
+  });
+}
+
+// ---------- the page
+
+const SKELETON = `<div class="subbar"><div class="left"></div><div class="right"><button id="play-btn" hidden=""></button></div></div>
+<main id="stage"><div id="world"></div><div id="overlay"></div></main><div id="empty" hidden=""></div><div id="toolbar"></div>`;
+let visits = 0;
+
+export async function openDeck(base, id, { storage = memoryStorage(), net = "up", hash = "", media = null } = {}) {
+  const { document } = makeWindow();
+  const listeners = {};
+  const page = {
+    base, net, storage, media, requests: [], closed: false, document, opened: [],
+    in: (fn) => visit.run(page, fn),
+    later: (fn) => page.in(() => setImmediate(() => { if (!page.closed) fn(); })),
+    fire: (type, o = {}) => page.in(() => { for (const fn of [...(listeners[type] || [])]) fn(ev(type, o)); }),
+    $: (s) => document.querySelector(s),
+    all: (s) => document.querySelectorAll(s),
+    click: (el, o = {}) => page.in(() => el.dispatchEvent(ev("click", o))),
+    // A field written in, as typing does it: focused, its words there, an input event.
+    write(el, text) { page.in(() => { el.focus(); el.value = text; el.dispatchEvent(ev("input")); }); },
+    key: (key, o = {}) => page.in(() => document.dispatchEvent(ev("keydown", { key, code: "", target: document.body, ...o }))),
+    undo: () => page.in(() => page.deck.history.undo()),
+    redo: () => page.in(() => page.deck.history.redo()),
+    toasts: () => page.all(".toast").map((t) => t.textContent),
+    get slides() { return page.deck.deck.slides; },
+    get order() { return page.slides.map((s) => s.id).join(" "); },
+    get cur() { return page.deck.current(); },
+    // The frame of the slide shown (or of a file), once it is drawn.
+    async frame(file = page.cur.file) {
+      const of = () => page.all(".slide-box iframe").find((f) => f.contentWindow.src?.includes(`/${file}?`));
+      await until(() => page.deck.editorApi.frameReady(file) && of(), `the frame of ${file}`);
+      return of().contentWindow;
+    },
+    // A text of the slide shown, typed in: the one at path. The words are there, and the typing is still open.
+    async type(path, text) {
+      const f = await page.frame(), file = page.cur.file;
+      await page.in(() => page.deck.editorApi.inside.select(file, path));
+      page.in(() => page.deck.editorApi.inside.editText());
+      await until(() => f.editing && String(f.editing.path) === String(path), "typing");
+      page.in(() => f.type(text));
+      await sleep(2);
+      return f;
+    },
+    agent: (ops) => realFetch(`${base}/api/artifacts/${id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops, as: "agent", name: "Agent" }) })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); page.in(() => page.deck.onChange(j.path, { client: "agent", files: j.files })); return j; }),
+    server: () => realFetch(`${base}/api/artifacts/${id}/deck`, { headers: { connection: "close" } }).then((r) => r.json()).then((d) => d.deck),
+    file: (f) => realFetch(`${base}/a/${id}/files/project/${f}`, { headers: { connection: "close" } }).then((r) => (r.ok ? r.text() : null)).catch(() => null),
+    post: () => page.requests.filter((r) => r.method === "POST"),
+    // The page goes: what it sends on its way out still goes out, nothing after.
+    leave() { page.fire("pagehide"); page.closed = true; },
+  };
+  const proto = Object.getPrototypeOf(document.body);
+  if (!proto._focus) {
+    proto._focus = true;
+    proto.focus = function () { const d = this.ownerDocument; if (d.activeElement === this) return; d.activeElement.blur?.(); d.active = this; this.dispatchEvent(ev("focusin")); };
+    proto.blur = function () {
+      const d = this.ownerDocument;
+      if (d.active !== this) return;
+      d.active = null;
+      if (this._value != null && this._value !== this._at) { this._at = this._value; this.dispatchEvent(ev("change")); }
+      this.dispatchEvent(ev("blur", { bubbles: false }));
+      this.dispatchEvent(ev("focusout"));
+    };
+  }
+  Object.defineProperty(document, "activeElement", { get: () => (document.active?.isConnected ? document.active : document.body) });
+  document.visibilityState = "visible";
+  document.dispatchEvent = (e) => { for (const fn of [...(document._listeners.get(e.type) || [])]) fn(e); return true; };
+  const create = document.createElement.bind(document);
+  document.createElement = (t) => { const e = create(t); if (t === "iframe") slideFrame(page, e); return e; };
+  document.body.innerHTML = SKELETON;
+  current = page;
+  Object.assign(globalThis, bus(listeners), {
+    document, localStorage: storage, location: { hash, search: "", pathname: `/a/${id}`, origin: base },
+    history: { replaceState: (_a, _b, h) => { globalThis.location.hash = h; } },
+    open: (...a) => { page.opened.push(a); return page.popup === undefined ? {} : page.popup; },
+  });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node", onLine: true } });
+  await page.in(async () => {
+    const mod = await import(`../viewer/slides.js?visit=${++visits}`);
+    page.deck = await mod.startSlides({ id, type: "slides" }, {});
+  });
+  return page;
+}

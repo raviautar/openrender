@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import zlib from "node:zlib";
 import { startServer, collectEvents } from "./helpers.mjs";
-import { applyDeckOps, invertDeckOps, normalizeDeck, emptyDeck, sectionRuns, DECK_OPS } from "../viewer/deck-ops.js";
+import { applyDeckOps, undoOf, normalizeDeck, emptyDeck, sectionRuns, DECK_OPS } from "../viewer/deck-ops.js";
 import * as L from "../viewer/slide-layouts.js";
 import { textHash } from "../viewer/board-source.js";
 import { pptx, colorOf, basicFont, imageSize, EMU } from "../lib/pptx.mjs";
@@ -19,7 +19,7 @@ const ids = () => `id${++n}`;
 const apply = (deck, ops, files = {}) => applyDeckOps(deck, ops, { read: (f) => files[f] ?? null, makeId: ids });
 
 test("every op is known, and an empty or unknown list is refused", () => {
-  assert.deepEqual(DECK_OPS, ["slide.add", "slide.update", "slide.html", "slide.remove", "slide.move", "section.add", "section.update", "section.remove", "sections.set", "deck.update"]);
+  assert.deepEqual(DECK_OPS, ["slide.add", "slide.update", "slide.html", "slide.layout", "slide.remove", "slide.move", "section.add", "section.update", "section.remove", "sections.set", "deck.update"]);
   assert.throws(() => apply(emptyDeck(), []), /one or more/);
   assert.throws(() => apply(emptyDeck(), [{ op: "slide.fly" }]), /op 1 \(slide.fly\): unknown op/);
 });
@@ -117,7 +117,7 @@ test("all or none: a bad op leaves the deck as it was, and names the op", () => 
   assert.equal(JSON.stringify(start), copy);
 });
 
-test("invertDeckOps undoes adds, updates, html, moves, removes, sections and the deck", () => {
+test("undo: true gives the ops that take back adds, updates, html, moves, removes, sections and the deck", () => {
   let files = {};
   const first = apply(emptyDeck(), [{ op: "slide.add", id: "a", layout: "title" }, { op: "slide.add", id: "b", notes: "keep me", transition: "fade" }]);
   files = Object.fromEntries(first.files.write);
@@ -130,9 +130,9 @@ test("invertDeckOps undoes adds, updates, html, moves, removes, sections and the
     { op: "slide.remove", slide: "b" },
     { op: "slide.add", id: "c" },
     { op: "deck.update", background: "#000000" },
-  ];
-  const inverse = invertDeckOps(deck, ops, (f) => files[f] ?? null);
+  ].map((op) => ({ ...op, undo: true }));
   const done = apply(deck, ops, files);
+  const inverse = undoOf(done.results);
   const after = { ...files, ...Object.fromEntries(done.files.write) };
   for (const f of done.files.remove) delete after[f];
   const back = applyDeckOps(done.deck, inverse, { read: (f) => after[f] ?? null });
