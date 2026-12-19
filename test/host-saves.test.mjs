@@ -9,7 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 process.env.OPENRENDER_TMP_MB = "1";
 const { hosted } = await import("./fake-supabase.mjs");
-const { hashFolder, purgeRow } = await import("../site/lib/supabase/host.mjs");
+const { keepTo } = await import("../lib/files.mjs");
+const { hashFolder: hashOf, purgeRow } = await import("../site/lib/supabase/host.mjs");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const good = (r, what) => { assert.ok(r.status < 300, `${what}: ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`); return r.body; };
@@ -217,7 +218,8 @@ test("the temp folder has an end: renders used longest ago leave it and come bac
 });
 
 test("a file is read again only when it changed, also when its size and time say it didn't", (t) => {
-  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || "/tmp", "or-hash-")), f = path.join(dir, "a.txt"), memo = new Map();
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || "/tmp", "or-hash-")), f = path.join(dir, "a.txt"), memo = new Map(), keep = { own: [dir] };
+  const hashFolder = (...a) => keepTo(keep, () => hashOf(...a));      // the hosts of the tests above keep this process to their folders
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(f, "one");
   const first = hashFolder(dir, memo).get("a.txt"), kept = memo.get("a.txt");

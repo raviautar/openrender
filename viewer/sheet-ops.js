@@ -80,7 +80,7 @@ const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "w
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
 // A sheet's id: a word that is not one every object has (constructor, __proto__).
-const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
+export const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
 // A named range's name. What is kept under "__proto__" would be lost.
 const isName = (n) => /^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) && n !== "__proto__";
 

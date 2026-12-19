@@ -14,7 +14,7 @@
 // Not here (yet): live events across machines (/api/events answers at once and the page reads again every few
 // seconds), folders and the archive (no columns for them: refused, not dropped), and exports that need a browser.
 
-import fs from "node:fs";
+import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -80,10 +80,14 @@ export function safePath(rel) {
 
 // Where a render's binary file lives in the bucket: under a name nobody else writes to or takes away (info.key), or,
 // without one, under its path. info.twin: under both, the path being for code from before the names.
-const blobPath = (userId, id, rel, info) => `${userId}/${id}/${info?.key && safePath(info.key) ? info.key : rel}`;
-const blobPlaces = (userId, id, blobs) => Object.entries(blobs || {}).flatMap(([rel, info]) => [...new Set([blobPath(userId, id, rel, info), ...(info?.twin ? [`${userId}/${id}/${rel}`] : [])])]);
-// What the storage server takes as a name, and the client sends as it is (it cuts one off at a "?").
+// A person writes their own row, so what it names is checked: the name goes into an address, which reads %2e%2e, or a dot,
+// a tab and a dot, as "..", and the file pass asks with the service key. null: no place of this render.
+// STORABLE: what the storage server takes as a name, and the client sends as it is (it cuts one off at a "?").
 const STORABLE = /^(\w|\/|!|-|\.|\*|'|\(|\)| |&|\$|@|=|;|:|\+|,)*$/;
+const BLOB_KEY = /^\.blobs\/[0-9a-f]{16,128}-[0-9a-f]{8}$/;
+const underPath = (userId, id, rel) => (safePath(rel) && STORABLE.test(rel) ? `${userId}/${id}/${rel}` : null);
+const blobPath = (userId, id, rel, info) => (info?.key ? (BLOB_KEY.test(info.key) ? `${userId}/${id}/${info.key}` : null) : underPath(userId, id, rel));
+const blobPlaces = (userId, id, blobs) => Object.entries(blobs || {}).flatMap(([rel, info]) => [...new Set([blobPath(userId, id, rel, info), ...(info?.twin ? [underPath(userId, id, rel)] : [])])]).filter(Boolean);
 
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
@@ -243,6 +247,21 @@ export async function filesUnder(storage, prefix) {
 // Where a render's files are in the bucket, from its row's content.blobs.
 export const blobPaths = blobPlaces;
 
+// One person's part of the bucket: whatever client asks (the service key's is held back by nothing), a name outside
+// <owner>/ goes nowhere. download and upload put the name into an address, so there it must also be one no address
+// reads as another; list and remove send it as it is.
+export function ownBucket(supabase, owner) {
+  const bucket = supabase.storage.from(BUCKET), no = { data: null, error: { message: "Invalid key" } };
+  const mine = (name) => typeof name === "string" && !!owner && (name === owner || name.startsWith(`${owner}/`));
+  const plain = (name) => mine(name) && !!safePath(name) && STORABLE.test(name);
+  return {
+    list: async (name, o) => (mine(name) ? bucket.list(name, o) : no),
+    download: async (name) => (plain(name) ? bucket.download(name) : no),
+    upload: async (name, data, o) => (plain(name) ? bucket.upload(name, data, o) : no),
+    remove: async (names) => (names.every(mine) ? bucket.remove(names) : no),
+  };
+}
+
 // A render, its files and then its row. false: it isn't there (or, trashedOnly, not in the trash; before: not trashed
 // before that time, so one restored a moment ago stays).
 export async function purgeRow(supabase, ownerId, id, { trashedOnly = false, before = null } = {}) {
@@ -252,7 +271,7 @@ export async function purgeRow(supabase, ownerId, id, { trashedOnly = false, bef
   const { data, error } = await q.select("id, blobs:content->blobs");
   if (error) throw new HostError(502, error.message);
   if (!data?.length) return false;
-  const storage = supabase.storage.from(BUCKET);
+  const storage = ownBucket(supabase, ownerId);
   const all = new Set([...blobPaths(ownerId, id, data[0].blobs), ...(await filesUnder(storage, `${ownerId}/${id}`))]);
   const list = [...all];
   for (let i = 0; i < list.length; i += 500) {
@@ -296,14 +315,30 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   // A folder of this host's own: a process can hold more than one (pages and the API each get their copy of this file),
   // and two must not clear or write each other's. Folders whose process is gone go.
-  try {
+  try { keepTo({ own: [tmpRoot], read: [] }, () => {
     for (const name of fs.readdirSync(tmpRoot)) {
       const pid = /^(\d+)-[0-9a-f]{8}$/.exec(name)?.[1];
       if (!pid || Number(pid) === process.pid) continue;
       try { process.kill(Number(pid), 0); } catch (e) { if (e.code === "ESRCH") fs.rmSync(path.join(tmpRoot, name), { recursive: true, force: true }); }
     }
-  } catch {}
+  }); } catch {}
   tmpRoot = path.join(tmpRoot, `${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+  // What a request may touch on this machine (lib/files.mjs): a person's own folder and the one exports are made in, and to
+  // read, OpenRender's own code. What runs outside a person's request: this host's folder.
+  const made = path.join(os.tmpdir(), "openrender-export");
+  const read = [path.join(repoRoot, "viewer"), path.join(repoRoot, "lib"), path.join(repoRoot, "package.json")];
+  keepAll({ own: [tmpRoot, made], read });
+  const folderOf = (userId) => {
+    const name = String(userId).replace(/[^A-Za-z0-9-]/g, "");
+    if (!name) throw new HostError(401, "no such person");
+    return path.join(tmpRoot, name);
+  };
+  const keeps = new Map();     // a person's id -> {own, read}
+  const keepOf = (userId) => {
+    if (!keeps.has(userId)) keeps.set(userId, { own: [userId == null ? path.join(tmpRoot, "_anon") : folderOf(userId), made], read });
+    return keeps.get(userId);
+  };
+  const as = (user, fn) => keepTo(keepOf(user?.id ?? null), fn);
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
   let searchMod = null;
@@ -325,15 +360,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = people.get(user.id);
     if (p) return p;
     if (!starting.has(user.id)) starting.set(user.id, (async () => {
-      const dataDir = path.join(tmpRoot, user.id.replace(/[^A-Za-z0-9-]/g, ""));
+      const dataDir = folderOf(user.id);
       fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
       const secret = newSecret();
-      const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set() };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -353,7 +388,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     p.thumbsSeen = Date.now();
     fs.mkdirSync(thumbDir(p), { recursive: true });
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await supabase.storage.from(BUCKET).list(`${user.id}/.thumbs`, { limit: 1000, offset });
+      const { data, error } = await ownBucket(supabase, user.id).list(`${user.id}/.thumbs`, { limit: 1000, offset });
       if (error || !data) return;
       for (const e of data) {
         if (!THUMB_NAME.test(e.name)) continue;
@@ -375,7 +410,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let data = null;
     for (let i = 0; i < 4 && !data; i++) {
       if (i) await new Promise((r) => setTimeout(r, 800));
-      const got = await supabase.storage.from(BUCKET).download(`${user.id}/.thumbs/${name}`);
+      const got = await ownBucket(supabase, user.id).download(`${user.id}/.thumbs/${name}`);
       if (!got.error) data = got.data;
     }
     if (!data) { if (size === 0) fs.rmSync(f, { force: true }); return; }
@@ -397,7 +432,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         try { buf = fs.readFileSync(path.join(thumbDir(p), name)); } catch { continue; }
         if (!buf.length) continue;
         p.thumbsSent.add(name);
-        const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
+        const { error } = await ownBucket(supabase, user.id).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
         if (error) { p.thumbsSent.delete(name); console.error("renders: thumb", error.message); }
       }
     };
@@ -440,15 +475,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // by one takes minutes.
   // Answers the ones it couldn't get, [rel, info]: they're still the render's.
   async function download(supabase, user, id, dir, blobs) {
-    const missing = [], bucket = supabase.storage.from(BUCKET);
+    const missing = [], bucket = ownBucket(supabase, user.id);
     // a connection that breaks off inside a file is thrown, not answered
-    const get = async (name) => { try { const { data, error } = await bucket.download(name); return error || !data ? null : Buffer.from(await data.arrayBuffer()); } catch { return null; } };
+    const get = async (name) => { if (!name) return null; try { const { data, error } = await bucket.download(name); return error || !data ? null : Buffer.from(await data.arrayBuffer()); } catch { return null; } };
     let next = 0;
     const worker = async () => {
       while (next < blobs.length) {
         const [rel, info] = blobs[next++];
         let buf = await get(blobPath(user.id, id, rel, info));
-        if (!buf && info?.twin) { buf = await get(`${user.id}/${id}/${rel}`); if (buf && sha(buf) !== info.hash) buf = null; }
+        if (!buf && info?.twin) { buf = await get(underPath(user.id, id, rel)); if (buf && sha(buf) !== info.hash) buf = null; }
         if (!buf) { missing.push([rel, info]); continue; }   // a picture shows as missing, the render still opens
         const f = path.join(dir, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -578,28 +613,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const worker = async () => {
       while (next < up.length) {
         const [name, buf, rel] = up[next++];
-        const { error } = await supabase.storage.from(BUCKET).upload(name, buf, { upsert: true, contentType: "application/octet-stream" });
+        const { error } = await ownBucket(supabase, user.id).upload(name, buf, { upsert: true, contentType: "application/octet-stream" });
         if (error) { next = up.length; throw new HostError(502, `could not store ${rel}: ${error.message}`, itsOwn(error)); }
       }
     };
     // what is still on its way lands before it is taken away again
     const no = (await Promise.allSettled(Array.from({ length: Math.min(UPLOAD_PARALLEL, up.length) }, worker))).find((r) => r.status === "rejected");
-    if (no) { await unpacked(supabase, made); throw no.reason; }
+    if (no) { await unpacked(supabase, user, made); throw no.reason; }
     let meta = {};
     try { meta = JSON.parse(files["artifact.json"] || "{}") || {}; } catch {}
     return { content: { files, blobs }, meta, snap, twins, made };
   }
   // A save that didn't land: the files it brought are nobody's.
-  async function unpacked(supabase, made) {
+  async function unpacked(supabase, user, made) {
     if (!made.length) return;
-    const { error } = await supabase.storage.from(BUCKET).remove(made).then((r) => r, (e) => ({ error: e }));
+    const { error } = await ownBucket(supabase, user.id).remove(made).then((r) => r, (e) => ({ error: e }));
     if (error) console.error("renders: new files stayed", error.message);
   }
   // The same files under their paths, for code from before the names: only once the row names the new ones, since for a
   // row that code wrote the path is the only copy.
-  async function underPaths(supabase, twins) {
+  async function underPaths(supabase, user, twins) {
     for (const [name, buf] of twins) {
-      const { error } = await supabase.storage.from(BUCKET).upload(name, buf, { upsert: true, contentType: "application/octet-stream" }).then((r) => r, (e) => ({ error: e }));
+      const { error } = await ownBucket(supabase, user.id).upload(name, buf, { upsert: true, contentType: "application/octet-stream" }).then((r) => r, (e) => ({ error: e }));
       if (error) console.error("renders: copy under its path", error.message);
     }
   }
@@ -673,16 +708,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (typeof meta.pinned === "boolean") patch.pinned = meta.pinned;
     const { data, error } = await supabase.from("renders").update(patch).eq("id", id).eq("rev", have.rev).select("rev");
     const at = error ? await arrived(supabase, id, error, mark) : have.rev + 1;
-    if (error && !at) { if (error.code) await unpacked(supabase, made); throw refused(error, "the render"); }
-    if (!error && !data?.length) { await unpacked(supabase, made); return false; }
+    if (error && !at) { if (error.code) await unpacked(supabase, user, made); throw refused(error, "the render"); }
+    if (!error && !data?.length) { await unpacked(supabase, user, made); return false; }
     // somebody saved on top of it already: what is here is old, and which files the row names is theirs to say
     if (at !== have.rev + 1) { drop(p, id); return true; }
-    await underPaths(supabase, twins);
+    await underPaths(supabase, user, twins);
     // Files the row no longer names leave the bucket.
     const kept = new Set(blobPlaces(user.id, id, content.blobs));
     const gone = blobPlaces(user.id, id, have.blobs).filter((f) => !kept.has(f));
     if (gone.length) {
-      const { error: left } = await supabase.storage.from(BUCKET).remove([...new Set(gone)]);
+      const { error: left } = await ownBucket(supabase, user.id).remove([...new Set(gone)]);
       if (left) console.error("renders: old files stayed", left.message);   // gone with the render (purge reads the folder)
     }
     p.loaded.set(id, { rev: have.rev + 1, snap, meta: metaKey(dir), skipped, blobs: content.blobs, saves: content.saves, retryAt: have.retryAt, used: Date.now() });
@@ -702,13 +737,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!fs.existsSync(path.join(dir, "artifact.json"))) return;
     try {
       const { content, meta, snap, twins, made } = await pack(supabase, user, p, id, null);
-      if (!KINDS.includes(meta.type)) { await unpacked(supabase, made); throw new HostError(400, `no such kind ${meta.type}`); }
+      if (!KINDS.includes(meta.type)) { await unpacked(supabase, user, made); throw new HostError(400, `no such kind ${meta.type}`); }
       const mark = marked(content);
       const { data, error } = await supabase.from("renders")
         .insert({ id, kind: meta.type, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
-      if (error && !(await arrived(supabase, id, error, mark))) { if (error.code) await unpacked(supabase, made); throw refused(error, "the new render"); }
-      await underPaths(supabase, twins);
+      if (error && !(await arrived(supabase, id, error, mark))) { if (error.code) await unpacked(supabase, user, made); throw refused(error, "the new render"); }
+      await underPaths(supabase, user, twins);
       p.loaded.set(id, { rev: data?.rev ?? 1, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, saves: content.saves, retryAt: 0, used: Date.now() });
     } catch (e) { drop(p, id); throw e; }
     await saveCard(supabase, p, id);
@@ -718,7 +753,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function unmake(supabase, user, p, id) {
     drop(p, id);
     if (await purgeRow(supabase, user.id, id)) return;
-    const bucket = supabase.storage.from(BUCKET), left = await filesUnder(bucket, `${user.id}/${id}`);
+    const bucket = ownBucket(supabase, user.id), left = await filesUnder(bucket, `${user.id}/${id}`);
     for (let i = 0; i < left.length; i += 500) {
       const { error } = await bucket.remove(left.slice(i, i + 500));
       if (error) throw new HostError(502, error.message);
@@ -938,7 +973,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   let cardsOff = false;
   const noCards = (error) => /card/.test(error.message) && /does not exist|schema cache/.test(error.message);
   const drop = (p, id) => {
-    fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
+    as(p, () => fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true }));   // trim drops other people's too
     p.loaded.delete(id);
     p.memos.delete(id);
   };
@@ -1393,7 +1428,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
     const secret = newSecret();
-    anon = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    anon = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null, keep: keepOf(null) });
     secrets.set(anon, secret);
     return anon;
   }
@@ -1409,6 +1444,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A deleted account: drop the person's app and the copy of their renders in the temp dir.
   async function forget(userId) {
+    keeps.delete(userId);
     const p = people.get(userId);
     people.delete(userId);
     for (const key of [...kept.keys()]) if (key.startsWith(`${userId}/`)) unkeep(key);
@@ -1417,8 +1453,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   return {
-    handle, list, trashed, search, create, close, people, restore, forget, settle,
-    remove: trash,
-    purge,
+    // The site's way in and everything else that acts for a person: each kept in that person's folder.
+    handle: (request, ctx) => as(ctx.user, () => handle(request, ctx)),
+    list: (supabase, user) => as(user, () => list(supabase, user)),
+    trashed: (supabase, user) => as(user, () => trashed(supabase, user)),
+    search: (supabase, q, o) => as(o?.user, () => search(supabase, q, o)),
+    create: (supabase, user, o) => as(user, () => create(supabase, user, o)),
+    settle: (supabase, user, ms) => as(user, () => settle(supabase, user, ms)),
+    restore: (supabase, user, id) => as(user, () => restore(supabase, user, id)),
+    remove: (supabase, user, id) => as(user, () => trash(supabase, user, id)),
+    purge: (supabase, user, id, o) => as(user, () => purge(supabase, user, id, o)),
+    close, people, forget,
   };
 }
