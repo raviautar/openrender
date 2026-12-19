@@ -14,6 +14,7 @@ import { bindPalette, openPalette } from "./palette-key.js";
 import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
+import { initAgentLive } from "./agent-live.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decodeURIComponent(location.pathname.split("/")[2] || "");
@@ -44,6 +45,7 @@ fetch("/api/info").then((r) => r.json()).then((i) => {
 let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
+let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
@@ -79,7 +81,16 @@ async function start() {
   loadStorage(id);
   if (A.type !== "design-system") initToolbarToggle(A.type);
   threads = createThreads(id);
-  onEvents(onEvent, () => { reloadMeta().then(() => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh())); threads.load(); timer?.load(); });
+  onEvents(onEvent, () => {
+    const was = A.updatedAt;
+    reloadMeta().then(() => {
+      // The hosted site comes by here every few seconds: what agents changed is read when something did.
+      if (!HOSTED || A.updatedAt !== was) live?.load();
+      return HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh();
+    });
+    threads.load();
+    timer?.load();
+  });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -177,6 +188,7 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+  if (design) live = initAgentLive(A, { design });
   if (FOUND && find) showFound();
 }
 
@@ -416,6 +428,7 @@ async function moreMenu(anchor) {
     return design.moreMenu(anchor, {
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
+      agentChanges: live?.has ? () => live.openChanges() : null,
     });
   }
   // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
@@ -423,7 +436,9 @@ async function moreMenu(anchor) {
   const items = [];
   const when = relTime(A.updatedAt);
   if (A.updatedAt) items.push({ head: `Edited ${when === "now" ? "just now" : when}` });
-  if (versions) items.push({ label: "Version history", icon: "history", onSelect: () => versions.open() }, "-");
+  if (versions) items.push({ label: "Version history", icon: "history", onSelect: () => versions.open() });
+  if (live?.has) items.push({ label: "What agents changed", icon: "sparkle", onSelect: () => live.openChanges() });
+  if (versions || live?.has) items.push("-");
   if (design) {
     const h = design.history;
     items.push({ label: "Export", icon: "download", items: await exportItems(exportCtx()) });
@@ -628,6 +643,7 @@ function onEvent(evt) {
   }
   if (evt.type === "comments") { threads?.onEvent(evt); return; }
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
+  if (evt.type === "agent") { live?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
     if (!deleting) showGone("This render was deleted", HOSTED ? "It's in the Trash now, where you can restore it." : "It is in the Trash now, where you can restore it.", HOSTED);

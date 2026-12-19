@@ -691,6 +691,7 @@ export async function startDoc(A, ctx) {
   return {
     E, side, bars,
     onChange,
+    flush, unsaved: () => !!D.unsaved,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
     refresh: async () => { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); },
@@ -858,6 +859,7 @@ export async function startDoc(A, ctx) {
     const items = [
       { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)} · ${n.toLocaleString("en-US")} word${n === 1 ? "" : "s"}` },
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
+      ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", onSelect: () => side.openExport(H.info || {}) },
       "-",

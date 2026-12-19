@@ -1712,4 +1712,7 @@ window.openRender = {
   get selection() { return E ? E.selection() : []; },
 };
 
+// Edits of this page on their way to the server (agent-live.js waits for them before it undoes anything).
+export const saving = () => S.pending.length > 0 || S.sending;
+
 export { editHistory as history };

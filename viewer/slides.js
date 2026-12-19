@@ -1672,6 +1672,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     viewItems,
     present,
     current: () => current(),
+    saving: () => Q.size > 0,
     get deck() { return S.deck; },
     // The side panel: the slide's elements, and with nothing selected the deck's size, the slide's transition and
     // the background.

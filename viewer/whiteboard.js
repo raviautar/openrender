@@ -594,6 +594,9 @@ export function commentHost() {
   };
 }
 
+// Edits of this page on their way to the server (agent-live.js waits for them before it undoes anything).
+export const saving = () => S.pending.length > 0 || S.sending;
+
 // What the side panel (panel.js) and the title menu work with.
 const editHistory = { undo: () => sync.undo(), redo: () => sync.redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
 export function panelHost() {
