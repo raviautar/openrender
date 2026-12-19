@@ -23,8 +23,8 @@ function listDialog(title, lead, lines) {
 }
 
 // Says what there is to know about a file that was just saved; false when there is nothing.
-export function tellLeft(res, title, lead) {
-  const left = leftOut(res);
+export function tellLeft(res, title, lead, which = () => true) {
+  const left = leftOut(res).filter(which);
   if (left.length) toast("Exported, with something to know", { ms: 8000, action: { label: "See what", onClick: () => listDialog(title, lead, left.map(sentence)) } });
   return left.length > 0;
 }

@@ -225,6 +225,14 @@ test("PowerPoint: an item with a list in it keeps its number and its styled word
   for (const [n, t] of [["1", "One"], ["2", "Two bold words"], ["3", "Three too"]]) assert.ok(said.some(([a, b]) => a === n && b === t), `${n}. ${t} in ${JSON.stringify(said)}`);
 });
 
+test("PowerPoint: a deck's export says which fonts the other computer needs", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "slides", title: "F" });
+  await api("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", html: "<h1>Words</h1>" }] });
+  const said = async (fonts) => JSON.parse(decodeURIComponent((await fetch(`${S.url}/api/artifacts/${a.id}/export?format=pptx&fonts=${fonts}`)).headers.get("x-openrender-left-out") || "[]")).map((l) => l.what);
+  assert.deepEqual(await said("current"), ["The font Public Sans"]);
+  assert.deepEqual(await said("basic"), []);
+});
+
 test("a design's PDF is twice as sharp as the screen", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "design", title: "D" });
   await api("POST", `/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "One.dc.html", html: "<main>Hi</main>", entry: { x: 0, y: 0, w: 390, h: 400, title: "One" } }] });

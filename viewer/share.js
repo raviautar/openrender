@@ -3,7 +3,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { K } from "./keys.js";
-import { designFileItems } from "./design-files.js";
+import { designFileItems, tellLeft } from "./design-files.js";
 
 let info = null;
 export async function serverInfo() {
@@ -49,7 +49,8 @@ export async function exportPng(id, what, fallback = "export.png") {
 export async function exportDeck(id, query, fallback = "slides") {
   const i = await serverInfo();
   if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
-  await download(id, query, fallback, () => toast("Exported"));
+  // (That its own fonts need a computer that has them, the menu says before it starts.)
+  await download(id, query, fallback, (res) => { if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:", (l) => l.boards?.length)) toast("Exported"); });
 }
 async function download(id, query, fallback, done) {
   const busy = toast("Exporting…", { ms: 180000 });
