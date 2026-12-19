@@ -25,7 +25,7 @@ const SIDES = { W: "Width", H: "Height" };
 const PARTS = { x: "across", y: "down", T: "top", R: "right", B: "bottom", L: "left", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left" };
 const TURN = { ArrowRight: 1, ArrowLeft: -1, Home: -1, End: 1 };
 
-// A board's common sizes (Properties > Board > Size).
+// A board's common sizes (Properties > Artboard > Size).
 const BOARD_SIZES = [["Phone · 390 × 844", "390x844"], ["Phone small · 375 × 667", "375x667"], ["Tablet · 834 × 1194", "834x1194"],
   ["Laptop · 1280 × 800", "1280x800"], ["Desktop · 1440 × 900", "1440x900"], ["Wide · 1920 × 1080", "1920x1080"]];
 
@@ -39,6 +39,7 @@ export function initPanel(host, hooks = {}) {
   const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Map(), tweaks: null, sides: {} };
 
   btn.hidden = false;
+  if (!design) { btn.setAttribute("aria-label", "Layers"); btn.dataset.tip = "Layers"; }
   btn.addEventListener("click", () => (P.el ? close() : open()));
 
   function open(tab) {
@@ -88,6 +89,8 @@ export function initPanel(host, hooks = {}) {
     document.body.classList.add("side-open");
     btn.setAttribute("aria-pressed", "true");
     P.el = el;
+    // A whiteboard has only its layers here.
+    if (!design) { el.setAttribute("aria-label", "Layers"); el.querySelector("[data-tab]").textContent = "Layers"; }
   }
 
   // ---------- render
@@ -195,7 +198,7 @@ export function initPanel(host, hooks = {}) {
       else {
         const p = document.createElement("div");
         p.className = "sp-empty";
-        p.innerHTML = design ? "<p>Nothing selected</p><p class=\"faint\">Double-click any element in a board to edit it here.</p>" : "<p>Nothing selected</p><p class=\"faint\">Click an item on the whiteboard, or a layer above.</p>";
+        p.innerHTML = design ? "<p>Nothing selected</p><p class=\"faint\">Double-click any element in an artboard to edit it here.</p>" : "<p>Nothing selected</p><p class=\"faint\">Click an item on the whiteboard, or a layer above.</p>";
         body.append(p);
       }
     }
@@ -321,7 +324,7 @@ export function initPanel(host, hooks = {}) {
   function renderBoard(body, file) {
     const b = D.canvas.boards[file];
     if (!b) return;
-    const s = section(body, "Board");
+    const s = section(body, "Artboard");
     // Size and place as fields (a phone screen is 390 × 844), with the common sizes a pick away.
     const ro = !!D.readOnly || !!b.locked;
     const set = (v, label) => D.commit([{ op: "board.update", file, set: v }], { label });
@@ -337,7 +340,7 @@ export function initPanel(host, hooks = {}) {
     );
     const p = document.createElement("p");
     p.className = "sp-hint";
-    p.textContent = "Double-click inside the board to select one of its elements.";
+    p.textContent = "Double-click inside the artboard to select one of its elements.";
     s.append(p);
     if (hooks.exportBoard) {
       const ex = section(body, "Export");
@@ -603,7 +606,7 @@ export function initPanel(host, hooks = {}) {
     if (!design || !inside.active) {
       const p = document.createElement("div");
       p.className = "sp-empty";
-      p.innerHTML = `<p>No element selected</p><p class="faint">Double-click an element ${slides ? "on the slide" : "in a board"} to see its code.</p>`;
+      p.innerHTML = `<p>No element selected</p><p class="faint">Double-click an element ${slides ? "on the slide" : "in an artboard"} to see its code.</p>`;
       body.append(p);
       return;
     }

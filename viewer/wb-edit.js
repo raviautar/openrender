@@ -1687,7 +1687,7 @@ export function initBoardEdit(D) {
       + `<span class="shape-group">${btn("shape", { label: SHAPE_LABELS[E.shape], key: "R" }, "", shapeIcon(E.shape, 17))}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false" data-tip="Shapes" data-tip-pos="top"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
       + btn("connector", TOOLS.connector) + btn("sticker", TOOLS.sticker) + btn("media", TOOLS.media)
       + '<span class="sep" aria-hidden="true"></span>'
-      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about this board" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar, () => { closeTrays(false); setTool("select"); });
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {
