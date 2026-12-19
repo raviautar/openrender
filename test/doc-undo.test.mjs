@@ -117,6 +117,19 @@ test("merge3: the same word changed two ways isn't made into a third word", () =
   assert.equal(mergeText("We ship", "We ship today", "We ship now"), "We ship now today");
 });
 
+test("merge3: a paragraph one side deleted and the other changed stays, and is named with who deleted it", () => {
+  const B = ["Alpha one two three.", "Beta four five six.", "Gamma seven eight.", "End."], md = (l) => l.join("\n\n") + "\n";
+  const mine = (l) => withIds(parseDoc(md(l))), changed = B.with(1, "Beta four FIVE six."), less = B.filter((_, i) => i !== 1), fewer = [B[0], B[3]];
+  for (const [a, b, want, who] of [[changed, less, changed, false], [less, changed, changed, true], [changed, fewer, [B[0], changed[1], B[3]], false], [fewer, changed, [B[0], changed[1], B[3]], true]]) {
+    const r = merge3(parseDoc(md(B)), mine(a), parseDoc(md(b)));
+    assert.deepEqual([r.blocks.map(plainOf), r.back.map((x) => [plainOf(x.b), x.mine]), r.conflicts.length], [want, [[changed[1], who]], 0]);
+    assert.ok(r.blocks.includes(r.back[0].b));
+  }
+  // Deleted and left alone, joined to the line above, moved, rewritten: nothing to say.
+  for (const [a, b] of [[B.with(0, "Alpha one."), less], [changed, [B[0] + " " + B[1], B[2], B[3]]], [changed, [B[0], B[2], B[3], B[1]]], [changed, B.with(1, "Something else entirely now.")], [B.with(1, ""), less]])
+    assert.deepEqual(merge3(parseDoc(md(B)), mine(a), parseDoc(md(b))).back, []);
+});
+
 // ---------- taking a step back out
 
 test("undo: theirs stays wherever it landed, and redo puts mine back beside it", () => {
@@ -254,6 +267,26 @@ test("editor: a write that lands while typing: the typing before and after it is
   agent(d, (md) => md.replace("Two", "2"));
   zed(d);
   assert.deepEqual(lines(d), ["Zero.", "One.", "2, agent.", "Three."]);
+});
+
+test("editor: Undo says so when someone moved most of the words it would take back; their lines stay as they are", () => {
+  const SAID = "Some of your words stay: someone moved them or changed their lines.";
+  const at = (fn) => {
+    const d = openDoc("The plan is simple and short.\n\nSecond line here.\n\nThird line here.\n");
+    d.base = d.md();
+    d.caret(0, 28); press(d, " budget roadmap hiring launch");
+    d.base = d.md();
+    agent(d, fn);
+    zed(d);
+    return [lines(d).join(" "), d.said()];
+  };
+  const [text, said] = at(() => "Second line here, budget roadmap.\n\nThird line here, hiring launch.\n\nThe plan is simple and short.\n");
+  assert.ok(["budget", "roadmap", "hiring", "launch"].every((w) => text.includes(w)), text);
+  assert.deepEqual(said, [SAID]);
+  for (const fn of [(md) => md, (md) => md.replace("Third", "Third, agent:"), (md) => "Top.\n\n" + md, (md) => md + "\nThe budget and the launch are theirs.\n", (md) => md.replace(" budget roadmap hiring launch", "")]) {
+    const [, none] = at(fn);
+    assert.deepEqual(none, [], String(fn));
+  }
 });
 
 test("editor: a step the agent wrote over is passed by in the same keypress", async () => {
@@ -473,6 +506,35 @@ test("page: the same when the agent's write is met by a refused save (409)", asy
   assert.equal(S.text.get("t1"), "One.\n\nTwo, agent.\n\nThree.\n");
 });
 
+test("page: a paragraph one deletes while another changes it stays, and the page says who did what", async () => {
+  const S = server({ t1: "One.\n\nTwo is here.\n\nThree.\n" }), d = await openPage(S);
+  d.write(1, " More.");
+  await S.agent("t1", () => "One.\n\nThree.\n");
+  assert.deepEqual(d.lines(), ["One.", "Two is here. More.", "Three."]);
+  assert.ok(d.toasts().includes("Someone deleted this part while you were changing it. It's still here."));
+  assert.ok(d.E.els.get(d.E.blocks[1].id).classList.contains("conflict"), "and shows which");
+  await until(() => S.text.get("t1") === "One.\n\nTwo is here. More.\n\nThree.\n");
+  for (const t of document.querySelectorAll(".toast")) t.remove();
+  d.E.removeBlock(d.E.blocks[1].id);
+  await S.agent("t1", (md) => md.replace("More", "Even more"));
+  assert.deepEqual(d.lines(), ["One.", "Two is here. Even more.", "Three."]);
+  assert.ok(d.toasts().includes("A part you deleted is back: someone changed it."));
+});
+
+test("page: a deletion kept from an earlier visit that met a change says so when the page is opened again", async () => {
+  const S = server({ t1: "One.\n\nTwo is here.\n\nThree.\n" }), d = await openPage(S);
+  S.net = offline;
+  d.E.removeBlock(d.E.blocks[1].id);
+  await tick(5);
+  hear("pagehide");
+  await tick(5);
+  S.net = null;
+  S.text.set("t1", "One.\n\nTwo is here, changed.\n\nThree.\n");
+  const e = await openPage(S);
+  assert.deepEqual(e.lines(), ["One.", "Two is here, changed.", "Three."]);
+  assert.ok(e.toasts().includes("A part you deleted is back: someone changed it."));
+});
+
 test("page: each tab has its own Undo after switching away and back, over what an agent wrote in it meanwhile", async () => {
   const S = server({ t1: "First tab.\n", t2: "Second tab.\n" }), d = await openPage(S);
   d.write(0, " mine");
@@ -640,6 +702,47 @@ test("page: Accept, Restore this version and Replace all are each one Cmd+Z, whi
   await until(() => d.lines()[0] === "The very first text.");
   d.E.undo();
   assert.deepEqual(d.lines(), ["One new.", "Two old. Typed.", "Agent, later."]);
+});
+
+test("page: while suggesting, tabs, the page's width and earlier versions wait for Editing; the title doesn't", async () => {
+  const S = server({ t1: "One.\n", t2: "Two.\n" });
+  S.versions.set("v1", { t1: "Before.\n", t2: "Two.\n" });
+  S.id = "x" + pages;
+  localStorage.setItem(`oa-doc-mode-${S.id}`, "suggest");
+  const d = await openPage(S);
+  const tab = () => document.querySelector('.doc-outline-pinned [data-tab="t2"]');
+  const pick = (label) => { fire(tab().querySelector(".ol-more"), "click"); fire(document.querySelectorAll(".menu button").find((x) => x.textContent.includes(label)), "click"); };
+  S.calls.length = 0;
+  pick("Delete"); pick("Rename");
+  fire(document.querySelector(".doc-outline-pinned .ol-new"), "click");
+  await d.page.openHistory();
+  fire(document.querySelector(".dp-item.ver"), "click");
+  await until(() => document.querySelector(".vb-restore"));
+  fire(document.querySelector(".vb-restore"), "click");
+  await tick(20);
+  for (const what of ["delete a tab", "rename a tab", "add a tab", "restore a version"]) assert.ok(d.toasts().includes(`Switch to Editing to ${what}`), what);
+  assert.ok(!document.querySelector("dialog") && !document.querySelector(".ol-input"));
+  assert.deepEqual(S.calls.filter((c) => c.method !== "GET").map((c) => c.at), []);
+  assert.deepEqual([...S.text], [["t1", "One.\n"], ["t2", "Two.\n"]]);
+  document.querySelector(".doc-title").textContent = "New name";
+  fire(document.querySelector(".doc-title"), "blur", { bubbles: false });
+  assert.match(localStorage.getItem(`oa-doc-title-${S.id}`) || "", /New name/, "on its way to be saved");
+});
+
+test("page: one Outline button; Escape closes its list, also from inside it, but first a tab's menu or name", async () => {
+  const d = await openPage(server({ t1: "# Head\n\nOne.\n", t2: "Two.\n" })), btn = document.querySelector("#doc-outline-btn"), card = () => document.querySelector(".outline-card");
+  assert.equal(document.querySelectorAll("button").filter((b) => b.getAttribute("aria-label") === "Outline").length, 1);
+  const esc = (el) => fire(el, "keydown", { key: "Escape" });
+  d.root.focus();
+  fire(btn, "click"); assert.ok(card()); assert.equal(btn.getAttribute("aria-expanded"), "true");
+  esc(d.root); assert.ok(!card()); assert.ok(document.activeElement === d.root, "the writing goes on where it was");
+  fire(btn, "click"); card().querySelector(".ol-name").focus();
+  fire(card().querySelector(".ol-more"), "click"); assert.ok(document.querySelector(".menu"));
+  esc(document.activeElement); assert.ok(card() && !document.querySelector(".menu"));
+  esc(document.activeElement); assert.ok(!card()); assert.ok(document.activeElement === btn);
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+  esc(d.root);
+  fire(btn, "click"); assert.ok(card(), "and it opens again");
 });
 
 test("page: words a save never got through for are there when the page is opened again", async () => {

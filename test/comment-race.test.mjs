@@ -272,6 +272,32 @@ test("a reply that finished sending after its thread was closed and opened again
   away();
 });
 
+test("an edit on its way to be saved isn't open again when its thread is; refused, its words are back in the box", async () => {
+  reset();
+  const real = threads.edit;
+  let fail, done;
+  threads.edit = () => new Promise((r, no) => { done = r; fail = no; });
+  const save = (text) => { choose("m2", /Edit/); type($(".c-edit"), text); fire($(".c-edit"), "keydown", { key: "Enter", bubbles: false }); };
+  open();
+  save("Second, saved");
+  away();
+  open();
+  assert.ok($(".c-thread") && $(".c-edit") === null, "not editing: it was sent");
+  done();
+  await tick();
+  assert.ok($(".c-edit") === null);
+  save("Second, refused");
+  away();
+  open();
+  assert.ok($(".c-edit") === null);
+  fail(new Error("no connection"));
+  await tick();
+  assert.equal($(".c-edit")?.value, "Second, refused");
+  fire($(".c-edit"), "keydown", { key: "Escape", bubbles: false });
+  threads.edit = real;
+  away();
+});
+
 test("words typed while a new comment is sending become a reply to it", async () => {
   reset();
   let done;

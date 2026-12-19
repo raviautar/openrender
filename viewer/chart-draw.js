@@ -108,7 +108,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
     for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of d.series) { if (s.line) continue; const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
   } else for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const sc = niceScale(lo, hi, Math.max(2, Math.round((horizontal ? w : h) / 70)));
-  const labW = horizontal ? Math.min(110, 12 + Math.max(...d.labels.map((l) => String(l).length)) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
+  const labW = horizontal ? Math.min(110, 12 + d.labels.reduce((n, l) => Math.max(n, String(l).length), 0) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
   // The names along the bottom stand straight when each has room; up to 16 of them are set at a slant when that gives them
   // room. (More of them, or a chart too low for it: some are left out.)
   const names = d.labels.map((l) => (String(l).length > 14 ? whole(String(l).slice(0, 13)) + "…" : String(l)));

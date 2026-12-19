@@ -3,7 +3,8 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { HW, HH } from "../viewer/sheet-grid.js";
-import { openSheet, $, net, type, shown, sleep, until, fire } from "./sheet-page.mjs";
+import { openSheet, $, net, type, shown, sleep, until, fire, click, button, buttons, key } from "./sheet-page.mjs";
+const { setMe } = await import("../viewer/threads.js");
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
 const isPost = (o) => o.method === "POST";
@@ -226,5 +227,126 @@ test("a swipe over a chart scrolls the sheet; the chart moves only once it is se
   drag(150, 190);
   await until(() => moves.length);
   assert.match(String(moves[0]), /chart\.update/);
+  await done();
+});
+
+test("undo brings no formula back that would read another tab with the name of the one it read", async () => {
+  const tabs = [{ op: "sheet.add", id: "s2", name: "Old" }, { op: "cells.set", sheet: "s2", at: "A1", values: [[7]] }, { op: "cells.set", sheet: "s1", at: "A1", values: [["=Old!A1"]] }];
+  const anew = [{ op: "sheet.add", id: "s3", name: "Old" }, { op: "cells.set", sheet: "s3", at: "A1", values: [[999]] }];
+  // someone else deletes the tab and makes a new one
+  await open(tabs);
+  type("A1", "5");
+  await until(async () => (await p.cells()).A1 === 5);
+  await p.agent([{ op: "sheet.delete", sheet: "s2" }, ...anew, { op: "rows.insert", sheet: "s3", at: 1 }]);
+  await p.page.refresh();
+  p.page.history.undo();
+  await until(async () => (await p.cells()).A1 !== 5);
+  assert.equal((await p.cells()).A1, "=#REF!");
+  await done();
+  // it is gone by my own delete, and comes back under another name: so it is called in the step before too
+  await open(tabs);
+  type("A1", "5");
+  click('.sx-tab[data-sid="s2"]', "contextmenu");
+  click(button("Delete sheet"));
+  await until(() => button("Cancel"));
+  click(button("Delete"));
+  await until(async () => !(await p.cells("s2").catch(() => null)));
+  await p.agent(anew);
+  await p.page.refresh();
+  p.page.history.undo();
+  p.page.history.undo();
+  await until(async () => (await p.cells()).A1 !== 5);
+  assert.equal((await p.cells()).A1, "='Old 2'!A1");
+  assert.equal(shown("A1"), "='Old 2'!A1");
+  await done();
+});
+
+test("the People list of a cell has each person once, by their name", async () => {
+  setMe({ name: "jane" });
+  const by = (name, kind = "person") => ({ messages: [{ author: { name, kind } }] });
+  const said = [by("jane@example.com"), by("You"), by("bob"), by("Claude", "agent")];
+  await open([{ op: "cells.format", range: "A1", type: "person" }], { threads: { state: { user: { name: "jane" } }, comments: () => said } });
+  shown("A1");
+  key($(".sx-sink"), "@");
+  await until(() => button("jane"));
+  assert.deepEqual(buttons().slice(0, 4).map((b) => b.words), ["jane", "bob", "Claude (agent)", "Date"]);
+  click(button("jane"));
+  await until(async () => (await p.cells()).A1);
+  assert.equal((await p.cells()).A1, "jane");
+  await done();
+});
+
+// The cell's own menu, on the cell the selection is on.
+function cellMenu(a) {
+  shown(a);
+  const b = p.page.agentView.box(p.page.agentView.range(a));
+  click(".sg-scroll", "contextmenu", { clientX: b.x + 3, clientY: b.y + 3 });
+}
+
+test("the values to filter a column by are the ones in its rows, not in its total", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["West", 1], ["East", 2], ["West", 3], ["Total", "=SUM(B2:B4)"]] }, { op: "table.add", id: "t1", range: "A1:B5" }]);
+  cellMenu("A2");
+  click(button("Filter"));
+  click(button("Filter by this column"));
+  assert.deepEqual([...document.querySelectorAll(".sx-vals label")].map((l) => l.textContent.trim()), ["East1", "West2"]);
+  await done();
+});
+
+test("on a phone a submenu leaves its row in sight, and a comment's box stays above the keyboard and on the screen", async () => {
+  const size = { innerWidth, innerHeight }, heard = [];
+  Object.assign(globalThis, { innerWidth: 390, innerHeight: 800, visualViewport: { height: 800, offsetTop: 0, addEventListener: (t, fn) => heard.push(fn) } });
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+    cellMenu("A1");
+    click(button("Comment"));
+    const card = $(".mc-compose").parentNode;
+    const y = () => parseFloat(card.style.top);
+    assert.ok(parseFloat(card.style.left) >= 8, card.style.left);
+    visualViewport.height = 260;
+    for (const fn of heard) fn();
+    assert.ok(y() >= 8 && y() + card.offsetHeight <= 260, `${y()}`);
+    click($('[data-k="cancel"]'));
+    visualViewport.height = 800;
+    click('[data-a="numfmt"]');
+    click(button("Locale"));
+    const row = button("Locale").getBoundingClientRect(), sub = $(".sx-sub");
+    assert.ok(parseFloat(sub.style.top) >= row.bottom || parseFloat(sub.style.left) >= row.right, `${sub.style.left} ${sub.style.top}`);
+  } finally { Object.assign(globalThis, size); delete globalThis.visualViewport; await done(); }
+});
+
+test("a formula finished on another tab widens its own column, and its text's second line shows", async () => {
+  await open([{ op: "sheet.add", id: "s2", name: "Two" }, { op: "cells.format", range: "A1", fmt: "#,##0.00" }]);
+  const sheet = async () => (await (await fetch(p.at)).json()).sheets.s1;
+  shown("A1");
+  key($(".sx-sink"), "=");
+  click('.sx-tab[data-sid="s2"]', "pointerdown");
+  assert.equal(p.page.agentView.sid(), "s2");
+  $(".sx-editor textarea").value = "=123456789012+0";
+  key($(".sx-editor textarea"), "Enter");
+  await until(async () => (await sheet()).cols.A?.w > 92);
+  assert.equal(p.page.agentView.sid(), "s1");
+  type("B2", "one\ntwo");
+  await until(async () => (await sheet()).rows["2"]?.h > 23);
+  assert.deepEqual((await sheet()).cells.B2, { v: "one\ntwo", s: { wrap: "wrap" } });
+  p.page.history.undo();
+  await until(async () => !(await sheet()).cells.B2);
+  assert.deepEqual((await sheet()).rows, {});
+  await done();
+});
+
+test("a screen reader hears the cell you are on and what it shows, or how many are selected", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Rent", 1200], ["Sum", "=B1*2"]] }]);
+  const heard = () => $(".say")?.textContent;
+  const arrow = (k, o) => key($(".sx-sink"), k, o);
+  shown("A1");
+  document.activeElement = $(".sx-sink");
+  arrow("ArrowRight");
+  await until(() => heard() === "B1, 1200");
+  arrow("ArrowDown");
+  await until(() => heard() === "B2, 2400, formula");
+  arrow("ArrowDown");
+  await until(() => heard() === "B3, empty");
+  arrow("ArrowUp", { shiftKey: true });
+  await until(() => heard() === "B2:B3, 2 cells");
   await done();
 });

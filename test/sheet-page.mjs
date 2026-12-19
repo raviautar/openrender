@@ -20,6 +20,7 @@ Object.assign(Element.prototype, {
     for (const c of [...box.childNodes]) into.insertBefore(c, ref);
   },
   getContext: () => pen, focus() { document.activeElement = this; }, blur() {}, select() {}, setSelectionRange() {}, setPointerCapture() {}, releasePointerCapture() {}, scrollIntoView() {},
+  scrollLeft: 0, scrollTop: 0, showModal() {}, close() { this.dispatchEvent({ type: "close" }); },
 });
 document.activeElement = document.body;
 document.visibilityState = "visible";
@@ -41,7 +42,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 20000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long for " + fn); await sleep(10); } }
 
 // {page, at: the sheet's address, agent(ops): someone else's edit, cells(sid), stop()}
-export async function openSheet(ops, { before = () => {} } = {}) {
+export async function openSheet(ops, { before = () => {}, threads: more = {} } = {}) {
   document.body.innerHTML = BODY;
   heard.clear();
   s = await startServer({ watch: false });
@@ -50,7 +51,7 @@ export async function openSheet(ops, { before = () => {} } = {}) {
   await post(`${at}/ops`, { ops });
   await before(a, post);
   const { startSheet } = await import("../viewer/sheet.js");
-  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] } };
+  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
   const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {} });
   return {
     page, at, post, stop: () => s.stop(),
@@ -59,7 +60,7 @@ export async function openSheet(ops, { before = () => {} } = {}) {
   };
 }
 
-const key = (el, k, x = {}) => { el._listeners.get("keydown").forEach((fn) => fn({ key: k, target: el, currentTarget: el, preventDefault() {}, stopPropagation() {}, ...x })); };
+export const key = (el, k, x = {}) => { el._listeners.get("keydown").forEach((fn) => fn({ key: k, target: el, currentTarget: el, preventDefault() {}, stopPropagation() {}, ...x })); };
 export const $ = (q) => document.querySelector(q);
 export function type(cell, text) {
   $(".sx-name").value = cell;
@@ -70,3 +71,7 @@ export function type(cell, text) {
 }
 // What the formula bar says a cell holds.
 export function shown(cell) { $(".sx-name").value = cell; key($(".sx-name"), "Enter"); return $(".sx-input").value; }
+// A click on what `q` finds, or on the menu's or dialog's button with these words.
+export const click = (el, type = "click", x = {}) => (typeof el === "string" ? $(el) : el).dispatchEvent({ type, bubbles: true, button: 0, clientX: 5, clientY: 5, ...x, preventDefault() {}, stopPropagation() { this._stopped = 1; } });
+export const buttons = () => [...document.querySelectorAll(".menu button, dialog button")].map((el) => ({ el, words: (el.querySelector(".label") || el).textContent.trim() }));
+export const button = (words) => buttons().find((b) => b.words === words)?.el;

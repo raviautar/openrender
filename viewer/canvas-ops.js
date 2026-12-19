@@ -8,7 +8,7 @@
 //   note.remove  {id}
 //   board.add    {file, entry, html?, at?} a board's place and, with html, its file (a blank board otherwise)
 //   board.update {file, set}               shallow merge; null removes
-//   board.remove {file}                    also removes its file
+//   board.remove {file, base?}             also removes its file; base: as board.html's
 //   board.html   {file, html, base?}       the board's file; with base (textHash of the text it was made from,
 //                                           viewer/board-source.js) the server refuses it if the file changed since
 //   page.add     {page, at?}               page = {id?, name}
@@ -168,7 +168,7 @@ function checkNote(i, op, c, n) {
   for (const k of NUM_KEYS) if (k in n && !isNum(n[k])) fail(i, op, `${k} must be a number`);
   if (!isNum(n.x) || !isNum(n.y)) fail(i, op, "a note needs x and y");
   if ("kind" in n && !NOTE_KINDS.includes(n.kind)) fail(i, op, `kind is one of ${NOTE_KINDS.join(", ")} (a sticky has none)`);
-  for (const k of ["text", "fill", "color", "d"]) if (k in n && typeof n[k] !== "string") fail(i, op, `${k} must be text`);
+  for (const k of ["text", "fill", "color", "ink", "d"]) if (k in n && typeof n[k] !== "string") fail(i, op, `${k} must be text`);
   // An arrow's or a line's ends stuck to a note or a board (viewer/connectors.js).
   for (const k of ["from", "to"]) if (k in n && (typeof n[k] !== "string" || !/^[nb]:./.test(n[k]))) fail(i, op, `${k} is "n:<note id>" or "b:<board file>"`);
   for (const k of ["bold", "italic", "locked"]) if (k in n && typeof n[k] !== "boolean") fail(i, op, `${k} must be true or false`);

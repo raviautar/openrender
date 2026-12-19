@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, menuButton, touchOnly, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -22,6 +22,7 @@ import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-pa
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
+import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -183,7 +184,7 @@ export async function startDash(A, ctx = {}) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
   }
-  const hash = decodeURIComponent(location.hash.slice(1));
+  const hash = decoded(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
 
   // ---------- the page's parts
@@ -199,7 +200,7 @@ export async function startDash(A, ctx = {}) {
 
   if (!bare) {
     const left = $(".subbar .left"), right = $(".subbar .right");
-    left.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn dx-updated" data-tip="Load every source again" data-tip-pos="right"></button>`);
+    left.insertAdjacentHTML("afterbegin", `<span class="split"><button type="button" class="text-btn dx-updated" data-tip="Load every source again" data-tip-pos="right"></button><button type="button" class="icon-btn caret" id="dx-refresh-more" aria-label="Refresh options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
     right.insertAdjacentHTML("afterbegin", `
       <button type="button" class="icon-btn" id="dx-props" aria-pressed="false" aria-label="Properties" data-tip="Properties" data-tip-pos="left">${icon("sliders", 16)}</button>
       <button type="button" class="icon-btn wide" id="dx-sources" aria-pressed="false" aria-label="Sources" data-tip="Sources" data-tip-pos="left">${DI.db}<span class="dx-count"></span></button>
@@ -222,6 +223,7 @@ export async function startDash(A, ctx = {}) {
       else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
+    $("#dx-refresh-more").addEventListener("click", (e) => openMenu(e.currentTarget, refreshItems()));
     $("#dx-props").addEventListener("click", () => (S.panel?.kind === "props" ? closePanel() : openProps()));
     $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources()));
     $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
@@ -439,7 +441,48 @@ export async function startDash(A, ctx = {}) {
     for (const e of S.cache.values()) { const ds = S.docs.datasets?.[e.id]; if (ds && pred(ds, e.id) && !S.frame?.wanted.has(e.id)) e.old = true; }
     refreshPanel("data");
   }
-  function reloadData() { S.cache.clear(); redeliver(() => true); toast("Loading every source again"); }
+  function reloadData() { S.cache.clear(); redeliver(() => true); S.refreshedAt = Date.now(); renderSub(); toast("Loading every source again"); }
+
+  // ---------- loaded again by itself, on the interval picked (dash-refresh.js): dash/settings {refresh: {minutes}}
+
+  S.refreshedAt = Date.now();
+  const every = () => (bare ? 0 : minutesOf(S.docs.settings));
+  // Something being edited, or something else in the dashboard's place: the new numbers wait.
+  const TYPING = "input, textarea, select, [contenteditable]";
+  async function inTheWay() {
+    const f = S.frame;
+    if (!f?.ready || S.next || S.draftFrame || S.printing || SPEAK || S.tool === "pencil" || f.typing || occupied() || !card.hidden || S.panel?.editing || boxWords()) return true;
+    if (document.querySelector("dialog[open], .menu") || document.activeElement?.closest?.(TYPING)) return true;
+    // The dashboard's own fields: a frame that doesn't answer is left alone too.
+    const said = await new Promise((done) => { f.busy = done; post(f, { t: "busy" }); setTimeout(() => done(true), 1500); });
+    return said || f !== S.frame;
+  }
+  async function loadAgain() {
+    const f = S.frame;
+    redeliver((ds) => ds.source?.kind !== "file");       // a file's rows are in the file: they can't have changed
+    await Promise.all([...f.asked.values()].map((e) => e.p));
+    S.refreshedAt = Date.now();
+    renderSub();
+  }
+  const fresh = keepFresh({ every, last: () => S.refreshedAt, busy: inTheWay, go: loadAgain });
+  async function setEvery(minutes) {
+    try {
+      const r = await postDash("write", { writes: [{ op: "update", path: "dash/settings", data: { refresh: { minutes } } }] });
+      S.docs.settings = { ...(S.docs.settings || {}), refresh: { minutes } };
+      S.docs.bases = { ...S.docs.bases, ...r.bases };
+      renderSub();
+      toast(minutes ? `${everyText(minutes)} while the page is open` : "Refreshes only when it opens");
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+  function refreshItems() {
+    const at = every(), list = INTERVALS.some(([m]) => m === at) ? INTERVALS : [...INTERVALS, [at, everyText(at)]].sort((x, y) => x[0] - y[0]);
+    return [
+      { head: `Last refreshed ${day(S.refreshedAt).replace(/^[TY]/, (c) => c.toLowerCase())}` },
+      { label: "Refresh now", icon: "refresh", onSelect: () => reloadData() },
+      "-",
+      ...list.map(([m, label]) => ({ label, checked: m === at, disabled: A.readOnly, onSelect: () => { if (m !== at) setEvery(m); } })),
+    ];
+  }
 
   // ---------- messages from the frames
 
@@ -462,6 +505,7 @@ export async function startDash(A, ctx = {}) {
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
       case "pencil": f.typing = false; if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []); break;
+      case "busy": f.busy?.(!!m.on); break;
       case "saved": f.typing = false; f.saved?.(); break;
       case "report":
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
@@ -541,7 +585,7 @@ export async function startDash(A, ctx = {}) {
   }
 
   function onFrameKey(m) {
-    if (m.key === "Escape") { if (!card.hidden) closeCard(); return; }
+    if (m.key === "Escape") { if (!card.hidden) closeCard(); else window.dispatchEvent(new Event("oa-escape")); return; }
     if (m.meta && m.key.toLowerCase() === "z" && !m.shift && S.tool === "pencil") { undoPencil(); return; }
     if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
   }
@@ -647,7 +691,11 @@ export async function startDash(A, ctx = {}) {
     times.push(A.updatedAt);
     const last = times.filter(Boolean).sort().at(-1);
     const u = $(".dx-updated");
-    if (u) u.textContent = `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
+    if (u) {
+      const n = every();
+      u.textContent = n ? `Refreshed ${new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
+      u.dataset.tip = n ? `${everyText(n)}. Load every source again` : "Load every source again";
+    }
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
@@ -1630,7 +1678,9 @@ export async function startDash(A, ctx = {}) {
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
-      { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
+      ...(Hh.fullItem ? [Hh.fullItem] : []),
+      { label: "Refresh", icon: "refresh", items: refreshItems() },
+      { label: "Reload the page", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
@@ -1690,6 +1740,6 @@ export async function startDash(A, ctx = {}) {
       };
     },
     // for tests in a browser
-    _state: S,
+    _state: S, _fresh: fresh,
   };
 }

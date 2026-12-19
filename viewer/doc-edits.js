@@ -8,7 +8,7 @@
 //   locate      where quoted words are now: comments and suggestions keep the tab, the words and a little text
 //               before and after, so they survive edits around them
 
-import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, ATOM, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, artName, artAsCode } from "./doc-art.js";
 import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
@@ -46,19 +46,52 @@ export function sliceRuns(runs, a, b = Infinity) {
   return normRuns(rs.slice(i, j));
 }
 
-// Replace [a, b) with ins (runs, or text that takes the marks of the character before a, else after).
+// Text put in place of [a, b), as runs: it takes the style of the first character it replaces (a link too), and with
+// nothing replaced that of the character before a, else after.
+export function textOver(runs, a, b, text) {
+  const ch = (i) => sliceRuns(runs, i, i + 1)[0], first = a < b ? ch(a) : null;
+  // (In the middle of words kept as they were written, a formula say, the new ones are too.)
+  const md = first?.md && (a && ch(a - 1)?.md || ch(b)?.md) ? { md: true } : {};
+  return text ? [{ ...(first && !first.atom ? { ...runMarks(first), ...md } : marksAt(runs, a)), text }] : [];
+}
+
+// The runs of the link that character at is in, as [first, last], when they all go to the same place.
+function linkAt(runs, at, link) {
+  let pos = 0;
+  for (let k = 0; k < runs.length; k++) {
+    const n = runLen(runs[k]);
+    if (pos <= at && at < pos + n && runs[k].link === link) {
+      let z = k;
+      while (k > 0 && runs[k - 1].link === link) k--;
+      while (runs[z + 1]?.link === link) z++;
+      return [k, z];
+    }
+    pos += n;
+  }
+  return null;
+}
+
+// Replace [a, b) with ins: runs, or text (textOver). A link whose words are its address (https://old.com/docs) follows
+// them when text changes them, while they still are a whole address.
 export function spliceRuns(runs, a, b, ins = []) {
   const rs = (runs || []).map((r) => ({ ...r }));
   const len = plainRuns(rs).length;
   a = Math.max(0, Math.min(a, len)); b = Math.max(a, Math.min(b, len));
+  let own = null;
   if (typeof ins === "string") {
-    const m = marksAt(rs, a, a === b);
-    ins = ins ? [{ ...m, text: ins }] : [];
+    const link = ins && sliceRuns(rs, a, a + 1)[0]?.link, g = link && linkAt(rs, a, link);
+    if (g && urlHref(plainRuns(rs.slice(g[0], g[1] + 1))) === link) own = link;
+    ins = textOver(rs, a, b, ins);
   }
   const i = splitAt(rs, a);
   const j = splitAt(rs, b);
   rs.splice(i, j - i, ...ins.map((r) => ({ ...r })));
-  return normRuns(rs);
+  const out = normRuns(rs), g = own && linkAt(out, a, own);
+  if (g) {
+    const now = plainRuns(out.slice(g[0], g[1] + 1));
+    if (bareUrl(now) === now) for (const r of out.slice(g[0], g[1] + 1)) r.link = urlHref(now);
+  }
+  return out;
 }
 
 // The marks typing at off picks up: those of the character before it (a link only from inside the link).
@@ -274,8 +307,8 @@ export function anchorSpan(blocks, bi, start, bi2, end) {
 export function locateSpan(blocks, an) {
   if (!an) return null;
   if (an.art) return locateArt(blocks, an);
-  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
-  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText });
+  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an, true); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
+  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText }, true);
   if (!h) return null;
   // The last block's words: after the first block, where they start a block, nearest where they were.
   const from = h.bi + 1, gap = Number.isInteger(an.to.hint) && Number.isInteger(an.hint) ? an.to.hint - an.hint : 1;
@@ -284,8 +317,9 @@ export function locateSpan(blocks, an) {
   return { bi: h.bi, start: h.start, bi2: t.bi + from, end: t.end };
 }
 
-// Where an anchor's words are now: {bi, start, end} or null.
-export function locate(blocks, an) {
+// Where an anchor's words are now: {bi, start, end} or null. sure (a comment): in another line than they were, the words
+// around them must match on both sides, or a good many on one.
+export function locate(blocks, an, sure = false) {
   if (!an) return null;
   const quote = an.quote || "", before = an.before || "", after = an.after || "";
   let best = null;
@@ -314,7 +348,8 @@ export function locate(blocks, an) {
         const far = near > 0 && sameBlock < 8;
         // (Words that now start their block, after Enter split it there, count as matching what came before.)
         const splitHere = start === 0 && sb === 0 && bi > 0 && before.trim() && suffixMatch(plainOf(blocks[bi - 1]), before.trimEnd()) >= need(before.trimEnd());
-        if (far && quote.trim().length < 16 && ((sb < need(before) && !splitHere) || pa < need(after))) return;
+        const around = (sb >= need(before) || splitHere) && pa >= need(after);
+        if (!around && (far && quote.trim().length < 16 || sure && near > 0 && sb + pa < 16)) return;
       } else {
         if (bi === an.hint) score += 0.5;
         if (an.blockText && p.startsWith(an.blockText.slice(0, 40))) score += 2;
@@ -352,6 +387,7 @@ export function locate(blocks, an) {
       const p = isText(b) ? plainOf(b) : "";
       if (!p.includes(rare)) return;
       for (const m of p.matchAll(re)) {
+        if (sure && m[0] === quote) continue;          // looked at above
         const score = -Math.abs(bi - (an.hint ?? bi));
         if (!best || score > best.score) best = { bi, start: m.index, end: m.index + m[0].length, score };
       }
@@ -365,19 +401,22 @@ export function locate(blocks, an) {
 
 // ---------- a comment's words through edits, while the page is open
 
+// Every line there is, by id, with its words.
+export const linesOf = (blocks) => new Map(blocks.map((b) => [b.id, plainOf(b)]));
+
 // Where a comment sits, to find it again after the next edit: its lines by id with their words, the line above each, and
 // every line there is (so a line a Return made can be told from one that was there).
-export function spotOf(blocks, { bi, start, bi2, end }) {
+export function spotOf(blocks, { bi, start, bi2, end }, lines = linesOf(blocks)) {
   const above = (k) => (k > 0 ? { id: blocks[k - 1].id, text: plainOf(blocks[k - 1]) } : null);
   return {
     bid: blocks[bi].id, bid2: blocks[bi2].id, start, end, t1: plainOf(blocks[bi]), t2: plainOf(blocks[bi2]),
-    up1: above(bi), up2: above(bi2), ids: new Set(blocks.map((b) => b.id)),
+    up1: above(bi), up2: above(bi2), lines,
   };
 }
 
 // What became of a line: {at(x, isEnd): where an offset in its old words is now, as {bi, off}; kept(x0, x1): how many of
 // those letters are still there; moved}, or null when the line is gone.
-function lineNow(blocks, id, was, up, ids) {
+function lineNow(blocks, id, was, up, lines) {
   const bi = blocks.findIndex((b) => b.id === id);
   if (bi < 0) {
     // Joined to the end of the line above it (Backspace at its start, or Undo after a Return split them).
@@ -390,7 +429,7 @@ function lineNow(blocks, id, was, up, ids) {
   if (was.startsWith(now)) {
     // A Return inside it: its first words stay, the rest are a line that wasn't there before (words selected when Return
     // was pressed went).
-    const k = blocks.findIndex((b, i) => i > bi && !ids.has(b.id)), rest = k > 0 ? plainOf(blocks[k]) : "", cut = now.length, from = was.length - rest.length;
+    const k = blocks.findIndex((b, i) => i > bi && !lines.has(b.id)), rest = k > 0 ? plainOf(blocks[k]) : "", cut = now.length, from = was.length - rest.length;
     if (rest && from >= cut && was.endsWith(rest)) {
       const inn = (x0, x1, a, b) => Math.max(0, Math.min(x1, b) - Math.max(x0, a));
       return {
@@ -416,7 +455,7 @@ export function carrySpot(spot, blocks, orig = 0) {
     const bi = blocks.findIndex((b) => b.id === spot.bid);
     if (isArt(blocks[bi])) return { bi, start: 0, bi2: bi, end: 0, moved: plainOf(blocks[bi]) !== spot.t1 };
   }
-  const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.ids), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.ids);
+  const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.lines), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.lines);
   if (!A || !B) return null;
   if (!A.moved && !B.moved) { const a = A.at(spot.start), b = B.at(spot.end); return a.bi <= b.bi ? { bi: a.bi, start: a.off, bi2: b.bi, end: b.off } : null; }
   const span = one ? spot.end - spot.start : spot.t1.length - spot.start + spot.end;
@@ -430,6 +469,17 @@ export function carrySpot(spot, blocks, orig = 0) {
   const now = bi === bi2 ? end - start : bi < bi2 ? len(bi) - start + end : 0;
   if (now <= 0 || now < Math.min(orig, Math.max(4, Math.ceil(orig / 3)))) return null;
   return { bi, start, bi2, end, moved: true };
+}
+
+// Where the words of a comment that carrySpot let go are: in its own line still, or gone somewhere else (cut and pasted).
+// The same words that stood in another line already aren't the ones it was on.
+export function findAgain(spot, blocks, an) {
+  const at = locateSpan(blocks, an);
+  if (!at || !spot) return at;
+  const id = blocks[at.bi].id, now = plainOf(blocks[at.bi]), was = spot.lines.get(id);
+  if (was == null) return at;
+  const words = now.slice(at.start, at.bi === at.bi2 ? at.end : undefined), times = (s) => s.split(words).length;
+  return !words || times(now) > times(was) || (id === spot.bid && times(now) === times(was)) ? at : null;
 }
 
 // ---------- suggestions

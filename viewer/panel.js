@@ -10,7 +10,7 @@
 //   what shows with nothing selected, textStyle(info): [options, value, onChange] for the Text style field}
 // hooks: {onPanel(which), duplicate(), ask(text), exportBoard(file)}
 
-import { icon, esc, toast, placeUnder, touchOnly } from "./ui.js";
+import { icon, esc, decoded, toast, placeUnder, touchOnly } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
@@ -19,13 +19,13 @@ const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "
 const WEIGHTS = [["Thin", 100], ["Extra light", 200], ["Light", 300], ["Regular", 400], ["Medium", 500], ["Semibold", 600], ["Bold", 700], ["Extra bold", 800], ["Black", 900]];
 const NOTE_NAMES = { title1: ["Title", "text"], sticky: ["Sticky note", "sticky"], pen: ["Drawing", "draw"], rect: ["Rectangle", "rect"], oval: ["Ellipse", "ellipse"], arrow: ["Arrow", "arrow"], line: ["Line", "line"], image: ["Picture", "image"] };
 const ITEM_NAMES = { sticky: ["Sticky note", "sticky"], text: ["Text", "text"], shape: ["Shape", "shape"], section: ["Section", "frame"], connector: ["Connector", "connector"], stroke: ["Drawing", "draw"], sticker: ["Sticker", "sticker"], image: ["Picture", "image"] };
-const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input" };
+const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input", Table: "table", Rows: "column" };
 const MAX_ROWS = 1500;
 const SIDES = { W: "Width", H: "Height" };
 const PARTS = { x: "across", y: "down", T: "top", R: "right", B: "bottom", L: "left", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left" };
 const TURN = { ArrowRight: 1, ArrowLeft: -1, Home: -1, End: 1 };
 
-// A board's common sizes (Properties > Board > Size).
+// A board's common sizes (Properties > Artboard > Size).
 const BOARD_SIZES = [["Phone · 390 × 844", "390x844"], ["Phone small · 375 × 667", "375x667"], ["Tablet · 834 × 1194", "834x1194"],
   ["Laptop · 1280 × 800", "1280x800"], ["Desktop · 1440 × 900", "1440x900"], ["Wide · 1920 × 1080", "1920x1080"]];
 
@@ -39,6 +39,7 @@ export function initPanel(host, hooks = {}) {
   const P = { el: null, tab: "properties", expanded: new Set(), layers: new Map(), loading: new Map(), tweaks: null, sides: {} };
 
   btn.hidden = false;
+  if (!design) { btn.setAttribute("aria-label", "Layers"); btn.dataset.tip = "Layers"; }
   btn.addEventListener("click", () => (P.el ? close() : open()));
 
   function open(tab) {
@@ -88,6 +89,8 @@ export function initPanel(host, hooks = {}) {
     document.body.classList.add("side-open");
     btn.setAttribute("aria-pressed", "true");
     P.el = el;
+    // A whiteboard has only its layers here.
+    if (!design) { el.setAttribute("aria-label", "Layers"); el.querySelector("[data-tab]").textContent = "Layers"; }
   }
 
   // ---------- render
@@ -185,9 +188,6 @@ export function initPanel(host, hooks = {}) {
     list.addEventListener("click", onLayerClick);
     rove(list, list.querySelector(".layer.on") || list.querySelector(".layer[data-key]"));
     body.append(list);
-    if (scroll != null) list.scrollTop = scroll;
-    const onRow = list.querySelector(".layer.on");
-    if (onRow && P.scrollTo) { onRow.scrollIntoView({ block: "nearest" }); P.scrollTo = false; }
     // What is selected.
     if (design && inside.active) { list.classList.add("short"); renderElement(body); }
     else if (slides) { list.classList.add("short"); host.nothing(body, { section: (t) => section(body, t), field, select, colorIn, textOut }); }
@@ -198,10 +198,17 @@ export function initPanel(host, hooks = {}) {
       else {
         const p = document.createElement("div");
         p.className = "sp-empty";
-        p.innerHTML = design ? `<p>Nothing selected</p><p class="faint">${touchOnly() ? "Double-tap" : "Double-click"} any element in a board to edit it here.</p>` : `<p>Nothing selected</p><p class="faint">${touchOnly() ? "Tap" : "Click"} an item on the whiteboard, or a layer above.</p>`;
+        p.innerHTML = design ? `<p>Nothing selected</p><p class="faint">${touchOnly() ? "Double-tap" : "Double-click"} any element in an artboard to edit it here.</p>` : `<p>Nothing selected</p><p class="faint">${touchOnly() ? "Tap" : "Click"} an item on the whiteboard, or a layer above.</p>`;
         body.append(p);
       }
     }
+    // The row of what was selected comes in sight, once the list has the height it gets above.
+    if (scroll != null) list.scrollTop = scroll;
+    const now = [...sel].join(" ");
+    if (now && now !== P.selWas) P.scrollTo = true;
+    P.selWas = now;
+    const onRow = P.scrollTo && list.querySelector(".layer.on");
+    if (onRow) { onRow.scrollIntoView({ block: "nearest" }); P.scrollTo = false; }
   }
 
   function addNode(n, depth, add, sel) {
@@ -317,7 +324,7 @@ export function initPanel(host, hooks = {}) {
   function renderBoard(body, file) {
     const b = D.canvas.boards[file];
     if (!b) return;
-    const s = section(body, "Board");
+    const s = section(body, "Artboard");
     // Size and place as fields (a phone screen is 390 × 844), with the common sizes a pick away.
     const ro = !!D.readOnly || !!b.locked;
     const set = (v, label) => D.commit([{ op: "board.update", file, set: v }], { label });
@@ -333,7 +340,7 @@ export function initPanel(host, hooks = {}) {
     );
     const p = document.createElement("p");
     p.className = "sp-hint";
-    p.textContent = `${touchOnly() ? "Double-tap" : "Double-click"} inside the board to select one of its elements.`;
+    p.textContent = `${touchOnly() ? "Double-tap" : "Double-click"} inside the artboard to select one of its elements.`;
     s.append(p);
     if (hooks.exportBoard) {
       const ex = section(body, "Export");
@@ -599,7 +606,7 @@ export function initPanel(host, hooks = {}) {
     if (!design || !inside.active) {
       const p = document.createElement("div");
       p.className = "sp-empty";
-      p.innerHTML = `<p>No element selected</p><p class="faint">${touchOnly() ? "Double-tap" : "Double-click"} an element in a board to see its code.</p>`;
+      p.innerHTML = `<p>No element selected</p><p class="faint">${touchOnly() ? "Double-tap" : "Double-click"} an element ${slides ? "on the slide" : "in an artboard"} to see its code.</p>`;
       body.append(p);
       return;
     }
@@ -752,7 +759,7 @@ export function initPanel(host, hooks = {}) {
 
   // ---------- the design system a design or a deck uses: its tokens.css loads first in every board and slide
 
-  const artifactId = () => decodeURIComponent((location.pathname.match(/^\/a\/([^/]+)/) || [])[1] || "");
+  const artifactId = () => decoded((location.pathname.match(/^\/a\/([^/]+)/) || [])[1] || "");
   function systemSection(body) {
     const s = section(body, "Design system");
     s.classList.add("sp-ds");

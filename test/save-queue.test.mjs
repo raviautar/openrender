@@ -454,6 +454,24 @@ test("an edit of a render the account signed in now can't see waits for the othe
   assert.match(states.find((s) => s.state === "waiting").message, /can't be opened right now/);
 });
 
+test("a render in the trash keeps its edits waiting; deleted for good, they are said to be lost and nothing waits", async () => {
+  const s = await startServer({ watch: false, browser: null });
+  try {
+    const id = (await post(`${s.url}/api/artifacts`, { type: "sheet" })).body.id, storage = memoryStorage(), said = [];
+    const q = createSaveQueue({ url: `${s.url}/api/artifacts/${id}/sheet/ops`, client: "me", storeKey: "k", storage, onRefused: (m) => said.push(m), ...FAST });
+    const gone = (u, method) => fetch(s.url + u, { method, headers: { connection: "close" } }).then((r) => r.json());
+    const { trashId } = await gone(`/api/artifacts/${id}`, "DELETE");
+    q.add([{ op: "cells.set", at: "A1", values: [["one"]] }]);
+    await until(() => q.state.state === "waiting");
+    assert.match(q.state.message, /in the trash/);
+    assert.ok(storage.getItem(q.slot));
+    await gone(`/api/trash/${trashId}`, "DELETE");
+    await until(() => !q.size);
+    assert.deepEqual(said, ["this render was deleted for good"]);
+    assert.ok(!/one/.test(storage.getItem(q.slot) || ""));
+  } finally { await s.stop(); }
+});
+
 test("edits that wait go at once when the person comes back to the tab, and are kept when they leave it", async () => {
   const heard = {}, was = { add: globalThis.addEventListener, doc: globalThis.document };
   globalThis.addEventListener = (t, fn) => { heard[t] = fn; };

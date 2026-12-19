@@ -76,7 +76,14 @@ test("play mode: open, follow a link, browser back, Fill and Fit, back to the ca
   };
   const P = initPlay(D);
   assert.ok(document.querySelector(".play-left"), "the bar's left part");
+  const from = document.createElement("button");
+  document.body.append(from);
+  from.focus = () => { document.activeElement = from; };
+  const stage = document.querySelector("#play-stage");
+  stage.focus = () => { document.activeElement = stage; };
+  from.focus();
   P.open("Home.dc.html");
+  assert.ok(document.activeElement === stage, "the keyboard goes along");
   assert.equal(loc.hash, "#play-Home");
   assert.ok(document.body.classList.contains("play-open"));
   assert.equal(P.file, "Home.dc.html");
@@ -111,6 +118,7 @@ test("play mode: open, follow a link, browser back, Fill and Fit, back to the ca
   // ←: back to the canvas, on the board's page.
   P.back();
   assert.equal(P.file, null);
+  assert.ok(document.activeElement === from, "and back to where it was");
   assert.ok(!document.body.classList.contains("play-open"));
   assert.deepEqual(gone, ["p1"]);
 });

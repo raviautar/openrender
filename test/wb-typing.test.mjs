@@ -175,3 +175,12 @@ test("what Turn into reads has the words still open on the board", async () => {
   assert.equal(await page.settled(), true);
   assert.equal(net.board.items.new.text, "just typed");
 });
+
+test("a press beside the words being typed ends the typing and lets go of the item, in one click", async () => {
+  dbl(1020, 20);
+  type("words");
+  fire(stage, "pointerdown", at(2500, 900)); fire(stage, "pointerup", at(2500, 900));
+  assert.equal(open(), undefined);
+  assert.deepEqual(globalThis.openRender.selection, []);
+  assert.equal(shown().items.em.text, "words");
+});

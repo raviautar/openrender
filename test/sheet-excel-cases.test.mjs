@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
-import { formatValue, changeDecimals, editText } from "../viewer/sheet-format.js";
+import { formatValue, changeDecimals, editText, parseInput } from "../viewer/sheet-format.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
 
@@ -78,13 +78,21 @@ test("number formats: text around the digits, thousands, digit groups, condition
     [1500, '[>999]0.0,"K";0', "1.5K"],
     [-5, "[Red][<0]-0;0", "-5"],
     [5, 'General" km"', "5 km"],
-    [1.5, "# ?/?", "1.5"],
     [1.5, ".00", "1.50"],
     [0.5, "#%", "50%"],
     [0, '0;-0;"none"', "none"],
   ]);
   formats([[1234.5, "#,##0.00", "1.234,50"], [1234.5, "0.0E+0", "1,2E+3"]], "nl-NL");
   assert.deepEqual([changeDecimals("0.00E+00", 1), changeDecimals("0.00E+00", -1), changeDecimals("0%", 1)], ["0.000E+00", "0.0E+00", "0.0%"]);
+});
+
+test("a number shown as a fraction", () => {
+  formats([
+    [1.5, "# ?/?", "1 1/2"], [0.5, "# ?/?", "1/2"], [2, "# ?/?", "2"], [0, "# ?/?", "0"], [-0.25, "# ?/?", "-1/4"], [0.99, "# ?/?", "1"], [-0.001, "# ?/?", "0"],
+    [3.14159, "# ???/???", "3 16/113"], [0.4, "# ?/8", "3/8"], [0.3, "# ??/100", "30/100"], [1.5, "?/?", "3/2"], [1234.5, "#,##0 ?/?", "1,234 1/2"],
+    [-5.5, "# ?/?;(# ?/?)", "(5 1/2)"], [5.25, '# ?/?" in"', "5 1/4 in"], [3, '0 "a/b"', "3 a/b"],
+  ]);
+  assert.equal(changeDecimals("# ?/?", 1), "# ?/?");
 });
 
 test("MIN, MAX and a pivot's smallest and largest over a range of any length", () => {
@@ -208,8 +216,8 @@ test("a result's format comes from the cells its value comes from", () => {
   shown(rows, [["A4", "€20.00"], ["B4", "€30.00"], ["C4", "€10.00"], ["D4", "2"], ["E4", "€20.00"], ["F4", "3"], ["G4", "€10.00"], ["H4", "€20.00"], ["I4", "€20.00"], ["J4", "€20.00"], ["K4", "2026-12-04"], ["L4", "2"]]);
 });
 
-test("a length of time past a day opens in the editor as its number, a clock time as a time", () => {
-  assert.deepEqual([editText({ v: 1.0625, fmt: "[h]:mm" }), editText({ v: 0.5, fmt: "hh:mm" }), editText({ v: 46360, fmt: "m/d/yyyy" })], ["1.0625", "12:00", "2026-12-04"]);
+test("a length of time past a day opens in the editor as it is typed, a clock time as a time", () => {
+  assert.deepEqual([editText({ v: 1.0625, fmt: "[h]:mm" }), editText({ v: 0.5, fmt: "hh:mm" }), editText({ v: 46360, fmt: "m/d/yyyy" })], ["25:30", "12:00", "2026-12-04"]);
 });
 
 test("a long range stops at its own last row", () => {
@@ -261,4 +269,56 @@ test("cells listed again by SORT, FILTER or UNIQUE keep each column's look: date
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["2026-12-05", "$5.00", 1], ["2026-12-01", "$7.00", 2]] }, { op: "cells.set", at: "E1", values: [["=SORT(FILTER(A1:C2,C1:C2>0),1)"]] }]);
   const e = createEngine(m);
   assert.deepEqual([0, 1].map((r) => [4, 5, 6].map((c) => e.show("s1", r, c).text)), [["2026-12-01", "$7.00", "2"], ["2026-12-05", "$5.00", "1"]]);
+});
+
+test("text that reads as a number reads the same way in every function: a Dutch, German or French sheet has a decimal comma", () => {
+  const cases = [
+    ["=ROUND(A1,0)", 3], ["=ROUND(\"2,5\",0)", 3], ["=ROUNDUP(A1,0)", 3], ["=ROUNDDOWN(A1,0)", 2], ["=ROUND(1.26,\"1,0\")", 1.3], ["=MOD(A1,2)", 0.5], ["=POWER(A1,2)", 6.25],
+    ["=LEFT(\"hallo\",A1)", "ha"], ["=RIGHT(\"hallo\",A1)", "lo"], ["=MID(\"hallo\",A1,A1)", "al"], ["=REPT(\"a\",A1)", "aa"], ["=FIND(\"l\",\"hallo\",A1)", 3], ["=SEARCH(\"l\",\"hallo\",A1)", 3],
+    ["=CHOOSE(A1,\"a\",\"b\")", "b"], ["=LARGE(B1:B3,A1)", 1], ["=SMALL(B1:B3,A1)", 3], ["=INDEX(B1:B3,A1)", 2], ["=VLOOKUP(1,B1:C3,A1,FALSE)", "x"], ["=MATCH(2,B1:B3,\"0,0\")", 2],
+    ["=DAY(EDATE(DATE(2026,A1,1),A1))", 1], ["=MONTH(EDATE(DATE(2026,A1,1),A1))", 4], ["=SUM(SEQUENCE(A1))", 3], ["=SUBSTITUTE(\"aaa\",\"a\",\"b\",A1)", "aba"],
+  ];
+  for (const locale of ["nl-NL", "de-DE", "fr-FR"]) table([["2,5", 1, "x"], [null, 2, "y"], [null, 3, "z"]], cases, locale);
+  table([["2.5", 1, "x"], [null, 2, "y"], [null, 3, "z"]], cases.filter(([f]) => !/,5"|\.5"|,0"/.test(f)), "en-US");
+});
+
+// What typed text becomes: the value, and how the cell shows it. A cell opened and left as it is stays the same.
+const typed = (cases, locale = "en-US") => {
+  for (const [text, v, show] of cases) {
+    const p = parseInput(text, locale);
+    near(p.v, v, text);
+    assert.equal(formatValue(p.v, p.fmt, locale).text, show, text);
+    near(parseInput(editText({ v: p.v, fmt: p.fmt }, locale), locale).v, v, `${text}, opened again`);
+  }
+};
+
+test("hours past 24 typed in a cell are a length of time, so they add up", () => {
+  typed([["25:30", 1.0625, "25:30"], ["24:00", 1, "24:00"], ["100:15:30", 100.25833333333334 / 24, "100:15:30"], ["23:59", 1439 / 1440, "23:59"], ["25:75", "25:75", "25:75"], ["2026-12-10 25:30", "2026-12-10 25:30", "2026-12-10 25:30"]]);
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["8:00"], ["25:30"], ["=SUM(A1:A2)"]] }, { op: "cells.set", at: "A1", values: [["26:00"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([0, 1, 2].map((r) => e.show("s1", r, 0).text), ["26:00", "25:30", "51:30"]);
+});
+
+test("money typed without cents shows none, and a total of amounts shows cents when one of them has them", () => {
+  typed([["$9,200", 9200, "$9,200"], ["$9,200.5", 9200.5, "$9,200.50"], ["$9,200.00", 9200, "$9,200.00"], ["-$40", -40, "-$40"], ["$.50", 0.5, "$0.50"], ["£0", 0, "£0"]]);
+  typed([["€ 9.200", 9200, "€9.200"], ["9.200 €", 9200, "9.200 €"], ["9.200,50 €", 9200.5, "9.200,50 €"]], "nl-NL");
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["$9,200"], ["$350.75"], ["$100"], ["=SUM(A1:A3)"], ["=A1+A3"], ["=A1+A2"], ["=SUM(A1,A2)"], ["$7"], [3.5], ["=SUM(A3,A9)"], ["=AVERAGE(A1,A1,A3)"]] }, { op: "cells.set", at: "A8", values: [["$7.25"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([3, 4, 5, 6, 7, 9, 10].map((r) => e.show("s1", r, 0).text), ["$9,650.75", "$9,300", "$9,550.75", "$9,550.75", "$7.25", "$103.50", "$6,167"]);
+});
+
+test("an amount in brackets is a negative one, typed, pasted or kept as text", () => {
+  typed([["(500)", -500, "-500"], ["($1,200.50)", -1200.5, "-$1,200.50"], ["$(40)", -40, "-$40"], ["(1,200)", -1200, "-1,200"], ["(5%)", -0.05, "-5%"], ["(0)", 0, "0"]]);
+  typed([["(€ 1.200,50)", -1200.5, "-€1.200,50"], ["(2,5)", -2.5, "-2,5"]], "nl-NL");
+  for (const t of ["(12-10-2026)", "(8:30)", "(see note 5)", "(500", "()", "(-5)", "(1)(2)", "tel (020) 5"]) assert.equal(parseInput(t).v, t);
+  table([["(500)", 700]], [["=SUM(A1+B1)", 200], ["=VALUE(A1)", -500]]);
+});
+
+test("a loan's payment has cents though the loan has none, and an amount times a bare number has them when that has", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["$80,000"], ["=PMT(5%/12,60,-A1)"], ["=A1+A2"], ["$25"], [1.5], ["=A4*A5"], ["=A4*2"], ["$7.25"], ["=SUM(A7:A8)"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([1, 2, 5, 6, 8].map((r) => e.show("s1", r, 0).text), ["$1,509.70", "$81,509.70", "$37.50", "$50", "$57.25"]);
 });

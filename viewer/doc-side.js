@@ -12,7 +12,7 @@ import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
 import { acceptSwap } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body, { wait = 0 } = {}) {
@@ -81,9 +81,7 @@ export function initDocSide(ctx) {
   // line (cut and pasted). After a reload (new block ids) its words are looked for.
   function draftAt(blocks, d = S.draft) {
     const was = d && lastAt.get("draft"), near = was ? carrySpot(was, blocks, was.orig) : null;
-    if (near || !d) return near;
-    const at = locateSpan(blocks, d.anchor);
-    return at && was && blocks.some((b) => b.id === was.bid) && was.ids.has(blocks[at.bi].id) ? null : at;
+    return near || !d ? near : findAgain(was, blocks, d.anchor);
   }
   // The draft's words as they are now, kept with it: what it is posted on, and what finds it after a reload.
   function followDraft(blocks, at) {
@@ -193,6 +191,7 @@ export function initDocSide(ctx) {
     const blocks = E.blocks;
     const decos = new Map(), ghosts = [];
     places = [];
+    let lines = null;
     const deco = (bid) => { if (!decos.has(bid)) decos.set(bid, { marks: [], inserts: [] }); return decos.get(bid); };
     // A comment's words, in one block or over several: a mark in each block with words.
     const markSpan = (at, cls, thread) => {
@@ -207,18 +206,20 @@ export function initDocSide(ctx) {
     };
     for (const t of threads.comments()) {
       const an = t.anchor || {};
-      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") { lastAt.delete(t.id); continue; }
+      if (t.resolved || typeof an.quote !== "string") { lastAt.delete(t.id); continue; }
+      if (an.tab !== tab) continue;
       // The anchor this page last gave it (still being saved), else the stored one; an anchor changed elsewhere (an agent,
       // another window) is taken as it is.
       const mine = moving.get(t.id)?.anchor;
       const want = mine || an;
       if (lastAt.get(t.id)?.quote !== want.quote) lastAt.delete(t.id);
       const was = lastAt.get(t.id), near = was ? carrySpot(was, blocks, was.orig) : null;
-      const at = near || locateSpan(blocks, want);
-      if (!at) { lastAt.delete(t.id); places.push({ kind: "thread", id: t.id, bid: null }); continue; }
-      const quote = near?.moved && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      const at = near || findAgain(was, blocks, want);
+      // (Gone: where it was is kept, so Undo brings it back and it doesn't take to the same words elsewhere.)
+      if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      const quote = (near ? near.moved : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
       const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
-      lastAt.set(t.id, { ...spotOf(blocks, at), quote, orig: near ? was.orig ?? span : span });
+      lastAt.set(t.id, { ...spotOf(blocks, at, lines ||= linesOf(blocks)), quote, orig: near ? was.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
@@ -510,7 +511,7 @@ export function initDocSide(ctx) {
   // Back to writing: the caret right after a comment's words (or where it was), in the doc.
   function backToDoc(tid) {
     const t = tid && threads.thread(tid);
-    const at = t && t.anchor?.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
+    const at = t && t.anchor?.tab === ctx.tab() && places.some((p) => p.id === tid && p.bid) ? locateSpan(E.blocks, t.anchor) : null;
     // A phone: the keyboard goes too, so the comment and its words show. The next tap in the doc brings it back.
     if (touchOnly()) { document.activeElement?.blur?.(); return; }
     E.root.focus({ preventScroll: true });
@@ -790,7 +791,20 @@ export function initDocSide(ctx) {
     });
   }
 
+  // A resolved comment has no mark in the words: it is shown in the Resolved list, with its words selected while they
+  // are still there.
+  function showResolved(t) {
+    if (S.panel?.kind === "comments") { S.panel.filter = "resolved"; renderPanel(); } else openPanel("resolved");
+    const it = S.panel.el.querySelector(`.dp-item[data-tid="${CSS.escape(t.id)}"]`);
+    it?.scrollIntoView?.({ block: "nearest" });
+    const at = t.anchor.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
+    if (at) E.selectText(at.bi, at.start, at.end, at.bi2);
+    it?.focus({ preventScroll: true });
+  }
+
   function activate(kind, cid, scroll = false) {
+    const done = kind === "thread" ? threads.thread(cid) : null;
+    if (done?.resolved && typeof done.anchor?.quote === "string") { showResolved(done); return; }
     S.active = kind ? { kind, id: cid } : null;
     if (kind === "thread" && location.hash !== `#comment-${cid}`) history.replaceState(null, "", `#comment-${cid}`);
     refresh();
@@ -1083,8 +1097,7 @@ export function initDocSide(ctx) {
           if (r.removed) { if (!S.sync.has(old)) S.items = S.items.filter((x) => x !== s); continue; }
           if (had) continue;
           s.id = r.id;
-          // Its words on the page go by the new id at once: the caret in them is found by it.
-          for (const el of E.root.querySelectorAll(`[data-sg="${CSS.escape(old)}"]`)) el.dataset.sg = r.id;
+          E.renameMark(old, r.id);
           // Taken back while it was being sent.
           if (!S.items.includes(s)) { S.gone.delete(s.cid); takeBack(s.id); continue; }
           if (S.active?.id === old) S.active.id = r.id;
@@ -1145,7 +1158,7 @@ export function initDocSide(ctx) {
     const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
     const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused);
     const tabs = ctx.tabs();
-    const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || tid;
+    const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || "A deleted tab";
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
         <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
@@ -1265,7 +1278,7 @@ export function initDocSide(ctx) {
         it.className = "dp-item ver" + (P.open === v.id ? " on" : "");
         it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
           <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
         it.addEventListener("click", () => showVersion(v));
         box.append(it);
       }
@@ -1298,8 +1311,11 @@ export function initDocSide(ctx) {
       const blocks = ops.map((o) => o.block);
       const cls = new Map(ops.map((o) => [o.block, o.op === "add" ? "v-add" : o.op === "del" ? "v-del" : ""]));
       const added = ops.filter((o) => o.op === "add").length, removed = ops.filter((o) => o.op === "del").length;
+      // A picture that was replaced or deleted since shows as it was then.
+      let html = E.renderStatic(blocks, (b) => cls.get(b) || "");
+      for (const rel of Object.keys(data.pictures || {})) html = html.replaceAll(`"/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}"`, `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
       ctx.openVersion({
-        v, tab, html: E.renderStatic(blocks, (b) => cls.get(b) || ""),
+        v, tab, html,
         summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
         restore: async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }

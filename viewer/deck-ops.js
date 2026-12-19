@@ -15,7 +15,7 @@
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
 //   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
 //                  from it; refused once the slide is anything but its layout
-//   slide.remove   {slide}                      its file goes too
+//   slide.remove   {slide, base?}               its file goes too; base: as slide.html's
 //   slide.move     {slide, after? | before? | index?}
 //   section.add    {id?, name, slides?: [slide ids]}   a named section; the slides given (in a row) go in it
 //   section.update {id, name}
@@ -200,12 +200,19 @@ function setDeck(d, op, { text, write }) {
   }
 }
 
+// An op the way the rest of the code reads it: its fields out of a set, as the other types' ops have them, and a slide it
+// names as id under slide. Whoever looks at an op before it is applied (a base in it, its notes) goes through this too.
+export function asMeant(op) {
+  if (!isObj(op) || typeof op.op !== "string") return op;
+  if (isObj(op.set) && /^(slide|section|deck)\.update$/.test(op.op)) { const { set, ...rest } = op; op = { ...set, ...rest }; }
+  if (op.slide == null && op.id != null && /^slide\.(update|html|layout|remove|move)$/.test(op.op)) op = { ...op, slide: op.id };
+  return op;
+}
+
 function applyOne(d, op, ctx, undo) {
   const { write, gone, text, used, makeId } = ctx;
   if (!isObj(op) || typeof op.op !== "string") throw new Error("an op is {op: \"slide.add\", ...}");
-  // The fields in a set, as the other types' ops have them: meant the same here.
-  if (isObj(op.set) && /^(slide|section|deck)\.update$/.test(op.op)) { const { set, ...rest } = op; op = { ...set, ...rest }; }
-  if (op.slide == null && op.id != null && /^slide\.(update|html|layout|remove|move)$/.test(op.op)) op = { ...op, slide: op.id };
+  op = asMeant(op);
   switch (op.op) {
     case "slide.add": {
       let id = op.id != null ? String(op.id) : null;

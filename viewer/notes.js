@@ -8,6 +8,7 @@
 //   line     {kind: "line", ...as arrow, no head}
 //   pen      {kind: "pen", x, y, w?, h?, d, css: {stroke?, "stroke-width"}}  d is relative to (x, y); 2 px ink by default
 //   rect     {kind: "rect", x, y, w, h, fill?, css: {stroke, "stroke-width"}}   fill: a sticky colour name or CSS
+//            maybe with a label: {text, size?, bold?, italic?, ink?}, ink its colour (else dark or white, by the fill)
 //   oval     {kind: "oval", ...as rect}
 //   picture  {kind: "image", x, y, w, h, src: "assets/<name>", alt?, radius?}   the file is in the design's assets
 // Any note may be locked: true.
@@ -27,6 +28,29 @@ export const LINE_WIDTH = 4;           // an arrow or line without a stroke widt
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : d);
 export const kindOf = (n) => n?.kind || "sticky";
 export const strokeWidth = (n, d) => parseFloat((n.css || {})["stroke-width"]) || d;
+
+export const isBox = (n) => n?.kind === "rect" || n?.kind === "oval";
+export const LABEL_SIZE = 20;          // a shape's label without a size
+export const LABEL_PAD = 10;
+
+// The label's colour on a fill: white on a dark one, the canvas's own on none, else dark.
+export function inkOn(fill) {
+  if (fill === "transparent") return "var(--canvas-title)";
+  const m = /^#([0-9a-f]{3,8})$/i.exec(String(fill).trim())?.[1];
+  if (!m) return "var(--note-ink)";
+  const h = m.length < 6 ? [...m].map((c) => c + c).join("") : m;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return (r * 299 + g * 587 + b * 114) / 1000 < 140 ? "#ffffff" : "var(--note-ink)";
+}
+// A rect's or an oval's look, without its words.
+export function boxStyle(n) {
+  const css = n.css || {}, sw = parseFloat(css["stroke-width"]), fill = n.fill ?? n.color;
+  return {
+    background: FILL[fill] || fill || SHAPE_FILL,
+    borderRadius: n.kind === "oval" ? "50%" : (Number(n.radius) || 0) + "px",
+    border: css.stroke || sw ? `${sw || 2}px solid ${css.stroke || "var(--canvas-arrow)"}` : "0",
+  };
+}
 
 // The canvas's own measure of a sticky at a text size: line height, padding left and right, top and bottom.
 export function stickyBox(size) {
@@ -50,6 +74,13 @@ export function textStyle(n) {
     return {
       fontSize: size + "px", lineHeight: String(lh), padding: `${py}px ${px}px`, background: FILL[n.fill] || FILL.yellow,
       fontWeight: n.bold ? "600" : "400", fontStyle: n.italic ? "italic" : "normal", color: n.color || "",
+    };
+  }
+  if (isBox(n)) {
+    const fill = n.fill ?? n.color;
+    return {
+      fontSize: num(n.size, LABEL_SIZE) + "px", lineHeight: "1.3", fontWeight: n.bold ? "600" : "400", fontStyle: n.italic ? "italic" : "normal",
+      textAlign: "center", color: n.ink || inkOn(FILL[fill] || fill || SHAPE_FILL),
     };
   }
   return {
@@ -91,18 +122,18 @@ export function drawNote(id, n, urlOf = (src) => src) {
     svg.append(p);
     return svg;
   }
-  if ((kind === "rect" || kind === "oval") && Number(n.w) > 0 && Number(n.h) > 0) {
+  if (isBox(n) && Number(n.w) > 0 && Number(n.h) > 0) {
     const el = document.createElement("div");
     el.className = "note-box";
     place(el, n.x, n.y, Number(n.w), Number(n.h));
-    const css = n.css || {};
-    const sw = parseFloat(css["stroke-width"]);
-    const fill = n.fill ?? n.color;
-    Object.assign(el.style, {
-      background: FILL[fill] || fill || SHAPE_FILL,
-      borderRadius: kind === "oval" ? "50%" : (Number(n.radius) || 0) + "px",
-      border: css.stroke || sw ? `${sw || 2}px solid ${css.stroke || "var(--canvas-arrow)"}` : "0",
-    });
+    Object.assign(el.style, boxStyle(n));
+    if (n.text) {
+      Object.assign(el.style, textStyle(n), {
+        boxSizing: "border-box", display: "grid", alignContent: "safe center", overflow: "hidden", padding: LABEL_PAD + "px",
+        whiteSpace: "pre-wrap", overflowWrap: "break-word", fontFamily: "var(--note-font, var(--sans))",
+      });
+      el.textContent = String(n.text);
+    }
     return el;
   }
   if (kind === "image" && Number(n.w) > 0 && Number(n.h) > 0) {

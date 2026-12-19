@@ -47,7 +47,7 @@ const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
 const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size", "md"];
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
-const TABLE_ATTRS = ["header", "borders", "width"];
+const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
 const PUNCT = /[!-/:-@[-`{-~]/;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#].*)?$/i;
 const PICTURE = /\.(png|jpe?g|jfif|gif|webp|svg|avif|apng|bmp|ico|hei[cf]|tiff?)([?#].*)?$/i;
@@ -1073,10 +1073,12 @@ function parseLines(lines, from, to, base, top) {
       const rows = [head];
       let z = i + 2;
       while (z < to && tableRow(get(z))) rows.push(rowCells(trimBlank(get(z++)), n));
+      // Its settings: the line right under it, or after one empty line when they are settings it knows.
       let attrs = {};
-      if (z < to && /^\s*\{[^}]*\}\s*$/.test(get(z))) {
-        const a = parseAttrs(trimBlank(get(z)).slice(1, -1), TABLE_ATTRS);
-        if (a) { attrs = a; z++; }
+      const gap = z + 1 < to && isBlank(get(z)) ? 1 : 0;
+      if (z + gap < to && /^\s*\{[^}]*\}\s*$/.test(get(z + gap))) {
+        const a = parseAttrs(trimBlank(get(z + gap)).slice(1, -1), TABLE_ATTRS);
+        if (a && (!gap || Object.entries(a).every(([k, v]) => TABLE_SETS[k].includes(v)))) { attrs = a; z += gap + 1; }
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
       const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "")));
@@ -1233,7 +1235,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
 }
 
 function writeBlock(b, { rel, number, lead }) {
-  const tail = (extra) => attrTail(b, extra);
+  // (bare: for a reader that knows only plain Markdown, so no settings: plainMarkdown in doc-text.js.)
+  const tail = (extra) => (b.bare ? "" : attrTail(b, extra));
   switch (b.type) {
     case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
       // A heading is one line in Markdown: a line break in it is kept as <br>.
@@ -1258,7 +1261,7 @@ function writeBlock(b, { rel, number, lead }) {
       const words = guardEnd(guardStart(guarded(b.inl, { gaps: true })));
       let t = unguard(words) + (words ? tail(rel > 0 ? { indent: rel } : {}) : "");
       // (A list or code in a callout starts on the line after its kind.)
-      if (b.type === "callout") t = `[!${b.kind || "note"}]${words && (b.own || words[0] === MD_A) ? "\n" : " "}${t}`;
+      if (b.type === "callout") t = `[!${b.bare ? (b.kind || "note").toUpperCase() : b.kind || "note"}]${words && (b.own || b.bare || words[0] === MD_A) ? "\n" : " "}${t}`;
       return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
     }
     case "code": case "chart": case "diagram": {
@@ -1292,10 +1295,10 @@ function writeBlock(b, { rel, number, lead }) {
       const al = Array.from({ length: w }, (_, k) => ({ center: ":---:", right: "---:", left: ":---" }[b.aligns?.[k]] || "---"));
       const out = [line(b.rows[0] || []), `| ${al.join(" | ")} |`, ...b.rows.slice(1).map(line)];
       const a = attrText({ header: b.header === false ? "off" : null, borders: b.borders && b.borders !== "all" ? b.borders : null, width: b.width === "full" ? "full" : null }, TABLE_ATTRS);
-      if (a) out.push(`{${a}}`);
+      if (a && !b.bare) out.push(`{${a}}`);
       return out.join("\n");
     }
-    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
+    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 && !b.bare ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
     default: return "";
   }
 }
@@ -1500,14 +1503,21 @@ export function cssFont(f) {
   return `"${v.replace(/["\\;{}<>]/g, "")}"`;
 }
 
+// The footnotes of a block, in a table's cells too, and each one's number in reading order: {id -> "1"}.
+export const notesIn = (b) => [...(b.inl || []), ...(b.rows || []).flat(2)].filter((r) => r.atom === "fn");
+export function noteNumbers(blocks) {
+  const out = new Map();
+  for (const b of blocks) for (const r of notesIn(b)) if (!out.has(r.id)) out.set(r.id, String(out.size + 1));
+  return out;
+}
+
 const isCaption = (runs) => { const w = (runs || []).filter((r) => r.atom || r.text.trim()); return w.length > 0 && w.every((r) => r.i); };
 
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
 // diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out.
 export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
-  const fnNum = new Map();
-  for (const b of blocks) if (b.inl) for (const r of b.inl) if (r.atom === "fn" && !fnNum.has(r.id)) fnNum.set(r.id, String(fnNum.size + 1));
+  const fnNum = noteNumbers(blocks);
   return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum, art });
 }
 

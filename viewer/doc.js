@@ -7,8 +7,8 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, menuButton, touchOnly, relTime, confirmDialog, TYPES, openNewMenu, glide } from "./ui.js";
-import { parseDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug, TEXT_TYPES } from "./doc-md.js";
+import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, slug, urlHref, bareUrl, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
@@ -21,6 +21,7 @@ import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
+import { saveName, withName } from "./names.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -54,7 +55,6 @@ export async function startDoc(A, ctx) {
   const stage = document.createElement("main");
   stage.id = "doc-stage";
   stage.innerHTML = `
-    <button type="button" class="doc-outline-mark" aria-label="Outline">${DI.toc}</button>
     <nav class="doc-outline-pinned" aria-label="Outline" hidden></nav>
     <div class="doc-wrap">
       <div class="doc-page">
@@ -120,7 +120,7 @@ export async function startDoc(A, ctx) {
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
     onSuggestTyped: (sel) => side.onSuggestTyped(sel),
     onSuggestCompose: (sel, text) => side.onSuggestCompose(sel, text),
-    onComposed: () => sync.composed(),
+    onComposed: (late) => { if (late) side.refresh(); sync.composed(); },
   });
 
   const bars = initDocBars({
@@ -197,6 +197,7 @@ export async function startDoc(A, ctx) {
   applyWide();
   async function setWide(wide) {
     if (A.readOnly) { toast("This doc is read-only"); return; }
+    if (E.held("change the page's width")) return;
     const was = !!D.info.wide;
     D.info.wide = wide; applyWide(); side.placeCards();
     try { await req("PATCH", base, { wide }); } catch (e) { D.info.wide = was; applyWide(); side.placeCards(); toast(e.message, { error: true }); }
@@ -283,6 +284,7 @@ export async function startDoc(A, ctx) {
   let looking = Promise.resolve();
   const titles = new Map();
   const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
+  const tabAt = (tid) => `${base}/tabs/${enc(tid)}`;
   async function goOn(title, say) {
     try {
       const r = await req("POST", `${base}/tabs`, { title: title || "Tab" });
@@ -294,6 +296,7 @@ export async function startDoc(A, ctx) {
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
+    D.info.tabs = D.info.tabs.map((t) => withName(tabAt(t.id), t));
     applyFonts(); applyWide();
     const was = D.tab;
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
@@ -314,11 +317,16 @@ export async function startDoc(A, ctx) {
     status: (t) => setSaved(t),
     failed: (e) => toast(`Not saved: ${e.message}. Your words stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
     gone: () => { reloadInfo(); },
-    merged: (conflicts) => {
-      if (conflicts.length) {
-        for (const b of conflicts) E.els.get(b.id)?.classList.add("conflict");
-        setTimeout(() => { for (const b of conflicts) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
-        toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+    merged: (conflicts, back = []) => {
+      const marked = [...conflicts, ...back.map((x) => x.b)];
+      for (const b of marked) E.els.get(b.id)?.classList.add("conflict");
+      if (marked.length) setTimeout(() => { for (const b of marked) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
+      if (conflicts.length) toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+      // A part one deleted while another changed it stays, and the page that sees both says so.
+      for (const mine of [true, false]) {
+        const n = back.filter((x) => x.mine === mine).length;
+        if (n) toast(mine ? (n > 1 ? `${n} parts you deleted are back: someone changed them.` : "A part you deleted is back: someone changed it.")
+          : n > 1 ? `Someone deleted ${n} parts while you were changing them. They're still here.` : "Someone deleted this part while you were changing it. It's still here.", { ms: 6000 });
       }
       side.refresh();
       outlineSoon();
@@ -419,7 +427,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- the outline: tabs and their headings
 
-  const outlineBtn = $("#doc-outline-btn"), mark = stage.querySelector(".doc-outline-mark"), pinned = stage.querySelector(".doc-outline-pinned");
+  const outlineBtn = $("#doc-outline-btn"), pinned = stage.querySelector(".doc-outline-pinned");
   let outlineCard = null, outlineTimer = null, expanded = new Set();
   const outlineSoon = (ms = 250) => { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, ms); };
   let showOnPage = false;
@@ -509,32 +517,46 @@ export async function startDoc(A, ctx) {
     try { localStorage.setItem("oa-doc-outline", v ? "1" : ""); } catch {}
     renderOutline();
   }
-  function openOutline(anchor, hover = false) {
-    if (outlineCard) { if (!hover) closeOutline(); return; }
+  function openOutline() {
+    if (outlineCard) { closeOutline(); return; }
     outlineCard = document.createElement("div");
     outlineCard.className = "doc-card outline-card";
     outlineCard.innerHTML = outlineHtml(true);
     document.body.append(outlineCard);
+    outlineBtn.setAttribute("aria-expanded", "true");
     markCurrent();
     wireOutline(outlineCard);
-    const r = anchor.getBoundingClientRect();
+    const r = outlineBtn.getBoundingClientRect();
     outlineCard.style.left = Math.max(8, r.left) + "px";
-    outlineCard.style.top = (anchor === mark ? Math.max(90, r.top - 40) : r.bottom + 6) + "px";
-    if (anchor === mark) outlineCard.style.left = (r.right + 8) + "px";
+    outlineCard.style.top = r.bottom + 6 + "px";
+    document.addEventListener("keydown", escOutline, true);
     setTimeout(() => document.addEventListener("pointerdown", outsideOutline, true));
-    if (hover) outlineCard.addEventListener("mouseleave", () => setTimeout(() => { if (outlineCard && !outlineCard.matches(":hover") && !mark.matches(":hover") && !outlineCard.contains(document.activeElement)) closeOutline(); }, 250));
   }
   function outsideOutline(e) { if (outlineCard && !outlineCard.contains(e.target) && e.target !== outlineBtn && !outlineBtn.contains(e.target) && !e.target.closest(".menu")) closeOutline(); }
-  function closeOutline() { outlineCard?.remove(); outlineCard = null; document.removeEventListener("pointerdown", outsideOutline, true); }
-  outlineBtn.addEventListener("click", () => openOutline(outlineBtn));
-  mark.addEventListener("mouseenter", () => openOutline(mark, true));
-  mark.addEventListener("click", () => openOutline(mark));
+  // (Escape in a tab's name ends the renaming, and with a tab's menu open it closes that.)
+  function escOutline(e) {
+    if (!outlineCard || e.key !== "Escape" || menuOpen() || e.target.closest?.(".ol-input, dialog")) return;
+    e.preventDefault(); e.stopPropagation();
+    const inIt = outlineCard.contains(document.activeElement);
+    closeOutline();
+    if (inIt) outlineBtn.focus();
+  }
+  function closeOutline() {
+    outlineCard?.remove(); outlineCard = null;
+    outlineBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outsideOutline, true);
+    document.removeEventListener("keydown", escOutline, true);
+  }
+  outlineBtn.addEventListener("click", openOutline);
 
+  // (Suggesting is about the words: adding, naming and deleting a tab change the doc for everyone, so they wait for
+  // Editing. The title is the render's name, not the doc's words, and can always be changed.)
   function tabMenu(anchor, tid) {
     const t = D.info.tabs.find((x) => x.id === tid);
     openMenu(anchor, [
-      { label: "Rename", icon: "edit", onSelect: () => renameTab(tid) },
+      { label: "Rename", icon: "edit", onSelect: () => { if (!E.held("rename a tab")) renameTab(tid); } },
       { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: async () => {
+        if (E.held("delete a tab")) return;
         const ok = await confirmDialog({ title: `Delete “${t.title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
         if (!ok) return;
         sync.deleting(tid);
@@ -546,7 +568,7 @@ export async function startDoc(A, ctx) {
     const holder = (outlineCard || pinned).querySelector(`.ol-tab[data-tab="${CSS.escape(tid)}"] .ol-name`);
     const t = D.info.tabs.find((x) => x.id === tid);
     if (!holder) {
-      openOutline(outlineBtn);
+      openOutline();
       return setTimeout(() => renameTab(tid), 30);
     }
     const input = document.createElement("input");
@@ -559,13 +581,19 @@ export async function startDoc(A, ctx) {
       if (done) return;
       done = true;
       const v = input.value.trim();
-      if (ok && v && v !== t.title) { try { await req("PATCH", `${base}/tabs/${enc(tid)}`, { title: v }); } catch (e) { toast(e.message, { error: true }); } }
+      if (ok && v && v !== t.title) {
+        const had = t.title, saving = saveName(tabAt(tid), { title: v });
+        t.title = v;
+        renderOutline();
+        try { await saving; } catch (e) { t.title = had; toast(e.message, { error: true }); }
+      }
       await reloadInfo();
     };
     input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
     input.addEventListener("blur", () => finish(true));
   }
   async function newTab() {
+    if (E.held("add a tab")) return;
     try {
       const r = await req("POST", `${base}/tabs`, {});
       await reloadInfo();
@@ -636,7 +664,15 @@ export async function startDoc(A, ctx) {
     go();
     return true;
   }
-  addEventListener("hashchange", () => follow(location.hash));
+  // A comment's link (a search hit while the doc is open): its tab, then the comment.
+  async function toComment(cid) {
+    await ctx.threads.load();
+    const t = ctx.threads.thread(cid);
+    if (!t) return;
+    if (t.anchor?.tab && t.anchor.tab !== D.tab && D.info.tabs.some((x) => x.id === t.anchor.tab)) await openTab(t.anchor.tab, { restore: false });
+    side.activate("thread", cid, true);
+  }
+  addEventListener("hashchange", () => { const c = /^#comment-(.+)$/.exec(location.hash); if (c) toComment(c[1]); else follow(location.hash); });
 
   // ---------- Editing or Suggesting
 
@@ -651,11 +687,11 @@ export async function startDoc(A, ctx) {
     // A menu or a small card opened before the switch goes with it.
     bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close(); at.close();
     bars.handle.hidden = true;
-    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
+    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits to the text become suggestions" : "Editing: you change the text directly");
   }
   modeBtn.addEventListener("click", () => openMenu(modeBtn, [
     { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
-    { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits become suggestions", onSelect: () => setMode("suggest") },
+    { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits to the text become suggestions", onSelect: () => setMode("suggest") },
   ].map((it) => ({ ...it, label: it.label, badge: null })), { align: "right" }));
 
   // ---------- the comments button and its menu
@@ -709,7 +745,7 @@ export async function startDoc(A, ctx) {
     bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-key add"></span>added or changed <span class="v-key del"></span>removed · ${esc(summary)}</div></div>
       <span class="grow"></span><button type="button" class="btn vb-back">Back to current</button><button type="button" class="btn primary vb-restore">Restore this version</button>`;
     bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
-    bar.querySelector(".vb-restore").addEventListener("click", restore);
+    bar.querySelector(".vb-restore").addEventListener("click", () => { if (D.mode === "suggest") toast("Switch to Editing to restore a version"); else restore(); });
     document.body.classList.add("doc-viewing-version");
     stage.scrollTop = 0;
   }
@@ -801,28 +837,9 @@ export async function startDoc(A, ctx) {
         return all ? null : 0;
       }
       const swap = (b, at, n) => {
-        // The new words take the style of the first one they replace (bold, a link, code).
-        const first = b.inl && sliceRuns(b.inl, at, at + 1)[0];
-        // A link whose words are its address (https://old.com/docs) follows its words when they change.
-        // (Only that one link, and only while its words are still a whole address.)
-        const group = (runs, link) => {
-          let pos = 0, i0 = -1;
-          for (let k = 0; k < runs.length; k++) { const len = runs[k].atom ? 1 : runs[k].text.length; if (pos <= at && at < pos + Math.max(1, len) && runs[k].link === link) { i0 = k; break; } pos += len; }
-          if (i0 < 0) return null;
-          let a = i0, z = i0;
-          while (a > 0 && runs[a - 1].link === link) a--;
-          while (z + 1 < runs.length && runs[z + 1].link === link) z++;
-          return [a, z];
-        };
-        const g0 = first?.link ? group(b.inl, first.link) : null;
-        const own = g0 && urlHref(plainRuns(b.inl.slice(g0[0], g0[1] + 1))) === first.link ? first.link : null;
-        if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, !w ? [] : first && !first.atom ? [{ ...first, text: w }] : w);
+        // (They take the style of the first one they replace: spliceRuns.)
+        if (b.inl) b.inl = spliceRuns(b.inl, at, at + n, w);
         else b.text = b.text.slice(0, at) + w + b.text.slice(at + n);
-        const g1 = own && w ? group(b.inl, own) : null;
-        if (g1) {
-          const now = plainRuns(b.inl.slice(g1[0], g1[1] + 1));
-          if (bareUrl(now) === now) b.inl = b.inl.map((r, k) => (k >= g1[0] && k <= g1[1] ? { ...r, link: urlHref(now) } : r));
-        }
         b.raw = null; b.dirty = true;
       };
       const words = (b) => (b.inl || b.type === "table" ? plainOf(b) : b.type === "code" ? b.text || "" : null);
@@ -954,6 +971,7 @@ export async function startDoc(A, ctx) {
         { label: "Wide page", checked: !!D.info.wide, disabled: !!A.readOnly, onSelect: () => setWide(!D.info.wide) },
         { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
         { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
+        ...(H.fullItem ? [H.fullItem] : []),
         ...(touchScreen() ? [] : ["-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => keys.list() }]),
       ] },
       "-",

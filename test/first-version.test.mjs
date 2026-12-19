@@ -40,6 +40,10 @@ const KINDS = {
     files: { "doc.json": { v: 1, title: "Teapots", tabs: [{ id: "t1", title: "Tab 1" }, { id: "t2", title: "Lids" }] }, "doc/t1.md": "Blue teapot\n", "doc/t2.md": "A lid\n" },
     change: (id, q) => ok("PUT", `${q}/doc/tabs/t1`, { markdown: "Red\n", as: "agent", name: "Helper" }),
   },
+  sheet: {
+    files: { "project/sheet.json": { v: 1, sheets: [{ id: "s1", name: "Teapots" }], locale: "en-US", timeZone: null, names: {} }, "project/sheets/s1.json": { cells: { A1: { v: "Blue teapot" } } } },
+    change: (id, q) => ok("POST", `${q}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Red"]] }] }),
+  },
 };
 
 for (const [type, k] of Object.entries(KINDS)) {
@@ -59,7 +63,8 @@ for (const [type, k] of Object.entries(KINDS)) {
     assert.equal((await ok("GET", `${q}/versions`)).length, 2);
     await ok("POST", `${q}/versions/${list[1].id}/restore`, {});
     for (const [rel, data] of Object.entries(was)) {
-      if (rel.endsWith(".json")) assert.deepEqual(JSON.parse(read(id, rel)).slides || JSON.parse(read(id, rel)).boards || JSON.parse(read(id, rel)).items || JSON.parse(read(id, rel)).tabs, JSON.parse(data).slides || JSON.parse(data).boards || JSON.parse(data).items || JSON.parse(data).tabs, rel);
+      const main = (d) => d.slides || d.boards || d.items || d.tabs || d.cells || d.sheets;
+      if (rel.endsWith(".json")) assert.deepEqual(main(JSON.parse(read(id, rel))), main(JSON.parse(data)), rel);
       else assert.equal(read(id, rel), data, rel);
     }
   });
@@ -77,7 +82,7 @@ test("renamed a moment before its first change, it is kept all the same", async 
 });
 
 test("a new one nobody wrote in has nothing to keep: its first edit is its first version", async () => {
-  for (const type of ["design", "whiteboard", "doc"]) {
+  for (const type of ["design", "whiteboard", "doc", "sheet"]) {
     const id = `new-${type}`, q = `/api/artifacts/${id}`;
     meta(id, type, { updatedAt: OLD });
     for (const [rel, data] of Object.entries(KINDS[type].files)) put(id, rel, data);

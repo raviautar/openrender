@@ -10,8 +10,8 @@ import { spawn } from "node:child_process";
 import { startServer, ROOT, ageLastVersion } from "./helpers.mjs";
 import { findBrowser } from "../lib/thumbs.mjs";
 import { docx, unzipStored } from "../lib/docx.mjs";
-import { parseDoc } from "../viewer/doc-md.js";
-import { plainText, outwardLinks } from "../viewer/doc-text.js";
+import { parseDoc, serializeDoc } from "../viewer/doc-md.js";
+import { plainText, outwardLinks, plainMarkdown } from "../viewer/doc-text.js";
 import { frameHtml } from "../viewer/doc-diagram.js";
 
 const CHART = "```chart\ntype: bar\ntitle: Signups by month\ncaption: From the sign-up form.\nid: ch1\n\nMonth,People\nJan,40\nFeb,60\n```";
@@ -61,6 +61,78 @@ test("Markdown out is the file as it was, so it comes back as the same blocks", 
   const md = (await out(base, "md")).body.toString();
   assert.equal(md, MD);
   assert.deepEqual(parseDoc(md).map((b) => b.type), ["h1", "p", "chart", "bullet", "bullet", "diagram", "h6"]);
+});
+
+test("a forced new page goes out to Markdown as the comment readers hide, however it was written, and a contents list with a depth goes", () => {
+  const out = serializeDoc(plainMarkdown(parseDoc("[[toc: 2]]\n\na\n\n\\newpage\n\nb\n\n<!-- pagebreak -->\n\nc\n\n---\n\nd\n")));
+  assert.equal(out.trim(), "a\n\n<!-- pagebreak -->\n\nb\n\n<!-- pagebreak -->\n\nc\n\n---\n\nd");
+});
+
+test("Markdown out reads as plain Markdown anywhere: dates and choices are words, the contents list and settings are gone; the doc keeps them", async () => {
+  const own = `[[toc]]
+
+Due @2026-12-10, [red]{color=#c0392b} and [[select: A | *B]]. {align=center}
+
+> [!tip] Careful
+
+| A | B |
+| --- | --- |
+| 1 | @2026-12-10 |
+{borders=rows width=full}
+
+- one {spacing=1.5}
+
+Set in. {indent=1}
+
+*  odd   spacing
+`;
+  const { base } = await newDoc("Plan", own);
+  assert.equal((await out(base, "md")).body.toString(), `# Plan
+
+Due Dec 10, 2026, red and B.
+
+> [!TIP]
+> Careful
+
+| A | B |
+| --- | --- |
+| 1 | Dec 10, 2026 |
+
+- one
+
+Set in.
+
+*  odd   spacing
+`);
+  assert.equal((await j("GET", `${base}/tabs/t1`)).v.markdown, own);
+});
+
+test("every tab as one Markdown file: the title, then each tab under its name, its headings below that", async () => {
+  const { base } = await newDoc("Plan", "# Plan\n\nIntro.\n\n## Goals\n\nMore.\n");
+  await j("POST", `${base}/tabs`, { title: "Notes" });
+  await j("PUT", `${base}/tabs/t2`, { markdown: "# Monday\n\n## Who\n\nAll.\n" });
+  await j("PUT", `${base}/tabs/t1`, { markdown: "# Plan\n\nIntro.\n\n## Goals\n\nMore.\n\n```\n# code\n```\n" });
+  const name = (await j("GET", base)).v.tabs[0].title;
+  assert.equal((await out(base, "md")).body.toString(), `# Plan\n\n## ${name}\n\nIntro.\n\n### Goals\n\nMore.\n\n\`\`\`\n# code\n\`\`\`\n\n## Notes\n\n### Monday\n\n#### Who\n\nAll.\n`);
+});
+
+test("every tab in one file: each tab's footnotes keep their own number and their own note", async () => {
+  const { base } = await newDoc("Plan", "One[^1] and[^1-2].\n\n[^1]: first\n\n[^1-2]: odd\n");
+  await j("POST", `${base}/tabs`, { title: "Notes" });
+  await j("PUT", `${base}/tabs/t2`, { markdown: "Two[^1].\n\n| a |\n| --- |\n| b[^x] |\n\n[^1]: second\n\n[^x]: third\n" });
+  const txt = (await out(base, "txt")).body.toString(), html = (await out(base, "html")).body.toString(), md = (await out(base, "md")).body.toString();
+  assert.match(txt, /One\[1\] and\[2\][\s\S]*Two\[3\][\s\S]*\[1\] first\n\[2\] odd\n\[3\] second/);
+  const ids = [...html.matchAll(/class="footnote" id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([ids.length, new Set(ids).size], [4, 4]);
+  for (const [, to] of html.matchAll(/fn-ref"><a href="#([^"]+)"/g)) assert.ok(ids.includes(to), to);
+  assert.ok(md.includes("Two[^1-3].") && md.includes("[^1-3]: second") && md.includes("b[^x]"), md);
+});
+
+test("a footnote in a table's cell is numbered in its turn in every file", async () => {
+  const md = "One[^a].\n\n| x |\n| --- |\n| y[^b] |\n\nTwo[^c].\n\n[^a]: A\n\n[^b]: B\n\n[^c]: C\n", { base } = await newDoc("Plan", md);
+  assert.match((await out(base, "txt")).body.toString(), /y\[2\][\s\S]*Two\[3\][\s\S]*\[2\] B\n\[3\] C/);
+  assert.deepEqual([...(await out(base, "html")).body.toString().matchAll(/<sup[^>]*>(?:<a[^>]*>)?(\w+)</g)].map((m) => m[1]), ["1", "2", "3", "1", "2", "3"]);
+  assert.deepEqual([...unzipStored((await out(base, "docx")).body)["word/document.xml"].toString().matchAll(/superscript"\/><\/w:rPr><w:t>(\w+)</g)].map((m) => m[1]), ["1", "2", "3", "1", "2", "3"]);
 });
 
 test("without a browser: HTML has the chart inline and the diagram's code; Word has both in words, nothing lost", async () => {

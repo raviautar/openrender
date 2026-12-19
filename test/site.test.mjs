@@ -181,3 +181,10 @@ test("the site's own policy header leaves every route that sends a render's file
   for (const p of ["/api/artifacts/x/files/project/a.html", "/api/artifacts/x/export", "/_blob/abc", "/a/x/files/project/a.html", "/a/x/v/v1/files/a.svg", "/a/x/_blob/abc"]) assert.equal(hit(p), false, p);
   for (const p of ["/", "/signin", "/renders", "/connect", "/a/x"]) assert.equal(hit(p), true, p);
 });
+
+test("what the site says of cookies, moving renders and SQLite is what the hosted service does", () => {
+  const words = fs.readFileSync(path.join(ROOT, "site", "lib", "pages.ts"), "utf8");
+  assert.doesNotMatch(words, /only cookies? keeps? you signed in\.|just sign-in cookies/);
+  assert.doesNotMatch(words, /They use the same formats/);
+  assert.match(words, /on your own machine, a SQLite database/);
+});

@@ -19,7 +19,7 @@
 // for one that was still on its way can come in with the old page's name on it.
 
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, isOrder } from "./sheet-ops.js";
+import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
 export class Lost extends Error {}      // the edit can't be placed; its message says why, for the person
@@ -177,7 +177,7 @@ export function never(refused, batches, book) {
     let at = 0;
     for (const p of b.parts || [{ id: b.id, n: b.ops.length }]) {
       let ops = b.ops.slice(at, (at += p.n));
-      try { const r = followOps(ops, moves, book); ops = r.ops; moves = r.moves; gone.push(...r.gone); } catch (e) {
+      try { const r = followOps(ops, moves, book); ops = r.ops; moves = r.moves; for (const a of r.gone) gone.push(a); } catch (e) {
         if (!(e instanceof Lost)) throw e;
         ops = [{ op: "lost", why: e.message, ops }];
       }
@@ -220,7 +220,7 @@ function followOp(op, { m, names, idOf, gone }) {
   if (m.back) { if (op.op !== "undo.deleted" && [op.sheet, op.fromSheet].some((s) => s != null && idOf(s) === m.sheet)) lost("its tab was deleted and put back meanwhile"); return [op]; }
   const name = m.from ?? names.get(m.sheet);
   if (name == null) return [op];
-  if (isSort(m)) return followSort(op, m, idOf, [...names.keys()][0]);
+  if (isSort(m)) return followSort(op, m, idOf, names);
   if (op.op.startsWith("undo.")) {
     const step = { undo: [op] };
     shiftSteps({ book: { sheets: [...names].map(([id, n]) => ({ id, name: n })) } }, [step], m);
@@ -283,7 +283,7 @@ function followOp(op, { m, names, idOf, gone }) {
     case "cells.set": {
       const p = parseAddr(String(op.at));
       if (!p || !Array.isArray(op.values)) return [op];
-      const size = rows ? op.values.length : Math.max(0, ...op.values.map((r) => r.length));
+      const size = rows ? op.values.length : widthOf(op.values);
       const groups = [];
       for (let i = 0; i < size; i++) {
         const to = index(p[k] + i);
@@ -345,16 +345,18 @@ function followOp(op, { m, names, idOf, gone }) {
       if (!rows && op.col != null && op.op.startsWith("filter.")) { const i = index(placeOf("cols", op.col)); if (i == null) return []; n.col = placeAs("cols", i, op.col); }
       return [n];
     }
+    case "freeze": return [op[axis] > at ? { ...op, [axis]: Math.min(rows ? 100 : 26, Math.max(at, op[axis] + count)) } : op];      // as frozen rows go along in shiftSheet
     default: return [op];
   }
 }
 
 // The same after someone sorted rows: what was about a row goes with it, also its own formulas, as they do in a sort.
 // What is about an area (a chart's cells, a filter, a table) stays with the area.
-function followSort(op, m, idOf, first) {
+function followSort(op, m, idOf, names) {
   const { at, count, c1, c2 } = m, to = inverse(m.order);
-  const on = (ref) => idOf(ref ?? first) === m.sheet;
-  if (op.op !== "cells.copy" && !on(op.sheet)) return [op];
+  const on = (ref) => idOf(ref ?? names.keys().next().value) === m.sheet;
+  const carried = (o, after) => (o.held ? { ...o, held: carryHeld(o.held, [m], after, op, names) } : o);
+  if (op.op !== "cells.copy" && !on(op.sheet)) return [carried(op, [m])];
   const inRows = (r) => r >= at && r < at + count, inside = (r, c) => inRows(r) && c >= c1 && c <= c2;
   const goes = (r) => (inRows(r) ? at + to[r - at] : r);
   const moved = (v, d) => (!d ? v : typeof v === "string" && v.startsWith("=") && v.length > 1 ? moveFormula(v, d, 0) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: moveFormula(v.f, d, 0) } : v);
@@ -412,7 +414,8 @@ function followSort(op, m, idOf, first) {
     case "rows.insert": case "rows.delete": case "undo.shift": case "undo.sort": case "sort": {
       const own = shiftOf(op, idOf);
       if (!own) return [op];
-      return pair(m, own).own.map((o) => (op.op === "sort" ? { ...op, at: o.at, c1: o.c1, c2: o.c2, order: o.order } : op.op === "undo.sort" ? { ...op, ...asUndo(o) } : op.op === "undo.shift" ? { ...op, at: o.at, count: o.count } : { ...op, at: placeAs("rows", o.at, op.at), count: Math.abs(o.count) }));
+      const r = pair(m, own);
+      return r.own.map((o) => (op.op === "sort" ? { ...op, at: o.at, c1: o.c1, c2: o.c2, order: o.order } : op.op === "undo.sort" ? { ...op, ...asUndo(o) } : op.op === "undo.shift" ? carried({ ...op, at: o.at, count: o.count }, r.moves) : { ...op, at: placeAs("rows", o.at, op.at), count: Math.abs(o.count) }));
     }
     default: return [op];
   }
