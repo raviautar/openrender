@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import net from "node:net";
 import {
   sniffDelimiter, parseCsv, rowsOfJson, checkRule, valuesFor, blanksOf, fetchText, isPrivateAddress, bindQuery, sqlitePath,
   runSource, loadSqlite, toCsv, parseAs,
@@ -257,6 +258,7 @@ test("the source route runs what the dashboard holds, not a source made up in th
     assert.equal((await call("POST", `${base}/source/web`, { source: { kind: "url", url: "http://127.0.0.1:9/b" } })).status, 200);
     assert.equal((await call("POST", `${base}/source/web`, { source: { kind: "url", url: "http://127.0.0.1:9@evil.example/b" } })).status, 403);
     assert.match((await call("POST", `${base}/source/web`, { source: { kind: "url", url: "http://127.0.0.1:10/b" } })).v.error, /Save it first/);
+    for (const url of ["http://127.0.0.1:9\t.evil.example/b", "http://127.0.0.1:9\n@evil.example/", "ht\ttp://evil.example/", "http:\\\\evil.example/", "http:/evil.example/", "http://{{h}}.example/"]) assert.equal((await call("POST", `${base}/source/web`, { params: { h: "evil" }, source: { kind: "url", url } })).status, 403, JSON.stringify(url));
     assert.equal((await call("POST", `${base}/source/pay`, { source: { kind: "file", name: "a.csv", format: "csv" }, text: "x\n1\n" })).v.rows.length, 1, "Edit file's Test");
     // A version and a draft run their own saved source, by name.
     const v1 = (await call("GET", `${base}/versions`)).v[0].id;
@@ -267,4 +269,10 @@ test("the source route runs what the dashboard holds, not a source made up in th
     assert.equal((await call("POST", `${base}/source/pay`, { from: v1 })).v.rows.length, 1);
     assert.equal((await call("POST", `${base}/source/__proto__`, { from: `draft:${d}` })).v.status, "missing");
   } finally { await S.stop(); }
+});
+
+test("a source that answers with a switch of protocols fails at once instead of hanging", async () => {
+  const s = net.createServer((c) => { c.on("error", () => {}); c.once("data", () => c.write("HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: x\r\n\r\n")); });
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  try { assert.equal((await runSource({ kind: "url", url: `http://127.0.0.1:${s.address().port}/` }, { env: { OPENRENDER_DATA_HOSTS: "127.0.0.1" }, timeout: 3000 })).status, "error"); } finally { s.close(); }
 });

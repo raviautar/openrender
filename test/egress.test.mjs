@@ -178,3 +178,25 @@ test("with an access token, our own exporter still gets in", async () => {
     assert.ok(!JSON.stringify(B.log()).includes(T));
   } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a hostile answer, port or body never takes the server down, hangs it or becomes a second request", async () => {
+  const seen = [];
+  const app = await listen((q, r) => { seen.push(q.url); q.resume(); r.end("app"); });
+  let say = "";
+  const bad = net.createServer((c) => { c.on("error", () => {}); c.once("data", () => c.end(say)); });
+  await new Promise((r) => bad.listen(0, "127.0.0.1", r));
+  const E = createEgress({ appPort: () => app.port, secret: "s", resolve: async () => [{ address: "127.0.0.1", family: 4 }] });
+  try {
+    const p = portOf(await E.args()), url = `http://bad.example:${bad.address().port}/`;
+    for (const line of ["HTTP/1.1 000 x", "HTTP/1.1 099 x", "HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade", "HTTP/1.1 200 OK\r\nbad header", "nonsense", "HTTP/1.1 999 x"]) {
+      say = `${line}\r\ncontent-length: 0\r\n\r\n`;
+      const r = await Promise.race([through(p, url).catch(() => ({ status: "cut" })), new Promise((r) => setTimeout(r, 3000, { status: "hung" }))]);
+      assert.notEqual(r.status, "hung", line);
+    }
+    for (const t of ["1.1.1.1:99999", "1.1.1.1:0", "1.1.1.1"]) assert.match(await tunnel(p, t), /400/, t);
+    const smuggle = `POST http://127.0.0.1:${app.port}/smuggled HTTP/1.1\r\nHost: x\r\n\r\n`;
+    await new Promise((done) => { const c = net.connect(p, "127.0.0.1", () => c.write(`GET http://127.0.0.1:${app.port}/one HTTP/1.1\r\nHost: 127.0.0.1:${app.port}\r\nConnection: close, content-length\r\nTransfer-Encoding: chunked\r\n\r\n${smuggle.length.toString(16)}\r\n${smuggle}\r\n0\r\n\r\n`)); c.on("data", () => {}).on("close", done).on("error", done); });
+    assert.deepEqual(seen, ["/one"]);
+    assert.equal((await through(p, `http://127.0.0.1:${app.port}/still`)).text, "app");
+  } finally { E.close(); bad.close(); await app.close(); }
+});
