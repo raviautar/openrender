@@ -1151,7 +1151,7 @@ export async function startDash(A, ctx = {}) {
     });
     d.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-a]");
-      if (!b) { if (e.target === d) d.close(); return; }
+      if (!b) { if (e.target === d) leave(); return; }
       if (b.dataset.a === "cancel") { d.close(); return; }
       if (b.dataset.a === "test") {
         out.textContent = "Testing…";
@@ -1176,6 +1176,9 @@ export async function startDash(A, ctx = {}) {
     });
     d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
     const words = () => ta.value !== original;
+    // a click beside the box or Escape: what was typed or uploaded isn't dropped without asking
+    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file are not saved.", confirm: "Close", danger: true })) d.close(); };
+    d.addEventListener("cancel", (e) => { if (e.target === d && words()) { e.preventDefault(); leave(); } });
     openFile = words;
     d.showModal();
     ta.focus();

@@ -602,6 +602,28 @@ test("a downloaded page holds its brand font and which filters each source uses"
 
 // ---------- what went wrong, said to the person
 
+test("Edit file: a click beside it or Escape asks before it drops what was typed", async () => {
+  const d = await board([html(WORDS)]);
+  const up = await csv(d.b, "towns.csv", "town,n\nKiel,1\n");
+  await d.write([{ op: "set", path: "datasets/towns", data: { title: "Towns", source: { kind: "file", url: up.url, name: up.name, format: "csv" } } }]);
+  const p = await openPage(d);
+  p.q("#dx-sources").click(); await sleep(50);
+  p.q('.dx-src[data-id="towns"]').click(); await sleep(50);
+  const edit = async () => { p.q('[data-a="edit"]').click(); return until(() => p.q(".dx-edit-text"), "the editor"); };
+  await edit();
+  p.q("dialog.dx-edit").click();
+  assert.ok(!p.q("dialog.dx-edit"), "nothing typed: it closes");
+  p.input(await edit(), "town,n\nKiel,2\n");
+  p.q("dialog.dx-edit").click();
+  await p.answer("Cancel"); await sleep(20);
+  assert.equal(p.q(".dx-edit-text")?.value, "town,n\nKiel,2\n", "beside it");
+  let held = false;
+  p.q("dialog.dx-edit").dispatchEvent({ type: "cancel", preventDefault() { held = true; } });
+  assert.ok(held, "Escape doesn't close it by itself");
+  await p.answer("Close"); await sleep(20);
+  assert.ok(!p.q("dialog.dx-edit"));
+});
+
 test("a script that throws, and what a source that loaded has to say, are in Sources", async () => {
   const d = await board([...(await sales()), html(`${REGION}<script>nothingHere();</script>`)]);
   net.fault = (m, u) => (/source\/sales/.test(u) ? { status: 200, body: { status: "ok", columns: ["amount"], rows: [{ amount: 1 }], message: "row 3 has more cells than the header" } } : null);
