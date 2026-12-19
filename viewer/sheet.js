@@ -894,6 +894,8 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
+    // a formula finished on the tab it pointed at: back to its own first
+    if (E.sid !== G.sid && G.model.sheets[E.sid]) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     let ok = true;
     if (!G.model.sheets[E.sid]) {
       if (text !== E.orig) toast(`Not saved: that tab was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 });
@@ -911,7 +913,6 @@ export async function startSheet(A, ctx) {
         if (ok) afterTyped(E.sid, E.r, E.c);
       }
     }
-    if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     focusSink();
     return ok;
@@ -947,6 +948,7 @@ export async function startSheet(A, ctx) {
     if (sid !== G.sid) return;
     const S = G.sheet();
     widen(S, r, c);
+    showLines(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
     const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
@@ -959,6 +961,14 @@ export async function startSheet(A, ctx) {
     if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
   }
   X.afterTyped = afterTyped;
+
+  // Text typed with a line break (Alt+Enter) wraps, in a row high enough for its lines when nobody sized that, as in Excel.
+  function showLines(S, r, c) {
+    const a = addr(r, c), cell = S.cells[a];
+    if (typeof cell?.v !== "string" || !cell.v.includes("\n") || cell.s?.wrap) return;
+    applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
+    if (S.rows?.[r + 1]?.h == null) applyMore([{ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }]);
+  }
 
   // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
   function widen(S, r, c) {

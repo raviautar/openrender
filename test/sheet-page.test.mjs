@@ -218,3 +218,23 @@ test("on a phone a submenu leaves its row in sight, and a comment's box stays ab
     assert.ok(parseFloat(sub.style.top) >= row.bottom || parseFloat(sub.style.left) >= row.right, `${sub.style.left} ${sub.style.top}`);
   } finally { Object.assign(globalThis, size); delete globalThis.visualViewport; await done(); }
 });
+
+test("a formula finished on another tab widens its own column, and its text's second line shows", async () => {
+  await open([{ op: "sheet.add", id: "s2", name: "Two" }, { op: "cells.format", range: "A1", fmt: "#,##0.00" }]);
+  const sheet = async () => (await (await fetch(p.at)).json()).sheets.s1;
+  shown("A1");
+  key($(".sx-sink"), "=");
+  click('.sx-tab[data-sid="s2"]', "pointerdown");
+  assert.equal(p.page.agentView.sid(), "s2");
+  $(".sx-editor textarea").value = "=123456789012+0";
+  key($(".sx-editor textarea"), "Enter");
+  await until(async () => (await sheet()).cols.A?.w > 92);
+  assert.equal(p.page.agentView.sid(), "s1");
+  type("B2", "one\ntwo");
+  await until(async () => (await sheet()).rows["2"]?.h > 23);
+  assert.deepEqual((await sheet()).cells.B2, { v: "one\ntwo", s: { wrap: "wrap" } });
+  p.page.history.undo();
+  await until(async () => !(await sheet()).cells.B2);
+  assert.deepEqual((await sheet()).rows, {});
+  await done();
+});
