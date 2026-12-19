@@ -645,3 +645,26 @@ test("hosted: an upload named by its id alone is found in a render this instance
   await one.close();
   await two.close();
 });
+
+test("hosted: home's live cards, all asked for at once from a fresh instance, leave every render whole", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h23") }), ctx = { supabase: A.client, user: A.user }, ids = [];
+  for (const title of ["One", "Two", "Three"]) {
+    const d = await one.create(A.client, A.user, { kind: "design", title });
+    ids.push(d.id);
+    const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title }, html: `<h1>${title}</h1>\n` }];
+    assert.equal((await one.handle(req("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops }), ctx)).status, 200);
+    for (let i = 0; i < 8; i++) await one.handle({ method: "PUT", url: `http://localhost:3000/api/artifacts/${d.id}/files/project/assets/p${i}.png`, headers: {}, body: Buffer.concat([Buffer.from([137, 80, 78, 71, 0, 255, i]), crypto.randomBytes(200000)]) }, ctx);
+  }
+  for (let round = 0; round < 3; round++) {
+    const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, `h24-${round}`) });
+    const cards = await Promise.all(ids.map((id) => fresh.handle(req("GET", `/a/${id}/files/project/Home.dc.html`), ctx)));
+    assert.deepEqual(cards.map((r) => r.status), [200, 200, 200]);
+    for (const id of ids) assert.equal((await fresh.handle(req("GET", `/api/artifacts/${id}/canvas`), ctx)).status, 200, "it opens with its boards");
+    assert.equal((await fresh.handle(req("POST", `/api/artifacts/${ids[round]}/comments`, { text: "hi" }), ctx)).status, 201);
+    const { files } = (await A.client.from("renders").select("content").eq("id", ids[round]).single()).data.content;
+    assert.ok(files["project/Home.dc.html"] && files["project/canvas.json"], Object.keys(files).join());
+    await fresh.close();
+  }
+  for (const id of ids) await one.purge(A.client, A.user, id);
+  await one.close();
+});
