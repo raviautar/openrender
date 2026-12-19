@@ -197,7 +197,8 @@ export function createSide(X) {
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
     X.undoToast("Chart added");
   }
-  // the chart's settings: type, range, title, legend, stacked
+  // the chart's settings: type, range, title, legend, stacked, hidden rows
+  const STACKS = ["bar", "column", "stacked", "area"];
   function chartSettings(id) {
     const ch = chartsOf().find((c) => c.id === id);
     if (!ch) return;
@@ -209,16 +210,18 @@ export function createSide(X) {
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
-      <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${["bar", "column", "stacked"].includes(ch.type) ? "" : "disabled"}>Stacked</label>`;
+      <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
+      <label class="ck"><input type="checkbox" name="hidden" ${ch.hidden ? "checked" : ""}>Show hidden rows and columns</label>`;
     document.body.append(p);
     const set = (patch) => { if (G.readOnly) return; apply([{ op: "chart.update", chart: id, ...patch }]); };
     p.addEventListener("change", (e) => {
       const n = e.target.name;
-      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !["bar", "column", "stacked"].includes(e.target.value); }
+      if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
       if (n === "legend") set({ legend: e.target.checked });
-      if (n === "stacked") set({ stacked: e.target.checked });
+      if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
+      if (n === "hidden") set({ hidden: e.target.checked });
     });
     p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape") { p.remove(); X.focusSink(); } });
     p.querySelector("[data-x]").addEventListener("click", () => { p.remove(); X.focusSink(); });

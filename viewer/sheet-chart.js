@@ -3,8 +3,8 @@
 // series names when its first row is text, dates or years, and a first column of labels when that column is. Rows picked
 // one by one, and rows under a row of dates, are a series each. Axis steps are round numbers (1, 2, 2.5, 5 times a power of ten).
 
-import { addr, colName } from "./sheet-formula.js";
-import { lastDataRow, filteredRows } from "./sheet-ops.js";
+import { addr, colName, colIndex } from "./sheet-formula.js";
+import { lastDataRow, filteredRows, foldedLines } from "./sheet-ops.js";
 import { isDateFormat, isPercentFormat } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
@@ -42,7 +42,8 @@ const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(
 
 // {labels: [text], series: [{name, values: [number|null], vec, col}], vecs, head, labelCol, corner, xNumbers?: [number],
 // missing?} from the cells as shown. range: a range as text, or the chart ({range, head?, labels?, byRows?}).
-// hidden: rows of the chart's own sheet a filter hides, left out as a spreadsheet leaves them out. sheet: the sheet's
+// hidden: rows of the chart's own sheet a filter hides, left out as a spreadsheet leaves them out, and so are rows and
+// columns hidden by hand or in a closed group, unless the chart has hidden: true (the names and labels stay). sheet: the sheet's
 // model, to leave out total rows at the bottom (rows that add up the rows above), as sorting keeps them at the bottom.
 // sheets: every sheet's model by id, for the rows hidden on another sheet and its total rows. own: by what its reader
 // sees of it (its `mine`), not by the filters everyone sees.
@@ -100,12 +101,25 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       if (!labelCol && chart.type !== "scatter") labelCol = (runs(filled.map((i) => val(first, i))) || (head && filled.length > 0 && YEAR.test(txt(first, 0)) && filled.every((i) => isYear(val(first, i))))) && filled.every((i) => /^\d{4}$/.test(txt(first, i).trim()));
     }
   }
-  const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show, own ? sheets[first.sid].mine : null) : null;
+  const gone = new Map();        // sheet -> {rows, cols}: what of it doesn't show
+  const goneOn = (id) => {
+    if (gone.has(id)) return gone.get(id);
+    const S = id === sid ? sheet ?? sheets?.[id] : sheets?.[id], out = { rows: new Set((id === sid ? hidden : hidden && S ? filteredRows(S, id, engine.show, own ? S.mine : null) : null) || []), cols: new Set() };
+    if (S && !chart.hidden) {
+      for (const [k, r] of Object.entries(S.rows || {})) if (r?.hidden) out.rows.add(Number(k) - 1);
+      for (const [k, c] of Object.entries(S.cols || {})) if (c?.hidden) out.cols.add(colIndex(k));
+      for (const axis of ["rows", "cols"]) for (const k of foldedLines(S, axis, own ? S.mine?.folds : null)) out[axis].add(k);
+    }
+    gone.set(id, out);
+    return out;
+  };
+  const [line, across] = byRows ? ["cols", "rows"] : ["rows", "cols"], hid = goneOn(first.sid)[line];
   const rowsIn = [];
-  for (let i = i0; i < n; i++) if (!hid || !hid.has(first.at[i])) rowsIn.push(i);
+  for (let i = i0; i < n; i++) if (!hid.has(first.at[i])) rowsIn.push(i);
   const labels = rowsIn.map((i) => (labelCol ? txt(first, i) : String(i - i0 + 1)));
   const series = [];
   for (const vec of labelCol ? vecs.slice(1) : vecs) {
+    if (goneOn(vec.sid)[across].has(vec.k) && !(vec === first && chart.type === "scatter")) continue;
     const values = rowsIn.map((i) => { const v = val(vec, i); return typeof v === "number" ? v : typeof v === "boolean" ? Number(v) : null; });
     if (!values.some((v) => v != null)) continue;
     // a range from under the names: the word right above the numbers (before them, for a row) names them all the same

@@ -28,3 +28,30 @@ test("a first row with a word among its numbers is data, and one with words and 
   assert.deepEqual([d.head, d.labels, d.series.map((s) => s.values)], [false, ["North", "South"], [[null, 2], [3, 4]]]);
   assert.deepEqual(series(data(sheet([["Region", "Sales", 2025], ["N", 1, 2], ["S", 3, 4]]), { range: "A1:C3", type: "bar" })), { Sales: [1, 3], 2025: [2, 4] });
 });
+
+test("rows and columns hidden by hand or in a closed group stay out of a chart, unless it shows hidden data", () => {
+  const m = sheet([["Who", "x", "y"], ["a", 1, 10], ["b", 50, 20], ["c", 3, 30]], { op: "rows.hide", at: 3, count: 1, hidden: true });
+  const ch = { range: "A1:C4", type: "bar" };
+  assert.deepEqual([data(m, ch).labels, series(data(m, ch))], [["a", "c"], { x: [1, 3], y: [10, 30] }]);
+  assert.deepEqual(data(m, { ...ch, hidden: true }).labels, ["a", "b", "c"]);
+  applySheetOps(m, [{ op: "cols.hide", at: "C", hidden: true }]);
+  assert.deepEqual(series(data(m, ch)), { x: [1, 3] });
+  applySheetOps(m, [{ op: "rows.hide", at: 3, count: 1, hidden: false }, { op: "rows.group", at: 2, count: 2 }, { op: "rows.fold", at: 2, closed: true }]);
+  assert.deepEqual(data(m, ch).labels, ["c"]);
+});
+
+test("a filter counts for series in rows too, and the row of names stays", () => {
+  const m = sheet([["Who", "Jan", "Feb"], ["A", 1, 2], ["B", 3, 4], ["C", 5, 6]], { op: "table.add", id: "t1", range: "A1:C4" }, { op: "filter.set", table: "t1", col: "A", values: ["A", "C"] });
+  const d = data(m, { range: "A1:C4", type: "line", byRows: true });
+  assert.deepEqual([d.labels, series(d)], [["Jan", "Feb"], { A: [1, 2], C: [5, 6] }]);
+});
+
+test("a chart's own settings last: hidden data shown, stacked to 100%, to Excel and back", () => {
+  const m = sheet([["Who", "x", "y"], ["a", 1, 10], ["b", 50, 20], ["c", 3, 30]], { op: "chart.add", id: "c1", type: "area", range: "A1:C4", stacked: "percent", hidden: true }, { op: "chart.add", id: "c2", type: "bar", range: "A1:C4" }, { op: "rows.hide", at: 3, count: 1, hidden: true });
+  const [a, b] = normalizeSheet(JSON.parse(JSON.stringify(m.sheets.s1))).charts;
+  assert.deepEqual([a.stacked, a.hidden, b.stacked, b.hidden], ["percent", true, undefined, undefined]);
+  const back = Object.values(readXlsx(xlsx(m, { engine: createEngine(m) })).sheets)[0].charts;
+  assert.deepEqual(back.map((c) => [c.hidden, c.range]), [[true, "A1:C4"], [undefined, "A1:C4"]]);
+  applySheetOps(m, [{ op: "chart.update", chart: "c1", hidden: false, stacked: true }]);
+  assert.deepEqual([m.sheets.s1.charts[0].stacked, m.sheets.s1.charts[0].hidden], [true, undefined]);
+});
