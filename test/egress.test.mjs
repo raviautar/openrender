@@ -197,6 +197,8 @@ test("a hostile answer, port or body never takes the server down, hangs it or be
     const smuggle = `POST http://127.0.0.1:${app.port}/smuggled HTTP/1.1\r\nHost: x\r\n\r\n`;
     await new Promise((done) => { const c = net.connect(p, "127.0.0.1", () => c.write(`GET http://127.0.0.1:${app.port}/one HTTP/1.1\r\nHost: 127.0.0.1:${app.port}\r\nConnection: close, content-length\r\nTransfer-Encoding: chunked\r\n\r\n${smuggle.length.toString(16)}\r\n${smuggle}\r\n0\r\n\r\n`)); c.on("data", () => {}).on("close", done).on("error", done); });
     assert.deepEqual(seen, ["/one"]);
+    for (const m of ["DELETE", "OPTIONS", "POST"]) await new Promise((done) => { const c = net.connect(p, "127.0.0.1", () => c.write(`${m} http://127.0.0.1:${app.port}/${m} HTTP/1.1\r\nHost: 127.0.0.1:${app.port}\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n${smuggle.length.toString(16)}\r\n${smuggle}\r\n0\r\n\r\n`)); c.on("data", () => {}).on("close", done).on("error", done); });
+    assert.deepEqual(seen, ["/one", "/DELETE", "/OPTIONS", "/POST"]);
     assert.equal((await through(p, `http://127.0.0.1:${app.port}/still`)).text, "app");
   } finally { E.close(); bad.close(); await app.close(); }
 });

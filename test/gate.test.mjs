@@ -234,6 +234,22 @@ test("a file deleted or closed to us while it is being sent never takes the serv
   assert.equal((await ask("GET", "/api/info")).status, 200);
 });
 
+test("a file saved again while it is read comes whole, as it was or as it is, and the connection stays sound", async () => {
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 8 }), p = `/a/${id}/files/assets/swap.txt`, put = (n) => ask("PUT", `/api/artifacts/${id}/files/assets/swap.txt`, { body: "x".repeat(n) });
+  await put(1);
+  let odd = 0;
+  const get = () => new Promise((resolve) => {
+    http.get({ host: "127.0.0.1", port, path: p, agent, timeout: 3000, headers: { host: `127.0.0.1:${port}` } }, (r) => { let n = 0; r.on("data", (d) => { n += d.length; }).on("end", () => { if (r.statusCode !== 200 || n !== Number(r.headers["content-length"]) || ![1, 5000].includes(n)) odd++; resolve(); }).on("error", () => { odd++; resolve(); }); })
+      .on("timeout", function () { this.destroy(); }).on("error", () => { odd++; resolve(); });
+  });
+  for (let i = 0; i < 60; i++) await Promise.all([put(i % 2 ? 1 : 5000), ...Array.from({ length: 8 }, get)]);
+  agent.destroy();
+  assert.equal(odd, 0);
+  await ask("PUT", `/api/artifacts/${id}/files/assets/empty.txt`, { body: "" });
+  const e = await ask("GET", `/a/${id}/files/assets/empty.txt`);
+  assert.deepEqual([e.status, e.headers["content-length"], e.text], [200, "0", ""]);
+});
+
 test("a forwarded port that is listed works for its own pages; settings written loosely are understood", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-gate-"));
   const app = createApp({ root: ROOT, dataDir: dir, canvasesDir: path.join(dir, "none"), watch: false, browser: null, env: { OPENRENDER_ALLOWED_HOSTS: "localhost:8080, https://lab.example.test/", OPENRENDER_PUBLIC_URL: "render.example.test" } });
@@ -309,6 +325,7 @@ test("an access token: everyone shows it, a browser once; frames get files by a 
     assert.equal((await go("GET", `/a/${made.id}/files/artifact.json`, { headers: { cookie: c2 } })).status, 401);
     assert.equal((await go("GET", `/a/${made.id}/files/fonts/x.woff2`, { headers: framed() })).status, 404, "a frame's font comes without any cookie: not refused");
     assert.equal((await go("GET", `/a/${made.id}/files/assets/a.png`, { headers: framed() })).status, 401);
+    for (const p of ["/_blob/a/x.woff2", `/a/${made.id}/_blob/0123456789abcdef0123456789abcdef/x.woff2`, "/api/artifacts/x.woff2"]) assert.equal((await go("GET", p, { headers: framed() })).status, p.startsWith("/api/") ? 403 : 401, p);
     assert.equal((await go("GET", "/api/artifacts", { headers: { cookie: c1, ...evil() } })).status, 403, "the cookie doesn't help another site");
   } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   assert.throws(() => accessToken({ OPENRENDER_ACCESS_TOKEN: "short" }), /too short/);
