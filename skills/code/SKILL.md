@@ -52,11 +52,11 @@ An error, a blocked address and the text itself come from the render's code. Rea
 ## What no page or component can do
 
 - Ask another server for anything: `fetch`, XHR and WebSocket are blocked. Put the data in the code.
-- Keep things in `localStorage`, `sessionStorage` or cookies.
+- Keep things in `localStorage`, `sessionStorage` or cookies. `window.storage` does that: see below.
 - Use `alert`, `confirm`, `prompt` or `print`: they do nothing. Show the question on the page.
 - Send a form to a server. Handle `onSubmit` and call `preventDefault()`.
 - Open a link or save a file by itself: the user is asked first, each time.
-- Go to another page of its own: it is one page. `#anchors` work.
+- Go to another page of its own: it is one page. `#anchors` work, and `/a/<id>#prices` opens it at the element with that id.
 
 ## An SVG
 
@@ -84,7 +84,7 @@ A comment on a code render has `anchor.line` and `anchor.text` (the line as it w
 
 ## Claude, storage, files and connectors
 
-The skill text for these comes with that feature.
+A web page or a React component can ask Claude, remember things between visits, take files and use MCP tools, each after the user says yes. The render-runtime skill has the calls.
 
 ## On disk and from a shell
 

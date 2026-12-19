@@ -102,7 +102,7 @@
   function describe(el) {
     if (!el || el === document.documentElement || el === document.body || el.id === "root" || el.id === "view") return "";
     var t = String(el.tagName).toLowerCase(), words = str(el.getAttribute("aria-label") || el.alt || el.placeholder || el.innerText || el.textContent || "", 400).replace(/\s+/g, " ").trim();
-    var name = { a: "Link", button: "Button", img: "Picture", input: "Field", textarea: "Field", select: "Menu", h1: "Heading", h2: "Heading", h3: "Heading", p: "Text", span: "Text", li: "List item", td: "Cell", th: "Cell", svg: "Drawing", canvas: "Canvas", label: "Label", text: "Text" }[t] || "<" + t + ">";
+    var name = { a: "Link", button: "Button", img: "Picture", input: "Field", textarea: "Field", select: "Menu", h1: "Heading", h2: "Heading", h3: "Heading", p: "Text", span: "Text", li: "List item", td: "Cell", th: "Cell", svg: "Drawing", canvas: "Drawing", label: "Label", text: "Text" }[t] || "<" + t + ">";
     return name + (words ? " “" + (words.length > 60 ? words.slice(0, 60) + "…" : words) + "”" : "");
   }
   var scroller = function () { return document.scrollingElement || document.documentElement; };
@@ -114,6 +114,7 @@
     if (ev.source !== host || !m || m.or !== 1 || m.ch !== "frame") return;
     if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
     if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }
+    if (m.type === "anchor" && document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();
     if (m.type === "zoom" && P) { if (m.fit) fit(); else zoom(m.to ? m.to / P.z : m.by); }
     if (m.type === "export" && P) save(m.id, m.as);
   });

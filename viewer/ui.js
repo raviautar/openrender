@@ -500,7 +500,9 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
 
 // ---------- confirm dialog: resolves true or false
 
-export function confirmDialog({ title, body = "", confirm = "OK", danger = false }) {
+// careful: the question comes from a render's code, at a moment it chose. Cancel has the focus and yes waits a moment, so a
+// key or a click meant for the render can't answer it.
+export function confirmDialog({ title, body = "", confirm = "OK", danger = false, careful = false }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.className = "oa-dialog";
@@ -518,7 +520,8 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
     d.addEventListener("close", () => { d.remove(); resolve(answer); });
     d.showModal();
     // A dialog that throws something away waits on Cancel: Enter or a stray key keeps things as they are.
-    d.querySelector(danger ? '[value="no"]' : '[value="yes"]').focus();
+    d.querySelector(danger || careful ? '[value="no"]' : '[value="yes"]').focus();
+    if (careful) { const yes = d.querySelector('[value="yes"]'); yes.disabled = true; setTimeout(() => { yes.disabled = false; }, 700); }
   });
 }
 
