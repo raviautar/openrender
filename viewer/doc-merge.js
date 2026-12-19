@@ -38,7 +38,7 @@ function eq(a, b) {
 }
 const isNone = (v) => v == null || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
 // How a block was written, not what it says.
-const ASIDE = new Set(["id", "raw", "dirty", "fromSrc", "kidCount"]);
+const ASIDE = new Set(["id", "raw", "snug", "dirty", "fromSrc", "kidCount"]);
 // Two blocks say the same.
 export function sameBlock(a, b) {
   if (a === b) return true;

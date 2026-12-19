@@ -8,7 +8,7 @@ import { parseDoc, serializeDoc, docHtml, readText, plainOf } from "../viewer/do
 const fresh = (blocks) => blocks.map((b) => ({ ...b, raw: null }));
 const canon = (md) => serializeDoc(fresh(parseDoc(md)));
 // What a block says, without its source.
-const said = (b) => { const { raw, fromSrc, kidCount, pad, id, dirty, ...x } = b; return JSON.parse(JSON.stringify(x)); };
+const said = (b) => { const { raw, snug, fromSrc, kidCount, pad, id, dirty, ...x } = b; return JSON.parse(JSON.stringify(x)); };
 const saidAll = (md) => parseDoc(md).map(said);
 const para = (inl) => [{ type: "p", inl, indent: 0, attrs: {} }];
 const table = (...rows) => ({ type: "table", rows, aligns: rows[0].map(() => ""), header: true, borders: "all", width: "", indent: 0 });

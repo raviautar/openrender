@@ -278,7 +278,7 @@ export function createEditor(root, opts = {}) {
       if (!LIST_TYPES.includes(b.type) && b.type !== "toggle") { count.length = 0; prevType.length = 0; continue; }
       count.length = lvl + 1; prevType.length = lvl + 1;
       if (b.type === "number") {
-        if (prevType[lvl] !== "number") count[lvl] = (b.start || 1) - 1;
+        if (prevType[lvl] !== "number") count[lvl] = (b.start ?? 1) - 1;
         count[lvl] = (count[lvl] || 0) + 1;
         const label = numLabel(count[lvl], lvl);
         E.numLabels.set(b.id, label);
@@ -716,7 +716,7 @@ export function createEditor(root, opts = {}) {
       if (nt === "check") p.checked = false;
       if (nt === "toggle") p.open = true;
       // A numbered list counting from 5 still counts from 5.
-      if (b.start) { p.start = b.start; delete b.start; }
+      if (b.start != null) { p.start = b.start; delete b.start; }
       replaceBlocks(i, 0, [p]); reconcile(); numberAll();
       if (E.els.get(p.id)?.classList.contains("hidden")) reveal(indexOf(p.id));
       caret(b.id, 0);
