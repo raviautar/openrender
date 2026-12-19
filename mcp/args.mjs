@@ -9,7 +9,7 @@
 // Other names agents use, by the argument they mean. Taken only when the tool has that argument, doesn't have the
 // other name, and the argument itself wasn't given.
 const ALSO = {
-  id: ["artifact_id", "artifact", "render_id", "render", "doc_id", "document_id", "deck_id", "sheet_id", "spreadsheet_id", "workbook_id", "design_id", "canvas_id", "whiteboard_id", "dashboard_id", "design_system_id", "system_id", "code_id"],
+  id: ["artifact_id", "artifact", "render_id", "render", "doc_id", "document_id", "deck_id", "sheet_id", "spreadsheet_id", "workbook_id", "design_id", "canvas_id", "whiteboard_id", "dashboard_id", "design_system_id", "system_id", "code_id", "motion_id", "animation_id"],
   title: ["name", "artifact_title", "artifact_name", "new_title"],
   name: ["title", "new_name", "page_name", "board_name", "board"],
   html: ["content", "markup", "code"],
@@ -25,6 +25,7 @@ const ALSO = {
   values: ["cells", "rows", "data"], fmt: ["format", "number_format"],
   edits: ["changes"], ops: ["operations"], items: ["elements"], ids: ["items", "item_ids"],
   notes: ["speaker_notes"], points: ["bullets"],
+  motion: ["file", "animation", "json", "content"], scenes: ["scene", "scene_id"], times: ["time", "t", "at", "seconds"],
   layout: ["template"], theme_css: ["css", "theme"],
   resolve: ["resolved"],
 };

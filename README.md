@@ -101,6 +101,8 @@ node server.mjs          # http://localhost:4321  (or: node server.mjs 5000)
 
 **Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG or a Mermaid diagram. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 
+**Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and your own sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, and your browser makes the MP4 or GIF.
+
 ## How it works
 
 ```mermaid

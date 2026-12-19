@@ -20,6 +20,7 @@ import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
 import { RUNTIME_TOOLS, makeRuntimeTools } from "./runtime-tools.mjs";
 import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
+import { MOTION_TOOLS, makeMotionTools, motionFile, motionBrief, warned } from "./motion-tools.mjs";
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
@@ -42,8 +43,9 @@ const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).j
 
 export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
 export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
-const TYPES = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system", "code"];
+const TYPES = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system", "code", "motion"];
 const BOARD_GAP = 80;                         // between boards in a row
+const MOTION_PATH = /^(\.?\/)*project\/+motion\.json$/i;
 const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 // ---------- schemas
@@ -83,20 +85,21 @@ export const TOOLS = [
     name: "list_artifacts",
     description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. To find one by what it says: search_artifacts.",
     inputSchema: obj({
-      type: str("design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code."),
+      type: str("design, whiteboard, doc, slides, sheet, data (a dashboard), design-system, code or motion (an animation)."),
       folder: str("A folder's id or name."),
       limit: px,
     }),
   },
   {
     name: "create_artifact",
-    description: "Make an artifact and get its id and link. Give the user the link right away: they watch it fill. Types: design (artboards on a canvas: screens, web pages), whiteboard, doc (Markdown in tabs), slides (one HTML file each), sheet (cells and formulas), dashboard (numbers, charts and tables over datasets), design-system (a brand's tokens, components and assets, which others can use), code (a web page, React component, SVG, Mermaid diagram or code file; create_code makes and writes it in one call).",
+    description: "Make an artifact and get its id and link. Give the user the link right away: they watch it fill. Types: design (artboards on a canvas: screens, web pages), whiteboard, doc (Markdown in tabs), slides (one HTML file each), sheet (cells and formulas), dashboard (numbers, charts and tables over datasets), design-system (a brand's tokens, components and assets, which others can use), code (a web page, React component, SVG, Mermaid diagram or code file; create_code makes and writes it in one call), motion (a short animation made of scenes).",
     inputSchema: obj({
-      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid"], description: "data is dashboard; html, react, svg and mermaid are code of that kind." },
+      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"], description: "data is dashboard; html, react, svg and mermaid are code of that kind." },
       title: { type: "string" },
       kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "code: its kind." },
       language: str("code: a code file's language (python, .py)."),
-      design_system: { type: ["string", "null"], description: "design, slides: the design system to use. The user's default when left out; null for none." },
+      motion: { type: "object", description: "motion: the file to start with, as in write_motion." },
+      design_system: { type: ["string", "null"], description: "design, slides, motion: the design system to use. The user's default when left out; null for none." },
     }, ["type"]),
   },
   {
@@ -249,6 +252,7 @@ export const TOOLS = [
   ...DS_TOOLS,
   ...RUNTIME_TOOLS,
   ...CODE_TOOLS,
+  ...MOTION_TOOLS,
   ...HOME_TOOLS,
   ...FILE_TOOLS,
   {
@@ -502,7 +506,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       let list = await client.call("GET", "/api/artifacts");
       const all = list.length;
       if (type) {
-        const want = { dashboard: "data", deck: "slides", slide: "slides", spreadsheet: "sheet", document: "doc" }[String(type).toLowerCase()] || String(type).toLowerCase().replace(/[\s_]+/g, "-");
+        const want = { dashboard: "data", deck: "slides", slide: "slides", spreadsheet: "sheet", document: "doc", animation: "motion" }[String(type).toLowerCase()] || String(type).toLowerCase().replace(/[\s_]+/g, "-");
         if (!TYPES.includes(want)) throw new ToolError(`no type ${JSON.stringify(type)}; the types are ${TYPES.join(", ")}`);
         list = list.filter((a) => a.type === want);
       }
@@ -521,8 +525,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       })));
     },
 
-    async create_artifact({ type, title, kind, language, design_system: system }) {
+    async create_artifact({ type, title, kind, language, motion, design_system: system }) {
       need(type, "type");
+      if (type === "animation") type = "motion";
+      if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
+      const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
@@ -530,6 +537,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
         return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with write_code and this hash as base." });
+      }
+      if (a.type === "motion") {
+        let m = await client.call("GET", `/api/artifacts/${enc(a.id)}/motion`);
+        if (file) {
+          try { m = await client.call("PUT", `/api/artifacts/${enc(a.id)}/motion`, { motion: file, base: m.hash, as: "agent", name: agent() || "Agent", client: "mcp" }); } catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its file wasn't written: ${e.message}. Write it with write_motion.`); }
+        }
+        return pretty({ id: a.id, type: a.type, title: a.title, base: seen.wrote(a.id, "project/motion.json", m.hash), ...(file ? { length: m.length, scenes: m.scenes } : {}), ...(m.warnings ? { warnings: warned(m.warnings) } : {}), ...(a.designSystem ? { designSystem: a.designSystem, build_with: "Its colours and type come from this design system: var(--ground), var(--ink), var(--muted), var(--accent), fonts heading and body, and every other name get_motion lists." } : {}), url: artifactLink(a.id), tell: `Give the user this link; the page updates live while you work. ${file ? "Look at it with look_at and times." : "Write it with write_motion; the motion skill says how."}` });
       }
       if (system && a.designSystem !== system) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: system });      // a server that makes renders its own way
       return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens and type classes.` } : {}), tell: "Give the user this link; the page updates live while you work." });
@@ -565,6 +579,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
           const c = await client.call("GET", `/api/artifacts/${enc(aid)}/code`);
           out.code = { kind: c.kind, language: c.language, lines: linesIn(c.text), hash: c.hash, version: c.version, read: "get_code gives the text" };
         } catch {}
+      }
+      if (a.type === "motion") {
+        try { out.motion = motionBrief(await client.call("GET", `/api/artifacts/${enc(aid)}/motion`)); } catch {}
       }
       if (a.type === "sheet") {
         try { out.sheet = { ...(await client.call("GET", `/api/artifacts/${enc(aid)}/sheet/info`)), read: "get_sheet shows a sheet's values" }; } catch {}
@@ -641,6 +658,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       need(aid, "id"); need(path, "path");
       if (local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
       if (local != null && content != null) throw new ToolError("give content or from, not both");
+      if (MOTION_PATH.test(path) && (await getArtifact(aid)).type === "motion") throw new ToolError("Nothing was written: an animation is changed with edit_motion, or written whole with write_motion, which keep the user's edits. write_file puts its pictures, sounds and fonts in assets/");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
       const body = local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
@@ -665,6 +683,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const a = await getArtifact(aid);
       if (a.type === "doc" && /\.md$/.test(path)) throw new ToolError("a doc's text is changed with edit_doc");
       if (a.type === "code") throw new ToolError("a code render is changed with edit_code");
+      if (a.type === "motion" && MOTION_PATH.test(path)) throw new ToolError("an animation is changed with edit_motion");
       if (a.type === "design-system" && !path.startsWith("project/")) path = `project/${path}`;
       for (let tries = 0; ; tries++) {
         const cur = await readBytes(aid, path);
@@ -850,6 +869,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeMotionTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.
   async function systemNote(a) {

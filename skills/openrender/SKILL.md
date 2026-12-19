@@ -1,26 +1,26 @@
 ---
 name: openrender
-description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, SVGs, Mermaid diagrams, code files) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
+description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, SVGs, Mermaid diagrams, code files, short animations) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
 ---
 
 # OpenRender
 
-OpenRender keeps artifacts as files on the user's machine and shows them in the browser. Every write shows on the user's open page at once, and they edit the same artifact by hand. This is the loop every type shares. Read the type's own skill too: design, whiteboard, docs, slides, sheets, data (dashboards), design-system, code, and comments for comments and chat.
+OpenRender keeps artifacts as files on the user's machine and shows them in the browser. Every write shows on the user's open page at once, and they edit the same artifact by hand. This is the loop every type shares. Read the type's own skill too: design, whiteboard, docs, slides, sheets, data (dashboards), design-system, code, motion (animations), and comments for comments and chat.
 
 ## The loop
 
 1. Find it (`search_artifacts {query}` by the words in it, `list_artifacts {type}`) or make it (`create_artifact {type, title}`, `create_code` for code). Both give you the link.
 2. Give the user the link before you build: they watch.
 3. Build with the type's tools.
-4. Look at it: `look_at {id}` gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc or a code render, as the user sees it. Fix what's cut off, crowded, empty or ugly, and look again.
+4. Look at it: `look_at {id}` gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc or a code render, as the user sees it, and of an animation at the `times` you name. Fix what's cut off, crowded, empty or ugly, and look again.
 5. Say in a line or two what changed, and give the link. `open_url {id, page | board}` links to a part; `play: true` plays a board.
 
 ## Read before every change
 
-The user edits while you work, and other agents may too: `get_canvas` (then `read_file` for a board), `get_whiteboard`, `get_doc`, `get_deck`, `get_sheet`, `get_dashboard`, `get_design_system` or `get_code`.
+The user edits while you work, and other agents may too: `get_canvas` (then `read_file` for a board), `get_whiteboard`, `get_doc`, `get_deck`, `get_sheet`, `get_dashboard`, `get_design_system`, `get_code` or `get_motion`.
 
 - Keep what the user changed. Don't move, restyle or remove what you didn't make unless they ask. Anything with `locked: true` stays put.
-- Change a part rather than the whole: `edit_doc`, `edit_code`, `set_cells`, `update_items`, and `edit_file {id, path, edits: [{find, replace}]}` for a board, a slide, a theme or a dashboard's page. These go on the text as it is now, so what the user wrote elsewhere stays.
+- Change a part rather than the whole: `edit_doc`, `edit_code`, `edit_motion`, `set_cells`, `update_items`, and `edit_file {id, path, edits: [{find, replace}]}` for a board, a slide, a theme or a dashboard's page. These go on the text as it is now, so what the user wrote elsewhere stays.
 - A tool that replaces something whole goes by what you last read, and is refused when the user changed it since: read again and redo your change on theirs. Never force it. The reads give a `base`; pass it when you read a while ago or on another connection.
 - A pulled canvas is read-only: `duplicate_artifact` makes a copy you can edit.
 
@@ -34,7 +34,7 @@ The user sees your work as a card with your name, what changed, and Undo. Writes
 
 ## Files out and in
 
-- `export_artifact {id, format}` saves a file to send: HTML, PDF, PowerPoint, Word, Excel and so on. Tell the user what the answer says didn't come along. To look at something yourself, `look_at` is quicker.
+- `export_artifact {id, format}` saves a file to send: HTML, PDF, PowerPoint, Word, Excel and so on. An animation's MP4 and GIF are the exception: the user makes them in their browser, with Export on its page. Tell the user what the answer says didn't come along. To look at something yourself, `look_at` is quicker.
 - `import_design {path}` takes a .zip, `import_deck {path}` a PowerPoint file.
 - A picture goes in with `write_file {id, path: "assets/<name>.png", from: "<its path on this computer>"}`; drawn by you, as an `.svg` file of text.
 - Comments, suggestions and the timer have their own tools and can't be written as files.
@@ -59,4 +59,4 @@ Without MCP every tool is there as `openrender tool <name> '<json>'` (`-` reads 
 - Give the link a tool returns, never one you made up.
 - A prompt from "Hand off to an agent" names an artifact and the tools that read it: read it with those first, then build it with that codebase's own components.
 - A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill.
-- Not built yet, so don't offer it: share links with accounts. The hosted site has no folders or archive yet and says so.
+- Not built yet, so don't offer it: share links with accounts. The hosted site has no folders, archive, code or animations yet and says so.

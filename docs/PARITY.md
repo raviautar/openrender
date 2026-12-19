@@ -132,6 +132,21 @@ browser yet.
 | Install as an app | ⬜ |
 | Embed code and a public link | ⬜ a local app |
 
+## Motion
+
+Short animations made from code. This section says what OpenRender does, and wasn't written from walking Claude.
+
+| Feature | Status |
+| --- | --- |
+| An animation made by an agent from words: scenes, text, shapes, pictures, video, drawn lines, counters, captions and sounds in one file that is drawn the same every time | ✅ up to 300 s, 80 scenes, 60 frames a second |
+| Read, change a part, write whole and look at frames by an agent | ✅ `get_motion`, `edit_motion`, `write_motion`, `look_at` with `times`, and the motion skill; a change to something the person changed since is refused, everything else is put together |
+| Captions from an SRT or VTT file, and out as one | ✅ |
+| Warnings before anyone watches: text past the edge, too small, too brief, on top of other text, a colour or a file that isn't there | ✅ |
+| Out as a page that plays by itself, the file, the captions or one frame as PNG | ✅ `export_artifact` or `openrender export` |
+| MP4 and GIF | 🟡 made in the person's own browser, from Export on the page; an agent can't make them |
+| A made-up voice, music, or video from a model | ⬜ not planned: it uses the files you give it |
+| Animations on the hosted site | ⬜ it says so when you try to make one |
+
 ## What a render's own code can do
 
 | Feature | Status |
