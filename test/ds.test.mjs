@@ -12,7 +12,7 @@ import {
   parseTokens, compileCss, checkColor, toRgb, contrast, contrastBadge, groundsOf, checkPath, parseMarker, componentsOf,
   assetsOf, sectionsOf, authorPart, withGenerated, tokensCard, componentCard, propsOf, manifestOf, lookFromSystem, colorIn,
 } from "../viewer/ds-compile.js";
-import { fontKind } from "../lib/ds.mjs";
+import { fontKind, fontFromName } from "../lib/ds.mjs";
 
 const reasons = (m, family, name) => m.drops.filter((d) => d.family === family && (name == null || d.name === name)).map((d) => d.reason);
 
@@ -519,6 +519,16 @@ test("a README too long to show is kept whole on a save", async () => {
   fs.writeFileSync(f, `# Long\n\n${"words ".repeat(110000)}end.\n`);
   await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
   assert.match(fs.readFileSync(f, "utf8"), /^# Long\n\nwords [\s\S]*end\.\n\n---\n\n## Consuming/);
+});
+
+test("a font's family, weight and style from its file's name", () => {
+  for (const [name, family, weight, style = "normal"] of [
+    ["Inter-Thin", "Inter", "100"], ["Inter-ExtraLight", "Inter", "200"], ["Inter-Light", "Inter", "300"], ["Inter-Regular", "Inter", "400"], ["Inter-Medium", "Inter", "500"],
+    ["Inter-SemiBold", "Inter", "600"], ["Inter-DemiBoldItalic", "Inter", "600", "italic"], ["Inter-Bold", "Inter", "700"], ["Inter-ExtraBold", "Inter", "800"], ["Inter-Black", "Inter", "900"],
+    ["SourceSans3-Semi-Bold", "Source Sans 3", "600"], ["inter-700italic", "inter", "700", "italic"], ["Inter_18pt-Regular", "Inter", "400"],
+    ["Inter-Variable", "Inter", "100 900"], ["Inter[wght]", "Inter", "100 900"], ["Roboto-Italic-VariableFont_wdth,wght", "Roboto", "100 900", "italic"],
+    ["ArchivoBlack-Regular", "Archivo Black", "400"], ["Spotlight", "Spotlight", "400"], ["Bold", "Bold", "400"],
+  ]) assert.deepEqual(fontFromName(name), { family, weight, style }, name);
 });
 
 test("the frame a preview runs in, the cover on the gallery card", async () => {
