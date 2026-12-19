@@ -32,7 +32,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender rename <id> <title>           a new title
   openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
   openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
-  openrender storage-set <id> <key> [file|-] [--shared]   save text under a key, as the render's own code would
+  openrender storage-set <id> <key> [file|-] [--shared] [--base b]   save text under a key, as the render's own code would.
+                                           Over a key that holds something, give the base storage printed (stderr): saved
+                                           data has no versions. --force writes over it, --empty saves an empty text
   openrender storage-clear <id> personal|shared|all   delete what it saved (only when the user asks)
   openrender folders                       the folders on the home page: id, how many are in it, name
   openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
@@ -286,7 +288,7 @@ async function main(argv) {
     case "list": case "ls": {
       const list = await call("GET", "/api/artifacts");
       if (asJson) return out(JSON.stringify(list.map(({ preview, ...a }) => a), null, 2));
-      if (!list.length) return out("no artifacts yet; make one with: oa new design");
+      if (!list.length) return out("no artifacts yet; make one with: openrender new design");
       return out(list.map((a) => [a.id, a.type, (a.updatedAt || "").slice(0, 16).replace("T", " "),
         a.title + (a.readOnly ? " (read-only)" : "") + (a.pinned ? " (pinned)" : "")].join("\t")).join("\n"));
     }
@@ -428,21 +430,25 @@ async function main(argv) {
     }
 
     case "storage": case "storage-set": case "storage-clear": {
+      const from = cmd === "storage-set" ? option(args, "--base") : null;
+      const force = cmd === "storage-set" && option(args, "--force", { flag: true }), empty = cmd === "storage-set" && option(args, "--empty", { flag: true });
       const shared = args.includes("--shared");
       const a = args.filter((x) => x !== "--shared");
       const base = `/api/artifacts/${enc(a[0] || "")}/runtime/storage`;
       const scope = shared ? "shared" : "personal";
       if (cmd === "storage") {
         need(a, 1, "openrender storage <id> [key] [--shared]");
-        if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); return show(r, r.value); }
+        if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); sayBase(r.hash, "storage-set"); return show(r, r.value); }
         const all = shared ? [await call("GET", `${base}?scope=shared`)] : [await call("GET", `${base}?scope=personal`), await call("GET", `${base}?scope=shared`)];
         const rows = all.flatMap((l) => l.entries.map((e) => ({ scope: l.shared ? "shared" : "personal", ...e })));
         return show(rows, rows.length ? rows.map((e) => `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`).join("\n") : "nothing saved");
       }
       if (cmd === "storage-set") {
         need(a, 2, "openrender storage-set <id> <key> [file|-] [--shared]");
-        const value = fs.readFileSync(a[2] && a[2] !== "-" ? a[2] : 0, "utf8");
-        const r = await call("PUT", base, { scope, key: a[1], value });
+        const value = (await input(a[2] || "-", { empty })).toString("utf8");
+        const r = await call("PUT", base, { scope, key: a[1], value, ...(force ? {} : { base: from ?? "none" }) }).catch((e) => {
+          throw !from && /changed since it was read/.test(e.message) ? new CliError(`not saved: ${a[1]} holds something already, and it would be gone for good. Read it (openrender storage ${a[0]} ${a[1]}${shared ? " --shared" : ""}) and give its base, or add --force`) : e;
+        });
         return show(r, `${r.key}\tsaved`);
       }
       need(a, 2, "openrender storage-clear <id> personal|shared|all");
@@ -778,11 +784,11 @@ async function main(argv) {
     }
 
     case "code-write": {
-      const base = option(args, "--base"), kind = option(args, "--kind");
+      const base = option(args, "--base"), kind = option(args, "--kind"), empty = option(args, "--empty", { flag: true });
       let language = option(args, "--language");
       need(args, 1, "openrender code-write <id> [file|-] [--base h] [--kind k] [--language l]");
       const [id, from = "-"] = args;
-      const text = await readText(from);
+      const text = (await input(from, { empty })).toString("utf8");
       let note = "";
       const { guessKind, KINDS, kindOf } = await import("../viewer/code-kinds.js");
       const { languageOf } = await import("../viewer/code-langs.js");
@@ -943,7 +949,7 @@ async function main(argv) {
     }
 
     default:
-      throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: oa help`);
+      throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: openrender help`);
   }
 }
 

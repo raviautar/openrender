@@ -3,7 +3,9 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { startServer, collectEvents } from "./helpers.mjs";
+import { spawn } from "node:child_process";
+import { startServer, collectEvents, ROOT } from "./helpers.mjs";
+import { makeTools } from "../mcp/tools.mjs";
 
 let S, clock = Date.now();
 before(async () => { S = await startServer({ watch: false, browser: null, versionClock: () => clock }); });
@@ -204,4 +206,66 @@ test("a title cut where an emoji stands keeps whole letters, and a code render i
   assert.ok(title.isWellFormed ? title.isWellFormed() : encodeURIComponent(title));
   const B = await make("code", { kind: "html" });
   assert.match((await j("POST", `${B.at}/turn-into`, { to: "doc" })).v.error, /^A code render can't be turned into/);
+});
+
+// ---------- the agent's tools
+
+const mcp = (name) => {
+  const session = `session-of-${name}`;
+  const client = { base: S.url, call: async (m, p, b) => {
+    const r = await fetch(S.url + p, { method: m, headers: { ...(b ? { "content-type": "application/json" } : {}), "x-openrender-session": session }, body: b ? JSON.stringify(b) : undefined });
+    const v = await r.json();
+    if (!r.ok) throw new Error(v.error);
+    return v;
+  } };
+  return makeTools({ client, link: (p) => S.url + p, agent: () => "Claude" });
+};
+const cli = (args, stdin = "") => new Promise((done) => {
+  const p = spawn(process.execPath, [path.join(ROOT, "bin/openrender.mjs"), ...args], { env: { ...process.env, OPENRENDER_URL: S.url } });
+  let out = "", err = "";
+  p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { err += d; });
+  p.on("close", (code) => done({ code, out, err }));
+  p.stdin.end(stdin);
+});
+
+test("an agent can't write over saved data the person changed since, or that it never read; a render's own code writes as before", async () => {
+  const A = await make("code", { kind: "html" }), T = mcp("one");
+  const at = `${A.at}/runtime/storage`, value = async () => (await ok("GET", `${at}?key=todos`)).value;
+  const set = (v) => T.call("set_render_storage", { id: A.id, entries: { todos: v } });
+  await set("[1]");
+  await set("[1,2]");
+  await ok("PUT", at, { key: "todos", value: "mine, newer" });
+  await assert.rejects(set("[1,2,3]"), /changed since you read it.*get_render_storage/);
+  await assert.rejects(set(null), /changed since you read it/);
+  assert.equal(await value(), "mine, newer");
+  await assert.rejects(mcp("two").call("set_render_storage", { id: A.id, entries: { todos: "x" } }), /haven't read/);
+  assert.equal(await T.call("get_render_storage", { id: A.id, key: "todos" }), "mine, newer");
+  await set("mine, newer, and 3");
+  assert.equal(await value(), "mine, newer, and 3");
+
+  const no = await cli(["storage-set", A.id, "todos"], "blind");
+  assert.notEqual(no.code, 0);
+  assert.match(no.err, /holds something already/);
+  assert.notEqual((await cli(["storage-set", A.id, "todos", "--force"], "")).code, 0, "nothing on stdin empties nothing");
+  assert.equal(await value(), "mine, newer, and 3");
+  const b = /base ([^\s:)]+)/.exec((await cli(["storage", A.id, "todos"])).err)[1];
+  assert.equal((await cli(["storage-set", A.id, "todos", "--base", b], "by hand")).code, 0);
+  assert.equal(await value(), "by hand");
+});
+
+test("code-write with nothing on stdin empties nothing; an agent that came back is told where its change is; a sheet turns into a dashboard by that name", async () => {
+  const A = await make("code", { kind: "html" });
+  await ok("PUT", `${A.at}/code`, { text: "<p>Words</p>", base: (await ok("GET", `${A.at}/code`)).hash });
+  const hash = (await ok("GET", `${A.at}/code`)).hash;
+  assert.notEqual((await cli(["code-write", A.id, "--base", hash], "")).code, 0);
+  assert.equal((await ok("GET", `${A.at}/code`)).text, "<p>Words</p>");
+
+  const D = await make("doc");
+  await ok("PUT", `${D.at}/doc/tabs/t1`, { markdown: "One.\n" });
+  await mcp("one").call("edit_doc", { id: D.id, edits: [{ find: "One.", replace: "Two." }] });
+  await assert.rejects(mcp("two").call("undo_change", { id: D.id }), /since it connected; the changes from before that are in the list/);
+
+  const B = await make("sheet");
+  await ok("POST", `${B.at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Sales"], ["Jan", 10], ["Feb", 20]] }] });
+  assert.equal(JSON.parse(await mcp("one").call("turn_into", { id: B.id, to: "dashboard" })).type, "data");
 });

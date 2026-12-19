@@ -24,7 +24,7 @@
 - **Plain files.** Every artifact is a folder of JSON, HTML and Markdown under `data/`. Read it, back it up, put it in git.
 - **Any agent.** An MCP server for Claude Code, Claude Desktop, Cursor, Codex or any other MCP client, plus a CLI and an HTTP API for scripts.
 - **Live.** Every write shows up on the open page at once. You and the agent edit at the same time, and neither overwrites the other.
-- **Comments reach the agent.** Pin a comment, send it, and the agent makes the change and answers in the thread.
+- **Comments reach the agent.** Pin a comment, ask your agent to read them, and it makes the change and answers in the thread.
 - **Versions.** Every type keeps its history, with who changed what. A restore becomes a new version, so nothing is lost.
 - **Small and local.** One Node process on 127.0.0.1. Node 20 or later, no npm packages, no account, no API key.
 - **Or hosted.** The public website and its signed-in renders area live in [site/](site/), a Next.js app.
