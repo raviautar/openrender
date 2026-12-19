@@ -182,7 +182,7 @@ export function createBoardSync({
   return {
     Q, start, reread, commit, dropLastUndo, saveHistory,
     undo: () => step("undo", "redo", "undo"), redo: () => step("redo", "undo", "redo"),
-    get stale() { return stale; },
+    get stale() { return stale || !!reading; },      // the server has, or may have, more than S.server
     stop() { Q.stop(); clearTimeout(again); clearTimeout(histTimer); },
   };
 }

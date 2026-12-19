@@ -16,6 +16,7 @@ Object.defineProperty(Element.prototype, "innerText", { get() { return this.text
 Element.prototype.focus = function () { document.activeElement = this; };
 Element.prototype.setPointerCapture = Element.prototype.releasePointerCapture = () => {};
 document.activeElement = document.body;
+document.removeEventListener = (t, fn) => { const l = document._listeners.get(t); if (l) document._listeners.set(t, l.filter((x) => x !== fn)); };
 document.fonts = { ready: Promise.resolve() };
 document.visibilityState = "visible";
 document.createRange = () => ({ selectNodeContents() {}, collapse() {}, setStart() {}, getBoundingClientRect: () => net.caret || { left: 0, top: 0, bottom: 0, width: 0, height: 0 } });
