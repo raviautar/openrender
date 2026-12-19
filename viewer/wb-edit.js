@@ -1367,9 +1367,14 @@ export function initBoardEdit(D) {
     return out;
   }
 
+  // Moves made without a drag: what ends up in a section, or out of one, joins or leaves it as after a drag.
+  function commitMoves(ids, ops, label) {
+    const after = ops.length ? applyPreview(ops) : null;
+    if (after) D.commit(ops.concat(membershipOps(ids, after)), { label });
+  }
   function nudge(dx, dy) {
     const ids = withChildren([...E.sel]).filter((k) => !isLocked(k));
-    if (ids.length) D.commit(moveOps(ids, dx, dy), { label: "Nudge" });
+    commitMoves(ids, moveOps(ids, dx, dy), "Nudge");
   }
 
   function reorder(front) {
@@ -1409,7 +1414,7 @@ export function initBoardEdit(D) {
       const x = u.x + (i % cols) * (cw + gap) + (cw - b.w) / 2, y = u.y + Math.floor(i / cols) * (ch + gap) + (ch - b.h) / 2;
       ops.push(...moveOps(withChildren([k]), round(x - b.x), round(y - b.y)));
     });
-    D.commit(ops, { label: "Tidy up" });
+    commitMoves(withChildren(ids), ops, "Tidy up");
   }
 
   // ---------- copy, paste, duplicate (between whiteboards too)

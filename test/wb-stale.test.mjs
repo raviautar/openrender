@@ -94,4 +94,17 @@ test("a picture dropped on one page lands there, also when another page shows be
   await until(() => Object.values(shown().items).some((it) => it.kind === "image"));
   assert.equal(Object.values(shown().items).find((it) => it.kind === "image").page, "p1");
   globalThis.fetch = real;
+  key("PageUp");
+});
+
+test("a sticky nudged out of its section leaves it, and one nudged in joins it, as after a drag", async () => {
+  await agent({ op: "item.add", id: "sec", item: { kind: "section", page: "p1", x: 0, y: 1000, w: 400, h: 400, title: "" } }, { op: "item.add", id: "in", item: { ...sticky(215), y: 1100, parent: "sec" } });
+  click(300, 1190);
+  assert.deepEqual(R.selection, ["in"]);
+  const nudge = (k) => { for (let i = 0; i < 12; i++) key(k, { shiftKey: true }); };
+  nudge("ArrowRight");
+  assert.deepEqual([shown().items.in.x, shown().items.in.parent], [335, undefined]);
+  nudge("ArrowLeft");
+  assert.deepEqual([shown().items.in.x, shown().items.in.parent], [215, "sec"]);
+  await until(() => net.board.items.in.parent === "sec" && net.board.items.in.x === 215);
 });
