@@ -982,6 +982,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         return jsonOut(405, { error: "use GET or POST" });
       }
+      // A design from a .zip: made by the person's own app, like a new one.
+      if (p === "/api/artifacts/import") {
+        const person = await personOf(user);
+        const r = await runApp(person.app, method, pathAndQuery, h, body);
+        if (r.status === 201) await adoptNew(supabase, user, person);
+        return r;
+      }
       let m = p.match(/^\/api\/artifacts\/([^/]+)(\/.*)?$/) || p.match(/^\/a\/([^/]+)(\/.*)?$/);
       if (m) {
         const id = decodeURIComponent(m[1]);

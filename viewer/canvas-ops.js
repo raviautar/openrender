@@ -96,7 +96,7 @@ export function movePageIn(pages, id, at) {
 }
 
 export const siblingIndex = (pages, id) => siblingsOf(pages, id).findIndex((q) => q.id === id);
-export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen"];   // a sticky has no kind
+export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen", "image"];   // a sticky has no kind
 export const BOARD_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.dc\.html$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -171,7 +171,11 @@ function checkNote(i, op, c, n) {
   const kind = n.kind || "sticky";
   if ((kind === "sticky" || kind === "title1") && typeof n.text !== "string") fail(i, op, `a ${kind === "title1" ? "text" : "sticky"} needs text`);
   if ((kind === "arrow" || kind === "line") && (!isNum(n.x2) || !isNum(n.y2))) fail(i, op, `an ${kind} needs x2 and y2`);
-  if ((kind === "rect" || kind === "oval") && !(n.w > 0 && n.h > 0)) fail(i, op, `a ${kind} needs w and h above 0`);
+  // A picture's file is one of the design's own assets (or another design's, kept under its hash): never an address.
+  if ("src" in n && (typeof n.src !== "string" || !/^assets\/[A-Za-z0-9][\w.@%+-]{0,160}$/.test(n.src))) fail(i, op, "src is a file in the design's assets, like assets/photo.png");
+  if (kind === "image" && !n.src) fail(i, op, "a picture needs src, its file in the design's assets");
+  if ("alt" in n && typeof n.alt !== "string") fail(i, op, "alt must be text");
+  if ((kind === "rect" || kind === "oval" || kind === "image") && !(n.w > 0 && n.h > 0)) fail(i, op, `a ${kind === "image" ? "picture" : kind} needs w and h above 0`);
   if (kind === "pen" && !n.d) fail(i, op, "a pen stroke needs d");
   if (kind === "sticky" && "w" in n && !(n.w > 0)) fail(i, op, "w must be above 0");
   if ("size" in n && !(n.size > 0)) fail(i, op, "size must be above 0");

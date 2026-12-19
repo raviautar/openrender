@@ -9,6 +9,7 @@
 //   pen      {kind: "pen", x, y, w?, h?, d, css: {stroke?, "stroke-width"}}  d is relative to (x, y); 2 px ink by default
 //   rect     {kind: "rect", x, y, w, h, fill?, css: {stroke, "stroke-width"}}   fill: a sticky colour name or CSS
 //   oval     {kind: "oval", ...as rect}
+//   picture  {kind: "image", x, y, w, h, src: "assets/<name>", alt?, radius?}   the file is in the design's assets
 // Any note may be locked: true.
 
 // Sticky colours, as pulled canvases draw them. A sticky without a fill is yellow.
@@ -57,7 +58,8 @@ export function textStyle(n) {
   };
 }
 
-export function drawNote(id, n) {
+// urlOf(src): where a picture's file is served (design.js); left out, the src is the address.
+export function drawNote(id, n, urlOf = (src) => src) {
   const kind = kindOf(n);
   if (kind === "sticky") {
     if (!n.text) return null;
@@ -101,6 +103,18 @@ export function drawNote(id, n) {
       borderRadius: kind === "oval" ? "50%" : (Number(n.radius) || 0) + "px",
       border: css.stroke || sw ? `${sw || 2}px solid ${css.stroke || "var(--canvas-arrow)"}` : "0",
     });
+    return el;
+  }
+  if (kind === "image" && Number(n.w) > 0 && Number(n.h) > 0) {
+    const el = document.createElement("img");
+    el.className = "note-picture";
+    place(el, n.x, n.y, Number(n.w), Number(n.h));
+    el.alt = n.alt || "";
+    el.draggable = false;
+    el.decoding = "async";
+    el.style.objectFit = "cover";
+    el.style.borderRadius = (Number(n.radius) || 0) + "px";
+    el.src = urlOf(n.src || "");
     return el;
   }
   if (id) console.info("[openrender] a note of kind %s is not drawn yet: %s", kind, id);
@@ -179,7 +193,7 @@ export function noteBox(n, el) {
     const x2 = n.x2 ?? n.x, y2 = n.y2 ?? n.y;
     return { x: Math.min(n.x, x2), y: Math.min(n.y, y2), w: Math.abs(x2 - n.x), h: Math.abs(y2 - n.y) };
   }
-  if (kind === "rect" || kind === "oval") return { x: n.x, y: n.y, w: num(n.w, 0), h: num(n.h, 0) };
+  if (kind === "rect" || kind === "oval" || kind === "image") return { x: n.x, y: n.y, w: num(n.w, 0), h: num(n.h, 0) };
   if (kind === "pen") {
     if (Number(n.w) > 0 || Number(n.h) > 0) return { x: n.x, y: n.y, w: num(n.w, 0), h: num(n.h, 0) };
     const pts = penPoints(n.d);

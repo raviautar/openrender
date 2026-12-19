@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- OpenRender: a deck's slides for the server's headless Chrome (lib/slides-export.mjs). mode=print lays them out
-     one per page, at slide size, for the PDF; mode=measure loads each slide with ?measure and sends what the slides
-     report (where every text, shape, picture and table sits) back to the server, for the PowerPoint export. -->
+     one per page, at slide size, for the PDF; mode=measure loads the slides, or the artboards of a design, that the
+     server asks for with ?measure, and sends back where everything on them sits, for the PowerPoint export. -->
 <html><head><meta charset="utf-8"><title>Slides</title>
 <style>
   html, body { margin: 0; padding: 0; background: #fff; }
@@ -15,39 +15,48 @@
   var id = q.get("id") || "", mode = q.get("mode") || "print", only = q.get("slide");
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) return;
   var enc = encodeURIComponent;
-  fetch("/api/artifacts/" + enc(id) + "/deck").then(function (r) { return r.json(); }).then(function (d) {
-    var w = d.w, h = d.h;
+  var frame = function (file, w, h, how) {
+    var box = document.createElement("div");
+    box.className = "page";
+    box.style.width = w + "px"; box.style.height = h + "px";
+    var f = document.createElement("iframe");
+    // The server sends a slide sandboxed (lib/http.mjs), and lib/slides-export.mjs starts Chrome with sandboxed
+    // frames in this page's process, where it lays them out and prints them reliably.
+    f.setAttribute("scrolling", "no");
+    f.width = w;
+    f.height = h;
+    f.src = "/a/" + enc(id) + "/files/project/" + file.split("/").map(enc).join("/") + "?" + how;
+    box.appendChild(f);
+    document.body.appendChild(box);
+  };
+  var json = function (r) { return r.json(); };
+  if (mode === "measure") {
+    var ask = "/api/artifacts/" + enc(id) + "/export/measured", token = q.get("token") || "";
+    fetch(ask + "?token=" + enc(token)).then(json).then(function (d) {
+      var out = {}, left = d.frames.length, sent = false;
+      // Back to the server that asked, which then closes the browser. A frame that says nothing is waited for a while.
+      var done = function () {
+        if (sent) return;
+        sent = true;
+        fetch(ask, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token, data: out }) });
+      };
+      window.addEventListener("message", function (ev) {
+        var m = ev.data;
+        if (!m || m.source !== "oa-board" || m.type !== "measure" || m.board in out) return;
+        out[m.board] = m.data && !m.data.error ? m.data : null;
+        if (!--left) done();
+      });
+      setTimeout(done, 30000);
+      if (!left) done();
+      d.frames.forEach(function (f) { frame(f.file, f.w, f.h, "measure=1"); });
+    });
+    return;
+  }
+  fetch("/api/artifacts/" + enc(id) + "/deck").then(json).then(function (d) {
     var page = document.createElement("style");
-    page.textContent = "@page { size: " + w + "px " + h + "px; margin: 0; } .page { width: " + w + "px; height: " + h + "px; }";
+    page.textContent = "@page { size: " + d.w + "px " + d.h + "px; margin: 0; }";
     document.head.appendChild(page);
-    var slides = d.deck.slides.filter(function (s) { return only ? s.id === only || s.file === only : !s.skip; });
-    var out = {}, left = slides.length;
-    var done = function () {
-      if (mode !== "measure") return;
-      // Back to the server that asked (lib/slides-export.mjs), which then closes the browser.
-      var data = { w: w, h: h, slides: slides.map(function (s) { return { id: s.id, file: s.file, notes: s.notes || "", data: out[s.file] || null }; }) };
-      fetch("/api/artifacts/" + enc(id) + "/export/measured", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: q.get("token") || "", data: data }) });
-    };
-    window.addEventListener("message", function (ev) {
-      var m = ev.data;
-      if (!m || m.source !== "oa-board" || m.type !== "measure") return;
-      if (!(m.board in out)) { out[m.board] = m.data; left--; if (!left) done(); }
-    });
-    if (!slides.length) done();
-    slides.forEach(function (s) {
-      var box = document.createElement("div");
-      box.className = "page";
-      var f = document.createElement("iframe");
-      // The server sends a slide sandboxed (lib/http.mjs), and lib/slides-export.mjs starts Chrome with sandboxed
-      // frames in this page's process, where it lays them out and prints them reliably.
-      f.setAttribute("scrolling", "no");
-      f.width = w;
-      f.height = h;
-      f.src = "/a/" + enc(id) + "/files/project/" + enc(s.file) + "?" + (mode === "measure" ? "measure=1" : "present=1");
-      box.appendChild(f);
-      document.body.appendChild(box);
-    });
+    d.deck.slides.filter(function (s) { return only ? s.id === only || s.file === only : !s.skip; }).forEach(function (s) { frame(s.file, d.w, d.h, "present=1"); });
   });
 })();
 </script></body></html>

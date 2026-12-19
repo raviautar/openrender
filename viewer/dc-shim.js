@@ -685,7 +685,6 @@
         case "pan": PAN.on = !!m.on; out = true; break;
         case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
-        case "measure": out = measure(); break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
         case "struct": out = struct(m.edits || []); break;
         case "drop": out = drop(m.x, m.y); break;
@@ -811,118 +810,15 @@
     return true;
   }
 
-  // Where everything sits, for the PowerPoint export: texts (with their runs), shapes, pictures and tables, back to
-  // front, in slide pixels.
-  function px(v) { return parseFloat(v) || 0; }
-  function visibleColor(c) { return c && c !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(c) ? c : null; }
-  function fontOf(cs) { return (cs.fontFamily || "").split(",")[0].replace(/["']/g, "").trim(); }
-  function runStyle(cs, text) {
-    var deco = cs.textDecorationLine || "";
-    return { text: cs.textTransform === "uppercase" ? text.toUpperCase() : text, font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize),
-      bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic", underline: /underline/.test(deco),
-      strike: /line-through/.test(deco), color: cs.color, spacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing) };
-  }
-  var INLINE = { inline: 1, "inline-block": 0, contents: 1 };
-  function inlineOnly(el) {
-    for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
-      if (c.tagName === "BR") continue;
-      var d = getComputedStyle(c).display;
-      if (!INLINE[d] || !inlineOnly(c)) return false;
-    }
-    return true;
-  }
-  function paragraphs(el, cs) {
-    var paras = [{ runs: [] }];
-    var walk = function (n) {
-      for (var c = n.firstChild; c; c = c.nextSibling) {
-        if (c.nodeType === 3) {
-          var t = c.nodeValue.replace(/\s+/g, " ");
-          if (t) paras[paras.length - 1].runs.push(runStyle(getComputedStyle(c.parentElement), t));
-        } else if (c.nodeType === 1) {
-          if (c.tagName === "BR") paras.push({ runs: [] });
-          else if (getComputedStyle(c).display !== "none") walk(c);
-        }
-      }
-    };
-    walk(el);
-    for (var i = 0; i < paras.length; i++) {
-      var r = paras[i].runs;
-      if (r.length) { r[0].text = r[0].text.replace(/^ /, ""); r[r.length - 1].text = r[r.length - 1].text.replace(/ $/, ""); }
-      paras[i].runs = r.filter(function (x) { return x.text; });
-    }
-    var lh = cs.lineHeight === "normal" ? 1.2 : px(cs.lineHeight) / (px(cs.fontSize) || 16);
-    return { paras: paras, align: cs.textAlign, lineHeight: Math.round(lh * 100) / 100, size: px(cs.fontSize) };
-  }
+  // Where everything sits, for the PowerPoint export (viewer/measure.js, loaded only when it is asked for).
+  // ?measure posts it; ?measure&layer=<n> shows only what goes over as pictures in that layer, for their picture.
   function measure() {
-    var items = [], n = 0;
-    var zOf = function (el) {
-      var z = 0, pos = 0;
-      for (var a = el; a && a !== document.body; a = a.parentElement) {
-        var cs = getComputedStyle(a);
-        if (cs.position !== "static") { pos = 1; if (cs.zIndex !== "auto") { z = parseInt(cs.zIndex, 10) || 0; } }
-      }
-      return [z, pos];
-    };
-    var add = function (el, it) {
-      var r = rectOf(el), zp = zOf(el), cs = getComputedStyle(el);
-      it.x = r.x; it.y = r.y; it.w = r.w; it.h = r.h; it.z = zp[0]; it.pos = zp[1]; it.n = n++;
-      var op = 1;
-      for (var a = el; a && a !== document.documentElement; a = a.parentElement) op *= parseFloat(getComputedStyle(a).opacity) || 0;
-      if (op < 1) it.opacity = Math.round(op * 100) / 100;
-      var tr = cs.transform;
-      if (tr && tr !== "none") { var m = /matrix\(([^)]+)\)/.exec(tr); if (m) { var v = m[1].split(",").map(parseFloat); it.rotate = Math.round(Math.atan2(v[1], v[0]) * 180 / Math.PI); } }
-      items.push(it);
-    };
-    var walk = function (el) {
-      for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
-        if (SKIP[c.tagName.toUpperCase()]) continue;
-        var cs = getComputedStyle(c), t = tagOf(c);
-        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
-        var r = rectOf(c);
-        if (!r.w && !r.h && cs.display !== "contents") continue;
-        if (t === "img") { add(c, { kind: "pic", src: c.currentSrc || c.src, radius: px(cs.borderTopLeftRadius), fit: cs.objectFit }); continue; }
-        if (t === "video") { if (c.poster) add(c, { kind: "pic", src: c.poster }); else add(c, { kind: "shape", geom: "rect", fill: "#000000" }); continue; }
-        if (t === "svg" || t === "canvas" || t === "iframe") { add(c, { kind: "shape", geom: "rect", fill: visibleColor(cs.backgroundColor) || "#eef1f6", note: t }); continue; }
-        if (t === "table") {
-          var rows = [];
-          for (var i = 0; i < c.rows.length; i++) {
-            var tr = c.rows[i], cells = [];
-            for (var j = 0; j < tr.cells.length; j++) {
-              var td = tr.cells[j], tcs = getComputedStyle(td), tr2 = rectOf(td);
-              var p = paragraphs(td, tcs);
-              cells.push({ w: tr2.w, h: tr2.h, fill: visibleColor(tcs.backgroundColor) || visibleColor(getComputedStyle(tr).backgroundColor), paras: p.paras, align: p.align,
-                pad: [px(tcs.paddingTop), px(tcs.paddingRight), px(tcs.paddingBottom), px(tcs.paddingLeft)],
-                border: px(tcs.borderBottomWidth) ? { w: px(tcs.borderBottomWidth), color: tcs.borderBottomColor } : null, span: td.colSpan || 1 });
-            }
-            rows.push({ h: rectOf(tr).h, cells: cells });
-          }
-          add(c, { kind: "table", rows: rows });
-          continue;
-        }
-        var fill = visibleColor(cs.backgroundColor), bw = px(cs.borderTopWidth), shape = c.getAttribute("data-oa-shape");
-        var line = bw && cs.borderTopStyle !== "none" ? { w: bw, color: cs.borderTopColor, dash: cs.borderTopStyle } : null;
-        var rad = px(cs.borderTopLeftRadius);
-        if (fill || line || shape) {
-          var geom = shape || (rad >= Math.min(r.w, r.h) / 2 - 0.5 && rad > 0 ? "ellipse" : rad > 0 ? "roundRect" : "rect");
-          if (shape === "rounded") geom = "roundRect";
-          add(c, { kind: "shape", geom: geom, fill: fill, line: line, radius: rad });
-        }
-        var hasText = (c.innerText || "").trim().length > 0;
-        if (hasText && inlineOnly(c)) {
-          var pr = paragraphs(c, cs);
-          var bullet = cs.display === "list-item" ? cs.listStyleType : null;
-          add(c, { kind: "text", paras: pr.paras, align: pr.align, lineHeight: pr.lineHeight, size: pr.size, bullet: bullet && bullet !== "none" ? bullet : null,
-            pad: [px(cs.paddingTop), px(cs.paddingRight), px(cs.paddingBottom), px(cs.paddingLeft)], valign: cs.display === "flex" || cs.display === "grid" ? cs.alignItems : "start" });
-          continue;
-        }
-        walk(c);
-      }
-    };
-    walk(document.body);
-    items.sort(function (a, b) { return a.z - b.z || a.pos - b.pos || a.n - b.n; });
-    var bcs = getComputedStyle(document.body);
-    return { w: document.documentElement.clientWidth, h: document.documentElement.clientHeight,
-      bg: visibleColor(bcs.backgroundColor) || visibleColor(getComputedStyle(document.documentElement).backgroundColor) || "#ffffff", items: items };
+    var layer = /[?&]layer=(\d+)/.exec(QUERY), s = document.createElement("script");
+    var send = function (d) { if (!layer) post({ type: "measure", data: d }); };
+    s.src = "/viewer/measure.js";
+    s.onload = function () { var d = null; try { d = window.__OPENRENDER_MEASURE(layer ? Number(layer[1]) : null); } catch (e) { d = { error: String(e) }; } send(d); };
+    s.onerror = function () { send({ error: "measure.js did not load" }); };
+    document.head.appendChild(s);
   }
 
   function start() {
@@ -933,7 +829,7 @@
       var scripts = 0, ss = document.querySelectorAll("script");
       for (var i = 0; i < ss.length; i++) if (!/(^|\/)support\.js$/.test(ss[i].getAttribute("src") || "")) scripts++;
       post({ type: "ready", width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight, bg: background(), scripts: scripts });
-      if (/[?&]measure\b/.test(QUERY)) setTimeout(function () { var d = null; try { d = measure(); } catch (e) { d = { error: String(e) }; } post({ type: "measure", data: d }); }, 50);
+      if (/[?&]measure\b/.test(QUERY)) { if (document.readyState === "complete") setTimeout(measure, 300); else addEventListener("load", function () { setTimeout(measure, 300); }); }
     };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(done, done); else done();
   }
