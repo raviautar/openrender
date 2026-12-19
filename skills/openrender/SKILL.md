@@ -1,22 +1,22 @@
 ---
 name: openrender
-description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
+description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, SVGs, Mermaid diagrams, code files) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
 ---
 
 # OpenRender
 
-OpenRender keeps artifacts as files on the user's machine and shows them in the browser. Every write shows on the user's open page at once, and they edit the same artifact by hand. This is the loop every type shares. The type's skill holds its format and tools: design, whiteboard, docs, slides, sheets, data (dashboards) or design-system, and comments for comments and chat on any of them.
+OpenRender keeps artifacts as files on the user's machine and shows them in the browser. Every write shows on the user's open page at once, and they edit the same artifact by hand. This is the loop every type shares. The type's skill holds its format and tools: design, whiteboard, docs, slides, sheets, data (dashboards), design-system or code (web pages, React components, SVGs, Mermaid diagrams and code files), and comments for comments and chat on any of them.
 
 ## The loop
 
-1. `list_artifacts` to find one (`get_artifact` for its files and pages), or `create_artifact {type, title}` with `design`, `whiteboard`, `doc`, `slides`, `sheet`, `data` or `design-system`. Both give you the link.
+1. `list_artifacts` to find one (`get_artifact` for its files and pages), or `create_artifact {type, title}` with `design`, `whiteboard`, `doc`, `slides`, `sheet`, `data`, `design-system` or `code` (`create_code` makes one and writes it in one call). Both give you the link.
 2. Give the user the link before you build.
 3. Build with the type's tools.
 4. Say in a line or two what changed, and give the link again. `open_url` links to a page or a board; `board` with `play: true` gives play mode; `open: true` also opens it on macOS.
 
 ## Read before every change
 
-The user edits while you work, and other agents may too. Read again before each change: `get_canvas` (then `read_file` for a board), `get_whiteboard`, `get_doc`, `get_deck`, `get_sheet`, `get_dashboard` or `get_design_system`.
+The user edits while you work, and other agents may too. Read again before each change: `get_canvas` (then `read_file` for a board), `get_whiteboard`, `get_doc`, `get_deck`, `get_sheet`, `get_dashboard`, `get_design_system` or `get_code`.
 
 - Keep what the user changed. Don't move, restyle or remove what you didn't make unless they ask.
 - Anything with `locked: true` stays put: leave it, or ask.

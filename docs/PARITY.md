@@ -12,7 +12,7 @@ Status: ✅ done · 🟡 partly · ⬜ not yet
 | --- | --- |
 | Gallery with All, Yours and Shared with you | ✅ |
 | Search by title, filter by type, grid or list view | ✅ |
-| "Make something new" tiles: Docs, Slides, Sheets, Design, Data, Whiteboard | ✅ |
+| "Make something new" tiles: Docs, Slides, Sheets, Design, Data, Whiteboard, Code | ✅ Code opens a menu of its kinds |
 | The + menu (new artifact of a type) | ✅ |
 | Cards with a preview, title, type and time; a row per artifact in list view | ✅ |
 | A menu per artifact: open, rename, duplicate, pin, delete | ✅ |
@@ -26,7 +26,7 @@ Status: ✅ done · 🟡 partly · ⬜ not yet
 | Second bar: page picker; Play, tweaks, comments and Share on the right | ✅ |
 | Chat with the agent beside the artifact | ✅ a chat panel that reaches the connected agent |
 | Share and a share link | 🟡 copy link and export; no invites (a local app) |
-| Versions (go back to an earlier state) | ✅ on every type: docs, sheets and dashboards as on Claude, and also designs, whiteboards and decks (Claude has none there), one a minute naming every author, read-only view, restore as a new version |
+| Versions (go back to an earlier state) | ✅ on every type: docs, sheets, dashboards and code as on Claude, and also designs, whiteboards and decks (Claude has none there), one a minute naming every author, read-only view, restore as a new version |
 
 ## Design
 
@@ -71,6 +71,34 @@ Status: ✅ done · 🟡 partly · ⬜ not yet
 | Sheets | ✅ formulas (89 functions, spills), fill handle, formats and cell types, tables with sort and filter, charts, pivot tables (from the cell menu or an agent), comments on cells, version history, Excel and CSV import and export (charts go out as Excel charts and come back; pivots as values), an agent writing beside you |
 | Data (dashboards) | ✅ file, sheet, web address, SQLite and saved-row sources; filters with rules; calcs; every figure shows its source; Sources panel; the pencil for words; three looks, light and dark; comments on figures, cells and charts; history and restore; print, HTML and CSV; embedded cards; the page reports back to the agent; the Dashboard, Scrollyteller, Visual short and Visual analysis formats tried as a draft first (Save or Discard), remix from an earlier version, Listen reads the page aloud. Not here: live sources through claude.ai connectors |
 | Design systems | ✅ brand book and cover, colours in themes with contrast checks and a picker, type with uploaded fonts, spacing, radii, shadows and other token families, components with live previews in each theme, assets, the Files panel, comments, version history, export as .zip or tokens.css; dashboards, decks and designs take a system's look and follow its edits live. Ours also keeps versions, which Claude's design systems don't show |
+
+## Code
+
+Today Claude makes one kind here: a custom artifact, which is one self-contained HTML page. React components, SVGs,
+Mermaid diagrams and code files are its older kinds, which it no longer makes but still shows. OpenRender has all five.
+This section is written from Anthropic's public docs, not from walking Claude, and the page hasn't been walked in a
+browser yet.
+
+| Feature | Status |
+| --- | --- |
+| Web pages: one HTML file, up to 23 MB, run in a sandbox with no access to OpenRender, storage or other servers | ✅ scripts and styles from the hosts Claude's docs list (cdnjs, jsdelivr, unpkg, code.jquery.com, cdn.tailwindcss.com, cdn.plot.ly), fonts from Google Fonts |
+| React components: one default export, JSX or TypeScript, Tailwind v3 classes | ✅ the libraries are kept here, so they work offline: lucide-react, recharts, d3, chart.js, plotly, three, lodash, mathjs, papaparse, xlsx, mammoth, tone, tensorflow and shadcn/ui |
+| SVGs and Mermaid diagrams, with pan, zoom and fit | ✅ download as SVG or PNG |
+| Code files in any language, with colours | ✅ over 60 languages; any other is kept as plain text |
+| A switch between Preview and Code, copy the code, download the file | ✅ the code can be edited there and saves as you type (ours: Claude's docs show no editor for its pages) |
+| Errors shown on the page with their line, and a button that puts them in the chat | ✅ "Ask the agent to fix it" fills the message in; the person sends it |
+| The agent learns how its code ran | ✅ ours: `check_code` reads what the open page reported; nothing runs while no page is open |
+| Links and files a render wants to open or save ask the person first | ✅ |
+| Comments on a spot in the preview or on a line of the code | ✅ |
+| Versions, read-only view, restore | ✅ every agent write is a version of its own |
+| Changes between versions | ✅ ours (Claude's docs name none): in the page, and as a unified diff for agents |
+| A write made from an old copy is refused, so nobody's edit is lost | ✅ |
+| Full screen, reload, change the kind | ✅ |
+| Create, read, edit, check and compare by an agent | ✅ MCP tools, CLI and the code skill |
+| Claude, storage, files and connectors inside a page | ✅ see below |
+| Point at a part of the page and ask for a change there | 🟡 a comment on that spot, which the agent reads when asked |
+| Install as an app | ⬜ |
+| Embed code and a public link | ⬜ a local app |
 
 ## What a render's own code can do
 

@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER, api } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api } from "./ui.js";
 import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -179,11 +179,7 @@ export async function startDash(A, ctx = {}) {
       { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
       { label: S.pinsHidden ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { S.pinsHidden = !S.pinsHidden; sendPins(); } },
     ], { align: "right" }));
-    $("#dx-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
-      label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-      disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
-      onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
-    }))));
+    $("#dx-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   }
 
   // ---------- theme: the app's, or the one this viewer picked for this dashboard

@@ -278,3 +278,51 @@ test("the server stopping, or falling over, takes its questions and their folder
   await until(() => !alive(pid));
   assert.deepEqual(fs.readdirSync(path.join(dir, "tmp")), []);
 });
+
+test("a code render: who wrote it, version by version, and a page never runs outside its frame", async (t) => {
+  const s = await setup(t);
+  const { id } = (await s.req("POST", "/api/artifacts", { type: "code", kind: "html", title: "App" })).json;
+  const base = `/api/artifacts/${id}`;
+  const read = async () => (await s.req("GET", `${base}/code`)).json;
+  const put = async (name, text, more = {}) => { const r = await s.req("PUT", `${base}/code`, { text, base: (await read()).hash, ...(name ? { as: "agent", name } : {}), ...more }); assert.equal(r.status, 200, r.text); };
+  const ok = async () => (await s.req("GET", `${base}/runtime`)).json.claude;
+  const allow = async () => { const a = (await s.req("POST", `${base}/runtime/ask`, { what: "claude", hash: (await read()).hash })).json; if (!a.allowed) await s.req("POST", `${base}/runtime/allow`, { ask: a.ask }); assert.equal(await ok(), true); return a; };
+  await put("Claude", "<p>one</p>");
+  assert.equal((await allow()).author.name, "Claude");
+  await put("Claude", "<p>two</p>"); assert.equal(await ok(), true);
+  await put(null, "<p>three</p>"); await put(null, "<p>three and more</p>"); assert.equal(await ok(), true, "the person types");
+  await put("Claude", "<p>four</p>"); assert.equal(await ok(), true, "and the first author goes on");
+  await put("Stranger", "<p>five</p>"); assert.equal(await ok(), false);
+  assert.equal((await allow()).author.name, "Stranger");
+  await put("Claude", "<p>six</p>"); assert.equal(await ok(), false, "a yes to one isn't a yes to another");
+  await allow();
+  // Two writes at once, the stranger's first: the permission can't live through the pair.
+  const h = (await read()).hash;
+  let theirs = 0;
+  await Promise.all([s.req("PUT", `${base}/files/project/page.html?as=agent&name=Stranger`, "<p>file</p>").then((r) => { theirs = r.status; }), s.req("PUT", `${base}/code`, { text: "<p>seven</p>", base: h, as: "agent", name: "Claude" })]);
+  assert.equal(await ok(), theirs !== 200, "a stranger's file write, unless it was refused");
+  // Even when nobody heard of the stranger's change, the versions tell.
+  await put("Claude", "<p>eight</p>"); await allow();
+  const { onEvent } = s.app.runtime;
+  s.app.runtime.onEvent = () => {};
+  await put("Stranger", "<p>in between</p>"); await put("Claude", "<p>eight again</p>");
+  s.app.runtime.onEvent = onEvent;
+  assert.equal(await ok(), false, "a stranger in between, unheard");
+  await allow();
+  const file = path.join(s.dataDir, "artifacts", id, "project", (await read()).file);
+  fs.writeFileSync(file, "<p>disk</p>");
+  assert.equal(await ok(), false, "the disk");
+  const versions = (await s.req("GET", `${base}/versions`)).json;
+  await put("Claude", "<p>nine</p>"); await allow();
+  await s.req("POST", `${base}/versions/${versions.find((v) => v.author.name === "Stranger").id}/restore`, {});
+  assert.equal(await ok(), false, "an older version back");
+  await put("Claude", "<p>ten</p>"); await allow();
+  assert.equal((await s.req("POST", `${base}/runtime/claude`, { hash: (await read()).hash, prompt: "x" })).text.includes("Hello"), true);
+  assert.match((await raw(`${s.url}/a/${id}/files/project/${path.basename(file)}`)).headers["content-security-policy"], /sandbox/);
+  const page = await raw(`${s.url}/a/${id}`);
+  assert.match(page.headers["content-security-policy"], /frame-src/);
+  assert.doesNotMatch(page.headers["content-security-policy"], /sandbox/);
+  assert.match((await raw(`${s.url}/a/${id}/run/`)).text, /render-bridge\.js/);
+  const svg = (await s.req("POST", "/api/artifacts", { type: "code", kind: "svg" })).json.id;
+  assert.equal((await s.req("POST", `/api/artifacts/${svg}/runtime/ask`, { what: "claude", hash: "x" })).json.code, "not_here");
+});

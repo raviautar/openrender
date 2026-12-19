@@ -1,0 +1,643 @@
+// OpenRender code render: a web page, a React component, an SVG, a Mermaid diagram or a code file. Preview runs it in a
+// sandboxed frame (lib/code-frame.mjs) and Code is an editor that saves as you type; Changes compares versions.
+//
+// The frame's code is untrusted. Every message is taken only from the frame shown, checked for type and size, and
+// put on the page as text, never as HTML. Opening a link or saving a file for it waits for the person's yes.
+
+import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
+import { serverInfo } from "./share.js";
+import { handoffItem, detailsItems, sizeText } from "./details.js";
+import { openShortcuts, K } from "./keys.js";
+import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
+import { LANGUAGES, languageOf } from "./code-langs.js";
+import { merge3, diffLines, hunks } from "./code-diff.js";
+
+const enc = encodeURIComponent;
+const $ = (s, el = document) => el.querySelector(s);
+const CLIENT = Math.random().toString(36).slice(2, 10);
+const SAVE_MS = 900;              // after the last key
+const SLOW_MS = 10000;            // a render that hasn't drawn by then is offered a stop
+const CI = {
+  code: '<path d="m8.5 7.5-4.5 4.5 4.5 4.5M15.5 7.5l4.5 4.5-4.5 4.5"/>',
+  eye: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
+  diff: '<path d="M8 4.5v7M4.5 8h7M4.5 18h7M15 5.5h4.5M15 18.5h4.5M15 12h4.5"/>',
+  warn: '<path d="M12 4.5 21 19.5H3z"/><path d="M12 10v4.5M12 17v.3"/>',
+};
+const svg = (d, n = 16) => `<svg class="i" width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
+async function req(method, url, body, extra = {}) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, ...extra });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status, data });
+  return data;
+}
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+// Words from the frame, as one line of text of a length we choose.
+const words = (v, n) => (typeof v === "string" ? v : "").replace(/[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, n);
+export const safeFileName = (v) => words(v, 120).replace(/[\\/:*?"<>|\n\t]+/g, "_").replace(/^[.\s]+/, "").trim() || "file";
+
+export async function startCode(A, ctx = {}) {
+  const base = `/api/artifacts/${enc(A.id)}/code`;
+  const bare = !!ctx.bare, version = ctx.version || null;
+  const threads = ctx.threads || null;
+  const body = document.body;
+  body.classList.add("is-code");
+  if (bare) body.classList.add("cv-bare");
+  for (const s of ["#stage", "#zoom", "#empty", "#toolbar"]) { const el = $(s); if (el) el.hidden = true; }
+
+  const S = {
+    c: await req("GET", version ? `${base}?version=${enc(version)}` : base),
+    view: "preview", frame: null, next: null, rt: null, errors: [], ed: null, edReady: null, dirty: false, saving: null, timer: null, conflict: null,
+    scroll: { x: 0, y: 0, z: 1 }, full: false, comment: false, asks: new Map(), refused: 0, asking: false, ran: null, stopped: false, hidden: new Set(),
+  };
+  const kind = () => S.c.kind, K1 = () => KINDS[S.c.kind];
+  const ro = () => !!(A.readOnly || version || S.c.readOnly);
+  const on = { view: new Set(), render: new Set() };
+  const fire = (what, arg) => { for (const fn of on[what]) fn(arg); };
+  const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+
+  // ---------- the page's parts
+
+  const stage = document.createElement("main");
+  stage.id = "code-stage";
+  stage.setAttribute("aria-label", "Render");
+  stage.innerHTML = `<div class="cv-preview"></div><div class="cv-code" hidden></div><div class="cv-changes" hidden></div><div class="cv-shield"></div>
+    <div class="cv-note" role="status" hidden></div><section class="cv-problem" role="alert" hidden></section>
+    <div class="cv-zoom" hidden><button type="button" class="icon-btn" data-z="out" aria-label="Zoom out">${icon("minus", 15)}</button><button type="button" class="cv-zval" data-z="fit" aria-label="Fit the window" data-tip="Fit the window">100%</button><button type="button" class="icon-btn" data-z="in" aria-label="Zoom in">${icon("plus", 15)}</button></div>
+    <button type="button" class="icon-btn cv-unfull" aria-label="Leave full screen" hidden>${icon("x", 18)}</button>`;
+  body.insertBefore(stage, $("#toolbar"));
+  const pv = $(".cv-preview", stage), cv = $(".cv-code", stage), dv = $(".cv-changes", stage), shield = $(".cv-shield", stage);
+  const note = $(".cv-note", stage), problem = $(".cv-problem", stage), zoomEl = $(".cv-zoom", stage);
+
+  const left = $(".subbar .left"), right = $(".subbar .right");
+  const btn = (id, ic, label, tip = label) => `<button type="button" class="icon-btn" id="${id}" aria-label="${label}" data-tip="${esc(tip)}" data-tip-pos="left">${ic}</button>`;
+  if (!bare) {
+    left.insertAdjacentHTML("beforeend", `<div class="cv-seg" role="group" aria-label="View"></div><button type="button" class="text-btn cv-lang" aria-haspopup="menu" hidden></button><span class="cv-state" role="status"></span>`);
+    if (!version) right.insertAdjacentHTML("afterbegin", `<span class="cv-edit" hidden>${btn("cv-undo", icon("undo", 16), "Undo", `Undo  ${K("⌘Z")}`)}${btn("cv-redo", icon("redo", 16), "Redo", `Redo  ${K("⇧⌘Z")}`)}</span>
+      ${btn("cv-copy", icon("copy", 16), "Copy the code")}${btn("cv-download", icon("download", 16), "Download")}${btn("cv-reload", icon("refresh", 16), "Reload", "Run it again")}${btn("cv-full", icon("fullscreen", 16), "Full screen")}`);
+    $(".cv-seg", left).addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
+    $(".cv-lang", left).addEventListener("click", (e) => openMenu(e.currentTarget, languageItems()));
+    $("#cv-undo")?.addEventListener("click", () => { S.ed?.undo(); S.ed?.focus(); });
+    $("#cv-redo")?.addEventListener("click", () => { S.ed?.redo(); S.ed?.focus(); });
+    $("#cv-copy")?.addEventListener("click", copyCode);
+    $("#cv-download")?.addEventListener("click", (e) => { const items = exportItems(); if (items.length === 1) items[0].onSelect(); else openMenu(e.currentTarget, items, { align: "right" }); });
+    $("#cv-reload")?.addEventListener("click", () => run({ again: true }));
+    $("#cv-full")?.addEventListener("click", () => fullScreen(true));
+    if (!version) {
+      $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
+      $("#new-btn").addEventListener("click", (e) => ctx.newMenu?.(e.currentTarget));
+    }
+  }
+
+  function bar() {
+    if (bare) return;
+    const views = [...(kind() === "code" ? [] : [["preview", "Preview", CI.eye]]), ["code", "Code", CI.code], ...(version ? [["changes", "Changes", CI.diff]] : [])];
+    $(".cv-seg", left).innerHTML = views.map(([v, label, ic]) => `<button type="button" data-view="${v}" aria-pressed="${S.view === v}">${svg(ic, 15)}<span>${label}</span></button>`).join("");
+    const lang = $(".cv-lang", left);
+    lang.hidden = !(S.view === "code" && kind() === "code");
+    lang.disabled = ro();
+    lang.innerHTML = `<span>${esc(languageOf(S.c.language)?.name || "Plain text")}</span>${ro() ? "" : icon("down", 13)}`;
+    const ed = $(".cv-edit", right);
+    if (ed) ed.hidden = S.view !== "code" || ro();
+    const reload = $("#cv-reload"), full = $("#cv-full");
+    if (reload) reload.hidden = S.view !== "preview";
+    if (full) full.hidden = S.view !== "preview";
+    syncUndo();
+    state();
+  }
+  function syncUndo() {
+    const u = $("#cv-undo"), r = $("#cv-redo");
+    if (u) { u.disabled = !S.ed?.canUndo(); r.disabled = !S.ed?.canRedo(); }
+  }
+  function state(text) {
+    const el = $(".cv-state", left);
+    if (!el) return;
+    if (text != null) S.said = text;
+    el.textContent = version ? "" : S.conflict ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
+  }
+
+  // ---------- views
+
+  async function setView(v, { focus = true } = {}) {
+    if (kind() === "code" && v === "preview") v = "code";
+    S.view = v;
+    stage.dataset.view = v;
+    pv.classList.toggle("off", v !== "preview");
+    pv.inert = v !== "preview";
+    cv.hidden = v !== "code";
+    dv.hidden = v !== "changes";
+    zoomEl.hidden = v !== "preview" || !K1().picture || bare;
+    bar();
+    if (v === "preview") {
+      if (S.dirty) await flush();
+      if (S.ran !== S.c.hash && !S.stopped) run();
+    }
+    if (v === "code") { await editor(); if (focus && S.view === "code" && !matchMedia("(pointer: coarse)").matches) S.ed.focus(); }
+    if (v === "changes") showChanges();
+    showProblem();
+    fire("render"); fire("view");
+  }
+
+  // ---------- Code: the editor, saved as you type
+
+  function editor() {
+    return (S.edReady ||= (async () => {
+      const { createEditor } = await import("./vendor/code/editor.js");
+      S.ed = createEditor({
+        parent: cv, doc: S.c.text, language: editorLanguage(S.c.kind, S.c.language), readOnly: ro(), dark: dark(),
+        onChange: () => { if (ro()) return; S.dirty = true; S.said = ""; state(); syncUndo(); clearTimeout(S.timer); S.timer = setTimeout(flush, SAVE_MS); fire("view"); },
+        onSave: () => { if (!ro()) flush().then((ok) => { if (ok) state("Saved"); }); },
+      });
+      S.ed.view.scrollDOM.addEventListener("scroll", () => fire("view"), { passive: true });
+      syncUndo();
+      return S.ed;
+    })().catch((e) => { S.edReady = null; cv.innerHTML = `<p class="cv-empty">The editor didn't load. Reload the page to try again.</p>`; throw e; }));
+  }
+
+  // One save at a time, each from the hash it was made on. A save refused because the text changed puts the two
+  // edits together when they touch different lines, else asks.
+  async function flush() {
+    clearTimeout(S.timer);
+    if (S.saving) { await S.saving; return S.dirty ? flush() : true; }
+    if (!S.dirty || !S.ed || S.conflict) return !S.conflict;
+    const text = S.ed.getText();
+    S.dirty = false;
+    let ok = true;
+    S.saving = (async () => {
+      try {
+        const r = await req("PUT", base, { text, base: S.c.hash, client: CLIENT });
+        took({ ...S.c, ...clean(r), text });
+      } catch (e) {
+        ok = false;
+        S.dirty = true;
+        if (e.status === 409) await bringIn();
+        else { state("Not saved"); toast(`Not saved: ${e.message}`, { error: true }); S.timer = setTimeout(flush, 5000); }
+      }
+    })();
+    state();
+    await S.saving;
+    S.saving = null;
+    if (ok) state("Saved");
+    state();
+    return ok;
+  }
+  // What a write answers, as the fields read() gives.
+  const clean = (r) => ({ hash: r.hash, version: r.version, kind: r.kind, language: r.language, file: r.file, problem: r.problem, external: r.external, refused: r.refused, untouched: false });
+  function took(c) {
+    const was = S.c;
+    S.c = c;
+    if (was.kind !== c.kind || was.language !== c.language) { A.kind = c.kind; A.language = c.language; S.ed?.setLanguage(editorLanguage(c.kind, c.language)); }
+    if (was.hash !== c.hash || was.kind !== c.kind) { S.errors = []; S.stopped = false; S.hidden.clear(); if (S.view === "preview") run(); }
+    bar();
+    showProblem();
+  }
+
+  // Somebody else's text, taken in: as it is when nothing here waits to be saved, else put together with it.
+  async function bringIn() {
+    const theirs = await req("GET", base);
+    if (theirs.hash === S.c.hash && theirs.kind === S.c.kind && theirs.language === S.c.language) { S.c = { ...S.c, ...theirs }; return; }
+    const mine = S.ed?.getText();
+    if (S.ed && (S.dirty || S.saving) && mine !== S.c.text) {
+      const m = merge3(S.c.text, mine, theirs.text);
+      if (m.conflict) { conflict(theirs); return; }
+      took(theirs);
+      S.ed.setText(m.text, { external: true });
+      S.dirty = m.text !== theirs.text;
+      if (S.dirty) { clearTimeout(S.timer); S.timer = setTimeout(flush, SAVE_MS); }
+      toast(`${who(theirs.author)} changed this too. Both changes are in.`);
+      return;
+    }
+    took(theirs);
+    S.ed?.setText(theirs.text, { external: true });
+    S.dirty = false;
+    fire("render");
+  }
+  const who = (a) => (a?.kind === "agent" ? a.name || "The agent" : "Another tab");
+  function conflict(theirs) {
+    S.conflict = theirs;
+    note.hidden = false;
+    note.innerHTML = `<span>${esc(who(theirs.author))} changed the same lines while you were typing.</span><button type="button" class="btn small" data-k="theirs">Use theirs</button><button type="button" class="btn small primary" data-k="mine">Keep mine</button>`;
+    state();
+  }
+  note.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-k]")?.dataset.k;
+    if (!k) return;
+    const theirs = S.conflict;
+    note.hidden = true;
+    if (!theirs) { if (k === "run") { S.stopped = false; run({ again: true }); } if (k === "stop") stop(); return; }
+    S.conflict = null;
+    if (k === "theirs") { S.dirty = false; took(theirs); S.ed.setText(theirs.text, { external: true }); state(); toast("Theirs is in. Undo brings yours back.", { ms: 4000 }); return; }
+    // Their text stays in the version history; mine becomes the newest.
+    const mine = S.ed.getText();
+    took(theirs);
+    S.dirty = mine !== theirs.text;
+    flush();
+  });
+
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && S.dirty) flush(); });
+  addEventListener("beforeunload", (e) => {
+    if (!S.dirty && !S.saving) return;
+    if (S.dirty && S.ed && !S.conflict) req("PUT", base, { text: S.ed.getText(), base: S.c.hash, client: CLIENT }, { keepalive: S.ed.getText().length < 60000 }).catch(() => {});
+    e.preventDefault();
+  });
+
+  function languageItems() {
+    return LANGUAGES.map((l) => ({ label: l.name, checked: l.id === S.c.language, onSelect: () => setKind("code", l.id) }));
+  }
+  async function setKind(k, language) {
+    await flush();
+    try { took({ ...S.c, ...clean(await req("PUT", base, { kind: k, language, base: S.c.hash, client: CLIENT })), text: S.c.text }); ctx.renamed?.({ kind: S.c.kind, language: S.c.language }); } catch (e) { toast(e.message, { error: true }); }
+    if (kind() === "code" && S.view === "preview") setView("code");
+  }
+
+  // ---------- Preview: the frame
+
+  const runKey = `oa-running:${A.id}`;
+  const mem = { get: () => { try { return JSON.parse(sessionStorage.getItem(runKey) || "null"); } catch { return null; } }, set: (v) => { try { if (v) sessionStorage.setItem(runKey, JSON.stringify(v)); else sessionStorage.removeItem(runKey); } catch {} } };
+  // A render that hung this page the last time waits to be started by hand.
+  const before = mem.get();
+  if (!bare && !version && before && before.hash === S.c.hash && Date.now() - before.at > 4000) { S.stopped = true; mem.set(null); }
+
+  function drop(f) { if (!f) return; f.rt?.detach?.(); clearTimeout(f.slow); clearTimeout(f.lost); f.el.remove(); }
+  function stop() {
+    drop(S.next); drop(S.frame);
+    S.next = S.frame = null; S.ran = null; S.stopped = true; mem.set(null);
+    paused("The render is stopped.");
+  }
+  function paused(text) { note.hidden = false; note.innerHTML = `<span>${esc(text)}</span><button type="button" class="btn small primary" data-k="run">Run it</button>`; }
+
+  function run({ again = false } = {}) {
+    if (kind() === "code") return;
+    if (S.stopped) return paused("This render didn't finish starting the last time, so it waits for you.");
+    if (!S.conflict) note.hidden = true;
+    S.errors = [];
+    S.ran = S.c.hash;
+    drop(S.next); S.next = null;
+    if (S.c.problem) { if (again || !S.frame) { drop(S.frame); S.frame = null; } report(); showProblem(); return; }
+    const el = document.createElement("iframe");
+    el.setAttribute("sandbox", "allow-scripts allow-forms");
+    el.setAttribute("allow", "clipboard-write");
+    el.setAttribute("referrerpolicy", "no-referrer");
+    el.title = A.title;
+    el.className = "cv-frame next";
+    const f = { el, hash: S.c.hash, loads: 0, hello: 0, ready: false };
+    S.next = f;
+    if (!bare && !version) mem.set({ hash: f.hash, at: Date.now() });
+    el.addEventListener("load", () => {
+      f.loads++;
+      // Loaded without our first words: the code took its frame somewhere else, which the page's policy stops.
+      clearTimeout(f.lost);
+      const heard = f.hello;
+      f.lost = setTimeout(() => {
+        if ((S.frame !== f && S.next !== f) || f.hello > heard || (f.loads === 1 && f.hello)) return;
+        drop(f); if (S.frame === f) S.frame = null; if (S.next === f) S.next = null;
+        mem.set(null);
+        addError({ kind: "left", message: f.loads === 1 ? "The render didn't load. Run it again." : "The render tried to leave its page. That's blocked, so it stopped." });
+      }, bare ? 150 : 1200);
+    });
+    f.slow = setTimeout(() => {
+      if (f.ready || (S.next !== f && S.frame !== f)) return;
+      show(f);
+      if (S.view === "preview" && !bare) { note.hidden = false; note.innerHTML = `<span>The render is still starting.</span><button type="button" class="btn small" data-k="stop">Stop it</button>`; }
+    }, SLOW_MS);
+    el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(bare ? { card: 1 } : {}), ...(dark() && kind() === "mermaid" ? { theme: "dark" } : {}), ...(again ? { r: Date.now() } : {}) })}`;
+    pv.append(el);
+    if (K1().runs) bridge(f);
+    showProblem();
+  }
+  // The runtime bridge (viewer/render-host.js): Claude, storage, files and connectors for the render. Without it, or
+  // when it fails, the render runs on its own.
+  async function bridge(f) {
+    if (bare) return;
+    try {
+      const { attachRuntime } = await import("/viewer/render-host.js");
+      if (S.next !== f && S.frame !== f) return;
+      f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, kind: kind(), readOnly: ro(), version, toast, confirmDialog });
+    } catch {}
+  }
+  function show(f) {
+    if (S.next !== f) return;
+    drop(S.frame);
+    S.frame = f; S.next = null;
+    f.el.classList.remove("next");
+    fire("view");
+  }
+
+  // ---------- what the frame says
+
+  addEventListener("message", (e) => {
+    const f = S.frame && e.source === S.frame.el.contentWindow ? S.frame : S.next && e.source === S.next.el.contentWindow ? S.next : null;
+    const m = e.data;
+    if (!f || !e.source || !m || typeof m !== "object" || m.or !== 1 || m.ch !== "frame") return;
+    switch (m.type) {
+      case "hello": f.hello++; return;
+      case "ready":
+        if (f.ready) return;
+        f.ready = true;
+        clearTimeout(f.slow);
+        if (!S.conflict && !S.stopped) note.hidden = true;
+        mem.set(null);
+        show(f);
+        setTimeout(() => { if (S.frame === f) report(); }, bare ? 30 : 700);
+        return;
+      case "error": {
+        const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
+        if (S.frame !== f) show(f);
+        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col) });
+      }
+      case "scroll": {
+        const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+        if (S.frame !== f) return;
+        S.scroll = { x: num(m.x, 0), y: num(m.y, 0), z: Math.min(100, Math.max(0.01, num(m.z, 1))) };
+        return fire("view");
+      }
+      case "view": if (typeof m.z === "number" && m.z > 0 && m.z < 100) $(".cv-zval", stage).textContent = `${Math.round(m.z * 100)}%`; return;
+      case "at": case "exported": {
+        const a = typeof m.id === "string" ? S.asks.get(m.id) : null;
+        if (a) { S.asks.delete(m.id); clearTimeout(a.t); a.resolve(m); }
+        return;
+      }
+      case "link": return openLink(m.url);
+      case "download": return saveFile(m);
+    }
+  });
+  function ask(type, more, ms = 4000) {
+    const f = S.frame;
+    if (!f) return Promise.resolve(null);
+    const id = Math.random().toString(36).slice(2);
+    return new Promise((resolve) => {
+      S.asks.set(id, { resolve, t: setTimeout(() => { S.asks.delete(id); resolve(null); }, ms) });
+      f.el.contentWindow?.postMessage({ or: 1, ch: "frame", type, id, ...more }, "*");
+    });
+  }
+  const tell = (type, more) => S.frame?.el.contentWindow?.postMessage({ or: 1, ch: "frame", type, ...more }, "*");
+
+  // One question at a time, and a render that was told no three times stops asking.
+  async function permit(q) {
+    if (bare || S.asking || S.refused >= 3 || S.view !== "preview") return false;
+    S.asking = true;
+    try { const yes = await confirmDialog(q); if (!yes) S.refused++; return yes; } finally { S.asking = false; }
+  }
+  async function openLink(v) {
+    let u;
+    try { u = new URL(words(v, 2000)); } catch { return; }
+    if (!["http:", "https:", "mailto:"].includes(u.protocol) || u.username || u.password) return;
+    if (await permit({ title: "Open this link?", body: u.href.length > 300 ? `${u.href.slice(0, 300)}…` : u.href, confirm: "Open" })) window.open(u.href, "_blank", "noopener,noreferrer");
+  }
+  async function saveFile(m) {
+    if (!(m.blob instanceof Blob) || m.blob.size > 100 * 1024 * 1024) return;
+    const name = safeFileName(m.name);
+    if (await permit({ title: `Save “${name}”?`, body: `The render made this file (${sizeText(m.blob.size)}). Save it only if you asked for it.`, confirm: "Save" })) saveBlob(new Blob([m.blob], { type: "application/octet-stream" }), name);
+  }
+
+  // ---------- errors
+
+  function addError(e) {
+    if (S.errors.length >= 20 || S.errors.some((x) => x.message === e.message && x.line === e.line)) return;
+    S.errors.push(e);
+    showProblem();
+    report();
+  }
+  let reportTimer = null;
+  function report() {
+    if (version || A.readOnly) return;
+    clearTimeout(reportTimer);
+    // For the card's picture the browser quits the moment it has it: there the report goes out at once and waited for.
+    const send = (b) => {
+      if (!bare) return void req("POST", `${base}/report`, b).catch(() => {});
+      try { const x = new XMLHttpRequest(); x.open("POST", `${base}/report`, false); x.setRequestHeader("content-type", "application/json"); x.send(JSON.stringify(b)); } catch {}
+    };
+    reportTimer = setTimeout(() => {
+      if (S.ran !== S.c.hash) return;
+      const errors = (S.c.problem ? [S.c.problem] : [...S.errors].sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
+      send({ hash: S.c.hash, errors });
+    }, bare ? 0 : 250);
+  }
+  const whereText = (e) => (e.line ? `Line ${e.line}` : "");
+  function showProblem() {
+    const all = S.c.problem ? [{ ...S.c.problem }] : S.errors;
+    const hard = all.find((e) => e.kind !== "blocked"), e = hard || all[0];
+    const key = e && `${S.c.hash}:${e.message}`;
+    problem.hidden = bare || !e || S.hidden.has(key) || S.view === "changes" || (S.view === "code" && !hard);
+    if (problem.hidden) return;
+    const more = all.filter((x) => x !== e && (x.kind !== "blocked") === !!hard).length;
+    const title = e.kind === "compile" ? (kind() === "react" ? "The code doesn't compile" : "The code has a mistake in it") : e.kind === "blocked" ? "Something was blocked" : e.kind === "load" ? "Part of it didn't load" : "This render stopped with an error";
+    problem.classList.toggle("soft", e.kind === "blocked");
+    problem.innerHTML = `<span class="cv-pic">${svg(CI.warn, 18)}</span><div class="cv-pt"><strong>${esc(title)}</strong><p class="cv-msg"></p></div>
+      <div class="cv-pa">${threads && !ro() ? `<button type="button" class="btn small primary" data-p="fix">${icon("sparkle", 14)}Ask the agent to fix it</button>` : ""}${S.view === "preview" || e.line ? `<button type="button" class="btn small" data-p="code">${e.line ? `Go to line ${e.line}` : "Show the code"}</button>` : ""}<button type="button" class="btn small" data-p="copy">Copy</button></div>
+      <button type="button" class="icon-btn cv-px" data-p="x" aria-label="Close">${icon("x", 15)}</button>`;
+    $(".cv-msg", problem).textContent = [e.message, more ? `(and ${more} more)` : ""].filter(Boolean).join(" ");
+    problem.onclick = async (ev) => {
+      const p = ev.target.closest("[data-p]")?.dataset.p;
+      if (p === "x") { S.hidden.add(key); showProblem(); }
+      if (p === "copy") { const t = [whereText(e), e.message].filter(Boolean).join(": "); try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast(t, { ms: 8000 }); } }
+      if (p === "code") { await setView("code"); if (e.line) S.ed.goTo(e.line, e.col || 1); }
+      // Into the chat's box, not sent: the words came from the render, so the person reads them first.
+      if (p === "fix") {
+        const list = all.filter((x) => (x.kind !== "blocked") === !!hard).slice(0, 5).map((x) => `- ${[whereText(x), x.message.slice(0, 500)].filter(Boolean).join(": ")}`);
+        ctx.chat?.()?.open(`Fix this ${K1().one === "SVG" ? "SVG" : K1().one.toLowerCase()}. ${all.length > 1 ? "It says" : "The error is"}:\n${list.join("\n")}\n`);
+      }
+    };
+  }
+
+  // ---------- zoom of an SVG or a diagram, and full screen
+
+  zoomEl.addEventListener("click", (e) => {
+    const z = e.target.closest("[data-z]")?.dataset.z;
+    if (z) tell("zoom", z === "fit" ? { fit: true } : { by: z === "in" ? 1.25 : 0.8 });
+  });
+  const unfull = $(".cv-unfull", stage);
+  unfull.addEventListener("click", () => fullScreen(false));
+  async function fullScreen(want) {
+    if (want && S.view !== "preview") await setView("preview");
+    // A phone's browser without full screen for a page: it fills the window instead.
+    if (want) { if (stage.requestFullscreen) { try { await stage.requestFullscreen(); } catch { full(true); } } else full(true); S.frame?.el.focus(); }
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else full(false);
+  }
+  function full(v) { S.full = v; body.classList.toggle("cv-filled", v); unfull.hidden = !v; requestAnimationFrame(() => fire("view")); }
+  document.addEventListener("fullscreenchange", () => full(document.fullscreenElement === stage));
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && S.full && !document.fullscreenElement) { e.preventDefault(); full(false); } });
+
+  // ---------- copy, download
+
+  async function copyCode() {
+    const t = S.ed && !version ? S.ed.getText() : S.c.text;
+    try { await navigator.clipboard.writeText(t); toast("Code copied"); } catch { await setView("code"); toast("Select the code and copy it", { error: true }); }
+  }
+  const fileName = (ext) => `${safeFileName(A.title).slice(0, 80)}.${ext}`;
+  async function picture(as) {
+    await setView("preview");
+    const r = await ask("export", { as }, 15000);
+    if (as === "svg" && r?.ok === true && typeof r.svg === "string") return saveBlob(new Blob([r.svg], { type: "image/svg+xml" }), fileName("svg"));
+    if (as === "png" && r?.ok === true && r.png instanceof Blob && r.png.size < 100 * 1024 * 1024) return saveBlob(new Blob([r.png], { type: "image/png" }), fileName("png"));
+    toast(words(r?.error, 200) || "The picture isn't drawn yet. Fix its error first, then save it.", { error: true, ms: 5000 });
+  }
+  function exportItems() {
+    const ext = extOf(S.c.kind, S.c.language);
+    const own = { label: `Download .${ext}`, icon: "download", desc: kind() === "mermaid" ? "The diagram's text" : undefined, onSelect: async () => { if (S.dirty) await flush(); location.href = `${base}/download${version ? `?version=${enc(version)}` : ""}`; } };
+    if (kind() === "svg") return [own, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }];
+    if (kind() === "mermaid") return [{ label: "Download as SVG", icon: "image", onSelect: () => picture("svg") }, { label: "Download as PNG", icon: "image", onSelect: () => picture("png") }, own];
+    return [own];
+  }
+
+  // ---------- Changes: this version against the one before it, or against now
+
+  let against = "before";
+  async function showChanges() {
+    dv.innerHTML = `<p class="cv-empty">Comparing…</p>`;
+    let d;
+    try { d = await req("GET", `${base}/diff?${new URLSearchParams(against === "now" ? { from: version } : { to: version || "current" })}`); } catch (e) { dv.innerHTML = `<p class="cv-empty"></p>`; dv.firstChild.textContent = e.message; return; }
+    const lines = diffLines(d.before, d.after);
+    const head = d.from ? (d.added || d.removed ? `<b class="add">+${d.added}</b> <b class="del">−${d.removed}</b>` : "No lines changed") : "The first version";
+    dv.innerHTML = `<div class="cv-dh"><span class="cv-seg small"><button type="button" data-a="before" aria-pressed="${against === "before"}">From the version before</button><button type="button" data-a="now" aria-pressed="${against === "now"}">To now</button></span><span class="cv-dn">${head}${d.renamed ? ` · ${esc(d.renamed.from)} → ${esc(d.renamed.to)}` : ""}</span></div><div class="cv-dl" role="table" aria-label="Changed lines"></div>`;
+    dv.onclick = (e) => {
+      const a = e.target.closest("[data-a]")?.dataset.a;
+      if (a) { against = a; showChanges(); }
+      const g = e.target.closest("[data-from]");
+      if (g) g.replaceWith(rows(lines.slice(Number(g.dataset.from), Number(g.dataset.to))));
+    };
+    const box = $(".cv-dl", dv);
+    let at = 0;
+    const gap = (from, to) => { if (to <= from) return; const b = document.createElement("button"); b.type = "button"; b.className = "cv-gap"; b.dataset.from = from; b.dataset.to = to; b.textContent = `${to - from} unchanged line${to - from === 1 ? "" : "s"}`; box.append(b); };
+    for (const h of hunks(lines)) { gap(at, h.from); box.append(rows(h.lines)); at = h.to; }
+    gap(at, lines.length);
+  }
+  function rows(list) {
+    const out = document.createDocumentFragment();
+    for (const l of list.slice(0, 20000)) {
+      const r = document.createElement("div");
+      r.className = `cv-l${l.op === "+" ? " add" : l.op === "-" ? " del" : ""}`;
+      r.setAttribute("role", "row");
+      r.innerHTML = `<span class="n">${l.a ?? ""}</span><span class="n">${l.b ?? ""}</span><span class="op">${l.op === "-" ? "−" : l.op === "+" ? "+" : ""}</span><code></code>`;
+      r.lastChild.textContent = l.text.length > 2000 ? `${l.text.slice(0, 2000)}…` : l.text;
+      out.append(r);
+    }
+    return out;
+  }
+
+  // ---------- comments: on a point of the preview, or on a line of the code (comments.js draws them)
+
+  const cm = () => S.ed?.view;
+  const LINE = /^L(\d+) ([\s\S]*)$/;
+  // The line a comment was made on: the same words, nearest to where they were.
+  function lineFor(name) {
+    const m = LINE.exec(name), v = cm();
+    if (!m || !v) return null;
+    const doc = v.state.doc, want = Number(m[1]), is = (n) => n >= 1 && n <= doc.lines && doc.line(n).text.trim().slice(0, 160) === m[2];
+    for (let d = 0; d <= doc.lines; d++) { if (is(want - d)) return doc.line(want - d); if (is(want + d)) return doc.line(want + d); if (d > want && want + d > doc.lines) break; }
+    return null;
+  }
+  const rect = () => stage.getBoundingClientRect();
+  const inCode = () => S.view === "code";
+  const codeLeft = () => cm().contentDOM.getBoundingClientRect().left;
+  const host = {
+    stage, get readOnly() { return A.readOnly; }, kind: "code",
+    toWorld(x, y) { if (inCode() && cm()) return { x: x - codeLeft(), y: y - cm().documentTop }; const r = rect(), s = S.scroll; return { x: (x - r.left + s.x) / s.z, y: (y - r.top + s.y) / s.z }; },
+    toScreen(x, y) { const r = rect(); if (inCode() && cm()) return { x: x + codeLeft() - r.left, y: y + cm().documentTop - r.top }; const s = S.scroll; return { x: x * s.z - s.x, y: y * s.z - s.y }; },
+    z: () => (inCode() ? 1 : S.scroll.z),
+    pageId: () => S.view, pages: () => (kind() === "code" ? [{ id: "code", name: "Code" }] : [{ id: "preview", name: "Preview" }, { id: "code", name: "Code" }]),
+    go: (p) => setView(p === "code" ? "code" : "preview", { focus: false }),
+    centerOn(x, y) { const r = rect(); if (inCode()) { if (cm()) cm().scrollDOM.scrollTop += cm().documentTop + y - r.top - r.height / 2; } else tell("scrollTo", { x: Math.max(0, x * S.scroll.z - r.width / 2), y: Math.max(0, y * S.scroll.z - r.height / 2) }); },
+    board: (f) => (f === "preview" ? { x: 0, y: 0, w: rect().width, h: rect().height, title: "Preview", page: "preview" } : null),
+    note: () => null,
+    item(name) {
+      if (!inCode()) { const m = LINE.exec(name); return m ? { x: 0, y: 0, box: { x: 0, y: 0, w: 0, h: 0 }, kind: "line", text: m[2], page: "code" } : null; }
+      const l = lineFor(name);
+      if (!l) return null;
+      const b = cm().lineBlockAt(l.from);
+      return { x: 0, y: b.top, box: { x: 0, y: b.top, w: cm().contentDOM.clientWidth, h: b.height }, kind: "line", text: l.text.trim(), page: "code" };
+    },
+    hit(w) {
+      if (!inCode()) return { board: "preview" };
+      const v = cm();
+      if (!v) return null;
+      const l = v.state.doc.lineAt(v.lineBlockAtHeight(w.y).from);
+      return { item: `L${l.number} ${l.text.trim().slice(0, 160)}` };
+    },
+    describeAt: (f, x, y) => ask("at", { x: x * S.scroll.z - S.scroll.x, y: y * S.scroll.z - S.scroll.y }, 1500).then((r) => words(r?.element, 160).replace(/\s+/g, " ").trim() || null),
+    onView: (fn) => on.view.add(fn), onRender: (fn) => on.render.add(fn),
+    focusOpen: () => false, clearSelection() {}, typingInto: () => !!document.activeElement?.closest?.(".cv-code"),
+  };
+  // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
+  shield.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (inCode()) { cm()?.scrollDOM.scrollBy(e.deltaX, e.deltaY); return; }
+    tell("scrollTo", { x: S.scroll.x + e.deltaX, y: S.scroll.y + e.deltaY });
+  }, { passive: false });
+  addEventListener("resize", () => fire("view"));
+
+  // ---------- the title menu
+
+  function moreMenu(anchor, H) {
+    const phone = matchMedia("(max-width: 640px)").matches;
+    const items = [{ head: `${K1().one} · Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
+      { label: "Version history", icon: "history", onSelect: () => ctx.versions?.()?.open() }, "-",
+      { label: "Export", icon: "download", items: exportItems() },
+      { label: "Copy the code", icon: "copy", onSelect: copyCode },
+      handoffItem(A), "-",
+      ...(ro() ? [] : [{ label: "Edit", icon: "undo", items: [
+        { label: "Undo", hint: K("⌘Z"), disabled: !S.ed?.canUndo(), onSelect: () => S.ed.undo() },
+        { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.ed?.canRedo(), onSelect: () => S.ed.redo() },
+        { label: "Find", hint: K("⌘F"), onSelect: () => find() },
+      ] }, { label: "Kind", icon: "turnInto", items: Object.entries(KINDS).map(([k, v]) => ({ label: v.one, checked: k === kind(), onSelect: () => { if (k !== kind()) setKind(k); } })) }]),
+      ...(S.c.external?.length ? [{ label: "Loads from the web", icon: "globe", items: [{ head: "Needs a connection to" }, ...S.c.external.map((h) => ({ label: h, onSelect: () => {} }))] }] : []),
+      ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", onSelect: () => fullScreen(true) }]), "-",
+      { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
+      { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
+      { label: "Details", icon: "layers", items: detailsItems(A, {
+        pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },
+        extra: [
+          { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
+          { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
+          ...(phone ? [] : [{ label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => openShortcuts("code", { readOnly: A.readOnly }) }]),
+        ],
+      }) },
+      ...(A.readOnly ? [] : ["-", { label: "Delete", icon: "trash", danger: true, onSelect: () => H.remove() }]),
+    ];
+    openMenu(anchor, items.filter(Boolean));
+  }
+
+  async function find() { await setView("code"); S.ed.openSearch(); }
+
+  // ---------- live
+
+  let live = null;
+  function onChange(path, evt = {}) {
+    if (version || evt.client === CLIENT) return;
+    if (!/^project\//.test(path || "")) return;
+    clearTimeout(live);
+    live = setTimeout(() => { if (!S.conflict) bringIn().catch(() => {}); }, 60);
+  }
+  async function refresh() { if (S.dirty) await flush(); await bringIn(); if (S.view === "preview") run({ again: true }); }
+
+  const restyle = () => { S.ed?.setDark(dark()); if (kind() === "mermaid" && S.ran) { S.ran = null; if (S.view === "preview") run(); } };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", restyle);
+  new MutationObserver(restyle).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  addEventListener("pagehide", () => { mem.set(null); });
+
+  // ---------- start
+
+  const want = /^#(?:view|page)=?-?(preview|code|changes)$/.exec(location.hash)?.[1];
+  if (bare) { pv.inert = false; stage.dataset.view = "preview"; run(); }
+  else {
+    await serverInfo();
+    await setView(want === "changes" && !version ? "code" : want || (kind() === "code" ? "code" : "preview"), { focus: false });
+  }
+
+  return {
+    onChange, refresh, moreMenu, exportItems, commentHost: () => host, find,
+    closePanels() {}, refocus() {},
+    view: () => S.view,
+    history: { get canUndo() { return !!S.ed?.canUndo(); }, get canRedo() { return !!S.ed?.canRedo(); }, undo: () => S.ed?.undo(), redo: () => S.ed?.redo() },
+    _state: S,
+  };
+}

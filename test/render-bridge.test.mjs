@@ -299,9 +299,12 @@ test("a page the frame went to can't speak as the render: it doesn't have the do
 test("a frame that isn't on the screen asks nothing; huge values are refused before anything reads them; two questions on their way", async (t) => {
   let on = false;
   const s = await setup(t, { shown: () => on }, { limits: { perMinute: 50 } });
-  assert.equal(await code(s.win.claude.complete("x")), "not_allowed");
+  const early = s.win.claude.complete("x");
+  await new Promise((r) => realTimeout(r, 400));
   assert.equal(questions.length, 0);
   on = true;
+  assert.equal(await early, "Hello");
+  assert.equal(questions.length, 1);
   const t0 = Date.now();
   s.toHost({ or: 1, ch: "rt", type: "mcp.call", id: "big", value: { server: "notes", tool: "add_note", args: { a: new Array(6e6) } } });
   while (!s.heard.some((m) => m.id === "big")) await new Promise((r) => realTimeout(r, 5));

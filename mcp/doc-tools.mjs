@@ -45,7 +45,7 @@ export const DOC_TOOLS = [
   },
   {
     name: "list_versions",
-    description: "An artifact's versions, newest first, for every type (designs, whiteboards, docs, slides, sheets, dashboards, design systems): when, who (the user or an agent) and whether it is the current one. A version holds up to a minute of edits and names everyone who edited in it. Old ones are thinned: all of the last day, then one an hour for a week, then one a day.",
+    description: "An artifact's versions, newest first, for every type (designs, whiteboards, docs, slides, sheets, dashboards, design systems, code): when, who (the user or an agent), what changed where that is known, and whether it is the current one. A version holds up to a minute of edits and names everyone who edited in it; in a code render each write by an agent is a version of its own (diff_code compares two). Old ones are thinned: all of the last day, then one an hour for a week, then one a day.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
@@ -138,7 +138,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError }) {
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
       const list = await client.call("GET", `${b}/versions`);
-      return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}) })));
+      return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}) })));
     },
 
     async restore_version({ id: aid, version }) {

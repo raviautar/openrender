@@ -59,6 +59,10 @@ const HANDOFF = {
     what: "dashboard",
     prompt: (link, id) => `Build this dashboard in this codebase: ${link}\n\nIt is an OpenRender dashboard (id ${id}). Read it with the OpenRender tools: get_dashboard {"id": "${id}"} gives its datasets, their sources and the page's files, query_source gives a source's rows, and read_file {"id": "${id}", "path": "project/files/index.html"} the page itself. Keep every number drawn from its data, using this codebase's own components, data access and conventions.`,
   },
+  code: {
+    what: "render",
+    prompt: (link, id) => `Use this render in this codebase: ${link}\n\nIt is an OpenRender code render (id ${id}). Read it with the OpenRender tools: get_code {"id": "${id}"} gives its kind (a web page, a React component, an SVG, a Mermaid diagram or a code file) and its whole text. Put it where this codebase keeps such things, with its own components and styles.`,
+  },
   "design-system": {
     what: "design system",
     prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and read_design_system_file {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,

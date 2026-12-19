@@ -7,7 +7,7 @@
 //
 //   const rt = attachRuntime(iframe, {id, hash, readOnly, version, only, title, oneLoad});
 //        hash: the running code's, or a function that gives it; only: the features to give, all by default;
-//        key: what the frame's document was given to sign its messages with; shown: whether the person sees this frame now;
+//        key: what the frame's document was given to sign its messages with; shown: whether the person sees this frame now (a frame with the class "next" isn't shown yet);
 //        oneLoad: the frame is written once, so a second load means it went somewhere else and gets nothing more
 //   rt.detach();                                                              the frame was reloaded or the page closes
 //   openRuntimePermissions({id, title})                                       what this render may do, with a way back
@@ -182,7 +182,7 @@ function turnDone() { asked--; held.shift()?.(); }
 
 // ---------- one frame
 
-export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, oneLoad = false, key: secret = null, shown = () => true } = {}) {
+export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, oneLoad = false, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
   const gone = new AbortController();
   const open = new Map();            // request id -> AbortController
   const asking = new Map();          // what -> the question already on its way
@@ -196,15 +196,19 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
   // Asks the person for one thing, once, however many requests wait for it. Resolves with a pass for "Allow once".
   function permit(what, extra = {}) {
     const key = JSON.stringify([id, what, extra.server || "", extra.tool || ""]);
-    if (!shown()) return Promise.reject(new Refusal("not_allowed", "Only the render on the screen can ask for that."));
     if (no.has(key)) return Promise.reject(new Refusal("denied", "The person didn't allow this."));
     if (framed || document.body?.classList.contains("dx-embed")) return Promise.reject(new Refusal("not_allowed", "Open the render's own page to allow this."));
     const same = what === "tool" ? key + JSON.stringify(extra.args ?? {}) : key;
     if (asking.has(same)) return asking.get(same);
     const p = (async () => {
+      // A frame still loading behind the one on the screen waits for its turn; one that stays hidden doesn't get to ask.
+      for (let i = 0; !shown(); i++) {
+        if (i >= 50 || gone.signal.aborted) throw new Refusal("not_allowed", "Only the render on the screen can ask for that.");
+        await new Promise((r) => setTimeout(r, 200));
+      }
       const q = await callJson(id, "POST", "/ask", { what, hash: running(), ...extra }, gone.signal);
       if (q.allowed) return null;
-      const said = await question(name(), q, gone.signal, { refused: () => no.has(key) || !shown(), args: extra.args });
+      const said = await question(name(), q, gone.signal, { refused: () => no.has(key), args: extra.args });
       if (said === "gone") throw new Refusal("cancelled", "The render was closed.");
       if (said !== "yes" && said !== "once") { no.add(key); throw new Refusal("denied", "The person didn't allow this."); }
       return (await callJson(id, "POST", "/allow", { ask: q.ask, once: said === "once" }, gone.signal)).pass || null;

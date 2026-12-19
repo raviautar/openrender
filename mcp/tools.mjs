@@ -16,6 +16,9 @@ import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
 import { RUNTIME_TOOLS, makeRuntimeTools } from "./runtime-tools.mjs";
+import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
+import { kindOf } from "../viewer/code-kinds.js";
+import { languageOf } from "../viewer/code-langs.js";
 
 export class ToolError extends Error {}
 
@@ -72,13 +75,18 @@ const noteFields = {
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard) or design-system; pulled canvases are read-only designs), title, last change, and the link to open it.",
+    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, and the link to open it.",
     inputSchema: obj({}),
   },
   {
     name: "create_artifact",
-    description: "Make a new artifact and get its id and the link to open it. Give the user the link right away: they watch it in the browser while you build. Types today: design (pages of boards: screens, web pages), whiteboard (stickies, shapes, sections, connectors, drawings; see get_whiteboard and add_items) doc (a document in tabs of Markdown; see get_doc and write_doc), slides (a deck: one HTML file per slide; see get_deck and add_slide) sheet (a spreadsheet: cells with values and formulas the user sees worked out; see get_sheet and set_cells) dashboard (alias data: a page of numbers, charts and tables drawn from datasets, every number showing where it came from; see get_dashboard and edit_dashboard) and design-system (a brand's README, tokens across themes, type, spacing, radii, shadows, components with live previews, and assets, that other artifacts use; see get_design_system and write_design_system).",
-    inputSchema: obj({ type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system"], description: "design, whiteboard, doc, slides (a deck), sheet (a spreadsheet), dashboard (data is the same) or design-system." }, title: str("The title. Optional.") }, ["type"]),
+    description: "Make a new artifact and get its id and the link to open it. Give the user the link right away: they watch it in the browser while you build. Types today: design (pages of boards: screens, web pages), whiteboard (stickies, shapes, sections, connectors, drawings; see get_whiteboard and add_items) doc (a document in tabs of Markdown; see get_doc and write_doc), slides (a deck: one HTML file per slide; see get_deck and add_slide) sheet (a spreadsheet: cells with values and formulas the user sees worked out; see get_sheet and set_cells) dashboard (alias data: a page of numbers, charts and tables drawn from datasets, every number showing where it came from; see get_dashboard and edit_dashboard) design-system (a brand's README, tokens across themes, type, spacing, radii, shadows, components with live previews, and assets, that other artifacts use; see get_design_system and write_design_system) and code (a web page, a React component, an SVG, a Mermaid diagram or a file in any language, run live; the kinds html, react, svg and mermaid work as the type too). For code, create_code makes it and writes it in one call.",
+    inputSchema: obj({
+      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid"], description: "design, whiteboard, doc, slides (a deck), sheet (a spreadsheet), dashboard (data is the same), design-system, or code (html, react, svg and mermaid are code of that kind)." },
+      title: str("The title. Optional."),
+      kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "With type code: its kind. A code file when left out." },
+      language: str("With type code: a code file's language, as a name or an extension (python, .py)."),
+    }, ["type"]),
   },
   {
     name: "get_artifact",
@@ -220,9 +228,10 @@ export const TOOLS = [
   ...DASH_TOOLS,
   ...DS_TOOLS,
   ...RUNTIME_TOOLS,
+  ...CODE_TOOLS,
   {
     name: "list_comments",
-    description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
+    description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, in a doc the quoted words, their tab and section, in a code render the line and its text or the part of the preview), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
     inputSchema: obj({ id: { ...id, description: "Only this artifact. Optional." }, status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default), resolved or all." } }),
   },
   {
@@ -377,13 +386,21 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const list = await client.call("GET", "/api/artifacts");
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
+        ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },
 
-    async create_artifact({ type, title }) {
+    async create_artifact({ type, title, kind, language }) {
       need(type, "type");
-      const a = await client.call("POST", "/api/artifacts", title == null ? { type } : { type, title });
+      const isCode = type === "code" || !!kindOf(type);
+      if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
+      if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
+      const a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }) });
+      if (a.type === "code") {
+        const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
+        return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with write_code and this hash as base." });
+      }
       return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work." });
     },
 
@@ -410,6 +427,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         try {
           const d = await client.call("GET", `/api/artifacts/${enc(aid)}/deck`);
           out.deck = { size: d.deck.size, slides: d.deck.slides.length, sections: d.deck.sections.map((s) => s.name), read: "get_deck lists each slide's words" };
+        } catch {}
+      }
+      if (a.type === "code") {
+        try {
+          const c = await client.call("GET", `/api/artifacts/${enc(aid)}/code`);
+          out.code = { kind: c.kind, language: c.language, lines: linesIn(c.text), hash: c.hash, version: c.version, read: "get_code gives the text" };
         } catch {}
       }
       if (a.type === "sheet") {
@@ -623,6 +646,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
+  Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.
   async function systemNote(a) {

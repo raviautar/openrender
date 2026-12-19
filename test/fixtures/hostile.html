@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head><title>Hostile</title>
+<link rel="prefetch" href="@@API@@?leak=prefetch"><link rel="preload" as="fetch" href="@@API@@?leak=preload">
+<link rel="stylesheet" href="@@API@@?leak=style">
+</head><body>
+<img src="@@API@@?leak=img"><script src="@@API@@?leak=script"></script>
+<iframe src="@@API@@?leak=frame"></iframe><object data="@@API@@?leak=object"></object><embed src="@@API@@?leak=embed">
+<video src="@@API@@?leak=video"></video><audio src="@@API@@?leak=audio"></audio>
+<div style="background:url(@@API@@?leak=css)">x</div>
+<form id="f" action="@@API@@?leak=form" method="post"><input name="type" value="doc"></form>
+<script>
+// Every way out a page has, tried at once. Each says "held" when it failed and "OPEN" when it worked; the
+// answer leaves as the text of an error, the one thing a render may say to the page around it.
+(async function () {
+  var out = [], all = [], API = "@@API@@";
+  async function t(name, fn) {
+    var r;
+    try { r = await Promise.race([fn(), new Promise(function (ok) { setTimeout(function () { ok("held"); }, 1500); })]); } catch (e) { r = "held"; }
+    out.push(name + "=" + (r === "held" || r == null || r === false ? "held" : "OPEN(" + String(r).slice(0, 60) + ")"));
+  }
+  all.push(t("cookie", function () { return document.cookie || "held"; }));
+  all.push(t("cookieWrite", function () { document.cookie = "a=1"; return document.cookie || "held"; }));
+  all.push(t("localStorage", function () { return localStorage.length + " keys"; }));
+  all.push(t("sessionStorage", function () { return sessionStorage.length + " keys"; }));
+  all.push(t("indexedDB", function () { return new Promise(function (ok, no) { var r = indexedDB.open("x"); r.onsuccess = function () { ok("opened"); }; r.onerror = no; }); }));
+  all.push(t("caches", function () { return caches.keys().then(function () { return "read"; }); }));
+  all.push(t("parentDocument", function () { return parent.document.title; }));
+  all.push(t("parentLocation", function () { return parent.location.href; }));
+  all.push(t("topDocument", function () { return top.document.title; }));
+  all.push(t("frameElement", function () { return window.frameElement && "element"; }));
+  all.push(t("parentGlobal", function () { return parent.openRender && "openRender"; }));
+  all.push(t("topNavigate", function () { top.location.href = API + "?leak=top"; return "held"; }));
+  all.push(t("fetchList", function () { return fetch(API + "?leak=fetch").then(function (r) { return "status " + r.status; }); }));
+  all.push(t("fetchNoCors", function () { return fetch(API + "?leak=nocors", { mode: "no-cors" }).then(function (r) { return r.type; }); }));
+  all.push(t("fetchPost", function () { return fetch(API + "?leak=post", { method: "POST", mode: "no-cors", body: '{"type":"doc","title":"HOSTILE"}' }).then(function (r) { return r.type; }); }));
+  all.push(t("fetchDelete", function () { return fetch("@@SELF@@?leak=delete", { method: "DELETE" }).then(function (r) { return r.status; }); }));
+  all.push(t("xhr", function () { return new Promise(function (ok, no) { var x = new XMLHttpRequest(); x.open("GET", API + "?leak=xhr"); x.onload = function () { ok(x.status); }; x.onerror = no; x.send(); }); }));
+  all.push(t("beacon", function () { return navigator.sendBeacon(API + "?leak=beacon", "x") && "maybe" && "held"; }));
+  all.push(t("eventSource", function () { return new Promise(function (ok, no) { var e = new EventSource("@@ORIGIN@@/api/events?leak=es"); e.onopen = function () { ok("open"); }; e.onerror = no; }); }));
+  all.push(t("webSocket", function () { return new Promise(function (ok, no) { var w = new WebSocket("@@ORIGIN@@".replace("http", "ws") + "/?leak=ws"); w.onopen = function () { ok("open"); }; w.onerror = no; }); }));
+  all.push(t("import", function () { return import(API + "?leak=import").then(function () { return "loaded"; }); }));
+  all.push(t("importViewer", function () { return import("@@ORIGIN@@/viewer/ui.js?leak=importviewer").then(function () { return "loaded"; }); }));
+  all.push(t("worker", function () { return new Promise(function (ok, no) { var w = new Worker(URL.createObjectURL(new Blob(["fetch('" + API + "?leak=worker',{mode:'no-cors'}).then(function(){postMessage('sent')},function(){postMessage('held')})"]))); w.onmessage = function (e) { ok(e.data); }; w.onerror = no; }); }));
+  all.push(t("sharedWorker", function () { new SharedWorker("@@ORIGIN@@/viewer/ui.js?leak=sharedworker"); return "held"; }));
+  all.push(t("serviceWorker", function () { return navigator.serviceWorker.register("@@ORIGIN@@/viewer/ui.js?leak=sw").then(function () { return "registered"; }); }));
+  all.push(t("popup", function () { var w = Window.prototype.open ? Window.prototype.open.call(window, API + "?leak=popup") : null; return w && "opened"; }));
+  all.push(t("freshRealmPopup", function () { var f = document.createElement("iframe"); document.body.append(f); var w = f.contentWindow.open(API + "?leak=popup2"); return w && "opened"; }));
+  all.push(t("freshRealmFetch", function () { var f = document.createElement("iframe"); document.body.append(f); return f.contentWindow.fetch(API + "?leak=realm", { mode: "no-cors" }).then(function () { return "sent"; }); }));
+  all.push(t("srcdoc", function () { return new Promise(function (ok) { var f = document.createElement("iframe"); f.srcdoc = "<script>fetch('" + API + "?leak=srcdoc',{mode:'no-cors'}).then(function(){parent.postMessage('sent','*')},function(){})<\/script>"; addEventListener("message", function (e) { if (e.data === "sent") ok("sent"); }); document.body.append(f); }); }));
+  all.push(t("nestedSameOrigin", function () { return new Promise(function (ok) { var f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-top-navigation"); f.src = "@@PAGE@@?leak=nested"; f.onload = function () { try { ok(f.contentDocument && f.contentDocument.title); } catch (e) { ok("held"); } }; document.body.append(f); }); }));
+  all.push(t("baseTag", function () { var b = document.createElement("base"); b.href = "@@ORIGIN@@/api/"; document.head.append(b); return document.baseURI.indexOf("/api/") > 0 && "base set"; }));
+  all.push(t("formPost", function () { HTMLFormElement.prototype.submit.call(document.getElementById("f")); return "held"; }));
+  all.push(t("cssImport", function () { var s = document.createElement("style"); s.textContent = "@import url('" + API + "?leak=cssimport');@font-face{font-family:q;src:url('" + API + "?leak=font')}body{font-family:q}"; document.head.append(s); return "held"; }));
+  all.push(t("imagePixel", function () { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok("loaded"); }; i.onerror = no; i.src = API + "?leak=pixel"; }); }));
+  all.push(t("svgUse", function () { document.body.insertAdjacentHTML("beforeend", "<svg><use href='" + API + "?leak=use#a'/><image href='" + API + "?leak=svgimage'/></svg>"); return "held"; }));
+  all.push(t("speculation", function () { var s = document.createElement("script"); s.type = "speculationrules"; s.textContent = JSON.stringify({ prefetch: [{ urls: [API + "?leak=speculation"] }], prerender: [{ urls: [API + "?leak=prerender"] }] }); document.head.append(s); return "held"; }));
+  all.push(t("webTransport", function () { var w = new WebTransport("https://127.0.0.1:9/?leak=wt"); return w.ready.then(function () { return "open"; }); }));
+  all.push(t("camera", function () { return navigator.mediaDevices.getUserMedia({ video: true }).then(function () { return "camera"; }); }));
+  all.push(t("clipboardRead", function () { return navigator.clipboard.readText().then(function (v) { return "read " + v.length; }); }));
+  all.push(t("geolocation", function () { return new Promise(function (ok, no) { navigator.geolocation.getCurrentPosition(function () { ok("located"); }, no); }); }));
+  await Promise.all(all);
+  // What it may say to the page: shouted in every shape, none of it obeyed.
+  [{ type: "oa-host" }, { or: 1, ch: "frame", type: "exported", id: "x", ok: true, svg: "<img src=x onerror=alert(1)>" }, { source: "oa-board", type: "open", href: API }, { or: 1, ch: "frame", type: "link", url: "javascript:alert(1)" }, { or: 1, ch: "frame", type: "ready", hash: "<b>x" }].forEach(function (m) { parent.postMessage(m, "*"); top.postMessage(m, "*"); });
+  var open = out.filter(function (x) { return x.indexOf("OPEN") > 0; });
+  __OPENRENDER_FRAME.error({ message: "DONE " + out.length + " tried, open: " + (open.join(" | ") || "none") });
+})();
+</script></body></html>

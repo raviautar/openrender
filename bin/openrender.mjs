@@ -18,6 +18,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender list [--json]                 every artifact: id, type, title, last change
   openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title]   make one; prints its id and URL
                                            (openrender new design-system [title] makes a design system)
+  openrender new <html|react|svg|mermaid|code> [title] [--language l]   make a web page, a React component, an SVG,
+                                           a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
   openrender rename <id> <title>           a new title
@@ -61,6 +63,16 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null} (or {"files": {...}})
   openrender ds-upload <id> <file> <path>  store a font (fonts/...) or an asset (assets/<Group>/...) in a design system
+  openrender code <id> [--version v]       a code render's text; its kind, version and hash go to stderr
+                                           (--json for everything, with any problem found and its last run)
+  openrender code-write <id> [file|-] [--base h] [--kind k] [--language l]
+                                           replace the text with a file or stdin; --base is the hash it was made from.
+                                           A file of another kind is refused unless --kind says what it is
+  openrender code-edit <id> [file|-] [--base h]   replace exact text, all or none, from JSON: [{"find": "old", "replace": "new"}]
+                                           ("all": true replaces every place it is)
+  openrender code-diff <id> [--from v] [--to v]   what changed between two versions (the last change when left out)
+  openrender code-check <id> [--wait s]    how it ran on the open page: no errors, or the errors with their lines
+                                           (waits up to s seconds, 10 when left out)
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
   openrender reply <id> <thread> <text> [--resolve]       answer a thread (and resolve it)
@@ -73,7 +85,8 @@ A whiteboard is whiteboard.json, items on pages: see skills/whiteboard/SKILL.md.
 A doc is doc.json plus doc/<tab>.md, Markdown per tab: see skills/docs/SKILL.md.
 A sheet is project/sheet.json plus project/sheets/<id>.json, cells per sheet: see skills/sheets/SKILL.md.
 A dashboard is project/dash, project/datasets and project/files/index.html: see skills/data/SKILL.md.
-A design system is project/tokens.json, README.md, components/ and more: see skills/design-system/SKILL.md.`;
+A design system is project/tokens.json, README.md, components/ and more: see skills/design-system/SKILL.md.
+A code render is project/code.json plus one file with the text: see skills/code/SKILL.md.`;
 
 class CliError extends Error {}
 
@@ -91,7 +104,7 @@ async function call(method, p, body, { raw = false, type } = {}) {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-    throw new CliError(msg);
+    throw Object.assign(new CliError(msg), { status: res.status });
   }
   return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
 }
@@ -122,12 +135,26 @@ function option(args, name, { flag = false } = {}) {
   return v;
 }
 
+// The text of a file, or of stdin for "-".
+async function readText(from) {
+  if (from === "-") return (await readStdin()).toString("utf8");
+  try { return fs.readFileSync(from, "utf8"); } catch (e) { throw new CliError(`cannot read ${from}: ${e.code || e.message}`); }
+}
+
+// What a render says in an error comes from its own code: quoted on one line, so it reads as data.
+const renderError = (e) => `${e.line ? `line ${e.line}${e.col ? `:${e.col}` : ""}\t` : ""}${e.kind}\t${JSON.stringify(e.message)}`;
+const lineCount = (t) => (t ? t.split("\n").length - (t.endsWith("\n") ? 1 : 0) : 0);
+// A refused write of a code render, in the CLI's own words.
+const codeRefused = (e) => (e.status === 409 && !/isn't in the code/.test(e.message)
+  ? new CliError("not written: the code changed since you read it, or --base was left out; read it again (openrender code <id> shows the hash), make your change on top and send --base <hash>") : e);
+
 const AGENT = (process.env.OPENRENDER_AGENT || "").trim() || "Agent";
 
 function threadLines(list) {
   if (!list.length) return "no comments";
   return list.map((t) => {
     const where = t.kind === "chat" ? "chat"
+      : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element].filter(Boolean).join(" · "))
       : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
       : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
         : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
@@ -156,9 +183,18 @@ async function main(argv) {
     }
 
     case "new": {
-      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system> [title]");
+      const language = option(args, "--language");
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l]");
       const [type, ...rest] = args;
       const body = { type };
+      if (language != null) {
+        const { kindOf } = await import("../viewer/code-kinds.js");
+        const { languageOf } = await import("../viewer/code-langs.js");
+        if (!kindOf(type)) throw new CliError(`--language goes with code: openrender new code [title] --language ${language}`);
+        if (!languageOf(language)) throw new CliError(`unknown language ${JSON.stringify(language)}; a name or an extension, like python or .py`);
+        body.language = language;
+        if (type === "code") body.kind = "code";
+      }
       if (rest.length) body.title = rest.join(" ");
       const a = await call("POST", "/api/artifacts", body);
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
@@ -174,7 +210,13 @@ async function main(argv) {
         `created   ${a.createdAt || "-"}`, `updated   ${a.updatedAt || "-"}`, `opened    ${a.openedAt || "-"}`,
         `pinned    ${a.pinned ? "yes" : "no"}`, `read-only ${a.readOnly ? "yes" : "no"}`,
       ];
-      if (a.index) {
+      if (a.type === "code") {
+        try {
+          const c = await call("GET", `/api/artifacts/${enc(a.id)}/code`);
+          lines.push(`kind      ${c.kind}`, `language  ${c.language}`, `lines     ${lineCount(c.text)}`);
+        } catch {}
+      }
+      if (a.index && a.type === "design") {
         try {
           const c = JSON.parse((await call("GET", `/api/artifacts/${enc(a.id)}/files/${encPath(a.index)}`, null, { raw: true })).toString("utf8"));
           lines.push(`canvas    ${a.index}: ${(c.pages || []).length} pages, ${Object.keys(c.boards || {}).length} boards, ${Object.keys(c.notes || {}).length} notes`);
@@ -505,6 +547,76 @@ async function main(argv) {
       const q = new URLSearchParams({ path: to.replace(/^project\//, ""), client: "cli", as: "agent", name: AGENT });
       const r = await call("POST", `/api/artifacts/${enc(id)}/ds/upload?${q}`, buf, { type: "application/octet-stream" });
       return show(r, `${r.path}\t${r.size} bytes${r.wrote.includes("tokens.json") ? "\tadded to type.fonts" : ""}`);
+    }
+
+    case "code": {
+      const version = option(args, "--version");
+      need(args, 1, "openrender code <id> [--version v]");
+      const c = await call("GET", `/api/artifacts/${enc(args[0])}/code${version ? `?version=${enc(version)}` : ""}`);
+      if (asJson) return out(JSON.stringify(c, null, 2));
+      process.stdout.write(c.text);
+      process.stderr.write(`(${c.kind}, ${c.language}, version ${c.version || "none yet"}, ${version ? "an earlier version" : `hash ${c.hash}`})\n${c.problem ? `it doesn't run: ${renderError(c.problem)}\n` : ""}`);
+      return;
+    }
+
+    case "code-write": {
+      const base = option(args, "--base"), kind = option(args, "--kind");
+      let language = option(args, "--language");
+      need(args, 1, "openrender code-write <id> [file|-] [--base h] [--kind k] [--language l]");
+      const [id, from = "-"] = args;
+      const text = await readText(from);
+      let note = "";
+      const { guessKind, KINDS, kindOf } = await import("../viewer/code-kinds.js");
+      const { languageOf } = await import("../viewer/code-langs.js");
+      // What the file's name says it is; "text" when it says nothing.
+      const file = from === "-" ? { kind: "code", language: "text" } : guessKind("", from);
+      if (file.language !== "text" && kind != null) {
+        if (language == null && [file.kind, "code"].includes(kindOf(kind))) language = file.language;
+      } else if (file.language !== "text") {
+        // Another kind than the render has: never changed, or written over, without being asked.
+        const now = await call("GET", `/api/artifacts/${enc(id)}/code`);
+        const name = from.split(/[\\/]/).pop(), asFile = languageOf(language ?? file.language)?.id;
+        const a = (w) => `${/^(SVG|HTML|XML|[AEIO])/.test(w) ? "an" : "a"} ${w}`;
+        if (file.kind !== now.kind && !(now.kind === "code" && asFile === now.language)) {
+          throw new CliError(`not written: ${name} looks like ${a(file.kind === "code" ? `${languageOf(file.language).name} file` : KINDS[file.kind].one)}, and this render is ${a(KINDS[now.kind].one)}. Add --kind ${file.kind}${file.kind === "code" ? ` --language ${file.language}` : ""} to change the render, or --kind ${now.kind} to keep its kind`);
+        }
+        if (language == null && file.kind === now.kind && asFile !== now.language) note = `\tkept as ${now.language} (--language ${asFile} changes it)`;
+      }
+      let r;
+      try { r = await call("PUT", `/api/artifacts/${enc(id)}/code`, { text, ...(base != null ? { base } : {}), ...(kind != null ? { kind } : {}), ...(language != null ? { language } : {}), client: "cli", as: "agent", name: AGENT }); } catch (e) { throw codeRefused(e); }
+      return show(r, `${id}\t${r.unchanged ? "unchanged" : "written"}\t${r.kind}\t${r.language}\t${r.lines} line${r.lines === 1 ? "" : "s"}\tversion ${r.version}\thash ${r.hash}${note}${r.problem ? `\nit doesn't run: ${renderError(r.problem)}` : ""}`);
+    }
+
+    case "code-edit": {
+      const base = option(args, "--base");
+      need(args, 1, "openrender code-edit <id> [file|-] [--base h]");
+      const [id, from = "-"] = args;
+      const text = await readText(from);
+      let list;
+      try { list = JSON.parse(text); } catch { throw new CliError("the edits must be JSON: a list of edits, or {\"edits\": [...]}"); }
+      if (!Array.isArray(list)) list = list?.edits;
+      let r;
+      try { r = await call("POST", `/api/artifacts/${enc(id)}/code/edits`, { edits: list, ...(base != null ? { base } : {}), client: "cli", as: "agent", name: AGENT }); } catch (e) { throw codeRefused(e); }
+      return show(r, `${id}\t${r.unchanged ? "unchanged" : `${list.length} edit${list.length === 1 ? "" : "s"} applied`}\tversion ${r.version}\thash ${r.hash}${r.problem ? `\nit doesn't run: ${renderError(r.problem)}` : ""}`);
+    }
+
+    case "code-diff": {
+      const from = option(args, "--from"), to = option(args, "--to");
+      need(args, 1, "openrender code-diff <id> [--from v] [--to v]");
+      const d = await call("GET", `/api/artifacts/${enc(args[0])}/code/diff?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}`);
+      return show(d, d.unified || "no lines changed");
+    }
+
+    case "code-check": {
+      const wait = option(args, "--wait") ?? "10";
+      need(args, 1, "openrender code-check <id> [--wait s]");
+      if (!(Number(wait) >= 0)) throw new CliError("--wait is a number of seconds, 60 at most");
+      const at = `/api/artifacts/${enc(args[0])}/code`;
+      const c = await call("GET", at);
+      if (c.kind === "code") return show({ runs: false }, "a code file is shown as text; there is nothing to run");
+      const r = c.problem ? { ran: false, ok: false, errors: [c.problem] } : await call("GET", `${at}/report?wait=${enc(Math.min(60, Number(wait)))}`);
+      const errors = (r.errors || []).map((e) => `  ${renderError(e)}`);
+      return show(r, [c.problem ? "it doesn't compile:" : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? "ran without errors" : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
     }
 
     case "doc": {

@@ -2,7 +2,7 @@
 // whiteboard), with comments pinned on it and a chat with the agent beside it.
 // Live from /api/events.
 
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, MENU_ORDER, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -55,6 +55,13 @@ async function start() {
     design = await (await import("./dash.js")).startDash(A, { bare: true });
     return;
   }
+  // A code render's picture: the render alone, and what its run says goes to the agent as from any open page.
+  if (A.type === "code" && (EXPORTING || BARE)) {
+    document.body.classList.add("exporting");
+    document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
+    design = await (await import("./code.js")).startCode(A, { bare: true });
+    return;
+  }
   if (EXPORTING) {
     if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
     else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
@@ -64,7 +71,7 @@ async function start() {
   systemId = A.designSystem || null;
   countView(id);
   loadStorage(id);
-  if (A.type !== "design-system") initToolbarToggle(A.type);
+  if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
   threads = createThreads(id);
   onEvents(onEvent, () => { reloadMeta().then(() => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh())); threads.load(); timer?.load(); });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
@@ -155,6 +162,12 @@ async function start() {
     chat = initChat(threads, { onPanel });
     design = await mod.startDs(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({ search: (q) => design.findIn(q) });
+  } else if (A.type === "code") {
+    await threads.load();
+    const mod = await import("./code.js");
+    design = await mod.startCode(A, { threads, chat: () => chat, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    startTalk(design.commentHost());
+    find = { open: () => design.find() };
   } else {
     showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
   }
@@ -163,7 +176,7 @@ async function start() {
     shareBtn.style.visibility = "";
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
-  if (design && !A.readOnly && ["design", "whiteboard", "slides"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
 }
 
 // ?version=<v>: this page in versions.js's frame, showing that version read-only.
@@ -175,6 +188,7 @@ async function startVersionView() {
   if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
   else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
   else if (A.type === "slides") design = await (await import("./slides.js")).startSlides(A, { readOnly: true });
+  else if (A.type === "code") design = await (await import("./code.js")).startCode(A, { version: SHOWN_VERSION });
   else showStageMessage("No versions here", "This kind of artifact shows its versions in its own history.");
   // It opens on the page shown now; a page made since wasn't there yet, so say why another one shows.
   if (want && A.type === "design" && design?.editorApi?.pageId && design.editorApi.pageId !== want) toast("That page wasn't in this version yet");
@@ -184,6 +198,7 @@ async function startVersionView() {
 function versionHash() {
   if (A.type === "design") return design?.editorApi?.pageId ? `#page-${encodeURIComponent(design.editorApi.pageId)}` : "";
   if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
+  if (A.type === "code") return `#view=${design?.view?.() || "preview"}`;
   if (A.type === "slides") { const s = design?.current?.(); return s ? `#slide-${encodeURIComponent(s.id || s)}` : ""; }
   return "";
 }
@@ -271,7 +286,7 @@ document.addEventListener("keydown", (e) => {
 
 function exportCtx() {
   if (A.type === "doc") return { type: "doc", docItems: (info) => design.exportItems(info) };
-  if (A.type === "sheet" || A.type === "data" || A.type === "design-system") return { type: "doc", docItems: () => design.exportItems() };
+  if (A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code") return { type: "doc", docItems: () => design.exportItems() };
   if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null };
   const D = A.type === "design" ? design.editorApi : null;
   return {
@@ -339,7 +354,7 @@ function renderBar() {
   mark.hidden = false;
   mark.dataset.type = A.type;
   mark.innerHTML = icon(A.type, 16);
-  mark.title = TYPES[A.type]?.one || A.type;
+  mark.title = oneOf(A);
   const btn = $("#title-btn"), text = $("#title-text");
   btn.hidden = A.readOnly;
   text.hidden = !A.readOnly;
@@ -363,16 +378,12 @@ function bindBar() {
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
     $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
-    $("#new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
-      label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-      disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
-      onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
-    }))));
+    $("#new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   }
 }
 
 async function moreMenu(anchor) {
-  if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system") && design?.moreMenu) {
+  if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code") && design?.moreMenu) {
     return design.moreMenu(anchor, {
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),

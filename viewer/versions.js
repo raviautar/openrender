@@ -1,4 +1,4 @@
-// OpenRender version history of a design, a whiteboard or a deck: the History panel on the right, and an
+// OpenRender version history of a design, a whiteboard, a deck or a code render: the History panel on the right, and an
 // earlier version shown read-only over the live page, with "Back to current" and "Restore this version".
 // The version itself is this same page in a frame, at /a/<id>?version=<v> (artifact.js starts it read-only, with
 // its files read from the version: ui.js artifactFileUrl). Restoring makes a new version, so nothing is lost.
@@ -8,7 +8,7 @@ import { face, shown } from "./threads.js";
 
 const enc = encodeURIComponent;
 const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day.";
-const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck" };
+const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck", code: "render" };
 
 async function req(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });

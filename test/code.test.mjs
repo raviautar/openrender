@@ -1,0 +1,236 @@
+// Code renders: making one, writing with a base hash, exact edits, versions and their diff, compiling a component,
+// the frame's document and headers, comments, duplicate and trash.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { startServer, collectEvents } from "./helpers.mjs";
+import { STARTER, KINDS, KIND_ORDER, guessKind } from "../viewer/code-kinds.js";
+
+async function open() {
+  const s = await startServer({ browser: null, watch: false });
+  const j = async (method, p, body) => {
+    const r = await fetch(s.url + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    return { status: r.status, data, text, headers: r.headers };
+  };
+  return { ...s, j, make: async (type, more = {}) => (await j("POST", "/api/artifacts", { type, ...more })).data };
+}
+const AG = { as: "agent", name: "Claude" };
+
+test("each kind is made by its name, with its file, title and a starter", async () => {
+  const s = await open();
+  try {
+    for (const k of KIND_ORDER) {
+      const a = await s.make(k);
+      assert.equal(a.type, "code"); assert.equal(a.kind, k);
+      const c = (await s.j("GET", `/api/artifacts/${a.id}/code`)).data;
+      assert.equal(c.text, STARTER[k]); assert.equal(c.file, KINDS[k].file); assert.equal(c.untouched, true);
+      assert.equal(c.problem, undefined, `${k}: ${c.problem?.message}`);
+      const files = (await s.j("GET", `/api/artifacts/${a.id}/files`)).data.map((f) => f.path);
+      assert.deepEqual(files, ["artifact.json", "project/code.json", `project/${KINDS[k].file}`].sort());
+    }
+    const py = await s.make("code", { language: "py" });
+    assert.equal(py.language, "python");
+    assert.equal((await s.j("GET", `/api/artifacts/${py.id}/code`)).data.file, "code.py");
+    assert.equal((await s.j("POST", "/api/artifacts", { type: "code", kind: "poem" })).status, 400);
+    const list = (await s.j("GET", "/api/artifacts")).data;
+    assert.equal(list.find((x) => x.id === py.id).preview.code.language, "python");
+  } finally { await s.stop(); }
+});
+
+test("a write needs the hash it was made from: an agent can't write over a person's edit", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("code", { language: "javascript" }), url = `/api/artifacts/${a.id}/code`;
+    const one = (await s.j("PUT", url, { text: "let a = 1;\n", ...AG })).data;       // never written: no base needed
+    const mine = (await s.j("PUT", url, { text: "let a = 2; // mine\n", base: one.hash })).data;
+    assert.notEqual(mine.hash, one.hash);
+    const late = await s.j("PUT", url, { text: "let a = 3;\n", base: one.hash, ...AG });
+    assert.equal(late.status, 409); assert.equal(late.data.hash, mine.hash);
+    const blind = await s.j("PUT", url, { text: "let a = 3;\n", ...AG });
+    assert.equal(blind.status, 409);
+    assert.equal((await s.j("POST", `${url}/edits`, { edits: [{ find: "2", replace: "9" }], base: one.hash, ...AG })).status, 409);
+    for (const m of ["PUT", "DELETE"]) assert.equal((await s.j(m, `/api/artifacts/${a.id}/files/project/code.js?as=agent&name=Claude`, m === "PUT" ? { x: 1 } : undefined)).status, 409);
+    assert.equal((await s.j("GET", url)).data.text, "let a = 2; // mine\n");
+    // Two at once from the same base: one lands, the other is told.
+    const both = await Promise.all(["A", "B"].map((t) => s.j("PUT", url, { text: t, base: mine.hash, ...AG })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  } finally { await s.stop(); }
+});
+
+test("edits replace exact text, all or none", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("html"), url = `/api/artifacts/${a.id}/code`;
+    await s.j("PUT", url, { text: "<p>one</p>\n<p>two</p>\n<p>two</p>\n" });
+    const edits = (e, more = {}) => s.j("POST", `${url}/edits`, { edits: e, ...AG, ...more });
+    assert.equal((await edits([{ find: "one", replace: "1" }, { find: "nope", replace: "" }])).status, 409);
+    const twice = await edits([{ find: "two", replace: "2" }]);
+    assert.equal(twice.status, 400); assert.match(twice.data.error, /2 times/);
+    assert.equal((await s.j("GET", url)).data.text, "<p>one</p>\n<p>two</p>\n<p>two</p>\n");
+    assert.equal((await edits([{ find: "one", replace: "$& $1" }, { find: "two", replace: "2", all: true }])).status, 200);
+    assert.equal((await s.j("GET", url)).data.text, "<p>$& $1</p>\n<p>2</p>\n<p>2</p>\n");
+    for (const bad of [[], [{}], [{ find: "", replace: "x" }], [{ find: "2" }], null]) assert.equal((await edits(bad)).status, 400);
+  } finally { await s.stop(); }
+});
+
+test("every agent write is a version; they compare, and come back with their kind", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("html"), base = `/api/artifacts/${a.id}`, url = `${base}/code`;
+    const v1 = (await s.j("PUT", url, { text: "a\nb\nc\n", ...AG })).data;
+    const v2 = (await s.j("PUT", url, { text: "a\nB\nc\n", base: v1.hash, ...AG })).data;
+    const v3 = (await s.j("PUT", url, { text: "a\nB\nc\nd\n", base: v2.hash })).data;
+    const same = (await s.j("PUT", url, { text: "a\nB\nc\nd\ne\n", base: v3.hash })).data;
+    assert.equal(same.version, v3.version, "a person's edits in one minute are one version");
+    const list = (await s.j("GET", `${base}/versions`)).data;
+    assert.deepEqual(list.map((v) => v.changes), ["2 lines added", "1 line added, 1 removed", "First version"]);
+    assert.deepEqual(list.map((v) => v.author.kind), ["person", "agent", "agent"]);
+    const d = (await s.j("GET", `${url}/diff?from=${v1.version}&to=${v2.version}`)).data;
+    assert.match(d.unified, /-b\n\+B/); assert.equal(d.added, 1);
+    assert.equal((await s.j("GET", `${url}/diff`)).data.added, 2);
+    assert.equal((await s.j("GET", `${url}/diff?from=${v1.version}`)).data.added, 3);
+    const k = (await s.j("PUT", url, { kind: "code", language: "python", base: same.hash })).data;
+    assert.equal(k.file, "code.py"); assert.equal(k.language, "python");
+    assert.deepEqual((await s.j("GET", `${base}/files`)).data.map((f) => f.path).filter((p) => p.startsWith("project/")), ["project/code.json", "project/code.py"]);
+    assert.equal((await s.j("GET", `${url}?version=${v1.version}`)).data.text, "a\nb\nc\n");
+    assert.equal((await s.j("POST", `${base}/versions/${v1.version}/restore`, {})).status, 200);
+    const back = (await s.j("GET", url)).data;
+    assert.equal(back.kind, "html"); assert.equal(back.text, "a\nb\nc\n"); assert.equal(back.file, "page.html");
+    assert.deepEqual((await s.j("GET", `${base}/files`)).data.map((f) => f.path).filter((p) => p.startsWith("project/")), ["project/code.json", "project/page.html"]);
+  } finally { await s.stop(); }
+});
+
+test("a component compiles with its libraries, or says what is wrong and where", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("react"), url = `/api/artifacts/${a.id}/code`;
+    const put = async (text) => (await s.j("PUT", url, { text, base: (await s.j("GET", url)).data.hash })).data.problem;
+    assert.equal(await put(`import { LineChart } from "recharts";\nimport { Button } from "@/components/ui/button";\nimport d from "lodash/debounce";\nexport default () => <Button>{typeof d}<LineChart /></Button>;`), undefined);
+    const doc = (await s.j("GET", `/a/${a.id}/run/`)).text;
+    const at = (f) => doc.indexOf(`/viewer/vendor/code/${f}`);
+    assert.ok(at("rt.js") > 0 && at("rt.js") < at("react.js") && at("react.js") < at("recharts.js"));
+    for (const f of ["shadcn.js", "lodash.js", "tailwind.js"]) assert.ok(at(f) > 0, f);
+    assert.ok(at("plotly.js") < 0);
+    assert.equal(await put("type P = { a: string };\nexport default function X({ a }: P) { return <i>{a as string}</i>; }"), undefined, "types in a .jsx file");
+    const bad = await put("export default function X() {\n  return <p>{</p>;\n}");
+    assert.equal(bad.line, 2); assert.equal(bad.kind, "compile");
+    const lib = await put(`import z from "zod";\nexport default () => null;`);
+    assert.match(lib.message, /"zod" isn't included.*recharts/); assert.equal(lib.line, 1);
+    assert.match((await put(`import x from "./other";\nexport default () => x;`)).message, /one file/);
+    assert.match((await put("const A = () => null;")).message, /export default/);
+    assert.match((await put(`import x from "__proto__";\nexport default () => x;`)).message, /isn't included/);
+  } finally { await s.stop(); }
+});
+
+test("the frame's document: sandboxed, shut off from this server, the author's lines kept", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("html"), run = `/a/${a.id}/run/`;
+    await s.j("PUT", `/api/artifacts/${a.id}/code`, { text: "<!-- hi -->\n<!DOCTYPE html>\n<html><body><script>x</script></body></html>" });
+    const r = await s.j("GET", run), csp = r.headers.get("content-security-policy");
+    const dir = Object.fromEntries(csp.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]));
+    assert.deepEqual(dir.sandbox, ["allow-scripts", "allow-forms"]);
+    assert.deepEqual(dir["default-src"], ["'none'"]);
+    assert.deepEqual(dir["connect-src"], ["data:", "blob:"]);
+    for (const d of ["frame-src", "object-src", "base-uri", "form-action"]) assert.deepEqual(dir[d], ["'none'"], d);
+    const host = new URL(s.url).host;
+    for (const [d, list] of Object.entries(dir)) for (const x of list) if (x.includes(host)) assert.match(x, /\/viewer\/(code-frame\.js|render-bridge\.js|vendor\/code\/)$/, `${d} ${x}`);
+    assert.ok(!csp.includes("*"));
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+    assert.equal(r.headers.get("cross-origin-resource-policy"), "same-origin");
+    assert.ok(r.text.indexOf("code-frame.js") < r.text.indexOf("<html>"));
+    assert.equal(r.text.split("\n").length, 3);
+    // Only for a frame: opened as a page, or fetched by one, it is refused.
+    for (const dest of ["document", "script", "empty", "object"]) assert.equal((await fetch(s.url + run, { headers: { "sec-fetch-dest": dest } })).status, 403);
+    const page = await fetch(`${s.url}/a/${a.id}`);
+    assert.equal(page.headers.get("content-security-policy").split(";")[0], `frame-src ${s.url}/a/${a.id}/run/ ${s.url}/a/${a.id}`);
+    const doc = await s.make("doc");
+    assert.equal((await fetch(`${s.url}/a/${doc.id}`)).headers.get("content-security-policy"), null);
+    assert.equal((await s.j("GET", `/a/${doc.id}/run/`)).status, 400);
+    const f = await s.make("code");
+    assert.equal((await s.j("GET", `/a/${f.id}/run/`)).status, 404);
+  } finally { await s.stop(); }
+});
+
+test("code can't break out of the script it is carried in, and a drawing's scripts have no nonce", async () => {
+  const s = await open();
+  try {
+    for (const [type, text] of [["svg", `<svg xmlns="http://www.w3.org/2000/svg"></script><script>alert(1)</script><!-- \u2028 --></svg>`], ["mermaid", `flowchart LR\n A["</script><script>alert(1)</script>"]`], ["react", `export default () => <p>{"</scr" + "ipt><script>alert(1)</script>"}</p>;`]]) {
+      const a = await s.make(type);
+      await s.j("PUT", `/api/artifacts/${a.id}/code`, { text });
+      const r = await s.j("GET", `/a/${a.id}/run/`);
+      assert.ok(!r.text.includes("<script>alert(1)"), type);
+      const csp = r.headers.get("content-security-policy");
+      if (type === "react") continue;
+      const nonce = /'nonce-([^']+)'/.exec(csp)[1];
+      assert.ok(!/script-src[^;]*unsafe/.test(csp), type);
+      for (const m of r.text.matchAll(/<script\b[^>]*>/g)) assert.ok(m[0].includes(`nonce="${nonce}"`), m[0]);
+      assert.notEqual(nonce, /'nonce-([^']+)'/.exec((await s.j("GET", `/a/${a.id}/run/`)).headers.get("content-security-policy"))[1]);
+    }
+    // A Host header can't write its own policy.
+    const a = await s.make("html");
+    const { request } = await import("node:http");
+    const csp = await new Promise((ok, no) => { const q = request(`${s.url}/a/${a.id}/run/`, { headers: { host: "evil.test; script-src *" } }, (r) => { r.resume(); ok(r.headers["content-security-policy"]); }); q.on("error", no); q.end(); });
+    assert.ok(!csp.includes("evil"));
+  } finally { await s.stop(); }
+});
+
+test("a download is a file, never a page; its name is the render's", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("react", { title: "My / app\"; x" });
+    const r = await s.j("GET", `/api/artifacts/${a.id}/code/download`);
+    assert.equal(r.headers.get("content-type"), "application/octet-stream");
+    assert.match(r.headers.get("content-disposition"), /^attachment; filename="[^"]+\.jsx"; filename\*=UTF-8''My%20_%20app/);
+    assert.equal(r.text, STARTER.react);
+  } finally { await s.stop(); }
+});
+
+test("what the open page found reaches the agent, for the code it ran", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("html"), url = `/api/artifacts/${a.id}/code`;
+    const { hash } = (await s.j("PUT", url, { text: "<script>boom()</script>" })).data;
+    assert.equal((await s.j("GET", `${url}/report`)).data.ran, false);
+    const wait = s.j("GET", `${url}/report?wait=5`);
+    await s.j("POST", `${url}/report`, { hash: "0000000000000000", errors: [] });
+    await s.j("POST", `${url}/report`, { hash, errors: [{ kind: "runtime", message: "boom is not defined\u0000" + "x".repeat(5000), line: 1 }, ...Array(50).fill({ message: "y" })] });
+    const r = (await wait).data;
+    assert.equal(r.ran, true); assert.equal(r.ok, false); assert.equal(r.errors.length, 10);
+    assert.equal(r.errors[0].line, 1); assert.equal(r.errors[0].message.length, 1000);
+    await s.j("PUT", url, { text: "ok", base: hash });
+    assert.equal((await s.j("GET", `${url}/report`)).data.ran, false);
+  } finally { await s.stop(); }
+});
+
+test("live events, comments on a line and the preview, duplicate, trash", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("code", { language: "js" }), base = `/api/artifacts/${a.id}`;
+    const ev = collectEvents(s.url, (e) => e.some((x) => x.type === "changed" && x.path === "project/code.json"));
+    await new Promise((r) => setTimeout(r, 100));
+    const w = (await s.j("PUT", `${base}/code`, { text: "let a;\nlet b;\n", client: "me" })).data;
+    const seen = (await ev).find?.((x) => x.type === "changed" && x.path === "project/code.json");
+    if (seen) { assert.equal(seen.hash, w.hash); assert.equal(seen.client, "me"); }
+    await s.j("POST", `${base}/comments`, { text: "rename", anchor: { item: "L2 let b;", x: 1, y: 2 }, page: "code" });
+    await s.j("POST", `${base}/comments`, { text: "bigger", anchor: { board: "preview", x: 10, y: 20, element: "Heading “Hi”" }, page: "preview" });
+    await s.j("PUT", `${base}/code`, { text: "// top\n// more\nlet a;\nlet b;\n", base: w.hash });
+    let t = (await s.j("GET", `/api/comments?id=${a.id}`)).data;
+    assert.deepEqual(t[0].anchor, { line: 4, text: "let b;" }); assert.equal(t[0].page.name, "Code");
+    assert.deepEqual(t[1].anchor, { preview: true, element: "Heading “Hi”", x: 10, y: 20 });
+    await s.j("PUT", `${base}/code`, { text: "none", base: (await s.j("GET", `${base}/code`)).data.hash });
+    t = (await s.j("GET", `/api/comments?id=${a.id}`)).data;
+    assert.equal(t[0].anchor.gone, true);
+    const copy = (await s.j("POST", `${base}/duplicate`)).data;
+    assert.equal(copy.kind, "code"); assert.equal((await s.j("GET", `/api/artifacts/${copy.id}/code`)).data.text, "none");
+    const gone = (await s.j("DELETE", base)).data;
+    assert.equal((await s.j("POST", `/api/trash/${gone.trashId}/restore`)).data.language, "javascript");
+  } finally { await s.stop(); }
+});
+
+test("a pasted text's kind is guessed", () => {
+  for (const [t, k, n] of [["<!DOCTYPE html><p>", "html"], ["<?xml version='1.0'?>\n<svg viewBox='0 0 1 1'/>", "svg"], ["%% note\nsequenceDiagram\nA->>B: hi", "mermaid"], ["import React from 'react';\nexport default function A() { return (<p className=\"x\">a</p>); }", "react"], ["print('hi')", "code"], ["x", "code", "a.rs"], ["graphics = 1", "code"]]) assert.equal(guessKind(t, n).kind, k, t);
+  assert.equal(guessKind("x", "a.rs").language, "rust");
+});
