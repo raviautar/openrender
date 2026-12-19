@@ -20,12 +20,12 @@ const inputSchema = { type: "object", properties: { id: { type: "string" }, ops:
 export const OPS_TOOLS = [
   {
     name: "design_ops",
-    description: "Design ops in one batch, all or none, for what the other tools don't cover: board.update {file, set}, note.update {id, set} (set: the fields of update_board and update_note, also group and locked; null takes one off, a fill or an arrow's from), note.add {note}, note.remove {id}, board.html {file, html, base?}, board.remove {file, base?}, page.add {page: {name}}, page.update {id, set: {name}}, page.move {id, at}, group {ids}, ungroup {ids} (board files, note ids), order.set {ids, to: \"front\" | \"back\"} (boards always sit behind notes). What is locked is refused; unlock it, set: {locked: false}, only when the user asks.",
+    description: "Design ops in one batch, all or none: note.update {id, set}, note.remove {id}, note.add {note}, board.update {file, set} (set: the fields of add_note and add_board, html aside, also group and locked; null takes one off, a fill or an arrow's from), board.html {file, html, base?}, board.remove {file, base?}, page.add {page: {name}}, page.update {id, set: {name}}, page.move {id, at}, group {ids}, ungroup {ids} (board files, note ids), order.set {ids, to: \"front\" | \"back\"} (boards always sit behind notes). What is locked is refused; unlock it, set: {locked: false}, only when the user asks.",
     inputSchema,
   },
   {
     name: "deck_ops",
-    description: "Deck ops in one batch, all or none, for what the other tools don't cover: slide.layout {slide, layout} (only a slide nobody has written on), section.add {name, slides} (slides in a row), section.update {id, name}, section.remove {id} (its slides stay), and many slides at once: slide.update {slide, notes?, notes_base?, skip?, transition?, section?} (null clears one), slide.move {slide, after | to}, slide.html {slide, html, base?}, slide.remove {slide, base?}. A slide by its id or number before the batch, a section by its id or name.",
+    description: "Deck ops in one batch, all or none: slide.move {slide, after (a slide; 0: first) | to (a number from 1)}, slide.remove {slide, base?} (only when the user asks, or one you made), section.add {name, slides} (slides in a row), section.update {id, name}, section.remove {id} (its slides stay), slide.layout {slide, layout} (only a slide nobody has written on), and for many slides at once slide.update {slide, notes?, notes_base?, skip?, transition?, section?} (null clears one), slide.html {slide, html, base?}. A slide by its id or number before the batch, a section by its id or name.",
     inputSchema,
   },
 ];
@@ -36,7 +36,7 @@ const DESIGN = {
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
   "note.add": ["{note: {kind, x, y, and the fields of add_note}}", ["note"], ["id"]],
-  "note.update": ["{id, set: the fields of update_note, group, locked}", ["id", "set"]],
+  "note.update": ["{id, set: the fields of add_note, group, locked}", ["id", "set"]],
   "note.remove": ["{id}", ["id"]],
   "page.add": ["{page: {name, id?}, at?}", ["page"], ["at"]],
   "page.update": ["{id, set: {name}}", ["id", "set"]],

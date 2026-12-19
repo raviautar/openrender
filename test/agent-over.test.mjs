@@ -39,6 +39,20 @@ test("remove_page with force: refused when somebody changed a board on that page
   assert.equal((await runCase(S, cases[0], "beside")).error, null, "a change on another page stops nothing");
 });
 
+test("get_artifact counts what is there and shows no words of it: only the title is seen by it", async () => {
+  const P = people(S), { me } = P;
+  for (const c of [CASES.find((x) => x.tool === "update_items" && /words/.test(x.what)), CASES.find((x) => x.tool === "update_slide"), CASES.find((x) => x.tool === "edit_motion")]) {
+    const id = await c.start(me), a = P.agent();
+    await c.same(me, id);
+    const said = await a.run("get_artifact", { id });
+    assert.ok(!said.includes(W), c.tool);
+    await assert.rejects(a.run(c.write[0], { id, ...c.write[1] }), undefined, c.tool);
+    await a.run("organize_artifact", { id, title: "Mine" });
+  }
+  const id = await me.make("design");
+  await assert.rejects(P.agent().run("organize_artifact", { id, title: "Mine" }), /its title: “Case”/);
+});
+
 // What an agent just made it knows, whichever way it was made: the next write isn't asked about. After a person's
 // change to it, it is.
 test("a render made from another, from a file or as a copy is the agent's own until somebody changes it", async () => {

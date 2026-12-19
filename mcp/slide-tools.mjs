@@ -19,7 +19,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const id = { type: "string" };
 // A chart's numbers in few words: each series with its value at each label, the first ones where there are many.
 const chartWords = (c) => c.series.slice(0, 8).map((s) => `${s.name || "values"} ${s.values.slice(0, 12).map((v, i) => `${c.labels[i] ?? i + 1} ${v ?? "none"}`).join(", ")}${s.values.length > 12 ? ", ..." : ""}`).join("; ") + (c.series.length > 8 ? "; ..." : "");
-const slide = str("Its id, or its number from 1.");
+const slide = str("Id, or number from 1.");
 const transition = { type: "string", enum: ["none", "fade", "push", "magic"], description: "How it comes in. magic: what both slides show (same id or words) moves and resizes, the rest fades." };
 const layoutHelp = LAYOUTS.map((l) => `${l.id}${layoutKeys(l).length ? ` (${layoutKeys(l).map((k) => k.key).join(", ")})` : ""}`).join("; ");
 const styleHelp = TEXT_STYLES.map((s) => `${s.cls} ${s.size}px`).join(", ");
@@ -28,43 +28,43 @@ export const SLIDE_TOOLS = [
   {
     name: "get_deck",
     description: "A deck: its size, background and sections, and each slide's number, id, file, layout, words in reading order (an empty placeholder as [placeholder: …]) and notes.",
-    inputSchema: obj({ id, html: { type: "boolean", description: "Each slide's whole HTML file too." }, slide: str("Only this one: its id or number.") }, ["id"]),
+    inputSchema: obj({ id, html: { type: "boolean", description: "Each slide's whole HTML file too." }, slide: str("Only this one.") }, ["id"]),
   },
   {
     name: "add_slide",
     description: `Add a slide: a layout with its words, or your own html. Layouts and their keys: ${layoutHelp}. A slide is 1920 × 1080 (4:3: 1440 × 1080), with the deck's theme.css and its text styles ${styleHelp}. Or copy_of, put after that one.`,
     inputSchema: obj({
       id, layout: { type: "string", enum: LAYOUT_IDS },
-      text: { type: "object", description: "The layout's words by key: {\"title\": \"Q3 in one line\", \"points\": [\"Revenue up\", \"Churn down\"]}; a table as rows of cells.", additionalProperties: true },
-      html: str("Instead of a layout: markup for the slide's body (a flex column with padding), or a whole HTML file that keeps <link rel=\"stylesheet\" href=\"./theme.css\"> and <script src=\"./support.js\">."),
-      copy_of: str("A slide to copy."), from: str("The deck that one is in, if another."),
-      after: str("The slide to put it after (0: first); the last when left out."), notes: str("Speaker notes."), transition,
+      text: { type: "object", description: "The layout's words by key: {\"title\": \"Q3 in one line\", \"points\": [\"Revenue up\"]}; a table as rows of cells.", additionalProperties: true },
+      html: str("Instead: markup for the slide's body (a flex column with padding), or a whole HTML file that keeps <link rel=\"stylesheet\" href=\"./theme.css\"> and <script src=\"./support.js\">."),
+      copy_of: str("A slide to copy."), from: str("Its deck, if another."),
+      after: str("The slide it goes after (0: first); else the last."), notes: str("Speaker notes."), transition,
     }, ["id"]),
   },
   {
     name: "write_slide",
-    description: "Replace a slide's whole HTML (read it first: get_deck with html: true). To change part of one: edit_file on project/<its file>.",
-    inputSchema: obj({ id, slide, html: str("A whole HTML file, or markup for its body (the slide keeps its layout)."), base: baseArg("the slide", "get_deck") }, ["id", "slide", "html"]),
+    description: "Replace a slide's whole HTML (read it first: get_deck with html: true). Part of one: edit_file on project/<its file>.",
+    inputSchema: obj({ id, slide, html: str("A whole HTML file, or markup for its body."), base: baseArg("the slide", "get_deck") }, ["id", "slide", "html"]),
   },
   {
     name: "update_slide",
     description: "Change a slide's notes, transition or section, or skip it. Its words: edit_file or write_slide.",
-    inputSchema: obj({ id, slide, notes: str("All of its speaker notes."), notes_base: baseArg("the notes", "get_deck"), skip: { type: "boolean", description: "Leave it out when presenting and exporting." }, transition, section: str("A section's name (made when new); \"\" for none.") }, ["id", "slide"]),
+    inputSchema: obj({ id, slide, notes: { type: "string" }, notes_base: baseArg("the notes", "get_deck"), skip: { type: "boolean", description: "Left out when presenting and exporting." }, transition, section: str("A section's name (made when new); \"\" for none.") }, ["id", "slide"]),
   },
   {
-    name: "move_slide",
+    name: "move_slide", also: "deck_ops",
     description: "Move a slide: after another, or to a number.",
     inputSchema: obj({ id, slide, after: str("The slide to put it after; 0: first."), to: { type: "integer", description: "Its new number, from 1." } }, ["id", "slide"]),
   },
   {
-    name: "remove_slide",
+    name: "remove_slide", also: "deck_ops",
     description: "Remove a slide. Only when the user asks, or one you made yourself.",
     inputSchema: obj({ id, slide, base: str("Only after a refusal, when the user still wants it gone: the base get_deck {html: true} prints.") }, ["id", "slide"]),
   },
   {
     name: "set_deck",
-    description: "Set a deck's size (what is placed by position moves and scales with it), background, or whole theme.css: the fonts, colours and text styles every slide uses (edit_file on project/theme.css changes part of it).",
-    inputSchema: obj({ id, size: str("16:9, 4:3, or another with 1080 as its short side, like 1728x1080."), background: str("A CSS colour."), theme_css: { type: "string" }, theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
+    description: "Set a deck's size (what is placed by position scales with it), background, or whole theme.css: the fonts, colours and text styles of every slide (part of it: edit_file).",
+    inputSchema: obj({ id, size: str("16:9, 4:3, or one with 1080 as its short side, like 1728x1080."), background: str("A CSS colour."), theme_css: { type: "string" }, theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
   },
 ];
 
@@ -243,7 +243,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const s = find(d, ref), from = given ?? seen.get(aid, slidePath(s.file));
       let r;
       try { r = await ops(aid, [{ op: "slide.remove", slide: s.id, ...(from != null ? { base: from } : {}) }]); } catch (e) {
-        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed slide ${s.id} since you read it. Read it with get_deck (slide, html: true), ask whether it can still go, then call remove_slide with the base that read prints.`);
+        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed slide ${s.id} since you read it. Read it with get_deck (slide, html: true), ask whether it can still go, then call remove_slide (or deck_ops, slide.remove) with the base that read prints.`);
         throw e;
       }
       return pretty({ removed: s.id, left: r.deck.slides.length });

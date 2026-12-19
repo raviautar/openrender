@@ -10,43 +10,43 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const HOME_TOOLS = [
   {
     name: "search_artifacts",
-    description: "Find artifacts by the words in them: titles, the text of every type (a sheet's values as shown, a dashboard's rows), speaker notes, comments and chat. It has to hold every word; \"words in quotes\" have to stand together. Each result has up to 3 hits: where, the words around the match (in **bold**) and a link that opens there. Archived artifacts are found too, trashed ones aren't.",
+    description: "Find artifacts by the words in them: titles, the text of every type (a sheet's values as shown, a dashboard's rows), speaker notes, comments and chat. It has to hold every word; \"words in quotes\" stand together. Each result has up to 3 hits, with a link that opens there. Archived ones are found too, trashed ones aren't.",
     inputSchema: obj({
-      query: str("The words; a phrase in \"quotes\"."),
+      query: { type: "string" },
       type: { type: "array", items: { type: "string" }, description: "E.g. [\"doc\", \"slides\"]." },
-      folder: str("A folder's id or name."),
-      id: str("One artifact: any text in its files instead, styles and code too (does a colour still stand anywhere?)."),
-      limit: { type: "number", description: "20 when left out, at most 100." },
+      folder: str("Its id or name."),
+      id: str("In one artifact: any text in its files, styles and code too."),
+      limit: { type: "number", description: "20; at most 100." },
     }, ["query"]),
   },
   {
     name: "restore_artifact",
-    description: "Bring an artifact back from the trash, as it was. Without id: what is in the trash. Only what you deleted yourself, or when the user asks. Deleting for good is the user's, on the Trash page.",
-    inputSchema: obj({ id: str("Its id; or its trashId when it was deleted more than once.") }),
+    description: "Bring an artifact back from the trash. Without id: what is in it. Only what you deleted yourself, or when the user asks.",
+    inputSchema: obj({ id: str("Its id; its trashId when it was deleted more than once.") }),
   },
   {
     name: "list_folders",
-    description: "The folders on the user's home page: id, name, parent, and how many artifacts are in each.",
+    description: "The folders on the home page: id, name, parent, how many artifacts.",
     inputSchema: obj({}),
   },
   {
     name: "edit_folder",
-    description: "Make, rename, move or delete a folder on the home page. Deleting one deletes nothing in it: that moves up. Delete only when the user asks.",
+    description: "Make, rename, move or delete a folder on the home page. What is in a deleted one moves up. Delete only when the user asks.",
     inputSchema: obj({
       action: { type: "string", enum: ["create", "update", "delete"] },
       folder: str("update, delete: its id or name."), name: str("create, or a new name."),
-      parent: { type: ["string", "null"], description: "The folder to put it in, by id or name; null for the top." },
-      artifacts: { type: "array", items: { type: "string" }, description: "create: the ids to put in it." },
+      parent: { type: ["string", "null"], description: "The folder it goes in; null for the top." },
+      artifacts: { type: "array", items: { type: "string" }, description: "create: ids to put in it." },
     }, ["action"]),
   },
   {
     name: "organize_artifact",
-    description: "Put an artifact in a folder, archive it (off the home page, still found), pin it or choose its card's picture. Only when the user asks, or for what you made yourself.",
+    description: "Rename an artifact (title), put it in a folder, archive it (off the home page, still found), pin it or choose its card's picture. Only when the user asks, or for what you made.",
     inputSchema: obj({
-      id: { type: "string" },
+      id: { type: "string" }, title: { type: "string" },
       folder: { type: ["string", "null"], description: "Its id or name; null takes it out." },
       archived: { type: "boolean" }, pinned: { type: "boolean" },
-      thumbnail: { type: ["string", "null"], description: "The board or slide its card shows; null for the usual." },
+      thumbnail: { type: ["string", "null"], description: "The board or slide it shows; null for the usual." },
     }, ["id"]),
   },
 ];
@@ -58,7 +58,8 @@ export function boldHit(h, on = "**", off = on) {
   return out + h.text.slice(i);
 }
 
-export function makeHomeTools({ client, link, ToolError }) {
+export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }) {
+  const as = () => ({ as: "agent", name: agent() || "Agent" });
   const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
   // What a card shows, by the file it is kept as; and the one it showed before.
@@ -139,14 +140,14 @@ export function makeHomeTools({ client, link, ToolError }) {
       return `Deleted the folder “${r.name}”. Nothing in it was deleted: ${r.renders.length} artifact${r.renders.length === 1 ? "" : "s"} and ${r.folders.length} folder${r.folders.length === 1 ? "" : "s"} moved ${r.parent ? "to the folder above it" : "out of it"}.`
         + ` To undo: edit_folder ${JSON.stringify({ action: "create", name: r.name, ...(r.parent ? { parent: r.parent } : {}), ...(r.renders.length ? { artifacts: r.renders } : {}) })}${r.folders.length ? `, then update ${r.folders.join(", ")} with it as parent` : ""}.`;
     },
-    async organize_artifact({ id, folder, archived, pinned, thumbnail }) {
+    async organize_artifact({ id, title, folder, archived, pinned, thumbnail }) {
       if (!id) throw new ToolError("id is needed");
       let cut;
       if (thumbnail !== undefined) ({ thumbnail, was: cut } = await cover(id, thumbnail));
-      const patch = { ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}), ...(thumbnail !== undefined ? { thumbnail } : {}) };
-      if (!Object.keys(patch).length) throw new ToolError("give folder, archived, pinned or thumbnail");
+      const patch = { ...(title != null && title !== "" ? { title, ...as() } : {}), ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}), ...(thumbnail !== undefined ? { thumbnail } : {}) };
+      if (!Object.keys(patch).length) throw new ToolError("give title, folder, archived, pinned or thumbnail");
       const had = await client.call("GET", `/api/artifacts/${enc(id)}`), a = await client.call("PATCH", `/api/artifacts/${enc(id)}`, patch);
-      const was = Object.fromEntries(Object.keys(patch).map((k) => [k, k === "archived" ? !!had.archivedAt : k === "thumbnail" ? cut : had[k] ?? (k === "pinned" ? false : null)]));
+      const was = Object.fromEntries(Object.keys(patch).filter((k) => k !== "as" && k !== "name").map((k) => [k, k === "archived" ? !!had.archivedAt : k === "thumbnail" ? cut : had[k] ?? (k === "pinned" ? false : null)]));
       const f = a.folder ? (await folders()).find((x) => x.id === a.folder) : null;
       return pretty({ id: a.id, title: a.title, folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, ...(thumbnail !== undefined ? { thumbnail } : {}), was, url: link(`/a/${enc(a.id)}`) });
     },

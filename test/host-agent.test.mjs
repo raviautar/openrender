@@ -79,7 +79,11 @@ test("what agents are told is so, and nothing is offered that is always refused"
   const w = hosted(t), ann = w.person("ann"), mcp = createMcp({ host: w.host(), repoRoot: ROOT, siteUrl: "https://site.example" }), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } };
   const ask = async (method) => (await mcp.handle({ jsonrpc: "2.0", id: 1, method, params: {} }, ctx)).json.result;
   const list = (await ask("tools/list")).tools.map((x) => x.name), { instructions } = await ask("initialize");
-  for (const no of ["import_design", "import_deck", "sync_design_system", "set_default_design_system", "open_url", "create_code"]) { assert.ok(!list.includes(no), no); assert.ok((await call(mcp, ctx, no, {})).error, no); }
+  // Nothing that works only on the person's own computer is in the texts, and nothing is left over of what was taken out of them.
+  const { tools } = await ask("tools/list"), texts = JSON.stringify(tools);
+  assert.doesNotMatch(texts, /motion|animation|create_code|import_|Mermaid diagram|MP4|Without id: the one|user's default/);
+  assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system"]);
+  for (const no of ["import_file", "import_doc", "import_sheet", "get_motion", "edit_motion", "write_motion", "import_design", "import_deck", "sync_design_system", "set_default_design_system", "open_url", "create_code"]) { assert.ok(!list.includes(no), no); assert.ok((await call(mcp, ctx, no, {})).error, no); }
   for (const [, name] of instructions.matchAll(/\b([a-z]+_[a-z_]+)\b/g)) assert.ok(list.includes(name), `${name} is named and there`);
   // base: refused without it, taken with the one that was read, though nothing is remembered in between.
   const id = await ann.doc("Notes", "One.\n"), read = await call(mcp, ctx, "get_doc", { id }), base = /base: (\S+)/.exec(read.text)[1];

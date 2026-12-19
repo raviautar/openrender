@@ -21,7 +21,7 @@ const base = str(`From get_motion. ${MEANT}`);
 export const MOTION_TOOLS = [
   {
     name: "get_motion",
-    description: "Read an animation: size, length, each scene's start, elements and words, captions, sounds, what looks wrong, and its base. Read it before every change.",
+    description: "Read an animation: size, length, each scene's start, elements and words, captions, sounds, what looks wrong, and its base.",
     inputSchema: obj({
       id, scenes: { type: "array", items: { type: "string" }, description: "These in full, by id (also under, over)." },
       whole: { type: "boolean", description: "The whole file." }, version: { type: "string" },
@@ -29,7 +29,7 @@ export const MOTION_TOOLS = [
   },
   {
     name: "edit_motion",
-    description: "Change parts of an animation, all or none, e.g. [{op: \"el.set\", el: \"title\", set: {text: \"Hi\", y: 400}}, {op: \"key.set\", el: \"bar\", prop: \"w\", t: 2, value: 800}]. Ops: doc.set, scene.add/set/put/remove/move/trim/stretch, el.add/set/shift/remove/move, key.set/move/remove, caption.add/set/remove, sound.add/set/remove (fields: the motion skill). What others changed since base stays; where you both changed the same thing, nothing is written and you are told.",
+    description: "Change parts of an animation, all or none, e.g. [{op: \"el.set\", el: \"title\", set: {text: \"Hi\", y: 400}}, {op: \"key.set\", el: \"bar\", prop: \"w\", t: 2, value: 800}]. Ops: doc.set, scene.add/set/put/remove/move/trim/stretch, el.add/set/shift/remove/move, key.set/move/remove, caption.add/set/remove, sound.add/set/remove (fields: the motion skill). What others changed since base stays.",
     inputSchema: obj({ id, ops: { type: "array", items: { type: "object" } }, captions: str("An SRT or VTT file's text: replaces all captions."), base }, ["id"]),
   },
   {

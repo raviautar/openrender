@@ -10,7 +10,7 @@ const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
-const sheet = str("Its id (s1) or name; the first when left out.");
+const sheet = str("Its id (s1) or name; else the first.");
 const base = str("From your last read or write; refused if rows moved.");
 const over = { type: "boolean", description: "Protected cells too, if the user asked." };
 
@@ -18,14 +18,14 @@ export const SHEET_TOOLS = [
   {
     name: "get_sheet",
     description: "A sheet as the user sees it: a table of shown values, plus the workbook's sheets, tables, what each chart plots, merges and frozen panes.",
-    inputSchema: obj({ id, sheet, range: str("E.g. A1:F40; left out, the used range, up to 4000 cells."), formulas: { type: "boolean", description: "Also list the formulas." }, formats: { type: "boolean", description: "Also list number formats, styles and cell types." }, full: { type: "boolean", description: "Whole texts; otherwise a cell is cut at 40 characters." } }, ["id"]),
+    inputSchema: obj({ id, sheet, range: str("E.g. A1:F40; else the used range, up to 4000 cells."), formulas: { type: "boolean", description: "Also list the formulas." }, formats: { type: "boolean", description: "Also number formats, styles and cell types." }, full: { type: "boolean", description: "Whole texts, not cut at 40 characters." } }, ["id"]),
   },
   {
     name: "set_cells",
-    description: "Write a block of cells from the cell at. A string starting with = is a formula (=SUM(B2:B9), =VLOOKUP(A2,Prices!A:B,2,FALSE)); other text is read as if typed (\"12%\", \"$1,200\", \"2026-12-10\") unless raw; null clears. Only the cells you give change. Returns the block as it now shows, and errors it caused elsewhere.",
+    description: "Write a block of cells from the cell at. A string starting with = is a formula (=VLOOKUP(A2,Prices!A:B,2,FALSE)); other text is read as if typed (\"12%\", \"$1,200\", \"2026-12-10\") unless raw; null clears. Returns the block as it now shows, and errors it caused elsewhere.",
     inputSchema: obj({
-      id, sheet, at: str("The block's top left cell, e.g. A1."),
-      values: { type: "array", description: "Rows of values, e.g. [[\"Item\", \"Price\"], [\"Tea\", 3.5], [\"Total\", \"=SUM(B2:B2)\"]].", items: { type: "array", items: {} } },
+      id, sheet, at: str("The top left cell, e.g. A1."),
+      values: { type: "array", description: "Rows, e.g. [[\"Tea\", 3.5], [\"Total\", \"=SUM(B2:B2)\"]].", items: { type: "array", items: {} } },
       raw: { type: "boolean", description: "Keep text as text." }, base, over,
     }, ["id", "at", "values"]),
   },
@@ -33,16 +33,16 @@ export const SHEET_TOOLS = [
     name: "format_cells",
     description: "Format a range. Give only what changes; false or null takes a style off.",
     inputSchema: obj({
-      id, sheet, range: str("The range, e.g. A1:D1, B:B or 2:2."),
-      fmt: str("A number format: 0.00, #,##0, 0%, yyyy-mm-dd, mmm d, yyyy, h:mm AM/PM, any currency ($#,##0.00, €#,##0), @ for plain text, or General."),
+      id, sheet, range: str("E.g. A1:D1, B:B or 2:2."),
+      fmt: str("Number format: 0.00, #,##0, 0%, yyyy-mm-dd, mmm d, yyyy, h:mm AM/PM, €#,##0, @ for plain text, or General."),
       bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" }, strike: { type: "boolean" },
-      color: str("The words', e.g. #1f2937."), fill: { type: "string" },
+      color: str("The words'."), fill: { type: "string" },
       align: { type: "string", enum: ["left", "center", "right"] }, valign: { type: "string", enum: ["top", "middle", "bottom"] },
-      wrap: { type: "string", enum: ["wrap", "overflow", "clip"] }, size: { type: "number", description: "In points (default 10)." },
+      wrap: { type: "string", enum: ["wrap", "overflow", "clip"] }, size: { type: "number", description: "Points (10)." },
       borders: { type: "string", enum: ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] },
       borderColor: { type: "string" }, borderStyle: { type: "string", enum: ["thin", "medium", "thick", "dashed", "dotted"] }, base,
-      type: { type: ["string", "null"], enum: ["checkbox", "dropdown", "date", "person", null], description: "A cell type; null: plain." },
-      options: { type: "array", description: "A dropdown's options: text or {label, color}.", items: {} }, over,
+      type: { type: ["string", "null"], enum: ["checkbox", "dropdown", "date", "person", null], description: "null: plain." },
+      options: { type: "array", description: "A dropdown's: text or {label, color}.", items: {} }, over,
     }, ["id", "range"]),
   },
   {
@@ -57,7 +57,7 @@ export const SHEET_TOOLS = [
       "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, value2?, fill?, color?}}, cf.remove {id}, name.set {name, ref: \"Sheet1!A1:B9\"}, name.remove {name}, book.update {locale?, timeZone?}",
       "pivot.add {from: \"Sheet1!A1:C9\" (header in, Total row out), rows: [field | {field, order?: asc|desc, heading?}], cols?: [field] (one, with one value), values: [{field, by: sum|count|counta|countunique|average|min|max|percent, sort?: asc|desc, heading?}], filters?: [{field, keep: [values]} | {field, match: \">=10\"}], at? (default a new sheet)}, pivot.update {at?, ...}. A field is its header or column letter.",
     ].join("\n"),
-    inputSchema: obj({ id, ops: { type: "array", description: "E.g. [{\"op\": \"rows.insert\", \"at\": 5}].", items: { type: "object" } }, base, over }, ["id", "ops"]),
+    inputSchema: obj({ id, ops: { type: "array", description: "[{\"op\": \"rows.insert\", \"at\": 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
   },
 ];
 

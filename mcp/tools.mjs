@@ -64,28 +64,28 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 
 const px = { type: "number" };
 const boardFields = {
-  html: str("The screen's markup (wrapped for you, its styles in <helmet><style>...</style></helmet>), or a whole board file (<!doctype html>, <script src=\"./support.js\">, <x-dc>)."),
+  html: str("The screen's markup, its styles in <helmet><style>...</style></helmet>, or a whole board file (<!doctype html>, <script src=\"./support.js\">, <x-dc>)."),
   x: px, y: px,
-  w: num("390 for a phone, 1280 to 1440 for a web page."), h: num("844 for a phone, 800 to 900 for a web page's first screen."),
-  title: str("The name above the board."),
-  page: str("A page id; the first when left out."),
-  interactive: { type: "boolean", description: "It links to other boards, so Play can walk it." },
-  radius: num("Corner radius."),
+  w: num("A phone 390, a web page 1280 to 1440."), h: num("A phone 844, a page's first screen 800 to 900."),
+  title: str("The name above it."),
+  page: str("A page id; else the first."),
+  interactive: { type: "boolean", description: "It links to other boards: Play can walk it." },
+  radius: px,
 };
 
 const noteFields = {
-  page: str("A page id; the first when left out."),
+  page: str("A page id; else the first."),
   x: num("Left edge, or where an arrow or line starts."), y: px,
-  text: str("sticky, title; a label in a rect, oval. In a sticky, lines starting with \"• \" are bullets."),
-  w: num("sticky (240), rect, oval, image."), h: num("rect, oval, image."),
-  src: str("image: assets/<name>, put there with write_file."), alt: str("image: what it shows."),
-  size: num("Text size: sticky 16, title 75, label 20."), maxW: num("title: where it wraps."),
+  text: str("sticky, title, and a label in a rect or oval. \"• \" starts a bullet."),
+  w: num("sticky: 240."), h: px,
+  src: str("image: assets/<name>, put there with write_file."), alt: { type: "string" },
+  size: num("The words': sticky 16, title 75, label 20."), maxW: num("title: where it wraps."),
   fill: str(`sticky: ${STICKY_FILLS.join(", ")}. rect, oval: those or a CSS colour.`),
   x2: num("arrow, line: the end; an arrow's head is here."), y2: px,
-  from: str("arrow, line: what the start sticks to and follows: \"n:<note id>\" or \"b:<board file>\"."), to: str("The same for the end."),
+  from: str("arrow, line: what the start follows: \"n:<note id>\" or \"b:<board file>\"."), to: { type: "string" },
   d: str("pen: an SVG path from (x, y)."),
-  color: str("The words', the stroke's, or a shape's border's."), width: num("Stroke width."),
-  bold: { type: "boolean", description: "sticky, title." }, italic: { type: "boolean" },
+  color: str("The words', the stroke's, or a shape's border's."), width: px,
+  bold: { type: "boolean" }, italic: { type: "boolean" },
 };
 
 // What a note can do without.
@@ -94,32 +94,31 @@ const OFF = ["fill", "color", "width", "from", "to"];
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. madeIn: made in one agent session. To find one by what it says: search_artifacts.",
+    description: "The artifacts, the latest changed first: id, type (a code render's kind too), title, last change, folder, archived, read-only, link. madeIn: made in one agent session. By what it says: search_artifacts.",
     inputSchema: obj({
-      type: str("design, whiteboard, doc, slides, sheet, data (a dashboard), design-system, code or motion (an animation)."),
-      folder: str("A folder's id or name."),
+      type: { type: "string" },
+      folder: str("Its id or name."),
       limit: px,
     }),
   },
   {
     name: "create_artifact",
-    description: "Make an artifact and get its id and link. Give the user the link right away: they watch it fill. Types: design (artboards on a canvas: screens, web pages), whiteboard, doc (Markdown in tabs), slides (one HTML file each), sheet (cells and formulas), dashboard (numbers, charts and tables over datasets), design-system (a brand's tokens, components and assets, which others can use), code (a web page, React component, SVG, Mermaid diagram or code file; create_code makes and writes it in one call), motion (a short animation made of scenes).",
+    description: "Make an artifact and get its id and link. Give the user the link right away: they watch it fill. Types: design (artboards: screens, web pages), whiteboard, doc (Markdown in tabs), slides (one HTML file each), sheet, dashboard (also data), design-system (a brand's tokens, components and assets), motion (an animation made of scenes). A web page, React component, SVG, Mermaid diagram or code file: create_code.",
     inputSchema: obj({
-      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"], description: "data is dashboard; html, react, svg and mermaid are code of that kind." },
+      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] },
       title: { type: "string" },
-      kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "code: its kind." },
-      language: str("code: a code file's language (python, .py)."),
       motion: { type: "object", description: "motion: the file to start with, as in write_motion." },
-      design_system: { type: ["string", "null"], description: "design, slides, motion: the design system to use. The user's default when left out; null for none." },
+      design_system: { type: ["string", "null"], description: "design, slides, motion: its id. The user's default when left out; null for none." },
     }, ["type"]),
+    reads: { kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"] }, language: { type: "string" } },
   },
   {
     name: "get_artifact",
-    description: "One artifact's type, title, times, files, and how many pages, boards, notes or items it has.",
+    description: "One artifact's type, title, times, files with their sizes, and how many pages, boards, notes or items it has.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
-    name: "rename_artifact",
+    name: "rename_artifact", also: "organize_artifact",
     description: "Give an artifact a new title.",
     inputSchema: obj({ id, title: { type: "string" } }, ["id", "title"]),
   },
@@ -130,7 +129,7 @@ export const TOOLS = [
   },
   {
     name: "delete_artifact",
-    description: "Move an artifact to the trash. Only when the user asks, or for one you made yourself and don't need.",
+    description: "Move an artifact to the trash. Only when the user asks, or one you made and don't need.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
@@ -138,81 +137,81 @@ export const TOOLS = [
     description: "The link to an artifact, or to one part of it, by its id or name.",
     inputSchema: obj({
       id, page: { type: "string" }, board: { type: "string" }, slide: { type: "string" }, tab: str("A doc's or a sheet's."), item: str("A whiteboard's."),
-      play: { type: "boolean", description: "With board: the link plays it as a prototype, full size." },
-      open: { type: "boolean", description: "Also open it in the user's browser (macOS)." },
+      play: { type: "boolean", description: "With board: it plays as a prototype." },
+      open: { type: "boolean", description: "Also open it in the user's browser." },
     }, ["id"]),
   },
   {
-    name: "list_files",
+    name: "list_files", also: "get_artifact",
     description: "An artifact's files with their sizes.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "read_file",
-    description: "Read one file of an artifact, with its base. A design: project/canvas.json and project/<name>.dc.html for each board; pictures in assets/. Read before you write: the user may have changed it.",
+    description: "Read one file of an artifact, with its base. A design: project/<name>.dc.html for each board; pictures in assets/.",
     inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "write_file",
-    description: "Write a whole file of an artifact, new or over the old one (read it first: the write is refused when it changed since). To change part of one: edit_file. Boards, notes and comments have their own tools.",
+    description: "Write a whole file of an artifact, new or over the old one (read it first: refused when it changed since). Part of one: edit_file. Boards, notes and comments have their own tools.",
     inputSchema: obj({
       id, path: str("E.g. assets/logo.png."),
       content: { type: "string" },
-      encoding: { type: "string", enum: ["utf8", "base64"], description: "base64 for pictures and other binary files." },
-      from: str("Instead of content: a picture, font, sound or video on this computer, by its path."),
+      encoding: { type: "string", enum: ["utf8", "base64"], description: "base64 for binary files." },
+      from: str("Instead of content: the path of a picture, font, sound or video on this computer."),
       base: baseArg("the file", "read_file"),
     }, ["id", "path"]),
   },
   {
     name: "edit_file",
-    description: "Change parts of a text file by find and replace, on the file as it is now, so the user's edits elsewhere in it stay. All or none. For a board (project/Home.dc.html), a slide (project/<file> from get_deck), a deck's project/theme.css, a dashboard's project/files/index.html, a design system's project/README.md.",
+    description: "Change parts of a text file by find and replace, on the file as it is now, so the user's edits elsewhere in it stay. All or none. A board is project/Home.dc.html, a slide project/<file> from get_deck, a deck's theme project/theme.css, a dashboard's page project/files/index.html, a design system's project/README.md.",
     inputSchema: obj({
       id, path: { type: "string" },
-      edits: { type: "array", items: obj({ find: str("Exact text from the file, there once unless all."), replace: { type: "string" }, all: { type: "boolean", description: "Every place it is." } }, ["find", "replace"]) },
+      edits: { type: "array", items: obj({ find: str("Exact text from the file, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
     }, ["id", "path", "edits"]),
   },
   {
     name: "get_canvas",
-    description: "A design's canvas: pages, boards (file name -> place, size, title, page), notes, and how many versions it keeps.",
+    description: "A design's pages, boards (file name -> place, size, title, page) and notes.",
     inputSchema: obj({ id, page: str("Only what is on this page.") }, ["id"]),
   },
   {
     name: "add_board",
-    description: "Add a board (one screen or web page) to a design. Without x and y it goes 80 px right of the page's last one. Give html, w and h, or copy_of.",
-    inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields, copy_of: str("The board to copy."), from: str("The design that one is in, if another.") }, ["id", "name"]),
+    description: "Add a board (one screen or web page) to a design, 80 px right of the page's last one unless you give x and y. Give html, w and h, or copy_of.",
+    inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields, copy_of: str("The board to copy."), from: str("Its design, if another.") }, ["id", "name"]),
   },
   {
     name: "update_board",
-    description: "Change a board: only the fields you give. html replaces the whole file (read it first with read_file; edit_file changes part of one).",
-    inputSchema: obj({ id, name: { type: "string" }, ...boardFields, base: baseArg("the board's file", "read_file") }, ["id", "name"]),
+    description: "Change a board: only the fields you give, as add_board has them. html replaces the whole file: read it first. Part of it: edit_file.",
+    inputSchema: obj({ id, name: { type: "string" }, ...Object.fromEntries(Object.entries(boardFields).map(([k, { type }]) => [k, { type }])), base: baseArg("the board's file", "read_file") }, ["id", "name"]),
   },
   {
     name: "remove_board",
     description: "Remove a board from a design, its file too.",
-    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal, when the user still wants it gone: the base read_file prints.") }, ["id", "name"]),
+    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal, when the user still wants it gone: from read_file.") }, ["id", "name"]),
   },
   {
     name: "add_note",
-    description: "Add a note to a design's canvas: a sticky, a title (big text above a row of boards), an arrow, a line, a shape, a pen stroke or a picture.",
+    description: "Add a note to a design: a sticky, a title (big text above a row of boards), an arrow, a line, a shape, a pen stroke or a picture. design_ops changes and removes them.",
     inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS }, ...noteFields }, ["id", "kind", "x", "y"]),
   },
   {
-    name: "update_note",
+    name: "update_note", also: "design_ops",
     description: "Change a note: only the fields you give, as add_note has them; null takes one off (a fill, an arrow's from).",
     inputSchema: obj({ id, note: { type: "string" }, ...Object.fromEntries(Object.entries(noteFields).map(([k, { type }]) => [k, { type: OFF.includes(k) ? [type, "null"] : type }])) }, ["id", "note"]),
   },
   {
-    name: "remove_note",
+    name: "remove_note", also: "design_ops",
     description: "Remove a note from a design's canvas.",
     inputSchema: obj({ id, note: { type: "string" } }, ["id", "note"]),
   },
   {
     name: "add_page",
-    description: "Add a page to a design or a whiteboard, after the others; with copy_of, a copy with all that is on it.",
-    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboards: the page it goes under."), copy_of: str("The page to copy."), from: str("The artifact that one is in, if another.") }, ["id", "name"]),
+    description: "Add a page to a design or a whiteboard, or with copy_of a copy of one with all that is on it.",
+    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboards: the page it goes under."), copy_of: { type: "string" }, from: str("The copied page's artifact, if another.") }, ["id", "name"]),
   },
   {
-    name: "move_page",
+    name: "move_page", also: "rename_page",
     description: "Move a page of a design or a whiteboard, with its subpages.",
     inputSchema: obj({
       id, page: { type: "string" }, at: num("Its place among its siblings, from 0."),
@@ -221,33 +220,33 @@ export const TOOLS = [
   },
   {
     name: "rename_page",
-    description: "Rename a page of a design or a whiteboard, or a doc's tab.",
-    inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" } }, ["id", "page", "name"]),
+    description: "Rename a page of a design or a whiteboard, or a doc's tab; or move a page, with its subpages.",
+    inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" }, at: num("Its place among its siblings, from 0."), parent: { type: ["string", "null"], description: "Whiteboards: the page to put it under; null for the top." } }, ["id", "page"]),
   },
   {
     name: "remove_page",
-    description: "Remove a page from a design or a whiteboard, or a doc's tab. Only when the user asks, or for one you made yourself.",
-    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." }, base: str(`A tab's, from get_doc. ${MEANT}`) }, ["id", "page"]),
+    description: "Remove a page from a design or a whiteboard, or a doc's tab. Only when the user asks, or one you made.",
+    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "With what is on it." }, base: str(`A tab's, from get_doc. ${MEANT}`) }, ["id", "page"]),
   },
   {
     name: "get_tweaks",
-    description: "A design's tweaks (set_tweaks), with your values and what the user turned them to.",
+    description: "A design's tweaks, with your values and what the user turned them to.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "set_tweaks",
-    description: "Give the user controls over a design (a brand colour, a radius, density, dark mode): this list replaces the old one. Each sets the CSS variable --<id> on every board, used as var(--accent, #2f6bff); a toggle sets 1 or 0, and data-<id>=\"true\" or \"false\" on <html>. The user's values stay.",
+    description: "Give the user controls over a design (a brand colour, a radius, dark mode): this list replaces the old one. Each sets the CSS variable --<id> on every board, used as var(--accent, #2f6bff); a toggle sets 1 or 0, and data-<id>=\"true\" or \"false\" on <html>. The user's values stay.",
     inputSchema: obj({
       id,
       tweaks: {
         type: "array",
         items: obj({
-          id: { type: "string" }, label: str("As the user sees it."),
+          id: { type: "string" }, label: { type: "string" },
           type: { type: "string", enum: ["color", "number", "select", "toggle", "text"] },
           value: { description: "Where it starts." },
           var: str("Another name for the variable."),
           min: px, max: px, step: px, unit: { type: "string" },
-          options: { type: "array", description: "select: texts or {label, value}.", items: {} },
+          options: { type: "array", description: "select: texts or {label, value}." },
           description: { type: "string" },
         }, ["id", "type", "value"]),
       },
@@ -270,16 +269,16 @@ export const TOOLS = [
   ...COMMENT_TOOLS,
   {
     name: "list_comments",
-    description: "Comments the user pinned on artifacts, and chat messages: each with where it sits, its messages, its status (open; answered: your reply was last; resolved) and a link. Read them when the user asks: for each, read where it sits, make the change, then reply_to_comment.",
-    inputSchema: obj({ id: str("Only this artifact; every one when left out."), status: { type: "string", enum: ["open", "resolved", "all"], description: "open when left out: not resolved, and chat not answered yet." } }),
+    description: "Comments on artifacts, and chat messages: where each sits, its messages, its status (open; answered: your reply was last; resolved) and a link. When the user asks: for each, read where it sits, make the change, then reply_to_comment.",
+    inputSchema: obj({ id: str("Only this artifact."), status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default): not resolved, and chat not answered yet." } }),
   },
   {
     name: "reply_to_comment",
     description: "Answer a comment or a chat message: one or two plain lines on what you changed.",
-    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Also resolve it, once its change is made." } }, ["id", "thread", "text"]),
+    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Resolve it, once its change is made; without text only that. false opens it again." } }, ["id", "thread"]),
   },
   {
-    name: "resolve_comment",
+    name: "resolve_comment", also: "reply_to_comment",
     description: "Resolve a comment once its change is made, or open it again.",
     inputSchema: obj({ id, thread: { type: "string" }, resolved: { type: "boolean", description: "false opens it again." } }, ["id", "thread"]),
   },
@@ -406,7 +405,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   async function noFile(aid, p) {
     const all = (await client.call("GET", `/api/artifacts/${enc(aid)}/files`).catch(() => [])).map((f) => f.path ?? f), name = String(p).split("/").pop();
     const same = all.filter((f) => f.split("/").pop() === name), near = same.length === 1 ? same[0] : same.length ? null : nearest(p, all);
-    return `no file ${p} in ${aid}${same.length > 1 ? `; there are ${same.slice(0, 5).join(", ")}` : near ? `; did you mean ${near}?` : "; list_files shows its files"}`;
+    return `no file ${p} in ${aid}${same.length > 1 ? `; there are ${same.slice(0, 5).join(", ")}` : near ? `; did you mean ${near}?` : "; get_artifact shows its files"}`;
   }
 
   // A design's canvas, for changing: refuses read-only canvases and other types with a plain message.
@@ -844,6 +843,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async rename_page(args) {
       need(args.page, "page");
+      const moves = args.at != null || args.parent !== undefined;
+      if (moves) { const moved = await this.move_page(args); if (args.name == null) return moved; }
       const name = pageName(args.name);
       const type = await typeOf(args.id);
       if (type === "doc") return doc.tabs.rename(args.id, args.page, name);
@@ -856,6 +857,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async move_page(args) {
       need(args.page, "page");
+      if ((await typeOf(args.id)) === "doc") throw new ToolError("a doc's tabs are renamed here, not moved: the user drags them");
       if (args.at == null && args.parent === undefined) throw new ToolError("give at, parent or both");
       if (args.at != null && !isNum(args.at)) throw new ToolError("at is a number, from 0");
       if (await isBoard(args.id)) return board.pages.move(args.id, args.page, args.at, args.parent);
@@ -893,7 +895,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   const sheets = makeSheetTools({ client, artifactLink, agent, ToolError });
   Object.assign(handlers, sheets.handlers);
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
-  Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
+  Object.assign(handlers, makeHomeTools({ client, link, agent, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
@@ -948,6 +950,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async reply_to_comment({ id: aid, thread, text, resolve }) {
       need(aid, "id"); need(thread, "thread");
+      if (text == null && resolve != null) return this.resolve_comment({ id: aid, thread, resolved: resolve });
+      if (resolve === false) throw new ToolError("resolve: false opens a thread again and goes without text: a reply opens it by itself");
       if (typeof text !== "string" || !text.trim()) throw new ToolError("text is needed: the reply");
       const t = await client.call("POST", `/api/artifacts/${enc(aid)}/comments/${enc(thread)}/messages`, { text, ...(resolve ? { resolve: true } : {}), ...as() });
       return pretty({ thread: t.id, resolved: t.resolved, messages: t.messages.length, link: artifactLink(aid, t.kind === "chat" ? "#chat" : `#comment-${enc(t.id)}`) });
@@ -969,7 +973,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
     // A refusal may come to any tool that writes, also one whose arguments don't list confirm.
     const { confirm, ...more } = args, def = byName.get(name), given = readArgs(def, "confirm" in def.inputSchema.properties || typeof confirm !== "string" ? (confirm == null ? more : args) : more, ToolError), c = { call: crypto.randomUUID(), confirm, replaced: [], refused: null };
-    const r = await calls.run(c, () => seen.call(() => h(given))).catch((e) => {
+    const r = await calls.run(c, () => seen.call(() => h.call(handlers, given))).catch((e) => {
       if (c.refused) throw new ToolError(c.refused.replace("send the same again with confirm", `call ${name} again as before, with confirm`));
       if (e instanceof ToolError) e.message = otherType(e.message);
       throw e;
@@ -993,17 +997,34 @@ const lean = (s) => {
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
 };
 // The tools that write into what is there: a refusal of theirs may ask for confirm.
-const ASKED = ["rename_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "move_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "add_items", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
+const ASKED = ["rename_artifact", "organize_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "move_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "add_items", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
   "restore_version", "update_slide", "remove_slide", "write_slide", "set_deck", "set_cells", "format_cells", "edit_sheet", "edit_dashboard", "edit_motion", "write_motion"];
 for (const t of TOOLS) if (ASKED.includes(t.name)) t.inputSchema.properties.confirm = {};
-const LIST = TOOLS.map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
+// What a chat pays for. A tool with also isn't on it: the one also names does the same, and an agent that knows the old name
+// may still call it.
+const ALL = TOOLS.filter((t) => !t.also).map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
+// That a base may be left out is said once, in the server's first words (mcp/server.mjs), not with each of them.
+const LIST = JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").replaceAll(" Your last reads' when left out.", ""));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
-// And there are no files of the person's computer to take, and no refusal that a confirm would answer.
-const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; delete t.inputSchema.properties.confirm; return t; });
+// And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
+// refusal that a confirm would answer.
+const NOT_HOSTED = [", motion (an animation made of scenes). A web page, React component, SVG, Mermaid diagram or code file: create_code.", ", motion: its id. The user's default when left out; null for none.", " Code: file (its own text), a diagram also svg and png, an SVG png. An animation: html (plays by itself), json, srt, vtt, png (one frame); MP4 and GIF the user makes with Export on its page.",
+  " (a .zip for import_file)", ", a deck or an animation use", " Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks."];
+const FOR_HOSTED = [".", ": its id; null for none.", "", " (a .zip)", " or a deck use", ""];
+const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
+  const p = t.inputSchema.properties;
+  if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
+  if (t.name === "create_artifact") { delete p.motion; p.type.enum = p.type.enum.filter((x) => !["code", "html", "react", "svg", "mermaid", "motion"].includes(x)); }
+  if (t.name === "look_at") delete p.times;
+  if (t.name === "export_artifact") delete p.time;
+  if (t.name === "use_design_system") t.inputSchema.required = ["id", "system"];
+  delete p.confirm;
+  return t;
+});
 
 // A tool used on another type of artifact: what that one is, in words, and the tool that reads it.
-const KIND = { data: ["dashboard", "get_dashboard"], code: ["code render", "get_code"], slides: ["deck of slides", "get_deck"], design: ["design", "get_canvas"], whiteboard: ["whiteboard", "get_whiteboard"], doc: ["doc", "get_doc"], sheet: ["sheet", "get_sheet"], "design-system": ["design system", "get_design_system"] };
-const otherType = (m) => m.replace(/^(\S+) is an? (data|code|slides|design|whiteboard|doc|sheet|design-system); (this [^.]*)$/, (all, aid, t, rest) => `${aid} is a ${KIND[t][0]}; ${rest}. ${KIND[t][1]} reads it`);
+const KIND = { data: ["dashboard", "get_dashboard"], code: ["code render", "get_code"], motion: ["animation", "get_motion"], slides: ["deck of slides", "get_deck"], design: ["design", "get_canvas"], whiteboard: ["whiteboard", "get_whiteboard"], doc: ["doc", "get_doc"], sheet: ["sheet", "get_sheet"], "design-system": ["design system", "get_design_system"] };
+const otherType = (m) => m.replace(/^(\S+) is an? (data|code|motion|slides|design|whiteboard|doc|sheet|design-system); (this [^.]*)$/, (all, aid, t, rest) => `${aid} is ${t === "motion" ? "an" : "a"} ${KIND[t][0]}; ${rest}. ${KIND[t][1]} reads it`);
 
 // ---------- board files
 

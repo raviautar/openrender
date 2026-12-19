@@ -9,21 +9,21 @@ const id = { type: "string" };
 export const CHANGE_TOOLS = [
   {
     name: "list_changes",
-    description: "What agents changed in an artifact, newest first. Writes less than a minute apart are one change. Without id: what you changed in the last day, everywhere.",
-    inputSchema: { type: "object", properties: { id, change: { type: "string", description: "Only this one, in full: the text before and after, its last writes, and later edits on the same places." } }, required: [], additionalProperties: false },
+    description: "What agents changed in an artifact, newest first; writes less than a minute apart are one change. Without id: what you changed in the last day.",
+    inputSchema: { type: "object", properties: { id, change: { type: "string", description: "This one in full: before and after, its last writes, later edits on the same places." } }, required: [], additionalProperties: false },
   },
   {
     name: "undo_change",
-    description: "Take back what an agent did and keep what everyone did since (restore_version would lose that). With only id: your last write (one tool call). The answer names your earlier ones that still stand: when the user meant those too, call again as it says. Where someone edited the same place after you, nothing is written and you get the list: ask the user, then call again with overlaps. Another agent's change only when the user asks.",
+    description: "Take back what an agent did and keep what everyone did since. With only id: your last write (one tool call). The answer names your earlier ones that still stand: when the user meant those too, call again as it says. Where someone edited the same place after you, nothing is written and you get the list: ask the user, then call again with overlaps. Another agent's change only when the user asks.",
     inputSchema: {
       type: "object",
       properties: {
         id,
-        change: { type: "string", description: "All of this change, from list_changes: an agent's writes less than a minute apart." },
+        change: { type: "string", description: "All of this one, from list_changes." },
         writes: { type: "integer", description: "Only the last so many of them." },
-        only: { type: "array", items: { type: "string" }, description: "Only these places of it: a board, a note's or an item's id, a slide, a file." },
+        only: { type: "array", items: { type: "string" }, description: "Only these places of it: a board, a slide, a file, an id." },
         overlaps: {
-          description: "Where a later edit sits on the same place: \"keep\" it, or \"undo\" it too (only when the user said so); or one of them for each key you were given.",
+          description: "\"keep\" the later edit, or \"undo\" it too (only when the user said so); or one of them for each key you were given.",
           anyOf: [{ type: "string", enum: ["keep", "undo"] }, { type: "object", additionalProperties: { type: "string", enum: ["keep", "undo"] } }],
         },
       },
