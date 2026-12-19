@@ -202,7 +202,7 @@ test("a new artifact's files are the store's own writes, so its first version is
   for (const type of ["whiteboard", "design", "doc", "sheet"]) {
     const a = store.create({ type });
     const files = fs.readdirSync(path.join(store.artifactsDir, a.id), { recursive: true })
-      .filter((f) => fs.statSync(path.join(store.artifactsDir, a.id, f)).isFile());
+      .filter((f) => !path.basename(f).startsWith(".") && fs.statSync(path.join(store.artifactsDir, a.id, f)).isFile());
     for (const f of files) assert.equal(store.wroteRecently(a.id, f.split(path.sep).join("/")), true, `${type}: ${f}`);
   }
 });
@@ -252,20 +252,41 @@ test("a page drawn all over keeps a small card, and odd colours don't break it",
   assert.equal(d.boxes[0].fill, undefined, "a colour that isn't text is left out");
 });
 
-test("an artifact.json left blank by a power cut is made again from the files beside it; one that can't be read is never written over", (t) => {
+test("an artifact.json a power cut left blank, half or gone breaks nothing: the render is listed under its name, and half a one is set aside, never written over", (t) => {
   const { store } = setup(t);
   for (const type of ["design", "doc", "slides", "sheet", "whiteboard", "data", "design-system", "code"]) {
-    const a = store.create({ type, title: "Mine" }), file = path.join(store.artifactsDir, a.id, "artifact.json");
-    for (const blank of ["", "\0\0\0\0"]) {
-      fs.writeFileSync(file, blank);
+    const a = store.create({ type, title: "Mine" }), dir = path.join(store.artifactsDir, a.id), file = path.join(dir, "artifact.json"), half = "{ \"title\": \"Mi";
+    store.update(a.id, { title: "My plan", pinned: true, folder: "f1" });
+    for (const cut of ["", "\0\0\0\0", half, null]) {
+      if (cut == null) fs.unlinkSync(file); else fs.writeFileSync(file, cut);
       const back = store.list().find((x) => x.id === a.id);
-      assert.equal(back?.type, type);
-      assert.ok(back.title && Date.parse(back.updatedAt));
+      assert.deepEqual([back?.type, back?.title, back?.pinned, back?.folder], [type, "My plan", true, "f1"], `${type} ${JSON.stringify(cut)}`);
+      assert.ok(Date.parse(back.updatedAt));
+      // in the trash and back as well
+      const gone = store.remove(a.id);
+      assert.equal(store.listTrash().find((x) => x.id === a.id)?.title, "My plan");
+      store.restore(gone.trashId);
+      store.touch(a.id);
+      assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).title, "My plan");
     }
-    store.update(a.id, { title: "Named again" });
-    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).title, "Named again");
-    fs.writeFileSync(file, "{ \"title\": \"Mi");
-    assert.throws(() => store.update(a.id, { title: "x" }), /unreadable/);
-    assert.equal(fs.readFileSync(file, "utf8"), "{ \"title\": \"Mi");
+    const aside = fs.readdirSync(dir).filter((f) => f.startsWith(".artifact.json.unreadable-"));
+    assert.deepEqual(aside.map((f) => fs.readFileSync(path.join(dir, f), "utf8")), [half]);
+    // one made before there was a copy beside it: the files say what it is
+    fs.unlinkSync(path.join(dir, ".artifact.json"));
+    fs.writeFileSync(file, half);
+    assert.equal(store.get(a.id).type, type);
+    if (["doc", "data", "design-system"].includes(type)) assert.equal(store.get(a.id).title, "Mine", "the name its own files hold");
   }
+  assert.equal(store.list().filter((a) => !a.readOnly).length, 8);
+});
+
+test("a folder of a render's files put there by hand is in the list, and can be named", (t) => {
+  const { store } = setup(t);
+  const dir = path.join(store.artifactsDir, "by-hand");
+  fs.mkdirSync(path.join(dir, "project"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "project", "canvas.json"), JSON.stringify({ title: "Found", pages: [{ id: "p1", name: "One" }], boards: {} }));
+  fs.mkdirSync(path.join(store.artifactsDir, "nothing-in-it"));
+  assert.deepEqual(store.list().filter((a) => !a.readOnly).map((a) => [a.id, a.type, a.title]), [["by-hand", "design", "Found"]]);
+  store.update("by-hand", { title: "Named" });
+  assert.equal(store.get("by-hand").title, "Named");
 });
