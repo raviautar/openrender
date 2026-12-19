@@ -318,11 +318,16 @@ export async function startDoc(A, ctx) {
     status: (t) => setSaved(t),
     failed: (e) => toast(`Not saved: ${e.message}. Your words stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
     gone: () => { reloadInfo(); },
-    merged: (conflicts) => {
-      if (conflicts.length) {
-        for (const b of conflicts) E.els.get(b.id)?.classList.add("conflict");
-        setTimeout(() => { for (const b of conflicts) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
-        toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+    merged: (conflicts, back = []) => {
+      const marked = [...conflicts, ...back.map((x) => x.b)];
+      for (const b of marked) E.els.get(b.id)?.classList.add("conflict");
+      if (marked.length) setTimeout(() => { for (const b of marked) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
+      if (conflicts.length) toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+      // A part one deleted while another changed it stays, and the page that sees both says so.
+      for (const mine of [true, false]) {
+        const n = back.filter((x) => x.mine === mine).length;
+        if (n) toast(mine ? (n > 1 ? `${n} parts you deleted are back: someone changed them.` : "A part you deleted is back: someone changed it.")
+          : n > 1 ? `Someone deleted ${n} parts while you were changing them. They're still here.` : "Someone deleted this part while you were changing it. It's still here.", { ms: 6000 });
       }
       side.refresh();
       outlineSoon();

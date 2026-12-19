@@ -120,7 +120,7 @@ export function createSync({
     }
     const here = s === cur ? E.blocks : s.blocks;
     // With nothing unsaved, theirs is the text, whatever the page holds that no file does (a space at a line's end).
-    const { blocks, conflicts } = merge3(mine ? parseDoc(s.baseMd) : here, here, parseDoc(md));
+    const { blocks, conflicts, back } = merge3(mine ? parseDoc(s.baseMd) : here, here, parseDoc(md));
     if (s === cur) E.replaceKeepingCaret(blocks, { own });
     else {
       const was = s.history.capture(s.blocks);
@@ -130,7 +130,7 @@ export function createSync({
     }
     s.baseMd = mine ? asSaved(md) : textOf(s);
     s.baseHash = hash;
-    if (s === cur) merged(conflicts);
+    if (s === cur) merged(conflicts, back);
   }
 
   // ---------- the tab on screen
@@ -188,9 +188,10 @@ export function createSync({
     const { d } = f, { sent } = ask(d);
     const got = sent.find((t) => hashText(t) === r.hash) ?? sent.find((t) => hashText(t) === r.had);
     if (got !== d.md) {
-      const { blocks, conflicts } = merge3(parseDoc(got ?? d.baseMd), E.blocks, parseDoc(d.md));
+      const { blocks, conflicts, back } = merge3(parseDoc(got ?? d.baseMd), E.blocks, parseDoc(d.md));
       E.replaceKeepingCaret(blocks, { own: true });
-      if (conflicts.length) merged(conflicts);
+      // (Here the draft, the other side of this merge, is what this person wrote.)
+      if (conflicts.length || back.length) merged(conflicts, back.map((x) => ({ ...x, mine: !x.mine })));
     }
     (cur.taken ||= []).push(f);
   }

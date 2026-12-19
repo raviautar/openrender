@@ -117,6 +117,19 @@ test("merge3: the same word changed two ways isn't made into a third word", () =
   assert.equal(mergeText("We ship", "We ship today", "We ship now"), "We ship now today");
 });
 
+test("merge3: a paragraph one side deleted and the other changed stays, and is named with who deleted it", () => {
+  const B = ["Alpha one two three.", "Beta four five six.", "Gamma seven eight.", "End."], md = (l) => l.join("\n\n") + "\n";
+  const mine = (l) => withIds(parseDoc(md(l))), changed = B.with(1, "Beta four FIVE six."), less = B.filter((_, i) => i !== 1), fewer = [B[0], B[3]];
+  for (const [a, b, want, who] of [[changed, less, changed, false], [less, changed, changed, true], [changed, fewer, [B[0], changed[1], B[3]], false], [fewer, changed, [B[0], changed[1], B[3]], true]]) {
+    const r = merge3(parseDoc(md(B)), mine(a), parseDoc(md(b)));
+    assert.deepEqual([r.blocks.map(plainOf), r.back.map((x) => [plainOf(x.b), x.mine]), r.conflicts.length], [want, [[changed[1], who]], 0]);
+    assert.ok(r.blocks.includes(r.back[0].b));
+  }
+  // Deleted and left alone, joined to the line above, moved, rewritten: nothing to say.
+  for (const [a, b] of [[B.with(0, "Alpha one."), less], [changed, [B[0] + " " + B[1], B[2], B[3]]], [changed, [B[0], B[2], B[3], B[1]]], [changed, B.with(1, "Something else entirely now.")], [B.with(1, ""), less]])
+    assert.deepEqual(merge3(parseDoc(md(B)), mine(a), parseDoc(md(b))).back, []);
+});
+
 // ---------- taking a step back out
 
 test("undo: theirs stays wherever it landed, and redo puts mine back beside it", () => {
@@ -471,6 +484,35 @@ test("page: the same when the agent's write is met by a refused save (409)", asy
   zed(d);
   await until(() => !/mine/.test(S.text.get("t1")));
   assert.equal(S.text.get("t1"), "One.\n\nTwo, agent.\n\nThree.\n");
+});
+
+test("page: a paragraph one deletes while another changes it stays, and the page says who did what", async () => {
+  const S = server({ t1: "One.\n\nTwo is here.\n\nThree.\n" }), d = await openPage(S);
+  d.write(1, " More.");
+  await S.agent("t1", () => "One.\n\nThree.\n");
+  assert.deepEqual(d.lines(), ["One.", "Two is here. More.", "Three."]);
+  assert.ok(d.toasts().includes("Someone deleted this part while you were changing it. It's still here."));
+  assert.ok(d.E.els.get(d.E.blocks[1].id).classList.contains("conflict"), "and shows which");
+  await until(() => S.text.get("t1") === "One.\n\nTwo is here. More.\n\nThree.\n");
+  for (const t of document.querySelectorAll(".toast")) t.remove();
+  d.E.removeBlock(d.E.blocks[1].id);
+  await S.agent("t1", (md) => md.replace("More", "Even more"));
+  assert.deepEqual(d.lines(), ["One.", "Two is here. Even more.", "Three."]);
+  assert.ok(d.toasts().includes("A part you deleted is back: someone changed it."));
+});
+
+test("page: a deletion kept from an earlier visit that met a change says so when the page is opened again", async () => {
+  const S = server({ t1: "One.\n\nTwo is here.\n\nThree.\n" }), d = await openPage(S);
+  S.net = offline;
+  d.E.removeBlock(d.E.blocks[1].id);
+  await tick(5);
+  hear("pagehide");
+  await tick(5);
+  S.net = null;
+  S.text.set("t1", "One.\n\nTwo is here, changed.\n\nThree.\n");
+  const e = await openPage(S);
+  assert.deepEqual(e.lines(), ["One.", "Two is here, changed.", "Three."]);
+  assert.ok(e.toasts().includes("A part you deleted is back: someone changed it."));
 });
 
 test("page: each tab has its own Undo after switching away and back, over what an agent wrote in it meanwhile", async () => {
