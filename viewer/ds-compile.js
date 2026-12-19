@@ -5,7 +5,7 @@
 //
 // tokens.json: {name?, version?, color: {themes: [{id, name}], tokens: [{name, value, usage}]},
 //   type: {fonts: [{family, file, weight, style, features?, unicodeRange?}], families: {key: stack},
-//          groups: [{name, family, styles: [{name, fontSize, lineHeight, fontWeight, letterSpacing?, fontStyle?,
+//          groups: [{name, family, styles: [{name, fontSize, lineHeight, fontWeight, letterSpacing?, fontStyle?, textTransform?,
 //          opticalSize?, family?, sample?, usage?}]}]},
 //   spacing: {tokens: [...]}, radius: {tokens: [...]}, shadow: {note?, tokens: [...]}, <other>: {note?, tokens: [...]}}
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
@@ -448,6 +448,8 @@ export function parseTokens(input) {
             field("fontWeight", checkStyleWeight);
             field("letterSpacing", checkLength);
             if (st.fontStyle != null) { if (["normal", "italic"].includes(st.fontStyle)) s.fontStyle = st.fontStyle; else drop("type", nm, "fontStyle is normal or italic", { group: gname, field: "fontStyle" }); }
+            if (st.textTransform != null) { if (["none", "uppercase", "lowercase", "capitalize"].includes(st.textTransform)) s.textTransform = st.textTransform; else drop("type", nm, "textTransform is uppercase, lowercase, capitalize or none", { group: gname, field: "textTransform" }); }
+            for (const k of Object.keys(st)) if (!STYLE_KEYS.has(k)) drop("type", nm, `${k} isn't used: a style takes ${[...STYLE_KEYS].join(", ")}; kept in the file`, { group: gname, field: k, kept: true });
             if (st.opticalSize != null) { const n = typeof st.opticalSize === "number" ? st.opticalSize : parseFloat(st.opticalSize); if (Number.isFinite(n) && String(st.opticalSize).trim() === String(n)) s.opticalSize = n; else drop("type", nm, "opticalSize is a number", { group: gname, field: "opticalSize" }); }
             if (st.family != null) { if (typeof st.family === "string" && st.family.trim()) s.family = st.family.trim(); else drop("type", nm, "family is a family key or a font stack", { group: gname, field: "family" }); }
             if (typeof st.sample === "string") s.sample = clamp(st.sample, CAPS.sample);
@@ -586,6 +588,7 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
     if (s.fontWeight) d.push(`font-weight: ${s.fontWeight}`);
     if (s.letterSpacing) d.push(`letter-spacing: ${s.letterSpacing}`);
     if (s.fontStyle) d.push(`font-style: ${s.fontStyle}`);
+    if (s.textTransform) d.push(`text-transform: ${s.textTransform}`);
     if (s.opticalSize != null) d.push(`font-variation-settings: 'opsz' ${s.opticalSize}`);
     L.push(`.${cssIdent(s.name)} { ${d.join("; ")}; }`);
   }
@@ -612,6 +615,7 @@ export function styleCss(s) {
   if (s.fontWeight) out.fontWeight = s.fontWeight.split(" ")[0];
   if (s.letterSpacing) out.letterSpacing = s.letterSpacing;
   if (s.fontStyle) out.fontStyle = s.fontStyle;
+  if (s.textTransform) out.textTransform = s.textTransform;
   if (s.opticalSize != null) out.fontVariationSettings = `'opsz' ${s.opticalSize}`;
   return out;
 }
@@ -639,16 +643,27 @@ export function contrastBadge(model, c, theme) {
   if (!fg) return null;
   const large = /\b(large|display|headings?|titles?|24px|border|focus|icons?|marks?)\b/i.test(c.usage || "");
   const need = large ? 3 : 4.5;
-  const pairs = grounds.map((g) => ({ ground: g, ratio: contrast(fg, colorIn(model, g, theme)?.rgb) })).filter((p) => p.ratio != null);
+  // A see-through ground is seen on the page's.
+  const page = () => { const look = lookFromSystem(model), dark = appearancesOf(model).dark?.id === theme; return toRgb((dark ? look.dark.ground : look.light.ground) || (dark ? DEFAULT_LOOK.dark : DEFAULT_LOOK.light).ground); };
+  const onPage = (c) => { if (!c || (c.a ?? 1) >= 1) return c; const on = page(), mix = (k) => c[k] * c.a + on[k] * (1 - c.a); return { r: mix("r"), g: mix("g"), b: mix("b") }; };
+  const pairs = grounds.map((g) => ({ ground: g, ratio: contrast(fg, onPage(colorIn(model, g, theme)?.rgb)) })).filter((p) => p.ratio != null);
   if (!pairs.length) return null;
   const worst = pairs.reduce((a, b) => (b.ratio < a.ratio ? b : a));
   return { ratio: worst.ratio, ground: worst.ground, pairs, need, ok: worst.ratio >= need };
+}
+// The families whose font isn't on every computer and has no file here: [name], for whoever writes a system.
+const ON_ANY = /^(system-ui|ui-[a-z-]+|-apple-system|blinkmacsystemfont|sans-serif|serif|monospace|cursive|fantasy|arial|arial black|helvetica|helvetica neue|georgia|times|times new roman|courier|courier new|verdana|tahoma|trebuchet ms|segoe ui|menlo|monaco|consolas|palatino|garamond|impact|inherit)$/i;
+export function fontsMissing(model) {
+  const have = new Set(model.type.fonts.map((f) => String(f.family).toLowerCase()));
+  const firsts = Object.values(model.type.families).map((s) => String(s).split(",")[0].trim().replace(/^["']|["']$/g, ""));
+  return [...new Set(firsts)].filter((f) => f && !/^var\(/.test(f) && !ON_ANY.test(f) && !have.has(f.toLowerCase()));
 }
 export const fmtRatio = (r) => `${(Math.floor(r * 10) / 10).toFixed(1)}:1`;
 
 // ---------- paths a system may hold
 
 const REFUSED_NAMES = new Set(["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "deno.lock", "claude.md", "agents.md"]);
+const STYLE_KEYS = new Set(["name", "fontSize", "lineHeight", "fontWeight", "letterSpacing", "fontStyle", "textTransform", "opticalSize", "family", "sample", "usage"]);
 export const GENERATED = (p) => p === "tokens.css" || p === "manifest.json" || p.startsWith("api/");
 const JS_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 export const SIZE_CAPS = [
@@ -838,8 +853,8 @@ export function authorPart(md) {
 export function generatedReadme(sys) {
   const { title, namespace, components, fonts, sections, assets, hasBundleCss, hasBundle, libraries } = sys;
   const L = ["## Consuming this system (generated, do not edit)", ""];
-  L.push(`- Design canvas: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""} in every board; use the tokens as \`var(--name)\` and the type styles as classes. Fonts are declared in tokens.css with \`@font-face\`.`);
-  L.push(`- Slides deck: the same stylesheets; set \`data-theme\` on \`<html>\` to pick a theme.`);
+  L.push("- In an OpenRender design or deck: `use_design_system` loads the tokens in every board and slide. Use them as `var(--name)` and the type styles as classes. Components don't load there: write their markup out, styled with the tokens.");
+  L.push(`- In code: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""}; set \`data-theme\` on \`<html>\` to pick a theme. Fonts are declared in tokens.css with \`@font-face\`.`);
   if (hasBundle) {
     const libs = (libraries || []).map((l) => `\`project/${l.file}\` (${l.name}${l.version ? ` ${l.version}` : ""})`).join(", ");
     L.push(`- Components: ${libs ? `load ${libs}, then ` : "load "}\`project/components/bundle.js\`; it assigns \`window.${namespace || "DS"}\`${components.length ? ` with ${components.slice(0, 12).map((c) => `\`${c.name}\``).join(", ")}${components.length > 12 ? " and more" : ""}` : ""}.`);
@@ -854,6 +869,9 @@ export function generatedReadme(sys) {
   void title;
   return L.join("\n") + "\n";
 }
+
+// Whether a README holds only what is generated: nobody has written in it.
+export const unwritten = (md) => !authorPart(md).trim();
 
 export function withGenerated(md, sys) {
   const own = authorPart(md);
@@ -984,6 +1002,12 @@ const ROLES = {
   warning: { names: ["warning", "warn", "caution", "attention"] },
   good: { names: ["good", "success", "positive", "valid", "ok", "confirm", "confirmed"] },
 };
+// What a colour's usage starts with when its name is the brand's own ("foam": "The page, and cards on it").
+const USED_FOR = {
+  ground: /^(the |for the )?(whole |main )?(page|screen|app|site|window)('s)?( background| ground| colou?r)?\b(?! (text|words?|copy|title|heading|head|border|line|link|button|accent|bar))/i,
+  card: /^(the )?(cards?|panels?|raised surfaces?)( background| ground)?\b(?! (text|words?|copy|title|heading|border|line|link|button|shadow))/i,
+  border: /^(the )?(borders?|hairlines?|dividers?|rules|lines)\b/i,
+};
 const NOISE = new Set(["color", "colors", "colour", "colours", "clr", "md", "sys", "ref", "palette", "theme", "token", "tokens", "default", "main", "bs"]);
 const GREYS = new Set(["gray", "grey", "slate", "zinc", "neutral", "stone", "mauve", "sage", "olive", "sand"]);
 const set = (s) => new Set(s.split(" "));
@@ -1020,7 +1044,7 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
   const pal = (theme, isDark) => {
     const all = model.colors.map((c) => {
       const v = colorIn(model, c.name, theme.id), w = wordsOf(c.name);
-      return v?.rgb ? { name: c.name, css: v.css, rgb: v.rgb, w, key: w.join("-"), grey: w.length === 2 && GREYS.has(w[0]) ? w[1] : w.length === 1 && /^(white|black)$/.test(w[0]) ? w[0] : null } : null;
+      return v?.rgb ? { name: c.name, usage: String(c.usage || "").trim(), css: v.css, rgb: v.rgb, w, key: w.join("-"), grey: w.length === 2 && GREYS.has(w[0]) ? w[1] : w.length === 1 && /^(white|black)$/.test(w[0]) ? w[0] : null } : null;
     }).filter(Boolean);
     const isDarkRgb = (rgb) => luminance(rgb) < 0.18;
     const base = (d) => (d ? DEFAULT_LOOK.dark : DEFAULT_LOOK.light);
@@ -1052,7 +1076,8 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
       // a ground and a border are what they are called; a card has to go with its ground, and words have to read
       const strict = role === "card" || role === "text" || role === "muted";
       const pick = (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
-        || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role]);
+        || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role])
+        || (USED_FOR[role] && free.find((c) => USED_FOR[role].test(c.usage) && fits[role](c)));
       if (pick) { got[role] = pick; used.add(pick.name); }
     }
     const out = {};

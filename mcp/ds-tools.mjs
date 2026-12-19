@@ -2,67 +2,69 @@
 // many files in one call (all or none), upload a binary (a font, a logo), and say which system a design or a deck
 // uses. Every call goes through the server's HTTP API as the agent, so the person's open page redraws at once.
 
-import { GENERATED, TEXT_EXT } from "../viewer/ds-compile.js";
+import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
+import { localFile } from "./local-file.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const id = { type: "string", description: "The design system's id, as list_artifacts or create_artifact gives it." };
+const id = { type: "string" };
 
 export const DS_TOOLS = [
   {
     name: "get_design_system",
-    description: "A design system as an agent reads it: README.md first (the brand book, with the generated \"Consuming this system\" and \"Index\" sections), then a short summary: tokens per family and the themes, type styles, components with their summaries, the cover, asset groups, and every value tokens.json holds that was skipped, with why. Read it before you build with the system or change it; read_design_system_file reads a card (api/components/<Comp>.md, api/tokens.md) or any other file.",
+    description: "A design system: its README (the brand book and how to use it), then its tokens, type styles, components and assets in short, and every value that was skipped, with why. Read it before you build with it or change it.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "read_design_system_file",
-    description: "One file of a design system, by its path under project/: README.md, tokens.json, tokens.css, manifest.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html, components/<Comp>/README.md, components/bundle.js, design-system.json, fonts/... Binary files come back as base64.",
-    inputSchema: obj({ id, path: str("The path under project/, e.g. api/components/Button.md.") }, ["id", "path"]),
+    description: "One file of a design system, e.g. tokens.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html. Binary files come as base64.",
+    inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files in one call, all or none: files is {path: text | {\"base64\": \"...\"} | null} (null removes the file). Paths are under project/: design-system.json (the index: {title, namespace, libraries: [{name, version, global, file: \"components/lib/<x>.js\"}], groups: the order of component groups and asset sets, assetGroups: {Group: {name, tile: l|m|s|xs, order}}}), tokens.json (color with themes, type with fonts, families and groups of styles, spacing, radius, shadow, any other {tokens: [...]} family), README.md (the brand book: usage rules that name tokens), further *.md sections, components/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group=\"Actions\" height=88 -->), components/bundle.js (one classic script assigning window.<namespace>), components/bundle.css, components/index.d.ts, components/lib/*.js, components/Cover/preview.html (the cover, 960 wide), fonts/<file> (base64), assets/<Group>/<file>. tokens.css, manifest.json, the api/ cards and the README's generated sections are written for you on every save. The answer lists every value tokens.json holds that the grammar refused, with why: fix those. Refused paths: dot files, node_modules, package.json and other toolchain or agent files, 8.3 names, index.html, SKILL.md, artifact-type/.",
+    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null to remove it}.\ntokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those\nREADME.md: the brand book, its rules naming tokens; other *.md files are sections\ncomponents/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group=\"Actions\" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high\ndesign-system.json: title, namespace, the order of groups and of what is in them\nfonts/<file>, assets/<Group>/<file>\ntokens.css, manifest.json, api/ and the README's generated part are written for you.",
     inputSchema: obj({
-      id,
-      files: { type: "object", description: "{\"tokens.json\": \"{...}\", \"README.md\": \"...\", \"components/Button/preview.html\": \"<!-- @dsCard group=\\\"Actions\\\" height=88 -->\\n...\", \"fonts/Brand.woff2\": {\"base64\": \"...\"}, \"old.md\": null}" },
-      note: str("One line saying what changed, kept with the version. Optional."),
-      bases: { type: "object", description: "{\"README.md\": \"<base>\"}: for each text file you replace, the base read_design_system_file printed with it. The write is refused, all of it, when the user changed one since. Left out, they are the ones from your last reads and writes in this session." },
+      id, files: { type: "object" },
+      note: str("What changed, in one line."),
+      bases: { type: "object", description: "{path: base} for the files you replace, from read_design_system_file. Your last reads' when left out." },
     }, ["id", "files"]),
   },
   {
     name: "upload_design_system_asset",
-    description: "Store one binary file in a design system: a font under fonts/ (woff2, woff, ttf or otf; it is added to tokens.json type.fonts when it isn't listed, family guessed from its name unless you give one) or a logo, icon or image under assets/<Group>/ (the group joins the index). Give the bytes as base64.",
-    inputSchema: obj({
-      id, path: str("Where it goes under project/, e.g. fonts/Brand-Regular.woff2 or assets/Logos/mark.svg."),
-      base64: str("The file's bytes as base64."),
-      family: str("A font's family name, when the file name doesn't say it. Optional."),
-    }, ["id", "path", "base64"]),
+    description: "Put a font (fonts/<file>; it joins tokens.json) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
+    inputSchema: obj({ id, path: str("E.g. assets/Logos/mark.svg."), from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's family, when its file name doesn't say it.") }, ["id", "path"]),
   },
   {
     name: "use_design_system",
-    description: "Make a design or a deck use a design system (or none, with system: null): its tokens.css loads first in every board and slide, so var(--name) and its type classes work there, and a deck takes its ground, ink, accent, lines and body font. For a dashboard, write dash/look with edit_dashboard: {\"system\": {\"name\": \"<title>\", \"designSystem\": \"<id>\"}}; the page then takes its colours, fonts and corners and follows later edits to the system.",
-    inputSchema: obj({ id: { type: "string", description: "The design's or the deck's id." }, system: { type: ["string", "null"], description: "The design system's id, or null for none." } }, ["id", "system"]),
+    description: "Make a design or a deck use a design system: its tokens.css loads first in every board and slide, so var(--name) and its type classes work, and a deck takes its colours and font. A dashboard takes one with edit_dashboard: dash/look {\"system\": {\"name\": \"<title>\", \"designSystem\": \"<id>\"}}.",
+    inputSchema: obj({ id: str("The design's or the deck's id."), system: { type: ["string", "null"], description: "The design system's id; null for none." } }, ["id", "system"]),
   },
   {
     name: "set_default_design_system",
-    description: "The design system every new design and deck starts on, made by the user or by an agent. Only when the user asks for it. system: its id, or null for none; left out, it only says which one it is now. What exists already doesn't change.",
-    inputSchema: obj({ system: { type: ["string", "null"], description: "The design system's id, or null for none." } }),
+    description: "The design system every new design and deck starts on; without system it says which. Change it only when the user asks.",
+    inputSchema: obj({ system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
     name: "sync_design_system",
-    description: "Bring a design system in from a code folder on this computer, and again whenever the code changed: colours, type, spacing, radii and shadows from CSS and SCSS variables, a Tailwind config or JSON tokens, plus fonts, components and logos. The folder is only read, never run. The first time it makes a design system marked as synced from that folder; the same call later updates that one. Edits the user made in OpenRender stay. Where the code changed the same thing, nothing is written and the answer says what: ask the user, then call again with edits \"mine\" (keep theirs) or \"code\" (take the code's).",
+    description: "Make a design system from a code folder on this computer (CSS variables, a Tailwind config, JSON tokens, fonts, components, logos), or bring one up to date with it. The folder is only read. The user's edits stay; where the code changed the same thing, nothing is written and you get the list: ask the user, then call again with edits.",
     inputSchema: obj({
-      folder: str("The code folder's path: the app or the package that holds the design system, e.g. ~/code/shop/packages/ui."),
-      title: str("The design system's title. The package's own name when left out."),
-      id: { type: "string", description: "An existing design system to sync it into. Left out: the one synced from this folder before, else a new one." },
-      edits: { type: "string", enum: ["ask", "mine", "code"], description: "Whose change wins where the user and the code both changed the same thing. ask (the default) writes nothing and says which." },
+      folder: str("The app or package that holds it, e.g. ~/code/shop/packages/ui."), title: str("The package's name when left out."),
+      id: str("The design system to sync; the one made from this folder, or a new one, when left out."),
+      edits: { type: "string", enum: ["ask", "mine", "code"], description: "Where both changed the same thing: mine keeps the user's, code takes the code's." },
     }, ["folder"]),
   },
 ];
+
+// design-system.json as a new system starts with it: nobody's work is in it, so a first cut may replace it unread.
+function untouchedIndex(text) {
+  try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
+}
+
+export const noFontLine = (list) => `no font file here for ${list.join(" and ")}: who doesn't have ${list.length === 1 ? "it" : "them"} sees the next font of the family. upload_design_system_asset puts one in (fonts/<file>)`;
 
 export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
@@ -104,7 +106,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (unknown.length) {
         const now = await client.call("GET", base(aid));
         const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
-        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p));
+        const unread = unknown.filter((p) => there.get(p)?.trim() && files[p] !== there.get(p) && !(p === "design-system.json" && untouchedIndex(there.get(p))) && !(p === "README.md" && unwritten(there.get(p))));
         if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
         for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
       }
@@ -124,14 +126,17 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       out.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped (fix them in tokens.json):` : "Nothing skipped: every value in tokens.json is used.");
       for (const d of r.drops || []) out.push(`- ${dropLine(d)}`);
       for (const n of r.notes || []) out.push(`- note: ${n}`);
+      if (r.noFont?.length) out.push(`- note: ${noFontLine(r.noFont)}`);
+      const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
+      if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
       return out.join("\n");
     },
-    async upload_design_system_asset({ id: aid, path, base64, family }) {
+    async upload_design_system_asset({ id: aid, path, base64, from, family }) {
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
-      if (typeof base64 !== "string" || !base64) throw new ToolError("base64 is needed: the file's bytes");
-      if (/[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
-      const buf = Buffer.from(base64.replace(/^data:[^,]*;base64,/, ""), "base64");
+      if (from == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
+      if (from == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
+      const buf = from != null ? localFile(from, { hosted: platform === "hosted", ToolError }) : Buffer.from(base64.replace(/^data:[^,]*;base64,/, ""), "base64");
       const q = new URLSearchParams({ path: path.replace(/^project\//, ""), client: "mcp", as: "agent", name: agent() || "Agent", ...(family ? { family } : {}) });
       const r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" });
       const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];

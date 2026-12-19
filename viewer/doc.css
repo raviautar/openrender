@@ -196,6 +196,10 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 
 .blk[data-type="divider"] { padding: 12px 0; cursor: default; }
 .blk[data-type="divider"] hr { margin: 0; border: 0; border-top: 1px solid var(--line-strong); }
+/* A page break: a new page in print, PDF and Word; here a quiet dashed line that says so. */
+.blk[data-type="divider"]:has(> .pagebreak) { display: flex; align-items: center; gap: 8px; }
+.blk[data-type="divider"] hr.pagebreak { flex: 1; border-top-style: dashed; }
+.pb-label { color: var(--faint); font-size: 12px; user-select: none; }
 
 /* A placeholder: a part the agent still has to write. */
 .blk.doc-pending { clear: both; margin: 8px 0 8px calc(var(--ind, 0) * 26px); padding: 0; cursor: default; }
@@ -601,6 +605,19 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-handle { display: none !important; }
   #doc-stage { position: static; overflow: visible; }
   .tbl-wrap { overflow: visible; -webkit-mask-image: none !important; mask-image: none !important; }
+  /* Where a page may end, as in the PDF (PRINT_BREAKS in doc-md.js). The first row of a table here is its header without a
+     thead around it: shown as one, so that it is said again on the next page. */
+  .doc-wrap { display: block; }
+  .doc-page { max-width: var(--doc-w, 680px); margin: 0 auto; padding: 0 1px; }
+  .doc-title, .blk[data-type^="h"] { break-after: avoid; break-inside: avoid; }
+  .blk:is([data-type="image"], [data-type="chart"], [data-type="diagram"], [data-type="callout"], [data-type="quote"]), .doc-blocks tr { break-inside: avoid; }
+  .doc-blocks table:not(.no-head) tbody { display: contents; }
+  .doc-blocks table:not(.no-head) tr:first-child:not(:last-child) { display: table-header-group; }
+  .doc-blocks table:not(.no-head) tr:is(:first-child, :nth-child(2)) { break-after: avoid; }
+  .blk[data-type="image"] img, .art-pic svg { max-height: 85vh; object-fit: contain; }
+  .art.diagram .art-pic img { max-height: 60vh; object-fit: contain; }
+  .art.diagram.sized .art-pic img { max-height: calc(85vh * var(--w, 1)); }
+  .blk[data-type="divider"]:has(> .pagebreak) { height: 0; margin: 0; padding: 0; overflow: hidden; visibility: hidden; break-after: page; }
   #find-bar, .doc-panel, .toasts, .doc-version-bar, .doc-outline-pinned, .doc-card, .menu, .doc-textbar, .doc-drop, .tbl-add { display: none !important; }
   /* Paper is white: in dark mode the page prints in its light colours, not pale ink on white. */
   #doc-stage {

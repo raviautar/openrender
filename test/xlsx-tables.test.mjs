@@ -52,3 +52,28 @@ test("a sheet's own filter opens as a table, next to the tables it has", () => {
   const buf = zip(Object.entries(parts).map(([name, data]) => ({ name, data: name === path ? data.toString().replace("</sheetData>", '</sheetData><autoFilter ref="A1:B3"/>') : data })));
   assert.deepEqual(back(buf), [[["D1:D2", "Own", true], ["A1:B3", undefined, true]]]);
 });
+
+test("a sheet with a table, dropdowns, a colour rule, a merge and a chart has every part, in the order Excel demands", () => {
+  const m = book(
+    { op: "cells.set", at: "A1", values: [["Task", "State", "Cost"], ["a", "Done", 5], ["b", "To do", 9]] },
+    { op: "cells.format", range: "B2:B3", type: "dropdown", options: ["To do", "Done"] },
+    { op: "cells.format", range: "E1", type: "dropdown", options: Array.from({ length: 60 }, (_, i) => `Option ${i + 1}`) },
+    { op: "cf.add", range: "C2:C3", rule: { kind: "gt", value: 6 } },
+    { op: "merge", range: "G1:H1" },
+    { op: "table.add", range: "A1:C3", name: "Tasks" },
+    { op: "chart.add", type: "bar", range: "A1:A3,C1:C3", at: "J2" },
+  );
+  const { buf, parts } = file(m), xml = parts["xl/worksheets/sheet1.xml"].toString();
+  const order = ["</sheetData>", "<mergeCells", "<conditionalFormatting", "<dataValidations", "<pageMargins", "<drawing", "<tableParts"].map((t) => xml.indexOf(t));
+  assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), String(order));
+  assert.match(parts["xl/styles.xml"].toString(), /<\/cellStyles><dxfs count="1">/);
+  const again = readXlsx(buf), S = again.sheets[again.book.sheets[0].id];
+  assert.deepEqual([again.book.sheets.length, S.tables.length, S.cf.length, S.merges, S.charts.length, S.cells.B3.options.length, S.cells.E1.options.length], [1, 1, 1, ["G1:H1"], 1, 2, 60]);
+});
+
+test("what a file leaves out names a table only when it is plain cells there, or its filter's rows show", () => {
+  const said = (...ops) => { const m = book({ op: "cells.set", at: "A1", values: [["k", "v"], ["a", 1], ["b", 2]] }, ...ops), left = []; xlsx(m, { left }); return left.map((l) => l.why); };
+  assert.deepEqual(said({ op: "table.add", range: "A1:B3" }), []);
+  assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", values: ["a"] }), ["the rows its filter hides show"]);
+  assert.deepEqual(said({ op: "cells.set", at: "B1", values: [["k"]] }, { op: "table.add", range: "A1:B3" }), ["its cells are there as plain cells"]);
+});

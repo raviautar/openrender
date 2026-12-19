@@ -247,6 +247,16 @@ test("a name the page's own find doesn't look at is opened without it", () => {
   assert.deepEqual(r.hits.map((h) => h.url).sort(), ["/a/d#tab=t2", "/a/d?find=pelican&near=a%20pelican%20here#tab=t1"]);
 });
 
+test("words in quotes have to stand together; without quotes they may be anywhere", () => {
+  assert.deepEqual(wordsOf('  pay “14  February” now'), ["pay", "14 february", "now"]);
+  assert.deepEqual(wordsOf('a lone " quote'), ["a", "lone", "quote"]);
+  const a = { id: "x", type: "code", kind: "code", title: "T" }, files = { list: () => [], read: (f) => (f.endsWith("code.json") ? JSON.stringify({ kind: "code", file: "a.txt" }) : "114 in February\nsent on 14 February\n") };
+  const p = passagesOf(a, files);
+  assert.equal(searchPassages(a, p, "14 february").hits.length, 2);
+  assert.deepEqual(searchPassages(a, p, '"14 february"').hits.map((h) => h.text), ["sent on 14 February"]);
+  assert.equal(searchPassages(a, p, '"february 14"'), null);
+});
+
 test("a sheet that takes long to work out doesn't hold the server up: its typed words are still found", () => {
   const cells = { A1: { v: "Kookaburra" } };
   for (let r = 2; r <= 6000; r++) { cells[`A${r}`] = { v: r }; cells[`B${r}`] = { f: `=SUM(A$2:A${r})` }; cells[`C${r}`] = { f: `=VLOOKUP(A${r},A$2:B$6000,2,FALSE)` }; }

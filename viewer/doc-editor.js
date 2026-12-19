@@ -11,7 +11,7 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers,
+  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
@@ -198,7 +198,7 @@ export function createEditor(root, opts = {}) {
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="-1" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
         break;
       }
-      case "divider": el.contentEditable = "false"; el.innerHTML = "<hr>"; break;
+      case "divider": el.contentEditable = "false"; el.innerHTML = b.page ? '<hr class="pagebreak"><span class="pb-label">New page</span>' : "<hr>"; break;
       case "pending":
         // A part still to come. Other code finds it by .doc-pending and data-intent. (Reading only, doc.css hides the x.)
         el.contentEditable = "false";
@@ -210,7 +210,7 @@ export function createEditor(root, opts = {}) {
       case "toc": {
         el.contentEditable = "false";
         // A heading 1 that opens the doc is its title: the contents list what comes under it, as the outline does.
-        const hs = headings(E.blocks).filter((h) => !(h.index === 0 && h.level === 1));
+        const hs = tocOf(headings(E.blocks), b).filter((h) => !(h.index === 0 && h.level === 1));
         el.innerHTML = `<nav class="toc">${hs.length ? hs.map((h) => `<a href="#${escHtml(h.slug)}" class="l${h.level}" data-slug="${escHtml(h.slug)}">${escHtml(h.text || "Untitled")}</a>`).join("") : '<span class="toc-empty">Headings you add show up here.</span>'}</nav>`;
         break;
       }
@@ -2136,7 +2136,7 @@ export function htmlToMarkdown(html) {
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
       else if (tag === "PRE") blocks.push({ type: "code", text: c.textContent.replace(/\n$/, ""), lang: "", indent });
-      else if (tag === "HR") blocks.push({ type: "divider", indent: 0 });
+      else if (tag === "HR") blocks.push({ type: "divider", indent: 0, ...(c.classList.contains("pagebreak") ? { page: true } : {}) });
       else if (tag === "UL" || tag === "OL") {
         for (const li of c.children) {
           // Google Docs puts a deeper level straight inside the list, not inside an item.

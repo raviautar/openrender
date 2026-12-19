@@ -35,6 +35,7 @@ await window.storage.delete("todos");
 window.storage.onChange(({ shared }) => reload());               // another page or an agent changed it
 ```
 
+- It never asks the person, unlike Claude, files and tools. `onChange` doesn't fire for the page's own writes.
 - Text only, 5 MB a value, 100 MB a render. Keys are up to 200 characters with no spaces, slashes or quotes.
 - `localStorage` doesn't work in a render. The first `get` throws, so start from a default: `try { … } catch { todos = []; }`.
 - Keep the shape when you change a render's code: the person's data stays. Personal data never goes into a copy; shared data does.
@@ -71,7 +72,7 @@ Every call throws an `Error` with a plain `message` to show and a `code`:
 | `rate`, `busy` | Too many calls. Wait; don't loop. |
 | `changed` | The code changed under an open page. A reload fixes it. |
 | `no_key` | Nothing is saved there yet. |
-| `not_here`, `read_only` | An older version, a preview or another kind of render. |
+| `not_here`, `read_only` | An older version, another kind of render, or OpenRender running it by itself (`check_code`, `look_at`), where `storage` works but keeps nothing. |
 
 ## What the person allowed ends when
 

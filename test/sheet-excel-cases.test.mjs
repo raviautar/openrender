@@ -213,7 +213,7 @@ test("a time minus a time shows the time between them", () => shown([
 test("a result's format comes from the cells its value comes from", () => {
   const rows = [["Day", "Cost", "n"], [DAY(46360), EUR(10), 2], [DAY(46361), EUR(20), 3],
     ['=SUMIF(A2:A3,">=2026-12-05",B2:B3)', '=SUMIFS(B2:B3,A2:A3,">0")', "=VLOOKUP(A2,A2:C3,2,FALSE)", "=VLOOKUP(A2,A2:C3,3,FALSE)", "=INDEX(A2:C3,2,2)", "=INDEX(A2:C3,MATCH(A3,A2:A3,0),3)", "=XLOOKUP(A2,A2:A3,B2:B3)", "=IF(A2>A3,B2,B3)", "=ROUND(B2*C2,1)", "=B2*C2", "=SUMIF(C2:C3,2,A2:A3)", "=IFS(A2>0,C2)"]];
-  shown(rows, [["A4", "€20.00"], ["B4", "€30.00"], ["C4", "€10.00"], ["D4", "2"], ["E4", "€20.00"], ["F4", "3"], ["G4", "€10.00"], ["H4", "€20.00"], ["I4", "€20.00"], ["J4", "20"], ["K4", "2026-12-04"], ["L4", "2"]]);
+  shown(rows, [["A4", "€20.00"], ["B4", "€30.00"], ["C4", "€10.00"], ["D4", "2"], ["E4", "€20.00"], ["F4", "3"], ["G4", "€10.00"], ["H4", "€20.00"], ["I4", "€20.00"], ["J4", "€20.00"], ["K4", "2026-12-04"], ["L4", "2"]]);
 });
 
 test("a length of time past a day opens in the editor as it is typed, a clock time as a time", () => {
@@ -314,4 +314,11 @@ test("an amount in brackets is a negative one, typed, pasted or kept as text", (
   typed([["(€ 1.200,50)", -1200.5, "-€1.200,50"], ["(2,5)", -2.5, "-2,5"]], "nl-NL");
   for (const t of ["(12-10-2026)", "(8:30)", "(see note 5)", "(500", "()", "(-5)", "(1)(2)", "tel (020) 5"]) assert.equal(parseInput(t).v, t);
   table([["(500)", 700]], [["=SUM(A1+B1)", 200], ["=VALUE(A1)", -500]]);
+});
+
+test("a loan's payment has cents though the loan has none, and an amount times a bare number has them when that has", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["$80,000"], ["=PMT(5%/12,60,-A1)"], ["=A1+A2"], ["$25"], [1.5], ["=A4*A5"], ["=A4*2"], ["$7.25"], ["=SUM(A7:A8)"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([1, 2, 5, 6, 8].map((r) => e.show("s1", r, 0).text), ["$1,509.70", "$81,509.70", "$37.50", "$50", "$57.25"]);
 });

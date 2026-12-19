@@ -11,16 +11,19 @@ A dashboard is a page of numbers, charts and tables drawn from datasets. Each da
 
 Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_dashboard`. On top of it:
 
-1. `create_artifact {type: "data", title}`. Ask the user to keep the link open: the page reports back only while someone has it open.
-2. `upload_dashboard_file {id, name, text}` for a file they gave you, then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
+1. `create_artifact {type: "data", title}` and give the link.
+2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
 3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch.
-4. `get_dashboard_report {id, wait_s: 20}`. Fix what threw or looks wrong, and read it again until the check passes.
+4. `get_dashboard_report {id}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
+5. `look_at {id}` (`params` too), and `width: 390` for a phone. A check says nothing of how it looks.
+
+New numbers next week: `upload_dashboard_file` the new file, then `update` `datasets/<id>` with `{"source": {"url": "<the new url>"}}`. Keep the columns' names.
 
 ## The documents
 
 `edit_dashboard {id, writes: [{op, path, data}]}` writes in one batch, all or none. `set` replaces a document, `update` merges at every depth (`{"__delete__": true}` removes a key), `delete` removes it.
 
-The person edits too. A `set` or `delete` of a file, a dataset or the look that is already there needs you to have read it with `get_dashboard`; when the tool says you haven't on this connection, read it and pass the `base` it lists for that path. One that changed since you read it is refused with nothing written: read it again and make your change in what is there now.
+The person edits too. Read with `get_dashboard` what you replace; when it changed since, nothing is written: read again and make your change in what is there now. For part of a page: `edit_file {id, path: "project/files/index.html", edits}`.
 
 | Path | What it holds |
 | --- | --- |
@@ -54,7 +57,7 @@ Start with `<meta name="dash-one-writer">`. One writer per part: words you know 
 Scripts get `d3` and `dash`:
 
 - `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error.
-- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out a value once per change of its inputs, and of the filters when `fn` reads `dash.params()`; `dash.data(id)` reads it like a dataset, and Sources lists it with its code. Put every number you work out in a calc, not inline in a drawing.
+- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing.
 - `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
 - `dash.onData(fn)` runs before the drawings on every load. `dash.colors` is the look's eight chart colours as `var(--dash-chart-N)`.
@@ -89,7 +92,7 @@ Mark every number the page shows, or the check can't test it:
 - `data-embeddable` and an `id` on a card lets another artifact show that card alone by `#id`.
 - `class="dash-skeleton"` on a mark shows a placeholder until its data loads.
 
-The check compares each marked figure with its data and reports one that disagrees, with where it is. Rounding, units, currencies, arrows, brackets for a minus, short forms (1.2M, €3 mln) and dates written another way all pass. To keep it right:
+The check compares each marked figure with its data and reports one that disagrees, with where it is. Rounding, units, currencies, arrows, brackets for a minus, short forms (1.2M, €3 mln) and dates written another way all pass. The sign counts: for a shortfall shown as "€24.3k short", mark a value that is worked out as positive. To keep it right:
 
 - A percentage is a share of 1 (0.34 shows as 34%). A column in percents needs a value past 1 or a name that says so (`growth_pct`).
 - In `1.234` the page's `lang` says whether that is a thousand, so set it in `dash/meta` when the page isn't in English.

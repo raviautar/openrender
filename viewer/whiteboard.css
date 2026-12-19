@@ -143,6 +143,7 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
   height: 36px; padding: 0 10px; border: 1px solid var(--wb-section-edge); text-align: left; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; font-weight: 400; box-sizing: border-box;
 }
+.wb-tbl.wraps th, .wb-tbl.wraps td { height: auto; padding: 8px 10px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 .wb-tbl th { font-weight: 600; background: color-mix(in srgb, var(--wb-section) 70%, var(--wb-section-edge)); }
 .wb-tbl .cell-on { box-shadow: inset 0 0 0 2px var(--accent); }
 .wb-tbl [contenteditable]:not([contenteditable="false"]) { text-overflow: clip; background: var(--wb-bg); box-shadow: inset 0 0 0 2px var(--accent); }
