@@ -31,7 +31,10 @@ export async function syncFolder({ call, folder, id = null, title = null, edits 
   if (!id) {
     const all = (await call("GET", "/api/artifacts")).filter((a) => a.type === "design-system" && !a.readOnly).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     for (const a of all) {
-      const ds = await call("GET", `/api/artifacts/${enc(a.id)}/ds`).catch(() => null);
+      const ds = await call("GET", `/api/artifacts/${enc(a.id)}/ds`).catch((e) => {
+        if (e.status === 404) return null;      // deleted since the list was read
+        throw new Error(`could not look in the design system "${a.title}" (${a.id}) for the one this folder was synced to, so nothing was made: ${e.message}`);
+      });
       if (ds?.index?.source?.key === key) { id = a.id; break; }
     }
   }

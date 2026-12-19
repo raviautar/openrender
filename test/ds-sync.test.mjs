@@ -154,3 +154,65 @@ test("from a shell: ds-sync, and again", async () => {
   assert.notEqual(bad.code, 0);
   assert.match(bad.err, /cannot read/);
 });
+
+// ---------- nobody's work goes without a version to go back to
+
+const versionsOf = async (id) => { const l = await call("GET", `/api/artifacts/${id}/ds/versions`); return Promise.all(l.map((v) => call("GET", `/api/artifacts/${id}/ds/versions/${v.id}`))); };
+async function inFolder(fn) {
+  const f = fs.mkdtempSync(path.join(os.tmpdir(), "oa-code-"));
+  const code = (text) => fs.writeFileSync(path.join(f, "t.css"), text);
+  try { code(css("#123456")); await fn({ folder: f, code, go: (more = {}) => syncFolder({ call, folder: f, who: { as: "agent", name: "Codex" }, ...more }) }); } finally { fs.rmSync(f, { recursive: true, force: true }); }
+}
+const recolour = async (id, name, hex) => { const t = await tokens(id); const c = t.color.tokens.find((x) => x.name === name); const said = JSON.stringify(c).replace(/#[0-9a-f]{6}/gi, hex); t.color.tokens = t.color.tokens.map((x) => (x === c ? JSON.parse(said) : x)); return JSON.stringify(t); };
+
+test("an agent's edit that the code replaces a moment later is in the version before", () => inFolder(async ({ go, code }) => {
+  const { id } = await go();
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": await recolour(id, "accent", "#0a0b0c") }, as: "agent", name: "Codex" });
+  code(css("#654321"));
+  const r = await go({ edits: "code" });
+  assert.ok(r.took.length);
+  assert.match(colour(await tokens(id), "accent"), /#654321/);
+  assert.ok((await versionsOf(id)).some((v) => /#0a0b0c/.test(v.files["tokens.json"])), "the agent's colour");
+}));
+
+test("a copy of a system made by hand is no new one: the first sync asks, and what it replaces is in a version", () => inFolder(async ({ go }) => {
+  const own = await call("POST", "/api/artifacts", { type: "design-system", title: "By hand" });
+  await edit(own.id, { "tokens.json": JSON.stringify({ name: "By hand", color: { themes: [{ id: "light", name: "Light" }], tokens: [{ name: "accent", value: "#abcdef" }] } }) });
+  const copy = await call("POST", `/api/artifacts/${own.id}/duplicate`);
+  await assert.rejects(go({ id: copy.id }), (e) => e.status === 409);
+  assert.match(colour(await tokens(copy.id), "accent"), /#abcdef/);
+  await go({ id: copy.id, edits: "code" });
+  const list = await versionsOf(copy.id);
+  assert.match(list.at(-1).files["tokens.json"], /#abcdef/);
+  assert.equal(list.length, 2);
+  await call("POST", `/api/artifacts/${copy.id}/ds/versions/${list.at(-1).id}/restore`, {});
+  assert.match(colour(await tokens(copy.id), "accent"), /#abcdef/);
+}));
+
+test("an earlier version put back stays through the next sync, and the folder still knows its system", () => inFolder(async ({ go, code, folder }) => {
+  const { id } = await go();
+  await edit(id, { "README.md": "Ours\n" });                       // a version of its own, before the next sync
+  code(css("#654321"));
+  await go();
+  const old = (await versionsOf(id)).find((v) => /#123456/.test(v.files["tokens.json"]));
+  await call("POST", `/api/artifacts/${id}/ds/versions/${old.id}/restore`, {});
+  let r = await go();
+  assert.equal(r.id, id);
+  assert.match(colour(await tokens(id), "accent"), /#123456/);
+  assert.deepEqual(r.kept.includes("tokens.json"), true);
+  code(css("#777777"));
+  await assert.rejects(go(), /changed both here and in the code/);
+}));
+
+test("a sync with nothing new writes nothing; an index that can't be read stops it; a look that fails makes no second system", () => inFolder(async ({ go, folder }) => {
+  const first = await go(), n = (await versionsOf(first.id)).length, at = (await call("GET", `/api/artifacts/${first.id}`)).updatedAt;
+  const r = await go();
+  assert.deepEqual([r.unchanged, r.title, (await versionsOf(first.id)).length, (await call("GET", `/api/artifacts/${first.id}`)).updatedAt], [true, first.title, n, at]);
+  const count = async () => (await call("GET", "/api/artifacts")).length, before = await count();
+  const busy = (m, p, b) => (/\/ds$/.test(p) ? Promise.reject(Object.assign(new Error("busy"), { status: 503 })) : call(m, p, b));
+  await assert.rejects(syncFolder({ call: busy, folder }), /nothing was made: busy/);
+  assert.equal(await count(), before);
+  const file = path.join(S.app.store.rootOf(first.id), "project", "design-system.json");
+  fs.writeFileSync(file, "{ not json");
+  await assert.rejects(go({ id: first.id, edits: "code" }), (e) => e.status === 409 && /isn't JSON/.test(e.message));
+}));
