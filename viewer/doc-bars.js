@@ -4,10 +4,11 @@
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
 import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide, decoded } from "./ui.js";
-import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
+import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns } from "./doc-md.js";
 import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
+import { iso } from "./doc-at.js";
 
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
@@ -136,8 +137,8 @@ export function initDocBars(ctx) {
       case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
       case "toc": E.insertBlocks([P("toc")]); break;
       case "media": case "image": case "video": page.upload(id === "video" ? "video" : id === "image" ? "image" : "media"); break;
-      case "date": E.insertInline([{ atom: "date", value: new Date().toISOString().slice(0, 10) }, { text: " " }]); break;
-      case "select": E.insertInline([{ atom: "select", options: ["Option 1", "Option 2", "Option 3"], selected: 0 }, { text: " " }]); break;
+      case "date": chip({ atom: "date", value: iso(new Date()) }); break;
+      case "select": chip({ atom: "select", options: ["Option 1", "Option 2", "Option 3"], selected: 0 }); break;
       case "footnote": addFootnote(); break;
       case "align-left": E.setAttr("align", "left"); break;
       case "align-center": E.setAttr("align", "center"); break;
@@ -146,6 +147,13 @@ export function initDocBars(ctx) {
       case "indent": E.indent(1); break;
       case "outdent": E.indent(-1); break;
     }
+  }
+
+  // A date or a choice goes in as a word of its own: a space after it, and one before it when it would stick to a word.
+  function chip(atom) {
+    const at = (E.getSel() || E.lastSel)?.a, b = at && E.byId(at.bid), runs = at?.cell ? b.rows[at.cell[0]][at.cell[1]] : b?.inl;
+    const stuck = runs && /[^\s([{"'“‘]$/.test(plainRuns(runs).slice(0, at.off));
+    E.insertInline([...(stuck ? [{ text: " " }] : []), atom, { text: " " }]);
   }
 
   // A footnote: its number at the caret, its text at the end of the tab, the caret in it.

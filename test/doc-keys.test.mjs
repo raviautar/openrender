@@ -104,3 +104,19 @@ test("a spell checker's word or dictated words go in over a selection across par
   assert.ok(d.input("insertReplacementText", null, given("")).defaultPrevented);
   assert.equal(d.md(), "One two three\n\nFour five six\n");
 });
+
+test("a date from the menu is the day where the writer is, and stands free of the word before it", () => {
+  const zone = process.env.TZ;
+  try {
+    // At any moment one of these two is on another day than UTC.
+    for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      process.env.TZ = tz;
+      const n = new Date(), day = `@${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+      const put = (md, at, what = "date") => { const d = openDoc(md); d.caret(0, at); d.bars.run(what); return d.md().trim(); };
+      assert.equal(put("Due\n", 3), `Due ${day}`);
+      assert.equal(put("Due (soon)\n", 5), `Due (${day} soon)`);
+      assert.equal(put("Due soon\n", 4), `Due ${day} soon`);
+      assert.equal(put("Pick\n", 4, "select"), "Pick [[select: *Option 1 | Option 2 | Option 3]]");
+    }
+  } finally { if (zone == null) delete process.env.TZ; else process.env.TZ = zone; }
+});
