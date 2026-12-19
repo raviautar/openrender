@@ -127,3 +127,11 @@ test("Excel: columns nobody sized are as wide as here, rows a filter hides are h
   await ops([{ op: "cells.set", at: "B1", values: [["EUR"]] }]);
   assert.equal(S.app.sheets.exportFile(a.id, "csv").body[0], 0x57, "plain letters need no mark");
 });
+
+test("a dashboard's source as CSV: numbers without the dust of adding up, and a mark for letters Excel would misread", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "data", title: "D" });
+  const up = await (await fetch(`${S.url}/api/artifacts/${a.id}/dash/upload?name=r.json`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: JSON.stringify([{ who: "Zoë", v: 0.1 + 0.2 - 0.54, n: 12 }]) })).json();
+  await api("POST", `/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "datasets/r", data: { title: "R", source: { kind: "file", url: up.url, name: "r.json", format: "json" } } }] });
+  const r = await fetch(`${S.url}/api/artifacts/${a.id}/export?format=csv`), b = Buffer.from(await r.arrayBuffer()).toString("utf8");
+  assert.equal(b, "\ufeffwho,v,n\nZoë,-0.24,12\n");
+});
