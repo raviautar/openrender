@@ -1458,6 +1458,8 @@
       case "show-off": { const el = document.querySelector(`[data-oa-wrong="${Number(m.k)}"]`); if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "threads": pins = m.list || []; threadMarks(pins); break;
       case "print": printOn(); break;
+      // what the page shows, for Turn into (viewer/dash-take.js, put in only then)
+      case "take": window.__oaTake?.(busy).then((page) => post({ t: "taken", page }), (e) => post({ t: "taken", error: String(e && e.message || e) })); break;
       case "afterprint": printOff(); break;
       case "embed": embed(m.part); break;
       case "rpc": { const r = rpcs.get(m.id); if (r) { rpcs.delete(m.id); m.ok ? r.resolve(m.result || {}) : r.reject(new Error(m.error || "not saved")); } break; }
