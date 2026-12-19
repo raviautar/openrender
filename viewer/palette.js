@@ -1,0 +1,189 @@
+// OpenRender palette (⌘K): jump to a render, search the words inside every render, make a new one, go to a folder.
+// Opened by palette-key.js.
+//
+// Nothing typed: the renders used last, then what can be made. Typed: names match at once, the words inside a moment
+// later, each with its place; a click or Return opens the render there. ⌘Return opens it in a new tab.
+
+import * as ui from "./ui.js";
+import { markText, hitHtml, createAsker } from "./hits.js";
+
+const { api, icon, typeMark, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
+const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const touch = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
+
+let cssIn = false;
+function css() {
+  if (cssIn) return;
+  cssIn = true;
+  const l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = "/viewer/palette.css";
+  document.head.append(l);
+}
+
+// What the list shows for the words typed. Plain data in, plain data out, so the tests can run it.
+//   items: the renders; found: the server's answer for these words, or null while it's on its way
+export function rowsFor(q, { items = [], found = null, folders = [], here = null, news = [], places = [] } = {}) {
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const has = (t) => { const f = fold(t); return words.every((w) => f.includes(w)); };
+  const used = (a) => Math.max(Date.parse(a.openedAt || 0) || 0, Date.parse(a.updatedAt || 0) || 0);
+  if (!words.length) {
+    const recent = items.filter((a) => a.id !== here && !a.archivedAt).sort((a, b) => used(b) - used(a)).slice(0, 7);
+    return [
+      ...(recent.length ? [{ head: "Recent" }, ...recent.map((a) => ({ kind: "render", a, url: a.url }))] : []),
+      { head: "New" }, ...news,
+      ...(places.length ? [{ head: "Go to" }, ...places] : []),
+    ];
+  }
+  const out = [];
+  // Until the answer is there, the names that match; then the answer, which has those too, best first.
+  const list = found && !found.failed ? found.results : items.filter((a) => has(`${a.title} ${TYPES[a.type]?.one || a.type}`)).sort((a, b) => used(b) - used(a)).slice(0, 12);
+  for (const a of list) {
+    out.push({ kind: "render", a, url: a.url });
+    for (const h of a.hits || []) out.push({ kind: "hit", a, h, url: h.url });
+  }
+  if (out.length) out.unshift({ head: "Renders" });
+  const fs = folders.filter((f) => has(f.name)).slice(0, 5).map((f) => ({ kind: "go", icon: "folder", label: f.name, note: "Folder", url: `/?folder=${encodeURIComponent(f.id)}` }));
+  const go = places.filter((p) => has(p.label));
+  if (fs.length || go.length) out.push({ head: "Go to" }, ...fs, ...go);
+  const make = news.filter((n) => has(`new ${n.label}`));
+  if (make.length) out.push({ head: "New" }, ...make);
+  return out;
+}
+
+// The types that can be made, as rows; ui.newItems adds the kinds a type comes in, where there is one.
+function newRows(make) {
+  const flat = (its) => its.flatMap((it) => (!it || it === "-" || it.head || it.disabled ? [] : it.items ? flat(it.items) : [{ kind: "new", label: it.label, iconHtml: it.iconHtml || (it.icon ? icon(it.icon, 16) : ""), run: it.onSelect }]));
+  if (typeof ui.newItems === "function") return flat(ui.newItems(make));
+  return MENU_ORDER.filter((t) => TYPES[t].creatable).map((t) => ({ kind: "new", label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`, run: () => make(t) }));
+}
+
+let D = null;
+export function open(ctx = {}) {
+  if (D) { D.querySelector("input").select(); return; }
+  css();
+  const S = { q: "", items: [], folders: [], found: null, rows: [], at: 0, places: [], loaded: false };
+  const asker = createAsker();
+  const back = document.activeElement;
+  const d = D = document.createElement("dialog");
+  d.className = "palette";
+  d.setAttribute("aria-label", "Search every render");
+  d.innerHTML = `<div class="pal-top"><span class="ic">${icon("search", 18)}</span>
+      <input type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search every render, or make a new one" placeholder="Search every render, or make a new one" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+      <button type="button" class="icon-btn pal-close" aria-label="Close">${icon("x", 18)}</button></div>
+    <div class="pal-list" id="pal-list" role="listbox" aria-label="Results"></div>
+    <p class="pal-say" role="status"></p>`;
+  document.body.append(d);
+  const input = d.querySelector("input"), list = d.querySelector(".pal-list"), say = d.querySelector(".pal-say");
+
+  let making = false;
+  const make = async (type, kind) => {
+    if (making) return;
+    making = true;
+    try { location.href = (await (ctx.create || ((t, k) => (k ? fetch("/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: t, kind: k }) }).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error((await r.json()).error)))) : api.create(t))))(type, kind)).url; }
+    catch (e) { making = false; toast(e.message, { error: true }); }
+  };
+  const news = newRows(make);
+
+  const rowHtml = (r, i) => {
+    if (r.head) return `<div class="pal-head" role="presentation">${esc(r.head)}</div>`;
+    const attrs = `class="pal-row ${r.kind}" role="option" id="pal-${i}" data-i="${i}" aria-selected="${i === S.at}"`;
+    if (r.kind === "render") {
+      const a = r.a;
+      return `<a ${attrs} href="${esc(a.url)}" tabindex="-1">${typeMark(a.type, 22, 14)}<span class="pal-title">${markText(a.title, a.titleMarks)}</span><span class="pal-note">${a.archivedAt ? "Archived" : esc(relTime(a.openedAt > a.updatedAt ? a.openedAt : a.updatedAt))}</span></a>`;
+    }
+    if (r.kind === "hit") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1">${hitHtml(r.h)}</a>`;
+    if (r.kind === "go") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1"><span class="ic">${icon(r.icon, 16)}</span><span class="pal-title">${esc(r.label)}</span>${r.note ? `<span class="pal-note">${esc(r.note)}</span>` : ""}</a>`;
+    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">New ${esc(r.label.toLowerCase())}</span></button>`;
+  };
+
+  // keep: the row stays the one picked (an answer came in under it), else the first.
+  function draw({ keep = false } = {}) {
+    const key = (r) => r && (r.url || r.label), was = keep ? key(S.rows[S.at]) : null;
+    S.rows = rowsFor(S.q, { items: S.items, found: S.found, folders: S.folders, here: ctx.here, news, places: S.places });
+    const first = S.rows.findIndex((r) => !r.head);
+    S.at = was ? S.rows.findIndex((r) => !r.head && key(r) === was) : first;
+    if (S.at < 0) S.at = first;
+    list.innerHTML = S.rows.map(rowHtml).join("");
+    const none = S.q.trim() && !S.rows.some((r) => r.kind === "render");
+    say.textContent = !none ? "" : S.found?.failed ? "Couldn't search just now. Try again." : S.found ? `Nothing holds “${S.q.trim()}”.` : "Searching…";
+    point(false);
+  }
+  function point(scroll = true) {
+    for (const el of list.querySelectorAll(".pal-row")) el.setAttribute("aria-selected", String(Number(el.dataset.i) === S.at));
+    const el = list.querySelector(`[data-i="${S.at}"]`);
+    if (el) input.setAttribute("aria-activedescendant", el.id); else input.removeAttribute("aria-activedescendant");
+    if (scroll) el?.scrollIntoView({ block: "nearest" });
+  }
+  function move(by) {
+    const can = S.rows.map((r, i) => (r.head ? -1 : i)).filter((i) => i >= 0);
+    if (!can.length) return;
+    S.at = can[(can.indexOf(S.at) + by + can.length) % can.length];
+    point();
+  }
+  async function typed() {
+    S.q = input.value;
+    S.found = null;
+    draw();
+    list.scrollTop = 0;
+    if (!S.q.trim()) { asker.stop(); return; }
+    const r = await asker.ask(S.q, 20);
+    if (!r || D !== d) return;
+    S.found = r;
+    draw({ keep: S.moved });
+  }
+
+  input.addEventListener("input", () => { S.moved = false; typed(); });
+  d.addEventListener("keydown", (e) => {
+    e.stopPropagation();                                  // the page under it takes no keys
+    if (e.isComposing) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); S.moved = true; move(e.key === "ArrowDown" ? 1 : -1); }
+    else if (e.key === "Enter") {
+      if (e.target.closest(".pal-close")) return;
+      e.preventDefault();
+      const r = S.rows[S.at];
+      if (!r) return;
+      if (r.run) r.run();
+      else if (e.metaKey || e.ctrlKey) { window.open(r.url, "_blank"); d.close(); }
+      else go(r.url);
+    } else if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !(e.ctrlKey && /Mac/.test(navigator.platform))) { e.preventDefault(); d.close(); }
+  });
+  // The same render at another place only changes the address after #: the page has to be opened again to look there.
+  function go(url) {
+    const u = new URL(url, location.href);
+    d.close();
+    if (u.pathname === location.pathname && u.search === location.search && u.hash) {
+      location.hash = u.hash;
+      location.reload();
+      return;
+    }
+    location.href = u.href;
+  }
+  list.addEventListener("click", (e) => {
+    const el = e.target.closest(".pal-row");
+    if (!el) return;
+    const r = S.rows[Number(el.dataset.i)];
+    if (r.run) { r.run(); return; }
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;     // the browser's own new tab or window
+    e.preventDefault();
+    go(r.url);
+  });
+  list.addEventListener("pointermove", (e) => {
+    const i = Number(e.target.closest(".pal-row")?.dataset.i ?? -1);
+    if (i >= 0 && i !== S.at && !touch()) { S.at = i; point(false); }
+  });
+  d.querySelector(".pal-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => { asker.stop(); d.remove(); D = null; if (document.activeElement === document.body) back?.focus?.({ preventScroll: true }); });
+
+  d.showModal();
+  input.focus();
+  draw();
+  api.list().then((items) => { S.items = items; S.loaded = true; if (D === d) draw({ keep: S.moved }); }).catch(() => {});
+  fetch("/api/info").then((r) => r.json()).then((i) => {
+    const home = i.hosted ? i.home || "/renders" : "/";
+    S.places = [{ kind: "go", icon: "layers", label: i.hosted ? "Your renders" : "Renders", url: home }, ...(i.hosted ? [] : [{ kind: "go", icon: "archive", label: "Archive", url: "/?archive" }]), { kind: "go", icon: "trash", label: "Trash", url: "/trash" }];
+    if (D === d) draw({ keep: S.moved });
+    if (!i.hosted) return fetch("/api/folders").then((r) => (r.ok ? r.json() : [])).then((f) => { S.folders = f; });
+  }).catch(() => {});
+}

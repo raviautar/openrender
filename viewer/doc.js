@@ -83,7 +83,7 @@ export async function startDoc(A, ctx) {
     onKey: (e) => {
       if (bars.slashKey(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
       if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.startComment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
