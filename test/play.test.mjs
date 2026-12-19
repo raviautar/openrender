@@ -336,3 +336,30 @@ test("on a phone a swipe goes to the next or the last slide, and taps on the sid
   assert.equal(w.count(), "2 / 5", "the middle only brings the pill");
   p.close();
 });
+
+test("leaving full screen by the button or F goes on presenting; Esc ends it", async () => {
+  let ended = 0;
+  const w = show();
+  play({ mode: "full", onExit: () => { ended++; } });
+  await until(() => w.count() === "1 / 5");
+  assert.equal(w.doc.fullscreenElement, w.$(".player"));
+  w.click(w.$('[data-a="full"]'));
+  assert.equal(w.doc.fullscreenElement, null);
+  assert.ok(w.$(".player"), "still presenting");
+  w.key("f");
+  assert.ok(w.doc.fullscreenElement);
+  w.key("f");
+  assert.ok(w.$(".player") && !w.doc.fullscreenElement);
+  w.key("f");
+  w.escape();
+  assert.deepEqual([w.$(".player"), ended], [null, 1]);
+});
+
+test("no Full screen button where the browser has none (an iPhone)", async () => {
+  const w = show({ fullScreen: false });
+  const p = play({ mode: "full" });
+  assert.equal(w.$('[data-a="full"]'), null);
+  w.key("f");
+  assert.ok(w.$('[data-a="exit"]'));
+  p.close();
+});

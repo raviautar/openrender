@@ -106,6 +106,9 @@ export function onSwipe(el, on) {
   });
 }
 
+// An iPhone has no full screen for a page.
+export const canFullScreen = () => typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
+
 // The slides shown when presenting: not the skipped ones.
 const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 
@@ -131,7 +134,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       <button type="button" class="pl-btn" data-a="next" aria-label="Next slide">${icon("right", 18)}</button>
       <span class="pl-sep"></span>
       <button type="button" class="pl-btn" data-a="notes" aria-label="Speaker notes" aria-pressed="${notes}">${icon("notes", 17)}</button>
-      <button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>
+      ${canFullScreen() ? `<button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>` : ""}
       <button type="button" class="pl-btn" data-a="exit" aria-label="Stop presenting">${icon("x", 17)}</button>
     </div>`;
   document.body.append(root);
@@ -270,16 +273,19 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   }
   document.addEventListener("keydown", onKey, true);
 
+  // The button and F leave full screen and go on in the window; the browser's own way out (Esc) ends a presentation
+  // that started in full screen.
+  let wasFull = false, leaving = false;
   function toggleFull() {
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    else root.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement) { leaving = true; document.exitFullscreen?.().catch(() => { leaving = false; }); }
+    else if (canFullScreen()) root.requestFullscreen().catch(() => {});
   }
-  // Leaving full screen (Esc) ends a full-screen presentation.
-  let wasFull = false;
   const onFs = () => {
-    if (document.fullscreenElement) { wasFull = true; return; }
-    if (wasFull && mode === "full") close();
-    wasFull = false;
+    const full = !!document.fullscreenElement;
+    root.querySelector('[data-a="full"]')?.setAttribute("aria-label", full ? "Leave full screen" : "Full screen");
+    if (wasFull && !full && !leaving && mode === "full") close();
+    wasFull = full;
+    leaving = false;
   };
   document.addEventListener("fullscreenchange", onFs);
 
@@ -305,7 +311,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     onExit(list[at]?.id);
   }
 
-  if (mode === "full") root.requestFullscreen?.().catch(() => {});
+  if (mode === "full" && canFullScreen()) root.requestFullscreen().catch(() => {});
   if (mode === "presenter") {
     const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
     if (!win) notesEl.hidden = false;
