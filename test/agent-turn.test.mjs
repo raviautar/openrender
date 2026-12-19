@@ -9,6 +9,7 @@ import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { isHint, totalIn, svgOf } from "../lib/turn-page.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { findBrowser } from "../lib/thumbs.mjs";
 
 let srv;
 before(async () => { srv = await startServer({ watch: false }); });
@@ -193,5 +194,39 @@ test("through the server's own browser: the page's cards, colours, charts and he
     assert.match(at("Loaves")[0].text, /W1\nW2\nW3/);
     assert.match(at("Biggest")[0].text, /SO-10\n[\s\S]*The first 10 of 900 orders\./);
     assert.deepEqual(r.left, ["the pickers and buttons", "what to do on the page (“Search to reach the others.”)", "890 more orders of “Biggest”: the slide has the first 10 of 900, the dashboard itself shows 16"]);
+  } finally { await s.stop(); }
+});
+
+// The outline of a label behind its digits, a label that is plain inside a group that isn't, and a filter's own name.
+const PAINTED = `<style>.halo { paint-order: stroke; stroke: #fff; stroke-width: 5px } .caps { text-transform: uppercase } .round { rx: 4px } .gone { visibility: hidden }
+.filter { display: flex; gap: 8px } .turn { transform: rotate(90deg); transform-box: fill-box; transform-origin: center }</style>
+<h1>Orders</h1><div id="filters"><div class="filter" role="group" aria-label="Region"><b>Region</b><button aria-pressed="true">All</button><button>EMEA</button></div>
+<div class="filter" role="group" aria-label="Returned orders"><b>Returned orders</b><button>Kept</button><button>Returned</button></div></div>
+<div class="filters"><span>Span</span><select><option>Last 30 days</option></select></div>
+<div><b id="ch">Channel</b><div role="group" aria-labelledby="ch"><button>Web</button><button>Shop</button></div></div>
+<p>A good year.</p><h2>By month</h2>
+<svg width="600" height="200"><g fill="none" stroke="#123456" stroke-dashoffset="3" stroke-dasharray="4 2"><path d="M0 9L90 9"/><text class="caps" x="4" y="190" fill="#000" stroke="none">Jan</text></g>
+<rect class="round" x="1" y="1" width="50" height="150"/><text class="halo" x="4" y="40">€33.2k</text><text class="gone" x="4" y="60">Not shown</text><rect class="turn" x="100" y="20" width="40" height="20"/></svg>
+<h2>Notes</h2><p><b>Mind the dates.</b> Some are later than today. <button>Show them</button></p>`;
+
+test("a drawing keeps all it is painted with, and a filter's name stays behind with its buttons", { skip: !findBrowser(), timeout: 120000 }, async () => {
+  const s = await startServer({ watch: false });
+  try {
+    const id = s.app.store.create({ type: "data", title: "Orders" }).id;
+    s.app.dash.write(id, [{ op: "set", path: "files/index.html", data: { text: PAINTED } }]);
+    const res = await fetch(`${s.url}/api/artifacts/${id}/turn-into`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: "slides" }) });
+    const r = await res.json();
+    assert.equal(res.status, 201, r.error);
+    const all = read(s, r.id), html = all.map((x) => x.html).join("\n"), said = all.map((x) => x.text).join("\n"), of = (words) => new RegExp(`<text([^>]*)>${words}`).exec(html)?.[1];
+    assert.match(of("€33\\.2k"), /stroke="rgb\(255, 255, 255\)"[^>]*paint-order="stroke/);
+    assert.match(of("JAN"), /fill="rgb\(0, 0, 0\)" stroke="none"/, "black and without an outline, as it was in a group that has one");
+    assert.match(of("Not shown"), /visibility="hidden"/);
+    assert.match(html, /stroke-dashoffset="3px"/);
+    assert.match(html, /<rect x="1" [^>]*rx="4px"/);
+    assert.match(html, /transform="translate\(120 30\) matrix\([^)]*\) translate\(-120 -30\)"/);
+    assert.doesNotMatch(said, /Region|Returned orders|Channel|EMEA/);
+    assert.match(said, /Span: Last 30 days/);
+    assert.match(said, /Mind the dates\. Some are later than today\./);
+    assert.ok(r.left.includes("the pickers and buttons"));
   } finally { await s.stop(); }
 });
