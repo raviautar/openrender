@@ -9,12 +9,17 @@
 //              iframes, objects, embeds, base, and scripts or links that name anything but the dashboard's files
 //     nodes    the parsed elements, by number (each {tag, start, openEnd, innerEnd, end} in the stored text)
 //     scripts  each script's first line in html and in the stored text, for an error's line number
-//   pencilEdits(text, edits, page?) -> {text, outers}   edits: [{n, old, inner}]
+//   pencilEdits(text, edits, page?) -> {text, outers}   edits: [{n, old, inner, at?, around?, nums?}]
 //     old      the element's stored text as the page had it; the edit is placed by it, so an agent's change to other
 //              words since then is kept
+//     at       where it stood, and around, the text just before and just after it: they tell old apart when the page
+//              has it more than once
+//     nums     the page's numbers of the elements in old, in order, null for a mark the person put there (a new <b>);
+//              the answer's outers give them for what the element holds now
 //     inner    the element's new contents as the page serialized them: text, b, i, strong, em, u, s and br, with
 //              <oa-keep n> for a drawing (its stored text goes back) and <oa-el n>…</oa-el> for an element that stays
-//              (its own start tag goes back round its edited words)
+//              (its own start tag goes back round its edited words); a comment stays, and what isn't words (a script,
+//              a list of options, a picture) goes back as it is stored, whatever the page made of it
 //     page     the whole stored text the person was looking at. With it, an edit whose words changed since is put on
 //              the new ones: the same element is found again and the person's words go in beside the other change.
 //              Where both changed the same words, or the element is gone, nothing is written and the error's lost
@@ -150,54 +155,92 @@ export function outerOf(text, n) {
 const ALLOWED = new Set(["b", "i", "strong", "em", "u", "s", "br"]);
 const escText = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-// The new inner text of an element: the serialized words with its drawings and kept elements put back from old.
-export function expandInner(inner, old, n) {
-  const oroot = parse(String(old));
-  const list = numbered(oroot);
+// Elements whose stored text goes back whole: what is in them isn't words of the page, or a script filled it.
+const WHOLE = new Set(["script", "style", "select", "datalist", "textarea", "template", "noscript", "svg", "math", "canvas", "video", "audio", "picture"]);
+
+// A space that doesn't break stays where the stored text has one: between the same two words, or by one of them when the
+// page says it is such a space. Others the browser put in while typing, and are plain ones.
+const NBSP = /&nbsp;|&#160;|&#xa0;/gi;
+function nbspOf(old) {
+  const t = String(old).replace(NBSP, "\u00a0"), pairs = new Set();
+  for (let i = t.indexOf("\u00a0"); i >= 0; i = t.indexOf("\u00a0", i + 1)) {
+    const a = /[^\s<>]*$/.exec(t.slice(Math.max(0, i - 80), i))[0], b = /^[^\s<>]*/.exec(t.slice(i + 1, i + 81))[0];
+    if (a && b) pairs.add(`${a} ${b}`);
+    if (a) pairs.add(`${a} `);
+    if (b) pairs.add(` ${b}`);
+  }
+  const put = String(old).includes("\u00a0") ? "\u00a0" : "&nbsp;";
+  return (text) => text.replace(NBSP, "\u00a0").replace(/[ \u00a0]/g, (c, i, all) => {
+    if (!pairs.size) return " ";
+    const a = /[^\s<>]*$/.exec(all.slice(Math.max(0, i - 80), i))[0], b = /^[^\s<>]*/.exec(all.slice(i + 1, i + 81))[0];
+    const stays = (a && b && pairs.has(`${a} ${b}`)) || (c !== " " && ((a && pairs.has(`${a} `)) || (b && pairs.has(` ${b}`))));
+    return stays ? put : " ";
+  });
+}
+
+// The new inner text of an element: the serialized words with its drawings and kept elements put back from old. nums
+// come back for the element with that text in it.
+export function expandInner(inner, old, n, nums = null) {
+  const o = String(old);
+  const list = numbered(parse(o));
   const self = list[0];
   if (!self) throw new PencilError("the element isn't in the page any more");
-  const byN = (k) => list[k - n] || null;
-  const out = [];
+  const of = Array.isArray(nums) && nums.length === list.length ? nums : list.map((_, i) => n + i);
+  const byN = (k) => list[of.indexOf(k)] || null;
+  const numsIn = (node) => { const i = list.indexOf(node); return of.slice(i, i + 1 + numbered(node).length); };
+  const spaces = nbspOf(o);
+  const out = [], made = [of[0]];
+  const whole = (node) => { out.push(o.slice(node.start, node.end)); made.push(...numsIn(node)); };
   const stack = [];
-  const re = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|(<)/g;
+  let skip = 0;     // how deep inside an element that went back whole
+  const re = /(<!--[\s\S]*?-->)|<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|(<)/g;
   let m;
   const src = String(inner ?? "");
   while ((m = re.exec(src))) {
-    if (m[5] != null) { out.push(m[5].replace(/&(?![a-zA-Z]+;|#\d+;|#x[0-9a-f]+;)/gi, "&amp;").replace(/>/g, "&gt;")); continue; }
-    if (m[6] != null) { out.push("&lt;"); continue; }
-    const closing = !!m[1], tag = m[2].toLowerCase(), attrs = m[3] || "";
+    const closing = !!m[2], tag = (m[3] || "").toLowerCase(), attrs = m[4] || "";
+    if (skip) { if (tag === "oa-el") skip += closing ? -1 : 1; continue; }
+    if (m[1] != null) { if (o.includes(m[1])) out.push(m[1]); continue; }
+    if (m[6] != null) { out.push(spaces(m[6]).replace(/&(?![a-zA-Z]+;|#\d+;|#x[0-9a-f]+;)/gi, "&amp;").replace(/>/g, "&gt;")); continue; }
+    if (m[7] != null) { out.push("&lt;"); continue; }
     if (tag === "oa-keep") {
       if (closing) continue;
-      const k = Number((/\bn="(\d+)"/.exec(attrs) || [])[1]);
-      const node = byN(k);
-      if (node) out.push(String(old).slice(node.start, node.end));
+      const node = byN(Number((/\bn="(\d+)"/.exec(attrs) || [])[1]));
+      if (node) whole(node);
       continue;
     }
     if (tag === "oa-el") {
-      if (closing) { const node = stack.pop(); if (node) out.push(node.end > node.innerEnd ? String(old).slice(node.innerEnd, node.end) : ""); continue; }
+      if (closing) { const node = stack.pop(); if (node) out.push(node.end > node.innerEnd ? o.slice(node.innerEnd, node.end) : ""); continue; }
       const k = Number((/\bn="(\d+)"/.exec(attrs) || [])[1]);
       const node = byN(k);
+      if (node && WHOLE.has(node.tag)) { whole(node); skip = 1; continue; }
       stack.push(node);
-      if (node) out.push(String(old).slice(node.start, node.openEnd));
+      if (node) { out.push(o.slice(node.start, node.openEnd)); made.push(k); }
       continue;
     }
     if (!ALLOWED.has(tag)) continue;
-    if (tag === "br") { if (!closing) out.push("<br>"); continue; }
+    if (tag === "br") { if (!closing) { out.push("<br>"); made.push(null); } continue; }
     out.push(closing ? `</${tag}>` : `<${tag}>`);
+    if (!closing) made.push(null);
   }
-  while (stack.length) { const node = stack.pop(); if (node && node.end > node.innerEnd) out.push(String(old).slice(node.innerEnd, node.end)); }
-  return { inner: out.join(""), self };
+  while (stack.length) { const node = stack.pop(); if (node && node.end > node.innerEnd) out.push(o.slice(node.innerEnd, node.end)); }
+  return { inner: out.join(""), self, nums: made };
 }
 
-// Where old stands in text now: its offset, or -1. With more than one, the one nearest `near`.
-function locate(text, old, near = 0) {
-  let best = -1;
+// Where old stands in text now: {at: its offset or -1, like: how much of the text around it is as it was}. With more
+// than one, the one that stands between the same text as before (around), then the one nearest `near`.
+const sharedEnd = (a, b) => { let k = 0; while (k < a.length && k < b.length && a[a.length - 1 - k] === b[b.length - 1 - k]) k++; return k; };
+const sharedStart = (a, b) => { let k = 0; while (k < a.length && k < b.length && a[k] === b[k]) k++; return k; };
+export const AROUND = 200;
+function locate(text, old, near = 0, around = null) {
+  const [was, then] = Array.isArray(around) ? around.map((x) => String(x ?? "").slice(0, AROUND)) : ["", ""];
+  let best = -1, like = -1;
   for (let i = text.indexOf(old); i >= 0; i = text.indexOf(old, i + 1)) {
-    if (best < 0 || Math.abs(i - near) < Math.abs(best - near)) best = i;
+    const end = i + old.length;
+    const same = sharedEnd(was, text.slice(Math.max(0, i - was.length), i)) + sharedStart(then || "", text.slice(end, end + (then || "").length));
+    if (same > like || (same === like && Math.abs(i - near) < Math.abs(best - near))) { best = i; like = same; }
   }
-  return best;
+  return { at: best, like };
 }
-
 // Both sides' changes to the same words, as HTML: a word, a tag or a space at a time. null when they touch the same
 // ones, or the tags wouldn't close.
 const tokens = (s) => String(s).match(/<[^>]*>|\s+|[^\s<]+|</g) || [];
@@ -267,13 +310,21 @@ export function pencilEdits(text, edits, page = null) {
     if (!e || typeof e.old !== "string" || !e.old || !Number.isInteger(e.n)) throw new PencilError("each edit is {n, old, inner}");
     // a hand edit is words and inline marks: no scripts, frames, styles or on…= handlers of its own
     // (in its tags: "one = two" among the words is only words)
-    if ((String(e.inner ?? "").match(/<[^>]*>?/g) || []).some((tag) => /^<\s*(script|iframe|object|embed|base|link|style|meta)\b|\son[a-z]+\s*=|javascript:/i.test(tag))
-      || numbered(parse(String(e.inner ?? ""))).some((n) => n.attrs.some((a) => /^on/i.test(a.name) || badUrl(a.name, a.value ?? "")))) throw new PencilError("a hand edit holds words and inline marks, not scripts or handlers");
-    const at = locate(t, e.old, Number(e.at) || 0);
-    const { inner, self } = expandInner(e.inner, e.old, e.n);
+    const tags = String(e.inner ?? "").replace(/<!--[\s\S]*?-->/g, "");
+    if ((tags.match(/<[^>]*>?/g) || []).some((tag) => /^<\s*(script|iframe|object|embed|base|link|style|meta)\b|\son[a-z]+\s*=|javascript:/i.test(tag))
+      || numbered(parse(tags)).some((n) => n.attrs.some((a) => /^on/i.test(a.name) || badUrl(a.name, a.value ?? "")))) throw new PencilError("a hand edit holds words and inline marks, not scripts or handlers");
+    const near = Number(e.at) || 0;
+    const { at, like } = locate(t, e.old, near, e.around);
+    const { inner, self, nums } = expandInner(e.inner, e.old, e.n, e.nums);
+    // what the person's page holds for it now: the next edit there is told apart from that
+    const outer = e.old.slice(0, self.openEnd - self.start) + inner + e.old.slice(self.innerEnd - self.start);
     const nodes = numbered(parse(t));
     let node = at < 0 ? null : nodes.find((x) => x.start === at && x.end === at + e.old.length);
     const moved = !node;
+    // the same edit sent again, when it arrived and its answer didn't: what it made stands where old stood
+    const made = Array.isArray(e.around) && outer !== e.old ? locate(t, outer, near, e.around) : { at: -1 };
+    if (made.at >= 0 && (moved ? made.like === e.around.join("").length : made.like > like)
+      && nodes.some((x) => x.start === made.at && x.end === made.at + outer.length)) { outers.push({ n: e.n, outer, at: made.at, nums }); continue; }
     if (moved) {
       if (typeof page !== "string") throw new PencilError("those words changed since the page showed them; it shows the newest now");
       node = findAgain(t, nodes, page, e.n, e.old);
@@ -288,8 +339,7 @@ export function pencilEdits(text, edits, page = null) {
       if (put == null) { lost.push({ n: e.n, mine: plain(inner), now: plain(now), hash: textHash(now) }); continue; }
     }
     t = t.slice(0, node.openEnd) + put + t.slice(node.innerEnd);
-    // what the person's page holds for it now: the next edit there is told apart from that
-    outers.push({ n: e.n, outer: e.old.slice(0, self.openEnd - self.start) + inner + e.old.slice(self.innerEnd - self.start), at: node.start, ...(moved ? { moved } : {}) });
+    outers.push({ n: e.n, outer, at: node.start, nums, ...(moved ? { moved } : {}) });
   }
   if (lost.length) throw Object.assign(new PencilError("those words changed since the page showed them, or are gone; nothing was written"), { lost });
   // Words only: every script and style of the page is still what it was.
