@@ -768,7 +768,7 @@ export async function startDash(A, ctx = {}) {
       }
       // not saved: they stay on the page as typed, and go along with the next save
       S.unsaved = { f, edits };
-      toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, not saved yet`, { error: true, ms: 15000, action: { label: "Try again", onClick: () => savePencil(f, []) } });
+      toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, but not saved yet.`, { error: true, ms: 15000, action: { label: "Try again", onClick: () => savePencil(f, []) } });
       return;
     }
     S.unsaved = null;
@@ -788,7 +788,7 @@ export async function startDash(A, ctx = {}) {
       }
       showUndo();
     }
-    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy yours", onClick: () => copyWords(kept.join("\n")) } });
+    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
     // the page moved on under these words: show it as it is now, with them in it
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
@@ -806,7 +806,7 @@ export async function startDash(A, ctx = {}) {
       if (e.status !== 409 || !e.data?.changed) { toast(e.message, { error: true }); return; }
       S.undo = [];
       showUndo();
-      toast("The page changed since that edit. Version history has the earlier page.");
+      toast("Couldn't undo it: the page changed since. Version history has the earlier page.");
       catchUp();
       return;
     }
@@ -873,7 +873,7 @@ export async function startDash(A, ctx = {}) {
     if (!cardFor) return;
     if (cardFor.new) {
       card.innerHTML = `<div class="mc-quote">${esc(quoteOf(cardFor.new))}</div>
-        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
+        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask your agent" aria-label="Comment"></textarea></div>
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       keepCard();
       placeCard(cardFor.rect);
@@ -886,7 +886,7 @@ export async function startDash(A, ctx = {}) {
       <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
-      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete comment" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
     keepCard();
     placeCard(cardFor.rect);
   }
@@ -1012,7 +1012,7 @@ export async function startDash(A, ctx = {}) {
   async function addFiles(files) {
     const added = [];
     for (const f of files) {
-      if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`${f.name}: only CSV, TSV and JSON files`, { ms: 4000 }); continue; }
+      if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`Couldn't add “${f.name}”. Pick a CSV, TSV or JSON file.`, { ms: 4000 }); continue; }
       try {
         const up = await req("POST", `${base}/upload?name=${enc(f.name)}`, f, "application/octet-stream");
         let id = null;
@@ -1026,7 +1026,7 @@ export async function startDash(A, ctx = {}) {
         });
         S.docs = await req("GET", base).catch(() => S.docs);
         added.push(id);
-      } catch (e) { toast(`${f.name} wasn't added: ${e.message}`, { ms: 5000 }); }
+      } catch (e) { toast(`Couldn't add “${f.name}”: ${e.message}`, { ms: 5000 }); }
     }
     if (!added.length) return;
     toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
@@ -1057,7 +1057,7 @@ export async function startDash(A, ctx = {}) {
       <div class="dp-list">${threw.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${threw.length === 1 ? "Something on the page didn't work" : `${threw.length} things on the page didn't work`}</div>${threw.slice(0, 12).map((e) => `<div class="dx-warn-i">${esc(e.what)}<span>${esc(e.where)}</span></div>`).join("")}</div>` : ""}${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
         ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${esc(m.k)}">${esc(offText(m))}<span>Show it on the page</span></button>`
         : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
-      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">A CSV, TSV or JSON file. Or ask your agent to add data: a file, a sheet, a URL or a SQLite query.</p>`}</div>`}</div>`;
+      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">Add a CSV, TSV or JSON file. Or ask your agent to bring in data from a sheet, a link or a database.</p>`}</div>`}</div>`;
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);
     if (!A.readOnly) fileInput();
     for (const b of p.el.querySelectorAll(".dx-add, .dx-add-big")) b.addEventListener("click", pickFiles);
@@ -1138,7 +1138,7 @@ export async function startDash(A, ctx = {}) {
     if (p.editing) {
       return `<div class="dx-req"><textarea class="dx-req-text" spellcheck="false" aria-label="Source">${esc(JSON.stringify(src, null, 2))}</textarea>
         <div class="dx-req-out" aria-live="polite"></div>
-        <div class="dx-req-acts">${ds.earlier?.length ? `<button type="button" class="text-btn" data-a="earlier">${icon("undo", 14)}Restore earlier</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save">Save</button></div></div>`;
+        <div class="dx-req-acts">${ds.earlier?.length ? `<button type="button" class="text-btn" data-a="earlier">${icon("undo", 14)}Earlier requests</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save">Save</button></div></div>`;
     }
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
@@ -1187,13 +1187,13 @@ export async function startDash(A, ctx = {}) {
     const ta = p.el.querySelector(".dx-req-text"), out = p.el.querySelector(".dx-req-out");
     let draft;
     if (a === "test" || a === "save") {
-      try { draft = JSON.parse(ta.value); } catch (e) { out.innerHTML = `<span class="dx-bad">That isn't JSON: ${esc(e.message)}</span>`; return; }
+      try { draft = JSON.parse(ta.value); } catch (e) { out.innerHTML = `<span class="dx-bad">This can't be read: ${esc(e.message)}. Check the brackets, commas and quotes.</span>`; return; }
     }
     if (a === "test") {
       out.textContent = "Testing…";
       try {
         const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: draft });
-        out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}</span>` : `<span class="dx-bad">${esc(t.message || "didn't load")}</span>`;
+        out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}</span>` : `<span class="dx-bad">${esc(t.message || "It didn't load. Try again.")}</span>`;
       } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
       return;
     }
@@ -1272,7 +1272,7 @@ export async function startDash(A, ctx = {}) {
         out.textContent = "Testing…";
         try {
           const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: { ...src, name, format }, text: ta.value });
-          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "didn't load")}</span>`;
+          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "It didn't load. Try again.")}</span>`;
         } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; }
       }
       if (b.dataset.a === "save") {
@@ -1292,7 +1292,7 @@ export async function startDash(A, ctx = {}) {
     d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
     const words = () => ta.value !== original;
     // a click beside the box or Escape: what was typed or uploaded isn't dropped without asking
-    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file are not saved.", confirm: "Close", danger: true })) d.close(); };
+    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file will be lost.", confirm: "Close", danger: true })) d.close(); };
     d.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } }, true);
     d.addEventListener("cancel", (e) => { if (e.target === d && words()) { e.preventDefault(); leave(); } });
     openFile = words;
@@ -1318,7 +1318,7 @@ export async function startDash(A, ctx = {}) {
     const out = [{ ...DEFAULT_LOOK, note: "Blue, orange and teal on a soft grey" }, ...(systems || []), ...LOOKS];
     const cur = curLook();
     const custom = cur?.light && !cur.system?.designSystem && !out.some((l) => l.system.name === cur.system?.name) ? cur : S.docs.settings?.customLook;
-    if (custom?.light && !out.some((l) => l.system.name === custom.system?.name)) out.splice(1, 0, { ...custom, note: "The agent's look for this dashboard" });
+    if (custom?.light && !out.some((l) => l.system.name === custom.system?.name)) out.splice(1, 0, { ...custom, note: "Your agent's look for this dashboard" });
     return out;
   };
   const swatches = (l, n = 4) => { const r = resolveLook({ ...l, tweaks: curLook()?.tweaks }); const pal = frameTheme() === "dark" ? r.dark : r.light; return `<span class="dx-sw" style="background:${esc(pal.ground)}">${pal.charts.slice(0, n).map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span>`; };
@@ -1338,8 +1338,8 @@ export async function startDash(A, ctx = {}) {
         <div class="dx-gh">Appearance</div>
         <div class="dx-seg" role="radiogroup" aria-label="Appearance">${[["app", "Match app"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" role="radio" aria-checked="${ap === v}" data-ap="${v}">${l}</button>`).join("")}</div>
         <div class="dx-gh">Style</div>
-        <label class="dx-row"><span>Chart colors</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
-        <label class="dx-row"><span>Page color</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
+        <label class="dx-row"><span>Chart colours</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
+        <label class="dx-row"><span>Page colour</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
         <label class="dx-row"><span>Font</span>${sel("font", [["", "Default"], ...Object.keys(FONTS).filter((f) => f !== "Public Sans").map((k) => [k, k])], t.font || "")}</label>
         <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? ownCorners(cur))}" ${A.readOnly ? "disabled" : ""}></label>
         <label class="dx-row"><span>Text size</span>${sel("textSize", [["", "Default 14"], ...TEXT_SIZES.filter((s) => s !== 14).map((s) => [String(s), String(s)])], t.textSize ?? "")}</label>
@@ -1389,7 +1389,7 @@ export async function startDash(A, ctx = {}) {
       + `Write the page to drafts/${r.id}/files/index.html with edit_dashboard, and drafts/${r.id}/datasets/<id> only for a source that is new or changes. `
       + `The data skill describes the ${name} format. Nothing changes for anyone until I press Save.`;
     try { await threads?.create({ kind: "chat", text }); ctx.chat?.()?.open(""); } catch (e) { toast(e.message, { error: true }); }
-    toast(`Draft started: the agent is writing the ${name}`);
+    toast(`Draft started: your agent is writing the ${name}`);
   }
   async function openDraft({ id, kind }) {
     S.draft = { id, kind };
@@ -1423,7 +1423,7 @@ export async function startDash(A, ctx = {}) {
     if (S.draftFrame) document.body.classList.add("dx-viewing");
     const name = FORMATS[d.head?.kind] || "Dashboard";
     draftBar.hidden = false;
-    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · the agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
+    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · your agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
     draftBar.querySelector(".dx-save")?.addEventListener("click", saveDraft);
     draftBar.querySelector(".dx-discard")?.addEventListener("click", discardDraft);
   }
@@ -1443,7 +1443,7 @@ export async function startDash(A, ctx = {}) {
       if (r.cancelled) return;
     } catch (e) { toast(e.message, { error: true }); return; }
     closeDraft();
-    toast("Saved: the draft is the page now. History keeps the page before.");
+    toast("Saved. The draft is the page now, and Version history keeps the page before.");
     catchUp();
   }
   async function discardDraft() {
@@ -1546,13 +1546,13 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- version history: an older page, read-only, on today's data
 
-  async function openHistory() { const p = newPanel("history", "History"); p.versions = []; p.open = null; await loadHistory(); }
+  async function openHistory() { const p = newPanel("history", "Version history"); p.versions = []; p.open = null; await loadHistory(); }
   async function loadHistory() {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
     try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
     const box = document.createElement("div");
-    p.el.innerHTML = `<div class="dp-head"><span class="title">History</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    p.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
     box.className = "dp-list";
     p.el.append(box);
     if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
@@ -1562,7 +1562,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }
         try { const data = await req("GET", `${base}/versions/${enc(v.id)}`); p.open = v.id; showVersion(v, data); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -1589,7 +1589,7 @@ export async function startDash(A, ctx = {}) {
     bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) {
         if (e.status) { toast(e.message, { error: true }); return; }
-        toast("OpenRender didn't answer, so this may have been restored or not. The history says which.", { error: true, ms: 8000 });
+        toast("OpenRender didn't answer, so this may or may not be restored. Version history says which.", { error: true, ms: 8000 });
         closeVersion(); catchUp(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); }
       }
     });
@@ -1607,7 +1607,7 @@ export async function startDash(A, ctx = {}) {
   // ---------- print, download, CSV
 
   function print() {
-    if (!S.frame?.ready) { toast("The page is still loading"); return; }
+    if (!S.frame?.ready) { toast("The page is still loading. Try again in a moment."); return; }
     S.printing = true;
     document.body.classList.add("dx-printing");
     closeCard();
@@ -1629,7 +1629,7 @@ export async function startDash(A, ctx = {}) {
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
-    const busy = toast("Making the page…", { ms: 30000 });
+    const busy = toast("Exporting…", { ms: 30000 });
     try {
       const results = {};
       await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
