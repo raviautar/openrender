@@ -155,6 +155,11 @@ test("a design system's .zip points at the files it holds", async () => {
     const said = [...z[f].toString().matchAll(/[`"]((?:project|components|fonts|assets)\/[\w./-]+\.\w+|tokens\.css)[`"]/g)].map((m) => m[1]);
     assert.ok(said.length && said.every((x) => names.includes(x)), `${f}: ${said} of ${names}`);
   }
+  assert.doesNotMatch(z["README.md"].toString(), /@font-face/, "no fonts here to speak of");
+  // A card made by an older OpenRender is made again.
+  const card = path.join(S.dataDir, "artifacts", a.id, "project/api/components/Button.md");
+  fs.writeFileSync(card, "# Button\n\nAs it was.\n");
+  assert.doesNotMatch(unzip(S.app.ds.exportFile(a.id, "zip").body)["api/components/Button.md"].toString(), /As it was/);
 });
 
 // ---------- sheets
