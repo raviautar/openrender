@@ -20,6 +20,8 @@ document.body.classList.toggle("no-guides", !guidesOn());
 const AREAS = [["area", "Next area: top bar, page, panel, tools", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"]];
 const ALWAYS = [["find", "Find", "⌘F"], ["search", "Search every render", "⌘K", "⇧⌘K"]];
 const HELP = ["help", "Keyboard shortcuts", "⌘/"];
+// ? as well where a ? typed on the page goes nowhere else (not in a sheet, where it goes in the cell).
+const HELP_Q = [...HELP, "?"];
 const FULL = ["full", "Full screen, and back", "⇧⌘F"];
 const UNDO = [["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"]];
 const COMMENT = ["comment", "Comment", "C", "⌥⌘M"];
@@ -38,7 +40,7 @@ const DESIGN = [
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"], ["nextBoard", "Next artboard", "N", "Page Down"],
     ["prevBoard", "Previous artboard", "⇧N", "Page Up"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V", "⇧⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ...ALWAYS, COMMENT, ["copyLink", "Copy link", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP]],
+    ...ALWAYS, COMMENT, ["copyLink", "Copy link", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["artboard", "Artboard", "A"], ["sticky", "Sticky note", "S"], ["pen", "Pen", "P"],
     ["rect", "Rectangle", "R"], ["oval", "Ellipse", "O"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"], ["table", "Table", "⇧T"]]],
   ["Text", [...TEXT, ["cell", "Next table cell", "⇥"]]],
@@ -55,7 +57,7 @@ const WHITEBOARD = [
   ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group, or edit the words", "↵"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP]],
+    ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["section", "Section", "F", "#"], ["sticky", "Sticky note", "S"], ["draw", "Draw", "P"],
     ["shape", "Shape", "R"], ["connector", "Connector", "L"]]],
   ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
@@ -69,7 +71,7 @@ const SLIDES = [
     ["last", "Last slide", "End"], ["in", "Go into the slide, or edit the words", "↵"], ["next", "Next thing on the slide", "⇥"], ["prev", "The one before", "⇧⇥"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of the slide, or of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
-    ...ALWAYS, COMMENT, ["copyLink", "Copy link to slide", "⌥⌘L"], ["copyPng", "Copy what is selected as PNG", "⇧⌘C"], ["ask", "Ask agent", "⌘'"], HELP]],
+    ...ALWAYS, COMMENT, ["copyLink", "Copy link to slide", "⌥⌘L"], ["copyPng", "Copy what is selected as PNG", "⇧⌘C"], ["ask", "Ask agent", "⌘'"], HELP_Q]],
   ["Tools", [["addSlide", "Add slide", "⌃M"], ["text", "Text", "T"], ["rect", "Rectangle", "R"], ["rounded", "Rounded rectangle", "⇧R"], ["ellipse", "Ellipse", "O"],
     ["diamond", "Diamond", "D"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"]]],
   ["Text and shapes", [...TEXT, ...ELEMENT]],
@@ -93,9 +95,9 @@ const SHEET = [
 ];
 const DATA = [
   ["Tools", [["select", "Select", "V"], ["pencil", "Edit words", "E"], ["cancel", "Back to Select", "Esc"]]],
-  ["General", [["undo", "Undo", "⌘Z"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+  ["General", [["undo", "Undo", "⌘Z"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP_Q]],
 ];
-const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP]]];
+const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in", "↵"], ["cancel", "Leave it as it was", "Esc"], HELP_Q]]];
 
 const DOC = [
   ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
@@ -115,7 +117,7 @@ const DOC = [
 const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS, FULL]]];
 const CODE = [
   ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
-  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], FULL, ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
+  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], FULL, ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP_Q]],
 ];
 const MOTION = [
   ["Move around", [...AREAS, ["next", "Next thing in the scene", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Edit the words", "↵"], ["up", "Up a level", "⇧↵"], ["menu", "Menu of what is selected", "⇧F10"]]],
@@ -195,6 +197,15 @@ export function pressed(kind, e) {
   const off = !singleKeys(), out = new Set();
   for (const { id, keys } of readTable(kind)) if (keys.some((k) => !(off && k.single) && isKey(k, e))) out.add(id);
   return out;
+}
+
+// The press that opens the list (⌘/, or ? where the list has it), on the page's own listener (artifact.js). Not in a field
+// (a sheet's grid, .sx-sink, is none: nobody types there yet), and a doc listens itself (doc-keys.js). A ? that something
+// else took, or typed over a menu, a dialog, Play or an old version, opens nothing.
+export function asksShortcuts(e, kind) {
+  if (kind === "doc" || !TABLES[kind] || e.target?.closest?.("input, textarea:not(.sx-sink), select, [contenteditable], dialog")) return false;
+  if (!pressed(kind, e).has("help")) return false;
+  return e.key !== "?" || (!e.defaultPrevented && !document.querySelector(".menu, .player, dialog[open], .play-open, .vh-viewing"));
 }
 
 const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl", "⌃": "Ctrl" };
