@@ -415,7 +415,10 @@ export function parseDate(s, locale = "en-US") {
 }
 
 // What a person typed: {f} for a formula, {v, fmt?} for a value. Text that starts with ' stays text.
-export function parseInput(text, locale = "en-US") {
+// No locale given: that of the sheet whose formula is being worked out (sheet-engine.js says which).
+let reading = "en-US";
+export const readAs = (locale) => { reading = locale || "en-US"; };
+export function parseInput(text, locale = reading) {
   const s = String(text ?? "");
   if (s === "") return { v: null };
   if (s.startsWith("=") && s.length > 1) return { f: s };

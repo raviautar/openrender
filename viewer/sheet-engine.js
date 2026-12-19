@@ -17,8 +17,8 @@
 // it shows #SPILL!. Cells that read spilled values are worked out again in a second pass.
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, readAs } from "./sheet-funcs.js";
-import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, loc } from "./sheet-format.js";
+import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick } from "./sheet-funcs.js";
+import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
@@ -60,6 +60,8 @@ export function createEngine(model, opts = {}) {
     const sid = sheetName ? byName.get(sheetName.toLowerCase()) : model.book?.sheets?.[0]?.id;
     return sid ? { sid, ...g } : null;
   }
+
+  let standing = { sheet: null, r: 0, c: 0 };
 
   function rebuild() {
     sheets.clear();
@@ -217,15 +219,14 @@ export function createEngine(model, opts = {}) {
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
-    here: { sheet: null, r: 0, c: 0 },
+    // the cell whose formula is worked out: text in it reads in this workbook's locale
+    get here() { return standing; },
+    set here(v) { standing = v; readAs(X.locale); },
     // the number format of a column's data (below its header), for what a pivot table adds up
     fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }),
   };
 
   // ---------- evaluating
-
-  // the cell whose formula is worked out next
-  const here = ({ sid, r, c }) => { X.here = { sheet: sid, r, c }; readAs(X.locale); };
 
   function ev(n, rec) {
     switch (n.t) {
@@ -310,7 +311,7 @@ export function createEngine(model, opts = {}) {
   // Evaluate one formula; returns the cells whose shown value changed through its spill.
   function evaluate(rec, changed) {
     const S = sheets.get(rec.sid);
-    here(rec);
+    X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
     let out;
     if (rec.cyc) out = { v: E.CYCLE };
     else if (!rec.ast) out = { v: E.ERROR };
@@ -550,7 +551,7 @@ export function createEngine(model, opts = {}) {
     const [, table, at] = n.name === "INDEX" ? [null, n.args[0], n.args[2]] : n.name === "VLOOKUP" || n.name === "HLOOKUP" ? n.args : [];
     const g = table && at && areaOf(table, rec);
     if (!g) return null;
-    here(rec);
+    X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
     const k = Math.trunc(toNum(scalar(ev(at, rec), X)));
     if (!(k >= 1)) return null;
     return n.name === "HLOOKUP" ? { ...g, r1: g.r1 + k - 1, r2: g.r1 + k - 1 } : { ...g, c1: g.c1 + k - 1, c2: g.c1 + k - 1 };
@@ -590,7 +591,7 @@ export function createEngine(model, opts = {}) {
   function evalText(text, sid, r = 0, c = 0) {
     try {
       const ast = parse(text.startsWith("=") ? text : "=" + text);
-      here({ sid, r, c });
+      X.here = { sheet: sid, r, c };
       return result(ev(ast, { sid, r, c })).v;
     } catch { return E.ERROR; }
   }

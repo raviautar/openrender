@@ -37,13 +37,10 @@ export function scalar(v, X) {
 }
 // The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null.
 function textNum(s, locale) {
-  const v = /\d/.test(s) ? parseInput(s.trim(), locale || undefined).v : null;
+  const v = /\d/.test(s) ? parseInput(s.trim(), locale).v : null;
   return typeof v === "number" ? v : null;
 }
-// The locale of the sheet being worked out (sheet-engine.js says which): a function that names none reads text as it does.
-let reading = null;
-export const readAs = (locale) => { reading = locale; };
-export function toNum(v, locale = reading) {
+export function toNum(v, locale) {
   if (typeof v === "number") return v;
   if (v == null) return 0;
   if (typeof v === "boolean") return v ? 1 : 0;
