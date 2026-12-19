@@ -580,7 +580,7 @@ function crossed(A, X) {
     const fresh = new Map(into.map((k) => { const m = bag(X[k]); if (ia.has(X[k].id)) for (const [w, n] of bag(A[ia.get(X[k].id)])) m.set(w, (m.get(w) || 0) - n); return [k, m]; }));
     for (const i of gone) {
       const mine = bag(A[i]), all = words(plainOf(A[i])).length;
-      for (const k of into) { let n = 0; for (const [w, c] of mine) n += Math.max(0, Math.min(c, fresh.get(k).get(w) || 0)); if (n > 1 && n * 2 >= all) { out.push([i, k]); break; } }
+      for (const k of into) { let n = 0; for (const [w, c] of mine) n += Math.max(0, Math.min(c, fresh.get(k).get(w) || 0)); if (n * 2 >= all && (n > 1 || all === 1)) { out.push([i, k]); break; } }
     }
   };
   if (region(0, A.length, 0, X.length)) { away(); return out; }
@@ -669,12 +669,17 @@ function apply(A, C, P, undo) {
     return x;
   };
   const both = (id) => { const b = { ...P[ip.get(id)], id: undefined }; conflicts.push(b); const x = { b, dead: false, post: [] }; at.get(id).post.unshift(x); };
+  // A block I deleted, and that came back since with someone's change in it, doesn't come back a second time.
+  const isBack = (p) => {
+    const t = plainOf(p), e = t.trim() && ents.find((x) => !x.dead && !x.back && !ia.has(x.b.id) && !ip.has(x.b.id) && kindOf(x.b) === kindOf(p) && alike(plainOf(x.b), t) >= 0.6);
+    return e ? (e.back = true) : false;
+  };
   // Inside one block, or a block only one side still has.
   const one = (id) => {
     if (done.has(id)) return;
     done.add(id);
     const a = ia.has(id) ? A[ia.get(id)] : null, p = ip.has(id) ? P[ip.get(id)] : null, e = at.get(id), c = e && !e.dead ? e.b : null;
-    if (!a) { if (!c) put(p, ip.get(id)); else if (!undo && longer(p, c)) e.b = { ...p, id: c.id }; return; }
+    if (!a) { if (!c) { if (!undo || !isBack(p)) put(p, ip.get(id)); } else if (!undo && longer(p, c)) e.b = { ...p, id: c.id }; return; }
     if (!c) { if (!undo && p && !alone(p, a)) put(p, ip.get(id)); return; }
     if (!p) {
       if (unchanged(id)) { e.dead = true; return; }
