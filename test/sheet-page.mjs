@@ -20,6 +20,7 @@ Object.assign(Element.prototype, {
     for (const c of [...box.childNodes]) into.insertBefore(c, ref);
   },
   getContext: () => pen, focus() { document.activeElement = this; }, blur() {}, select() {}, setSelectionRange() {}, setPointerCapture() {}, releasePointerCapture() {}, scrollIntoView() {},
+  showModal() {}, close() { this.dispatchEvent({ type: "close" }); },
 });
 document.activeElement = document.body;
 document.visibilityState = "visible";
@@ -70,3 +71,6 @@ export function type(cell, text) {
 }
 // What the formula bar says a cell holds.
 export function shown(cell) { $(".sx-name").value = cell; key($(".sx-name"), "Enter"); return $(".sx-input").value; }
+// A click on what `q` finds, or on the menu's or dialog's button with these words.
+export const click = (el, type = "click") => (typeof el === "string" ? $(el) : el).dispatchEvent({ type, bubbles: true, button: 0, clientX: 5, clientY: 5, preventDefault() {}, stopPropagation() { this._stopped = 1; } });
+export const button = (words) => [...document.querySelectorAll(".menu button, dialog button")].find((b) => b.textContent.trim().startsWith(words));

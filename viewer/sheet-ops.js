@@ -216,9 +216,16 @@ export function applySheetOps(model, ops, opts = {}) {
     else for (const [sid, set] of changed.cells) { ahead = true; opts.engine.touch(sid, [...set]); }
     return opts.engine.value;
   });
+  // A deleted sheet that comes back while another one has its name by now gets a new one, and the rest of its undo means it.
+  const meansIt = (op, i, to) => {
+    let end = i + 1;
+    while (String(ops[end]?.op).startsWith("undo.")) end++;
+    ops = [...ops.slice(0, i + 1), ...carry([{ sheet: op.sheet, from: op.entry.name, to }], ops.slice(i + 1, end), namesIn(model)).ops, ...ops.slice(end)];
+  };
   const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R)); R = null; };
   try {
-    for (const op of ops) {
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
       if (!op || typeof op !== "object" || typeof op.op !== "string") fail("each op is an object with op, e.g. {op: \"cells.set\", at: \"A1\", values: [[1]]}");
       const fn = Object.hasOwn(OPS, op.op) ? OPS[op.op] : null;
       if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; the ops are ${Object.keys(OPS).filter((k) => !k.startsWith("undo.")).join(", ")}`);
@@ -226,7 +233,9 @@ export function applySheetOps(model, ops, opts = {}) {
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
       moving = moves;
-      results.push(fn(model, op, R, { values: values || opts.values }) ?? null);
+      const out = fn(model, op, R, { values: values || opts.values }) ?? null;
+      results.push(out);
+      if (op.op === "undo.deleted" && out.name !== op.entry.name) meansIt(op, i, out.name);
     }
     close();
   } catch (e) {
@@ -614,7 +623,7 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false) {
 }
 
 // Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
-// (changed.shifts), or gives a sheet another name ({sheet, from, to}): their ops go to where everything is now, and what
+// (changed.shifts), gives a sheet another name ({sheet, from, to}) or deletes one ({sheet, gone: true}): their ops go to where everything is now, and what
 // was in deleted rows or columns drops out. Each step is about the sheet as undoing the ones after it leaves it, so the
 // move is seen from there: below rows I put in, it was higher up before they were.
 // since: how many of the last steps were made after the move; those stay.
@@ -666,17 +675,17 @@ function carryOp(move, op, names) {
   const range = (t) => shiftRangeText(t, axis, at, count), index = (i) => shiftIndex(i, at, count), k = axis === "rows" ? "r" : "c";
   const formula = (cell, here) => {
     if (!cell?.f) return cell;
-    const f = renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, here });
+    const f = move.gone ? dropSheetIn(cell.f, name) : renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, here });
     return f === cell.f ? cell : { ...cell, f };
   };
-  const chart = (ch, here) => (renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range));
+  const chart = (ch, here) => (move.gone ? dropFromChart(ch, name) : renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range));
   const each = (o, fn) => Object.fromEntries(Object.entries(o).map(([key, v]) => [key, v && fn(v)]));
   const rekey = (o, fn) => { const out = {}; for (const [key, v] of Object.entries(o)) { const j = fn(key); if (j != null) out[j] = v; } return out; };
   const cellAt = (a) => { const p = parseAddr(a), i = index(p[k]); return i == null ? null : addr(...(k === "r" ? [i, p.c] : [p.r, i])); };
   const merge = (m) => { const r = range(m), g = r && parseRange(r); return g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? r : null; };
 
   if (op.op === "undo.sheet") {
-    const here = names.get(op.sheet) ?? "", own = op.sheet === sheet && !renamed;
+    const here = names.get(op.sheet) ?? "", own = op.sheet === sheet && axis != null;
     const side = (part) => {
       if (!part) return part;
       const out = { ...part };
@@ -696,7 +705,7 @@ function carryOp(move, op, names) {
     return { ops: [{ ...op, was: side(op.was), now: side(op.now), ...spots }], moves: [move] };
   }
   if (op.op === "undo.book" && (op.was.names || op.now.names)) {
-    const moved = (list) => list && each(list, (ref) => (renamed ? renameInName(ref, name, move.to) : shiftName(ref, { book: { sheets: [{ name: names.values().next().value }] } }, name, range)));
+    const moved = (list) => list && each(list, (ref) => (move.gone ? dropName(ref, name) : renamed ? renameInName(ref, name, move.to) : shiftName(ref, { book: { sheets: [{ name: names.values().next().value }] } }, name, range)));
     return { ops: [{ ...op, was: { ...op.was, names: moved(op.was.names) }, now: { ...op.now, names: moved(op.now.names) } }], moves: [move] };
   }
   // before the change deleted it, its id was another sheet's
@@ -712,7 +721,7 @@ function carryOp(move, op, names) {
     const data = { ...op.data, cells: each(op.data.cells || {}, (c) => formula(c, here)), charts: (op.data.charts || []).map((ch) => chart(ch, here)) };
     return { ops: [{ ...op, data, sum: sheetSum(data) }], moves: [move] };
   }
-  if (op.op === "undo.sort" && op.sheet === sheet && !renamed) return carrySort(move, op);
+  if (op.op === "undo.sort" && op.sheet === sheet && axis != null) return carrySort(move, op);
   // the sheet goes, or had the name before: a move on it is nothing below, or is one from that name
   if (op.op === "undo.added" && op.sheet === sheet) return { ops: [op], moves: [] };
   if (op.op === "sheet.rename" && op.sheet === sheet && renamed) return { ops: [op], moves: [{ ...move, from: op.name }] };
@@ -1494,6 +1503,7 @@ const OPS = {
     model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
+    return { id, name: model.book.sheets[at].name };
   },
 };
 const sheetsIn = (f) => { try { return refsIn(f).map((x) => x.sheet && String(x.sheet).toLowerCase()).filter(Boolean); } catch { return []; } };

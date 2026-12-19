@@ -293,3 +293,14 @@ test("deleted columns, a sort and a new tab name meanwhile: the ranges come back
   assert.deepEqual(["E3", "E4"].map((a) => m.sheets.s1.cells[a].f), ["=MAX(B1:C1)", "=SUM(B2:C2)"]);
   assert.deepEqual([m.sheets.s1.tables[0].range, m.sheets.s1.tables[0].filters], ["B1:C3", { 1: { values: ["4"] } }]);
 });
+
+test("a deleted tab undone back beside another one of its name: what read it reads it, not the other one", () => {
+  const m = book();
+  applySheetOps(m, [{ op: "sheet.rename", sheet: "s1", name: "Old" }, { op: "chart.add", sheet: "s2", id: "c9", type: "bar", range: "Old!A1:B4" }]);
+  const { undo } = applySheetOps(m, [{ op: "sheet.delete", sheet: "s1" }]);
+  applySheetOps(m, [{ op: "sheet.add", name: "Old", id: "s3" }, { op: "cells.set", sheet: "s3", at: "A1", values: [["=B1", 999]] }, { op: "cells.set", sheet: "s2", at: "C1", values: [["=Old!B1"]] }]);
+  const back = applySheetOps(m, clone(undo));
+  assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.A2.f, m.sheets.s2.cells.C1.f, m.sheets.s2.charts[0].range, m.book.names.Runs], ["='Old 2'!B5", "='Old 2'!B3", "=Old!B1", "'Old 2'!A1:B4", "'Old 2'!$B$2:$B$4"]);
+  applySheetOps(m, back.undo);
+  assert.deepEqual([m.sheets.s2.cells.A1.f, m.sheets.s2.cells.C1.f], ["=#REF!", "=Old!B1"]);
+});

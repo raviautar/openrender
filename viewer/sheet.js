@@ -437,6 +437,7 @@ export async function startSheet(A, ctx) {
     for (const m of moves) {
       if (m.of) continue;
       if (m.back) { clearUndo(); continue; }
+      if (!names.some((s) => s.id === m.sheet)) continue;      // a tab made since: no step knows it
       if (m.order) { for (const steps of [U.undo, U.redo]) sortSteps(steps, m, { sheets: names }); followSorted(m); continue; }
       for (const steps of [U.undo, U.redo]) {
         shiftSteps({ book: { sheets: names } }, steps, m);
@@ -445,6 +446,8 @@ export async function startSheet(A, ctx) {
       if (m.axis) followShift(m);
       else for (const s of names) if (s.id === m.sheet) s.name = m.to;
     }
+    // What a step says of a tab that is gone is #REF!, as it is in the cells: another tab can have its name by now.
+    for (const s of names) if (!d.book.sheets.some((x) => x.id === s.id)) for (const steps of [U.undo, U.redo]) shiftSteps({ book: { sheets: names } }, steps, { sheet: s.id, gone: true });
   }
   // Rows or columns someone else put in or took out: the cell being typed in, the selection and what was copied go
   // along with their cells.
@@ -526,6 +529,8 @@ export async function startSheet(A, ctx) {
     if (!out) return;
     if (!changes(out)) { toast(`Can't ${verb} that: it was changed since`, { error: true }); return; }
     to.push({ undo: out.undo, sid: e.sid, sel: e.sel, batch: out.batch });
+    // A tab that is back under another name: the steps before it mean it by that one.
+    e.undo.forEach((o, i) => { const name = out.results[i]?.name; if (o.op === "undo.deleted" && name !== o.entry.name) shiftSteps(G.model, from, { sheet: o.sheet, from: o.entry.name, to: name }); });
     restoreSel(e.sel);
   }
   function undo() {

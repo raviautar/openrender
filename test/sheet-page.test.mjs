@@ -2,7 +2,7 @@
 // an answer comes.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { openSheet, $, net, type, shown, sleep, until, fire } from "./sheet-page.mjs";
+import { openSheet, $, net, type, shown, sleep, until, fire, click, button } from "./sheet-page.mjs";
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
 const isPost = (o) => o.method === "POST";
@@ -131,5 +131,36 @@ test("Turn into, with a cell still open: what is typed in it is saved first", as
   assert.equal(await before(), true);
   assert.equal((await p.cells()).B2, "open");
   net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
+  await done();
+});
+
+test("undo brings no formula back that would read another tab with the name of the one it read", async () => {
+  const tabs = [{ op: "sheet.add", id: "s2", name: "Old" }, { op: "cells.set", sheet: "s2", at: "A1", values: [[7]] }, { op: "cells.set", sheet: "s1", at: "A1", values: [["=Old!A1"]] }];
+  const anew = [{ op: "sheet.add", id: "s3", name: "Old" }, { op: "cells.set", sheet: "s3", at: "A1", values: [[999]] }];
+  // someone else deletes the tab and makes a new one
+  await open(tabs);
+  type("A1", "5");
+  await until(async () => (await p.cells()).A1 === 5);
+  await p.agent([{ op: "sheet.delete", sheet: "s2" }, ...anew, { op: "rows.insert", sheet: "s3", at: 1 }]);
+  await p.page.refresh();
+  p.page.history.undo();
+  await until(async () => (await p.cells()).A1 !== 5);
+  assert.equal((await p.cells()).A1, "=#REF!");
+  await done();
+  // it is gone by my own delete, and comes back under another name: so it is called in the step before too
+  await open(tabs);
+  type("A1", "5");
+  click('.sx-tab[data-sid="s2"]', "contextmenu");
+  click(button("Delete sheet"));
+  await until(() => button("Cancel"));
+  click([...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Delete"));
+  await until(async () => !(await p.cells("s2").catch(() => null)));
+  await p.agent(anew);
+  await p.page.refresh();
+  p.page.history.undo();
+  p.page.history.undo();
+  await until(async () => (await p.cells()).A1 !== 5);
+  assert.equal((await p.cells()).A1, "='Old 2'!A1");
+  assert.equal(shown("A1"), "='Old 2'!A1");
   await done();
 });
