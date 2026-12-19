@@ -1125,7 +1125,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     take: async (file, run) => { await select(file, run); return I.active && I.file === file; },
     onKey: (e) => more.onKey(e),
     menu: (e, file, w) => more.menu(e, file, w),
-    addTable: (file, w) => more.addTable(file, w),
+    addTable: (file, w, width) => more.addTable(file, w, width),
     addDrawn: (file, kind, g) => more.addDrawn(file, kind, g),
     paste: (e) => more.pasteEvent(e),
     alignKey: (which) => more.align(which),

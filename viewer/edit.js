@@ -367,13 +367,16 @@ export function initEdit(D) {
   function placeTable(e, w) {
     const hit = hitTest(w);
     const file = hit?.content || (hit?.key && keyType(hit.key) === "board" ? keyName(hit.key) : null);
+    let to = null;
     begin(e, {
-      move() {},
+      move(ev) { to = D.toWorld(ev.clientX, ev.clientY); },
       up() {
         placed();
         if (!file || !D.inside) { toast("Click inside an artboard to add a table"); return; }
         setSel([]);
-        D.inside.addTable(file, w);
+        // Dragged: as wide as that, where the artboard places things by position.
+        const wide = to && Math.abs(to.x - w.x) * S.z >= 4 ? Math.max(60, Math.abs(to.x - w.x)) : null;
+        D.inside.addTable(file, wide ? { x: Math.min(w.x, to.x), y: Math.min(w.y, to.y) } : w, wide);
       },
     });
   }
@@ -732,6 +735,12 @@ export function initEdit(D) {
     return `Artboard ${n + 1}`;
   }
 
+  // A click with the artboard tool: the size the newest artboard made by hand has now (drawn, or picked in Properties),
+  // a phone's when there is none.
+  function lastSize() {
+    const c = cur(), file = c.order.filter((f) => c.boards[f]?.handmade).pop(), b = c.boards[file];
+    return b ? { w: b.w, h: b.h } : { w: 390, h: 844 };
+  }
   function placed() { if (!E.held) setTool("select"); }
 
   function startPlace(e, w) {
@@ -789,7 +798,7 @@ export function initEdit(D) {
         const tiny = !g || ((kind === "line" || kind === "arrow") ? Math.hypot(g.x2 - g.x, g.y2 - g.y) * S.z < 4 : g.w * S.z < 4 || g.h * S.z < 4);
         if (tiny) {
           // A click: a thing of a standard size, from where it was clicked.
-          if (kind === "artboard") g = { x: round(w.x), y: round(w.y), w: 390, h: 844 };
+          if (kind === "artboard") g = { x: round(w.x), y: round(w.y), ...lastSize() };
           else if (kind === "line" || kind === "arrow") g = { x: round(w.x), y: round(w.y), x2: round(w.x + 160), y2: round(w.y) };
           else g = { x: round(w.x), y: round(w.y), w: 120, h: 120 };
         }
@@ -2019,7 +2028,7 @@ export function initEdit(D) {
       + btn("text", TOOLS.text) + btn("artboard", TOOLS.artboard) + btn("sticky", TOOLS.sticky) + btn("pen", TOOLS.pen)
       + `<span class="shape-group">${btn("shape", sh)}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
       + '<span class="sep" aria-hidden="true"></span>'
-      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about this design" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar);
     if (D.pictures) { const s = bar.querySelector('[data-tool="sticky"]'); s.parentNode.insertBefore(D.pictures.button(), s.nextSibling); }
     bar.hidden = false;
