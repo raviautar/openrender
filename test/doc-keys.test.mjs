@@ -136,3 +136,9 @@ test("the bar of a selection longer than the screen stays on the screen, above t
     assert.equal(at(-300, 1400), 652, "with the tool bar away, at the bottom");
   } finally { P.getBoundingClientRect = was; globalThis.innerHeight = high; }
 });
+
+test("the tips of the tool bar at the bottom open above it, where there is room", () => {
+  const tips = openDoc("One\n").bars.dock.querySelectorAll("[data-tip]");
+  assert.ok(tips.length > 4);
+  assert.deepEqual(tips.filter((b) => b.getAttribute("data-tip-pos") !== "top").map((b) => b.getAttribute("data-tip")), []);
+});

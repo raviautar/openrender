@@ -626,13 +626,13 @@ export function initDocBars(ctx) {
   dock.setAttribute("role", "toolbar");
   dock.setAttribute("aria-label", "Insert");
   dock.innerHTML = `
-    <button type="button" class="icon-btn" data-d="table" aria-label="Table" data-tip="Table">${DI.table}</button>
-    <button type="button" class="icon-btn wide" data-d="media" aria-label="Image or video" aria-haspopup="menu" data-tip="Image or video">${DI.media}${icon("down", 12)}</button>
-    <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists">${icon("bullets", 16)}${icon("down", 12)}</button>
-    <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert">${icon("plus", 16)}${icon("down", 12)}</button>
-    <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts">${icon("more", 16)}</button>
+    <button type="button" class="icon-btn" data-d="table" aria-label="Table" data-tip="Table" data-tip-pos="top">${DI.table}</button>
+    <button type="button" class="icon-btn wide" data-d="media" aria-label="Image or video" aria-haspopup="menu" data-tip="Image or video" data-tip-pos="top">${DI.media}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists" data-tip-pos="top">${icon("bullets", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert" data-tip-pos="top">${icon("plus", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts" data-tip-pos="top">${icon("more", 16)}</button>
     <span class="sep"></span>
-    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("sparkle", 15)}Ask agent</button>`;
+    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
   document.body.append(dock);
   // On a phone the bar gets out of the way of the words while you read down, and comes back when you scroll up or reach the end.
   const phone = matchMedia("(max-width: 640px)");
