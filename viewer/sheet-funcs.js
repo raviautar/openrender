@@ -140,10 +140,10 @@ function wildRe(s) {
   let out = "";
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === "~" && (s[i + 1] === "*" || s[i + 1] === "?")) { out += "\\" + s[++i]; continue; }
+    if (ch === "~" && /[*?~]/.test(s[i + 1] || "")) { i++; out += s[i] === "~" ? "~" : "\\" + s[i]; continue; }
     out += ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
-  return new RegExp(`^${out}$`, "i");
+  return new RegExp(`^${out}$`, "is");
 }
 export function criterion(c) {
   if (typeof c === "number" || typeof c === "boolean") return (v) => compareValues(v, c) === 0 && v != null;
@@ -157,7 +157,7 @@ export function criterion(c) {
   else if (/^(true|false)$/i.test(rhsText)) rhs = rhsText.toLowerCase() === "true";
   else { const d = parseDate(rhsText); if (d) rhs = d.v; }
   if (typeof rhs === "string") {
-    const re = /[*?]/.test(rhs) ? wildRe(rhs) : null;
+    const re = /[*?~]/.test(rhs) ? wildRe(rhs) : null;
     if (op === "=") return rhs === "" ? (v) => v == null || v === "" : (v) => typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === rhs.toLowerCase());
     if (op === "<>") return rhs === "" ? (v) => !(v == null || v === "") : (v) => !(typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === rhs.toLowerCase()));
     return (v) => typeof v === "string" && cmpOp(op, compareValues(v, rhs));
@@ -190,20 +190,22 @@ function addMonths(serial, months) {
 // ---------- lookups
 
 function lookupIn(list, value, mode) {
-  // mode 0: exact (wildcards for text), 1: largest <= value (sorted ascending), -1: smallest >= value (descending)
+  // mode 0: exact (wildcards for text), 1: the last of the largest <= value (sorted ascending), -1: the last of the
+  // smallest >= value (sorted descending). Only cells of the value's own kind are looked at: blanks, errors and the
+  // other kinds are passed over wherever they stand. An empty cell looks for 0.
+  value ??= 0;
+  const same = (v) => v != null && typeof v === typeof value;
   if (mode === 0) {
-    const test = typeof value === "string" && /[*?]/.test(value) ? ((re) => (v) => typeof v === "string" && re.test(v))(wildRe(value)) : (v) => v != null && compareValues(v, value) === 0 && typeof v === typeof value;
-    for (let i = 0; i < list.length; i++) if (test(list[i])) return i;
-    return -1;
+    const re = typeof value === "string" && /[*?~]/.test(value) ? wildRe(value) : null;
+    return list.findIndex((v) => same(v) && (re ? re.test(v) : compareValues(v, value) === 0));
   }
+  const at = [];
+  for (let i = 0; i < list.length; i++) if (same(list[i])) at.push(i);
   // binary search, as spreadsheets do on sorted data
-  let lo = 0, hi = list.length - 1, best = -1;
+  let lo = 0, hi = at.length - 1, best = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const v = list[mid];
-    const k = v == null ? (mode === 1 ? -1 : 1) : compareValues(v, value);
-    if (mode === 1) { if (k <= 0 && (v == null || typeof v === typeof value)) { best = mid; lo = mid + 1; } else if (k <= 0) lo = mid + 1; else hi = mid - 1; }
-    else { if (k >= 0 && typeof v === typeof value) { best = mid; hi = mid - 1; } else if (k >= 0) hi = mid - 1; else lo = mid + 1; }
+    if (compareValues(list[at[mid]], value) * mode <= 0) { best = at[mid]; lo = mid + 1; } else hi = mid - 1;
   }
   return best;
 }
@@ -318,7 +320,9 @@ def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first co
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const t = toArr(a[1], X), idx = toNum(scalar(a[2], X)); if (isErr(idx)) return idx;
   const sorted = a[3] === undefined ? true : toBool(scalar(a[3], X));
-  if (idx < 1 || idx > (t[0]?.length || 0)) return E.REF;
+  if (isErr(sorted)) return sorted;
+  if (idx < 1) return E.VALUE;
+  if (Math.trunc(idx) > (t[0]?.length || 0)) return E.REF;
   const i = lookupIn(t.map((r) => r[0]), key, sorted ? 1 : 0);
   return i < 0 ? E.NA : t[i][Math.trunc(idx) - 1] ?? null;
 });
@@ -326,7 +330,9 @@ def("HLOOKUP", "search_key, range, index, [is_sorted]", "Looks along the first r
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const t = toArr(a[1], X), idx = toNum(scalar(a[2], X)); if (isErr(idx)) return idx;
   const sorted = a[3] === undefined ? true : toBool(scalar(a[3], X));
-  if (idx < 1 || idx > t.length) return E.REF;
+  if (isErr(sorted)) return sorted;
+  if (idx < 1) return E.VALUE;
+  if (Math.trunc(idx) > t.length) return E.REF;
   const i = lookupIn(t[0] || [], key, sorted ? 1 : 0);
   return i < 0 ? E.NA : t[Math.trunc(idx) - 1][i] ?? null;
 });
@@ -352,7 +358,7 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
       i = best;
     }
   }
-  if (i < 0) return a[3] !== undefined ? a[3] : E.NA;
+  if (i < 0) return a[3] != null ? a[3] : E.NA;
   if (vertical) return res.length === 1 && list.length > 1 ? E.VALUE : res[i]?.length === 1 ? res[i][0] : [res[i] || []];
   return res.map((r) => [r[i] ?? null]).length === 1 ? res[0][i] ?? null : res.map((r) => [r[i] ?? null]);
 });
@@ -360,7 +366,7 @@ def("MATCH", "search_key, range, [type]", "The position of a value in a row or c
   const key = scalar(a[0], X); if (isErr(key)) return key;
   const t = toArr(a[1], X);
   const list = t.length > 1 ? t.map((r) => r[0]) : t[0] || [];
-  const type = a[2] == null ? 1 : toNum(scalar(a[2], X));
+  const type = a[2] === undefined ? 1 : toNum(scalar(a[2], X)); if (isErr(type)) return type;
   const i = lookupIn(list, key, type > 0 ? 1 : type < 0 ? -1 : 0);
   return i < 0 ? E.NA : i + 1;
 });
@@ -417,7 +423,7 @@ def("FIND", "search_for, text, [start]", "Where text starts (case matters).", li
 def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?).", lift(([f, t, st], X) => {
   const a0 = toStr(f, X.locale), s = toStr(t, X.locale), k = st == null ? 1 : toNum(st);
   if (firstErr(a0, s, k)) return firstErr(a0, s, k);
-  const re = new RegExp(wildRe(a0).source.slice(1, -1), "i");
+  const re = new RegExp(wildRe(a0).source.slice(1, -1), "is");
   const m = re.exec(s.slice(k - 1));
   return m && k >= 1 ? m.index + k : E.VALUE;
 }, 3));

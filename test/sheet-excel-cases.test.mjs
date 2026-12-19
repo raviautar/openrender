@@ -91,3 +91,28 @@ test("MIN, MAX and a pivot's smallest and largest over a range of any length", (
   const e = sheet([["Key", "n"], ...Array.from({ length: n }, (_, i) => ["a", (i * 7919) % n - 5])]);
   for (const [f, want] of [["=MIN(B:B)", -5], ["=MAX(B2:B150001)", n - 6], ["=SUM(B:B)", (n * (n - 1)) / 2 - 5 * n], ['=INDEX(PIVOT(,"rows",A1:A150001,"min",B1:B150001),2,2)', -5], ['=INDEX(PIVOT(,"rows",A1:A150001,"max",B1:B150001),2,2)', n - 6]]) near(calc(e, f), want, f);
 });
+
+test("sorted lookups skip blanks, errors and other kinds of value, and give the last of equals", () => {
+  const blanks = Array.from({ length: 60 }, () => [null]);
+  // A, B: a table with empty rows under it. C: numbers with gaps, text, TRUE and an error between them. D: falling.
+  const rows = [
+    [1, "a", null, 10, "apple"], [3, "b", 1, 8, "fig"], [5, "c", "x", null, "kiwi"], [null, null, 3, 6, null],
+    [null, null, null, 6, null], [null, null, true, "z", null], [null, null, "=1/0", 4, null], [null, null, 5, null, null], [null, null, 5, null, null], [null, null, 9, null, null], ...blanks,
+  ];
+  table(rows, [
+    ["=VLOOKUP(4,A1:B70,2)", "b"], ["=VLOOKUP(99,A:B,2)", "c"], ["=VLOOKUP(0.5,A1:B70,2)", "#N/A"], ["=VLOOKUP(5,A1:B70,2,TRUE)", "c"],
+    ["=MATCH(4,A1:A70)", 2], ["=MATCH(99,A1:A70,1)", 3], ["=MATCH(0,A1:A70)", "#N/A"], ['=MATCH("zzz",A1:A70)', "#N/A"],
+    ["=MATCH(4,C1:C70)", 4], ["=MATCH(5,C1:C70)", 9], ["=MATCH(8,C1:C70)", 9], ["=MATCH(1E+300,C1:C70)", 10], ["=MATCH(TRUE,C1:C70)", 6], ['=MATCH("y",C1:C70)', 3],
+    ["=MATCH(7,D1:D70,-1)", 2], ["=MATCH(6,D1:D70,-1)", 5], ["=MATCH(3,D1:D70,-1)", 7], ["=MATCH(11,D1:D70,-1)", "#N/A"], ["=MATCH(10,D1:D70,-1)", 1],
+    ['=MATCH("grape",E1:E70)', 2], ['=MATCH("KIWI",E1:E70)', 3], ['=MATCH("f*",E1:E70,0)', 2],
+    ["=HLOOKUP(4,{1,3,5;10,30,50},2)", 30], ["=HLOOKUP(0,{1,3,5;10,30,50},2)", "#N/A"],
+    ["=MATCH(1/0,A1:A70)", "#DIV/0!"], ["=VLOOKUP(1,A1:B70,0)", "#VALUE!"], ["=VLOOKUP(1,A1:B70,3)", "#REF!"],
+    ["=MATCH(3,A1:A70,)", 2], ["=MATCH(4,A1:A70,)", "#N/A"], ["=VLOOKUP(4,A1:B70,2,)", "#N/A"],
+    ["=XLOOKUP(4,A1:A70,B1:B70,,-1)", "b"], ["=XLOOKUP(4,A1:A70,B1:B70,,1)", "c"], ["=XLOOKUP(4,A1:A70,B1:B70,)", "#N/A"], ["=XLOOKUP(9,A1:A70,B1:B70,,1)", "#N/A"],
+  ]);
+});
+
+test("wildcards: ~ before * ? or ~ is the sign itself, and * runs over line breaks", () => table([["a*b"], ["axb"], ["a~b"], ["two\nlines"]], [
+  ['=COUNTIF(A1:A4,"a~*b")', 1], ['=COUNTIF(A1:A4,"a*b")', 3], ['=COUNTIF(A1:A4,"a~~b")', 1], ['=COUNTIF(A1:A4,"a?b")', 3], ['=COUNTIF(A1:A4,"two*")', 1],
+  ['=MATCH("a~~b",A1:A4,0)', 3], ['=MATCH("a~*b",A1:A4,0)', 1], ['=SEARCH("~*",A1)', 2], ['=SEARCH("o*s",A4)', 3],
+]));
