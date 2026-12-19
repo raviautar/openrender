@@ -210,3 +210,9 @@ test("a result's format comes from the cells its value comes from", () => {
 test("a length of time past a day opens in the editor as its number, a clock time as a time", () => {
   assert.deepEqual([editText({ v: 1.0625, fmt: "[h]:mm" }), editText({ v: 0.5, fmt: "hh:mm" }), editText({ v: 46360, fmt: "m/d/yyyy" })], ["1.0625", "12:00", "2026-12-04"]);
 });
+
+test("a long range stops at its own last row", () => {
+  const cells = { A1: { v: 1 }, A250000: { v: 2 }, A250001: { v: 4 }, A300000: { v: 8 } };
+  const e = createEngine({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {} }, sheets: { s1: { cells } } });
+  assert.deepEqual([calc(e, "=SUM(A1:A250000)"), calc(e, "=SUM(A:A)"), calc(e, "=SUM(A2:A1048576)")], [3, 15, 14]);
+});

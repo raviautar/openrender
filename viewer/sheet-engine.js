@@ -201,8 +201,8 @@ export function createEngine(model, opts = {}) {
     const S = sheets.get(ref.sheet);
     if (!S) return [[E.REF]];
     let { r1, c1, r2, c2 } = ref;
-    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.max(r1, S.maxR);
-    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.max(c1, S.maxC);
+    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.min(r2, Math.max(r1, S.maxR));
+    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.min(c2, Math.max(c1, S.maxC));
     const out = new Array(r2 - r1 + 1);
     for (let r = r1; r <= r2; r++) {
       const row = new Array(c2 - c1 + 1);
