@@ -68,7 +68,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     },
     onRefused: (message, [b]) => {
       b.meta.refused = { message: plain(message), status: said };
-      if (b.meta.late || b.meta.recovered) lose(b.ops);
+      if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from);
     },
     onState: (st, was) => { notice(st, was); if (st.state === "waiting") { for (const fn of [...away]) fn(); away.clear(); } },
   });
@@ -108,33 +108,38 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     markDirty(file);
     queueMicrotask(() => { renderLayoutBar(); renderStripItem(file); });
   }
-  // Words the page went on with and the server then refused (someone changed or deleted the slide meanwhile): they
-  // get a slide of their own, after it.
-  const lost = new Map();          // slide file or id -> its text, the newest
+  // Words the page went on with and the server then refused (someone changed or deleted the slide meanwhile): both
+  // changes on the slide when they are in different places, else these words on a slide of their own, after it.
+  // from: the text the first of them was made from, when this page knows it.
+  const lost = new Map();          // slide file or id -> {html: the newest, from}
   const htmlOps = (ops) => ops.filter((o) => o.op === "slide.html");
-  function lose(ops) {
-    for (const o of htmlOps(ops)) {
-      const ref = o.slide ?? o.file;
-      lost.set(ref, o.html);
-      if (!Q.pending.some((b) => htmlOps(b.ops).some((x) => (x.slide ?? x.file) === ref))) rescue(ref);
-    }
+  const refOf = (o) => o.slide ?? o.file;
+  function lose(ops, from = null) {
+    const refs = new Set();
+    for (const o of htmlOps(ops)) { refs.add(refOf(o)); lost.set(refOf(o), { html: o.html, from: lost.get(refOf(o))?.from ?? from }); }
+    for (const ref of refs) if (!Q.pending.some((b) => htmlOps(b.ops).some((o) => refOf(o) === ref))) rescue(ref);
   }
-  function rescue(ref) {
-    const html = lost.get(ref);
+  async function rescue(ref, tries = 0) {
+    const { html, from } = lost.get(ref);
     lost.delete(ref);
-    let there = false;
-    run(async () => {
+    let say = null, need = true;
+    const j = await run(async () => {
       const s = slides()[indexOf(ref)];
-      there = !!s;
-      if (s) {
-        if ((await textOf(s.file, { fresh: true })) === html) return null;
-        const f = S.frames.get(s.file);
-        if (f) loadFrame(f);
-      }
-      return [{ op: "slide.add", html, ...(s ? { after: s.id } : {}) }];
-    }, "Keep your words").then((j) => {
-      if (j) toast(there ? "Someone changed this slide while your words were on their way. Yours are on the slide after it." : "The slide you wrote on was deleted meanwhile. Your words are on a new slide.", { ms: 12000 });
-    });
+      if (!s) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
+      const now = await textOf(s.file, { fresh: true });
+      if (now === html) { need = false; return null; }
+      const f = S.frames.get(s.file);
+      if (f) loadFrame(f);
+      const both = from != null && tries < 3 ? bothChanges(from, now, html) : null;
+      if (both) return [{ op: "slide.html", slide: s.id, html: both, base: B.textHash(now) }];
+      say = "Someone changed this slide while your words were on their way. Yours are on the slide after it.";
+      return [{ op: "slide.add", html, after: s.id }];
+    }, "Your words", { refused: "Your words are not on the slide yet" });
+    if (j) { if (say) toast(say, { ms: 12000 }); return; }
+    if (!need || lost.has(ref)) return;
+    // The slide changed again, or can't be read now: once more in a moment.
+    lost.set(ref, { html, from });
+    setTimeout(() => { if (lost.has(ref)) rescue(ref, tries + 1); }, 1000 * Math.min(15, 2 ** tries));
   }
 
   // ---------- the bars
@@ -254,15 +259,15 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // keepalive: the page is going, and these are the words being typed.
     async writeBoard(file, html, base, { keepalive = false } = {}) {
       const ok = (j) => ({ ok: true, status: 200, json: async () => j });
-      const from = S.known.get(file);
+      const from = S.known.has(file) && B.textHash(S.known.get(file)) === base ? S.known.get(file) : null;
       if (keepalive) {
         const w = Q.pending.filter((b) => b.meta.file === file).pop();
         if (w?.meta.html === html) return ok({});
         // Made from the same text as a write still on its way: both changes in one, on top of that one.
-        const both = w?.meta.base === base && from != null && B.textHash(from) === base ? bothChanges(from, w.meta.html, html) : null;
+        const both = w?.meta.base === base && from != null ? bothChanges(from, w.meta.html, html) : null;
         if (both) { html = both; base = B.textHash(w.meta.html); }
       }
-      const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base });
+      const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base, from });
       const j = keepalive ? LATE : await answerTo(b);
       if (j === LATE && !b.meta.refused) { goesOn(b); return ok({}); }
       if (j && j !== LATE) { wrote(file, html, j); return ok(j); }

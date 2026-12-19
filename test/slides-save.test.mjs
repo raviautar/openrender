@@ -514,3 +514,37 @@ test("a picture goes in the empty place that was selected, or next to it when so
     done(p);
   }
 });
+
+test("words that could not reach the server go on the slide next to what an agent wrote elsewhere on it", async () => {
+  const p = await deck();
+  const f = await p.type([0], "My title");
+  p.net = "down";
+  p.in(() => f.blur());
+  await until(() => p.deck.history.canUndo);
+  const now = await p.file("slide-a.html");
+  await fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.html", slide: "a", html: now.replace("</body>", "<p>Agent</p>\n</body>") }] }) });
+  p.net = "up";
+  p.fire("online");
+  await onServer(p, "slide-a.html", /My title[\s\S]*Agent/);
+  assert.equal((await p.server()).slides.length, 3);
+  done(p);
+});
+
+test("words of an earlier visit that an agent wrote over come back once, on one slide after it", async () => {
+  const p = await deck();
+  p.net = "down";
+  for (const [path, words] of [[0, "One"], [1, "Two"]]) {
+    const f = await p.type([path], words);
+    p.in(() => f.blur());
+    await until(() => p.deck.editorApi.inside.state.busy === 0 && !p.deck.editorApi.inside.state.editing);
+  }
+  p.leave();
+  await fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.html", slide: "a", html: layoutHtml("title", { title: "Agent" }) }] }) });
+  const q = await openDeck(S.url, p.id, { storage: p.storage });
+  await until(() => q.slides.length === 4);
+  await sleep(100);
+  assert.equal(q.slides.length, 4);
+  assert.match(await q.file("slide-a.html"), /Agent/);
+  assert.match(await q.file(q.slides[1].file), /One[\s\S]*Two/);
+  done(q);
+});
