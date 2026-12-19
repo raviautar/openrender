@@ -240,7 +240,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
-      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, codeRenders: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
@@ -853,7 +853,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dataDir = path.join(tmpRoot, "_anon");
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
-    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, codeRenders: false, browser: null });
     return anon;
   }
 

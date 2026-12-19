@@ -521,7 +521,12 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
     d.showModal();
     // A dialog that throws something away waits on Cancel: Enter or a stray key keeps things as they are.
     d.querySelector(danger || careful ? '[value="no"]' : '[value="yes"]').focus();
-    if (careful) { const yes = d.querySelector('[value="yes"]'); yes.disabled = true; setTimeout(() => { yes.disabled = false; }, 700); }
+    if (!careful) return;
+    const yes = d.querySelector('[value="yes"]');
+    let timer = null;
+    const wait = () => { if (timer === 0) return; clearTimeout(timer); yes.disabled = true; timer = setTimeout(() => { timer = 0; yes.disabled = false; }, 700); };
+    d.addEventListener("pointerdown", wait, true);      // still clicking at the render: the wait starts over
+    wait();
   });
 }
 

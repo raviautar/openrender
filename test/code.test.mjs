@@ -238,3 +238,15 @@ test("a pasted text's kind is guessed", () => {
   for (const [t, k, n] of [["<!DOCTYPE html><p>", "html"], ["<?xml version='1.0'?>\n<svg viewBox='0 0 1 1'/>", "svg"], ["%% note\nsequenceDiagram\nA->>B: hi", "mermaid"], ["import React from 'react';\nexport default function A() { return (<p className=\"x\">a</p>); }", "react"], ["print('hi')", "code"], ["x", "code", "a.rs"], ["graphics = 1", "code"]]) assert.equal(guessKind(t, n).kind, k, t);
   assert.equal(guessKind("x", "a.rs").language, "rust");
 });
+
+test("a server that keeps no code renders (the hosted site) says so instead of losing one", async () => {
+  const s = await startServer({ browser: null, watch: false, codeRenders: false });
+  try {
+    const post = (type) => fetch(`${s.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type }) });
+    for (const type of ["code", ...KIND_ORDER]) {
+      const r = await post(type);
+      assert.equal(r.status, 400, type); assert.match((await r.json()).error, /on your own computer/);
+    }
+    assert.equal((await post("doc")).status, 201);
+  } finally { await s.stop(); }
+});
