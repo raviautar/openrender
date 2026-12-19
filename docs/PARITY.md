@@ -38,6 +38,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Feature | Status |
 | --- | --- |
 | Top bar: home, type icon, title, the ... menu (export, edit details, duplicate, pin, refresh, delete), Hand off to an agent, Details (Activity, Storage, hide the header, comment pins or the bottom toolbar) | ✅ |
+| The page as it is sent has the render's own title, first words, picture and a tab icon of its kind, so a tab, a bookmark and a pasted link show them | ✅ on your own machine; someone without access gets none of it. The icon goes by kind, you can't pick one. On the hosted site a render's page still says OpenRender until sharing is there; its public pages have their own |
 | Second bar: page picker; Play, tweaks, comments and Share on the right | ✅ |
 | Chat with the agent beside the artifact | ✅ a chat panel that reaches the connected agent |
 | Share and a share link | 🟡 copy link and export; no invites (a local app) |

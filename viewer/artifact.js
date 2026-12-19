@@ -24,7 +24,8 @@ const $ = (s) => document.querySelector(s);
 const id = decodeURIComponent(location.pathname.split("/")[2] || "");
 // ?export: the page alone, for the server's picture of it (lib/export.mjs).
 const EXPORTING = new URLSearchParams(location.search).has("export");
-// ?embed=1: a dashboard's page alone, for its gallery picture (lib/thumbs.mjs).
+// ?embed=1: the page alone, for a picture of it: a dashboard's or a code render's card, the one that goes with a link
+// (lib/thumbs.mjs).
 const BARE = new URLSearchParams(location.search).get("embed") === "1";
 // ?find=<words>&cell=<B4>&near=<words around them>: opened from a search (lib/search.mjs), at the match.
 const FOUND = (() => {
@@ -90,11 +91,12 @@ async function start() {
   }
   bindBar();
   systemId = A.designSystem || null;
-  countView(id);
+  // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
+  if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
   if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
   threads = createThreads(id);
-  onEvents(onEvent, () => {
+  if (!BARE) onEvents(onEvent, () => {
     const was = A.updatedAt;
     reloadMeta().then(() => {
       // The hosted site comes by here every few seconds: what agents changed is read when something did.
@@ -212,6 +214,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
   if (design) live = initAgentLive(A, { design });
   if (FOUND && find) showFound();
+  if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
 }
 
 // Opened from a search: the find bar holds its words, and the page is at the match it was opened for. A dashboard's
