@@ -32,6 +32,8 @@ export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
 const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const HASH = /^[0-9a-f-]{16,64}$/i;
+const NAMES_AT_ONCE = 200;             // files looked for in one query
 const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const HISTORY_IN_ROW = 2 * 1024 * 1024;  // text of old versions a row carries; past it they go to the bucket, all at once
@@ -1002,42 +1004,64 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
   }
 
-  // An upload named by its id alone (/_blob/<id>): the render that holds it, when this instance hasn't opened it yet.
-  async function loadForBlob(supabase, user, p, name) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) || p.app.store.findBlob(name)) return;
-    const like = `%/${name.replace(/_/g, "\\_")}%`;
-    // Pictures are in the bucket, a small SVG is one of the row's text files.
-    for (const where of ["content->>blobs", "content->>files"]) {
-      const { data, error } = await supabase.from("renders").select("id").eq("owner_id", user.id).is("deleted_at", null).ilike(where, like).order("updated_at", { ascending: false }).limit(5);
-      if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
-      for (const r of data) {
-        await loadAlso(supabase, user, p, r.id);
-        if (p.app.store.findBlob(name)) return;
-      }
+  // Files another one of the person's renders holds, found by their id (a hash, as in assets/<id>.png and /_blob/<id>): a
+  // board or a picture copied from another design names them, and the app finds them in any render of this person's that
+  // is here (lib/http.mjs). The render that holds each is loaded; only ever this person's. What is asked for while one
+  // search runs goes into the next, all in one query, so a page with many broken pictures waits for two searches and not
+  // for one after another; and a name nobody had a moment ago isn't searched again.
+  const finding = new WeakMap();       // person -> {missed: id -> when, asked: ids for the next search, next: it, last: the one before}
+  function loadNamed(supabase, user, p, names) {
+    if (!finding.has(p)) finding.set(p, { missed: new Map(), asked: new Set(), next: null, last: Promise.resolve() });
+    const F = finding.get(p), gone = (n) => Date.now() - (F.missed.get(n) || 0) < RETRY_MS;
+    const ask = names.filter((n) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(n) && !gone(n));
+    if (!ask.length) return Promise.resolve();
+    for (const n of ask) F.asked.add(n);
+    if (!F.next) {
+      const turn = F.last.then(() => pause(20)).then(async () => {     // a page's pictures come within a moment of each other
+        const all = [...F.asked].filter((n) => !gone(n));
+        F.asked.clear(); F.next = null;
+        for (let i = 0; i < all.length; i += NAMES_AT_ONCE) {
+          const left = await searchNamed(supabase, user, p, all.slice(i, i + NAMES_AT_ONCE));
+          if (F.missed.size > 5000) F.missed.clear();
+          for (const n of left) F.missed.set(n, Date.now());
+        }
+      });
+      F.next = turn;
+      F.last = turn.catch(() => {});
     }
+    return F.next;
   }
-
-  // The render that holds assets/<hash>.<ext>, loaded: a board or a picture copied from another design names it, and the
-  // app finds it by its hash in any render of this person's that is here (lib/http.mjs). Only ever this person's.
-  // misses: names nobody had a moment ago, so a page with broken pictures doesn't search all of a person's renders for each.
-  const misses = new WeakMap();
-  async function loadForAsset(supabase, user, p, file) {
-    const hash = file.split(".")[0];
-    if (!misses.has(p)) misses.set(p, new Map());
-    const missed = misses.get(p);
-    if (Date.now() - (missed.get(file) || 0) < RETRY_MS) return;
-    // As the name of a file in the row, not just a word in a board that shows it.
-    for (const where of ["content->>blobs", "content->>files"]) {
-      if (p.app.store.sharedBlob(hash)) return;
-      const { data, error } = await supabase.from("renders").select("id").eq("owner_id", user.id).is("deleted_at", null).ilike(where, `%"assets/${file}":%`).order("updated_at", { ascending: false }).limit(3);
-      if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
-      for (const r of data) {
-        await loadAlso(supabase, user, p, r.id);
-        if (p.app.store.sharedBlob(hash)) return;
+  // Answers the ones nobody has. Pictures are in the bucket, named in blobs; a small SVG is one of the row's text files.
+  async function searchNamed(supabase, user, p, names) {
+    const missing = (list) => { const at = p.app.store.sharedBlobs(); return list.filter((n) => !(HASH.test(n) ? at(n) : p.app.store.findBlob(n))); };
+    const short = (n) => (HASH.test(n) ? n.slice(0, 16) : n.replace(/\./g, "\\."));       // enough of a hash, so the address stays short
+    let left = missing(names);
+    for (const where of ["blobs", "files"]) {
+      for (let before = Infinity; left.length && left.length < before;) {
+        before = left.length;
+        const max = where === "blobs" ? 200 : Math.min(30, 3 * left.length);
+        // As the name of a file in the row, not just a word in a board that shows it.
+        const named = `"(assets|project/blobs)/(${left.map(short).join("|")})[^"/\\\\]*":`;
+        const { data, error } = await supabase.from("renders").select(where === "blobs" ? "id, blobs:content->blobs" : "id")
+          .eq("owner_id", user.id).is("deleted_at", null).filter(`content->>${where}`, "match", named).order("updated_at", { ascending: false }).limit(max);
+        if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
+        if (where === "files") {
+          for (const r of data) { if (!left.length) break; await loadAlso(supabase, user, p, r.id); left = missing(left); }
+        } else {
+          // each from the render changed last that has it, or the next one when it didn't come down from there
+          const held = new Map();
+          for (const r of data) for (const rel of Object.keys(r.blobs || {})) if (/^(assets|project\/blobs)\/[^/]+$/.test(rel)) { const n = path.basename(rel).replace(/\.[^.]+$/, ""); held.set(n, [...(held.get(n) || []), r.id]); }
+          for (let k = 0; k < 3 && left.length; k++) {
+            const ids = [...new Set(left.map((n) => held.get(n)?.[k]).filter(Boolean))];
+            if (!ids.length) break;
+            await Promise.all(Array.from({ length: 4 }, async () => { while (ids.length) await loadAlso(supabase, user, p, ids.shift()); }));
+            left = missing(left);
+          }
+        }
+        if (data.length < max) break;
       }
     }
-    if (missed.size > 2000) missed.clear();
-    missed.set(file, Date.now());
+    return left;
   }
 
   // Before a request that shows pictures a design doesn't hold itself: one of them, or all, for an export or thumbnails,
@@ -1050,16 +1074,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = await personOf(user), dir = path.join(p.dataDir, "artifacts", id);
     const here = (file) => fs.existsSync(path.join(dir, "assets", file)) || !!p.app.store.sharedBlob(file.split(".")[0]);
     if (one && here(one)) return;
-    await loadAlso(supabase, user, p, id);
+    // for one picture the design only has to be here, so many asked for at once don't each read it again
+    const known = () => one && p.loaded.has(id);
+    if (!known() && ID_RE.test(id)) await serial(`${user.id}/${id}`, async () => { if (!known()) await ensureLoaded(supabase, user, p, id, { full: false }); });
     if (!p.loaded.has(id)) return;             // not this person's, or gone: the answer is a 404
-    if (one) { if (!here(one)) await loadForAsset(supabase, user, p, one); return; }
-    const files = new Set(), names = new Set();
+    if (one) { if (!here(one)) await loadNamed(supabase, user, p, [one.split(".")[0]]); return; }
+    const names = new Set(), at = p.app.store.sharedBlobs();
     for (const [rel, buf] of readFolder(path.join(dir, "project"))) {
       if (!/\.(html|json|css|js|svg)$/i.test(rel) || /(^|\/)\./.test(rel)) continue;
-      for (const m of buf.toString("utf8").matchAll(/(?:\/_blob\/([0-9a-f]{32})|assets\/([0-9a-f]{32}\.[a-z0-9]{1,5}))(?![\w-])/g)) m[1] ? names.add(m[1]) : files.add(m[2]);
+      for (const m of buf.toString("utf8").matchAll(/(?:\/_blob\/([0-9a-f]{32})|assets\/([0-9a-f]{32})\.[a-z0-9]{1,5})(?![\w-])/g)) names.add(m[1] || m[2]);
     }
-    for (const file of [...files].slice(0, 200)) if (!here(file)) await loadForAsset(supabase, user, p, file);
-    for (const name of [...names].slice(0, 200)) await loadForBlob(supabase, user, p, name);
+    await loadNamed(supabase, user, p, [...names].filter((n) => !at(n)).slice(0, 1000));
   }
 
   // A request about one render: load, answer, save; once more if someone else saved in between.
@@ -1282,7 +1307,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p.startsWith("/_blob/")) {
         const person = await personOf(user);
-        await loadForBlob(supabase, user, person, p.slice("/_blob/".length).split("/")[0]);
+        const name = p.slice("/_blob/".length).split("/")[0];
+        if (!person.app.store.findBlob(name)) await loadNamed(supabase, user, person, [name]);
         return await runApp(person.app, method, pathAndQuery, h, body);
       }
       if (p.startsWith("/thumbs/")) {
