@@ -410,7 +410,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // Requests that start the browser: they wait for it to be ready (a serverless Chromium unpacks on first use).
-  const NEEDS_BROWSER = /^\/api\/artifacts\/[^/]+\/(export|thumbs|doc\/export|doc\/tabs\/[^/]+\/check)(\/|$)/;
+  const NEEDS_BROWSER = /^\/api\/artifacts\/[^/]+\/(export|thumbs|look|doc\/export|doc\/tabs\/[^/]+\/check)(\/|$)/;
 
   // One request at a time per render in this instance.
   function serial(key, fn) {
@@ -774,7 +774,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const want = wordsOf(q);
     if (!want.length) return { q, total: 0, results: [] };
     const typed = q.split(" ");
-    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w)]));
+    // A phrase is looked for by its longest word: a raw file may hold it in pieces.
+    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w.split(" ").sort((a, b) => b.length - a.length)[0])]));
     const live = (cols) => {
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
       return types?.length ? query.in("kind", types) : query;
@@ -1180,11 +1181,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // An agent waiting for what the open page found (GET dash/report?wait=): asked again every second, so the page's
   // answer and the person's own saves get in between, and an answer another instance stored is seen.
   async function waitForReport(supabase, user, id, u, headers) {
-    const until = Date.now() + Math.min(120, Math.max(0, Number(u.searchParams.get("wait")) || 0)) * 1000;
+    const s = Math.min(120, Math.max(0, Number(u.searchParams.get("wait")) || 0));
     const now = new URLSearchParams(u.searchParams);
     now.set("wait", "0");
+    // With a browser in this instance, a page nobody has open is run once by it, which takes longer than an open page.
+    if (s && browser) { try { await browser.ready(); now.set("run", "1"); } catch (e) { console.error("renders: browser", e.message); } }
+    const until = Date.now() + (now.has("run") ? Math.max(s, 45) : s) * 1000;
     for (;;) {
       const r = await forRender(supabase, user, id, "GET", `${u.pathname}?${now}`, headers, null);
+      now.delete("run");
       let fresh = true;
       try { fresh = JSON.parse(r.body.toString()).fresh !== false; } catch {}
       if (r.status !== 200 || fresh || Date.now() >= until) return r;

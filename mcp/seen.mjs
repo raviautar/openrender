@@ -48,7 +48,8 @@ export function makeSeen() {
   };
 }
 
-export const baseArg = (what, read) => ({ type: "string", description: `The base ${read} printed with ${what}: what you made your change from. The write is refused when the user changed it since. Always give it; left out, it is taken from this connection's last read, and when that isn't clear the write is refused.` });
+export const MEANT = "Your last read's when left out.";
+export const baseArg = (what, read) => ({ type: "string", description: `The base ${read} gave with ${what}: the write is refused when somebody changed it since. ${MEANT}` });
 
 // The server refused a write because what it replaces changed since the base.
 export const isStale = (e) => /changed since (it was|they were) read/.test(String(e?.message));

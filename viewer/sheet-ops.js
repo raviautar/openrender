@@ -2,7 +2,7 @@
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4"}}
-//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
+//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
 //                             e.g. "0.00%", "$#,##0.00", "yyyy-mm-dd", "@" for plain text), s (style: b, i, u, st, al, va,
@@ -14,7 +14,8 @@
 //                             w, h, title?, legend?: true, stacked?, head?, labels?, byRows?}; range may be several
 //                             blocks and name other sheets: "Data!A1:A9,Data!C1:C9" (viewer/sheet-chart-range.js).
 //                             head and labels say whether the first row holds names and the first column labels, where
-//                             the cells alone would read wrong; byRows: each row is a series, not each column
+//                             the cells alone would read wrong; byRows: each row is a series, not each column (left
+//                             out, rows one by one are series: "A3:M3,A7:M7,A18:M18"; false: never)
 //   a conditional format      {id, range, rule: {kind: "scale", min?, max?} | {kind: "gt"|"lt"|"between"|"contains"|"eq",
 //                             value, value2?, fill?, color?}}
 //
@@ -33,6 +34,8 @@
 //                                                  to the cut cells, anywhere in the book, follow them
 //   rows.insert | rows.delete {sheet, at: 1-based row, count?}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
+//   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
+//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js)
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
@@ -65,7 +68,8 @@
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat } from "./sheet-format.js";
 import { compareValues } from "./sheet-funcs.js";
-import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
+import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
+import { fitColumns } from "./sheet-fit.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
@@ -76,6 +80,16 @@ const fail = (m) => { throw new SheetOpError(m); };
 export const DEFAULT_W = 92;
 export const DEFAULT_H = 23;
 export { CELL_TYPES, CHART_TYPES };
+// What a rule makes a cell look like: {fill, color}, null for what it leaves as it is. One that names neither gets a fill:
+// red for too low, else green.
+export const RULE_FILL = { lt: "#fde2e1" }, RULE_FILL_ELSE = "#dcf3e4";
+const NONE = /^(none|transparent)$/i;
+export function ruleLook(rule) {
+  const color = rule.color || null;
+  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+}
+// The words format_cells has for a style, and how a cell keeps it.
+const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
@@ -225,7 +239,7 @@ export function applySheetOps(model, ops, opts = {}) {
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
       moving = moves;
-      results.push(fn(model, op, R, { values: values || opts.values }) ?? null);
+      results.push(fn(model, op, R, { values: values || opts.values, engine: values && opts.engine }) ?? null);
     }
     close();
   } catch (e) {
@@ -487,12 +501,16 @@ function chartRangeOf(model, own, text) {
   const parts = chartParts(text);
   if (!parts) fail(`range ${JSON.stringify(text)} is not a range like A1:C3, A1:A9,C1:C9 or Data!A1:C3`);
   let at = own;
-  return parts.map((p) => { if (p.sheet != null) at = sheetOf(model, p.sheet); return { sheet: at === own ? null : at.name, g: p.g }; });
+  const out = parts.map((p) => { if (p.sheet != null) at = sheetOf(model, p.sheet); return { sheet: at === own ? null : at.name, g: p.g }; });
+  const wrong = partsProblem(out);
+  if (wrong) fail(`range: ${wrong}`);
+  return out;
 }
-// The chart's yes-or-no fields an op gives.
-function chartFlags(ch, op) {
+// The chart's yes-or-no fields an op gives. parts: the blocks of a new range, whose direction is settled here and kept.
+function chartFlags(ch, op, parts = null) {
+  if (parts && madeByRows(parts)) ch.byRows = true;
   for (const k of ["head", "labels"]) if (op[k] !== undefined) { if (typeof op[k] === "boolean") ch[k] = op[k]; else delete ch[k]; }
-  if (op.byRows !== undefined) { if (op.byRows) ch.byRows = true; else delete ch.byRows; }
+  if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
 }
 
 const lastColumn = (S) => { let c = 0; for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (p && p.c > c) c = p.c; } return c; };
@@ -769,15 +787,18 @@ const OPS = {
     const S = model.sheets[s.id];
     if (op.type !== undefined && op.type !== null && !CELL_TYPES.includes(op.type)) fail(`type is one of ${CELL_TYPES.join(", ")}, or null`);
     if (op.style != null && (typeof op.style !== "object" || Array.isArray(op.style))) fail("style is an object: {b: true, fill: \"#fde68a\", ...}");
-    for (const k of Object.keys(op.style || {})) if (!STYLE_KEYS.includes(k)) fail(`style keys are ${STYLE_KEYS.join(", ")}`);
+    // in style or beside it, in either spelling
+    const style = {};
+    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
+    for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
       if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete nc.fmt; else nc.fmt = op.fmt; }
-      if (op.style) {
+      if (Object.keys(style).length) {
         const st = { ...(nc.s || {}) };
-        for (const [k, v] of Object.entries(op.style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
+        for (const [k, v] of Object.entries(style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
         if (Object.keys(st).length) nc.s = st; else delete nc.s;
       }
       if (op.type !== undefined) {
@@ -862,6 +883,7 @@ const OPS = {
         setCell(model, s.id, addr(r, c), cell, R);
       });
     }
+    return { sheet: s.id, range: rangeText(t) };
   },
 
   "cells.copy"(model, op, R) {
@@ -872,7 +894,7 @@ const OPS = {
     const skip = new Set(!op.cut && Array.isArray(op.skip) ? op.skip.map((r) => Number(r) - 1) : []);
     const rows = [];
     for (let r = f.r1; r <= f.r2; r++) if (!skip.has(r)) rows.push(r);
-    if (!rows.length) return { range: null };
+    if (!rows.length) return { sheet: s.id, range: null };
     const tg = typeof op.to === "string" && op.to.includes(":") ? rangeOf(op.to, "to") : (() => { const p = addrOf(op.to, "to"); return { r1: p.r, c1: p.c, r2: p.r + rows.length - 1, c2: p.c + f.c2 - f.c1 }; })();
     const H = rows.length, W = f.c2 - f.c1 + 1;
     const src = model.sheets[from.id];
@@ -916,7 +938,7 @@ const OPS = {
       }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
-    return { range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
+    return { sheet: s.id, range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
   },
 
   "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), posInt(op.count), R); },
@@ -926,6 +948,23 @@ const OPS = {
 
   "rows.resize"(model, op, R) { sizeOp(model, op, R, "rows", "h"); },
   "cols.resize"(model, op, R) { sizeOp(model, op, R, "cols", "w"); },
+  // Widths for what an agent wrote: only columns nobody sized, only wider. fit marks them, so they can grow again.
+  "cols.fit"(model, op, R, opts) {
+    const s = model.book.sheets.find((x) => x.id === op.sheet || x.name.toLowerCase() === String(op.sheet ?? "").toLowerCase()) || (op.sheet == null ? sheetOf(model) : null);
+    if (!s || !opts.engine) return;
+    opts.values();
+    const S = model.sheets[s.id];
+    if (!Array.isArray(op.ranges)) fail("ranges is a list of ranges, e.g. [\"A1:C9\"]");
+    for (const text of op.ranges) {
+      const g = { ...rangeOf(text) };
+      for (const spill of spillsOf(opts.engine, s.id, S, g)) { g.r2 = Math.max(g.r2, spill.r2); g.c2 = Math.max(g.c2, spill.c2); }
+      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id });
+      if (!wide.size) continue;
+      R.meta(s.id);
+      S.cols ||= {};
+      for (const [c, w] of wide) S.cols[colName(c)] = { ...(S.cols[colName(c)] || {}), w, fit: true };
+    }
+  },
   "rows.hide"(model, op, R) { sizeOp(model, op, R, "rows", "hidden"); },
   "cols.hide"(model, op, R) { sizeOp(model, op, R, "cols", "hidden"); },
 
@@ -1186,9 +1225,9 @@ const OPS = {
     if (op.title != null) ch.title = String(op.title).slice(0, 200);
     if (op.legend === false) ch.legend = false;
     if (op.stacked) ch.stacked = true;
-    chartFlags(ch, op);
+    chartFlags(ch, op, parts);
     S.charts.push(ch);
-    return { id };
+    return { id, sheet: s.id };
   },
   "chart.update"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1197,8 +1236,9 @@ const OPS = {
     if (!ch) fail(`no chart ${JSON.stringify(op.chart)}`);
     R.meta(s.id);
     if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is one of ${CHART_TYPES.join(", ")}`); ch.type = op.type; }
-    if (op.range != null) { ch.range = partsText(chartRangeOf(model, s, op.range)); delete ch.head; delete ch.labels; delete ch.byRows; }
-    chartFlags(ch, op);
+    const parts = op.range != null ? chartRangeOf(model, s, op.range) : null;
+    if (parts) { ch.range = partsText(parts); delete ch.head; delete ch.labels; delete ch.byRows; }
+    chartFlags(ch, op, parts);
     if (op.at != null) { const p = addrOf(op.at); ch.at = addr(p.r, p.c); }
     for (const k of ["dx", "dy"]) if (op[k] != null) ch[k] = num(op[k], 0);
     if (op.w != null) ch.w = clamp(num(op.w, 400), 160, 2400);
@@ -1240,13 +1280,29 @@ const OPS = {
     const rule = op.rule;
     if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     R.meta(s.id);
     const id = op.id && /^[A-Za-z0-9_-]{1,40}$/.test(op.id) ? op.id : rid("f");
     const clean = { kind: rule.kind };
-    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null) clean[k] = rule[k];
+    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
     fitRule(clean, fail);
+    // a number as typed: "10%", "$500", a date
+    if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
+      const n = typeof rule[k] === "string" ? parseInput(rule[k], model.book.locale).v : rule[k];
+      if (typeof n !== "number" || !Number.isFinite(n)) fail(`${rule.kind} compares with a number, not ${JSON.stringify(rule[k])}`);
+      clean[k] = n;
+    }
+    let look = "white to blue, lowest to highest";
+    if (rule.kind !== "scale") {
+      if (rule.fill === null || rule.fill === false) clean.fill = "none";
+      const { fill, color } = ruleLook(clean);
+      if (!fill && !color) fail("the rule changes nothing: give a fill or a color");
+      if (fill && !clean.fill) clean.fill = fill;
+      else if (!fill) delete clean.fill;
+      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`].filter(Boolean).join(", ");
+    } else if (rule.fill || rule.color) look += " (a scale has no colours of its own)";
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
-    return { id };
+    return { id, sheet: s.id, range: rangeText(g), look };
   },
   "cf.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1496,6 +1552,13 @@ function pivotSpecFromFields(op, names, src, before) {
   return { sheet: src.s.name, r1: g.r1, r2: g.r2, col, rows, values, filters };
 }
 
+// The cells formulas in g spill into.
+function spillsOf(engine, sid, S, g) {
+  const out = [];
+  if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 20000) forRange(g, (r, c, a) => { const x = S.cells[a]?.f && engine.isSpill(sid, r, c) ? engine.spillArea(sid, r, c) : null; if (x) out.push(x); });
+  return out;
+}
+
 function sizeOp(model, op, R, axis, field) {
   const s = sheetOf(model, op.sheet);
   const S = model.sheets[s.id];
@@ -1515,6 +1578,7 @@ function sizeOp(model, op, R, axis, field) {
     const o = { ...(bag[k] || {}) };
     const key = field === "hidden" ? "hidden" : field;
     if (val == null || val === false) delete o[key]; else o[key] = val;
+    if (key === "w") delete o.fit;
     if (Object.keys(o).length) bag[k] = o; else delete bag[k];
   }
 }

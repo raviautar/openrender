@@ -8,65 +8,66 @@ import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+import { say } from "./say.mjs";
 
 const enc = encodeURIComponent;
 // How many versions the artifact keeps (list_versions lists them).
 async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const id = { type: "string", description: "The deck's id, as list_artifacts or create_artifact gives it." };
+const id = { type: "string" };
 // A chart's numbers in few words: each series with its value at each label, the first ones where there are many.
 const chartWords = (c) => c.series.slice(0, 8).map((s) => `${s.name || "values"} ${s.values.slice(0, 12).map((v, i) => `${c.labels[i] ?? i + 1} ${v ?? "none"}`).join(", ")}${s.values.length > 12 ? ", ..." : ""}`).join("; ") + (c.series.length > 8 ? "; ..." : "");
-const slide = str("The slide: its id (from get_deck) or its number (1 is the first).");
-const transition = { type: "string", enum: ["none", "fade", "push", "magic"], description: "How the slide comes in when presenting: none, fade, push, or magic (Magic move: elements both slides show, matched by id or the same words, move and resize; the rest fade)." };
+const slide = str("Its id, or its number from 1.");
+const transition = { type: "string", enum: ["none", "fade", "push", "magic"], description: "How it comes in. magic: what both slides show (same id or words) moves and resizes, the rest fades." };
 const layoutHelp = LAYOUTS.map((l) => `${l.id}${layoutKeys(l).length ? ` (${layoutKeys(l).map((k) => k.key).join(", ")})` : ""}`).join("; ");
-const styleHelp = TEXT_STYLES.map((s) => `${s.cls} ${s.name} ${s.size}px`).join(", ");
+const styleHelp = TEXT_STYLES.map((s) => `${s.cls} ${s.size}px`).join(", ");
 
 export const SLIDE_TOOLS = [
   {
     name: "get_deck",
-    description: "A deck of slides: its size, background, sections, and each slide's number, id, layout, its words in reading order (empty placeholders shown as [placeholder: …]), notes and whether it is skipped. html: true adds each slide's file. Read it before you change a deck: the user edits it too.",
-    inputSchema: obj({ id, html: { type: "boolean", description: "Also give each slide's whole HTML file." }, slide: str("Only this slide (id or number).") }, ["id"]),
+    description: "A deck: its size, background and sections, and each slide's number, id, file, layout, words in reading order (an empty placeholder as [placeholder: …]) and notes. Read it before you change a deck: the user edits it too.",
+    inputSchema: obj({ id, html: { type: "boolean", description: "Each slide's whole HTML file too." }, slide: str("Only this one: its id or number.") }, ["id"]),
   },
   {
     name: "add_slide",
-    description: `Add a slide: from a layout with its placeholders filled (text: {key: words}; a list for points, rows of cells for a table), or from your own html (a whole file, or markup for the slide's body). Layouts and their keys: ${layoutHelp}. A slide is 1920 × 1080 (16:9) or 1440 × 1080 (4:3) and loads the deck's theme.css, with the text styles ${styleHelp}. Goes at the end unless after names a slide.`,
+    description: `Add a slide: a layout with its words, or your own html. Layouts and their keys: ${layoutHelp}. A slide is 1920 × 1080 (4:3: 1440 × 1080), with the deck's theme.css and its text styles ${styleHelp}.`,
     inputSchema: obj({
-      id, layout: { type: "string", enum: LAYOUT_IDS, description: "The layout. Leave it out with html." },
-      text: { type: "object", description: "Words for the layout's placeholders by key (or by the placeholder's words), e.g. {\"title\": \"Q3 in one line\", \"points\": [\"Revenue up\", \"Churn down\"]}.", additionalProperties: true },
-      html: str("Your own slide: a whole HTML file (keep <link rel=\"stylesheet\" href=\"./theme.css\"> and <script src=\"./support.js\">), or markup for its body, which is a flex column with padding."),
-      after: str("The slide (id or number) to put it after; 0 puts it first."), notes: str("Speaker notes."), transition,
+      id, layout: { type: "string", enum: LAYOUT_IDS },
+      text: { type: "object", description: "The layout's words by key: {\"title\": \"Q3 in one line\", \"points\": [\"Revenue up\", \"Churn down\"]}; a table as rows of cells.", additionalProperties: true },
+      html: str("Instead of a layout: markup for the slide's body (a flex column with padding), or a whole HTML file that keeps <link rel=\"stylesheet\" href=\"./theme.css\"> and <script src=\"./support.js\">."),
+      after: str("The slide to put it after (0: first); the last when left out."), notes: str("Speaker notes."), transition,
     }, ["id"]),
   },
   {
     name: "write_slide",
-    description: "Replace a slide's whole HTML file. Read it first (get_deck with html: true): your write is refused if the slide changed since you read it, so the user's edits are never lost; read it again and redo your change.",
-    inputSchema: obj({ id, slide, html: str("The slide's whole HTML file, or markup for its body."), base: baseArg("the slide's html", "get_deck (html: true)") }, ["id", "slide", "html"]),
+    description: "Replace a slide's whole HTML (read it first: get_deck with html: true). To change part of one: edit_file on project/<its file>.",
+    inputSchema: obj({ id, slide, html: str("A whole HTML file, or markup for its body (the slide keeps its layout)."), base: baseArg("the slide", "get_deck") }, ["id", "slide", "html"]),
   },
   {
     name: "update_slide",
-    description: "Change a slide's speaker notes, skip it in the presentation, set its transition or its section (a section's name, made when new; \"\" takes it out of its section).",
-    inputSchema: obj({ id, slide, notes: str("Speaker notes: all of them, so start from what get_deck shows."), notes_base: baseArg("the notes, as notes_base", "get_deck"), skip: { type: "boolean", description: "Skip the slide when presenting and exporting." }, transition, section: str("The section's name or id; \"\" for none.") }, ["id", "slide"]),
+    description: "Change a slide's notes, transition or section, or skip it. Its words: edit_file or write_slide.",
+    inputSchema: obj({ id, slide, notes: str("All of its speaker notes."), notes_base: baseArg("the notes", "get_deck"), skip: { type: "boolean", description: "Leave it out when presenting and exporting." }, transition, section: str("A section's name (made when new); \"\" for none.") }, ["id", "slide"]),
   },
   {
     name: "move_slide",
-    description: "Move a slide: after another slide, or to a position (1 is first).",
-    inputSchema: obj({ id, slide, after: str("The slide (id or number) to put it after; 0 puts it first."), to: { type: "integer", description: "The new number of the slide (1 is first)." } }, ["id", "slide"]),
+    description: "Move a slide: after another, or to a number.",
+    inputSchema: obj({ id, slide, after: str("The slide to put it after; 0: first."), to: { type: "integer", description: "Its new number, from 1." } }, ["id", "slide"]),
   },
   {
     name: "remove_slide",
-    description: "Remove a slide and its file. Only when the user asked for it.",
+    description: "Remove a slide. Only when the user asks, or one you made yourself.",
     inputSchema: obj({ id, slide }, ["id", "slide"]),
   },
   {
     name: "set_deck",
-    description: "Set the deck's size (16:9 or 4:3; things placed by position move and scale with it), its background (a CSS colour) or its whole theme.css (fonts, colours and the eight text styles .t-display .t-h1 .t-h2 .t-h3 .t-lead .t-eyebrow .t-body .t-caption; every slide uses it).",
-    inputSchema: obj({ id, size: { type: "string", enum: ["16:9", "4:3"] }, background: str("A CSS colour, e.g. #ffffff."), theme_css: str("The deck's whole theme.css. Read it first with read_file, project/theme.css."), theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
+    description: "Set a deck's size (what is placed by position moves and scales with it), background, or whole theme.css: the fonts, colours and text styles every slide uses (edit_file on project/theme.css changes part of it).",
+    inputSchema: obj({ id, size: { type: "string", enum: ["16:9", "4:3"] }, background: str("A CSS colour."), theme_css: { type: "string" }, theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
   },
 ];
 
 export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
-  const pretty = (v) => JSON.stringify(v, null, 2);
+  const pretty = say;
   const base = (aid) => `/api/artifacts/${enc(aid)}`;
 
   async function deckOf(aid) {

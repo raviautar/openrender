@@ -7,7 +7,7 @@ description: Make or change an OpenRender design canvas (pages, phone and web bo
 
 A design is a canvas with pages. Each page holds boards (one screen or web page each, real HTML) and notes (stickies, text, arrows, shapes) around them.
 
-Follow the loop in the openrender skill. Here you read with `get_canvas` and `read_file`, and write with `add_board`, `update_board`, `remove_board`, `add_note`, `update_note` and `remove_note`.
+Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`. Write a board with `add_board`, change part of it with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `update_board`; notes with `add_note` and `update_note`. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
 
 ## Start
 
@@ -24,7 +24,6 @@ Follow the loop in the openrender skill. Here you read with `get_canvas` and `re
 - `name` is the board's file name: `Home`, `Sign-up`, `Checkout-2`. Letters, digits, dot, dash, underscore. It's also what links use.
 - `title` is the name above the board ("1.1 Welcome"). It defaults to the name.
 - `interactive: true` on every board that links to another. Play starts at the first interactive board. `open_url {id, board, play: true}` gives the link that plays a board (`#play-<board>`).
-- To change a board, `update_board` with the whole new `html`; only the fields you pass change.
 
 ### The board file
 
@@ -48,13 +47,13 @@ class Component extends DCLogic { renderVals() { return {}; } }
 </body></html>
 ```
 
-What the viewer does with it, today:
+What the viewer does with it:
 
 - `<x-dc>` holds the screen and takes no box of its own, so the screen lays out as if it sat in `<body>`.
 - Whatever is in `<helmet>` moves into `<head>`: styles, font links (Google Fonts load fine).
 - `<a href="Other.dc.html">` (or `<a href="#Other">`, by the board's name) opens that board in play mode; back goes back a screen. Other links do nothing, and on the canvas boards don't take clicks.
-- Plain `<script>` tags run, so a tab or a toggle can work, in a sandbox per board.
-- Images: `write_file` the image to `assets/<name>.png` (base64), then `<img src="../assets/<name>.png">` in the board.
+- Plain `<script>` tags run, so a tab or a toggle can work, in a sandbox per board. A board can't reach another board or a frame inside it.
+- Images: `write_file {id, path: "assets/<name>.png", from: "<the file's path on this computer>"}`, then `<img src="../assets/<name>.png">` in the board.
 - The `text/x-dc` block runs, but the values `renderVals()` returns are not put into the page yet. `{{name}}` shows as the literal text `{{name}}`, `<sc-for>` shows its content once as written, and `<sc-if>` always shows its content. So write every screen out in full: real text in place, list items repeated by hand, one board per state. Keep `renderVals()` returning `{}`.
 
 Keep the screen the size of the board's `w` and `h`. On the canvas, anything past it is cut off.
@@ -64,7 +63,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 `add_note {kind, x, y, ...}`, all in canvas pixels:
 
 - `sticky`: `text`, `w` (240, or the board's width), `size` (16), `fill`: yellow (default), gray, red, orange, green, teal, blue, purple, pink. Lines that start with `• ` become a list.
-- `title`: `text`, `size` (75). One above each row of boards, at about 300 px above the row's top so it clears the board names at every zoom. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
+- `title`: `text`, `size` (75). One above each row of boards, about 220 px above the row's top so it clears the board names. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
 - `arrow` and `line`: from (`x`, `y`) to (`x2`, `y2`), `width` 4 to 8. An arrow between two boards in a row: from the right edge of the first to the left edge of the next, at half their height. Give it `from` and `to` (`"b:<board file>"` or `"n:<note id>"`) so its ends stick: they follow the board or note when it moves, as an arrow the user draws does.
 - `rect` and `oval`: `w`, `h`, `fill` (a sticky colour name or a CSS colour), `color` and `width` for a border.
 - `pen`: `d`, an SVG path relative to (`x`, `y`), with `color` and `width`.
@@ -73,9 +72,9 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 ## Layout
 
 - 80 px between boards in a row (`add_board` does this for you).
-- A title about 300 px above each row.
+- A title about 220 px above each row (its size is 75).
 - Stickies 40 px under the board they're about, as wide as the board.
-- The next row 300 px below the lowest thing in the row above, stickies included.
+- The next row 400 px below the lowest thing in the row above, stickies included, so its title has room.
 - Variants of one screen go in a row of their own, titled ("Empty state", "Error").
 
 ## By keyboard and screen reader
@@ -108,14 +107,14 @@ The user also edits inside boards (words, styles, links, tables, moving and grou
 
 ## Using a design system
 
-When the user has a design system (`list_artifacts`, type `design-system`) or asks for one, `use_design_system {id, system}`, or name it when you make the design: `create_artifact {type: "design", design_system}`. When `create_artifact` answers with a `designSystem` you didn't ask for, it is the user's default: build with it. Its tokens.css then loads first in every board, with its fonts: use `var(--name)` for colours, spacing, radii and shadows, and its type styles as classes (`class="body"`), never the raw values. Read it first with `get_design_system` (the README is the brand book) and the cards of the components you use. `get_canvas` names the system a design uses.
+When the user has a design system (`list_artifacts`, type `design-system`) or asks for one, `use_design_system {id, system}`, or name it when you make the design: `create_artifact {type: "design", design_system}`. When `create_artifact` answers with a `designSystem` you didn't ask for, it is the user's default: build with it. Its tokens.css then loads first in every board, with its fonts: use `var(--name)` for colours, spacing, radii and shadows, and its type styles as classes (`class="body"`), never the raw values. Its components don't load in a board: write their markup out from the component's card, with the same tokens. Read it first with `get_design_system` (the README is the brand book) and the cards of the components you use. `get_canvas` names the system a design uses.
 
 ## Tweaks
 
 Tweaks let the user vary every board at once: an accent colour, a corner radius, density, dark mode. `set_tweaks {id, tweaks}` defines them (the list replaces the old one); `get_tweaks {id}` reads them with the user's values. They live in `project/tweaks.json`.
 
 - Each tweak is `{id, label, type, value}`, type `color`, `number` (`min`, `max`, `step`, `unit`), `select` (`options`), `toggle` or `text`. It sets the CSS variable `--<id>` (or `--<var>`) on every board.
-- A board opts in with a fallback: `background: var(--accent, #2f6bff)`, `border-radius: var(--radius, 12px)`. A toggle sets 1 or 0 and `data-<id>="true"` or `"false"` on `<html>`; a select also sets `data-<id>`, so a `<style>` rule can say `html[data-dark="true"] body { background: #0f1115 }`.
+- A board opts in with a fallback: `background: var(--accent, #2f6bff)`, `border-radius: var(--radius, 12px)`. A toggle sets 1 or 0 and `data-<id>="true"` or `"false"` on `<html>`; a select also sets `data-<id>`, so a `<style>` rule can say `html[data-dark="true"] body { background: #0f1115 }`. A select with the id `theme` and a design system's theme ids as options switches the system's themes. `look_at {id, board, tweaks: {theme: "dark"}}` shows another value without touching the design.
 - Add a few that matter (three to six), with clear labels. The user's values stay when you change a tweak's label or range; changing its type or your value drops theirs.
 
 ## Files out and in

@@ -426,7 +426,7 @@ export function initDocArt(ctx) {
       for (const snap of [25, 33, 50, 67, 75, 100]) if (Math.abs(pct - snap) < 2) pct = snap;
       w = Math.round(Math.max(20, Math.min(100, pct)));
       fig.classList.add("sized");
-      fig.style.setProperty("--art-w", `${w}%`);
+      fig.style.setProperty("--art-w", `${w}%`); fig.style.setProperty("--w", w / 100);
       tag.textContent = w === 100 ? "Full width" : `${w}%`;
       place();
     };

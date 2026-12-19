@@ -82,7 +82,7 @@ export function undoOf(was, now) {
 // ---------- taking it back
 
 const PLACE = ["x", "y", "w", "h", "d", "page", "parent"];
-const TABLE = ["rows", "fills", "heat", "w", "h"];
+const TABLE = ["rows", "cols", "fills", "heat", "w", "h"];
 const size = (rows) => (Array.isArray(rows) ? rows.map((r) => (Array.isArray(r) ? r.length : 0)).join() : "");
 
 // One field back to what it was: whole where it is still as it was left; of a table's words and cell fills, those cells

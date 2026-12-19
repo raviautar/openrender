@@ -5,41 +5,23 @@ description: Make or change an OpenRender whiteboard (stickies, shapes, sections
 
 # Whiteboards in OpenRender
 
-A whiteboard is pages of items: stickies, text, shapes, sections that hold other items, connectors, strokes, stickers, pictures, videos and tables.
+A whiteboard is pages of items: stickies, texts, shapes, sections that hold other items, connectors, strokes, stickers, pictures, videos, tables and cards that open a page.
 
-Follow the loop in the openrender skill. Here you read with `get_whiteboard` (every item on a page with its id, kind, box, words, section and ends) before each change, and write with `add_items`, `update_items`, `remove_items`, `connect` and `whiteboard_ops`.
+Follow the loop in the openrender skill. Read with `get_whiteboard` before each change (a line per item: id, kind, box, words, section, ends; defaults left out), write with the tools below, then look at the page with `look_at {id, page}` before you call it done.
 
-## Start
+## Add
 
-1. One page per topic. A whiteboard starts with "Page 1"; `add_page`, `rename_page`, `move_page` and `remove_page` work here too, and the item tools take a `page` id.
-2. Add things with `add_items`, all of a step in one call. Leave `x` and `y` out: the tool places the items right of what is on the page (or under it, when the page is already wide), so you never cover the user's work.
+`add_items {id, page?, layout?, items: [...]}`, all of a step in one call. The tool's description lists each kind's fields; a field the kind doesn't have is refused, with the ones there are.
 
-## add_items
+- Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
+- `ref` names an item inside the call, so a connector or a `section` can point at it.
+- `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare. Its title stands above its box, so with your own `x` and `y` leave 1.3 × the title's `size` + 10 px free there and none inside.
+- For a wall or a print, make headings larger: `size` on a section is its title's (14 px by default), on a table its text's.
+- Colours: see the tool. When colours mean something, say so on the board ("Blue is Facilities, green is HR", or a row of small boxes, each in one colour with its name in it): `turn_into` then writes it in the doc too.
 
-`add_items {id, page?, layout?, items: [...]}`. Each item has a `kind` (or `type`, the same thing) and its fields:
+The answer gives each item's `ref`, `id` and box, and `notes` on what came out other than you asked: a section that grew and what it now covers, a title that is cut, a word too wide for its column. Put those right.
 
-| Kind | Fields |
-| --- | --- |
-| `sticky` | `text`, `fill` (yellow, orange, pink, green, blue, purple, grey, white). 180 × 180. |
-| `text` | `text`, `size` (16; 28 large, 48 title, 96 huge), `bold`, `color`. |
-| `shape` | `shape` (rect, ellipse, pill, diamond, hexagon, parallelogram, cylinder, queue, document, cloud, person), `text`, `fill`, `border`, `textSize`. 200 × 100. |
-| `section` | `title`. It grows to fit what you put in it. |
-| `connector` | `from`, `to` (an id, a `ref` from this call, `{item, side}` or `{x, y}`), `label`, `route` (elbow or straight), `head` (end, both, none), `dash`, `color`. |
-| `sticker` | `name` (thumbs-up, heart, star, check, cross, question, idea, ... or `me`), `size`. |
-| `image` | `src`: `assets/<file>` written with `write_file`, or an http(s) address. `w`, `h`. |
-| `table` | `rows`: `[["Name", "Score"], ["Ada", "12"]]`, short words in each cell; the first row is bold unless `header: false`. `fills` colours cells (`{"1,0": "green"}`, rows and columns from 0); `heat: [1]` shows column 1 as a heat map. 120 wide per column, 36 high per row. |
-| `video` | `src`: `assets/<file>` (MP4, WebM or MOV), `poster`: a picture in assets. 480 × 270. It plays in place. |
-| `stroke` | `d`, an SVG path relative to `x`, `y`; `tool` (pen, marker, highlighter), `color`. |
-| `pagecard` | `target`: the id of a page on this whiteboard. A card with a picture of that page and its name; a click opens it. 240 × 180. |
-
-- `ref` names an item inside one call, so a connector or a `section` field can point at it before it has an id. The result lists each item's `ref`, `id` and box.
-- `section` on an item puts it in that section (an id, or a ref). Items without `x`, `y` stand in a grid inside it, under what it holds already.
-- `layout` places the items you leave unplaced: `row` (default), `column`, `grid`, or `flow`. Flow lays out what the call's connectors join, left to right, one column per step, and branches one above the other; anything else in the call goes in a row under it.
-- Colours for text, lines and ink: ink, terracotta, blue, green, purple.
-- Stickies, shapes and texts take `list` (`bullet` or `number`: each line of `text` is an item) and `link` (an http(s), mailto: or tel: address).
-- Your items carry your name as their author.
-
-A flow chart in one call:
+A flow chart:
 
 ```json
 {"id": "...", "layout": "flow", "items": [
@@ -53,28 +35,25 @@ A flow chart in one call:
 ]}
 ```
 
-A brainstorm: one `section` per theme, with its stickies given `section: "<ref>"`, in `layout: "row"`.
+A brainstorm: one `section` per theme, its stickies with `section: "<ref>"`.
 
-A table: `{"type": "table", "rows": [["Option", "Cost", "Votes"], ["A", "12", "4"], ["B", "30", "9"]], "heat": [2]}`. To change cells, `update_items` with the whole `rows` (read it first: the user types in cells too).
+A table: `{"kind": "table", "rows": [["Option", "Votes"], ["A", "4"], ["B", "9"]], "heat": [1]}`. Columns fit their words, up to 320 px, and longer cells wrap (200 characters at most). `w` fixes the width, `cols` each column's. A table a person made keeps one line a cell: `cut` in `get_whiteboard` names the cells that don't fit, and new `rows` or `cols` from you make them wrap.
 
-## Pages and links
+## Change
 
-- `add_page {id, name, parent}` makes a subpage, after the parent's other subpages. `get_whiteboard` lists the pages in order, each with its `parent` and item count.
-- `move_page {id, page, at?, parent?}`: `at` is its place among its siblings (from 0), `parent` puts it under another page (`null`: back to the top level). Subpages move with their page; a page can't go under its own subpage.
-- `remove_page` on a page with subpages or items needs `force: true`, and its subpages go too.
-- Words can point at a page. In `add_items` and `update_items`, write `@Page name (page <id>)` for a mention (a chip) or `[Page name] (page <id>)` for a link; `add_page` returns the `mention` to use, and `get_whiteboard` shows them the same way. They work in a sticky, a text, a shape's words and a table cell, follow a rename, and show "Deleted page" when the page goes.
-- In the file, a mention is `@[Page name](page:<id>)` and a link `[Page name](page:<id>)`.
+- `update_items {id, items: [{id, ...fields}]}`; `null` takes a field off. A section that moves takes its items along. `section` puts an item in a section, `null` takes it out.
+- `page` moves an item to another page; a section takes what it holds. An item leaves a section that stays behind (give `section` too to put it in one there), and a connector whose ends are then on two pages goes. What would cover something there is placed clear of it.
+- A table takes all its `rows`: read them first, the user types in cells too. `table.cells` in `whiteboard_ops` sets single cells.
+- `connect {id, from, to, label?}` joins two items that are there. Leave sides out and it picks the ones that face each other. Connectors follow their items and keep clear of each other; leave 80 px or more between items for a label.
+- `remove_items {id, ids}`: its connectors go too, what was in a removed section stays.
+- `whiteboard_ops {id, ops}` for the rest: order, groups, pages, single cells.
 
-## Changing things
+Every call lands whole or not at all. `locked` items refuse to move.
 
-- `update_items {id, items: [{id, ...fields}]}`. `null` removes a field. Moving a section (`x`, `y`) moves what is in it. `section: null` takes an item out of its section.
-- `connect {id, from, to, label?}` joins two items that are already there. Connectors leave and enter at the sides that face each other unless you name a side, and follow the items when the user moves them.
-- `remove_items {id, ids}`. A removed item's connectors go with it; what was in a removed section stays.
-- `whiteboard_ops {id, ops}` for anything else: `item.add`, `item.update`, `table.cells`, `item.remove`, `page.add`, `page.update`, `page.remove`, `page.move`, `order.set`, `group`, `ungroup`. The list with each op's fields is at the top of `viewer/board-ops.js`.
+## Pages
 
-Every call is one batch: it lands whole or not at all, and an error says which item and why. Changes to `locked` items are refused.
-
-A comment on a whiteboard can sit on an item: `anchor.item` with its `kind`, `text` and `section` (see the comments skill).
+- `add_page {id, name, parent?}`, `rename_page`, `move_page {id, page, at?, parent?}` (`at`: place among its siblings from 0; `parent: null`: back to the top) and `remove_page` (`force: true` when it holds items or subpages) work here. The id of a removed page is never given again.
+- Write `@Page name (page <id>)` for a mention or `[Page name] (page <id>)` for a link in a sticky, text, shape or cell; both follow a rename. A `pagecard` is a card with a picture of the page.
 
 ## By keyboard and screen reader
 
@@ -82,8 +61,8 @@ People go through a board with Tab, in rows from left to right and then down, in
 
 ## Into a doc or slides
 
-`turn_into {id, to: "doc" | "slides"}` keeps a board's sections, its flows (on slides as boxes and arrows; in a doc a plain flow becomes a Mermaid diagram, one whose arrows go round a drawing and a list of steps), its tables and its votes. It works best on a board with titled sections and arrows that are tied to items (`from` and `to`); loose stickies come out as one list. When the person wants the outcome of a workshop and not its stickies, read the board and write the doc yourself.
+`turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, any other a drawing with its steps in words, a page card or a mention a link. `left` in the answer names what didn't come along; the doc doesn't say it. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.
 
-## The file
+A comment can sit on an item: `anchor.item` (see the comments skill).
 
-`whiteboard.json`: `{v: 2, pages: [{id, name, parent?}], items: {id: item}, order: [ids, back to front]}`. Write it through ops when the user may be editing.
+The file is `whiteboard.json`: `{v: 2, pages: [{id, name, parent?}], items: {id: item}, order: [ids, back to front]}`. Change it with the tools, not by hand.

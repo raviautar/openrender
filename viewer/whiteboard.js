@@ -12,7 +12,7 @@ import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS }
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPageList } from "./page-list.js";
-import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
+import { boxOf, route as routeOf, union, spreadSides, layConnectors } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
 import { composing } from "./wb-refs.js";
@@ -36,6 +36,7 @@ const S = {
   els: new Map(),          // id -> {el, key}
   measured: new Map(),     // a text's drawn size: id -> {w, h}
   routes: new Map(),       // a connector's points: id -> [{x, y}]
+  alone: new Map(),        // the same before its page's others are seen: id -> {key, pts}
   editing: null,           // the item whose text is being typed in place: it is not redrawn meanwhile
   hidden: new Set(),       // items hidden while something stands in for them
 };
@@ -197,6 +198,7 @@ function showPage(page) {
   S.els.clear();
   S.measured.clear();
   S.routes.clear();
+  S.alone.clear();
   E?.pageChanged();
   render();
   const saved = S.views[page.id];
@@ -272,18 +274,29 @@ function render() {
   const conns = ids.filter((id) => b.items[id].kind === "connector");
   const obstacles = conns.length ? ids.filter((id) => !["connector", "section"].includes(b.items[id].kind)).map((id) => ({ id, ...itemBox(id, b) })) : [];
   const spread = spreadSides(conns.map((id) => [id, b.items[id]]));
-  ids.forEach((id, i) => {
+  const lines = [];
+  let fresh = S.alone.size !== conns.length;
+  for (const id of conns) {
     let it = b.items[id];
-    if (it.kind !== "connector") return;
     if (spread.has(id)) { const s = spread.get(id); it = { ...it, from: { ...it.from, side: s }, to: { ...it.to, side: s } }; }
     const boxFor = (k) => (b.items[k] && pageOf(b.items[k]) === S.pageId ? itemBox(k, b) : null);
     const ends = [it.from?.item, it.to?.item].map((k) => (k ? boxFor(k) : null));
     const near = ends[0] && ends[1] && it.route !== "straight" ? nearBoxes(ends[0], ends[1], obstacles) : null;
     const key = JSON.stringify([it, ends, near]);
+    let r = S.alone.get(id);
+    if (r?.key !== key) { r = { key, pts: routeOf(it, boxFor, near) }; S.alone.set(id, r); fresh = true; }
+    lines.push({ id, it, pts: r.pts });
+  }
+  // Two that would lie on each other go side by side, and each label has its own line to itself.
+  if (fresh) for (const [id, pts] of layConnectors(lines, obstacles)) S.routes.set(id, pts);
+  const drawn = new Map(lines.map((l) => [l.id, l.it]));
+  ids.forEach((id, i) => {
+    const it = drawn.get(id);
+    if (!it) return;
+    const pts = S.routes.get(id);
+    const key = JSON.stringify([it, pts, pts?.label]);
     let d = S.els.get(id);
     if (!d || d.key !== key) {
-      const pts = routeOf(it, boxFor, near);
-      S.routes.set(id, pts);
       const el = drawConnector(id, it, pts);
       if (d) d.el.replaceWith(el); else world.append(el);
       d = { el, key };
@@ -298,6 +311,7 @@ function render() {
     S.els.delete(id);
     S.measured.delete(id);
     S.routes.delete(id);
+    S.alone.delete(id);
   }
   updateEmpty(ids.length);
   E?.rendered();

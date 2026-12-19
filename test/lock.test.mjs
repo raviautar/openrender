@@ -134,7 +134,7 @@ test("the MCP server waits for a slow server rather than start a second one", as
     await new Promise((r) => p.on("exit", r));
     const msg = JSON.parse(out.split("\n")[0]);
     assert.equal(msg.result.isError, false, msg.result.content[0].text + "\n" + err);
-    assert.equal(msg.result.content[0].text, "[]");
+    assert.equal(msg.result.content[0].text, "No artifacts yet: create_artifact makes one.");
     assert.doesNotMatch(err, /OpenRender on /);
     assert.equal(fs.existsSync(lockPath(dirs.dataDir)), false);
   } finally { slow.closeAllConnections?.(); slow.close(); dirs.cleanup(); }
