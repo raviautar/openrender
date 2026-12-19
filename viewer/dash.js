@@ -207,6 +207,7 @@ export async function startDash(A, ctx = {}) {
   const frames = new Set();
   const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
   const live = () => S.frame;
+  let onReport = () => {};
   const frameMode = () => (S.tool === "pencil" ? "pencil" : S.panel?.kind === "sources" ? "sources" : "select");
 
   function makeFrame(docs, { version = null, draft = null } = {}) {
@@ -376,6 +377,7 @@ export async function startDash(A, ctx = {}) {
           if (m.calcs) S.calcs = m.calcs;
           refreshPanel("report");
           renderSub();
+          onReport();
           if (!bare && !S.embed && !A.readOnly && !S.draftFrame) req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.seq, showing: "published" }).catch(() => {});
         } else if (f === S.draftFrame && !A.readOnly) {
           req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: S.docs.seq || f.seq, showing: `drafts/${f.draft}` }).catch(() => {});
@@ -1425,6 +1427,16 @@ export async function startDash(A, ctx = {}) {
     findIn,
     exportItems,
     moreMenu,
+    // The dashboard on show, when one of its scripts threw (broken.js): what its own report says.
+    broken: () => {
+      if (bare || S.embed) return null;
+      const area = () => { const r = stage.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      return {
+        area,
+        parts: () => (S.frame && !S.draftFrame && !S.printing ? [{ key: "page", noun: "dashboard", name: "", box: area(), ready: !!S.report, errors: (S.report?.runs?.errors || []).map((e) => ({ message: e.what, where: e.where || "" })) }] : []),
+        follow(p) { onReport = () => p.draw(); new ResizeObserver(() => p.move()).observe(stage); },
+      };
+    },
     // for tests in a browser
     _state: S,
   };

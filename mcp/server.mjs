@@ -16,6 +16,7 @@ import readline from "node:readline";
 import crypto from "node:crypto";
 import { start, publicBase, DEFAULT_PORT, defaultDataDir, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
+import { downloaded } from "./file-tools.mjs";
 
 // Nothing but protocol on stdout, whatever a library might print.
 console.log = console.info = console.debug = (...a) => console.error(...a);
@@ -139,7 +140,7 @@ const broke = (e, ms = CALL_MS) => (timedOut(e) ? `OpenRender at ${base} gave no
 // One run of this server is one agent at work: two agents of one name keep their changes apart.
 const SESSION = "s" + crypto.randomBytes(8).toString("hex");
 const client = {
-  async call(method, p, body, { raw = false, type, ms = CALL_MS } = {}) {
+  async call(method, p, body, { raw = false, type, file = false, ms = CALL_MS } = {}) {
     await whenReady();
     const send = async () => {
       const res = await fetch(base + p, {
@@ -153,6 +154,7 @@ const client = {
         try { data = await res.json(); if (data.error) msg = data.error; } catch {}
         throw Object.assign(new ToolError(msg), { data });
       }
+      if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
       return raw ? Buffer.from(await res.arrayBuffer()) : await res.json();
     };
     try { return await send(); } catch (e) {

@@ -17,6 +17,7 @@ import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
+import { claimClipboard, initPictures } from "./pictures.js";
 
 
 const $ = (s) => document.querySelector(s);
@@ -655,7 +656,7 @@ export function initEdit(D) {
         } else {
           const fx = which.includes("w") ? box.x + box.w : box.x, fy = which.includes("n") ? box.y + box.h : box.y;
           let wd = Math.max(min, Math.abs(p.x - fx)), ht = Math.max(min, Math.abs(p.y - fy));
-          if (ev.shiftKey) { const ratio = box.w / box.h || 1; if (wd / ht > ratio) ht = wd / ratio; else wd = ht * ratio; }
+          if (ev.shiftKey !== (kind === "image")) { const ratio = box.w / box.h || 1; if (wd / ht > ratio) ht = wd / ratio; else wd = ht * ratio; }
           const x = which.includes("w") ? fx - wd : fx, y = which.includes("n") ? fy - ht : fy;
           set = { x: round(x), y: round(y), w: round(wd), h: round(ht) };
         }
@@ -1047,6 +1048,9 @@ export function initEdit(D) {
         if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${FILL[n.fill] || FILL.yellow}"></span></button>`);
         parts.push('<span class="sep"></span>', lockBtn);
         parts.push(`<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
+      } else if (kind === "image") {
+        parts.push(`<button type="button" class="text-btn" data-b="picture">${icon("image", 16)}<span>Replace picture</span></button>`,
+          '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
       } else if (kind === "rect" || kind === "oval") {
         const fill = n.fill ?? n.color;
         parts.push(
@@ -1118,6 +1122,7 @@ export function initEdit(D) {
     const kind = kindOf(n);
     switch (what) {
       case "lock": toggleLock(); break;
+      case "picture": D.pictures?.replaceNote(keyName(k)); break;
       case "comment": D.hooks.comment?.(k); break;
       case "delete": del(); break;
       case "group": group(); break;
@@ -1357,6 +1362,7 @@ export function initEdit(D) {
   async function copy(verb = "Copied", keys = [...E.sel], { cut = false } = {}) {
     if (!keys.length) return;
     // A paste pressed while the boards' pages are still on their way waits for them (pasteWhenCopied).
+    claimClipboard(keys.map((k) => { const it = itemOf(k); return it?.title || it?.text || it?.alt || (keyType(k) === "board" ? keyName(k).replace(/\.dc\.html$/, "") : "A drawing"); }).join("\n"));
     const p = clipOf(keys);
     E.copying = p;
     let clip;
@@ -1370,6 +1376,14 @@ export function initEdit(D) {
     const nb = clip.boards.length, nn = clip.notes.length;
     toast(`${verb} ${[nb ? `${nb} artboard${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
   }
+  // ⌘V: the paste event that follows says whether the clipboard holds a picture (pictures.js takes that one); without one
+  // in a moment (a page the browser gives none), our own copy is pasted.
+  function pasteKey() {
+    clearTimeout(pasteDue);
+    pasteDue = setTimeout(() => { pasteDue = null; pasteWhenCopied(); }, 250);
+  }
+  let pasteDue = null;
+  document.addEventListener("paste", () => { if (pasteDue) { clearTimeout(pasteDue); pasteDue = null; setTimeout(() => D.pictures?.took() || pasteWhenCopied()); } }, true);
   async function pasteWhenCopied() {
     if (E.copying) { try { await E.copying; } catch {} }
     // An element copied inside an artboard since: that is what was meant, not an older copy from the design.
@@ -1631,6 +1645,7 @@ export function initEdit(D) {
   function canvasItems(at = null) {
     return [
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: D.readOnly || !hasClip(), onSelect: () => paste(readClip(), null, at) },
+      ...(D.readOnly || !D.pictures ? [] : [{ label: "Add picture…", icon: "image", onSelect: () => D.pictures.pick(at) }]),
       { label: "Select all", icon: "cursor", hint: K("⌘A"), onSelect: () => setSel(allKeysOnPage()) },
       "-",
       ...(at && D.hooks.commentAt ? [{ label: "Comment here", icon: "comment", hint: K("C"), onSelect: () => D.hooks.commentAt(at) }] : []),
@@ -1759,7 +1774,7 @@ export function initEdit(D) {
         p.finally(() => { if (E.copying === p) E.copying = null; });
         return;
       }
-      if (k === "v" && !e.altKey) { e.preventDefault(); pasteWhenCopied(); return; }
+      if (k === "v" && !e.altKey) { pasteKey(); return; }
       if (k === "d") { e.preventDefault(); duplicate(); return; }
       if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
       if (k === "l" && e.altKey || e.code === "KeyL" && e.altKey) {
@@ -1916,6 +1931,7 @@ export function initEdit(D) {
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar);
+    if (D.pictures) { const s = bar.querySelector('[data-tool="sticky"]'); s.parentNode.insertBefore(D.pictures.button(), s.nextSibling); }
     bar.hidden = false;
     bar.classList.add("design-tools");
     for (const b of bar.querySelectorAll("[data-tool]")) {
@@ -1967,6 +1983,7 @@ export function initEdit(D) {
     stage.classList.toggle("hand", t === "hand");
   }
 
+  D.pictures = D.exporting ? null : initPictures(D, { boardAt, select: setSel });
   buildToolbar();
 
   return {
