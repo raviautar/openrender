@@ -289,6 +289,8 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 .pop.list .label .num { margin-left: auto; padding-left: 14px; }
 .pop.list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 .pop.list button:disabled { opacity: 0.45; cursor: default; background: none; }
+.pop-colours { padding: 8px 6px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+.pop .sw-grid.soft { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .pop .weight { display: inline-block; width: 22px; background: currentColor; border-radius: 2px; }
 .pop .num-row { display: flex; align-items: center; gap: 8px; padding: 6px 9px 4px; border-top: 1px solid var(--line); margin-top: 4px; color: var(--muted); }
 .pop .num-row input {
@@ -308,6 +310,7 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 }
 .note-edit, .label-input { user-select: text; -webkit-user-select: text; }
 .note-edit.is-sticky { color: var(--note-ink); min-height: 2em; }
+.note-edit.is-label { box-sizing: border-box; padding: 10px; field-sizing: fixed; }
 .note-edit.is-text { min-width: 1.2ch; padding: 0; background: transparent; color: var(--canvas-title); line-height: 1.2; }
 .draft { z-index: 300000 !important; opacity: 0.9; pointer-events: none; }
 .board-draft { position: absolute; background: #fff; box-shadow: 0 0 0 1.5px var(--accent); }

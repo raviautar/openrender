@@ -66,7 +66,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 - `sticky`: `text`, `w` (240, or the board's width), `size` (16), `fill`: yellow (default), gray, red, orange, green, teal, blue, purple, pink. Lines that start with `• ` become a list.
 - `title`: `text`, `size` (75). One above each row of boards, at about 300 px above the row's top so it clears the board names at every zoom. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
 - `arrow` and `line`: from (`x`, `y`) to (`x2`, `y2`), `width` 4 to 8. An arrow between two boards in a row: from the right edge of the first to the left edge of the next, at half their height. Give it `from` and `to` (`"b:<board file>"` or `"n:<note id>"`) so its ends stick: they follow the board or note when it moves, as an arrow the user draws does.
-- `rect` and `oval`: `w`, `h`, `fill` (a sticky colour name or a CSS colour), `color` and `width` for a border.
+- `rect` and `oval`: `w`, `h`, `fill` (a sticky colour name or a CSS colour), `color` and `width` for a border, `text` and `size` (20) for a label in the middle (dark or white, by the fill).
 - `pen`: `d`, an SVG path relative to (`x`, `y`), with `color` and `width`.
 - `image`: a picture beside the boards. Write it with `write_file` to `assets/<name>.png` first, then `src: "assets/<name>.png"`, `alt` (what it shows), `w` and `h` in its own proportions.
 
@@ -94,7 +94,7 @@ The canvas tools write these to canvas.json:
 - Sticky: `{text, w: 240, size: 16}`, maybe with `fill`, `bold`, `italic` and `color`.
 - Artboard: a board `Artboard-<4 characters>.dc.html` titled "Artboard 1", "Artboard 2" and so on, with `handmade: true`. Its file is an empty white page. Asked to fill one, `update_board` it with `html` and keep its name, place and size.
 - Pen: `{kind: "pen", d, x, y, w, h, css: {"stroke-width": "2"}}`, `d` relative to (`x`, `y`). Without a stroke colour it is drawn in the ink colour.
-- Rectangle and ellipse: `{kind: "rect" | "oval", x, y, w, h}`. Line and arrow: `{kind: "line" | "arrow", x, y, x2, y2, css: {"stroke-width": "2"}}`.
+- Rectangle and ellipse: `{kind: "rect" | "oval", x, y, w, h}`, maybe with a label: `text`, `size`, `bold`, `italic`, `ink` (its colour). Line and arrow: `{kind: "line" | "arrow", x, y, x2, y2, css: {"stroke-width": "2"}}`.
 
 The user also edits inside boards (words, styles, links, tables, moving and grouping elements), and each edit is written into the board's file in place. So:
 
