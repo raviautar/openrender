@@ -15,6 +15,7 @@ import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
 import { openShortcuts, guidesOn, setGuides, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
+import { saveName, withName } from "./names.js";
 import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
@@ -590,8 +591,13 @@ function startRename() {
     input.hidden = true;
     btn.hidden = false;
     if (save && v && v !== A.title) {
-      try { Object.assign(A, (await api.patch(A.id, { title: v }))); } catch (e) { toast(e.message, { error: true }); }
+      const had = A.title, saving = saveName(nameAt, { title: v });
+      A.title = v;
       renderBar();
+      btn.focus();
+      try { Object.assign(A, await saving); } catch (e) { A.title = had; toast(e.message, { error: true }); }
+      if (input.hidden) renderBar();
+      return;
     }
     btn.focus();
   };
@@ -634,10 +640,11 @@ async function remove() {
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
 
+const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, { uses: undefined, synced: undefined }, await api.get(id));
+    Object.assign(A, { uses: undefined, synced: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
   } catch (e) {

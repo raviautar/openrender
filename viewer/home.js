@@ -11,6 +11,7 @@ import { importItems, dropToImport } from "./design-files.js";
 import { systemItem } from "./ds-choose.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
+import { saveName, withName } from "./names.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -65,11 +66,13 @@ function scheduleRefresh() {
   refreshTimer = setTimeout(refresh, 120);
 }
 
+const renderAt = (id) => `/api/artifacts/${encodeURIComponent(id)}`, folderAt = (id) => `/api/folders/${encodeURIComponent(id)}`;
+
 async function refresh() {
   try {
     const [items, trash, folders] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash), req("GET", "/api/folders").catch(() => S.folders)]);
-    S.items = items;
-    S.folders = folders;
+    S.items = items.map((a) => withName(renderAt(a.id), a));
+    S.folders = folders.map((f) => withName(folderAt(f.id), f));
     S.trash = trash;
     S.loaded = true;
   } catch (e) {
@@ -581,6 +584,14 @@ async function newFolder({ parent = null, renders } = {}) {
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
+async function renameFolder(f, name) {
+  const had = f.name, saving = saveName(folderAt(f.id), { name });
+  f.name = name;
+  render();
+  try { await saving; } catch (e) { f.name = had; toast(e.message, { error: true }); }
+  await refresh();
+}
+
 async function changeFolder(f, patch, said) {
   try { const r = await req("PATCH", `/api/folders/${encodeURIComponent(f.id)}`, patch); if (said) toast(said(r)); await refresh(); } catch (e) { toast(e.message, { error: true }); }
 }
@@ -609,7 +620,7 @@ async function removeFolder(f) {
 
 function folderMenu(f, anchor, x, y) {
   openMenu(anchor, [
-    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) changeFolder(f, { name }); } },
+    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) renameFolder(f, name); } },
     { label: "New folder inside", icon: "folderPlus", onSelect: () => newFolder({ parent: f.id }) },
     { label: "Move to folder", icon: "folder", onSelect: () => pickFolder({ title: `Move “${f.name}”`, now: f.parent, top: "Renders (no folder)", not: under(S.folders, f.id), onPick: (id) => changeFolder(f, { parent: id }, () => `Moved ${f.name}`) }) },
     "-",
@@ -732,11 +743,14 @@ function startRename(id) {
     if (done) return;
     done = true;
     const v = input.value.trim();
-    if (save && v && v !== a.title) {
-      try { await api.patch(id, { title: v }); a.title = v; } catch (e) { toast(e.message, { error: true }); }
-    }
     S.renaming = null;
     S.dirty = false;
+    if (save && v && v !== a.title) {
+      const had = a.title, saving = saveName(renderAt(id), { title: v });
+      a.title = v;
+      render();
+      try { await saving; } catch (e) { a.title = had; toast(e.message, { error: true }); }
+    }
     await refresh();
   };
   input.addEventListener("keydown", (e) => {

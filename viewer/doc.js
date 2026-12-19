@@ -21,6 +21,7 @@ import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
+import { saveName, withName } from "./names.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -283,6 +284,7 @@ export async function startDoc(A, ctx) {
   let looking = Promise.resolve();
   const titles = new Map();
   const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
+  const tabAt = (tid) => `${base}/tabs/${enc(tid)}`;
   async function goOn(title, say) {
     try {
       const r = await req("POST", `${base}/tabs`, { title: title || "Tab" });
@@ -294,6 +296,7 @@ export async function startDoc(A, ctx) {
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
+    D.info.tabs = D.info.tabs.map((t) => withName(tabAt(t.id), t));
     applyFonts(); applyWide();
     const was = D.tab;
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
@@ -558,7 +561,12 @@ export async function startDoc(A, ctx) {
       if (done) return;
       done = true;
       const v = input.value.trim();
-      if (ok && v && v !== t.title) { try { await req("PATCH", `${base}/tabs/${enc(tid)}`, { title: v }); } catch (e) { toast(e.message, { error: true }); } }
+      if (ok && v && v !== t.title) {
+        const had = t.title, saving = saveName(tabAt(tid), { title: v });
+        t.title = v;
+        renderOutline();
+        try { await saving; } catch (e) { t.title = had; toast(e.message, { error: true }); }
+      }
       await reloadInfo();
     };
     input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
