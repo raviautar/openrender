@@ -76,6 +76,14 @@ test("Word: every setting stands in the order the format asks for", () => {
   }
 });
 
+test("Word: two tables that follow each other stay two, and a list starts again at one after one that began further in", () => {
+  const w = part(docx("T", parseDoc("| A |\n| --- |\n| 1 |\n\n| B |\n| --- |\n| 2 |\n")), "word/document.xml");
+  assert.doesNotMatch(w, /<\/w:tbl><w:tbl>/);
+  const n = part(docx("T", parseDoc("- a\n  1. b\n\n1. c\n2. d\n")), "word/document.xml"), ids = [...n.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => m[1]);
+  assert.equal(ids[2], ids[3]);
+  assert.notEqual(ids[1], ids[2]);
+});
+
 test("PDF: a long word doesn't make the whole doc smaller, or go past the paper", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "doc", title: "Long" }), pdf = `/api/artifacts/${a.id}/doc/export?format=pdf`;
   const scaleOf = (b) => { for (const m of b.toString("latin1").matchAll(/stream\r?\n/g)) { try { const s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"), k = /^\s*([\d.]+) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm/.exec(s); if (k) return Number(k[1]); } catch {} } return null; };
