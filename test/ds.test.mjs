@@ -414,7 +414,7 @@ const FONT = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(60)]);   // not a 
 function ageVersion(id) {
   const f = path.join(S.dataDir, "artifacts", id, ".ds-history", "index.json");
   const idx = JSON.parse(fs.readFileSync(f, "utf8"));
-  idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  idx.at(-1).startedAt = idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
   fs.writeFileSync(f, JSON.stringify(idx));
 }
 async function newSystem(title = "Harbor") {
@@ -653,7 +653,7 @@ test("versions: one a minute, authors named, restore brings the files back", asy
   // make the version look older than a minute, so the next write starts another
   const hist = path.join(S.dataDir, "artifacts", id, ".ds-history", "index.json");
   const idx = JSON.parse(fs.readFileSync(hist, "utf8"));
-  idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  idx.at(-1).startedAt = idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
   fs.writeFileSync(hist, JSON.stringify(idx));
   await call("POST", `/api/artifacts/${id}/ds/files`, { as: "agent", name: "Bot", files: { "README.md": "Second words.", "fonts/A.woff2": null } });
   await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "guides/x.md": "# X" } });
