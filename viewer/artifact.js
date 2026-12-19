@@ -19,6 +19,7 @@ import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
+import { installItems, initApp, serverState } from "./install.js";
 import { initTogether } from "./together.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
@@ -98,6 +99,7 @@ async function start() {
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
+  if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
   if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
   if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
   threads = createThreads(id);
@@ -110,7 +112,7 @@ async function start() {
     });
     threads.load();
     timer?.load();
-  });
+  }, (there) => { if (!HOSTED) serverState(there); });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }

@@ -132,7 +132,7 @@ browser yet.
 | Point at a part of the page and ask for a change there | 🟡 a comment on that spot, which the agent reads when asked |
 | A link to one spot of a page, `#name` | ✅ |
 | Code renders on the hosted site | ⬜ it says so when you try to make one |
-| Install as an app | ⬜ |
+| Install as an app | 🟡 on your own machine, any render: Details in the ... menu installs it in Chrome and Edge and says how in Safari and on a phone. Its own window, name and an icon of its kind, opening on it. No notifications, nothing on the computer, nothing in the background, as no service worker is used: opened while OpenRender is stopped, the browser shows its own page that it can't be reached. Claude's can ask for access to the computer |
 | Embed code and a public link | ⬜ a local app |
 
 ## What a render's own code can do

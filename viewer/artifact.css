@@ -72,6 +72,12 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #together-btn:hover, #together-btn[aria-expanded="true"] { color: var(--ink); }
 @media (max-width: 640px) { #together-btn { display: none; } }      /* under Details in the ··· menu */
 
+/* The server stopped answering (install.js): said over the page until it is back. */
+.server-gone {
+  position: fixed; top: calc(var(--top-h) + 10px); left: 50%; transform: translateX(-50%); z-index: 60; width: max-content; max-width: min(560px, calc(100vw - 24px));
+  padding: 10px 14px; border-radius: 10px; background: var(--ink); color: var(--surface); box-shadow: var(--shadow-menu); font-size: 13.5px; line-height: 1.45;
+}
+
 /* ---------- second bar */
 
 .subbar {
