@@ -341,7 +341,7 @@ export function initDocBars(ctx) {
   function showBar(sel) {
     // Suggesting, or a doc you can't edit: the bar keeps only Comment.
     const onlyComment = ro() || page.suggesting?.();
-    if (!sel || sel.collapsed || (onlyComment && !page.canComment?.())) return hideBar();
+    if (!sel || sel.collapsed || (onlyComment ? !page.canComment?.() : page.art?.picked?.(true))) return hideBar();      // (a chart picked is no words)
     const r = getSelection().getRangeAt(0).getBoundingClientRect();
     if (!r.width && !r.height) return hideBar();
     bar.classList.toggle("only-comment", !!onlyComment);
@@ -362,7 +362,13 @@ export function initDocBars(ctx) {
   // ---------- small cards
 
   let card = null;
-  function closeCard() { card?.remove(); card = null; document.removeEventListener("pointerdown", outside, true); }
+  // What was being typed in it has the focus: it goes back to the text.
+  function closeCard() {
+    const typing = card?.contains(document.activeElement);
+    card?.remove(); card = null;
+    document.removeEventListener("pointerdown", outside, true);
+    if (typing) { E.root.focus({ preventScroll: true }); E.restoreSel(); }
+  }
   function outside(e) { if (card && !card.contains(e.target) && !e.target.closest(".doc-textbar, .menu")) closeCard(); }
   function openCard(anchor, html, cls = "") {
     closeMenu();
@@ -839,10 +845,10 @@ export function initDocBars(ctx) {
         { label: "No borders", checked: b.borders === "none", onSelect: () => upd((x) => { x.borders = "none"; }) },
         "-",
         { label: "Header row", checked: b.header !== false, onSelect: () => upd((x) => { x.header = x.header === false; }) },
-        { label: "Add row", icon: "plus", onSelect: () => upd((x) => { x.rows.splice(cell ? cell[0] + 1 : x.rows.length, 0, x.rows[0].map(() => [])); }) },
-        { label: "Add column", icon: "plus", onSelect: () => upd((x) => { const at = cell ? cell[1] + 1 : x.rows[0].length; for (const r of x.rows) r.splice(at, 0, []); x.aligns?.splice(at, 0, ""); }) },
-        { label: cell ? "Delete this row" : "Delete the last row", icon: "minus", disabled: b.rows.length < 2, onSelect: () => upd((x) => { x.rows.splice(cell ? cell[0] : x.rows.length - 1, 1); }) },
-        { label: cell ? "Delete this column" : "Delete the last column", icon: "minus", disabled: b.rows[0].length < 2, onSelect: () => upd((x) => { const at = cell ? cell[1] : x.rows[0].length - 1; for (const r of x.rows) r.splice(at, 1); x.aligns?.splice(at, 1); }) },
+        { label: "Add row", icon: "plus", onSelect: () => E.tableAct(id, "rowAdd", cell) },
+        { label: "Add column", icon: "plus", onSelect: () => E.tableAct(id, "colAdd", cell) },
+        { label: cell ? "Delete this row" : "Delete the last row", icon: "minus", disabled: b.rows.length < 2, onSelect: () => E.tableAct(id, "rowDel", cell) },
+        { label: cell ? "Delete this column" : "Delete the last column", icon: "minus", disabled: b.rows[0].length < 2, onSelect: () => E.tableAct(id, "colDel", cell) },
         "-",
         { label: "Delete table", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     } else {
@@ -875,7 +881,7 @@ export function initDocBars(ctx) {
   }
 
   return {
-    openSlash, blockMenu, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard, linkPeek, openLink,
+    openSlash, blockMenu, altCard, slashTyped, slashKey, closeSlash, showBar, hideBar, syncBar, atomCard, codeLang, run, closeCard, linkPeek, openLink,
     get dock() { return dock; }, get bar() { return bar; }, handle,
     destroy() { bar.remove(); dock.remove(); handle.remove(); closeSlash(); closeCard(); },
   };

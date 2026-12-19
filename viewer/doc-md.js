@@ -1453,10 +1453,16 @@ export function picHtml(r, assetUrl = (s) => s, more = "") {
   return VIDEO.test(r.src) ? `<video ${a} controls preload="metadata"></video>` : `<img ${a} alt="${escHtml(r.alt || "")}">`;
 }
 
-export function inlineHtml(runs, { footnotes = null, assetUrl } = {}) {
+// refs: the footnotes pointed to so far, on a page where a note leads back to its place.
+export function inlineHtml(runs, { footnotes = null, assetUrl, refs = null } = {}) {
   let out = "";
   for (const r of normRuns(runs)) {
-    if (r.atom === "fn") { out += `<sup class="fn-ref"><a href="#fn-${escHtml(r.id)}">${escHtml(footnotes?.get(r.id) ?? r.id)}</a></sup>`; continue; }
+    if (r.atom === "fn") {
+      const n = escHtml(footnotes?.get(r.id) ?? r.id), id = escHtml(r.id), first = refs && !refs.has(r.id);
+      if (first) refs.add(r.id);
+      out += `<sup class="fn-ref"${first ? ` id="fnref-${id}"` : ""}><a href="#fn-${id}" aria-label="Footnote ${n}">${n}</a></sup>`;
+      continue;
+    }
     let h = r.atom === "date" ? `<time datetime="${escHtml(r.value)}">${escHtml(prettyDate(r.value))}</time>`
       : r.atom === "select" ? `<span class="select">${escHtml(r.options[r.selected] ?? "")}</span>`
         : r.atom === "img" ? picHtml(r, assetUrl) : escHtml(r.text).replace(/\n/g, "<br>");
@@ -1482,9 +1488,10 @@ export function prettyDate(v) {
   return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-// Named colours of the text bar, and any CSS colour as it is.
+// Named colours of the text bar, and any CSS colour as it is. Each can be read on every highlight, callout and commented word
+// (test/contrast-doc.test.mjs); doc.css has the same ones for the page.
 export const COLORS = dict({
-  gray: "#6b7280", red: "#c0392b", orange: "#c2620a", yellow: "#a17c00", green: "#1e8a4c", blue: "#2a5bd7", purple: "#7a3fd1", pink: "#c03a83",
+  gray: "#4f5666", red: "#a3301f", orange: "#8f4500", yellow: "#6f5400", green: "#0f6b38", blue: "#2a52c2", purple: "#6a32bd", pink: "#9c2b69",
 });
 export const HIGHLIGHTS = dict({
   gray: "#e9ebef", red: "#fde2e1", orange: "#fde9d4", yellow: "#fff3b0", green: "#dcf3e4", blue: "#dfe9ff", purple: "#ece2fd", pink: "#fbe0ef",
@@ -1511,10 +1518,14 @@ export function noteNumbers(blocks) {
   return out;
 }
 
+// What a callout is called: "Warning".
+export const calloutName = (kind) => { const k = String(kind || "note"); return escHtml(k[0].toUpperCase() + k.slice(1)); };
+
 const isCaption = (runs) => { const w = (runs || []).filter((r) => r.atom || r.text.trim()); return w.length > 0 && w.every((r) => r.i); };
 
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
-// diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out.
+// diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out. page: a page of its own, where
+// a footnote leads back to its place (words copied into another app have no such link).
 // Whether words run from the right: their first letter says it, as in an editor (dates and numbers don't).
 const RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 export function isRtl(runs) {
@@ -1526,10 +1537,10 @@ const dirOf = (runs) => (isRtl(runs) ? ' dir="rtl"' : "");
 const LONG_WORD = 28, MANY_COLUMNS = 8;
 const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${LONG_WORD}}`).test(r.text || ""));
 
-export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
+export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum, art });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1537,8 +1548,10 @@ function htmlRange(blocks, from, to, base, ctx) {
   const out = [];
   const lists = [];                 // the open lists: "ol", "ul" or "ul.checks"
   const counts = [];                // per level: the list kind and how many items it has had
-  const closeTag = (t) => `</${t.split(".")[0]}>`;
-  const closeLists = () => { while (lists.length) out.push(closeTag(lists.pop())); };
+  const item = [];                  // per level: whether its last item is still open (a deeper list stands in it)
+  const closeItem = (lvl) => { if (item[lvl]) out[out.length - 1] += "</li>"; item[lvl] = false; };
+  const closeList = () => { closeItem(lists.length); out.push(`</${lists.pop().split(".")[0]}>`); };
+  const closeLists = () => { while (lists.length) closeList(); };
   const style = (b, ind) => {
     const st = [];
     if (b.attrs?.align) st.push(`text-align:${b.attrs.align}`);
@@ -1553,8 +1566,8 @@ function htmlRange(blocks, from, to, base, ctx) {
       // A checklist is a list of its own: a bulleted list and a checklist next to each other stay apart.
       const tag = b.type === "number" ? "ol" : b.type === "check" ? "ul.checks" : "ul";
       const lvl = ind + 1;
-      while (lists.length > lvl) out.push(closeTag(lists.pop()));
-      if (lists.length === lvl && lists[lvl - 1] !== tag) out.push(closeTag(lists.pop()));
+      while (lists.length > lvl) closeList();
+      if (lists.length === lvl && lists[lvl - 1] !== tag) closeList();
       while (lists.length < lvl) {
         lists.push(tag);
         // A numbered list picks up its count again after a paragraph under one of its items.
@@ -1564,8 +1577,11 @@ function htmlRange(blocks, from, to, base, ctx) {
         out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${dirOf(b.inl)}${from !== 1 ? ` start="${from}"` : ""}>`);
       }
       counts.length = lvl; counts[lvl - 1].n++;
-      const box = b.type === "check" ? `<input type="checkbox" disabled${b.checked ? " checked" : ""}> ` : "";
-      out.push(`<li${b.checked ? ' class="done"' : ""}${dirOf(b.inl)}${style(b, ind)}>${box}${inlineHtml(b.inl, opt)}</li>`);
+      closeItem(lvl);
+      const box = b.type === "check" ? `<input type="checkbox" aria-label="To-do" disabled${b.checked ? " checked" : ""}> ` : "", words = inlineHtml(b.inl, opt);
+      // (What is done is struck through in a box of its own: the list under it isn't.)
+      out.push(`<li${b.checked ? ' class="done"' : ""}${dirOf(b.inl)}${style(b, ind)}>${box}${b.checked ? `<span>${words}</span>` : words}`);
+      item[lvl] = true;
       continue;
     }
     if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
@@ -1578,11 +1594,11 @@ function htmlRange(blocks, from, to, base, ctx) {
       }
       case "p": out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
       case "quote": out.push(`<blockquote${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
-      case "callout": out.push(`<div class="callout ${escHtml(b.kind)}"${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
+      case "callout": out.push(`<div class="callout ${escHtml(b.kind)}" role="note" aria-label="${calloutName(b.kind)}"${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
       case "code": out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
-      case "toc": out.push(`<nav class="toc"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
+      case "toc": out.push(`<nav class="toc" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
       case "image": {
         // The line in italics under a picture is its caption: the two stay on one page.
         const cap = blocks[i + 1]?.type === "p" && isCaption(blocks[i + 1].inl) ? ' class="cap"' : "";
@@ -1596,7 +1612,7 @@ function htmlRange(blocks, from, to, base, ctx) {
         i = j - 1;
         break;
       }
-      case "footnote": out.push(`<p class="footnote" id="fn-${escHtml(b.fid)}"${dirOf(b.inl)}><sup>${escHtml(fnNum.get(b.fid) ?? b.fid)}</sup> ${inlineHtml(b.inl, opt)}</p>`); break;
+      case "footnote": out.push(`<p class="footnote" id="fn-${escHtml(b.fid)}"${dirOf(b.inl)}><sup>${escHtml(fnNum.get(b.fid) ?? b.fid)}</sup> ${inlineHtml(b.inl, opt)}${opt.refs?.has(b.fid) ? ` <a class="back" href="#fnref-${escHtml(b.fid)}" aria-label="Back to the text">↩</a>` : ""}</p>`); break;
       case "table": {
         const cls = [b.borders && b.borders !== "all" ? `borders-${b.borders}` : "", b.width === "full" ? "full" : "", Math.max(0, ...b.rows.map((r) => r.length)) > MANY_COLUMNS ? "many" : "", Math.max(0, ...b.rows.map((r) => r.length)) > 11 ? "lots" : ""].filter(Boolean).join(" ");
         const rows = b.rows.map((r, ri) => `<tr>${r.map((c, ci) => {
@@ -1626,7 +1642,7 @@ thead,tbody>tr:first-child{break-after:avoid}figure.cap{break-after:avoid}
 figure img,figure video,figure.art>svg{max-height:85vh;object-fit:contain}
 figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[style]>img{max-height:calc(${100 * PAPER_CAP.asked}vh*var(--w,1))}
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
-pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
 export const DOC_CSS = `
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
@@ -1646,21 +1662,22 @@ code{font:0.92em ui-monospace,Menlo,Consolas,monospace;background:#f1f2f5;paddin
 table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #d8dde6;padding:6px 9px;text-align:start;vertical-align:top}
 .long{overflow-wrap:anywhere}th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
 hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
-ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done{color:#6b7280;text-decoration:line-through}
+ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done>span{color:#4f5666;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
 nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}
-details{margin:6px 0}summary{cursor:pointer}a{color:#2a5bd7}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
+details{margin:6px 0}summary{cursor:pointer}a{color:#2a52c2}.back{text-decoration:none}details.nums{margin:6px 0 0;font-size:10pt}details.nums summary{color:#4a5468}details.nums table{width:auto;min-width:50%;margin:6px 0}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
 hr.pagebreak{border-top-style:dashed}
 @media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0 1px}${PRINT_BREAKS}}
 `;
 
+// (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
 export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "" } = {}) {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${escHtml(title)}</title>
+<html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>${DOC_CSS}</style>${head}</head>
 <body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
-${docHtml(blocks, { assetUrl, art: { pageWidth: wide ? 1040 : 640, ...art } })}
+${docHtml(blocks, { assetUrl, page: true, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>
 `;
 }

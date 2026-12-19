@@ -7,12 +7,14 @@
 
 import { dict } from "./own.js";
 
+// Series colours stand 3 to 1 or more on the card, in both themes (test/contrast.test.mjs).
+
 const P = (ground, card, text, muted, border, good, warning, bad, charts) => ({ ground, card, text, muted, border, good, warning, bad, charts });
 
 export const DEFAULT_LOOK = {
   system: { name: "Default look" },
   light: P("#f6f8fc", "#ffffff", "#152038", "#5b6886", "#dbe4f3", "#1a7f37", "#8a5a00", "#c2334a",
-    ["#2f6fe4", "#f07c38", "#16a394", "#e5a50a", "#7b61ff", "#4fb3f6", "#d0405a", "#8a96b0"]),
+    ["#2f6fe4", "#ee6b1d", "#16a394", "#be8908", "#7b61ff", "#0f97f3", "#d0405a", "#8592ad"]),
   dark: P("#0e1422", "#151d30", "#e5ebf9", "#9aa7c4", "#26314a", "#3fbf64", "#e0a63a", "#ff7189",
     ["#6f93ff", "#ff9a5c", "#3cc7b6", "#f2c14e", "#a08fff", "#6cc3fa", "#ff7189", "#9aa7c4"]),
 };
@@ -22,21 +24,21 @@ export const LOOKS = [
   {
     system: { name: "Harbor" }, note: "Deep blues on a cool white",
     light: P("#f2f6fd", "#ffffff", "#0f1d3a", "#566581", "#d6e0f2", "#11795a", "#8a5a00", "#b8304a",
-      ["#1d4ed8", "#3d6df2", "#60a5fa", "#0e7490", "#93c5fd", "#6366f1", "#94a3b8", "#1e3a8a"]),
+      ["#1d4ed8", "#4b86f5", "#0d9bdc", "#0e7490", "#8b7ff5", "#6366f1", "#8293ac", "#1e3a8a"]),
     dark: P("#0a1222", "#121c33", "#e6edfb", "#93a3c2", "#24304b", "#34c58a", "#e3a93f", "#ff7a90",
       ["#6f93ff", "#4f86ff", "#93c5fd", "#38bdf8", "#bfdbfe", "#a5b4fc", "#94a3b8", "#3b82f6"]),
   },
   {
     system: { name: "Iris" }, note: "Purples and indigo on lilac paper",
     light: P("#f6f4fe", "#ffffff", "#1e1838", "#655d86", "#e3def5", "#1f7a4d", "#8a5a00", "#b4305a",
-      ["#7b61ff", "#5b4bd6", "#b197fc", "#3d6df2", "#d0bfff", "#9b5de5", "#a5a1c2", "#4c1d95"]),
+      ["#7b61ff", "#5b4bd6", "#b872dd", "#3d6df2", "#c9579c", "#9b5de5", "#928db5", "#4c1d95"]),
     dark: P("#110e20", "#1b1730", "#ece9fb", "#a59fc4", "#2e2848", "#40c37e", "#e3a93f", "#ff7aa0",
       ["#a08fff", "#8b7bff", "#cdb8ff", "#6f93ff", "#e2d6ff", "#c084fc", "#a5a1c2", "#7c3aed"]),
   },
   {
     system: { name: "Sky" }, note: "Sky and baby blue, light and airy",
     light: P("#f0f8ff", "#ffffff", "#0c2236", "#557089", "#d3e6f5", "#12805c", "#8a5a00", "#b8304a",
-      ["#0ea5e9", "#4fb3f6", "#0369a1", "#38bdf8", "#7dd3fc", "#3d6df2", "#94b8d0", "#0c4a6e"]),
+      ["#0d9bdc", "#5b8def", "#0369a1", "#12a0a0", "#8a80e8", "#3d6df2", "#6498bb", "#0c4a6e"]),
     dark: P("#08141f", "#0f1f2e", "#e4f1fb", "#93acc2", "#1f3346", "#38c690", "#e3a93f", "#ff7a90",
       ["#38bdf8", "#6cc3fa", "#0ea5e9", "#7dd3fc", "#bae6fd", "#6f93ff", "#94b8d0", "#22d3ee"]),
   },
@@ -44,10 +46,10 @@ export const LOOKS = [
 
 export const CHART_PALETTES = dict({
   Default: null,
-  Ocean: { light: ["#1d4ed8", "#0ea5e9", "#14b8a6", "#6366f1", "#60a5fa", "#0e7490", "#93c5fd", "#334155"], dark: ["#6f93ff", "#38bdf8", "#2dd4bf", "#a5b4fc", "#93c5fd", "#22d3ee", "#bfdbfe", "#94a3b8"] },
-  Violet: { light: ["#7b61ff", "#c026d3", "#3d6df2", "#9b5de5", "#e879f9", "#6366f1", "#a5a1c2", "#4c1d95"], dark: ["#a08fff", "#e879f9", "#6f93ff", "#c084fc", "#f0abfc", "#a5b4fc", "#a5a1c2", "#8b5cf6"] },
-  Bright: { light: ["#2f6fe4", "#f07c38", "#16a394", "#e5a50a", "#d0405a", "#7b61ff", "#4fb3f6", "#8a96b0"], dark: ["#6f93ff", "#ff9a5c", "#3cc7b6", "#f2c14e", "#ff7189", "#a08fff", "#6cc3fa", "#9aa7c4"] },
-  Muted: { light: ["#4a6fa5", "#c08552", "#5f9e8f", "#b5964a", "#8a6fb0", "#6a9fc0", "#b0606f", "#8892a6"], dark: ["#7d9fd0", "#d9a275", "#7fbfae", "#d4b66c", "#ab92d2", "#8fbedc", "#d0808e", "#a3adc2"] },
+  Ocean: { light: ["#1d4ed8", "#0d9bdc", "#12a494", "#6366f1", "#4b86f5", "#0e7490", "#8b7ff5", "#334155"], dark: ["#6f93ff", "#38bdf8", "#2dd4bf", "#a5b4fc", "#93c5fd", "#22d3ee", "#bfdbfe", "#94a3b8"] },
+  Violet: { light: ["#7b61ff", "#c026d3", "#3d6df2", "#9b5de5", "#e152f7", "#6366f1", "#928db5", "#4c1d95"], dark: ["#a08fff", "#e879f9", "#6f93ff", "#c084fc", "#f0abfc", "#a5b4fc", "#a5a1c2", "#8b5cf6"] },
+  Bright: { light: ["#2f6fe4", "#ee6b1d", "#16a394", "#be8908", "#d0405a", "#7b61ff", "#0f97f3", "#8592ad"], dark: ["#6f93ff", "#ff9a5c", "#3cc7b6", "#f2c14e", "#ff7189", "#a08fff", "#6cc3fa", "#9aa7c4"] },
+  Muted: { light: ["#4a6fa5", "#c08552", "#5f9e8f", "#ac8f46", "#8a6fb0", "#5f98bb", "#b0606f", "#8892a6"], dark: ["#7d9fd0", "#d9a275", "#7fbfae", "#d4b66c", "#ab92d2", "#8fbedc", "#d0808e", "#a3adc2"] },
 });
 export const PAGE_COLORS = dict({
   Default: null,
@@ -163,7 +165,11 @@ body{margin:0;font-family:var(--font-anthropic-sans);font-size:var(--cds-font-si
 .dash-skeleton::after{content:"";position:absolute;inset:0;border-radius:4px;background:linear-gradient(90deg,var(--dash-skel-a),var(--dash-skel-b),var(--dash-skel-a));background-size:200% 100%;animation:dash-skel 1.3s ease-in-out infinite}
 span.dash-skeleton,b.dash-skeleton,strong.dash-skeleton,em.dash-skeleton{display:inline-block;min-width:3em}
 @keyframes dash-skel{0%{background-position:100% 0}100%{background-position:-100% 0}}
-@media (prefers-reduced-motion:reduce){.dash-skeleton::after{animation:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important}.dash-skeleton::after{animation:none!important}}
+[data-oa-own]:focus{outline:none}
+html.oa-keys [data-oa-own]:focus,.oa-bar button:focus-visible,.oa-pin:focus-visible,.oa-numbers :focus-visible{outline:2px solid var(--oa-accent)!important;outline-offset:2px;border-radius:4px}
+html.oa-keys td[data-oa-own]:focus,html.oa-keys th[data-oa-own]:focus{outline-offset:-2px}
+.oa-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [data-dash-source-state="refreshing"],[data-dash-source-state="stale"]{opacity:.55;transition:opacity .2s}
 html.oa-sources .oa-fig,html.oa-pencil .oa-fig{text-decoration:underline dotted;text-decoration-color:var(--color-fg-muted);text-underline-offset:var(--dash-underline-gap,4px);text-decoration-thickness:1px;cursor:pointer}
 html.oa-sources .oa-fig:hover{text-decoration-style:solid}
@@ -186,6 +192,17 @@ html.oa-pencil .oa-edit span[data-draw],html.oa-pencil .oa-edit b[data-draw],htm
 .oa-bar button:hover{background:rgba(61,109,242,.1)}
 .oa-pin{position:absolute;z-index:2147482990;width:24px;height:24px;display:grid;place-items:center;border-radius:12px 12px 12px 3px;border:0;background:var(--oa-accent);color:#fff;box-shadow:0 2px 8px rgba(21,32,56,.25);cursor:pointer;padding:0}
 .oa-pin.agent{background:#7b61ff}
+.oa-numbers{position:absolute;z-index:2147483002;box-sizing:border-box;padding:10px 12px 12px;background:var(--oa-ui-bg);color:var(--oa-ui-ink);border-radius:12px;box-shadow:0 8px 28px rgba(21,32,56,.2),0 0 0 1px rgba(21,32,56,.1);font:400 13px/1.4 "Public Sans",system-ui,sans-serif}
+.oa-numbers-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:6px}
+.oa-numbers-h strong{flex:1 1 140px;font-weight:600}
+.oa-numbers button{height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:inherit;font:inherit;cursor:pointer}
+.oa-numbers button:hover{background:rgba(61,109,242,.1)}
+.oa-numbers-t{max-height:min(60vh,420px);overflow:auto}
+.oa-numbers table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.oa-numbers th,.oa-numbers td{padding:5px 8px;text-align:left;font-weight:400;border-bottom:1px solid rgba(128,140,165,.3)}
+.oa-numbers thead th{font-weight:600}
+.oa-numbers p{margin:6px 0 0;opacity:.75}
+@media (max-height:480px){.oa-numbers-t{max-height:none}}
 .oa-pin svg{width:13px;height:13px}
 html.oa-embed #dash-root{min-height:0}
 html.oa-embed body{background:transparent}
@@ -193,5 +210,5 @@ html.oa-embed body{background:transparent}
 html.oa-print .oa-print-foot{display:block}
 html.oa-print [data-oa-wrong]::after{display:none}html.oa-print [data-oa-wrong]{text-decoration:none!important}
 html.oa-print #dash-root{min-height:0}
-@media print{.oa-sel,.oa-bar,.oa-pin,[data-oa-wrong]::after{display:none!important}[data-oa-wrong]{text-decoration:none!important}html,body{background:var(--color-bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{.oa-sel,.oa-bar,.oa-pin,.oa-numbers,[data-oa-wrong]::after{display:none!important}[data-oa-wrong]{text-decoration:none!important}html,body{background:var(--color-bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `;

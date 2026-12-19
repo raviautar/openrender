@@ -4,9 +4,12 @@
 // The panel stands over the page, not in the doc's editable words; the block keeps room for it. Everything typed goes
 // into the block at once (one undo step for each pause, as with words), and what an agent changes in the block while it
 // is open shows here too.
+//
+// For someone who can't see it: a chart, a diagram or a picture the arrows come to is said, with what Return does. In a doc that
+// can only be read, and while suggesting, Return on a chart shows its numbers as a plain table.
 
-import { icon, esc, toast, openMenu, glide } from "./ui.js";
-import { readArt, writeArt, csvOf, isArt, artAlt, columnNumbers, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName } from "./doc-art.js";
+import { icon, esc, toast, openMenu, glide, say } from "./ui.js";
+import { readArt, writeArt, csvOf, isArt, artAlt, columnNumbers, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName, artTable, tableHtml } from "./doc-art.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
 
@@ -26,7 +29,7 @@ const SIZES = [[0, "Full width"], [75, "Large"], [50, "Medium"], [33, "Small"]];
 const MAX_ROWS = 200;
 const one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
-// ctx: {E, stage, page: {readOnly(), suggesting(), comment(bid), menu(bid, anchor)}}
+// ctx: {E, stage, page: {readOnly(), suggesting(), comment(bid), menu(bid, anchor), describe(bid): a picture's description}}
 export function initDocArt(ctx) {
   const { E, stage, page } = ctx;
   const root = E.root;
@@ -38,18 +41,20 @@ export function initDocArt(ctx) {
 
   // ---------- picking a block
 
-  // The chart or diagram that is selected on its own, by its id; null when the caret is anywhere else.
-  function picked() {
-    if (tapped) return isArt(E.byId(tapped)) ? tapped : null;
+  const isPic = (b) => b?.type === "image", pickable = (b) => isArt(b) || isPic(b);
+  // The chart or diagram that is selected on its own, by its id; null when the caret is anywhere else. any: or a picture.
+  function picked(any = false) {
+    const ok = (b) => isArt(b) || (any && isPic(b));
+    if (tapped) return ok(E.byId(tapped)) ? tapped : null;
     const s = getSelection();
     if (!s.rangeCount || s.isCollapsed) return null;
     const sel = E.getSel();
-    if (!sel || !isArt(E.byId(sel.a.bid))) return null;
+    if (!sel || !ok(E.byId(sel.a.bid))) return null;
     const i = E.indexOf(sel.a.bid), j = E.indexOf(sel.f.bid);
     return j === i || (j === i + 1 && sel.f.off === 0 && !sel.f.cell) ? sel.a.bid : null;
   }
   function mark() {
-    const id = P?.id || picked();
+    const id = P?.id || picked(true);
     for (const el of root.querySelectorAll(":scope > .blk.picked")) if (el.dataset.bid !== id) el.classList.remove("picked");
     if (id) E.els.get(id)?.classList.add("picked");
   }
@@ -57,6 +62,14 @@ export function initDocArt(ctx) {
     if (finger) { tapped = id; if (root.contains(document.activeElement)) document.activeElement.blur(); getSelection().removeAllRanges(); }
     else { tapped = null; if (!E.readOnly) root.focus({ preventScroll: true }); E.setSel({ bid: id, off: 0 }); }
     mark();
+  }
+  // The arrows came to it: what it is, and what can be done with it.
+  function come(b) {
+    pick(b.id);
+    E.els.get(b.id)?.scrollIntoView({ block: "nearest" });
+    const has = (s) => !!E.els.get(b.id)?.querySelector(`.art-mark[data-${s}]`), marks = (has("thread") ? " It has a comment." : "") + (has("sg") ? " A change to it is suggested." : "");
+    const locked = E.readOnly || page.readOnly?.() || page.suggesting?.(), what = isPic(b) ? `${b.video ? "Video" : "Picture"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : " without a description"}` : artAlt(b);
+    say(`${what.replace(/([^.!?…])$/, "$1.")}${marks}${!locked ? ` Return to ${isPic(b) ? "describe it" : "change it"}.` : artTable(b) ? " Return for its numbers." : ""}`);
   }
   document.addEventListener("selectionchange", () => { if (tapped && getSelection().rangeCount && root.contains(getSelection().anchorNode)) tapped = null; mark(); });
 
@@ -74,6 +87,7 @@ export function initDocArt(ctx) {
     if (!el || !x) return;
     e.preventDefault(); e.stopPropagation();
     if (x === "edit") open(el.dataset.bid);
+    if (x === "numbers") numbers(el.dataset.bid, e.target.closest("[data-x]"));
     if (x === "more") { tapped = touch.matches ? el.dataset.bid : tapped; page.menu(el.dataset.bid, e.target.closest("[data-x]")); }
   }, true);
   root.addEventListener("dblclick", (e) => {
@@ -92,15 +106,16 @@ export function initDocArt(ctx) {
     if (!b) return false;
     if (words(b)) E.caret(b.id, d < 0 ? plainOf(b).length : 0);
     else if (b.type === "table") E.caret(b.id, 0, d < 0 ? [b.rows.length - 1, 0] : [0, 0]);
+    else if (pickable(b)) come(b);
     else E.setSel({ bid: b.id, off: 0 });
     return true;
   }
   // The keys on a picked block, and the arrows that go to one. True: done here (the editor asks first).
   function key(e) {
     if (e.isComposing || e.keyCode === 229) return false;
-    const id = picked(), mod = e.metaKey || e.ctrlKey || e.altKey;
+    const id = picked(true), mod = e.metaKey || e.ctrlKey || e.altKey;
     if (id) {
-      if ((e.key === "Enter" && !mod && !e.shiftKey) || e.key === "F2") { e.preventDefault(); open(id); return true; }
+      if ((e.key === "Enter" && !mod && !e.shiftKey) || e.key === "F2") { e.preventDefault(); enter(id); return true; }
       if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); E.removeBlock(id); return true; }
       if (!mod && !e.shiftKey && /^Arrow/.test(e.key)) { e.preventDefault(); step(id, /Up|Left/.test(e.key) ? -1 : 1); return true; }
       if (e.key === "Escape") { e.preventDefault(); if (!step(id, 1)) step(id, -1); return true; }
@@ -115,7 +130,7 @@ export function initDocArt(ctx) {
     if (!words(b)) return false;
     let i = E.indexOf(b.id) + d;
     while (E.blocks[i] && !shown(E.blocks[i])) i += d;
-    if (!isArt(E.blocks[i])) return false;
+    if (!pickable(E.blocks[i])) return false;
     if (/Left|Right/.test(e.key)) { if (s.a.off !== (d < 0 ? 0 : plainOf(b).length)) return false; }
     else {
       const tx = E.els.get(b.id)?.querySelector(":scope > .tx"), cr = E.caretRect(), box = tx?.getBoundingClientRect();
@@ -123,13 +138,18 @@ export function initDocArt(ctx) {
       if (!cr || !box || (d < 0 ? cr.top - box.top >= lh * 0.9 : box.bottom - cr.bottom >= lh * 0.9)) return false;
     }
     e.preventDefault();
-    pick(E.blocks[i].id);
-    E.els.get(E.blocks[i].id)?.scrollIntoView({ block: "nearest" });
+    come(E.blocks[i]);
     return true;
+  }
+  function enter(id) {
+    const b = E.byId(id);
+    if (isPic(b)) { if (!E.held("describe the picture")) page.describe?.(id); }
+    else if (page.suggesting?.() && artTable(b)) numbers(id);
+    else open(id);
   }
   // The same from a keyboard that sends no keys (a phone's), and the clipboard.
   root.addEventListener("beforeinput", (e) => {
-    const id = picked();
+    const id = picked(true);
     if (!id || e.inputType === "historyUndo" || e.inputType === "historyRedo") return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (/^delete/.test(e.inputType)) E.removeBlock(id);
@@ -145,6 +165,21 @@ export function initDocArt(ctx) {
       e.clipboardData.setData("application/x-oa-doc", md);
       if (type === "cut") E.removeBlock(b.id);
     }, true);
+  }
+
+  // Its numbers as a plain table, to go through cell by cell. back: the button it was opened with.
+  function numbers(id, back = null) {
+    const b = E.byId(id), t = isArt(b) && artTable(b);
+    if (!t) return;
+    const d = document.createElement("dialog");
+    d.className = "oa-dialog art-numbers";
+    d.setAttribute("aria-labelledby", "art-numbers-title");
+    d.innerHTML = `<div class="sh-head"><h2 id="art-numbers-title">${esc(artName(b))}: the numbers</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div><div class="an-table" tabindex="0" role="region" aria-label="The numbers">${tableHtml(t)}</div>`;
+    document.body.append(d);
+    d.addEventListener("click", (e) => { if (e.target === d || e.target.closest(".sh-close")) d.close(); });
+    d.addEventListener("close", () => { d.remove(); if (back?.isConnected) back.focus(); else if (isArt(E.byId(id))) pick(id); });
+    d.showModal();
+    d.querySelector(".an-table").focus();
   }
 
   // ---------- changing it
@@ -447,12 +482,14 @@ export function initDocArt(ctx) {
   // What the block's menu (doc-bars.js) lists for a chart or a diagram.
   function menuItems(id) {
     const b = E.byId(id), a = readArt(b), ro = E.readOnly || page.readOnly?.();
-    if (ro) return [{ label: "Copy as picture", icon: "image", onSelect: () => copyPicture(id) }];
+    const table = artTable(b) ? [{ label: "Show the numbers", icon: "list", onSelect: () => numbers(id) }] : [];
+    if (ro) return [...table, { label: "Copy as picture", icon: "image", onSelect: () => copyPicture(id) }];
     return [
       { label: b.type === "chart" ? "Edit data" : "Edit code", icon: "edit", onSelect: () => open(id) },
       ...(b.type === "chart" ? [{ label: "Kind of chart", iconHtml: KIND_ICONS[a.type], items: CHART_KINDS.map((k) => ({ label: kindName(k), iconHtml: KIND_ICONS[k], checked: !a.kind && a.type === k, onSelect: () => { if (edit((x) => setKind(x, k), { id, now: true }) && P) kinds(); } })) }] : []),
       { label: "Size", icon: "expand", items: SIZES.map(([w, label]) => ({ label, checked: a.width === w, onSelect: () => setWidth(id, w || 100) })) },
       { label: a.caption ? "Edit caption" : "Add a caption", icon: "text", onSelect: () => open(id, "caption") },
+      ...table,
       { label: "Copy as picture", icon: "image", onSelect: () => copyPicture(id) },
     ];
   }

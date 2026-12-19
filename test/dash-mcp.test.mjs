@@ -119,13 +119,14 @@ test("the report: nobody open, then what the page reported, with where", async (
   await api("POST", `/api/artifacts/${id}/dash/report`, { hello: true });
   const seq = (await api("GET", `/api/artifacts/${id}/dash/report?wait=0`)).seq;
   await api("POST", `/api/artifacts/${id}/dash/report`, {
-    seq, check: { state: "failed", page: [{ what: "drawing chart threw: x is undefined", where: "data-draw=\"chart\" in #card-km" }] },
+    seq, check: { state: "failed", page: [{ what: "drawing chart threw: x is undefined", where: "data-draw=\"chart\" in #card-km" }], hints: [{ what: "a field without a name", where: "#q" }] },
     runs: { sources: { rides: { status: "ok", rows: 3 } }, errors: [], marks: [] },
     page: { html: "<h1>Club rides</h1>", width: 1200 },
   });
   const r = await C.ok("get_dashboard_report", { id, wait_s: 1, page: true });
   assert.match(r, /check: failed/);
   assert.match(r, /drawing chart threw: x is undefined \(where: data-draw="chart" in #card-km\)/);
+  assert.match(r, /hints \(the check doesn't fail on these; .*\n  - a field without a name \(where: #q\)/);
   assert.match(r, /rides: ok, 3 rows/);
   assert.match(r, /<h1>Club rides<\/h1>/);
 });

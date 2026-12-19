@@ -88,7 +88,7 @@ Settings first, an empty line, then the numbers as CSV: labels in the first colu
 
 - `type` is bar (upright), column (bars across, for long names), stacked, line, area, pie or scatter. A pie shows the first series. In a scatter the first column is x: numbers, or dates as 2026-01-31.
 - `line: Target` draws that column as a line over the bars (bar and stacked): a target, last year. Several: `line: Target, Last year`.
-- Put the point in the title ("Signups doubled since January"), the source in the caption. `alt` is what a screen reader and Word say; leave it out and the numbers are read.
+- Put the point in the title ("Signups doubled since January"), the source in the caption. `alt` is what a screen reader and Word say first: the point, in a sentence. Highest, lowest and last are always read after it from the numbers, so leave those out.
 - Write numbers plainly: `1200`, `$1200`, `12%`. A name or a number with a comma in it goes in quotes (`"1,200"`). The first row names every column, the labels' too.
 - A chart has one scale: percents beside amounts lie flat on zero, so give them a chart of their own. Nor can a pie show a number below zero.
 - `width: 60` makes it 60% of the page's width. About 16 names along the bottom all show (at a slant when they're long); of more, some are left out, never the first or the last.

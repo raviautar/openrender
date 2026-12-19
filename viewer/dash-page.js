@@ -36,6 +36,11 @@ export function freeId(name, datasets = {}) {
   return id;
 }
 
+// ---------- the scripts in the page's frame that are the dashboard's own
+
+// chart-say.js is a module here and for docs; the frame runs plain scripts, so there its exports are one object.
+export const frameScript = (say, runtime, read) => `window.__oaSay = (() => {\n${say.replace(/^export /gm, "")}\nreturn { chartSays, chartRows, sayNumber, sayShown };\n})();\n${runtime}\n${read}`;
+
 // ---------- a look with its fonts in it, for a page that is opened away from this server
 
 // read(address) -> a data: address, or null when the font can't be read (its rule goes then, and the next font of the

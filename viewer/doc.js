@@ -7,7 +7,7 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
+import { api, icon, esc, toast, say, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -57,15 +57,15 @@ export async function startDoc(A, ctx) {
   const stage = document.createElement("main");
   stage.id = "doc-stage";
   stage.innerHTML = `
-    <nav class="doc-outline-pinned" aria-label="Outline" hidden></nav>
+    <nav class="doc-outline-pinned" aria-label="Tabs and outline" hidden></nav>
     <div class="doc-wrap">
       <div class="doc-page">
         <div class="doc-version-bar" hidden></div>
-        <h1 class="doc-title" contenteditable="true" spellcheck="true" data-ph="Title" aria-label="Title"></h1>
+        <h1 class="doc-title" contenteditable="${!A.readOnly}" spellcheck="true" data-ph="Title" aria-description="The doc’s title"></h1>
         <div class="doc-editor"></div>
-        <div class="doc-version" hidden></div>
+        <div class="doc-version" role="document" tabindex="0" aria-label="Earlier version" hidden></div>
       </div>
-      <div class="doc-margin" aria-label="Comments and suggestions"></div>
+      <div class="doc-margin" role="region" aria-label="Comments and suggestions"></div>
     </div>`;
   document.body.insertBefore(stage, $("#toolbar"));
   // On a phone, two fingers zoom the words (they wrap again to fit) or, on an image, into the image (pinch.js); the
@@ -73,7 +73,7 @@ export async function startDoc(A, ctx) {
   noPageZoom();
   pinchPage({ scroller: stage, page: stage.querySelector(".doc-page") });
   const left = $(".subbar .left"), right = $(".subbar .right");
-  left.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="doc-outline-btn" aria-label="Outline" aria-haspopup="dialog" data-tip="Outline and tabs" data-tip-pos="right">${DI.toc}</button>`);
+  left.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="doc-outline-btn" aria-label="Tabs and outline" aria-haspopup="dialog" aria-expanded="false" data-tip="Tabs and outline" data-tip-pos="right">${DI.toc}</button>`);
   right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode">${icon("edit", 15)}<span>Editing</span>${icon("down", 12)}</button>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="doc-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
 
@@ -90,18 +90,18 @@ export async function startDoc(A, ctx) {
   D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
 
   const E = createEditor(stage.querySelector(".doc-editor"), {
-    art: true, onDrawn: () => art.drawn(),
+    readOnly: !!A.readOnly, art: true, onDrawn: () => art.drawn(),
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
-    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); },
+    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
       if (bars.slashKey(e) || at.key(e) || art.key(e) || keys.key(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
-      if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
+      if (mod && e.altKey && !e.shiftKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
     },
@@ -146,7 +146,7 @@ export async function startDoc(A, ctx) {
   });
 
   // Charts and diagrams: picked, edited and resized in the page (doc-art-panel.js).
-  const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, menu: (bid, anchor) => bars.blockMenu(bid, anchor) } });
+  const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
   const comment = (bid = art.picked()) => side.startComment(bid);
 
   const side = initDocSide({
@@ -158,7 +158,7 @@ export async function startDoc(A, ctx) {
   });
 
   // "@" and ":" in the words (doc-at.js).
-  const keys = initDocKeys({ E, bars, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", get art() { return art; }, toast } });
+  const keys = initDocKeys({ E, bars, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", get art() { return art; }, toast, hideComments: () => hideComments() } });
   const at = initDocAt({ E, id: A.id, page: { tabs: () => D.info.tabs, tab: () => D.tab, people: () => side.people(), readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest" } });
 
   let sideTimer = null;
@@ -214,10 +214,16 @@ export async function startDoc(A, ctx) {
   function showTitle() {
     if (document.activeElement === titleEl) return;
     titleEl.textContent = due || (A.title === DEFAULT_TITLE ? "" : A.title);
-    titleEl.classList.toggle("empty", !titleEl.textContent);
+    noteEmpty();
+  }
+  // Called "Title" only while there is nothing in it: a name would be read in place of the words.
+  function noteEmpty() {
+    const empty = !titleEl.textContent.trim();
+    titleEl.classList.toggle("empty", empty);
+    if (empty) titleEl.setAttribute("aria-label", "Title"); else titleEl.removeAttribute("aria-label");
   }
   titleEl.addEventListener("input", () => {
-    titleEl.classList.toggle("empty", !titleEl.textContent.trim());
+    noteEmpty();
     clearTimeout(titleTimer);
     titleTimer = setTimeout(saveTitle, 500);
   });
@@ -383,12 +389,22 @@ export async function startDoc(A, ctx) {
   saved.className = "doc-saved";
   // On the right, after the free space: coming and going it moves nothing (beside the title it pushed ⋯ and + about).
   ($(".topbar .spacer") || $(".topbar .title-wrap")).after(saved);
-  let savedTimer = null;
+  let savedTimer = null, missed = false;
   function setSaved(t) {
     saved.textContent = t;
     saved.classList.toggle("waiting", !!t && !/^Sav/.test(t));      // the words that matter on a phone's one bar
+    // (That it didn't save is said by its toast; that it is saved after all only here.)
+    if (missed && t === "Saved") say("Saved");
+    missed = t === "Not saved" || (missed && t !== "Saved");
     clearTimeout(savedTimer);
     if (t === "Saved") savedTimer = setTimeout(() => { saved.textContent = ""; }, 1500);
+  }
+
+  // Someone typing elsewhere is said once for a run of changes. What an agent changed is said by agent-live.js.
+  let othersAt = 0;
+  function sayOthers() {
+    if (Date.now() - othersAt > 30000) say("Changed by someone else");
+    othersAt = Date.now();
   }
 
   // A change made elsewhere: the agent, the CLI, a file written on disk, another window.
@@ -406,6 +422,7 @@ export async function startDoc(A, ctx) {
     if (owning) { if (evt.hash) came.push(evt.hash); return; }          // own() fetches it
     if (evt.hash && evt.hash === sync.baseHash) return;
     await sync.pull(tab);
+    if (evt.by === "person") sayOthers();
   }
 
   // ---------- pictures and videos
@@ -430,7 +447,7 @@ export async function startDoc(A, ctx) {
   // ---------- the outline: tabs and their headings
 
   const outlineBtn = $("#doc-outline-btn"), pinned = stage.querySelector(".doc-outline-pinned");
-  let outlineCard = null, outlineTimer = null, expanded = new Set();
+  let outlineCard = null, outlineFrom = null, outlineTimer = null, expanded = new Set();
   const outlineSoon = (ms = 250) => { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, ms); };
   let showOnPage = false;
   try { showOnPage = localStorage.getItem("oa-doc-outline") === "1"; } catch {}
@@ -447,18 +464,22 @@ export async function startDoc(A, ctx) {
     if (first && first.level === 1 && A.title && first.text.trim() === A.title.trim() && (t.id !== D.tab || E.blocks[0]?.type === "h1")) hs = hs.slice(1);
     return hs;
   }
+  // The tabs are one list and the headings of a tab another; to the eye each tab's headings stand under it (order, doc.css).
+  // Each list is one stop for Tab, the arrows go along it.
   function outlineHtml(inCard) {
-    const rows = D.info.tabs.map((t) => {
+    let heads = "";
+    const rows = D.info.tabs.map((t, k) => {
       const cur = t.id === D.tab;
       const open = cur || expanded.has(t.id);
       const hs = headsOf(t);
-      return `<div class="ol-tab${cur ? " cur" : ""}" data-tab="${esc(t.id)}">
-          <button type="button" class="ol-exp${open ? " open" : ""}" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
-          <button type="button" class="ol-name" title="${esc(t.title)}">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
-          <button type="button" class="icon-btn ol-more" aria-label="Tab options" aria-haspopup="menu">${icon("more", 14)}</button>
-        </div>${open ? hs.map((h) => `<button type="button" class="ol-h l${h.level}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}" title="${esc(h.text || "")}">${esc(h.text || "Untitled")}</button>`).join("") : ""}`;
+      if (open && hs.length) heads += `<ul role="list" aria-label="Headings in ${esc(t.title)}" style="order:${k}">${hs.map((h, n) => `<li><button type="button" class="ol-h l${h.level}" tabindex="${n ? -1 : 0}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}" aria-label="${esc(h.text || "Untitled")}, level ${h.level}" title="${esc(h.text || "")}">${esc(h.text || "Untitled")}</button></li>`).join("")}</ul>`;
+      return `<div class="ol-tab${cur ? " cur" : ""}" role="none" style="order:${k}" data-tab="${esc(t.id)}">
+          <button type="button" class="ol-exp${open ? " open" : ""}" tabindex="-1" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
+          <button type="button" class="ol-name" role="tab" aria-selected="${cur}" tabindex="${cur ? 0 : -1}" title="${esc(t.title)}">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
+          <button type="button" class="icon-btn ol-more" tabindex="-1" aria-label="Options for ${esc(t.title)}" aria-haspopup="menu">${icon("more", 14)}</button>
+        </div>`;
     }).join("");
-    return `${rows}<button type="button" class="ol-new">${icon("plus", 14)}New tab…</button>
+    return `<div class="ol-list"><div role="tablist" aria-orientation="vertical" aria-label="Tabs">${rows}</div>${heads}</div><button type="button" class="ol-new">${icon("plus", 14)}New tab…</button>
       ${inCard ? `<hr><label class="ol-pin"><span>Show on page</span><input type="checkbox" role="switch" ${showOnPage ? "checked" : ""}></label>` : ""}`;
   }
   function wireOutline(el) {
@@ -466,12 +487,33 @@ export async function startDoc(A, ctx) {
       const t = e.target;
       const tabEl = t.closest("[data-tab]");
       if (t.closest(".ol-exp")) { const id = tabEl.dataset.tab; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderOutline(); return; }
-      if (t.closest(".ol-name")) { closeOutline(); if (tabEl.dataset.tab !== D.tab) await openTab(tabEl.dataset.tab, { restore: true }); return; }
+      if (t.closest(".ol-name")) { await goTo(tabEl.dataset.tab, null, !e.detail || !touchScreen()); return; }
       if (t.closest(".ol-more")) { tabMenu(t.closest(".ol-more"), tabEl.dataset.tab); return; }
-      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); closeOutline(); if (b.dataset.tab !== D.tab) await openTab(b.dataset.tab); jumpTo(b.dataset.slug); return; }
+      if (t.closest(".ol-h")) { const b = t.closest(".ol-h"); await goTo(b.dataset.tab, b.dataset.slug, !e.detail || !touchScreen()); return; }
       if (t.closest(".ol-new")) { newTab(); return; }
     });
-    el.querySelector(".ol-pin input")?.addEventListener("change", (e) => { setPinned(e.target.checked); });
+    el.addEventListener("change", (e) => { if (e.target.closest(".ol-pin")) setPinned(e.target.checked); });
+    el.addEventListener("keydown", (e) => {
+      const on = e.target.closest(".ol-name, .ol-h");
+      if (!on || menuOpen()) return;
+      const list = [...on.closest('[role="tablist"], ul').querySelectorAll(".ol-name, .ol-h")], i = list.indexOf(on), n = list.length;
+      const to = list[{ ArrowDown: (i + 1) % n, ArrowUp: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key]], tid = on.matches(".ol-name") && on.closest("[data-tab]").dataset.tab;
+      if (to) { for (const x of list) x.setAttribute("tabindex", x === to ? "0" : "-1"); to.focus(); }
+      else if (tid && e.key === "F2") { if (!E.held("rename a tab")) renameTab(tid); }
+      else if (tid && (e.key === "Delete" || e.key === "Backspace")) deleteTab(tid);
+      else if (tid && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) tabMenu(null, tid, on.getBoundingClientRect());
+      else return;
+      e.preventDefault();
+    });
+  }
+  // To a tab, or to a heading in one. write: the typing goes there too, with the caret at the heading or where it was (not for
+  // a finger: the phone's keyboard would come up); until the tab is there the focus is on the button that has the list.
+  async function goTo(tab, s, write) {
+    if (outlineCard && write) outlineBtn.focus();
+    closeOutline();
+    if (tab !== D.tab && !await openTab(tab, { restore: !s })) return;
+    if (write) { E.focus(); if (!s) say(`Tab ${D.info.tabs.find((t) => t.id === D.tab)?.title || ""}`); }
+    if (s) jumpTo(s);
   }
   // A tab whose first block is a # heading that repeats the doc's title (what agents write) shows the title once:
   // the heading takes the title's place and size.
@@ -486,13 +528,26 @@ export async function startDoc(A, ctx) {
     dupTitle();
     // A doc with more than one tab says which tab you're in, beside the outline button that lists them.
     const many = D.info.tabs.length > 1, cur = D.info.tabs.find((t) => t.id === D.tab);
+    outlineBtn.setAttribute("aria-label", `Tabs and outline, ${cur?.title || ""}`);
     outlineBtn.classList.toggle("with-tab", many);
     outlineBtn.innerHTML = DI.toc + (many ? `<span class="ob-tab">${esc(cur?.title || "")}</span>${icon("down", 12)}` : "");
-    if (outlineCard) { outlineCard.innerHTML = outlineHtml(true); }
+    if (outlineCard) drawOutline(outlineCard, outlineHtml(true));
     pinned.hidden = !showOnPage;
     document.body.classList.toggle("doc-outline-on", showOnPage);
-    if (showOnPage) pinned.innerHTML = outlineHtml(false) + `<button type="button" class="ol-unpin">${icon("x", 12)}Hide outline</button>`;
+    if (showOnPage) drawOutline(pinned, outlineHtml(false) + `<button type="button" class="ol-unpin">${icon("x", 12)}Hide outline</button>`);
     markCurrent();
+  }
+  // Drawn again whole, also when someone else changed the doc: the focus goes back to the same tab, heading or button, and a
+  // name being typed is left alone.
+  let renaming = null;
+  function drawOutline(box, html) {
+    if (renaming && box.contains(renaming)) return;
+    const was = box.contains(document.activeElement) ? document.activeElement : null, row = was?.closest(".ol-tab, .ol-h");
+    box.innerHTML = html;
+    if (!was) return;
+    const same = !row ? box.querySelector(was.closest(".ol-pin") ? ".ol-pin input" : `.${was.className.split(" ").pop()}`)
+      : [...box.querySelectorAll(row.matches(".ol-h") ? ".ol-h" : ".ol-name")].find((x) => x.closest("[data-tab]").dataset.tab === row.dataset.tab && x.dataset.slug === row.dataset.slug);
+    (same || box.querySelector('[aria-selected="true"]'))?.focus({ preventScroll: true });
   }
   // The outline marks the section being read: the last heading above the top of the page's view.
   function markCurrent() {
@@ -521,8 +576,11 @@ export async function startDoc(A, ctx) {
   }
   function openOutline() {
     if (outlineCard) { closeOutline(); return; }
+    outlineFrom = document.activeElement;
     outlineCard = document.createElement("div");
     outlineCard.className = "doc-card outline-card";
+    outlineCard.setAttribute("role", "dialog");
+    outlineCard.setAttribute("aria-label", "Tabs and outline");
     outlineCard.innerHTML = outlineHtml(true);
     document.body.append(outlineCard);
     outlineBtn.setAttribute("aria-expanded", "true");
@@ -531,23 +589,31 @@ export async function startDoc(A, ctx) {
     const r = outlineBtn.getBoundingClientRect();
     outlineCard.style.left = Math.max(8, r.left) + "px";
     outlineCard.style.top = r.bottom + 6 + "px";
-    document.addEventListener("keydown", escOutline, true);
+    outlineCard.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+    document.addEventListener("keydown", outlineKeys, true);
     setTimeout(() => document.addEventListener("pointerdown", outsideOutline, true));
   }
   function outsideOutline(e) { if (outlineCard && !outlineCard.contains(e.target) && e.target !== outlineBtn && !outlineBtn.contains(e.target) && !e.target.closest(".menu")) closeOutline(); }
-  // (Escape in a tab's name ends the renaming, and with a tab's menu open it closes that.)
-  function escOutline(e) {
-    if (!outlineCard || e.key !== "Escape" || menuOpen() || e.target.closest?.(".ol-input, dialog")) return;
-    e.preventDefault(); e.stopPropagation();
+  // Tab goes round the card, Escape closes it. (Escape in a tab's name ends the renaming, and with a tab's menu open it
+  // closes that.)
+  function outlineKeys(e) {
+    if (!outlineCard || menuOpen() || e.target.closest?.(".ol-input, dialog")) return;
     const inIt = outlineCard.contains(document.activeElement);
+    if (e.key === "Tab" && inIt) {
+      const stops = [...outlineCard.querySelectorAll("button, input")].filter((x) => x.getAttribute("tabindex") !== "-1");
+      e.preventDefault();
+      stops.at((stops.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1)) % stops.length).focus();
+    }
+    if (e.key !== "Escape") return;
+    e.preventDefault(); e.stopPropagation();
     closeOutline();
-    if (inIt) outlineBtn.focus();
+    if (inIt) (outlineFrom.isConnected && outlineFrom !== document.body ? outlineFrom : outlineBtn).focus();
   }
   function closeOutline() {
     outlineCard?.remove(); outlineCard = null;
     outlineBtn.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outsideOutline, true);
-    document.removeEventListener("keydown", escOutline, true);
+    document.removeEventListener("keydown", outlineKeys, true);
   }
   outlineBtn.addEventListener("click", openOutline);
   // Full screen (full-screen.js) takes the bar the button is in away: it stands by itself on the page then.
@@ -561,18 +627,21 @@ export async function startDoc(A, ctx) {
 
   // (Suggesting is about the words: adding, naming and deleting a tab change the doc for everyone, so they wait for
   // Editing. The title is the render's name, not the doc's words, and can always be changed.)
-  function tabMenu(anchor, tid) {
-    const t = D.info.tabs.find((x) => x.id === tid);
+  // at: where it opens when a key asked for it (the focus is on the tab then, and comes back to it).
+  function tabMenu(anchor, tid, at = null) {
     openMenu(anchor, [
+      ...(tid !== D.tab ? [{ label: expanded.has(tid) ? "Hide headings" : "Show headings", icon: "list", onSelect: () => { if (!expanded.delete(tid)) expanded.add(tid); renderOutline(); } }] : []),
       { label: "Rename", icon: "edit", onSelect: () => { if (!E.held("rename a tab")) renameTab(tid); } },
-      { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: async () => {
-        if (E.held("delete a tab")) return;
-        const ok = await confirmDialog({ title: `Delete “${t.title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
-        if (!ok) return;
-        sync.deleting(tid);
-        try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
-      } },
-    ], { align: "right" });
+      { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: () => deleteTab(tid) },
+    ], at ? { x: at.left, y: at.bottom + 4, keys: true } : { align: "right" });
+  }
+  async function deleteTab(tid) {
+    if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
+    if (E.held("delete a tab")) return;
+    const ok = await confirmDialog({ title: `Delete “${D.info.tabs.find((x) => x.id === tid).title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
+    if (!ok) return;
+    sync.deleting(tid);
+    try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
   }
   function renameTab(tid) {
     const holder = (outlineCard || pinned).querySelector(`.ol-tab[data-tab="${CSS.escape(tid)}"] .ol-name`);
@@ -583,6 +652,8 @@ export async function startDoc(A, ctx) {
     }
     const input = document.createElement("input");
     input.className = "ol-input";
+    input.setAttribute("aria-label", "Name of the tab");
+    renaming = input;
     input.value = t.title;
     holder.replaceWith(input);
     input.focus(); input.select();
@@ -590,6 +661,7 @@ export async function startDoc(A, ctx) {
     const finish = async (ok) => {
       if (done) return;
       done = true;
+      renaming = null;
       const v = input.value.trim();
       if (ok && v && v !== t.title) {
         const had = t.title, saving = saveName(tabAt(tid), { title: v });
@@ -730,9 +802,17 @@ export async function startDoc(A, ctx) {
   let hideMargin = false;
   try { hideMargin = localStorage.getItem("oa-doc-hide-margin") === "1"; } catch {}
   side.setHideMargin(hideMargin);
+  // The comments beside the page and their marks in the words, hidden or shown: one key and two menus.
+  function hideComments() {
+    const v = hideMargin = !hideMargin;
+    try { localStorage.setItem("oa-doc-hide-margin", v ? "1" : ""); } catch {}
+    side.setHideMargin(v);
+    toast(v ? "Comments hidden" : "Comments shown");
+  }
+  const hideItem = () => ({ label: "Hide comments", checked: hideMargin, hint: K("⇧⌥⌘M"), onSelect: hideComments });
   menuButton(cMore, () => [
     { label: "Show all comments", icon: "comment", onSelect: () => { side.openPanel("all"); syncCommentsBtn(); } },
-    !touchOnly() && { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; try { localStorage.setItem("oa-doc-hide-margin", hideMargin ? "1" : ""); } catch {} side.setHideMargin(hideMargin); } },
+    !touchOnly() && hideItem(),
   ].filter(Boolean), { align: "right" });
 
   // ---------- New ▾
@@ -749,6 +829,7 @@ export async function startDoc(A, ctx) {
     const box = stage.querySelector(".doc-version");
     box.hidden = false;
     box.innerHTML = `<div class="doc-blocks">${html}</div>`;
+    for (const [cls, word] of [["v-add", "Added: "], ["v-del", "Removed: "]]) for (const el of box.querySelectorAll(`.${cls}`)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
     const bar = stage.querySelector(".doc-version-bar");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -758,6 +839,7 @@ export async function startDoc(A, ctx) {
     bar.querySelector(".vb-restore").addEventListener("click", () => { if (D.mode === "suggest") toast("Switch to Editing to restore a version"); else restore(); });
     document.body.classList.add("doc-viewing-version");
     stage.scrollTop = 0;
+    say(`${when}. ${summary}`);
   }
   function closeVersion() {
     if (!D.version) return;
@@ -766,8 +848,10 @@ export async function startDoc(A, ctx) {
     stage.querySelector(".doc-editor").hidden = false;
     stage.querySelector(".doc-version").hidden = true;
     stage.querySelector(".doc-version").textContent = "";
-    stage.querySelector(".doc-version-bar").hidden = true;
+    const bar = stage.querySelector(".doc-version-bar"), inBar = bar.contains(document.activeElement);
+    bar.hidden = true;
     document.body.classList.remove("doc-viewing-version");
+    if (inBar) E.focus();
     side.refresh();
   }
 
@@ -826,7 +910,6 @@ export async function startDoc(A, ctx) {
     openExport: () => side.openExport(ctx.info || {}),
     openHistory: () => side.openHistory(),
     outlineShown: () => showOnPage, setOutlineShown: (v) => setPinned(v),
-    marginHidden: () => hideMargin, setMarginHidden: (v) => { hideMargin = v; side.setHideMargin(v); },
     renamed: (title) => hooks.renamed(title),
     // Find and replace, in the tab on screen: one match (the one find shows) or all of them as one Undo. Words in
     // text, code and table cells (a match across two cells stays). While suggesting, each match in a line becomes a
@@ -981,7 +1064,7 @@ export async function startDoc(A, ctx) {
       { label: "View", icon: "zoomIn", items: [
         { label: "Wide page", checked: !!D.info.wide, disabled: !!A.readOnly, onSelect: () => setWide(!D.info.wide) },
         { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
-        { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
+        hideItem(),
         ...(H.fullItem ? [H.fullItem] : []),
         ...(touchScreen() ? [] : ["-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => keys.list() }]),
       ] },

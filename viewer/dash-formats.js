@@ -28,6 +28,9 @@
   const hiddenEl = (el) => { for (let n = el; n && n.nodeType === 1; n = n.parentElement) { if (n.hasAttribute("hidden") || n.getAttribute("aria-hidden") === "true") return true; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return true; } return false; };
   const words = (el) => (el.textContent || "").replace(/\s+/g, " ").trim();
   let mode = (window.__DASH || {}).mode || "select";
+  // whether single keys work: the app page says so with its list of keys
+  const hasK = (keys) => !keys || (keys.list || []).some(([id, ...ks]) => id === "playShort" && ks.some((k) => k.base === "K"));
+  let singles = hasK((window.__DASH || {}).keys);
 
   // the formats' own layout, under the page's: :where() keeps it easy to override
   const CSS = `
@@ -206,7 +209,8 @@
     const t = e.target;
     if (t && t.closest && t.closest("input, textarea, select, [contenteditable='true']")) return;
     const S = shorts[0];
-    if (e.key === " " || e.key === "k") { e.preventDefault(); S.toggle(); }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key === " " && t && t.closest && t.closest("button, a[href], summary"))) return;      // (Space presses the button it is on)
+    if (e.key === " " || (e.key.toLowerCase() === "k" && singles)) { e.preventDefault(); S.toggle(); }
     else if (e.key === "ArrowRight") { e.preventDefault(); S.next(); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); S.prev(); }
   });
@@ -236,7 +240,8 @@
 
   const SKIP_READ = new Set(["TABLE", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "OPTION", "LABEL", "CANVAS", "VIDEO", "AUDIO", "IFRAME"]);
   const BLOCK = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE", "FIGCAPTION", "DT", "DD", "PRE", "SECTION", "ARTICLE", "DIV", "UL", "OL", "FIGURE", "HEADER", "FOOTER", "MAIN", "ASIDE", "NAV", "DL"]);
-  const isImg = (el) => el.tagName.toLowerCase() === "svg" || el.getAttribute("role") === "img";
+  // (dash-read.js names figures and charts: a figure is read as the words it shows, a chart by that name)
+  const isImg = (el) => { const is = el.getAttribute("aria-roledescription"); return is === "chart" || (is !== "figure" && (el.tagName.toLowerCase() === "svg" || el.getAttribute("role") === "img")); };
   const skipped = (el) => SKIP_READ.has(el.tagName) || el.classList.contains("oa-ui") || el.classList.contains("oa-listen") || hiddenEl(el);
   const langOf = (el) => (el.closest("[lang]")?.getAttribute("lang") || document.documentElement.lang || "en");
   // the words of a part: its text, with each drawing said by its label
@@ -380,6 +385,7 @@
       mode = m.mode;
       for (const S of shorts) { if (m.mode === "pencil") S.editing(true); else { if (S.el.classList.contains("vs-editing")) { S.editing(false); S.rest(); } if (m.mode === "sources") S.pause(); } }
     }
+    if (m.t === "keys") singles = hasK(m);
     if (m.t === "pause-piece") for (const S of shorts) S.pause();
     if (m.t === "voice") { R.ok = !!m.ok; stamp(); readUi(); }
     if (m.t === "spoken") spoken(m);

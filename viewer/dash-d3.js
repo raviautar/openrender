@@ -1080,6 +1080,7 @@
     l.defined = function (v) { return !arguments.length ? defined : ((defined = fn(v)), l); };
     l.curve = function (v) { return !arguments.length ? curve : ((curve = v || curveLinear), l); };
     l.context = function (v) { return !arguments.length ? context : ((context = v), l); };
+    l.oaKind = "line";
     return l;
   }
   function area(x0, y0, y1) {
@@ -1118,6 +1119,7 @@
     a.context = function (v) { return !arguments.length ? context : ((context = v), a); };
     a.lineY0 = () => line().x(X0).y(Y0).curve(curve).defined(defined);
     a.lineY1 = () => line().x(X1 || X0).y(Y1 || Y0).curve(curve).defined(defined);
+    a.oaKind = "area";
     return a;
   }
   function arc() {
@@ -1163,6 +1165,7 @@
     a.padAngle = function (v) { return !arguments.length ? pad : ((pad = fn(v)), a); };
     a.cornerRadius = function (v) { return !arguments.length ? corner : ((corner = fn(v)), a); };
     a.context = function (v) { return !arguments.length ? context : ((context = v), a); };
+    a.oaKind = "arc";
     return a;
   }
   function pie() {
@@ -1355,6 +1358,7 @@
         const v = typeof value === "function" ? value.call(this, d, i, g) : value;
         if (v == null) full.local ? this.removeAttributeNS(full.space, full.local) : this.removeAttribute(full);
         else full.local ? this.setAttributeNS(full.space, full.local, v) : this.setAttribute(full, v);
+        if (value && value.oaKind) this.__oaKind = value.oaKind;      // a line, an area or a slice, for who can't see it (dash-read.js)
       });
     },
     style(name, value, priority) {

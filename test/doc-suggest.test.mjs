@@ -63,7 +63,7 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
   const calls = {
     undo: [], redo: [], toggleMark: ["b"], setMark: ["link", "https://a.b"], setType: ["h2"], toggleList: ["bullet"], setAttr: ["align", "center"], indent: [1],
     insertBlocks: [[P]], insertInline: [[{ text: "x" }]], insertMedia: [png], insertMediaAll: [[png]], pasteMarkdown: ["hi\n\nthere"],
-    moveBlock: [E.blocks[0].id, 3], removeBlock: [E.blocks[0].id], updateBlock: [p().id, (b) => { b.inl = [{ text: "gone" }]; }],
+    moveBlock: [E.blocks[0].id, 3], removeBlock: [E.blocks[0].id], updateBlock: [p().id, (b) => { b.inl = [{ text: "gone" }]; }], tableAct: [E.blocks.find((b) => b.type === "table")?.id, "rowAdd"],
     deleteSelection: [{ a: { bid: p().id, off: 0 }, f: { bid: p().id, off: 3 } }], insertTextAt: [{ a: { bid: p().id, off: 0 }, f: { bid: p().id, off: 0 } }, "x"],
     setOpen: [E.blocks.find((b) => b.type === "toggle"), false], fold: [E.blocks[0]],
   };

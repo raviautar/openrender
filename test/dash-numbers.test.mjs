@@ -3,17 +3,15 @@
 // downloaded copy's filters. Every right value here is counted by hand.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 import { makeWindow } from "./fake-dom.mjs";
-import { ROOT } from "./helpers.mjs";
+import { loadFrame } from "./dash-ears.mjs";
 import { oddNumbers } from "../mcp/dash-tools.mjs";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const ok = (rows, more = {}) => ({ status: "ok", rows, columns: Object.keys(rows[0] || {}), ...more });
 function page(html, { datasets = ["t"], ...more } = {}) {
   const dom = makeWindow({ html, init: { datasets: Object.fromEntries(datasets.map((k) => [k, { title: k }])), defaults: {}, params: {}, user: "you", theme: "light", mode: "select", scripts: [], ...more } });
-  for (const f of ["dash-d3.js", "dash-runtime.js"]) dom.load(path.join(ROOT, "viewer", f));
-  return dom;
+  return loadFrame(dom);
 }
 const text = (dom, sel) => dom.document.querySelector(sel).textContent;
 async function checked(html, rows, { script = "", more = {}, ...opts } = {}) {

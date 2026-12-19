@@ -5,6 +5,8 @@
 
 export const PALETTE = ["#3d6df2", "#f08c3a", "#1fa67a", "#9b5de5", "#e5484d", "#14a3b8", "#c99a12", "#7c8aa5",
   "#5a9bd0", "#a5520e", "#7ba428", "#d16ba5", "#8f2438", "#0b6e68", "#8a6a4a", "#5b4a9c"];
+// How the lines of a line chart are drawn when chart.dashes asks for it, so that they differ by more than their colour.
+export const DASHES = ["", "7 4", "2 3.5", "11 4 2 4"];
 export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter" };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -97,6 +99,15 @@ function shares(d) {
   return { ...d, unit: "%", series: d.series.map((s) => (s.line ? s : { ...s, unit: "%", of: { ...s, unit: s.unit ?? d.unit }, values: s.values.map((v, i) => (v == null || !all[i] ? null : v / all[i])) })) };
 }
 
+// Words on a colour: white, or dark where white is too faint to read (4.5 to 1) and dark is clearer.
+const DARK = "#0b1224";
+const light = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export function inkOn(c) {
+  if (!/^#[0-9a-f]{6}$/i.test(c)) return "#fff";
+  const l = light(c), white = 1.05 / (l + 0.05), dark = (l + 0.05) / (light(DARK) + 0.05);
+  return white >= 4.5 || white >= dark ? "#fff" : DARK;
+}
+
 // About how wide words are in the axis' letters (10.5 px): a CJK letter takes a whole em.
 const wordsW = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]/.test(ch) ? 10.5 : 5.9), 0);
 const SLANT = (35 * Math.PI) / 180;
@@ -104,7 +115,7 @@ const SLANT = (35 * Math.PI) / 180;
 // The chart as SVG text, w by h. colours: the series' own (a pie's slices'), else ours. chart.stacked: true, or "percent" for
 // each part as a share of its bar. d: {labels, series: [{name, values, unit, line?, hidden? (keeps its place in a stack and
 // isn't drawn)}], unit, xNumbers?, xDays? (they are days, counted as a sheet counts them)}. chart.quiet: the words about what a
-// pie leaves out stand beside it, not in it.
+// pie leaves out stand beside it, not in it. chart.dashes: the lines of a line chart differ in their dashes too.
 export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
   // What goes into the SVG as it is (the page puts it in with innerHTML) is a number or escaped.
   w = Number(w) > 0 ? Number(w) : 400; h = Number(h) > 0 ? Number(h) : 240;
@@ -160,7 +171,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       // (A slice that all but fills the pie starts and ends on one point: a circle.)
       out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : large && p(a0) === p(a1) ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}">${tip}</circle>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${bg === "transparent" ? "#fff" : bg}" stroke-width="1.5">${tip}</path>`);
       const mid = (a0 + a1) / 2;
-      if (v / total > 0.06) out.push(`<text x="${(cx + rr * 0.62 * Math.cos(mid)).toFixed(1)}" y="${(cy + rr * 0.62 * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">${Math.round((v / total) * 100)}%</text>`);
+      if (v / total > 0.06) out.push(`<text x="${(cx + rr * 0.62 * Math.cos(mid)).toFixed(1)}" y="${(cy + rr * 0.62 * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${Math.round((v / total) * 100)}%</text>`);
       a0 = a1;
     });
     out.push("</svg>");
@@ -237,6 +248,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       // (In a pile a missing value adds nothing; where all are missing there is a gap.)
       const under = [...base], tops = piled ? s.values.map((v, i) => (any(i) ? (base[i] += v || 0) : null)) : s.values;
       if (s.hidden) return;
+      const dash = chart.dashes && type === "line" ? DASHES[si % DASHES.length] : "";
       const pts = tops.map((v, i) => (v == null ? null : [catPos(i), valPos(v), i]));
       const segs = [];
       let cur = [];
@@ -246,7 +258,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       for (const seg of segs) {
         const dd = seg.map(at).join(" ");
         if (type === "area") out.push(`<path d="${dd} ${(piled ? seg.map(([x, , i]) => [x, valPos(under[i])]).reverse() : [[seg.at(-1)[0], zero], [seg[0][0], zero]]).map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} Z" fill="${color(si)}" fill-opacity="0.18"/>`);
-        out.push(`<path d="${dd}" fill="none" stroke="${color(si)}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
+        out.push(`<path d="${dd}" fill="none" stroke="${color(si)}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="${dash ? "butt" : "round"}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
       }
       // A dot on every value, or, of many, on those that stand alone: no line shows them.
       for (const p of n <= 40 ? segs.flat() : segs.filter((seg) => seg.length === 1).flat()) if (s.values[p[2]] != null) out.push(`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[p[2]])}: ${esc(said(s, p[2]))}</title></circle>`);

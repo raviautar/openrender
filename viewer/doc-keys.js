@@ -1,7 +1,10 @@
-// A doc's own keys, next to the editor's (undo, bold, lists, headings): fold a section, F6 to the toolbar and back,
-// the keyboard shortcuts list, and a few more ways to write. keys.js holds the list people see.
+// A doc's own keys, next to the editor's (undo, bold, lists, headings): fold a section, F6 and Shift+F6 round the parts of
+// the page, the last row or column change again, the keyboard shortcuts list, and a few more ways to write. keys.js holds
+// the list people see.
 
 import { openShortcuts, singleKeys } from "./keys.js";
+import { closeMenu, menuOpen } from "./ui.js";
+import { shown, canFocus } from "./keyboard.js";
 import { TEXT_TYPES, LIST_TYPES } from "./doc-md.js";
 
 const levelOf = (b) => (/^h[1-6]$/.test(b?.type || "") ? Number(b.type[1]) : 0);
@@ -17,8 +20,11 @@ export function hasSection(blocks, i) {
   return !!next && !(levelOf(next) && levelOf(next) <= levelOf(blocks[i]));
 }
 
+// The parts of the page F6 goes round, in the order they are in.
+const AREAS = [".topbar", ".subbar", ".outline-card, .doc-outline-pinned", ".doc-page", ".doc-textbar", ".doc-margin", ".doc-panel", "#chat-panel", ".doc-dock"];
+const TEXT = 3;
+
 export function initDocKeys({ E, bars, page }) {
-  const shown = (el) => !!el && !el.hidden && getComputedStyle(el).display !== "none";
   const typing = (t) => t?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])");
   const toolbars = () => [bars.bar, bars.dock];
   let menu = false;                 // a block's menu opened from the keys: Escape goes back to the text
@@ -41,18 +47,34 @@ export function initDocKeys({ E, bars, page }) {
     E.fold(b);
   }
 
-  // F6: the text bar when words are picked; what can be done with the table or the chart the caret is on; else the bar at
-  // the bottom.
-  function toToolbar() {
-    if (shown(bars.bar)) { enter(bars.bar); return; }
-    const sel = E.getSel(), on = page.art?.picked?.() || (sel?.a.cell ? sel.a.bid : null);
-    if (on && !page.readOnly()) {
-      bars.blockMenu(on, E.els.get(on));
-      document.querySelector(".menu button")?.focus();
-      menu = true;
-      return;
-    }
-    if (shown(bars.dock)) { bars.dock.classList.remove("tucked"); enter(bars.dock); }
+  // What can be done with the chart or the picture that is picked, or with the table the caret is in. Says whether it opened.
+  function ownMenu() {
+    const sel = E.getSel(), on = page.art?.picked?.(true) || (sel?.a.cell && !shown(bars.bar) ? sel.a.bid : null);
+    if (!on || page.readOnly()) return false;
+    bars.blockMenu(on, E.els.get(on));
+    document.querySelector(".menu button")?.focus();
+    return menu = true;
+  }
+  // Option+F10: that menu, the text bar when words are picked, else the bar at the bottom.
+  function toToolbar() { if (!ownMenu()) enterArea(AREAS.indexOf(".doc-textbar")) || enterArea(AREAS.indexOf(".doc-dock")); }
+
+  // F6 comes back to where you were in each part; in the text that is the caret.
+  const been = new Map(), areaOf = (el) => AREAS.findIndex((s) => el?.closest?.(s));
+  const onFocus = (e) => { const i = areaOf(e.target); if (i >= 0) been.set(i, e.target); };
+  document.addEventListener("focusin", onFocus);
+  function enterArea(i) {
+    const old = document.querySelector(".doc-version");
+    if (i === TEXT) { if (shown(old)) old.focus(); else back(); return true; }
+    const list = [...document.querySelectorAll(AREAS[i])].filter(shown).flatMap((r) => [...r.querySelectorAll("a[href], button, input, textarea, select, [tabindex]")]).filter(canFocus);
+    const to = [been.get(i), list.find((x) => x.matches(".mcard.on, [aria-selected=true]")), list.find((x) => x.getAttribute("tabindex") !== "-1"), list[0]].find((x) => list.includes(x));
+    if (!to) return false;
+    const bar = toolbars().find((b) => b.contains(to));
+    if (bar) { bar.classList.remove("tucked"); enter(bar, Math.max(0, buttons(bar).indexOf(to))); } else to.focus();
+    return true;
+  }
+  function round(d) {
+    const here = areaOf(document.activeElement), n = AREAS.length, from = here < 0 ? TEXT : here;
+    for (let k = 1; k < n; k++) if (enterArea((from + d * k + n * k) % n)) return;
   }
   const buttons = (bar) => [...bar.querySelectorAll("button")].filter((b) => shown(b) && !b.disabled);
   function enter(bar, k = 0) {
@@ -80,18 +102,47 @@ export function initDocKeys({ E, bars, page }) {
     const mod = e.metaKey || e.ctrlKey, t = e.target;
     if (mod && !e.altKey && (e.key === "/" || (e.code === "Slash" && !e.shiftKey))) { e.preventDefault(); e.stopPropagation(); list(); return; }
     if (e.key === "?" && !mod && !e.altKey && singleKeys() && !typing(t)) { e.preventDefault(); list(); return; }
-    if ((e.key === "F6" && !e.shiftKey && !e.altKey) || (e.key === "F10" && e.altKey && !mod)) {
-      if (typing(t) && !E.root.contains(t)) return;       // a comment or the title being written
+    if (mod && e.altKey && e.shiftKey && e.code === "KeyM") { e.preventDefault(); e.stopPropagation(); page.hideComments?.(); return; }
+    if (e.key === "F6" && !e.altKey) {
+      const own = menu && menuOpen();              // pressed again in the menu it opened: on to the next part
+      if (menuOpen() && !own) return;
       e.preventDefault();
-      if (toolbars().some((b) => b.contains(document.activeElement))) back(); else if (!document.querySelector(".menu")) toToolbar();
+      if (own) { menu = false; closeMenu(true); } else if (!e.shiftKey && (E.root.contains(document.activeElement) || document.activeElement === document.body) && ownMenu()) return;
+      round(e.shiftKey ? -1 : 1);
+      return;
+    }
+    if (e.key === "F10" && e.altKey && !mod) {
+      if (menuOpen() || (typing(t) && !E.root.contains(t))) return;       // a comment or the title being written
+      e.preventDefault();
+      if (toolbars().some((b) => b.contains(document.activeElement))) back(); else toToolbar();
       return;
     }
     if (menu && (e.key === "Escape" || e.key === "Enter")) { menu = false; if (e.key === "Escape") setTimeout(back); return; }
     if (document.querySelector(".menu")) return;           // the open menu has the keys
     const bar = toolbars().find((b) => b.contains(t));
     if (bar) onBar(e, bar);
+    else if (e.key === "Escape" && t.closest?.(".topbar, .subbar, .doc-outline-pinned") && !typing(t)) { e.preventDefault(); back(); }
   }
   document.addEventListener("keydown", onDown, true);
+
+  // The last row or column change once more, where the caret is.
+  function again() {
+    const at = E.getSel()?.a;
+    if (!at?.cell) page.toast("Put the caret in a table to do that again");
+    else if (!E.lastTable) page.toast("Add or delete a row or a column first, then this does it again");
+    else E.tableAct(at.bid, E.lastTable, at.cell);
+  }
+  // The date, the dropdown or the footnote mark the caret is next to.
+  function chipHere() {
+    const sel = E.getSel(), b = sel?.collapsed && !sel.a.cell && E.byId(sel.a.bid);
+    let at = 0, n = 0;
+    for (const r of b?.inl || []) {
+      if (r.atom && (at === sel.a.off || at + 1 === sel.a.off)) return E.els.get(b.id).querySelectorAll(".tx .atom")[n];
+      if (r.atom) n++;
+      at += r.atom ? 1 : r.text.length;
+    }
+    return null;
+  }
 
   // While the caret is in the text (the editor asks before its own keys).
   function key(e) {
@@ -99,11 +150,13 @@ export function initDocKeys({ E, bars, page }) {
     const take = () => { e.preventDefault(); return true; };
     if (mod && e.altKey && e.key === "Enter") { fold(); return take(); }
     if (e.altKey && !mod && !e.shiftKey && e.key === "Enter") {
-      const link = E.state()?.link;
-      if (!link) return false;
-      bars.openLink(link);
+      const link = E.state()?.link, chip = link ? null : chipHere();
+      if (link) bars.openLink(link);
+      else if (chip) { chip.click(); document.querySelector(".menu button, .doc-card input")?.focus(); }
+      else return false;
       return take();
     }
+    if ((e.key === "F4" && !mod && !e.altKey && !e.shiftKey) || (mod && e.altKey && !e.shiftKey && e.code === "KeyY")) { again(); return take(); }
     const edit = (what, fn) => { if (page.suggesting()) page.toast(`Switch to Editing to ${what}`); else fn(); return take(); };
     if (mod && e.shiftKey && !e.altKey && k === "s") return edit("change the style", () => E.toggleMark("s"));
     if (mod && e.shiftKey && !e.altKey && k === "b") return edit("change the kind of line", () => E.setType("quote"));
@@ -117,5 +170,5 @@ export function initDocKeys({ E, bars, page }) {
     return false;
   }
 
-  return { key, list, fold, toToolbar, destroy() { document.removeEventListener("keydown", onDown, true); } };
+  return { key, list, fold, toToolbar, destroy() { document.removeEventListener("keydown", onDown, true); document.removeEventListener("focusin", onFocus); } };
 }
