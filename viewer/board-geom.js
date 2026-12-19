@@ -2,11 +2,16 @@
 // agent's add_items uses (row, column, grid, flow). Plain JavaScript, no DOM: the page (whiteboard.js) and the
 // MCP tools (mcp/tools.mjs) share it.
 
-import { STICKY_SIZE, TABLE_ROW, TABLE_COL } from "./board-ops.js";
+import { STICKY_SIZE, TABLE_ROW, TABLE_COL, textWidth as wordsWide } from "./board-ops.js";
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 export const STUB = 28;            // how far a connector leaves a side before it turns
 export const CORNER = 12;          // the radius of its corners
+export const APART = 16;           // how far apart two connectors that would run on top of each other go
+
+// A section's title stands above its frame: how high that is, with the space under it.
+export const TITLE_SIZE = 14;
+export const titleRoom = (it) => (it?.kind === "section" ? Math.ceil((it.size || TITLE_SIZE) * 1.3) + 6 : 0);
 
 // The size a new item gets when none is given.
 export function defaultSize(it) {
@@ -203,11 +208,115 @@ export function spreadSides(conns) {
   return out;
 }
 
+// ---------- connectors that would lie on each other
+
+const alongX = (p, q) => Math.abs(p.y - q.y) < 0.5, alongY = (p, q) => Math.abs(p.x - q.x) < 0.5;
+// A run of a path, when it goes across or down: where it is (at) and how far it reaches (lo to hi).
+function runOf(p, q) {
+  if (alongX(p, q)) return { flat: true, at: p.y, lo: Math.min(p.x, q.x), hi: Math.max(p.x, q.x) };
+  if (alongY(p, q)) return { flat: false, at: p.x, lo: Math.min(p.y, q.y), hi: Math.max(p.y, q.y) };
+  return null;
+}
+const LABEL = { size: 13, pad: 7, h: 20 };
+const labelBox = (text) => { const ls = String(text).split("\n"); return { w: Math.max(...ls.map((l) => wordsWide(l, LABEL.size))) + 2 * LABEL.pad, h: LABEL.h + (ls.length - 1) * LABEL.size * 1.35 }; };
+
+// The routes of a page's connectors seen together. list: [{id, it, pts}] in drawing order, pts from route(); boxes: the
+// items they run around. Where two that share no end run along the same line, the later one's run moves beside it. A
+// label goes halfway, or as near to that as it has its own line to itself. Returns Map id -> points; points.label is
+// where the label goes when that isn't halfway. A route with nothing on top of it comes back as it is.
+export function layConnectors(list, boxes = []) {
+  const placed = new Map(), out = new Map();        // the runs that are there, by direction and by 16 px of place
+  const endsOf = ({ it, pts }) => [it.from, it.to].map((e, i) => (e?.item != null ? `${e.item}/${pts.sides?.[i]}` : null));
+  const all = list.filter((c) => c.pts?.length > 1).map((c) => ({ ...c, pts: c.pts, ends: endsOf(c), moved: false }));
+  const share = (c, d) => c === d || c.ends.some((e) => e && d.ends.includes(e));
+  // Whether a run at `at` lies closer than `gap` to one that is there.
+  const lane = (r, at) => `${r.flat}:${Math.floor(at / 16)}`;
+  const taken = (c, r, at, gap) => {
+    for (let a = at - 16; a <= at + 16; a += 16) if (placed.get(lane(r, a))?.some((s) => Math.abs(s.at - at) < gap && Math.min(s.hi, r.hi) - Math.max(s.lo, r.lo) > 8 && !share(c, s.c))) return true;
+    return false;
+  };
+  const put = (c, p, q) => { const r = runOf(p, q); if (r) { const k = lane(r, r.at); if (placed.has(k)) placed.get(k).push({ ...r, c }); else placed.set(k, [{ ...r, c }]); } };
+  // First and last runs stay on the middle of their side, so they are there before any other.
+  const inner = (c) => c.it.route !== "straight" && c.pts.length > 3;
+  for (const c of all) {
+    const n = c.pts.length;
+    if (!inner(c)) { for (let i = 1; i < n; i++) put(c, c.pts[i - 1], c.pts[i]); } else { put(c, c.pts[0], c.pts[1]); put(c, c.pts[n - 2], c.pts[n - 1]); }
+  }
+  for (const c of all) {
+    if (!inner(c)) continue;
+    for (let i = 1; i < c.pts.length - 2; i++) {
+      const r = runOf(c.pts[i], c.pts[i + 1]);
+      if (r && taken(c, r, r.at, 6)) {
+        const k = r.flat ? "y" : "x", before = c.pts[i - 1][k], after = c.pts[i + 2][k];
+        const away = Math.sign(r.at - before) || 1;      // away from where it comes from first
+        const tries = [1, 2, 3, 4].flatMap((n) => [n * APART * away, -n * APART * away]).concat(APART / 2, -APART / 2);
+        for (const d of tries) {
+          const at = r.at + d, legs = [[before, i - 1 === 0], [after, i + 2 === c.pts.length - 1]];
+          // Its legs keep their direction, with room for an arrow head, and it runs through nothing.
+          if (legs.some(([v, end]) => Math.sign(at - v) !== Math.sign(r.at - v) || Math.abs(at - v) < (end ? 18 : 4))) continue;
+          if (taken(c, r, at, Math.min(APART, Math.abs(d)) - 2)) continue;
+          const pts = c.pts.map((p, j) => (j === i || j === i + 1 ? { ...p, [k]: at } : p));
+          if (boxes.some((b) => [i, i + 1, i + 2].some((j) => crosses(pts[j - 1], pts[j], b)))) continue;
+          pts.sides = c.pts.sides;
+          c.pts = pts;
+          break;
+        }
+      }
+      put(c, c.pts[i], c.pts[i + 1]);
+    }
+  }
+  const runs = all.some((c) => c.it.label) ? tiles() : null, labels = tiles();
+  if (runs) for (const c of all) c.pts.slice(1).forEach((q, i) => { const p = c.pts[i]; runs.put({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x), h: Math.abs(p.y - q.y) }, { c, p, q }); });
+  for (const c of all) {
+    if (c.it.label) {
+      const size = labelBox(c.it.label), mid = midpoint(c.pts);
+      const boxAt = (p) => ({ x: p.x - size.w / 2, y: p.y - size.h / 2, w: size.w, h: size.h });
+      const wide = (b) => ({ x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 });
+      const clear = (p) => { const b = boxAt(p), w = wide(b); return !runs.some(w, (r) => r.c !== c && touches(r.p, r.q, w)) && !labels.some(b, (l) => over(l, b)); };
+      let at = null;
+      if (c.pts.length === 2 && runOf(...c.pts) && pathLength(c.pts) < (alongX(...c.pts) ? size.w : size.h) + 10) {
+        // It would hide a line this short: it goes beside it.
+        at = alongX(...c.pts) ? { x: mid.x, y: mid.y - size.h / 2 - 6 } : { x: mid.x + size.w / 2 + 6, y: mid.y };
+      } else if (!clear(mid)) {
+        const len = c.pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - c.pts[i].x, q.y - c.pts[i].y), 0);
+        for (let d = 8; d < len / 2 - 12 && !at; d += 8) at = [pointAt(c.pts, len / 2 + d), pointAt(c.pts, len / 2 - d)].find((p) => clear(p) && !boxes.some((b) => over(b, boxAt(p)))) || null;
+      }
+      labels.put(boxAt(at || mid), boxAt(at || mid));
+      if (at) { const pts = c.pts.slice(); pts.sides = c.pts.sides; pts.label = { x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10 }; c.pts = pts; }
+    }
+    out.set(c.id, c.pts);
+  }
+  return out;
+}
+// Things found by where they are: what is near a box, without going through all of them.
+function tiles(size = 256) {
+  const all = new Map();
+  const each = (b, fn) => { for (let x = Math.floor(b.x / size); x <= Math.floor((b.x + b.w) / size); x++) for (let y = Math.floor(b.y / size); y <= Math.floor((b.y + b.h) / size); y++) if (fn(`${x},${y}`)) return true; return false; };
+  return {
+    put(b, v) { if (Number.isFinite(b.x + b.y + b.w + b.h)) each(b, (k) => { if (all.has(k)) all.get(k).push(v); else all.set(k, [v]); }); },
+    some: (b, test) => each(b, (k) => all.get(k)?.some(test)),
+  };
+}
+const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// Whether a straight line, at any angle, comes into a box.
+function touches(p, q, b) {
+  let t0 = 0, t1 = 1;
+  for (const [o, d, lo, hi] of [[p.x, q.x - p.x, b.x, b.x + b.w], [p.y, q.y - p.y, b.y, b.y + b.h]]) {
+    if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) return false; continue; }
+    const a = (lo - o) / d, z = (hi - o) / d;
+    t0 = Math.max(t0, Math.min(a, z)); t1 = Math.min(t1, Math.max(a, z));
+  }
+  return t0 <= t1;
+}
+
 // Try a few right-angle paths and keep the shortest with the fewest turns that runs through neither box and
 // never doubles back on itself.
 export function elbow(a, b) {
   const m = STUB;
-  const a1 = { x: a.x + a.dx * m, y: a.y + a.dy * m }, b1 = { x: b.x + b.dx * m, y: b.y + b.dy * m };
+  // Two ends that face each other closer than two stubs meet halfway: whole stubs would pass each other and loop.
+  const facing = a.dx === -b.dx && a.dy === -b.dy ? (b.x - a.x) * a.dx + (b.y - a.y) * a.dy : 0;
+  const st = facing > 0 && facing < 2 * m ? facing / 2 : m;
+  const a1 = { x: a.x + a.dx * st, y: a.y + a.dy * st }, b1 = { x: b.x + b.dx * st, y: b.y + b.dy * st };
   const boxes = [a.box, b.box].filter(Boolean);
   // Candidates in order of preference: on a tie the first wins, so the middle between the boxes comes first.
   const xs = new Set(), ys = new Set();
@@ -292,7 +401,10 @@ export function roundedPath(pts, r = CORNER) {
 export function midpoint(pts) {
   let total = 0;
   for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-  let left = total / 2;
+  return pointAt(pts, total / 2);
+}
+// The point this far along the path.
+function pointAt(pts, left) {
   for (let i = 1; i < pts.length; i++) {
     const [p, q] = [pts[i - 1], pts[i]];
     const l = Math.hypot(q.x - p.x, q.y - p.y);
@@ -353,8 +465,9 @@ export function freeSpot(board, pageId, w, h, gap = 120) {
   return { x: Math.round(u.x), y: Math.round(u.y + u.h + gap) };
 }
 
-// Place boxes ({w, h}) relative to (0, 0): in a row, a column or a grid. Returns [{x, y}].
-export function arrange(sizes, layout = "row", gap = GAP) {
+// Place boxes ({w, h}) relative to (0, 0): in a row, a column or a grid (cols wide, about square when left out).
+// Returns [{x, y}].
+export function arrange(sizes, layout = "row", gap = GAP, cols = Math.max(1, Math.ceil(Math.sqrt(sizes.length)))) {
   const out = [];
   if (layout === "column") {
     let y = 0;
@@ -362,7 +475,6 @@ export function arrange(sizes, layout = "row", gap = GAP) {
     return out;
   }
   if (layout === "grid") {
-    const cols = Math.max(1, Math.ceil(Math.sqrt(sizes.length)));
     const cw = Math.max(...sizes.map((s) => s.w)), ch = Math.max(...sizes.map((s) => s.h));
     sizes.forEach((_, i) => out.push({ x: (i % cols) * (cw + gap), y: Math.floor(i / cols) * (ch + gap) }));
     return out;

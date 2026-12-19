@@ -7,7 +7,7 @@
 // createGrid(G, stage) -> grid; G is the page's state (sheet.js): model, engine, sid, sel, and what is being typed.
 
 import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook } from "./sheet-ops.js";
 
 export const HH = 24, HW = 46;          // header height, row-number width
 export const REF_COLORS = ["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
@@ -375,7 +375,7 @@ export function createGrid(G, stage) {
       else if (rule.kind === "between") ok = typeof v === "number" && v >= Math.min(n(rule.value), n(rule.value2)) && v <= Math.max(n(rule.value), n(rule.value2));
       else if (rule.kind === "eq") ok = typeof v === "number" ? v === n(rule.value) : String(v ?? "").toLowerCase() === String(rule.value ?? "").toLowerCase();
       else if (rule.kind === "contains") ok = v != null && String(G.engine.show(G.sid, r, c).text).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
-      if (ok) out = { fill: rule.fill || "#dcf3e4", color: rule.color || null };
+      if (ok) { const look = ruleLook(rule); out = { fill: look.fill || out?.fill || null, color: look.color }; }
     }
     return out;
   }

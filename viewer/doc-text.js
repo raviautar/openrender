@@ -1,7 +1,7 @@
 // A doc as plain text: what it says, readable in any editor and in a message, with nothing of Markdown's marks. And a
 // doc's links for outside OpenRender. No DOM.
 
-import { readText, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
+import { readText, prettyDate, LIST_TYPES, headings, tocOf, slug } from "./doc-md.js";
 import { readArt, diagramKind } from "./doc-art.js";
 
 const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
@@ -61,7 +61,7 @@ export function plainText(title, blocks) {
       case "h1": case "h2": put(`${text}\n${"-".repeat(Math.min(72, wide(text) || 1))}`, ""); break;
       case "code": put(b.text || "", pad + "    "); break;
       case "divider": put("* * *", ""); break;
-      case "toc": put(headings(blocks).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
+      case "toc": put(tocOf(headings(blocks), b).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
       case "image": put(`[${b.video ? "Video" : "Image"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : ""}]`, pad); break;
       case "footnote": notes.push(`[${fn.get(b.fid) ?? b.fid}] ${text}`); break;
       case "table": put(table(b.rows.map((r) => r.map((c) => runs(c, fn))), b.aligns, b.header !== false), pad); break;
@@ -84,4 +84,56 @@ export function outwardLinks(blocks, origin = "") {
     return r;
   });
   return blocks.map((b) => (b.inl ? { ...b, inl: fix(b.inl) } : b.rows ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b));
+}
+
+// The links in a tab that go nowhere, as problems for whoever wrote them: to a heading this tab doesn't have
+// ([x](#some-heading)), or to a tab the doc doesn't have ([x](#tab=t9)). tabs: the doc's.
+export function deadLinks(blocks, tabs = null) {
+  const slugs = headings(blocks).map((h) => h.slug), seen = new Set(), out = [];
+  const look = (runs) => (runs || []).forEach((r) => {
+    if (!r.link?.startsWith("#") || /^#(person=|comment-|fn-)/.test(r.link) || seen.has(r.link)) return;
+    seen.add(r.link);
+    const name = readText(runs.filter((x) => x.link === r.link)).trim(), say = (problem) => out.push({ block: "link", name, problem: `[${name}](${r.link}) goes nowhere: ${problem}` });
+    if (/^#tab=/.test(r.link)) {
+      const t = new URLSearchParams(r.link.slice(1)).get("tab");
+      if (tabs && !tabs.some((x) => x.id === t)) say(`the doc has no tab ${t}; its tabs are ${tabs.map((x) => `${x.id} (${x.title})`).join(", ")}.`);
+      return;
+    }
+    let to = r.link.slice(1);
+    try { to = decodeURIComponent(to); } catch {}
+    if (slugs.includes(to)) return;
+    const meant = slugs.find((s) => s === slug(to)) || slugs.find((s) => to.length > 3 && (s.startsWith(to) || to.startsWith(s)));
+    say(meant ? `write #${meant}.` : slugs.length ? `no heading in this tab has that address. The headings are ${slugs.slice(0, 12).map((s) => "#" + s).join(", ")}${slugs.length > 12 ? ` and ${slugs.length - 12} more` : ""}.` : "this tab has no headings.");
+  });
+  for (const b of blocks) if (b.rows) b.rows.forEach((r) => r.forEach(look)); else look(b.inl);
+  return out;
+}
+
+// About how many pages blocks take when printed or as a PDF, as docPage lays them out (doc-md.js: 11 pt, 981 px to a page,
+// 741 px across on a wide page and 640 else). A picture's height isn't known here: a landscape one is assumed.
+export function roughPages(blocks, across = false) {
+  const W = across ? 741 : 640, LINE = 23.5, PAGE = 981, hs = headings(blocks);
+  const lines = (s, w = W, px = 6.6) => String(s).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((wide(l) * px) / Math.max(60, w))), 0);
+  const tall = { h1: 70, h2: 55, h3: 44, h4: 40, h5: 38, h6: 38 };
+  let pages = 0, y = tall.h1;
+  blocks.forEach((b, i) => {
+    const text = b.inl ? readText(b.inl) : "", share = (b.width || 100) / 100;
+    if (b.type === "divider") { if (b.page) { pages += Math.ceil(y / PAGE); y = 0; } else y += 37; }
+    else if (tall[b.type]) y += tall[b.type];
+    else if (b.type === "toc") y += tocOf(hs, b).length * LINE + 28;
+    else if (b.type === "image") y += b.float ? 0 : W * share * 0.55 + 24;
+    else if (b.type === "code") y += (b.text || "").split("\n").length * 20 + 48;
+    else if (b.type === "chart") { const a = readArt(b); y += W * ((a.width || 100) / 100) * 0.52 + 80 + (a.caption ? 30 : 0); }
+    else if (b.type === "diagram") y += 330;
+    else if (b.rows) {
+      // Columns share the width by their longest cell, none wider than it needs.
+      const cells = b.rows.map((r) => r.map((c) => wide(readText(c)) * 6.6 + 19)), n = Math.max(1, ...cells.map((r) => r.length));
+      const need = Array.from({ length: n }, (_, k) => Math.max(...cells.map((r) => r[k] || 0))), sum = need.reduce((a, c) => a + Math.sqrt(c), 0), fits = need.reduce((a, c) => a + c, 0) <= W;
+      for (const r of cells) y += 13 + LINE * Math.max(1, ...r.map((c, k) => (fits ? 1 : Math.ceil((c - 19) / Math.max(40, Math.min(need[k], (W * Math.sqrt(need[k])) / sum) - 19)))));
+      y += 24;
+    } else if (b.type === "callout") y += lines(text, W - 52) * LINE + 40;
+    else if (LIST_TYPES.includes(b.type)) y += lines(text, W - 40 - 24 * (b.indent || 0)) * LINE + (blocks[i - 1]?.type === b.type ? 0 : 29);
+    else y += lines(text) * LINE + 6;
+  });
+  return Math.max(1, Math.ceil(pages + y / PAGE));
 }

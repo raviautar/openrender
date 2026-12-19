@@ -116,6 +116,16 @@ const CASES = [
   ["=WEEKDAY(DATE(2026,12,10))", 5],
   ["=XLOOKUP(\"Kiwi\",A2:A5,C2:C5)", 1.25],
   ["=XLOOKUP(\"Plum\",A2:A5,C2:C5,\"none\")", "none"],
+  // money; Excel's own examples are in test/agent-sheets.test.mjs
+  ["=ROUND(FV(1%,12,-100),2)", 1268.25],
+  ["=ROUND(IPMT(1%,1,12,1000),2)", -10],
+  ["=ROUND(IRR({-100,60,60}),4)", 0.1307],
+  ["=ROUND(NPER(1%,-100,1000),2)", 10.59],
+  ["=ROUND(NPV(10%,110,121),2)", 200],
+  ["=ROUND(PMT(1%,12,1000),2)", -88.85],
+  ["=ROUND(PPMT(1%,1,12,1000),2)", -78.85],
+  ["=ROUND(PV(1%,12,-100),2)", 1125.51],
+  ["=ROUND(RATE(1,-110,100),4)", 0.1],
   ["=XOR(TRUE,FALSE)", true],
   ["=YEAR(DATE(2026,1,1))", 2026],
   ["=INDEX(PIVOT(,\"rows\",D1:D5,\"sum\",B1:B5),2,2)", 10],
@@ -256,6 +266,6 @@ test("a reference to a formula on another sheet shows the format that formula ta
   const e = engineOf(model);
   assert.equal(e.fmtOf("s1", 3, 1), "$#,##0.00");
   assert.equal(e.fmtOf("s2", 0, 0), "$#,##0.00");
-  assert.equal(e.fmtOf("s2", 0, 1), null);
+  assert.equal(e.fmtOf("s2", 0, 1), "$#,##0.00");
   assert.equal(e.fmtOf("s2", 0, 2), null);
 });

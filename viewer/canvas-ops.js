@@ -189,7 +189,7 @@ function checkNote(i, op, c, n) {
 }
 
 function checkBoard(i, op, c, b) {
-  if (!isObj(b)) fail(i, op, "a board's entry is an object");
+  if (!isObj(b)) fail(i, op, "board.add is {file, entry: {x, y, w, h, title?, page?}, html?}: entry is needed");
   checkKeys(i, op, b, "a board");
   for (const k of ["x", "y", "w", "h"]) if (!isNum(b[k])) fail(i, op, `a board needs ${k} as a number`);
   if (!(b.w > 0 && b.h > 0)) fail(i, op, "a board's w and h must be above 0");

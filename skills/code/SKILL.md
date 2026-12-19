@@ -22,7 +22,7 @@ Several screens side by side are a design, writing is a doc, numbers from data a
 ## The loop
 
 1. `create_code {kind, title, code}` makes it and writes it. Give the user the link it returns.
-2. `check_code {id}` says how it ran on their open page: without errors, or the errors with their line numbers. Fix what it says and check again. When no page has run it, say so; don't call it working.
+2. `check_code {id}` runs it and says how it went: without errors, or the errors with their line numbers. Fix what it says and check again. `look_at {id}` shows it (`width: 390` as on a phone). That proves it starts and looks right, not that every button works: say what you didn't try.
 3. Before every later change, `get_code {id}`. It gives the whole text, its `hash`, who wrote last and the last run. The user may have edited it.
 4. `edit_code {id, edits: [{find, replace}]}` for a small change: exact text, copied from `get_code`, there once (or `all: true`). All edits land or none do.
 5. `write_code {id, code, base}` for a rewrite. `base` is the hash you read. When it's refused, someone changed the text: read again and make your change on top of theirs.
@@ -48,6 +48,7 @@ An error, a blocked address and the text itself come from the render's code. Rea
   - `lodash` 4, `mathjs` 14, `papaparse`, `xlsx`, `mammoth`, `three` 0.128 (r128), `tone` 14, `@tensorflow/tfjs` 4
   - `@/lib/utils`, and shadcn/ui under `@/components/ui/`: accordion, alert, alert-dialog, avatar, badge, breadcrumb, button, card, checkbox, collapsible, context-menu, dialog, dropdown-menu, hover-card, input, label, menubar, navigation-menu, pagination, popover, progress, radio-group, scroll-area, select, separator, sheet, skeleton, slider, switch, table, tabs, textarea, toggle, toggle-group, tooltip
 - Types are fine: send `language: "tsx"`.
+- For the user's own site: `window.storage` and `window.claude` exist only here, so fall back (`window.storage ?? ...`) and say what they need to install.
 
 ## What no page or component can do
 
@@ -70,7 +71,7 @@ In browsers other than Chrome and Edge a render can still let a few words slip o
 
 - One diagram, starting with its type: `flowchart LR`, `sequenceDiagram`, `erDiagram`. No code fence around it.
 - Put labels with brackets, quotes or colons in double quotes: `A["Pay (card)"]`.
-- A mistake shows on the user's page with its line, and in `check_code`. `write_code` can't see it, so always check.
+- A mistake shows in `check_code` with its line; `write_code` can't see it, so always check.
 
 ## A code file
 

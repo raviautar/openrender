@@ -1,5 +1,7 @@
 // OpenRender MCP tools for the home page: search inside every render, folders and the archive. Used by mcp/tools.mjs.
 
+import { say } from "./say.mjs";
+
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -7,37 +9,36 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const HOME_TOOLS = [
   {
     name: "search_artifacts",
-    description: "Find artifacts by the words inside them, not only their titles: docs, sheets (values as shown), slides and their notes, designs (artboards and stickies), whiteboards, dashboards and the rows behind them, design systems, and comments and chat as their own kind of hit. Each result has up to 3 hits: where it sits, the words around it with the match in **bold**, and a link that opens there. Every word must be in the artifact; case and accents don't matter. Archived artifacts are found too (archived: true); trashed ones never. Use it before list_artifacts when the user describes something by what it says.",
+    description: "Find artifacts by the words in them: titles, the text of every type (a sheet's values as shown, a dashboard's rows), speaker notes, comments and chat. An artifact has to hold every word, anywhere in it; \"words in quotes\" have to stand together. Case and accents don't matter. Each result has up to 3 hits: where, the words around the match (in **bold**) and a link that opens there. Archived artifacts are found too, trashed ones aren't.",
     inputSchema: obj({
-      query: str("The words to look for."),
-      type: { type: "array", items: { type: "string" }, description: "Only these types, e.g. [\"doc\", \"slides\"]. Optional." },
-      folder: str("Only in this folder: its id or name. Optional."),
-      limit: { type: "number", description: "How many artifacts at most (20 by default, 100 at most)." },
+      query: str("The words; a phrase in \"quotes\"."),
+      type: { type: "array", items: { type: "string" }, description: "E.g. [\"doc\", \"slides\"]." },
+      folder: str("A folder's id or name."),
+      id: str("One artifact: any text in its files instead, styles and code too (does a colour still stand anywhere?)."),
+      limit: { type: "number", description: "20 when left out, at most 100." },
     }, ["query"]),
   },
   {
     name: "list_folders",
-    description: "The folders on the user's home page: id, name, the folder each sits in (parent), and how many artifacts are in it.",
+    description: "The folders on the user's home page: id, name, parent, and how many artifacts are in each.",
     inputSchema: obj({}),
   },
   {
     name: "edit_folder",
-    description: "Make, rename, move or delete a folder on the home page. action create: name (and parent, to make it inside another folder). update: folder, with a new name, or parent to move it into another folder (null: to the top). delete: folder; the artifacts and folders in it are never deleted, they move to the folder above it. Delete only when the user asks.",
+    description: "Make, rename, move or delete a folder on the home page. Deleting one deletes nothing in it: that moves up. Delete only when the user asks.",
     inputSchema: obj({
-      action: { type: "string", enum: ["create", "update", "delete"], description: "What to do." },
-      folder: str("update, delete: the folder's id or name."),
-      name: str("create, update: the folder's name."),
-      parent: { type: ["string", "null"], description: "The folder to put it in, by id or name; null for the top. Optional." },
+      action: { type: "string", enum: ["create", "update", "delete"] },
+      folder: str("update, delete: its id or name."), name: str("create, or a new name."),
+      parent: { type: ["string", "null"], description: "The folder to put it in, by id or name; null for the top." },
     }, ["action"]),
   },
   {
     name: "organize_artifact",
-    description: "Put an artifact in a folder, archive it, or pin it. Only what you give changes, and none of it counts as an edit. An archived artifact leaves the home page but is kept, and search still finds it. Only when the user asks, or for what you made yourself.",
+    description: "Put an artifact in a folder, archive it (off the home page, still found) or pin it. Only when the user asks, or for what you made yourself.",
     inputSchema: obj({
-      id: str("The artifact's id."),
-      folder: { type: ["string", "null"], description: "The folder to put it in, by id or name; null takes it out. Optional." },
-      archived: { type: "boolean", description: "true archives it, false brings it back. Optional." },
-      pinned: { type: "boolean", description: "true shows it first on the home page. Optional." },
+      id: { type: "string" },
+      folder: { type: ["string", "null"], description: "Its id or name; null takes it out." },
+      archived: { type: "boolean" }, pinned: { type: "boolean" },
     }, ["id"]),
   },
 ];
@@ -50,21 +51,45 @@ export function boldHit(h, on = "**", off = on) {
 }
 
 export function makeHomeTools({ client, link, ToolError }) {
-  const pretty = (v) => JSON.stringify(v, null, 2);
+  const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
+  // Any text in one artifact's files, as it is written there.
+  async function inFiles(id, query, limit) {
+    const at = `/api/artifacts/${encodeURIComponent(id)}/files`, q = query.trim().toLowerCase(), found = [];
+    const all = (await client.call("GET", at)).filter((f) => /\.(md|txt|json|m?js|jsx|tsx?|css|html?|svg|xml|csv|tsv)$/i.test(f.path)), big = all.filter((f) => f.size > 4 << 20);
+    let places = 0;
+    for (const f of all) {
+      if (big.includes(f)) continue;
+      const text = (await client.call("GET", `${at}/${f.path.split("/").map(encodeURIComponent).join("/")}`, null, { raw: true })).toString("utf8"), hits = [];
+      // (A few letters change length in small letters: there the text is taken as written.)
+      const small = text.toLowerCase(), low = small.length === text.length ? small : text;
+      let n = 0;
+      for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) {
+        n++;
+        if (hits.length < 3) hits.push(`line ${text.slice(0, i).split("\n").length}: ${text.slice(Math.max(0, i - 50), i + q.length + 50).replace(/\s+/g, " ").trim()}`);
+      }
+      places += n;
+      if (n) found.push({ path: f.path, places: n, hits });
+    }
+    const left = big.length ? ` Not looked into, too big: ${big.map((f) => f.path).join(", ")}.` : "";
+    if (!found.length) return `${JSON.stringify(query)} is nowhere in the ${all.length - big.length} files of ${id}.${left}`;
+    return pretty({ places, files: found.slice(0, limit), ...(found.length > limit ? { moreFiles: found.length - limit } : {}), ...(left ? { note: left.trim() } : {}) });
+  }
   const handlers = {
-    async search_artifacts({ query, type, folder, limit }) {
+    async search_artifacts({ query, type, folder, limit, id }) {
       if (typeof query !== "string" || !query.trim()) throw new ToolError("query is needed: the words to look for");
+      if (id) return inFiles(id, query, Math.max(1, Math.min(100, Number(limit) || 20)));
       const types = (Array.isArray(type) ? type : type ? [type] : []).join(",");
       const q = new URLSearchParams({ q: query, limit: String(Math.max(1, Math.min(100, Number(limit) || 20))), ...(types ? { type: types } : {}), ...(folder ? { folder } : {}) });
       const r = await client.call("GET", `/api/search?${q}`);
       const unread = r.unread ? `${r.unread} older artifact${r.unread === 1 ? " that may hold it wasn't" : "s that may hold it weren't"} looked into: search again with one more word.` : "";
       if (!r.total && unread) return `Nothing found yet for ${JSON.stringify(query)}. ${unread}`;
-      if (!r.total) return `Nothing holds ${JSON.stringify(query)}. Try fewer or other words, or list_artifacts.`;
+      if (!r.total) return `Nothing holds ${JSON.stringify(query)}. Try fewer or other words, or list_artifacts. (Only words people see: with id it looks in one artifact's files, styles and code too.)`;
       return pretty({
         total: r.total, ...(unread ? { notAll: unread } : {}),
         results: r.results.map((a) => ({
           id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
+          ...(a.titleMarks?.length ? { titleMatches: true } : {}),
           hits: a.hits.map((h) => ({ kind: h.kind, ...(h.where ? { where: h.where } : {}), text: boldHit(h), url: link(h.url) })),
           ...(a.more ? { moreHits: a.more } : {}),
         })),

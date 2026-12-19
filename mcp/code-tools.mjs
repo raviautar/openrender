@@ -8,55 +8,53 @@
 
 import { KINDS, KIND_ORDER, MAX_TEXT, kindOf, guessKind } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
+import { say } from "./say.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const id = { type: "string", description: "The render's id, as create_code or list_artifacts gives it." };
-const kind = { type: "string", enum: KIND_ORDER, description: `The kind: ${KIND_ORDER.map((k) => `${k} (${KINDS[k].one})`).join(", ")}.` };
-const language = str("For a code file: its language, as a name or an extension (python, .py). For react: tsx when it has types. The other kinds need none.");
+const id = { type: "string" };
+const kind = { type: "string", enum: KIND_ORDER };
+const language = str("A code file's language (python, .py); react with types: tsx.");
 
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render and write its text in one call: a web page (html), a React component (react), an SVG (svg), a Mermaid diagram (mermaid) or a file in any language (code). The first four run live on the page, in a sandbox. Returns the id, the link, the hash, the version and any problem found in it. Give the user the link right away. What each kind may use (libraries, hosts, no storage) is in the code skill.",
+    description: "Make a code render with its text: a web page (html), a React component, an SVG or a Mermaid diagram, which run live in a sandbox, or a file in any language (code). Returns its id, link, hash and any problem found. Give the user the link right away. The code skill says what each may load and use.",
     inputSchema: obj({
-      kind: { ...kind, description: `${kind.description} Left out, it is told from the code.` }, language,
-      title: str("What it is, in a few words: the user sees it as the title and as the name of the downloaded file."),
-      code: str("The whole text. react: one file with one default export that needs no props. html: one whole page with its CSS and JS inside."),
+      kind: { ...kind, description: "Told from the code when left out." }, language,
+      title: str("What it is, in a few words; also the downloaded file's name."),
+      code: str("The whole text. react: one default export that needs no props. html: one page with its CSS and JS inside."),
     }, ["code"]),
   },
   {
     name: "get_code",
-    description: "Read a code render: its kind, language, hash (send it as base when you write), version and who wrote last, any problem found in it, what the user's open page said when it last ran it, then the whole text after the --- line. Read it before every change: the user edits it too.",
-    inputSchema: obj({ id, version: str("An earlier version, from list_versions. Left out: as it is now.") }, ["id"]),
+    description: "Read a code render: its kind, hash (the base for write_code), version, who wrote last, any problem, how it last ran, then the text after the --- line. Read it before every change: the user edits it too.",
+    inputSchema: obj({ id, version: str("An earlier one, from list_versions.") }, ["id"]),
   },
   {
     name: "write_code",
-    description: "Replace a render's whole text, and its kind or language when you give them. For a change to part of it use edit_code. base is the hash get_code gave you: when someone changed the text since, nothing is written; read it again and make your change on top. Every write is a version the user can compare and go back to.",
-    inputSchema: obj({ id, code: str("The whole new text."), base: str("The hash from get_code (or from your own last write): the text your new one was made from."), kind, language }, ["id", "code", "base"]),
+    description: "Replace a render's whole text. Refused when somebody changed it since base. For part of it: edit_code.",
+    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash from get_code or your last write."), kind, language }, ["id", "code", "base"]),
   },
   {
     name: "edit_code",
-    description: "Change parts of a render's text: each edit replaces exact text, in order, all or none, on the text as it is now, so the user's edits elsewhere stay. Copy find from get_code, spaces and line breaks included. It must be there once, unless all is true.",
+    description: "Change parts of a render by find and replace, on the text as it is now, so the user's edits elsewhere stay. In order, all or none.",
     inputSchema: obj({
       id,
-      edits: {
-        type: "array", minItems: 1, description: "The edits, applied in order, all or none.",
-        items: obj({ find: str("The exact text to replace."), replace: str("The new text (\"\" removes it)."), all: { type: "boolean", description: "Replace every place it is." } }, ["find", "replace"]),
-      },
-      base: str("The hash from get_code, to be refused when anything at all changed since. Optional."),
+      edits: { type: "array", items: obj({ find: str("Exact text from get_code, there once unless all."), replace: { type: "string" }, all: { type: "boolean", description: "Every place it is." } }, ["find", "replace"]) },
+      base: str("The hash from get_code: then refused when anything changed since."),
     }, ["id", "edits"]),
   },
   {
     name: "check_code",
-    description: "How a render ran on the user's open page, for the text as it is now: without errors, or the errors with their line numbers, or that no page has run it. Use it after every write. It waits for a run that is on its way. Nothing runs unless the user has the page open.",
-    inputSchema: obj({ id, wait: { type: "number", minimum: 0, maximum: 60, description: "Seconds to wait for the page (10 by default, 60 at most)." } }, ["id"]),
+    description: "How a render runs as it is now: without errors, or the errors with their lines. With nobody's page open, OpenRender's own browser runs it. Use it after every write; look_at shows it.",
+    inputSchema: obj({ id, wait: { type: "number", minimum: 0, maximum: 60, description: "Seconds to wait for a run (10)." } }, ["id"]),
   },
   {
     name: "diff_code",
-    description: "What changed between two versions of a render, as a unified diff. Without from and to: the last version's change. With only from: from that version to now. With only to: what that version changed.",
-    inputSchema: obj({ id, from: str("The older version, from list_versions. Left out: the one before to."), to: str("The newer version. Left out: the text as it is now.") }, ["id"]),
+    description: "What changed between two versions of a render, as a unified diff: the last version's change when from and to are left out.",
+    inputSchema: obj({ id, from: str("The older version, from list_versions."), to: str("The newer one; as it is now when left out.") }, ["id"]),
   },
 ];
 
@@ -83,7 +81,7 @@ export function kindFor(code, { kind: k, language: l } = {}) {
 }
 
 export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
-  const pretty = (v) => JSON.stringify(v, null, 2);
+  const pretty = say;
   const as = () => ({ as: "agent", name: agent() || "Agent", client: "mcp" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/code`;
   const text = (v, name) => { if (typeof v !== "string") throw new ToolError(`${name} is needed: the whole text`); return v; };
@@ -118,6 +116,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
     return new ToolError("Nothing was written: the code changed since you read it, or base was left out. Read it again with get_code, make your change on top of that text, and send its hash as base.");
   }
 
+  const onPage = (r) => (r.by === "server" ? "in OpenRender's own browser (nobody has the page open)" : "on the user's open page");
   const handlers = {
     async create_code({ kind: k, language: l, title, code }) {
       text(code, "code");
@@ -137,8 +136,8 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const by = c.author ? `${c.author.name}${c.author.kind === "agent" ? " (agent)" : ""}` : null;
       const said = c.problem || c.run?.errors?.length;
       const ran = !c.run ? null : c.run.errors?.length
-        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} on the user's open page (${c.run.at}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
-        : `It ran without errors on the user's open page (${c.run.at}).`;
+        ? `${c.run.ok ? "It ran, with something blocked" : "It ran with errors"} ${onPage(c.run)} (${c.run.at}):\n${c.run.errors.map((e) => `  ${quoted(e)}`).join("\n")}`
+        : `It ran without errors ${onPage(c.run)} (${c.run.at}).`;
       const head = [
         `${KINDS[c.kind].one} “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `kind: ${c.kind} · language: ${c.language} · ${one(linesIn(c.text), "line")}`,
@@ -182,11 +181,11 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       if (c.problem) return pretty({ ...about, ran: false, ok: false, errors: [quoted(c.problem)], about_errors: SAID, note: "The code doesn't compile, so it can't run. Fix it with edit_code.", url: artifactLink(aid) });
       const s = Math.min(60, Math.max(0, Number.isFinite(Number(wait)) ? Number(wait) : 10));
       const r = await client.call("GET", `${base(aid)}/report?wait=${s}`);
-      if (!r.ran) return pretty({ ...about, ran: false, note: `No open page has run this text${s ? ` (waited ${one(s, "second")})` : ""}. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
+      if (!r.ran) return pretty({ ...about, ran: false, note: `No open page has run this text${s ? ` (waited ${one(s, "second")})` : ""}, and OpenRender has no browser of its own here to run it. Give the user the link and say it hasn't been seen running yet.`, url: artifactLink(aid) });
       return pretty({
         ...about, ran: true, ok: r.ok, at: r.at,
         ...(r.errors.length ? { errors: r.errors.map(quoted), about_errors: SAID } : {}),
-        note: !r.errors.length ? "It ran without errors on the user's open page." : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
+        note: !r.errors.length ? `It ran without errors ${onPage(r)}.` : r.ok ? "It ran, but something it asked for was blocked. See the code skill for what a render may load."
           : "It ran with errors. Read it with get_code, fix it with edit_code, then check again.",
         url: artifactLink(aid),
       });

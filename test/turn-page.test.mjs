@@ -53,10 +53,10 @@ test("a dashboard into slides: figures as cards, a long table cut and said so", 
   assert.match(all, /<h1 class="t-display">Costs<\/h1>/);
   assert.match(all, />\$25<\/p>/);
   assert.match(all, /<svg[^>]*role="img" aria-label="Per day"/);
-  assert.match(all, /Day 24/);
-  assert.doesNotMatch(all, /Day 25/);
-  assert.match(all, /The first 24 of 30 rows\./);
-  assert.deepEqual(r.left, ["the pickers and buttons", "6 more rows of “Per day”"]);
+  assert.match(all, /Day 10/);
+  assert.doesNotMatch(all, /Day 11/);
+  assert.match(all, /The first 10 of 30 rows\./);
+  assert.deepEqual(r.left, ["the pickers and buttons", "20 more rows of “Per day”: the slide has the first 10 of 30"]);
 });
 
 test("a drawing is written anew: no scripts, handlers, outside links or styles, and ids of its own", () => {

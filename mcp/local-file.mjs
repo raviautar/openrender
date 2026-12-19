@@ -1,0 +1,28 @@
+// A file on this computer an agent names instead of typing out its bytes: a picture, a font, sound or video, or data.
+// Nothing else is read (a key, a config): what goes into an artifact can be exported and shared. Hidden files and
+// folders never are.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|woff2?|ttf|otf|ttc)$/i;
+const DATA = /\.(csv|tsv|json|txt|md|xlsx|geojson|ndjson)$/i;
+const MAX = 100 << 20;
+
+// kind: "media", or "data" for a dataset's file. -> Buffer
+export function localFile(from, { hosted = false, kind = "media", ToolError = Error } = {}) {
+  if (hosted) throw new ToolError("a file can't be read from here: send its bytes, or the user adds it on the page");
+  if (typeof from !== "string" || !from.trim()) throw new ToolError("from is the file's path on this computer");
+  const at = path.resolve(from.trim().replace(/^file:\/\//, "").replace(/^~(?=$|\/)/, os.homedir()));
+  let real;
+  try { real = fs.realpathSync(at); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${at}` : `cannot read ${at}: ${e.code || e.message}`); }
+  const ok = kind === "data" ? DATA : MEDIA;
+  for (const p of [at, real]) {
+    if (!ok.test(p)) throw new ToolError(`from takes ${kind === "data" ? "a CSV, TSV, JSON or text file" : "a picture, a font, sound, video or a PDF"}, not ${path.basename(p)}`);
+    if (p.split(path.sep).some((x) => x.startsWith("."))) throw new ToolError("from doesn't read hidden files or folders");
+  }
+  const st = fs.statSync(real);
+  if (!st.isFile()) throw new ToolError(`${at} is not a file`);
+  if (st.size > MAX) throw new ToolError(`${at} is ${Math.round(st.size / (1 << 20))} MB; at most ${MAX >> 20} MB`);
+  return fs.readFileSync(real);
+}

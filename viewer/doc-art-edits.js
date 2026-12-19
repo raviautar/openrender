@@ -72,7 +72,7 @@ const said = (v) => (v === "" || v == null ? "nothing" : String(v));
 export function artChanges(type, was, now) {
   const a = readArt({ type, text: was }), b = readArt({ type, text: now }), out = [];
   if (type === "chart" && (a.kind || a.type) !== (b.kind || b.type)) out.push(`${a.kind || a.type} is now ${b.kind || b.type}`);
-  for (const k of ["title", "caption", "alt", "width"]) if ((a[k] || "") !== (b[k] || "")) out.push(a[k] ? (b[k] ? `${k} is now ${said(b[k])}` : `no ${k}`) : `${k}: ${b[k]}`);
+  for (const k of ["title", "line", "caption", "alt", "width"]) if ((a[k] || "") !== (b[k] || "")) out.push(a[k] ? (b[k] ? `${k} is now ${said(b[k])}` : `no ${k}`) : `${k}: ${b[k]}`);
   if (type === "chart") {
     const ra = a.rows, rb = b.rows;
     const head = (r) => JSON.stringify(r[0] || []);

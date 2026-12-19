@@ -100,7 +100,7 @@ test("format_cells and edit_sheet: formats, a table, a sort, a chart, a frozen r
   assert.match(got, /Tables: .*Runs.*A1:B4/);
   assert.match(got, /Charts: .* line of A1:B4 “Distance”/);
   assert.match(got, /Frozen: 1 row/);
-  assert.match(got, /A1 .*"b":true/);
+  assert.match(got, /A1:B1 .*"b":true/);
 });
 
 test("a bad op list changes nothing and says why", async () => {
