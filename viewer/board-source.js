@@ -26,6 +26,7 @@
 //   outerOf(text, path) -> the element's text, as the file has it
 
 import { safeHref, runsScript } from "./links.js";
+import { own } from "./own.js";
 
 export class ChangeError extends Error {}
 
@@ -172,7 +173,7 @@ export function decode(v) {
       const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
     }
-    return ENT[e.toLowerCase()] ?? m;
+    return own(ENT, e.toLowerCase()) ?? m;
   });
 }
 const escText = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");

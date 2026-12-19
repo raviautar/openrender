@@ -20,11 +20,12 @@
 // when presenting and exporting. data-oa-image marks the empty picture of a layout; data-oa-shape names a shape.
 
 import { parse, bodyOf, kids, attrOf, textOf, textHash, styleOf, patchStyle, styleText, applyEdits } from "./board-source.js";
+import { dict } from "./own.js";
 
-export const SIZES = {
+export const SIZES = dict({
   "16:9": { w: 1920, h: 1080, name: "Widescreen" },
   "4:3": { w: 1440, h: 1080, name: "Standard" },
-};
+});
 export const sizeOf = (s) => SIZES[s] || SIZES["16:9"];
 
 // The eight text styles, as classes in theme.css. size in slide pixels.
@@ -60,7 +61,7 @@ export function withStyleClass(cls, id) {
 export function colourLuma(c) {
   const s = String(c || "").trim().toLowerCase();
   let r, g, b, m;
-  const NAMED = { black: "#000000", navy: "#000080", midnightblue: "#191970", darkblue: "#00008b", darkslategray: "#2f4f4f", darkslategrey: "#2f4f4f", darkgreen: "#006400", maroon: "#800000", indigo: "#4b0082", purple: "#800080", darkred: "#8b0000", dimgray: "#696969", dimgrey: "#696969", white: "#ffffff" };
+  const NAMED = dict({ black: "#000000", navy: "#000080", midnightblue: "#191970", darkblue: "#00008b", darkslategray: "#2f4f4f", darkslategrey: "#2f4f4f", darkgreen: "#006400", maroon: "#800000", indigo: "#4b0082", purple: "#800080", darkred: "#8b0000", dimgray: "#696969", dimgrey: "#696969", white: "#ffffff" });
   if (NAMED[s]) return colourLuma(NAMED[s]);
   if (/^rgba\([^)]*,\s*0(\.0*)?\s*\)$/.test(s) || s === "transparent") return null;
   if ((m = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/))) {

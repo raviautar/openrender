@@ -9,6 +9,8 @@
 //   displayGeneral(n)                                             a number with no format: up to 10 significant digits
 //   fullNumber(n)                                                 a number in full: 15 significant digits
 
+import { dict } from "./own.js";
+
 const DAY_MS = 86400000;
 const EPOCH = Date.UTC(1899, 11, 30);
 // the day after the last one a sheet counts, 31 December 9999
@@ -45,13 +47,13 @@ export function todayIn(timeZone) { const t = nowIn(timeZone); return toSerial(t
 
 // ---------- locales
 
-export const LOCALES = {
+export const LOCALES = dict({
   "en-US": { label: "English (United States)", dec: ".", group: ",", cur: "$", date: "m/d/yyyy", dmy: false },
   "en-GB": { label: "English (United Kingdom)", dec: ".", group: ",", cur: "£", date: "dd/mm/yyyy", dmy: true },
   "nl-NL": { label: "Nederlands (Nederland)", dec: ",", group: ".", cur: "€", date: "d-m-yyyy", dmy: true },
   "de-DE": { label: "Deutsch (Deutschland)", dec: ",", group: ".", cur: "€", date: "dd.mm.yyyy", dmy: true },
   "fr-FR": { label: "Français (France)", dec: ",", group: " ", cur: "€", date: "dd/mm/yyyy", dmy: true },
-};
+});
 export const loc = (l) => LOCALES[l] || LOCALES["en-US"];
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

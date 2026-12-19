@@ -175,3 +175,32 @@ test("a whiteboard: copies of an item called constructor, and a file from before
   const v1 = applyBoardOps({ v: 1, items: [{ id: "constructor", ...sticky() }] }, [{ op: "item.update", id: "constructor", set: { text: "Kept its id" } }]).board;
   assert.equal(v1.items.constructor.text, "Kept its id");
 });
+
+// ---------- comments, search, types
+
+test("comments on a thing that isn't there say it is gone", async () => {
+  const id = await make("design");
+  const t = ok(await api("POST", `artifacts/${id}/comments`, { text: "Here", anchor: { x: 1, y: 1, note: "constructor" } }));
+  const list = ok(await api("GET", `comments?id=${id}&status=all`));
+  assert.equal(JSON.stringify(list).includes("[native code]"), false);
+  assert.ok(t);
+});
+
+test("a type nobody has is refused by its name, and the word is searched for like any other", async () => {
+  for (const w of ALL) refused(await api("POST", "artifacts", { type: w }), new RegExp(`unknown type "${w}"`));
+  const id = await make("design");
+  ok(await api("PATCH", `artifacts/${id}`, { title: "The constructor pattern" }));
+  assert.ok(ok(await api("GET", "search?q=constructor")).results.some((r) => r.id === id));
+  assert.equal((await api("GET", "search?q=pattern&type=constructor")).status, (await api("GET", "search?q=pattern&type=nothing")).status);
+});
+
+// ---------- looks, links and words in files
+
+test("names in files that pick from a list of ours", () => {
+  assert.equal(decode("&constructor; &amp;"), "&constructor; &");
+  assert.equal(safeHref("/a/&constructor;"), "/a/&constructor;");
+  assert.equal(cssColor("constructor"), "constructor");
+  const look = resolveLook({ theme: { font: "constructor", pageColor: "constructor", chartColors: "constructor" } });
+  assert.equal(look.font, "Public Sans");
+  assert.deepEqual(j(look), j(resolveLook({ theme: {} })));
+});

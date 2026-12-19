@@ -5,6 +5,8 @@
 // A look is dash/look: {system: {name}, light: {ground, card, text, muted, border, good, warning, bad, charts: [8]},
 // dark: {...}, tweaks: {chartColors?, pageColor?, font?, corners?, textSize?}}. No document means the default look.
 
+import { dict } from "./own.js";
+
 const P = (ground, card, text, muted, border, good, warning, bad, charts) => ({ ground, card, text, muted, border, good, warning, bad, charts });
 
 export const DEFAULT_LOOK = {
@@ -40,27 +42,27 @@ export const LOOKS = [
   },
 ];
 
-export const CHART_PALETTES = {
+export const CHART_PALETTES = dict({
   Default: null,
   Ocean: { light: ["#1d4ed8", "#0ea5e9", "#14b8a6", "#6366f1", "#60a5fa", "#0e7490", "#93c5fd", "#334155"], dark: ["#6f93ff", "#38bdf8", "#2dd4bf", "#a5b4fc", "#93c5fd", "#22d3ee", "#bfdbfe", "#94a3b8"] },
   Violet: { light: ["#7b61ff", "#c026d3", "#3d6df2", "#9b5de5", "#e879f9", "#6366f1", "#a5a1c2", "#4c1d95"], dark: ["#a08fff", "#e879f9", "#6f93ff", "#c084fc", "#f0abfc", "#a5b4fc", "#a5a1c2", "#8b5cf6"] },
   Bright: { light: ["#2f6fe4", "#f07c38", "#16a394", "#e5a50a", "#d0405a", "#7b61ff", "#4fb3f6", "#8a96b0"], dark: ["#6f93ff", "#ff9a5c", "#3cc7b6", "#f2c14e", "#ff7189", "#a08fff", "#6cc3fa", "#9aa7c4"] },
   Muted: { light: ["#4a6fa5", "#c08552", "#5f9e8f", "#b5964a", "#8a6fb0", "#6a9fc0", "#b0606f", "#8892a6"], dark: ["#7d9fd0", "#d9a275", "#7fbfae", "#d4b66c", "#ab92d2", "#8fbedc", "#d0808e", "#a3adc2"] },
-};
-export const PAGE_COLORS = {
+});
+export const PAGE_COLORS = dict({
   Default: null,
   White: { light: "#ffffff", dark: "#111827" },
   Mist: { light: "#f3f6fb", dark: "#0e1422" },
   Frost: { light: "#eef5fc", dark: "#0b1520" },
   Lilac: { light: "#f6f3fd", dark: "#120f1f" },
   Paper: { light: "#f8f6f1", dark: "#15130f" },
-};
-export const FONTS = {
+});
+export const FONTS = dict({
   "Public Sans": { sans: '"Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif', serif: '"Source Serif 4", "Iowan Old Style", Georgia, serif' },
   "Source Serif 4": { sans: '"Source Serif 4", "Iowan Old Style", Georgia, serif', serif: '"Source Serif 4", "Iowan Old Style", Georgia, serif' },
   System: { sans: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif', serif: 'ui-serif, Georgia, serif' },
   Mono: { sans: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', serif: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace' },
-};
+});
 export const TEXT_SIZES = [12, 13, 14, 15, 16, 18];
 export const FONT_LINK = "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap";
 
