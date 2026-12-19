@@ -546,6 +546,23 @@ test("a deck that can't be read stays as it is, and is read again", async () => 
   done(p);
 });
 
+test("with single-key shortcuts off, Shift+0 and Shift+2 leave a deck's zoom alone", async () => {
+  const p = await deck();
+  const z = () => p.deck.commentHost().z();
+  p.in(() => p.storage.setItem("oa-single-keys", "off"));
+  p.key("0", { metaKey: true });
+  const fit = z();
+  assert.notEqual(fit, 1);
+  p.key(")", { shiftKey: true, code: "Digit0" });
+  assert.equal(z(), fit);
+  p.key("@", { shiftKey: true, code: "Digit2" });
+  assert.equal(z(), fit);
+  p.in(() => p.storage.setItem("oa-single-keys", "on"));
+  p.key(")", { shiftKey: true, code: "Digit0" });
+  assert.equal(z(), 1);
+  done(p);
+});
+
 test("keys of a word being composed are the keyboard's: a section's name is not ended, no shortcut runs", async () => {
   const p = await deck();
   p.in(() => p.deck.viewItems().find((x) => x.label === "Grid").onSelect());

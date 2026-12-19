@@ -20,6 +20,7 @@ import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
+import { singleKeys } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1661,6 +1662,7 @@ export function initBoardEdit(D) {
       startEdit(one, { replace: key });
       return;
     }
+    if (!singleKeys()) return;
     const tools = { v: "select", h: "hand", t: "text", f: "section", "#": "section", s: "sticky", p: "draw", r: "shape", l: "connector" };
     const t = tools[key.toLowerCase()] || tools[key];
     if (t && (!e.shiftKey || key === "#")) setTool(t);

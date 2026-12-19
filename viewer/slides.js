@@ -1383,8 +1383,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (k === " " && !mod) { e.preventDefault(); S.space = true; stage.classList.add("space"); return; }
     if (mod && k === "Enter") { e.preventDefault(); present({ mode: "full", from: e.shiftKey ? 0 : S.cur }); return; }
     if (mod && !e.shiftKey && (k === "0")) { e.preventDefault(); fit(); return; }
-    if (!mod && e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); return; }
-    if (!mod && e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); return; }
+    if (!mod && e.shiftKey && e.code === "Digit0" && singleKeys()) { e.preventDefault(); zoomTo(1); return; }
+    if (!mod && e.shiftKey && e.code === "Digit2" && singleKeys()) { e.preventDefault(); zoomToSelection(); return; }
     if (mod && (k === "=" || k === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
     if (mod && k === "-") { e.preventDefault(); zoomTo(S.z / 1.25); return; }
     if (mod && k.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
@@ -1536,7 +1536,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { el: row },
       { label: "Fit the slide", hint: K("⌘0"), onSelect: fit },
       { label: "Zoom to selection", hint: "⇧2", disabled: !inside.active, onSelect: zoomToSelection },
-      { label: "100%", hint: "⇧0", onSelect: () => zoomTo(1) },
+      { label: "100%", hint: K("⇧0"), onSelect: () => zoomTo(1) },
       "-",
       { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => import("./keys.js").then((m) => m.openShortcuts("slides")) },
     ];

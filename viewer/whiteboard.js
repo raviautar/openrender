@@ -16,6 +16,7 @@ import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
 import { composing } from "./wb-refs.js";
+import { singleKeys } from "./keys.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
@@ -495,8 +496,8 @@ function bindUi() {
     if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
     if (mod && !e.altKey && (e.key === "-" || e.key === "_")) { e.preventDefault(); zoomTo(S.z / 1.25); return; }
     if (mod || e.altKey) return;
-    if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
-    else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
+    if (e.shiftKey && e.code === "Digit1" && singleKeys()) { e.preventDefault(); fit(); }
+    else if (e.shiftKey && e.code === "Digit0" && singleKeys()) { e.preventDefault(); zoomTo(1); }
     else if (e.key === "PageDown" || e.key === "PageUp") {
       const pages = S.shown.pages;
       const i = pages.findIndex((p) => p.id === S.pageId) + (e.key === "PageDown" ? 1 : -1);
