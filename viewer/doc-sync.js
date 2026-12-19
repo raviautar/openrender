@@ -182,6 +182,11 @@ export function createSync({
       return r;
     });
   }
+  // Whether a text sent to a tab that is gone, with no answer, had been saved there before it went.
+  const arrived = async (tab, x, md) => {
+    if (!x.sent.length) return false;
+    try { await look(tab, x); return false; } catch (e) { if (!e.status) throw e; return e.data?.had === hashText(md); }
+  };
   const ask = (d) => ({ sent: [...(d.sent || []), d.md], baseHash: d.baseHash });
   // A draft's change, onto the tab just opened. r: the server's answer about it; what did get saved isn't put in again.
   function take(f, r) {
@@ -223,7 +228,9 @@ export function createSync({
       return turn(async () => {
         for (const f of drafts.all()) {
           if (ids.includes(f.tab) || all().some((s) => s.tab === f.tab)) continue;
-          if (asSaved(f.d.md) !== asSaved(f.d.baseMd)) {
+          let saved;
+          try { saved = await arrived(f.tab, ask(f.d), f.d.md); } catch { continue; }          // (no answer: the next visit)
+          if (!saved && asSaved(f.d.md) !== asSaved(f.d.baseMd)) {
             const tab = await make(f.tab, f.d);
             if (!tab) continue;
             try { await put(tab, f.d.md, hashText("")); } catch { continue; }
@@ -239,7 +246,7 @@ export function createSync({
       return turn(async () => {
         for (const s of all()) {
           if (ids.includes(s.tab)) continue;
-          s.gone = !unsaved(s);
+          s.gone = !unsaved(s) || await arrived(s.tab, s, textOf(s)).catch(() => false);
           if (s.gone) { left.delete(s.tab); drafts.set(s.tab, null); continue; }
           const was = s.tab, tab = await make(was);
           if (!tab) continue;
