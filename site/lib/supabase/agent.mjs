@@ -9,6 +9,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { inTurns } from "./limits.mjs";
+import { HostError } from "./host.mjs";
+import { NO_ANSWER } from "./no-answer.mjs";
+
+export { NO_ANSWER };
 
 export const TOKEN_RE = /^ort_[A-Za-z0-9]{40}$/;
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
@@ -37,7 +41,8 @@ export async function personForToken(url, anonKey, token) {
     global: { headers: { "x-openrender-token": token } },
   });
   const { data, error } = await supabase.rpc("agent_whoami");
-  const me = !error && Array.isArray(data) ? data[0] : null;
+  if (error) throw new HostError(503, NO_ANSWER);      // a token that isn't valid is an empty answer, not an error
+  const me = Array.isArray(data) ? data[0] : null;
   if (!me) return { supabase: null, user: null };
   return { supabase, user: { id: me.id, email: me.email ?? null, name: null } };   // the person's name: what their session said
 }
@@ -52,7 +57,12 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "Make or find a render, give the user its link (create_artifact returns it), then build; they see it when they open or reload the page. "
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
   + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
-  + "Exports to PNG or PDF need the local OpenRender; here, give the user the link.";
+  + "There are no folders, no archive and no SQLite sources here. For a PNG or a PDF the user opens the link and picks Export.";
+
+// Tools the hosted site has nothing behind: opening a browser on the server, folders.
+const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
+  // code renders and what a render keeps: on the person's own computer only
+  "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
 
 // A batch is answered a few calls at a time (an export runs a browser the instance shares), and only so long a one.
 export const MAX_BATCH = 20;
@@ -102,12 +112,12 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         return isCall ? result(id, {}) : null;
       case "tools/list": {
         const { tools } = await toolsFor(ctx);
-        return result(id, { tools: tools.list.filter((t) => t.name !== "open_url") });
+        return result(id, { tools: tools.list.filter((t) => !NOT_HERE.has(t.name)) });
       }
       case "tools/call": {
         const { tools, ToolError } = await toolsFor(ctx, params?._meta?.agent);
         const name = params?.name;
-        if (!tools.has(name) || name === "open_url") return error(id, -32602, `unknown tool: ${name}`);
+        if (!tools.has(name) || NOT_HERE.has(name)) return error(id, -32602, `unknown tool: ${name}`);
         try {
           const content = await tools.run(name, params.arguments ?? {});
           return result(id, { content, isError: false });

@@ -16,6 +16,7 @@ import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
+import { checkFile, isLater, keepTrying } from "./save-wait.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
@@ -83,7 +84,9 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // A frame for the board, loaded and drawn.
   const readyWaits = new Map();       // file -> [resolve]
+  const loads = new Map();            // file -> how often its frame loaded
   D.on("frame", (file) => {
+    loads.set(file, (loads.get(file) || 0) + 1);
     models.delete(file);
     modelNow.delete(file);
     // The board loaded again (someone else's change, a new theme): words kept from before it are not this file's.
@@ -112,8 +115,14 @@ export function initInspect(D, { readOnly = false } = {}) {
   async function fetchText(file) {
     if (D.boardText) return D.boardText(file);   // a deck's: words the server doesn't have yet are in it (slides.js)
     const res = await fetch(D.boardUrl(file), { cache: "no-store" });
-    if (!res.ok) throw new Error(`could not read ${file} (${res.status})`);
+    await checkFile(res, `could not read ${file}`);
     return res.text();
+  }
+
+  // Once the file can be read again, or is known not to be there.
+  function readable(file) {
+    let broken = 0;
+    return keepTrying(() => fetchText(file).then(() => null, (e) => (isLater(e.status, e.message, broken++) ? { later: e.status ? e.message : null } : null)));
   }
 
   function model(file) {
@@ -618,6 +627,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   async function commitEditsNow(file, build, label = "Edit", { edit = false } = {}) {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return null; }
     if (D.canvas.boards[file]?.locked) { toast("Locked: unlock the artboard to change it"); return null; }
+    // It shows once it is saved, so it isn't taken twice while an edit before it waits for the server.
+    if (waiting.has(file)) { toast("This has to wait until your last change is saved", { error: true }); return null; }
     const res = await write(file, build);
     if (!res) { D.reloadFrame(file); return null; }
     if (res.same) return res;
@@ -693,51 +704,82 @@ export function initInspect(D, { readOnly = false } = {}) {
     queues.set(file, run.catch(() => {}));
     return run;
   }
+  // An edit that wasn't taken because the session ended or nobody answered waits there, and the next ones behind it
+  // (save-wait.js).
+  const waiting = new Set();          // the files with such an edit
   async function writeNow(file, build) {
+    const at = { broken: 0, sent: null, last: null }, loaded = loads.get(file) || 0;
     I.busy++;
     try {
-      for (let i = 0; i < 6; i++) {
+      let waited = false;
+      const out = await keepTrying(async () => {
+        const r = await writeOnce(file, build, at);
+        if (r && "later" in r) { waited = true; waiting.add(file); }
+        return r;
+      });
+      // The board loaded again while the edit waited, without it.
+      if (out && waited && (loads.get(file) || 0) !== loaded && !(I.editing && I.file === file)) D.reloadFrame(file);
+      return out;
+    } finally { waiting.delete(file); I.busy--; }
+  }
+  // at.sent: the edit as it was sent, when it isn't known whether it arrived. It goes again as it is, under the same id,
+  // so the server can tell that it has it; at.last is the same one after the server found the file changed.
+  async function writeOnce(file, build, at) {
+    const later = (status, why) => { const is = isLater(status, why, at.broken); if (status >= 500) at.broken++; return is; };
+    for (let i = 0; i < 6; i++) {
+      let e = at.sent;
+      if (!e) {
         let text;
-        try { text = await fetchText(file); } catch (e) { toast(e.message, { error: true }); return null; }
-        let before, next, list, select, paths, checked;
-        try {
-          const built = typeof build === "function" ? build(text) : build;
-          list = Array.isArray(built) ? built : built.edits ? built.edits : [built];
-          select = Array.isArray(built) || !built.edits ? undefined : built.select;
-          const out = B.applyEdits(text, list);
-          next = out.text; before = out.inverse; paths = out.paths; checked = out.checked;
-        } catch (e) {
-          toast(`Not saved: ${e.message}`, { error: true });
+        try { text = await fetchText(file); } catch (err) {
+          if (later(err.status, err.message)) return { later: err.status ? err.message : null };
+          toast(err.message, { error: true });
           return null;
         }
-        if (next === text) return { before, same: true, edits: list, checked, select, paths, text };
-        let res, j = null;
+        if (at.last && text === at.last.next) return written(file, at.last);     // it had arrived
         try {
-          // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
-          res = D.writeBoard ? await D.writeBoard(file, next, B.textHash(text)) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
-            method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ops: [{ op: "board.html", file, html: next, base: B.textHash(text) }], client: D.CLIENT }),
-          });
-          j = await res.json().catch(() => null);
-        } catch (e) { j = { error: e.message }; }
-        if (res?.ok) {
-          const m = models.get(file);
-          const root = B.parse(next);
-          // The model's paths are the live board's: kept with the file they came from while that board still
-          // shows an older one (its reload held for typing, an agent having written meanwhile).
-          if (m) m.then((mm) => { if (mm.text === text) { mm.text = next; mm.root = root; } }).catch(() => {});
-          hashes.set(file, B.textHash(next));
-          if (I.active && I.file === file && I.src) { I.srcStyle = srcStyleOf(root, I.src); emit(); }
-          D.hooks.boardWritten?.(file);
-          return { before, edits: list, checked, select, paths, text: next };
+          const built = typeof build === "function" ? build(text) : build;
+          const list = Array.isArray(built) ? built : built.edits ? built.edits : [built];
+          const out = B.applyEdits(text, list);
+          e = {
+            id: "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12), text, next: out.text, before: out.inverse,
+            edits: list, checked: out.checked, select: Array.isArray(built) || !built.edits ? undefined : built.select, paths: out.paths,
+          };
+        } catch (err) {
+          toast(`Not saved: ${err.message}`, { error: true });
+          return null;
         }
-        if (res?.status === 409) continue;
-        toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
-        return null;
+        if (e.next === text) return { before: e.before, same: true, edits: e.edits, checked: e.checked, select: e.select, paths: e.paths, text };
       }
-      toast("Not saved: the board keeps changing; try again", { error: true });
+      let res = null, j = null;
+      try {
+        // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
+        res = D.writeBoard ? await D.writeBoard(file, e.next, B.textHash(e.text)) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ops: [{ op: "board.html", file, html: e.next, base: B.textHash(e.text) }], batch: e.id, client: D.CLIENT }),
+        });
+        j = await res.json().catch(() => null);
+      } catch { /* no answer */ }
+      if (res?.ok && j) return written(file, e);
+      at.sent = null;
+      at.last = e;
+      if (res?.status === 409) continue;
+      if (later(res?.ok ? 0 : res?.status, j?.error)) { at.sent = e; return { later: j?.error || null }; }
+      toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
       return null;
-    } finally { I.busy--; }
+    }
+    toast("Not saved: the board keeps changing; try again", { error: true });
+    return null;
+  }
+  function written(file, { text, next, before, edits, checked, select, paths }) {
+    const m = models.get(file);
+    const root = B.parse(next);
+    // The model's paths are the live board's: kept with the file they came from while that board still
+    // shows an older one (its reload held for typing, an agent having written meanwhile).
+    if (m) m.then((mm) => { if (mm.text === text) { mm.text = next; mm.root = root; } }).catch(() => {});
+    hashes.set(file, B.textHash(next));
+    if (I.active && I.file === file && I.src) { I.srcStyle = srcStyleOf(root, I.src); emit(); }
+    D.hooks.boardWritten?.(file);
+    return { before, edits, checked, select, paths, text: next };
   }
   // Each board's text as this page last wrote it (the undo list kept over a reload checks it).
   const hashes = new Map();
@@ -842,7 +884,16 @@ export function initInspect(D, { readOnly = false } = {}) {
   // page may still be a step behind: Tab moves on in the board at once).
   let editedChain = Promise.resolve();
   function onEdited(m) {
+    m.ended = typingEnded(m);      // at once: an edit before it may be waiting for the server
     editedChain = track(editedChain.then(() => edited(m)).catch((e) => console.error(e)));
+  }
+  function typingEnded(m) {
+    if (!Array.isArray(m.path) || !(I.active && I.editing && I.file === m.board && pathKey(I.run) === pathKey(m.path))) return false;
+    I.editing = false;
+    D.item(m.board)?.el.classList.remove("inspect-editing");
+    // Tab in a cell: the board keeps the keyboard, typing on in the next cell.
+    if (!m.nav) D.stage.focus({ preventScroll: true });
+    return true;
   }
   // Written, the board's reload held back meanwhile (an agent wrote it) can go, unless it is typing on (Tab in a
   // table: the next cell).
@@ -852,16 +903,10 @@ export function initInspect(D, { readOnly = false } = {}) {
   async function editedNow(m) {
     const file = m.board;
     if (!D.canvas.boards[file] || !Array.isArray(m.path)) return;
-    const here = I.active && I.file === file && pathKey(I.run) === pathKey(m.path);
-    if (here && I.editing) {
-      I.editing = false;
-      D.item(file)?.el.classList.remove("inspect-editing");
-      // Tab in a cell: the board keeps the keyboard, typing on in the next cell.
-      if (!m.nav) D.stage.focus({ preventScroll: true });
-    }
+    if (!m.ended) typingEnded(m);
     if (!m.changed && draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
     if (m.changed) {
-      const mdl = await model(file).catch(() => null);
+      const mdl = await model(file).catch(() => readable(file).then(() => model(file))).catch(() => null);
       const node = mdl?.byRun.get(pathKey(m.path));
       if (node && node.src && !node.made) {
         node.words = String(m.text).slice(0, 48);

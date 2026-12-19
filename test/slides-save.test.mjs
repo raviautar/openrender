@@ -345,6 +345,22 @@ test("a slide that can't be read is not copied, duplicated or deleted, and nothi
   done(p);
 });
 
+test("signed out, the sign-in page is never taken for a slide: nothing is copied from it", async () => {
+  const p = await deck([{ op: "slide.add", id: "a", html: "<p>Real words</p>" }]);
+  await p.frame();
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u, o) => {
+    if (!/slide-a\.html/.test(String(u))) return was(u, o);
+    const r = new Response("<h1>Hey there</h1><p>Sign in</p>");
+    return Object.defineProperties(r, { redirected: { value: true }, url: { value: "http://site.test/signin?next=x" } });
+  };
+  try {
+    await slideMenu(p, 0, "Duplicate slide");
+    await until(() => p.toasts().some((t) => /Slide not duplicated: the slide can't be read right now/.test(t)));
+    assert.equal((await p.server()).slides.length, 1);
+  } finally { globalThis.fetch = was; }
+  done(p);
+});
 test("a slide whose file is gone can still be deleted", async () => {
   const p = await deck();
   const fs = await import("node:fs"), path = await import("node:path");

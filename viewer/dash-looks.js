@@ -93,7 +93,7 @@ function tokens(p, dark) {
   const v = {
     "--color-fg": p.text, "--color-fg-muted": p.muted, "--color-bg": p.ground, "--color-panel": p.card, "--color-border-line": p.border,
     "--color-ok": p.good, "--color-warn": p.warning, "--color-bad": p.bad,
-    "--cds-chart-muted": p.muted + "99", "--cds-chart-status-critical": p.bad, "--cds-chart-grid": p.border, "--cds-chart-axis": dark ? "#4a5672" : "#b8c3d8",
+    "--cds-chart-muted": /^#[0-9a-f]{6}$/i.test(p.muted) ? p.muted + "99" : `color-mix(in srgb, ${p.muted} 60%, transparent)`, "--cds-chart-status-critical": p.bad, "--cds-chart-grid": p.border, "--cds-chart-axis": dark ? "#4a5672" : "#b8c3d8",
     "--cds-chart-reference": p.muted, "--cds-text-secondary": p.muted, "--cds-text-primary": p.text, "--cds-surface-popover": p.card, "--cds-border": p.border,
     "--cds-shadow-popover": dark ? "0 8px 24px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.06)" : "0 8px 24px rgba(21,32,56,.14), 0 0 0 1px rgba(21,32,56,.06)",
     "--dash-skel-a": dark ? "#1d2740" : "#eef2f9", "--dash-skel-b": dark ? "#26324f" : "#f8faff",

@@ -9,14 +9,16 @@
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
-import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
+import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
-import { saveOn, savePencil as sendPencil } from "./dash-saves.js";
+import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
+import { keepTrying, isLater, checkFile } from "./save-wait.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
 const $ = (s) => document.querySelector(s);
@@ -24,8 +26,17 @@ const enc = encodeURIComponent;
 const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const BLANK = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const LIVE = new Set(["url", "sqlite", "sheet"]);
+const PAGE = "files/index.html";
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+// What this page writes: how many are on their way, and how many there were.
+const writes = { open: 0, sent: 0 };
 async function req(method, url, body, type) {
+  if (method === "GET" || /\/dash\/(report|source\/[^/]+)$/.test(url)) return ask(method, url, body, type);
+  writes.open++; writes.sent++;
+  try { return await ask(method, url, body, type); } finally { writes.open--; }
+}
+async function ask(method, url, body, type) {
   const raw = type && body != null;
   const res = await fetch(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : raw ? body : JSON.stringify(body) });
   let data = null;
@@ -59,15 +70,17 @@ const SYS_LOOKS = new Map();
 const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); return l ? { ...l, ...(look.tweaks ? { tweaks: look.tweaks } : {}) } : look; };
 
 // The frame's whole document: the look, the libraries, what the page needs to start, and the page.
-export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null }) {
+export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null, look = sysLook(docs.look) }) {
   const files = docs.files || {};
   const prep = preparePage(files["index.html"] || "", files);
   const init = {
     datasets: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, { title: v.title || k }])),
-    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, results: results || undefined, scripts: [], key: key || undefined,
+    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, scripts: [], key: key || undefined,
+    // a downloaded copy: each source's rows, and the filters it uses
+    ...(results ? { results, filters: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, blanksOf(v.source)]).filter(([, v]) => v.length)) } : {}),
   };
   const lang = String(docs.meta?.lang || "en").replace(/[^A-Za-z0-9-]/g, "") || "en";
-  const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(sysLook(docs.look))}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}${bridge ? `<script>\n${noClose(bridge)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
+  const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(look)}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}${bridge ? `<script>\n${noClose(bridge)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
   const lines = head.split("\n").length - 1;
   init.scripts = prep.scripts.map((s) => ({ ...s, line: s.line + lines }));
   return { html: head.replace("@@INIT@@", () => safeJson(init)) + prep.html + "</div>\n</body>\n</html>\n", prep };
@@ -123,7 +136,7 @@ export async function startDash(A, ctx = {}) {
 
   const S = {
     docs: await req("GET", base),
-    setVals: {}, tool: "select", panel: null, frame: null, next: null, versionFrame: null, cache: new Map(), results: new Map(), panelKeys: new Map(),
+    setVals: {}, tool: "select", panel: null, frame: null, next: null, versionFrame: null, cache: new Map(), results: new Map(), panelAsked: new Map(),
     calcs: [], report: null, pick: null, undo: [], printing: false, finds: new Map(), embed: null, pinsHidden: false,
   };
   const [d3, runtime, formats, bridge] = await libs();
@@ -207,20 +220,29 @@ export async function startDash(A, ctx = {}) {
   let onReport = () => {};
   const frameMode = () => (S.tool === "pencil" ? "pencil" : S.panel?.kind === "sources" ? "sources" : "select");
 
-  function makeFrame(docs, { version = null, draft = null } = {}) {
+  // What a frame was drawn from: the page's files (their hashes), the filters' defaults, the language and which sources
+  // there are. When any of it is another now, the page is drawn again.
+  const drawnOf = (docs) => ({ files: Object.fromEntries(Object.entries(docs.bases || {}).filter(([p]) => p.startsWith("files/")).sort()), params: docs.params || {}, lang: docs.meta?.lang || null, ids: Object.keys(docs.datasets || {}).sort() });
+  const latest = () => S.next || S.frame;
+  const behind = () => !!latest() && !same(latest().drawn, drawnOf(S.docs));
+
+  // Each frame has its own filters (vals): what is picked in an earlier version or a draft stays there. S.setVals are
+  // the dashboard's own.
+  function makeFrame(docs, { version = null, draft = null, vals = S.setVals } = {}) {
     const theme = frameTheme();
     // Known to this document alone: another page the frame goes to can't speak as this one.
     const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     const { html, prep } = buildSrcdoc(docs, {
       key,
-      d3, runtime, formats, bridge, theme, mode: version ? "select" : frameMode(), params: S.setVals, user: S.docs.user || "you", userName: threads?.state.user?.name || "You",
+      d3, runtime, formats, bridge, theme, mode: version ? "select" : frameMode(), params: vals, user: S.docs.user || "you", userName: threads?.state.user?.name || "You",
       embed: version ? null : S.embed, hash: null,
     });
     const el = document.createElement("iframe");
     el.className = "dx-frame";
     el.title = docs.meta?.title || A.title;
     el.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox");
-    const f = { el, docs, text: (docs.files || {})["index.html"] || "", prep, seq: S.docs.seq || 0, wanted: new Set(), ready: false, version, draft, outers: new Map(), embeddable: [] };
+    const text = (docs.files || {})["index.html"] || "";
+    const f = { el, docs, text, view: pageView(text, prep.nodes), drawn: version ? null : drawnOf(docs), vals: { ...vals }, born: { ...vals }, seq: S.docs.seq || 0, wanted: new Set(), asked: new Map(), got: new Map(), ready: false, version, draft, embeddable: [] };
     frames.add(f);
     // A Visual short keeps its controls (progress, chapters, speed) clear of the bottom toolbar: the frame ends above it.
     if (!version) document.body.classList.toggle("dx-short", /class=["'][^"']*\bvs\b/.test(f.text));
@@ -278,8 +300,13 @@ export async function startDash(A, ctx = {}) {
     if (cur && frames.has(cur.f)) post(cur.f, { t: "spoken", i: -1, phase: "stopped" });
   }
   addEventListener("pagehide", () => stopSpeaking());
+  // again: something changed, so what the sources said before is shown only until they answer again.
+  function redraw() {
+    for (const e of S.cache.values()) e.old = true;
+    return rebuild();
+  }
   function rebuild() {
-    closeCard();
+    if (!cardWords()) closeCard();
     S.undo = [];
     showUndo();
     const f = makeFrame(S.docs);
@@ -297,35 +324,58 @@ export async function startDash(A, ctx = {}) {
       if (S.next !== f || S.frame !== old || S.unsaved?.f === old) return;
     }
     S.frame = f; S.next = null;
+    // a filter picked while the new page was on its way
+    if (old && !same(S.setVals, f.born)) {
+      const names = Object.keys({ ...f.vals, ...S.setVals });
+      f.vals = { ...S.setVals };
+      post(f, { t: "params", params: f.vals });
+      paramsChanged(f, names);
+    }
+    S.setVals = f.vals;
+    for (const [id, x] of f.got) S.results.set(id, x);
     f.el.classList.remove("next");
     dropFrame(old);
+    refreshPanel("data");
   }
 
   // ---------- data: the frame asks, the server runs the source
 
-  const valsFor = (source) => { const o = {}; for (const n of blanksOf(source)) o[n] = n in S.setVals ? S.setVals[n] : S.docs.params?.[n] ?? null; return o; };
-  const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(ds?.source))}`; };
+  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = n in f.vals ? f.vals[n] : f.docs.params?.[n] ?? null; return o; };
+  const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
     try {
-      return await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, ...(f.version && ds ? { from: f.version } : {}) });
+      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(f.version && ds ? { from: f.version } : {}) });
     } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
   }
+  // S.cache: key -> {id, p, r: the answer once it is in, old: to be asked again}. A file's rows never change: another
+  // file is another source.
+  function askSource(f, id, key) {
+    const entry = { id, key, p: null, r: null, old: false };
+    entry.p = fetchSource(f, id).then((r) => (entry.r = r));
+    S.cache.set(key, entry);
+    return entry;
+  }
+  const isGood = (f, id, e) => !!e && !(e.old && !(f.docs.datasets?.[id]?.source?.kind === "file" && e.r?.status === "ok"));
   function deliver(f, id, { force = false } = {}) {
     if (!f.docs.datasets?.[id]) return;
     f.wanted.add(id);
-    const key = keyFor(f, id);
-    let entry = S.cache.get(key);
-    if (!entry || force) {
-      if (force && entry) post(f, { t: "data", results: { [id]: { status: "loading" } } });
-      entry = { p: fetchSource(f, id) };
-      S.cache.set(key, entry);
-    }
-    entry.p.then((r) => {
-      if (!frames.has(f) || keyFor(f, id) !== key) return;
+    const key = keyFor(f, id), had = S.cache.get(key), before = f.asked.get(id);
+    const entry = force || !isGood(f, id, had) ? askSource(f, id, key) : had;
+    f.asked.set(id, entry);
+    const send = (r) => {
+      f.got.set(id, r);
       post(f, { t: "data", results: { [id]: r } });
       if (f === S.frame) { S.results.set(id, r); renderSub(); refreshPanel("data"); }
-    });
+    };
+    // Until the answer is in, the page shows what the same request said last, marked as loading.
+    if (entry !== had && had?.r?.status === "ok" && f.got.get(id) !== had.r) send(had.r);
+    if (!entry.r && f.got.has(id)) {
+      post(f, { t: "data", results: { [id]: { status: "loading" } } });
+      if (f === S.frame && before?.key !== key && !had?.r) { S.results.set(id, { status: "loading" }); refreshPanel("data"); }
+    }
+    // only the newest request's answer counts
+    entry.p.then((r) => { if (frames.has(f) && f.asked.get(id) === entry) send(r); });
   }
   // A source the page doesn't read (or hasn't yet) loads when Sources shows it, so the list and the source's view
   // say whether it works. Loaded again when its source or filters change.
@@ -335,23 +385,25 @@ export async function startDash(A, ctx = {}) {
     for (const id of ids) {
       if (f.wanted.has(id)) continue;
       // a source added since the page was drawn (by the person or the agent) is in the latest docs, not the frame's
-      const fx = f.docs.datasets?.[id] ? f : S.docs.datasets?.[id] ? { docs: S.docs, version: f.version } : null;
+      const fx = f.docs.datasets?.[id] ? f : S.docs.datasets?.[id] ? { docs: S.docs, version: f.version, vals: f.vals } : null;
       if (!fx) continue;
-      const key = keyFor(fx, id);
-      if (S.panelKeys.get(id) === key) continue;
-      S.panelKeys.set(id, key);
-      let entry = S.cache.get(key);
-      if (!entry) { entry = { p: fetchSource(fx, id) }; S.cache.set(key, entry); }
+      const key = keyFor(fx, id), had = S.cache.get(key);
+      const entry = isGood(fx, id, had) ? had : askSource(fx, id, key);
+      if (S.panelAsked.get(id) === entry) continue;
+      S.panelAsked.set(id, entry);
       entry.p.then((r) => {
-        if (S.panelKeys.get(id) !== key || (S.frame || S.next)?.wanted.has(id) && S.results.has(id)) return;
+        if (S.panelAsked.get(id) !== entry || (S.frame || S.next)?.wanted.has(id) && S.results.has(id)) return;
         S.results.set(id, r);
         renderSub();
         refreshPanel("data");
       });
     }
   }
-  function redeliver(pred, force = true) {
-    for (const f of frames) for (const id of f.wanted) { const ds = f.docs.datasets?.[id]; if (ds && pred(ds, id)) deliver(f, id, { force }); }
+  function redeliver(pred) {
+    for (const f of frames) for (const id of f.wanted) { const ds = f.docs.datasets?.[id]; if (ds && pred(ds, id)) deliver(f, id, { force: true }); }
+    // the ones only Sources shows
+    for (const e of S.cache.values()) { const ds = S.docs.datasets?.[e.id]; if (ds && pred(ds, e.id) && !S.frame?.wanted.has(e.id)) e.old = true; }
+    refreshPanel("data");
   }
   function reloadData() { S.cache.clear(); redeliver(() => true); toast("Loading every source again"); }
 
@@ -372,9 +424,10 @@ export async function startDash(A, ctx = {}) {
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
+      case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
-      case "pencil": if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []); break;
-      case "saved": f.saved?.(); break;
+      case "pencil": f.typing = false; if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []); break;
+      case "saved": f.typing = false; f.saved?.(); break;
       case "report":
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
         if (f === live() && !f.version) {
@@ -393,7 +446,7 @@ export async function startDash(A, ctx = {}) {
       case "speak-pause": if (SPEAK?.f === f) { try { speechSynthesis.pause(); } catch {} SPEAK.phase = "paused"; post(f, { t: "spoken", i: SPEAK.i, phase: "paused" }); } break;
       case "speak-resume": if (SPEAK?.f === f) { try { speechSynthesis.resume(); } catch {} SPEAK.phase = "playing"; post(f, { t: "spoken", i: SPEAK.i, phase: "playing" }); } break;
       case "speak-stop": if (SPEAK?.f === f) stopSpeaking(); break;
-      case "params": S.setVals = { ...(m.params || {}) }; paramsChanged(m.names || []); break;
+      case "params": f.vals = { ...(m.params || {}) }; if (f === S.frame) S.setVals = f.vals; paramsChanged(f, m.names || []); break;
       case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
       case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
       case "rpc": rpc(f, m); break;
@@ -405,17 +458,19 @@ export async function startDash(A, ctx = {}) {
     }
   });
 
-  function paramsChanged(names) {
-    const hit = (ds) => blanksOf(ds.source).some((n) => names.includes(n));
-    redeliver(hit);
-    refreshPanel("data");
+  function paramsChanged(f, names) {
+    for (const id of f.wanted) if (blanksOf(f.docs.datasets?.[id]?.source).some((n) => names.includes(n))) deliver(f, id, { force: true });
+    if (f === S.frame) refreshPanel("data");
   }
 
   async function rpc(f, m) {
     try {
       if (m.kind !== "db") throw new Error("not available");
       const r = await req("POST", `${base}/rows`, { ...m.body, client: CLIENT });
+      noteSeq(r.seq);
       post(f, { t: "rpc", id: m.id, ok: true, result: { id: r.id, path: r.path } });
+      // where no word of it comes back, the page still shows the row
+      setTimeout(() => { if (rowsSeen < r.seq) { rowsSeen = r.seq; redeliver(isStore); } }, 500);
     } catch (e) { post(f, { t: "rpc", id: m.id, ok: false, error: e.message }); }
   }
 
@@ -444,31 +499,63 @@ export async function startDash(A, ctx = {}) {
   function onChange(path, evt = {}) {
     syncing = syncing.then(() => apply(evt)).catch((e) => console.error(e));
   }
+  const isStore = (ds) => ds.source?.kind === "store";
+  let rowsSeen = 0;
   async function apply(evt) {
     const paths = evt.paths || [];
     const rows = paths.some((p) => p.startsWith("data/"));
     const content = paths.some((p) => !p.startsWith("data/"));
-    if (rows) redeliver((ds) => ds.source?.kind === "store");
-    if (!content) { if (S.frame) S.frame.seq = Math.max(S.frame.seq, evt.seq || 0); return; }
+    if (rows) { rowsSeen = Math.max(rowsSeen, evt.seq || 0); redeliver(isStore); }
+    if (!content) { noteSeq(evt.seq); return; }
+    const now = await req("GET", base);
+    // the page shows its own changes already
+    if (evt.client === CLIENT) { S.docs = now; noteSeq(now.seq); renderSub(); refreshPanel("docs"); return; }
+    take(now);
+    if (S.draft && paths.some((p) => p.startsWith(`drafts/${S.draft.id}`))) showDraft();
+  }
+  const noteSeq = (n) => { for (const f of [S.frame, S.next]) if (f) f.seq = Math.max(f.seq, n || 0); };
+  // The dashboard as the server has it now, on the page: drawn again when what it is drawn from changed (the words being
+  // typed are saved first, see swapIn), else its look and the sources that changed. What came of a write by somebody else
+  // is reported once. While an earlier version shows, the page is drawn when it closes.
+  function take(now) {
     const old = S.docs;
-    S.docs = await req("GET", base);
-    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-    if (evt.client === CLIENT) { if (S.frame) { S.frame.seq = S.docs.seq; } renderSub(); refreshPanel("docs"); return; }
-    const idsChanged = !same(Object.keys(old.datasets || {}).sort(), Object.keys(S.docs.datasets || {}).sort());
-    if (!same(old.files, S.docs.files) || idsChanged || !same(old.params, S.docs.params) || !same(old.meta?.lang, S.docs.meta?.lang)) {
-      if (S.tool === "pencil") post(S.frame, { t: "save" });
-      if (!S.versionFrame) rebuild();
-    } else if (S.frame) {
-      S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets, look: S.docs.look, meta: S.docs.meta, settings: S.docs.settings };
-      if (!same(old.look, S.docs.look)) { if (S.docs.look?.system?.designSystem !== old.look?.system?.designSystem) followSystem(); sendLook(); }
-      for (const id of S.frame.wanted) if (!same(old.datasets?.[id], S.docs.datasets?.[id])) deliver(S.frame, id, { force: true });
-      S.frame.seq = S.docs.seq;
-      checking(S.frame.seq);
-      post(S.frame, { t: "report" });
-    }
+    S.docs = now;
+    if (!same(old.look?.system?.designSystem, now.look?.system?.designSystem)) followSystem();
+    if (!behind()) {
+      for (const f of [S.frame, S.next]) {
+        if (!f) continue;
+        f.docs = { ...f.docs, datasets: now.datasets, look: now.look, meta: now.meta, settings: now.settings };
+        for (const id of f.wanted) if (!same(old.datasets?.[id], now.datasets?.[id])) deliver(f, id, { force: true });
+      }
+      if (S.frame && (now.seq || 0) > S.frame.seq) { noteSeq(now.seq); checking(S.frame.seq); post(S.frame, { t: "report" }); }
+    } else if (!S.versionFrame) redraw();
+    if (!same(old.look, now.look)) sendLook();
     renderSub();
     refreshPanel("docs");
-    if (S.draft && paths.some((p) => p.startsWith(`drafts/${S.draft.id}`))) showDraft();
+  }
+  // What this page changed on the server, or lost sight of, shown without waiting for word of it.
+  function catchUp() {
+    syncing = syncing.then(async () => take(await req("GET", base))).catch(() => {});
+    return syncing;
+  }
+  // The hosted site has no live events: the page reads again every few seconds, and stays as it is when nothing changed,
+  // while an earlier version shows, and while the person's own change is on its way.
+  const contentOf = (d) => JSON.stringify([d.files, d.datasets, d.params, d.look, d.meta, d.settings, d.drafts]);
+  const occupied = () => !!(S.versionFrame || S.unsaved || pencilBusy || looksWaiting || writes.open);
+  let seenAt = A.updatedAt;
+  async function refreshIfChanged() {
+    if (occupied()) return;
+    const sent = writes.sent;
+    let now;
+    try { now = await req("GET", base); } catch { return; }
+    if (occupied() || sent !== writes.sent) return;
+    const moved = A.updatedAt !== seenAt, drafts = S.docs.drafts;
+    seenAt = A.updatedAt;
+    if (contentOf(now) !== contentOf(S.docs) || (now.seq || 0) > (S.frame?.seq || 0)) {
+      take(now);
+      if (S.draft && !same(drafts?.[S.draft.id], now.drafts?.[S.draft.id])) showDraft();
+    }
+    if (moved) redeliver(isStore);   // saved rows aren't in what was read
   }
   // a sheet a dataset reads changed
   let otherTimer = null;
@@ -495,9 +582,9 @@ export async function startDash(A, ctx = {}) {
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
-    const off = (S.report?.runs?.marks || []).length;
+    const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report).length;
     const sb = $("#dx-sources");
-    if (sb) { sb.classList.toggle("dx-has-off", !!off); sb.setAttribute("data-tip", off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
+    if (sb) { sb.classList.toggle("dx-has-off", !!(off || threw)); sb.setAttribute("data-tip", threw ? "Sources: something on the page didn't work" : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
   }
   setInterval(renderSub, 30000);
 
@@ -524,74 +611,98 @@ export async function startDash(A, ctx = {}) {
   // ---------- the pencil: hand edits saved into files/index.html
 
   let pencilQ = Promise.resolve();
-  const postDash = (p, body) => req("POST", `${base}/${p}`, { ...body, client: CLIENT });
+  const postDash = async (p, body) => { const r = await req("POST", `${base}/${p}`, { ...body, client: CLIENT }); noteSeq(r?.seq); return r; };
   const copyWords = (t) => Promise.resolve(navigator.clipboard?.writeText(t)).then(() => toast("Copied"), () => toast(t, { ms: 20000 }));
+  let pencilBusy = 0;
   function savePencil(f, edits) {
-    pencilQ = pencilQ.then(async () => {
-      // with the ones that couldn't be saved before
-      if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
-      const list = [];
-      for (const e of edits) {
-        const old = f.outers.get(e.n) ?? outerOf(f.text, e.n);
-        if (old) list.push({ n: e.n, old, inner: e.inner, at: f.prep.nodes[e.n]?.start || 0 });
-      }
-      if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; return; }
-      const before = S.docs.files?.["index.html"];
-      try {
-        const { r, kept } = await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list });
-        S.unsaved = null;
-        for (const o of r?.outers || []) f.outers.set(o.n, o.outer);
-        // The frame runs the saved page still, unless somebody else's change came in between.
-        if (r?.code && r.code.before === f.code) f.code = r.code.after;
-        if (r && !r.unchanged) {
-          S.undo.push({ before, hash: r.hash });
-          showUndo();
-          S.docs.files = { ...S.docs.files, "index.html": null };
-        }
-        if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy yours", onClick: () => copyWords(kept.join("\n")) } });
-        // the page moved on under these words: show it as it is now, with them in it
-        if (!S.versionFrame && (kept.length || S.next || S.frame !== f || r?.outers?.some((o) => o.moved))) { S.docs = await req("GET", base); rebuild(); }
-      } catch (e) {
-        // refused for good (a drawing's words, say): they get them back
-        if (e.words) {
-          S.unsaved = null;
-          toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
-          S.docs = await req("GET", base);
-          rebuild();
-          return;
-        }
-        // not saved: they stay on the page as typed, and go along with the next save
-        S.unsaved = { f, edits };
-        const again = { label: "Try again", onClick: () => savePencil(f, []) };
-        toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, not saved yet`, { error: true, ms: 15000, ...(/signed out/i.test(e.message) ? {} : { action: again }) });
-      }
-    });
+    pencilBusy++;
+    pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
   }
+  async function putWords(f, edits) {
+    // with the ones that couldn't be saved before
+    if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
+    const { list, view } = placeEdits(f.view, edits);
+    if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; return; }
+    let out, broken = 0;
+    try {
+      // signed out, or no answer: they wait and go again by themselves
+      out = await keepTrying(async () => {
+        try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list }); } catch (e) {
+          if (!e.words && isLater(e.status, e.message, broken++)) return { later: e.status ? e.message : null };
+          throw e;
+        }
+      });
+    } catch (e) {
+      // refused for good (a drawing's words, say): they get them back
+      if (e.words) {
+        S.unsaved = null;
+        toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+        f.drawn = null;     // the words the page shows aren't the dashboard's
+        await catchUp();
+        return;
+      }
+      // not saved: they stay on the page as typed, and go along with the next save
+      S.unsaved = { f, edits };
+      toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, not saved yet`, { error: true, ms: 15000, action: { label: "Try again", onClick: () => savePencil(f, []) } });
+      return;
+    }
+    S.unsaved = null;
+    const { r, kept } = out, was = f.view.now;
+    // The frame runs the saved page still, unless somebody else's change came in between.
+    if (r?.code && r.code.before === f.code) f.code = r.code.after;
+    f.view = view;
+    // the page this went into is the one shown here: it can be taken back, and nothing is drawn again
+    const ours = !!f.drawn && !kept.length && !!r && (r.unchanged || r.before?.[PAGE] === f.drawn.files[PAGE]);
+    if (ours && !r.unchanged) {
+      S.undo.push({ before: was, base: r.bases[PAGE] });
+      f.drawn.files[PAGE] = r.bases[PAGE];
+      if (f === S.frame) {
+        S.docs.files = { ...S.docs.files, "index.html": view.now };
+        S.docs.hashes = { ...S.docs.hashes, "index.html": r.hash };
+        S.docs.bases = { ...S.docs.bases, [PAGE]: r.bases[PAGE] };
+      }
+      showUndo();
+    }
+    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy yours", onClick: () => copyWords(kept.join("\n")) } });
+    // the page moved on under these words: show it as it is now, with them in it
+    if (!ours) f.drawn = null;
+    if (!ours || S.next || S.frame !== f) await catchUp();
+  }
   async function undoPencil() {
-    await pencilQ;
-    const u = S.undo.pop();
-    showUndo();
+    if (S.frame) await flush(S.frame);
+    return (pencilQ = pencilQ.then(takeBack).catch((e) => toast(e.message, { error: true })));
+  }
+  async function takeBack() {
+    const u = S.undo.at(-1);
     if (!u) return;
     try {
-      S.docs = await req("GET", base);
-      if (S.docs.hashes?.["index.html"] !== u.hash) { S.undo = []; showUndo(); toast("The page changed since that edit. Version history has the earlier page."); return; }
-      await req("POST", `${base}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: u.before }, base: u.hash }], client: CLIENT });
-      S.docs = await req("GET", base);
-      const keep = S.undo;
-      rebuild();
-      S.undo = keep;
+      await postDash("write", { writes: [{ op: "set", path: PAGE, data: { text: u.before }, base: u.base }] });
+    } catch (e) {
+      if (e.status !== 409 || !e.data?.changed) { toast(e.message, { error: true }); return; }
+      S.undo = [];
       showUndo();
-      toast("Undone");
-    } catch (e) { toast(e.message, { error: true }); }
+      toast("The page changed since that edit. Version history has the earlier page.");
+      catchUp();
+      return;
+    }
+    const keep = S.undo.slice(0, -1);
+    S.docs.files = { ...S.docs.files, "index.html": u.before };
+    try { S.docs = await req("GET", base); } catch {}
+    rebuild();
+    S.undo = keep;
+    showUndo();
+    toast("Undone");
   }
-
+  // Words that aren't on the server yet: leaving asks first.
+  addEventListener("beforeunload", (e) => { if (S.unsaved || pencilBusy || S.frame?.typing || boxWords()) e.preventDefault(); });
   // ---------- picking a figure, a cell, a chart
 
   function onPick(info) {
     S.pick = info;
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
+    if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
     if (info.source && !bare) openSources({ view: info.source, pick: info });
   }
   function aboutText(info) {
@@ -675,6 +786,8 @@ export async function startDash(A, ctx = {}) {
     } catch (er) { toast(er.message, { error: true }); }
   });
   function closeCard() { card.hidden = true; cardFor = null; }
+  // a comment or a reply being written stays when the page or the thread changes
+  const cardWords = () => !card.hidden && !!card.querySelector("textarea")?.value.trim();
   function openThread(tid) {
     const t = threads?.thread(tid);
     if (!t) return;
@@ -686,7 +799,7 @@ export async function startDash(A, ctx = {}) {
     const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && t.anchor.el !== "page").map((t) => ({ id: t.id, el: t.anchor.el, agent: t.messages.at(-1)?.author?.kind === "agent" }));
     post(S.frame, { t: "threads", list });
   }
-  threads?.subscribe(() => { sendPins(); if (cardFor?.thread && !card.contains(document.activeElement)) renderCard(); refreshPanel("comments"); });
+  threads?.subscribe(() => { sendPins(); if (cardFor?.thread && !card.contains(document.activeElement) && !cardWords()) renderCard(); refreshPanel("comments"); });
 
   // ---------- panels on the right: Sources, Properties, comments, history
 
@@ -721,7 +834,7 @@ export async function startDash(A, ctx = {}) {
     clearTimeout(panelTimer);
     panelTimer = setTimeout(() => {
       if (!S.panel) return;
-      if (S.panel.kind === "sources" && !S.panel.el.contains(document.activeElement)) renderSources();
+      if (S.panel.kind === "sources" && !S.panel.editing && !S.panel.el.contains(document.activeElement)) renderSources();
       else if (S.panel.kind === "comments" && why === "comments") renderComments();
       else if (S.panel.kind === "props" && why === "docs" && !S.panel.el.contains(document.activeElement)) renderProps();
       else if (S.panel.kind === "history" && why === "docs") loadHistory();
@@ -764,22 +877,26 @@ export async function startDash(A, ctx = {}) {
   }
   function pickFiles() { fileInput().click(); }
   async function addFiles(files) {
-    let last = null;
+    const added = [];
     for (const f of files) {
       if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`${f.name}: only CSV, TSV and JSON files`, { ms: 4000 }); continue; }
       try {
         const up = await req("POST", `${base}/upload?name=${enc(f.name)}`, f, "application/octet-stream");
-        const stem = f.name.replace(/\.[^.]+$/, "");
-        let id = stem.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "data";
-        for (let i = 2; S.docs.datasets?.[id]; i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
-        await req("POST", `${base}/write`, { writes: [{ op: "set", path: `datasets/${id}`, data: { title: stem, source: { kind: "file", url: up.url, name: up.name, format: up.format } } }], client: CLIENT });
-        last = id;
+        let id = null;
+        // the id is free on the server too, or it is picked again there
+        await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, tries: 20, build: (docs) => {
+          id = freeId(f.name, docs.datasets);
+          return [{ op: "set", path: `datasets/${id}`, data: { title: f.name.replace(/\.[^.]+$/, ""), source: { kind: "file", url: up.url, name: up.name, format: up.format } } }];
+        } });
+        S.docs = await req("GET", base).catch(() => S.docs);
+        added.push(id);
       } catch (e) { toast(`${f.name} wasn't added: ${e.message}`, { ms: 5000 }); }
     }
-    if (last) {
-      toast(files.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
-      setTimeout(() => { if (S.docs.datasets?.[last]) openSources({ view: last }); }, 400);
-    }
+    if (!added.length) return;
+    toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
+    renderSub();
+    if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
+    else refreshPanel("docs");
   }
   // "The page shows 99, but Runs (km) is 41.2"
   function offText(m) {
@@ -798,10 +915,10 @@ export async function startDash(A, ctx = {}) {
       groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span><span class="dx-r">${right}</span></button>`);
     }
     for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span><span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
-    const marks = [...(S.report?.runs?.marks || [])];
+    const marks = [...(S.report?.runs?.marks || [])], threw = pageErrors(S.report);
     const any = Object.values(groups).some((g) => g.length);
     p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-list">${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
+      <div class="dp-list">${threw.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${threw.length === 1 ? "Something on the page didn't work" : `${threw.length} things on the page didn't work`}</div>${threw.slice(0, 12).map((e) => `<div class="dx-warn-i">${esc(e.what)}<span>${esc(e.where)}</span></div>`).join("")}</div>` : ""}${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
         ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${esc(m.k)}">${esc(offText(m))}<span>Show it on the page</span></button>`
         : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
       ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">A CSV, TSV or JSON file. Or ask your agent to add data: a file, a sheet, a URL or a SQLite query.</p>`}</div>`}</div>`;
@@ -835,6 +952,8 @@ export async function startDash(A, ctx = {}) {
       body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
+    const note = sourceNote(r);
+    if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;
     if (calc) {
       body += `<details class="dx-sec" open><summary>Formula</summary>
@@ -871,7 +990,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
     p.el.querySelectorAll(".dx-filebar [data-a], .dx-req [data-a]").forEach((b) => b.addEventListener("click", () => sourceAction(id, b.dataset.a, b)));
     p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
-    if (ds?.source?.kind === "file" && ds.source.url) blobText(ds.source.url).then((t) => { const el = p.el.querySelector(".dx-bytes"); if (el && t != null) el.textContent = ` · ${bytes(new Blob([t]).size)}`; });
+    if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
   function resultHtml(v, hlRow, hlField) {
     if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
@@ -902,9 +1021,10 @@ export async function startDash(A, ctx = {}) {
     return `<div class="dx-req">${lines.join("")}${A.readOnly || src.kind === "store" ? "" : `<div class="dx-req-acts"><span class="grow"></span><button type="button" class="btn" data-a="editsrc">${icon("edit", 14)}Edit request</button></div>`}</div>`;
   }
   const ruleText = (r) => (r.enum ? `one of ${r.enum.join(", ")}` : r.pattern ? `matches ${r.pattern}` : r.type === "number" ? `a number${r.minimum != null ? ` from ${r.minimum}` : ""}${r.maximum != null ? ` to ${r.maximum}` : ""}` : r.items ? `a list${r.minItems != null ? ` of at least ${r.minItems}` : ""}${r.maxItems != null ? `, at most ${r.maxItems}` : ""}` : "a rule");
+  // A file's bytes, or null when they can't be read now (the next time asks again).
   const blobCache = new Map();
-  function blobText(url) {
-    if (!blobCache.has(url)) blobCache.set(url, fetch(`/a/${enc(A.id)}${url}`).then((r) => (r.ok ? r.text() : null)).catch(() => null));
+  function blobBytes(url) {
+    if (!blobCache.has(url)) blobCache.set(url, fetch(`/a/${enc(A.id)}${url}`).then(async (r) => { await checkFile(r, "not read"); return new Uint8Array(await r.arrayBuffer()); }).catch(() => null).then((b) => { if (!b) blobCache.delete(url); return b; }));
     return blobCache.get(url);
   }
   const csvUrl = (id) => `${base}/source/${enc(id)}?format=csv&params=${enc(JSON.stringify(S.setVals))}`;
@@ -964,12 +1084,21 @@ export async function startDash(A, ctx = {}) {
     }
   }
 
+  // Whether a source's request or a file is being edited and isn't saved.
+  let openFile = null;
+  const boxWords = () => {
+    const ta = S.panel?.editing ? S.panel.el.querySelector(".dx-req-text") : null;
+    return !!openFile?.() || (!!ta && ta.value !== JSON.stringify(S.docs.datasets?.[S.panel.view]?.source || {}, null, 2));
+  };
+
   // Edit file: a new file uploaded or its text changed, tested, then saved.
   async function editFile(id) {
     const ds = S.docs.datasets?.[id];
     if (!ds) return;
     const src = ds.source || {};
-    const original = (await blobText(src.url)) ?? "";
+    const opened = S.docs.bases?.[`datasets/${id}`] ?? null;
+    const stored = await blobBytes(src.url);
+    if (!stored) { toast("The file can't be read right now, so it can't be edited. Try again in a moment.", { error: true }); return; }
     let name = src.name || "data.csv", format = src.format || "csv";
     const d = document.createElement("dialog");
     d.className = "oa-dialog dx-edit";
@@ -982,7 +1111,8 @@ export async function startDash(A, ctx = {}) {
       <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save" disabled>Save</button></div>`;
     document.body.append(d);
     const ta = d.querySelector("textarea"), out = d.querySelector(".dx-req-out"), save = d.querySelector('[data-a="save"]'), meta = d.querySelector(".dx-fmeta");
-    ta.value = original;
+    ta.value = decodeText(stored);
+    const original = ta.value;    // as the box has it
     const showMeta = () => { meta.textContent = `${name} · ${format.toUpperCase()} · ${bytes(new Blob([ta.value]).size)}`; save.disabled = ta.value === original && name === src.name; };
     showMeta();
     ta.addEventListener("input", showMeta);
@@ -992,7 +1122,7 @@ export async function startDash(A, ctx = {}) {
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       if (!file) return;
-      ta.value = await file.text();
+      ta.value = decodeText(await file.arrayBuffer());
       name = file.name;
       const ext = (name.split(".").pop() || "").toLowerCase();
       format = ["csv", "tsv", "json"].includes(ext) ? ext : ext === "txt" ? "text" : format;
@@ -1013,16 +1143,19 @@ export async function startDash(A, ctx = {}) {
         save.disabled = true;
         try {
           const up = await req("POST", `${base}/upload?name=${enc(name)}`, ta.value, "application/octet-stream");
-          await req("POST", `${base}/write`, { writes: [{ op: "update", path: `datasets/${id}`, data: { source: { kind: "file", url: up.url, name: up.name, format } } }], client: CLIENT });
-          S.docs = await req("GET", base);
-          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+          const r = await saveFile({ post: postDash, read: () => req("GET", base), ask: confirmDialog, id, title: ds.title, was: src, base: opened, source: { kind: "file", url: up.url, name: up.name, format } });
+          if (!r) { out.textContent = "Not saved. Your text is still here."; save.disabled = false; return; }
           d.close();
           toast("File saved. The page shows the new rows.");
+          S.docs = await req("GET", base);
+          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
           renderSources();
         } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; save.disabled = false; }
       }
     });
-    d.addEventListener("close", () => d.remove());
+    d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
+    const words = () => ta.value !== original;
+    openFile = words;
     d.showModal();
     ta.focus();
   }
@@ -1068,7 +1201,7 @@ export async function startDash(A, ctx = {}) {
         <label class="dx-row"><span>Chart colors</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
         <label class="dx-row"><span>Page color</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
         <label class="dx-row"><span>Font</span>${sel("font", [["", "Default"], ...Object.keys(FONTS).filter((f) => f !== "Public Sans").map((k) => [k, k])], t.font || "")}</label>
-        <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? 8)}" ${A.readOnly ? "disabled" : ""}></label>
+        <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? ownCorners(cur))}" ${A.readOnly ? "disabled" : ""}></label>
         <label class="dx-row"><span>Text size</span>${sel("textSize", [["", "Default 14"], ...TEXT_SIZES.filter((s) => s !== 14).map((s) => [String(s), String(s)])], t.textSize ?? "")}</label>
         ${Object.keys(t).length && !A.readOnly ? `<button type="button" class="text-btn dx-reset" data-a="reset">${icon("undo", 14)}Reset style</button>` : ""}
         <div class="dx-gh">Format</div>
@@ -1140,8 +1273,9 @@ export async function startDash(A, ctx = {}) {
       if (!S.versionFrame) document.body.classList.remove("dx-viewing");
     }
     if (page && (!S.draftFrame || S.draftFrame.sig !== sig)) {
+      const vals = S.draftFrame?.vals;
       if (S.draftFrame) dropFrame(S.draftFrame);
-      S.draftFrame = makeFrame(draftDocs(d), { version: `draft:${S.draft.id}`, draft: S.draft.id });
+      S.draftFrame = makeFrame(draftDocs(d), { version: `draft:${S.draft.id}`, draft: S.draft.id, ...(vals ? { vals } : {}) });
       S.draftFrame.sig = sig;
       checking(S.docs.seq || 0);
     }
@@ -1169,6 +1303,7 @@ export async function startDash(A, ctx = {}) {
     } catch (e) { toast(e.message, { error: true }); return; }
     closeDraft();
     toast("Saved: the draft is the page now. History keeps the page before.");
+    catchUp();
   }
   async function discardDraft() {
     if (!S.draft) return;
@@ -1184,7 +1319,7 @@ export async function startDash(A, ctx = {}) {
   }
   // change(look) -> look: the one thing the person changed. It shows at once, and is made again on whatever look the
   // dashboard has by the time it is saved.
-  let lookQ = Promise.resolve(), looksWaiting = 0;
+  let lookQ = Promise.resolve(), looksWaiting = 0, lookThere = null;   // lookThere: the look the server has, while changes are on their way
   function saveLook(change) {
     const build = (docs) => {
       const cur = docs.look;
@@ -1196,19 +1331,24 @@ export async function startDash(A, ctx = {}) {
     };
     const show = (look) => { S.docs.look = look || null; sendLook(); renderProps(); };
     const before = { ...S.docs }, first = !looksWaiting++;
+    if (first) lookThere = S.docs.look;
     show(build(before)[0].data);
     const read = () => req("GET", base);
     lookQ = lookQ.then(async () => {
       try {
         // one after another: the second stands on what the first made
         const { r, docs } = await saveOn({ post: postDash, read, docs: first ? before : await read(), build });
+        const made = build(docs);
+        lookThere = made[0].data || null;
         if (--looksWaiting) return;
         S.docs.bases = { ...S.docs.bases, ...r.bases };
-        const made = build(docs);
         if (made[1]) S.docs.settings = made[1].data;
         show(made[0].data);
       } catch (e) {
-        if (!--looksWaiting) show(before.look);
+        // the look the server has, also when it changed meanwhile
+        const there = await read().catch(() => null);
+        if (there) { lookThere = there.look; if (looksWaiting === 1) S.docs.bases = { ...S.docs.bases, "dash/look": there.bases?.["dash/look"] }; }
+        if (!--looksWaiting) show(lookThere);
         toast(e.message, { error: true });
       }
     });
@@ -1223,18 +1363,20 @@ export async function startDash(A, ctx = {}) {
     if (l.system.designSystem) return { system: { name: l.system.name, designSystem: l.system.designSystem }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) };
     return { system: { name: l.system.name }, light: l.light, dark: l.dark, ...(tweaks ? { tweaks } : {}) };
   }
+  // a look's corners without a tweak: the design system's, else 8
+  const ownCorners = (look) => resolveLook({ ...look, tweaks: undefined }).corners;
   function setTweak(k, v) {
     saveLook((look) => {
       const t = { ...(look.tweaks || {}) };
       if (v === "" || v == null) delete t[k];
       else t[k] = k === "corners" || k === "textSize" ? Number(v) : v;
-      if (k === "corners" && Number(v) === 8) delete t[k];
+      if (k === "corners" && Number(v) === ownCorners(look)) delete t[k];
       return { ...look, tweaks: t };
     });
   }
   function sendLook() {
     const css = lookCss(sysLook(S.docs.look)), theme = frameTheme();
-    for (const f of frames) post(f, { t: "look", css: f.version ? lookCss(f.docs.look) : css, theme });
+    for (const f of frames) post(f, { t: "look", css: f.version && !f.draft ? lookCss(sysLook(f.docs.look)) : css, theme });
   }
 
   // ---------- the comments panel
@@ -1295,6 +1437,7 @@ export async function startDash(A, ctx = {}) {
     closeCard();
     if (S.tool === "pencil") setTool("select");
     const docs = { meta: data.docs.meta, params: data.docs.params, look: data.docs.look, settings: data.docs.settings, datasets: data.docs.datasets || {}, files: data.docs.files || {} };
+    for (const [k, e] of S.cache) if (k.startsWith(`${v.id}|`)) e.old = true;    // on today's data
     S.versionFrame = makeFrame(docs, { version: v.id });
     document.body.classList.add("dx-viewing");
     const bar = stage.querySelector(".dx-version");
@@ -1303,7 +1446,7 @@ export async function startDash(A, ctx = {}) {
     bar.querySelector(".dx-remix")?.addEventListener("click", (e) => remixMenu(e.currentTarget, v));
     bar.querySelector(".dx-back-cur").addEventListener("click", () => { closeVersion(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } });
     bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
-      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) { toast(e.message, { error: true }); }
+      try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) { toast(e.message, { error: true }); }
     });
   }
   function closeVersion() {
@@ -1312,7 +1455,7 @@ export async function startDash(A, ctx = {}) {
     S.versionFrame = null;
     document.body.classList.remove("dx-viewing");
     stage.querySelector(".dx-version").hidden = true;
-    if (S.frame && JSON.stringify(S.frame.docs.files) !== JSON.stringify(S.docs.files)) rebuild();
+    if (behind()) redraw();
     if (S.draft) { if (S.draftFrame) S.draftFrame.el.hidden = false; showDraft(); }
   }
 
@@ -1338,6 +1481,12 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("afterprint", afterPrint);
 
+  async function dataUrl(blob) {
+    const b = new Uint8Array(await blob.arrayBuffer());
+    let s = "";
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return `data:${blob.type || "font/woff2"};base64,${btoa(s)}`;
+  }
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
@@ -1348,7 +1497,8 @@ export async function startDash(A, ctx = {}) {
         const e = S.cache.get(keyFor(f, id));
         results[id] = e ? await e.p : await fetchSource(f, id);
       }));
-      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results });
+      const look = await withFonts(sysLook(S.docs.look), async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; });
+      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1428,7 +1578,7 @@ export async function startDash(A, ctx = {}) {
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
 
   return {
-    onChange, onOther, refresh,
+    onChange, onOther, refresh, refreshIfChanged,
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return false; }, undo: undoPencil, redo: () => {} },
     closePanels() { closePanel(); },
     renamed: () => {},

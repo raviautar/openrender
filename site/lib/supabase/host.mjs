@@ -34,6 +34,11 @@ const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 
 const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
 const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
+const HISTORY_IN_ROW = 2 * 1024 * 1024;  // text of old versions a row carries; past it they go to the bucket, all at once
+const UPLOAD_PARALLEL = 8;
+const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   // renders kept in the temp folder; a serverless instance has 512 MB of it
+const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
+const CARD_MAX = 60 * 1024;            // the database refuses a card past 64 KB
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
 const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -64,8 +69,11 @@ export function safePath(rel) {
 }
 
 // Where a render's binary file lives in the bucket: under a name nobody else writes to or takes away (info.key), or,
-// without one, under its path.
+// without one, under its path. info.twin: under both, the path being for code from before the names.
 const blobPath = (userId, id, rel, info) => `${userId}/${id}/${info?.key && safePath(info.key) ? info.key : rel}`;
+const blobPlaces = (userId, id, blobs) => Object.entries(blobs || {}).flatMap(([rel, info]) => [...new Set([blobPath(userId, id, rel, info), ...(info?.twin ? [`${userId}/${id}/${rel}`] : [])])]);
+// What the storage server takes as a name.
+const STORABLE = /^(\w|\/|!|-|\.|\*|'|\(|\)| |&|\$|@|=|;|:|\+|,|\?)*$/;
 
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
@@ -74,8 +82,13 @@ export function isText(buf) {
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }
 
-// Old versions and kept files: fetched only for a request that needs them.
-const ASIDE = /^\.(versions|kept)\//;
+// Old versions, what agents changed and kept files: in the bucket, fetched only for a request that needs them.
+const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
+// What a render is made of, big or small: without one of these the app would take it for empty and save that.
+const WRITTEN = /\.(json|md|html|css|js)$/;
+const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/index\.json$/.test(rel) && !rel.startsWith(".kept/")));
 
 // Search (the words themselves are lib/search.mjs's, as on the laptop): how much of the database one search reads.
 const SEARCH_ROWS = 100;               // renders read for one search, newest first; ones read before don't count
@@ -110,6 +123,37 @@ export function readFolder(dir) {
     }
   };
   walk(dir, "");
+  return out;
+}
+
+// About what a value takes in the database, where a short number is bigger than its digits.
+export function jsonbSize(v) {
+  if (v == null || typeof v === "boolean") return 4;
+  if (typeof v === "string") return 4 + Buffer.byteLength(v);
+  if (typeof v === "number") return 12 + Math.ceil(String(v).length / 2);
+  return (Array.isArray(v) ? v : Object.entries(v)).reduce((n, x) => n + (Array.isArray(v) ? jsonbSize(x) : 4 + Buffer.byteLength(x[0]) + jsonbSize(x[1])), 8);
+}
+
+// Every file under dir as rel -> its hash. memo (rel -> {stamp, hash, size}) is what was read before: a file whose size
+// and times are the same is not read again, so a request on a design with hundreds of pictures reads only what changed.
+export function hashFolder(dir, memo = new Map()) {
+  const out = new Map();
+  const walk = (d, pre) => {
+    let list;
+    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      if (e.name.startsWith(".oa-tmp-")) continue;
+      const rel = pre ? `${pre}/${e.name}` : e.name, f = path.join(d, e.name);
+      if (e.isDirectory()) { walk(f, rel); continue; }
+      if (!e.isFile()) continue;
+      const st = fs.statSync(f, { bigint: true }), stamp = `${st.size} ${st.mtimeNs} ${st.ctimeNs} ${st.ino}`;
+      let m = memo.get(rel);
+      if (m?.stamp !== stamp) memo.set(rel, (m = { stamp, hash: sha(fs.readFileSync(f)), size: Number(st.size) }));
+      out.set(rel, m.hash);
+    }
+  };
+  walk(dir, "");
+  for (const rel of memo.keys()) if (!out.has(rel)) memo.delete(rel);
   return out;
 }
 
@@ -187,7 +231,7 @@ export async function filesUnder(storage, prefix) {
 }
 
 // Where a render's files are in the bucket, from its row's content.blobs.
-export const blobPaths = (userId, id, blobs) => Object.entries(blobs || {}).map(([rel, info]) => blobPath(userId, id, rel, info));
+export const blobPaths = blobPlaces;
 
 // A render, its files and then its row. false: it isn't there (or, trashedOnly, not in the trash; before: not trashed
 // before that time, so one restored a moment ago stays).
@@ -234,10 +278,22 @@ export async function purgeExpired(supabase, ownerId = null, { limit = 200, unti
 // nothing on this machine or its network but that one app (lib/egress.mjs).
 // hashedFiles: new binary files are stored under a name of their own (blobPath) instead of their path, so two instances
 // saving one file at once can't mix their bytes. Reading such a row always works here, but a version of this code from
-// before it can't, so it's switched on only once that version is no longer what a rollback would bring back.
+// before it can't, so it's switched on only once that version is no longer what a rollback would bring back. A big text
+// file (a whiteboard, a sheet, a doc past 1 MB) has both names until then: losing one of two people's edits is worse
+// than storing it twice.
 // offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
 export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser, hashedFiles = false } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
+  // A folder of this host's own: a process can hold more than one (pages and the API each get their copy of this file),
+  // and two must not clear or write each other's. Folders whose process is gone go.
+  try {
+    for (const name of fs.readdirSync(tmpRoot)) {
+      const pid = /^(\d+)-[0-9a-f]{8}$/.exec(name)?.[1];
+      if (!pid || Number(pid) === process.pid) continue;
+      try { process.kill(Number(pid), 0); } catch (e) { if (e.code === "ESRCH") fs.rmSync(path.join(tmpRoot, name), { recursive: true, force: true }); }
+    }
+  } catch {}
+  tmpRoot = path.join(tmpRoot, `${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
   let searchMod = null;
@@ -267,7 +323,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { app, dataDir, loaded: new Map(), loading: new Set(), thumbsSeen: null, thumbsSent: new Set() };
+      const made = { app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -374,16 +430,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // by one takes minutes.
   // Answers the ones it couldn't get, [rel, info]: they're still the render's.
   async function download(supabase, user, id, dir, blobs) {
-    const missing = [];
+    const missing = [], bucket = supabase.storage.from(BUCKET);
+    const get = async (name) => { const { data, error } = await bucket.download(name); return error || !data ? null : Buffer.from(await data.arrayBuffer()); };
     let next = 0;
     const worker = async () => {
       while (next < blobs.length) {
         const [rel, info] = blobs[next++];
-        const { data, error } = await supabase.storage.from(BUCKET).download(blobPath(user.id, id, rel, info));
-        if (error || !data) { missing.push([rel, info]); continue; }   // it shows as missing, the render still opens
+        let buf = await get(blobPath(user.id, id, rel, info));
+        if (!buf && info?.twin) { buf = await get(`${user.id}/${id}/${rel}`); if (buf && sha(buf) !== info.hash) buf = null; }
+        if (!buf) { missing.push([rel, info]); continue; }   // a picture shows as missing, the render still opens
         const f = path.join(dir, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
+        fs.writeFileSync(f, buf);
       }
     };
     await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, blobs.length) }, worker));
@@ -392,7 +450,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // The render's folder in this instance, current with its row. A version's binary files (.versions/) wait until a
   // request needs them (full): opening a design reads none of them, and a big one has hundreds.
-  async function ensureLoaded(supabase, user, p, id, { full = true } = {}) {
+  async function ensureLoaded(supabase, user, p, id, opts) {
+    try { return await load(supabase, user, p, id, opts); } finally { const have = p.loaded.get(id); if (have) have.used = Date.now(); trim(); }
+  }
+  async function load(supabase, user, p, id, { full = true } = {}) {
     const head = await fetchHead(supabase, user, id);
     if (!head) { drop(p, id); return null; }
     const have = p.loaded.get(id);
@@ -405,26 +466,36 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         for (const [rel] of again) skipped.delete(rel);
         const missing = await download(supabase, user, id, dir, again);
         for (const [rel, info] of missing) skipped.set(rel, info);
-        p.loaded.set(id, { ...have, snap: snapshot(dir), skipped, retryAt: Date.now() + RETRY_MS });
+        p.loaded.set(id, { ...have, snap: snapshot(p, id), skipped, retryAt: Date.now() + RETRY_MS });
       }
       return head;
     }
-    const row = await fetchRow(supabase, user, id);
-    if (!row) { drop(p, id); return null; }
-    await hydrate(supabase, user, p, row, { full });
-    return row;
+    for (let tries = 0; ; tries++) {
+      const row = await fetchRow(supabase, user, id);
+      if (!row) { drop(p, id); return null; }
+      const missing = await hydrate(supabase, user, p, row, { full });
+      if (!missing) return row;
+      // Perhaps a save elsewhere just took it away: its row names the new one.
+      if (tries >= 2) { console.error(`renders: ${id} did not load`, missing); throw new HostError(503, "Part of this render didn't load just now. Nothing was changed; try again in a moment."); }
+      await pause(400);
+    }
   }
 
   async function hydrate(supabase, user, p, row, { full = true } = {}) {
     p.loading.add(row.id);
-    try { await unpack(supabase, user, p, row, { full }); } finally { p.loading.delete(row.id); }
+    try { return await unpack(supabase, user, p, row, { full }); } finally { p.loading.delete(row.id); }
   }
 
+  // Answers the name of a file the render can't do without that didn't come down: then nothing is loaded.
   async function unpack(supabase, user, p, row, { full }) {
     const dir = path.join(p.dataDir, "artifacts", row.id);
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.mkdirSync(dir, { recursive: true });
+    p.loaded.delete(row.id);
     const content = row.content || {};
+    // Files from the bucket that are here already, byte for byte, stay: someone else's small edit brings none of them again.
+    const here = fs.existsSync(dir) ? snapshot(p, row.id) : new Map();
+    for (const [rel, h] of here) if (!content.blobs?.[rel]?.hash || content.blobs[rel].hash !== h) { fs.rmSync(path.join(dir, rel), { force: true }); here.delete(rel); }
+    clearEmpty(dir);
+    fs.mkdirSync(dir, { recursive: true });
     for (const [rel, text] of Object.entries(content.files || {})) {
       if (!safePath(rel) || typeof text !== "string") continue;
       const f = path.join(dir, rel);
@@ -434,44 +505,89 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const skipped = new Map();
     const now = [];
     for (const [rel, info] of Object.entries(content.blobs || {})) {
-      if (!safePath(rel)) continue;
+      if (!safePath(rel) || here.has(rel)) continue;
       if (!full && ASIDE.test(rel)) skipped.set(rel, info);
       else now.push([rel, info]);
     }
-    for (const [rel, info] of await download(supabase, user, row.id, dir, now)) skipped.set(rel, info);
+    for (const [rel, info] of await download(supabase, user, row.id, dir, now)) {
+      if (isLive(rel)) return rel;
+      skipped.set(rel, info);
+    }
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
-    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), meta: metaKey(dir), skipped, blobs: content.blobs || {}, retryAt: Date.now() + RETRY_MS });
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(p, row.id), meta: metaKey(dir), skipped, blobs: content.blobs || {}, retryAt: Date.now() + RETRY_MS });
+    return null;
   }
 
-  function snapshot(dir) {
-    const out = new Map();
-    for (const [rel, buf] of readFolder(dir)) out.set(rel, sha(buf));
-    return out;
+  // Folders nothing is in any more: a file may take such a name now.
+  function clearEmpty(dir) {
+    let left = 0;
+    for (const e of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) if (!e.isDirectory() || clearEmpty(path.join(dir, e.name))) left++;
+    if (!left) fs.rmSync(dir, { recursive: true, force: true });
+    return left;
   }
 
-  // The folder as a row's content; binary and big files uploaded to the bucket.
-  async function pack(supabase, user, id, dir, prevSnap, prevBlobs = {}) {
-    const files = {}, blobs = {}, snap = new Map();
+  function snapshot(p, id) {
+    if (!p.memos.has(id)) p.memos.set(id, new Map());
+    return hashFolder(path.join(p.dataDir, "artifacts", id), p.memos.get(id));
+  }
+
+  // The folder as a row's content; binary and big files uploaded to the bucket, and old versions once there is much of
+  // them: a row has a size it can't grow past, and it all moves with every save.
+  async function pack(supabase, user, p, id, prevSnap, prevBlobs = {}) {
+    const dir = path.join(p.dataDir, "artifacts", id);
+    const files = {}, blobs = {}, snap = snapshot(p, id);
     const keys = new Map(Object.values(prevBlobs).filter((b) => b?.key && b.hash).map((b) => [b.hash, b.key]));   // the same bytes again: the same file
-    for (const [rel, buf] of readFolder(dir)) {
-      const h = sha(buf);
-      snap.set(rel, h);
-      if (isText(buf) && !rel.startsWith(".kept/")) { files[rel] = buf.toString("utf8"); continue; }
-      if (prevSnap?.get(rel) === h && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], size: buf.length, hash: h }; continue; }
-      blobs[rel] = { size: buf.length, hash: h };
-      if (hashedFiles) {
-        if (keys.has(h)) { blobs[rel].key = keys.get(h); continue; }
-        keys.set(h, (blobs[rel].key = `.blobs/${h}-${crypto.randomBytes(4).toString("hex")}`));
+    const up = [], history = [];
+    let aside = 0;
+    const store = (rel, buf, h) => {
+      const info = (blobs[rel] = { size: buf.length, hash: h });
+      const twin = !hashedFiles && STORABLE.test(rel) && WRITTEN.test(rel) && !rel.startsWith(".kept/");
+      if (hashedFiles || twin || !STORABLE.test(rel)) {
+        if (twin) { info.twin = true; up.push([`${user.id}/${id}/${rel}`, buf, rel]); }
+        if (keys.has(h)) { info.key = keys.get(h); return; }
+        keys.set(h, (info.key = `.blobs/${h}-${crypto.randomBytes(4).toString("hex")}`));
       }
-      const { error } = await supabase.storage.from(BUCKET).upload(blobPath(user.id, id, rel, blobs[rel]), buf, { upsert: true, contentType: "application/octet-stream" });
-      if (error) throw new HostError(502, `could not store ${rel}: ${error.message}`);
+      up.push([blobPath(user.id, id, rel, info), buf, rel]);
+    };
+    for (const [rel, seen] of snap) {
+      if (prevSnap?.get(rel) === seen && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], hash: seen }; continue; }
+      const buf = fs.readFileSync(path.join(dir, rel)), h = sha(buf);
+      snap.set(rel, h);
+      if (!isText(buf) || rel.startsWith(".kept/")) { store(rel, buf, h); continue; }
+      files[rel] = buf.toString("utf8");
+      if (HISTORY.test(rel)) { aside += buf.length; history.push([rel, buf, h]); }
     }
+    if (aside > HISTORY_IN_ROW) for (const [rel, buf, h] of history) { delete files[rel]; store(rel, buf, h); }
+    let next = 0;
+    const worker = async () => {
+      while (next < up.length) {
+        const [name, buf, rel] = up[next++];
+        const { error } = await supabase.storage.from(BUCKET).upload(name, buf, { upsert: true, contentType: "application/octet-stream" });
+        if (error) { next = up.length; throw new HostError(502, `could not store ${rel}: ${error.message}`); }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_PARALLEL, up.length) }, worker));
     let meta = {};
     try { meta = JSON.parse(files["artifact.json"] || "{}") || {}; } catch {}
     return { content: { files, blobs }, meta, snap };
   }
+
+  // A write that got no answer may have arrived all the same: said to have failed, the person does it again and has it
+  // twice. The database's own refusals carry a code.
+  async function arrived(supabase, id, error, rev, content) {
+    if (error.code) return false;
+    await pause(300);
+    const { data } = await supabase.from("renders").select("rev, content").eq("id", id).maybeSingle().then((r) => r, () => ({}));
+    if (data?.rev !== rev) return false;
+    const a = data.content || {}, same = (x = {}, y = {}, eq) => Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((k) => k in y && eq(x[k], y[k]));
+    return same(a.files, content.files, (x, y) => x === y) && same(a.blobs, content.blobs, (x, y) => x?.hash === y?.hash);
+  }
+  const refused = (error, what) => (/renders_content_size/.test(error.message)
+    ? new HostError(413, "This render is at the most the site can keep in one (20 MB of text), so this wasn't saved. Take something out of it, or go on in a copy with less in it.")
+    : new HostError(502, `could not save ${what}: ${error.message}`));
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const changed = (a, b) => {
     if (!a || a.size !== b.size) return true;
@@ -499,17 +615,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const have = p.loaded.get(id);
     const dir = path.join(p.dataDir, "artifacts", id);
     if (!have || !fs.existsSync(dir)) return true;
-    const now = snapshot(dir);
+    const now = snapshot(p, id);
     if (!changed(have.snap, now)) return true;
     if (onlyPinned(have, now, dir)) {
       const m = JSON.parse(fs.readFileSync(path.join(dir, "artifact.json"), "utf8"));
-      const { data, error } = await supabase.from("renders").update({ rev: have.rev + 1, pinned: !!m.pinned, ...(m.openedAt ? { opened_at: m.openedAt } : {}) }).eq("id", id).eq("rev", have.rev).select("rev");
+      const { data, error } = await supabase.from("renders").update({ rev: have.rev + 1, pinned: !!m.pinned }).eq("id", id).eq("rev", have.rev).select("rev");
       if (error) throw new HostError(502, `could not save the render: ${error.message}`);
       if (!data?.length) return false;
       p.loaded.set(id, { ...have, rev: have.rev + 1, snap: now });
       return true;
     }
-    const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap, have.blobs);
+    const { content, meta, snap } = await pack(supabase, user, p, id, have.snap, have.blobs);
     // Files this instance never fetched (versions it had no need of, one that did not come down) are still the render's: they stay in the row and the bucket.
     const skipped = new Map();
     for (const [rel, info] of have.skipped || []) {
@@ -520,13 +636,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const patch = { content, rev: have.rev + 1 };
     if (typeof meta.title === "string") patch.title = meta.title.slice(0, 300);
     if (typeof meta.pinned === "boolean") patch.pinned = meta.pinned;
-    if (meta.openedAt) patch.opened_at = meta.openedAt;
     const { data, error } = await supabase.from("renders").update(patch).eq("id", id).eq("rev", have.rev).select("rev");
-    if (error) throw new HostError(502, `could not save the render: ${error.message}`);
-    if (!data?.length) return false;
+    if (error && !(await arrived(supabase, id, error, have.rev + 1, content))) throw refused(error, "the render");
+    if (!error && !data?.length) return false;
     // Files the row no longer names leave the bucket.
-    const kept = new Set(Object.entries(content.blobs).map(([rel, info]) => blobPath(user.id, id, rel, info)));
-    const gone = Object.entries(have.blobs || {}).map(([rel, info]) => blobPath(user.id, id, rel, info)).filter((f) => !kept.has(f));
+    const kept = new Set(blobPlaces(user.id, id, content.blobs));
+    const gone = blobPlaces(user.id, id, have.blobs).filter((f) => !kept.has(f));
     if (gone.length) {
       const { error: left } = await supabase.storage.from(BUCKET).remove([...new Set(gone)]);
       if (left) console.error("renders: old files stayed", left.message);   // gone with the render (purge reads the folder)
@@ -547,14 +662,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     if (!fs.existsSync(path.join(dir, "artifact.json"))) return;
     try {
-      const { content, meta, snap } = await pack(supabase, user, id, dir, null);
+      const { content, meta, snap } = await pack(supabase, user, p, id, null);
       if (!KINDS.includes(meta.type)) throw new HostError(400, `no such kind ${meta.type}`);
       const { data, error } = await supabase.from("renders")
         .insert({ id, kind: meta.type, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
-      if (error) throw new HostError(502, `could not save the new render: ${error.message}`);
-      p.loaded.set(id, { rev: data.rev, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, retryAt: 0 });
-    } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+      if (error && !(await arrived(supabase, id, error, 1, content))) throw refused(error, "the new render");
+      p.loaded.set(id, { rev: data?.rev ?? 1, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, retryAt: 0 });
+    } catch (e) { drop(p, id); throw e; }
     await saveCard(supabase, p, id);
   }
 
@@ -576,7 +691,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const cols = "id, kind, title, summary, pinned, created_at, updated_at, opened_at";
     const read = (c) => supabase.from("renders").select(c).is("deleted_at", null).order("updated_at", { ascending: false });
     let { data, error } = await read(cardsOff ? cols : `${cols}, card`);
-    if (error && !cardsOff && /card/.test(error.message)) { cardsOff = true; ({ data, error } = await read(cols)); }
+    if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
     if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
@@ -745,17 +860,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   async function purgeOld(supabase, user) {
-    for (const id of await purgeExpired(supabase, user.id)) forgetCopy(people.get(user.id), id);
+    for (const id of await purgeExpired(supabase, user.id)) forgetCopy(user.id, id);
   }
 
   // Into the trash: out of the list and not found at once, back with restore() for TRASH_DAYS.
-  async function trash(supabase, user, p, id) {
+  async function trash(supabase, user, id) {
     const { data, error } = await supabase.from("renders").update({ deleted_at: new Date().toISOString() }).eq("id", id).is("deleted_at", null).select("id");
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id}`);
-    forgetCopy(p, id);
+    forgetCopy(user.id, id);
   }
-  const forgetCopy = (p, id) => { if (p) drop(p, id); };
+  // In its turn: a load still running would otherwise go on into the folder it was taken from, and count it as whole.
+  const forgetCopy = (userId, id) => { const p = people.get(userId); if (p) serial(`${userId}/${id}`, async () => drop(p, id)); };
 
   async function restore(supabase, user, id) {
     const { data, error } = await supabase.from("renders").update({ deleted_at: null }).eq("id", id).gt("deleted_at", GOING).select("id");
@@ -764,9 +880,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // For good: the row and its files.
-  async function purge(supabase, user, p, id, { trashedOnly = false } = {}) {
+  async function purge(supabase, user, id, { trashedOnly = false } = {}) {
     if (!(await purgeRow(supabase, user.id, id, { trashedOnly }))) throw new HostError(404, `no artifact ${id}`);
-    forgetCopy(p, id);
+    forgetCopy(user.id, id);
   }
 
   // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
@@ -779,10 +895,32 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   let cardsOff = false;
+  const noCards = (error) => /card/.test(error.message) && /does not exist|schema cache/.test(error.message);
   const drop = (p, id) => {
     fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
     p.loaded.delete(id);
+    p.memos.delete(id);
   };
+
+  // The temp folder has an end: past TMP_MAX, the renders used longest ago leave it (never one being worked on) and
+  // come back from Supabase when they're asked for.
+  function trim() {
+    const all = [];
+    let total = 0;
+    for (const [userId, p] of people) for (const [id, have] of p.loaded) {
+      let bytes = 0;
+      for (const m of p.memos.get(id)?.values() || []) bytes += m.size;
+      total += bytes;
+      all.push({ p, id, bytes, used: have.used || 0, busy: chains.has(`${userId}/${id}`) });
+    }
+    if (total <= TMP_MAX) return;
+    for (const x of all.sort((a, b) => a.used - b.used)) {
+      if (total <= TMP_MAX) return;
+      if (x.busy || Date.now() - x.used < TMP_FRESH_MS) continue;
+      drop(x.p, x.id);
+      total -= x.bytes;
+    }
+  }
 
   // A render's card for Your renders: what the laptop's home shows for it (lib/store.mjs list: preview and thumbnail),
   // worked out by the person's own app from the folder this instance holds.
@@ -800,6 +938,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
+    // A very busy drawing: every other mark until it fits, rather than no picture.
+    while (card.preview && jsonbSize(card) > CARD_MAX) {
+      const long = Object.entries(card.preview).filter(([, v]) => Array.isArray(v) && v.length > 1);
+      if (!long.length) { card.preview = null; break; }
+      card.preview = { ...card.preview, ...Object.fromEntries(long.map(([k, v]) => [k, v.filter((_, i) => i % 2 === 0)])) };
+    }
     return card;
   }
 
@@ -810,7 +954,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const card = await cardOf(p, id);
       if (!card) return;
       const { error } = await supabase.from("renders").update({ card }).eq("id", id);
-      if (error && /card/.test(error.message)) cardsOff = true;
+      if (error && noCards(error)) cardsOff = true;
       else if (error) console.error("renders: card", error.message);
     } catch (e) { console.error("renders: card", e.message); }
   }
@@ -822,12 +966,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: false }));
   }
 
-  // The design systems a request about a render needs: the one it uses now, and one a PATCH links it to.
-  function systemsFor(p, id, body) {
-    const out = new Set();
-    try { const s = JSON.parse(fs.readFileSync(path.join(p.dataDir, "artifacts", id, "artifact.json"), "utf8")).designSystem; if (s) out.add(s); } catch {}
-    if (body?.length && body.length < 64 * 1024) {
-      try { const s = JSON.parse(body.toString()).designSystem; if (typeof s === "string") out.add(s); } catch {}
+  // The other renders a request about one reads: the design system it uses now, or one the body links it to, and the
+  // sheets a dashboard's sources name (saved, in a draft, in the version asked about, or in the body).
+  const NAMES = /"(designSystem|artifact)"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._-]{0,63})"/g;
+  function alsoFor(p, id, url, body) {
+    const out = new Set(), dir = path.join(p.dataDir, "artifacts", id);
+    const scan = (text, what) => { for (const m of text.matchAll(NAMES)) if (m[1] === what) out.add(m[2]); };
+    const read = (rel) => { try { return fs.readFileSync(path.join(dir, rel), "utf8"); } catch { return ""; } };
+    const sent = body?.length && body.length < 1024 * 1024 ? body.toString() : "";
+    scan(read("artifact.json"), "designSystem");
+    scan(read("project/dash/look.json"), "designSystem");
+    scan(sent, "designSystem");
+    if (/\/dash\/source\//.test(url)) {
+      for (const folder of ["project/datasets", "project/drafts"]) for (const [rel, buf] of readFolder(path.join(dir, folder))) if (rel.endsWith(".json")) scan(buf.toString("utf8"), "artifact");
+      const from = new URL(url, "http://localhost").searchParams.get("from") || /"from"\s*:\s*"([\w-]{1,40})"/.exec(sent)?.[1];
+      if (from && /^[\w-]{1,40}$/.test(from)) scan(read(`.dash-history/${from}.json`), "artifact");
+      scan(sent, "artifact");
     }
     out.delete(id);
     return [...out];
@@ -916,10 +1070,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
         // An export (a POST that only reads) doesn't need them either.
         const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
-        const full = !reads || /\/(versions|v)(\/|$|\?)|[?&](kept|restore)=/.test(url);
+        const full = !reads || READS_ASIDE.test(url);
         const row = await ensureLoaded(supabase, user, p, id, { full });
         if (!row) throw new HostError(404, `no artifact ${id}`);
-        for (const sys of systemsFor(p, id, body)) await loadAlso(supabase, user, p, sys);
+        for (const also of alsoFor(p, id, url, body)) await loadAlso(supabase, user, p, also);
         const r = await runApp(p.app, method, url, headers, body);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
@@ -931,6 +1085,21 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
+  }
+
+  // An agent waiting for what the open page found (GET dash/report?wait=): asked again every second, so the page's
+  // answer and the person's own saves get in between, and an answer another instance stored is seen.
+  async function waitForReport(supabase, user, id, u, headers) {
+    const until = Date.now() + Math.min(120, Math.max(0, Number(u.searchParams.get("wait")) || 0)) * 1000;
+    const now = new URLSearchParams(u.searchParams);
+    now.set("wait", "0");
+    for (;;) {
+      const r = await forRender(supabase, user, id, "GET", `${u.pathname}?${now}`, headers, null);
+      let fresh = true;
+      try { fresh = JSON.parse(r.body.toString()).fresh !== false; } catch {}
+      if (r.status !== 200 || fresh || Date.now() >= until) return r;
+      await new Promise((next) => setTimeout(next, Math.min(1000, Math.max(50, until - Date.now()))));
+    }
   }
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
@@ -1025,7 +1194,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p === "/api/info") {
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
-        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: !!offersExport, browser: !!offersExport, local: false, hosted: true, home: "/renders" }); } catch { return r; }
+        // user: whose account answers, so a page left open can tell that another one was signed in since.
+        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, user: { id: user.id, email: user.email || null }, export: !!offersExport, browser: !!offersExport, local: false, hosted: true, home: "/renders" }); } catch { return r; }
       }
       if (p === "/api/search") {
         if (method !== "GET" && method !== "HEAD") return jsonOut(405, { error: "use GET" });
@@ -1065,7 +1235,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const id = decodeURIComponent(m[1]);
         if (!ID_RE.test(id)) return jsonOut(404, { error: `no artifact ${id}` });
         if (p.startsWith("/api/") && !m[2] && method === "DELETE") {
-          await trash(supabase, user, people.get(user.id), id);
+          await trash(supabase, user, id);
           return jsonOut(200, { ok: true, id });
         }
         // Said, not dropped: an agent that files a render away must know it wasn't.
@@ -1099,6 +1269,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
           if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));
         }
+        if (p.startsWith("/api/") && m[2] === "/dash/report" && method === "GET" && u.searchParams.has("wait")) return await waitForReport(supabase, user, id, u, h);
         const r = await forRender(supabase, user, id, method, pathAndQuery, h, body);
         if (p.startsWith("/api/") && m[2] === "/storage" && r.status === 200) return withSkipped(r, people.get(user.id)?.loaded.get(id));
         if (p.startsWith("/api/") && !m[2] && method === "GET" && r.status === 200) return await withOriginal(supabase, r);
@@ -1146,6 +1317,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const p of people.values()) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); }
     if (anon) await anon.close?.();
     people.clear();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
     kept.clear();
     keptSize = 0;
   }
@@ -1161,7 +1333,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   return {
     handle, list, trashed, search, create, close, people, restore, forget, settle,
-    remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
-    purge: (supabase, user, id, opts) => purge(supabase, user, people.get(user.id), id, opts),
+    remove: trash,
+    purge,
   };
 }

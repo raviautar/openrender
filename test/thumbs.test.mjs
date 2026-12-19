@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { openThumbs, pidsHolding, workersFrom } from "../lib/thumbs.mjs";
+import { dashKey } from "../lib/dash-files.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(check, ms = 8000) {
@@ -196,4 +197,28 @@ test("thumbnails: closing stops every browser still running, helpers included", 
     assert.equal(fs.existsSync(s.profile), false);
   }
   T.cleanup();
+});
+
+test("a dashboard's picture is named by the design system its look follows too, and by nothing more without one", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-thumbs-"));
+  const types = { dash: "data", sys: "design-system" };
+  const put = (rel, text) => { const f = path.join(base, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  const store = { get: (id) => { if (!types[id]) throw new Error(`no ${id}`); return { id, type: types[id] }; }, rootOf: (id) => path.join(base, id) };
+  const th = openThumbs({ store, dataDir: path.join(base, "data"), origin: () => "http://127.0.0.1:9", browser: "/nowhere", workers: 0 });
+  // a picture is there once it has been taken under the name the dashboard asks for
+  const name = () => { const n = th.pending; assert.equal(th.coverDash("dash"), null); return th.pending > n; };
+  try {
+    put("dash/project/dash/meta.json", "{}");
+    const plain = `${dashKey(path.join(base, "dash"))}-1280x800.jpg`;
+    put(`data/cache/thumbs/${plain}`, "x");
+    assert.equal(th.coverDash("dash"), `/thumbs/${plain}`);
+    put("sys/project/tokens.json", "{}");
+    put("dash/project/dash/look.json", JSON.stringify({ system: { name: "S", designSystem: "sys" } }));
+    assert.ok(name(), "linked: a picture of its own");
+    assert.ok(!name(), "asked for once");
+    put("sys/project/tokens.json", '{"color": {}}');
+    assert.ok(name(), "the system changed: a new one");
+    delete types.sys;
+    assert.ok(name(), "the system is gone: a new one");
+  } finally { th.close(); fs.rmSync(base, { recursive: true, force: true }); }
 });

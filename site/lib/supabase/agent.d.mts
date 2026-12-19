@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { createHost, HostUser } from "./host.mjs";
 
 export const MAX_BATCH: number;
+export const NO_ANSWER: string;
 export const TOKEN_RE: RegExp;
 export function newToken(): { token: string; hash: string; prefix: string };
 export function hashToken(token: string): string;
