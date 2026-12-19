@@ -2,7 +2,7 @@
 // whiteboard), with comments pinned on it and a chat with the agent beside it.
 // Live from /api/events.
 
-import { importItem } from "./design-files.js";
+import { importItems } from "./design-files.js";
 import { initBroken } from "./broken.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
@@ -445,7 +445,7 @@ function bindBar() {
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
     $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
-    $("#new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget, ["-", importItem()]));
+    $("#new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget, ["-", ...importItems()]));
   }
 }
 

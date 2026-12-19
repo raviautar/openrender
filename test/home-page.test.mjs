@@ -228,6 +228,36 @@ test("the palette: recent ones and what to make, then names and the words inside
   assert.deepEqual(rowsFor("", { items: [{ id: "a", title: "A", url: "/a/a", archivedAt: "x" }, { id: "b", title: "B", url: "/a/b" }], here: "b" }).map((r) => r.head), ["New"], "not this one, not archived ones");
 });
 
+test("a PowerPoint file dropped on the page is a deck, with what differs said first; other files are refused; it is in the palette too", async () => {
+  const file = new File([fs.readFileSync(path.join(ROOT, "test", "fixtures", "every-kind.pptx"))], "Review.pptx");
+  const drop = (f) => document.body.dispatchEvent(ev("drop", { dataTransfer: { types: ["Files"], files: [f] } }));
+  const over = ev("dragover", { dataTransfer: { types: ["Files"] } });
+  document.body.dispatchEvent(over);
+  assert.ok(over.defaultPrevented && !$(".import-drop").hidden, "a sign over the page, and the browser doesn't open the file");
+  gone.length = 0;
+  drop(file);
+  assert.ok($(".import-drop").hidden);
+  await until(() => $("dialog.oa-dialog"), "the report");
+  const d = $("dialog.oa-dialog");
+  assert.match(d.textContent, /7 slides came in/);
+  assert.match(d.querySelector("li").textContent, /^Slide 6: a radar chart/);
+  click(button(d, "Open the deck"));
+  const at = /\/a\/(\w+)/.exec(gone[0]);
+  assert.ok(at, "its page opens");
+  d.close();
+  const made = await call("GET", `/api/artifacts/${at[1]}`);
+  assert.deepEqual([made.type, made.title], ["slides", "Review"]);
+  for (const [name, says] of [["old.ppt", /Save it as a PowerPoint file/], ["notes.txt", /Only a PowerPoint file/]]) {
+    drop(new File(["x"], name));
+    await until(() => $$(".toast").some((t) => says.test(t.textContent)), name);
+  }
+  const { open } = await import("../viewer/palette.js");
+  open({});
+  type($("dialog.palette input"), "import");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 2, "both ways in");
+  $("dialog.palette").close();
+});
+
 test("what shows, as plain rules", () => {
   const now = new Date(2026, 11, 19, 9, 0);
   const a = (o) => ({ id: "x", title: "T", type: "doc", updatedAt: now.toISOString(), ...o });

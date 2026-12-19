@@ -65,6 +65,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Undo and redo | ✅ |
 | Export as one HTML file: an artboard, a page or the whole design, with links between artboards, pictures and fonts inside, working with no network | ✅ the dialog and the file say what couldn't come along |
 | Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI; up to 5,000 files and 300 MB unpacked, 500 and 40 MB on the hosted site |
+| Import a PowerPoint file as a deck you can edit | ✅ from home, New, ⌘K, by dropping it, an agent or the CLI: text, pictures, shapes, tables, charts, notes, hidden slides, links and theme; what can't be read is a marked place on its slide and a line in a report. Animations, video links and drawings made with a pen don't come along |
 | Export as PowerPoint, a slide per artboard, with text you can edit and notes | ✅ what PowerPoint can't draw goes in as a picture; no Google Slides |
 | Drop, paste or pick a picture onto a design or into an artboard | ✅ up to 20 MB (4 MB on the hosted site, larger ones are made smaller) |
 | A broken artboard says so, with Ask the agent to fix it | ✅ slides and dashboards too; never in Play, Present or an export |
@@ -90,7 +91,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Type | Status |
 | --- | --- |
 | Docs | ✅ editor, tabs, comments on words, suggestions, versions, charts and diagrams (Mermaid, also timelines), `@` for dates, people, tabs and renders, `:` for emoji, headings 1 to 6, a wide page, its own shortcuts list, export to Word, PDF, HTML, Markdown and plain text |
-| Slides | ✅ ten layouts, text styles, notes, grid with sections, Play with fade, push and Magic move and a presenter window, comments, export to PDF, PNG and PowerPoint |
+| Slides | ✅ ten layouts, text styles, notes, grid with sections, Play with fade, push and Magic move and a presenter window, links that work while presenting, comments, export to PDF, PNG and PowerPoint, PowerPoint import |
 | Sheets | ✅ formulas (89 functions, spills), fill handle, formats and cell types, tables with sort and filter, charts, pivot tables (from the cell menu or an agent), comments on cells, version history, Excel and CSV import and export (charts go out as Excel charts and come back; pivots as values), an agent writing beside you |
 | Data (dashboards) | ✅ file, sheet, web address, SQLite and saved-row sources; filters with rules; calcs; every figure shows its source; Sources panel; the pencil for words; three looks, light and dark; comments on figures, cells and charts; history and restore; print, HTML and CSV; embedded cards; the page reports back to the agent; the Dashboard, Scrollyteller, Visual short and Visual analysis formats tried as a draft first (Save or Discard), remix from an earlier version, Listen reads the page aloud. Not here: live sources through claude.ai connectors |
 | Turn one kind into another | ✅ slides into a doc or a design, a doc into slides, a whiteboard or a dashboard into a doc or slides, a sheet into a dashboard. Made on your computer from what is there, without Claude; "Ask the agent to do it" writes the request for you to send. Claude hands it to a chat. Not from a design, a design system or code |
@@ -148,5 +149,5 @@ browser yet.
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact` and `import_design`, or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact`, `import_design` and `import_deck`, or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies and resolves; nothing sends them to it yet |
