@@ -708,6 +708,24 @@ test("a design or a deck uses a system: its tokens.css first in every board; a d
   assert.doesNotMatch((await call("GET", `/a/${design}/files/project/support.js`, null, { raw: true })).buf.toString(), /ds\/tokens\.css/);
 });
 
+test("a copy keeps its design system, and its own name after an edit", async () => {
+  const sys = await newSystem("Shared");
+  for (const type of ["design", "slides"]) {
+    const a = (await call("POST", "/api/artifacts", { type })).id;
+    await call("PATCH", `/api/artifacts/${a}`, { designSystem: sys });
+    const c = await call("POST", `/api/artifacts/${a}/duplicate`, {});
+    assert.equal(c.designSystem, sys);
+    assert.equal((await call("GET", `/api/artifacts/${c.id}/system`)).designSystem, sys);
+  }
+  const copy = await call("POST", `/api/artifacts/${sys}/duplicate`, {});
+  await call("POST", `/api/artifacts/${copy.id}/ds/upload?path=assets/Logos/a.svg`, Buffer.from("<svg/>"), { type: "application/octet-stream" });
+  assert.equal((await call("GET", `/api/artifacts/${copy.id}`)).title, "Shared (copy)");
+  const dash = (await call("POST", "/api/artifacts", { type: "data", title: "Sales" })).id;
+  const dc = (await call("POST", `/api/artifacts/${dash}/duplicate`, {})).id;
+  assert.equal((await call("POST", `/api/artifacts/${dc}/dash/write`, { writes: [{ op: "update", path: "dash/meta", data: { lang: "de" } }] })).status, 200);
+  assert.equal((await call("GET", `/api/artifacts/${dc}`)).title, "Sales (copy)");
+});
+
 test("a design's or a deck's system as its open boards take it: /system, and tokens.css never cached", async () => {
   const sys = await newSystem("Followed");
   await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
