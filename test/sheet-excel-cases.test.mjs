@@ -216,3 +216,15 @@ test("a long range stops at its own last row", () => {
   const e = createEngine({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {} }, sheets: { s1: { cells } } });
   assert.deepEqual([calc(e, "=SUM(A1:A250000)"), calc(e, "=SUM(A:A)"), calc(e, "=SUM(A2:A1048576)")], [3, 15, 14]);
 });
+
+test("SORT, FILTER, UNIQUE and SEQUENCE", () => {
+  const e = sheet([["b", 2, 1], ["a", 2, 2], [null, null, null], ["c", -1, 3], ["B", 5, 4], ["=NA()", true, 5], ["=\"\"", "t", 6], [null, null, null]]);
+  const list = (f) => { const v = e.evalText(`=TEXTJOIN("|",FALSE,IFERROR(${f},"!"))`, "s1", 5000, 50); return v && v.error ? v.error : v; };
+  for (const [f, want] of [
+    ["SORT(B1:B8)", "-1|2|2|5|t|TRUE||"], ["SORT(B1:B8,1,-1)", "TRUE|t|5|2|2|-1||"], ["SORT(A1:A5)", "a|b|B|c|"],
+    ["SORT(A1:C2,2)", "b|2|1|a|2|2"], ["SORT(A1:C2,{2,1},{1,1})", "a|2|2|b|2|1"], ["SORT(A1:C2,{2,3},{1,-1})", "a|2|2|b|2|1"], ["SORT({3,1,2},1,1,TRUE)", "1|2|3"],
+    ["FILTER(C1:C5,B1:B5>1)", "1|2|4"], ["FILTER(A1:C1,{1,0,1})", "b|1"], ["FILTER(A1:C2,{TRUE,FALSE,TRUE})", "b|1|a|2"], ['FILTER(C1:C5,B1:B5>99,"none")', "none"], ["FILTER(C1:C5,B1:B4>1)", "!"],
+    ["UNIQUE(A1:A5)", "b|a||c"], ["UNIQUE(B1:B5,FALSE,TRUE)", "|-1|5"], ["SEQUENCE(2,3,0,-5)", "0|-5|-10|-15|-20|-25"], ["SEQUENCE(0)", "!"],
+  ]) assert.equal(list(f), want, f);
+  table([["x", null, '=""', 0, "=1/0"]], [["=COUNTA(A1:E1)", 4], ["=COUNT(A1:E1)", 1], ["=COUNTBLANK(A1:E1)", 2], ['=COUNT(1,"2","x",TRUE,{3,"4"})', 4]]);
+});

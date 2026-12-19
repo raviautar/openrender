@@ -245,7 +245,7 @@ def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { 
 def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? least(n) : 0; });
 def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? most(n) : 0; });
 def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => { let k = 0; for (const { v, ref } of each(a, X)) { if (typeof v === "number" || (!ref && v != null && !isErr(toNum(v)))) k++; } return k; });
-def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => { let k = 0; for (const { v } of each(a, X)) if (v != null && v !== "") k++; return k; });
+def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => { let k = 0; for (const { v } of each(a, X)) if (v != null) k++; return k; });
 def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => { let k = 0; for (const { v } of each(a.slice(0, 1), X)) if (v == null || v === "") k++; return k; });
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; });
 def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
@@ -533,25 +533,32 @@ def("UNIQUE", "range, [by_column], [exactly_once]", "The rows without repeats.",
 });
 def("SORT", "range, [sort_index], [order], [by_column]", "The rows in order: order 1 smallest first, -1 largest first.", (a, X) => {
   let t = toArr(a[0], X).map((r) => r.slice());
-  const idx = a[1] == null ? 1 : toNum(scalar(a[1], X)), ord = a[2] == null ? 1 : toNum(scalar(a[2], X));
+  // one column to sort by, or several in an array, each with its order; empty cells go last either way
+  const nsOf = (v) => (v == null ? [1] : toArr(v, X).flat().map((x) => toNum(x)));
+  const idx = nsOf(a[1]), ord = nsOf(a[2]);
   const byCol = a[3] != null && toBool(scalar(a[3], X)) === true;
-  if (firstErr(idx, ord)) return firstErr(idx, ord);
+  if (firstErr(...idx, ...ord)) return firstErr(...idx, ...ord);
   if (byCol) t = t[0].map((_, c) => t.map((r) => r[c]));
-  const k = Math.trunc(idx) - 1;
-  if (k < 0 || k >= (t[0]?.length || 0)) return E.VALUE;
-  t.sort((x, y) => { const c = compareValues(x[k], y[k]); return ord < 0 ? -c : c; });
+  const keys = idx.map((k, i) => [Math.trunc(k) - 1, (ord.length === 1 ? ord[0] : ord[i] ?? 1) < 0 ? -1 : 1]);
+  if (keys.some(([k]) => k < 0 || k >= (t[0]?.length || 0))) return E.VALUE;
+  t.sort((x, y) => {
+    for (const [k, dir] of keys) {
+      const p = x[k], q = y[k];
+      const c = p == null || q == null ? (p == null) - (q == null) : dir * compareValues(p, q);
+      if (c) return c;
+    }
+    return 0;
+  });
   return byCol ? t[0].map((_, r) => t.map((col) => col[r])) : t;
 });
 def("FILTER", "range, condition, [if_empty]", "The rows where the condition holds.", (a, X) => {
   const t = toArr(a[0], X), cond = toArr(a[1], X);
-  const byRows = cond.length === t.length;
-  const out = [];
-  if (byRows) { for (let i = 0; i < t.length; i++) { const b = toBool(cond[i][0]); if (isErr(b)) return b; if (b) out.push(t[i]); } }
-  else if ((cond[0]?.length || 0) === (t[0]?.length || 0) && cond.length === 1) {
-    const keep = cond[0].map((v) => toBool(v) === true);
-    for (const row of t) out.push(row.filter((_, c) => keep[c]));
-    if (!out[0]?.length) out.length = 0;
-  } else return E.VALUE;
+  const wide = cond[0]?.length || 0, byRows = wide === 1 && cond.length === t.length;
+  if (!byRows && !(cond.length === 1 && wide === (t[0]?.length || 0))) return E.VALUE;
+  const keep = (byRows ? cond.map((r) => r[0]) : cond[0]).map(toBool);
+  const bad = keep.find(isErr); if (bad) return bad;
+  const out = byRows ? t.filter((_, r) => keep[r]) : t.map((row) => row.filter((_, c) => keep[c]));
+  if (!out[0]?.length) out.length = 0;
   if (!out.length) return a[2] !== undefined ? a[2] : E.NA;
   return out;
 });
