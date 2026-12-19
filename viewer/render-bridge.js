@@ -185,10 +185,11 @@
 
   // ---------- files kept with the render: the page sends them, so one goes on when this frame is swapped
 
-  const pictures = new Map();        // id -> {url, shared}: a promise of the address of its preview
+  const pictures = new Map();        // id -> a promise of the address of its preview
+  const listed = [new Set(), new Set()];   // the ids last listed: this person's, shared
   function letGo(id) {
     const p = pictures.get(id);
-    if (pictures.delete(id)) p.url.then((u) => { if (u) URL.revokeObjectURL(u); }, () => {});
+    if (pictures.delete(id)) p.then((u) => { if (u) URL.revokeObjectURL(u); }, () => {});
   }
   const files = {
     add: async (file, options) => {
@@ -201,19 +202,23 @@
     list: async (options) => {
       const o = options === true ? { shared: true } : options || {};
       const r = await ask("files.list", { shared: shared(o.shared), ask: o.ask === true });
-      // Gone somewhere else: its picture too.
-      if (r.access === "yes") { const there = new Set(r.files.map((f) => f.id)); for (const [id, p] of pictures) if (p.shared.has(r.shared) && !there.has(id)) letGo(id); for (const id of there) pictures.get(id)?.shared.add(r.shared); }
+      // Deleted somewhere else: its picture goes too.
+      if (r.access === "yes") {
+        const now = new Set(r.files.map((f) => f.id)), was = listed[+r.shared];
+        listed[+r.shared] = now;
+        for (const id of was) if (!now.has(id)) letGo(id);
+      }
       return r;
     },
     get: (id, o) => ask("files.get", { id }, { signal: o && o.signal, stopped: "It was cancelled." }),
     preview: (id) => {
       if (!pictures.has(id)) {
-        const p = { shared: new Set(), url: ask("files.preview", { id }).then((b) => (b instanceof Blob ? URL.createObjectURL(b) : null)) };
+        const p = ask("files.preview", { id }).then((b) => (b instanceof Blob ? URL.createObjectURL(b) : null));
         pictures.set(id, p);
         const none = () => { if (pictures.get(id) === p) pictures.delete(id); };
-        p.url.then((u) => { if (!u) none(); }, none);
+        p.then((u) => { if (!u) none(); }, none);
       }
-      return pictures.get(id).url;
+      return pictures.get(id);
     },
     save: (id) => ask("files.save", { id }),
     delete: async (id) => { const r = await ask("files.delete", { id }); letGo(id); return r; },

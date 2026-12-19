@@ -152,7 +152,7 @@ const storage = new Map();   // id -> {total, parts}
 export function loadStorage(id) {
   return fetch(`/api/artifacts/${enc(id)}/storage`).then((r) => (r.ok ? r.json() : null)).then(async (j) => {
     const files = j?.parts?.find((p) => p.label === "Files");
-    if (files) files.count = keptCount((await runtimeInfo(id)).files);
+    if (files) { const f = (await runtimeInfo(id)).files; files.count = keptCount(f); files.listed = !!f?.personal; }   // a visitor learns of the shared ones only, and has no list
     if (j) storage.set(id, j);
     return j;
   }).catch(() => null);
@@ -163,12 +163,13 @@ function storageItem(A) {
   loadStorage(A.id);
   const parts = s?.parts?.length ? s.parts : [{ label: "Nothing yet", bytes: 0 }];
   const has = (label) => !A.readOnly && parts.some((p) => p.label === label);
+  const list = has("Files") && parts.some((p) => p.listed);
   const files = () => import("./files-panel.js").then((m) => m.openFiles({ id: A.id, changed: () => loadStorage(A.id) }));
-  const more = [...(has("Files") ? [{ label: "Show the files it keeps", icon: "doc", onSelect: files }] : []), ...(has("Saved data") ? [{ label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : [])];
+  const more = [...(list ? [{ label: "Show the files it keeps", icon: "doc", onSelect: files }] : []), ...(has("Saved data") ? [{ label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : [])];
   return {
     label: "Storage", icon: "storage", hint: s ? sizeText(s.total) : "…",
     items: [
-      ...parts.map((p) => ({ label: p.label, hint: `${p.count ? `${p.count.toLocaleString("en-US")}, ` : ""}${sizeText(p.bytes)}`, onSelect: p.label === "Files" && has("Files") ? files : () => {} })),
+      ...parts.map((p) => ({ label: p.label, hint: `${p.count ? `${p.count.toLocaleString("en-US")}, ` : ""}${sizeText(p.bytes)}`, onSelect: p.label === "Files" && list ? files : () => {} })),
       ...(more.length ? ["-", ...more] : []),
     ],
   };

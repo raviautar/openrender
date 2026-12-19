@@ -340,6 +340,18 @@ test("a preview is made once, right after an add or when first asked, and kept o
   assert.equal(s.seen("GET", new RegExp(`${heic}\\?`)).length, 1);
 });
 
+test("a preview's address is let go when its file went elsewhere, and not when another scope is listed", async (t) => {
+  const { s, files, urls } = await setup(t);
+  const mine = s.put("a.jpg", { type: "image/jpeg", preview: new Blob(["a"]) }), all = s.put("b.jpg", { type: "image/jpeg", shared: true, preview: new Blob(["b"]) });
+  await files.list(); await files.list(true);
+  const [a, b] = await Promise.all([files.preview(mine), files.preview(all)]);
+  await files.list();
+  assert.deepEqual([urls.has(a), urls.has(b)], [true, true]);
+  s.files.delete(all);
+  await files.list(true);
+  assert.deepEqual([urls.has(a), urls.has(b)], [true, false]);
+});
+
 test("a picture of somebody else's without a preview is null: it isn't read whole to make one", async (t) => {
   const { s, files } = await setup(t);
   const id = s.put("theirs.jpg", { type: "image/jpeg", text: "PIC 100x50", shared: true, by: "visitor", canDelete: false });
@@ -508,6 +520,10 @@ test("the Storage menu: files have their row and their list, and clearing data s
   menu().at(-1).onSelect();
   await until(() => page.dialogs.length > 1);
   assert.match(flat(page.dialogs[1]), /The 12 files it keeps stay\./);
+  // A visitor is told of the shared ones only, and has no list to open.
+  s.overview = () => ({ storage: {}, files: { allowed: true, shared: { files: 3 }, limit: {} } });
+  await loadStorage(s.id);
+  assert.deepEqual(menu().map((i) => [i.label, i.hint]), [["Saved data", "100 B"], ["Files", "3, 48 MB"], ["Clear saved data", undefined]]);
 });
 
 test("a copy says which files came along", async () => {
