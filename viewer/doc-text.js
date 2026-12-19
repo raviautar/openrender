@@ -1,7 +1,7 @@
 // A doc as plain text: what it says, readable in any editor and in a message, with nothing of Markdown's marks. And a
 // doc's links for outside OpenRender. No DOM.
 
-import { readText, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
+import { readText, prettyDate, LIST_TYPES, headings, tocOf, slug } from "./doc-md.js";
 import { readArt, diagramKind } from "./doc-art.js";
 
 const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
@@ -61,7 +61,7 @@ export function plainText(title, blocks) {
       case "h1": case "h2": put(`${text}\n${"-".repeat(Math.min(72, wide(text) || 1))}`, ""); break;
       case "code": put(b.text || "", pad + "    "); break;
       case "divider": put("* * *", ""); break;
-      case "toc": put(headings(blocks).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
+      case "toc": put(tocOf(headings(blocks), b).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
       case "image": put(`[${b.video ? "Video" : "Image"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : ""}]`, pad); break;
       case "footnote": notes.push(`[${fn.get(b.fid) ?? b.fid}] ${text}`); break;
       case "table": put(table(b.rows.map((r) => r.map((c) => runs(c, fn))), b.aligns, b.header !== false), pad); break;
@@ -84,4 +84,27 @@ export function outwardLinks(blocks, origin = "") {
     return r;
   });
   return blocks.map((b) => (b.inl ? { ...b, inl: fix(b.inl) } : b.rows ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b));
+}
+
+// The links in a tab that go nowhere, as problems for whoever wrote them: to a heading this tab doesn't have
+// ([x](#some-heading)), or to a tab the doc doesn't have ([x](#tab=t9)). tabs: the doc's.
+export function deadLinks(blocks, tabs = null) {
+  const slugs = headings(blocks).map((h) => h.slug), seen = new Set(), out = [];
+  const look = (runs) => (runs || []).forEach((r) => {
+    if (!r.link?.startsWith("#") || /^#(person=|comment-|fn-)/.test(r.link) || seen.has(r.link)) return;
+    seen.add(r.link);
+    const name = readText(runs.filter((x) => x.link === r.link)).trim(), say = (problem) => out.push({ block: "link", name, problem: `[${name}](${r.link}) goes nowhere: ${problem}` });
+    if (/^#tab=/.test(r.link)) {
+      const t = new URLSearchParams(r.link.slice(1)).get("tab");
+      if (tabs && !tabs.some((x) => x.id === t)) say(`the doc has no tab ${t}; its tabs are ${tabs.map((x) => `${x.id} (${x.title})`).join(", ")}.`);
+      return;
+    }
+    let to = r.link.slice(1);
+    try { to = decodeURIComponent(to); } catch {}
+    if (slugs.includes(to)) return;
+    const meant = slugs.find((s) => s === slug(to)) || slugs.find((s) => to.length > 3 && (s.startsWith(to) || to.startsWith(s)));
+    say(meant ? `write #${meant}.` : slugs.length ? `no heading in this tab has that address. The headings are ${slugs.slice(0, 12).map((s) => "#" + s).join(", ")}${slugs.length > 12 ? ` and ${slugs.length - 12} more` : ""}.` : "this tab has no headings.");
+  });
+  for (const b of blocks) if (b.rows) b.rows.forEach((r) => r.forEach(look)); else look(b.inl);
+  return out;
 }

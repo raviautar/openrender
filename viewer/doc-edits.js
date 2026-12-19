@@ -3,7 +3,7 @@
 //   runs        slice, splice and mark stretches of a block's text by plain offsets (an atom counts as one)
 //   merge3      (doc-merge.js) a page whose save was refused (409) puts its changes since its base onto the latest
 //   applyEdits  an agent's targeted edits on a tab's Markdown: {find, replace}, {after_heading, insert},
-//               {replace_section, markdown}, {append}, {fill, markdown}
+//               {replace_section, markdown}, {move_section, before | after}, {append}, {fill, markdown}
 //   suggestions edits as suggestions the person accepts or rejects, anchored by the words around them
 //   locate      where quoted words are now: comments and suggestions keep the tab, the words and a little text
 //               before and after, so they survive edits around them
@@ -140,17 +140,25 @@ function findHeading(blocks, name) {
   return hit.i;
 }
 
+// The block after a heading's section: the next heading of its level or above. A heading inside a toggle ends with the toggle,
+// and one in a toggle further down ends no section outside it.
 function sectionEnd(blocks, h) {
-  const lvl = Number(blocks[h].type[1]);
+  const lvl = Number(blocks[h].type[1]), depth = blocks[h].indent || 0;
   let j = h + 1;
-  while (j < blocks.length && !(/^h[1-6]$/.test(blocks[j].type) && Number(blocks[j].type[1]) <= lvl)) j++;
+  for (; j < blocks.length; j++) {
+    const b = blocks[j], d = b.indent || 0;
+    if (d < depth || (d === depth && /^h[1-6]$/.test(b.type) && Number(b.type[1]) <= lvl)) break;
+  }
   return j;
 }
+
+// Blocks set in by so many levels, for a place inside a toggle (or, below 0, out of one).
+const setIn = (list, by) => (by ? list.map((b) => ({ ...b, indent: (b.indent || 0) + by, raw: null })) : list);
 
 const short = (s) => { s = String(s); return s.length > 60 ? s.slice(0, 57) + "…" : s; };
 
 export function applyEdit(md, e) {
-  if (!e || typeof e !== "object") throw new EditError("each edit is an object: {find, replace}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown} or {append}");
+  if (!e || typeof e !== "object") throw new EditError("each edit is an object: {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before or after}, {fill, markdown} or {append}");
   if ("find" in e) {
     const find = String(e.find ?? "");
     if (!find) throw new EditError("find must not be empty");
@@ -164,19 +172,29 @@ export function applyEdit(md, e) {
   if ("after_heading" in e) {
     if (typeof e.insert !== "string") throw new EditError("insert is needed with after_heading: the Markdown to put under the heading");
     const h = findHeading(blocks, e.after_heading);
-    blocks.splice(h + 1, 0, ...parseDoc(e.insert));
+    blocks.splice(h + 1, 0, ...setIn(parseDoc(e.insert), blocks[h].indent));
     return serializeDoc(blocks);
   }
   if ("replace_section" in e) {
     if (typeof e.markdown !== "string") throw new EditError("markdown is needed with replace_section: the section's new body");
     const h = findHeading(blocks, e.replace_section);
     const end = sectionEnd(blocks, h);
-    let neu = parseDoc(e.markdown);
+    const neu = setIn(parseDoc(e.markdown), blocks[h].indent);
     // The new text may start with the heading itself: then it replaces the heading too.
     const first = neu[0];
     const keepHead = !(first && /^h[1-6]$/.test(first.type) && norm(readText(first.inl)) === norm(readText(blocks[h].inl)));
     if (!keepHead) blocks.splice(h, end - h, ...neu);
     else blocks.splice(h + 1, end - h - 1, ...neu);
+    return serializeDoc(blocks);
+  }
+  if ("move_section" in e) {
+    const where = ["before", "after"].filter((k) => e[k] != null);
+    if (where.length !== 1) throw new EditError("move_section needs before or after, one of them: the heading it goes in front of, or the heading whose section it goes behind");
+    const h = findHeading(blocks, e.move_section), to = blocks[findHeading(blocks, e[where[0]])];
+    const moved = blocks.splice(h, sectionEnd(blocks, h) - h), t = blocks.indexOf(to);
+    if (t < 0) throw new EditError(`the section ${JSON.stringify(readText(moved[0].inl).trim())} can't go ${where[0]} ${JSON.stringify(readText(to.inl).trim())}: that heading is in it`);
+    // (In or out of a toggle: its blocks are set in as the place they go to is.)
+    blocks.splice(where[0] === "before" ? t : sectionEnd(blocks, t), 0, ...setIn(moved, (to.indent || 0) - (moved[0].indent || 0)));
     return serializeDoc(blocks);
   }
   if ("fill" in e) {
@@ -188,7 +206,7 @@ export function applyEdit(md, e) {
     blocks.push(...parseDoc(e.append));
     return serializeDoc(blocks);
   }
-  throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown} or {append}`);
+  throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before or after}, {fill, markdown} or {append}`);
 }
 
 export function applyEdits(md, edits) {
@@ -492,6 +510,8 @@ export function suggestionsForEdits(md, edits) {
   const out = [];
   edits.forEach((e, k) => {
     let next;
+    // (Accepted later, it would put back the section's words as they were when it was suggested.)
+    if (e && typeof e === "object" && "move_section" in e) throw new EditError("a move can't be a suggestion: the user may change the section's words before they accept it. Ask them, then move it with edit_doc");
     try { next = applyEdit(md, e); } catch (err) {
       if (!(err instanceof EditError) || edits.length < 2) throw err;
       throw new EditError(`edit ${k + 1}: ${err.message}${k ? "; each suggestion is made on the tab as it is now, so an edit can't change what another edit in the same call adds" : ""}`);
@@ -665,6 +685,34 @@ export function describeSuggestion(s) {
 export function sectionOf(blocks, bi) {
   for (let k = bi; k >= 0; k--) if (/^h[1-6]$/.test(blocks[k]?.type)) return readText(blocks[k].inl).trim();
   return null;
+}
+
+// What became different from one text to another, a line for each place, for someone who knows the first: {said: [lines],
+// more: how many places were left out}. A place is named by its section and the first words of its paragraph.
+export function changesSaid(oldMd, newMd, max = 6) {
+  const was = parseDoc(oldMd), cut = (s, n) => { s = String(s).replace(new RegExp(ATOM, "g"), "").replace(/\s+/g, " ").trim(); return Array.from(s).length > n ? Array.from(s).slice(0, n - 1).join("").trimEnd() + "…" : s; };
+  const out = [], found = suggestionsFor(oldMd, newMd);
+  const heading = (bi) => /^h[1-6]$/.test(was[bi]?.type), under = (bi) => { const h = sectionOf(was, bi); return h ? `under “${cut(h, 60)}”` : "at the top"; };
+  const words = (b) => cut(b.rows ? b.rows.map((r) => r.map(readText).join(" | ")).join(" / ") : isArt(b) ? `${b.type} ${artName(b)}` : b.inl ? readText(b.inl) : b.type === "image" ? `a picture, ${b.alt || b.src}` : plainOf(b) || (b.type === "divider" ? "a line" : b.type), 200);
+  for (let i = 0; i < found.length; i++) {
+    const s = found[i], next = found[i + 1];
+    if (s.swapped) continue;
+    if (s.kind === "text") {
+      const at = heading(s.hint) ? `the heading “${cut(s.blockText, 60)}”` : `${under(s.hint)}, “${cut(s.blockText, 50)}”`;
+      out.push(`${at}: ${s.quote.trim() && s.text.trim() ? `“${cut(s.quote, 80)}” is now “${cut(s.text, 200)}”` : s.text.trim() ? `added “${cut(s.text, 200)}”` : `took out “${cut(s.quote, 120)}”`}`);
+    } else if (s.kind === "del") {
+      const b = was[s.hint], to = next?.kind === "add" && next.after?.hint === s.hint ? parseDoc(next.markdown) : [];
+      if (s.swap) out.push(`${under(s.hint)}: ${swapText(s.swap)}`);
+      else if (b.rows && to[0]?.rows) {
+        // A table: only its rows that are new or other ones.
+        const line = (r) => r.map(readText).join(" | "), had = new Set(b.rows.map(line)), has = new Set(to[0].rows.map(line));
+        const fresh = to[0].rows.map(line).filter((l) => !had.has(l)), gone = [...had].filter((l) => !has.has(l));
+        out.push(`${under(s.hint)}, the table: ${fresh.length ? `now has ${fresh.slice(0, 3).map((l) => `“${cut(l, 120)}”`).join(", ")}${fresh.length > 3 ? ` and ${fresh.length - 3} more rows` : ""}` : gone.length ? `without ${gone.slice(0, 3).map((l) => `“${cut(l, 80)}”`).join(", ")}` : "set out another way"}`);
+        if (to.length === 1) i++; else found[i + 1] = { ...next, markdown: serializeDoc(to.slice(1)) };
+      } else out.push(`${under(s.hint)}: took out ${heading(s.hint) ? "the heading " : ""}“${words(b)}”`);
+    } else for (const b of parseDoc(s.markdown)) out.push(`${s.after ? under(s.after.hint) : "at the top"}: new “${words(b)}”`);
+  }
+  return { said: out.slice(0, max), more: Math.max(0, out.length - max) };
 }
 
 export { plainRuns };

@@ -15,9 +15,10 @@
 //   Q2,15,21
 //   ```
 //
-// A chart: settings, one a line (type, title, caption, alt, width, id), an empty line, then its table as CSV: a first row
+// A chart: settings, one a line (type, title, line, caption, alt, width, id), an empty line, then its table as CSV: a first row
 // of names, a first column of labels. type is bar, stacked, column (bars across), line, area, pie or scatter (whose first
-// column is the x of each point). Cells are kept as typed ("$1,200", "12%"). Tabs or a Markdown table are read as well.
+// column is the x of each point). line names the columns drawn as a line over upright bars (a target): "Target", or
+// several with commas. Cells are kept as typed ("$1,200", "12%"). Tabs or a Markdown table are read as well.
 // A diagram: Mermaid, with our settings as Mermaid comments above it.
 // width is a share of the page in percent. id, when there is one, is how a comment and a merge know the block again;
 // alt is what a screen reader says instead of the words made from the block itself.
@@ -37,7 +38,7 @@ const KIND_WORDS = {
   horizontal: "column", "horizontal bar": "column", "horizontal-bar": "column", "bars across": "column", hbar: "column",
   lines: "line", "line chart": "line", "area chart": "area", "pie chart": "pie", donut: "pie", doughnut: "pie", points: "scatter", "scatter plot": "scatter",
 };
-const SETTINGS = ["type", "title", "caption", "alt", "width", "id"];
+const SETTINGS = ["type", "title", "line", "caption", "alt", "width", "id"];
 const one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 // More than this is not drawn or laid out in a table: a doc from anywhere must not hold up the server or the page.
 const MAX = { rows: 2000, cols: 100, cells: 20000 };
@@ -110,12 +111,12 @@ const csvCell = (v) => { const s = one(v); return /[",\t|]|^\s|\s$/.test(s) ? `"
 // The table as comma-separated text, a row a line.
 export const csvOf = (rows) => rows.map((r) => { const l = r.map(csvCell).join(","); return l.trim() ? l : '""' + l; });
 
-// {type, title, caption, alt, width, id, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
+// {type, title, line, caption, alt, width, id, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
 // written twice counts the first time, and a width that is no share of the page is kept as written: both are in more.
 // big: too much to draw; its rows are then as long as they were written.
 export function readChart(text) {
   const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const c = { type: "bar", title: "", caption: "", alt: "", width: 0, id: "", more: [], rows: [] };
+  const c = { type: "bar", title: "", line: "", caption: "", alt: "", width: 0, id: "", more: [], rows: [] };
   const had = new Set();
   let i = 0, begun = false;
   for (; i < lines.length; i++) {
@@ -150,15 +151,28 @@ export function readChart(text) {
     const d = chartNumbers(c);
     if (!c.rows.length) c.problem = "This chart has no numbers yet.";
     else if (!d.series.length) c.problem = c.rows.length < 2 ? "This chart has no numbers yet: add a row under its first one." : "None of this chart's values are numbers.";
+    else if (c.line) {
+      const { names, missing } = linesOf(c, d.series), said = list(d.series.map((s) => `“${s.name}”`));
+      if (!["bar", "stacked", "line"].includes(c.type)) c.problem = `“line: ${c.line}” works in a bar or a stacked chart, not in this kind.`;
+      else if (missing.length) c.problem = `“line: ${c.line}” names no column of numbers called ${list(missing.map((n) => `“${n}”`))}. There ${d.series.length > 1 ? "are" : "is"} ${said}.`;
+      else if (c.type !== "line" && names.size === d.series.length) c.problem = `“line: ${c.line}” leaves no bars. Use type: line, or name fewer columns.`;
+    }
   }
   return c;
+}
+
+// The columns that line names (either case), as they are called in the table, and the names that are none of them.
+function linesOf(c, series) {
+  const of = (n) => series.find((s) => s.name.toLowerCase() === n.toLowerCase())?.name;
+  const said = !c.line ? [] : of(c.line) ? [c.line] : c.line.split(",").map(one).filter(Boolean);
+  return { names: new Set(said.map(of).filter(Boolean)), missing: said.filter((n) => !of(n)) };
 }
 
 export function writeChart(c) {
   const out = [];
   // (A kind it doesn't know is kept as written until someone picks another.)
   out.push(`type: ${c.problem && c.kind ? c.kind : c.type || "bar"}`);
-  for (const k of ["title", "caption", "alt"]) if (one(c[k])) out.push(`${k}: ${one(c[k])}`);
+  for (const k of ["title", "line", "caption", "alt"]) if (one(c[k])) out.push(`${k}: ${one(c[k])}`);
   if (widthOf(c.width)) out.push(`width: ${widthOf(c.width)}`);
   if (c.id) out.push(`id: ${one(c.id)}`);
   out.push(...(c.more || []));
@@ -187,7 +201,7 @@ export function cellNumber(s) {
   return Number.isFinite(n) ? { n, unit } : null;
 }
 
-// The chart's table as the drawing takes it: {labels, series: [{name, values, unit}], xNumbers, unit}.
+// The chart's table as the drawing takes it: {labels, series: [{name, values, unit, line?: true}], xNumbers, unit}.
 export function chartNumbers(c) {
   const [head = [], ...rows] = c.big ? [] : c.rows || [];
   const n = head.length;
@@ -199,6 +213,10 @@ export function chartNumbers(c) {
     if (!vs.some(Boolean)) continue;
     const units = new Set(vs.filter(Boolean).map((v) => v.unit).filter(Boolean));
     series.push({ name: one(head[k]) || `Series ${series.length + 1}`, values: vs.map((v) => (v ? v.n : null)), unit: units.size === 1 ? [...units][0] : "" });
+  }
+  if (c.line && (c.type === "bar" || c.type === "stacked")) {
+    const { names } = linesOf(c, series);
+    if (names.size < series.length) for (const s of series) if (names.has(s.name)) s.line = true;
   }
   const shared = () => (series.length && series.every((s) => s.unit && s.unit === series[0].unit) ? series[0].unit : "");
   const unit = shared();
@@ -474,14 +492,14 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
   y += plot;
   // The key: as many rows as it needs, so nothing is cut off on a phone.
   const pie = c.type === "pie", off = d.xNumbers && c.type === "scatter" ? 1 : 0;
-  const names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.ys[0].values[i] > 0) : d.ys.map((s, i) => [s.name, i + off]);
+  const names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.ys[0].values[i] > 0) : d.ys.map((s, i) => [s.name, i + off, s.line]);
   if (pie || names.length > 1) {
     let x = pad;
     y += 14;
-    for (const [name, i] of names) {
+    for (const [name, i, line] of names) {
       const t = cut(String(name), Math.max(8, Math.floor((w - 2 * pad - 14) / 7))), n = 14 + wide(t, 12) + 18;
       if (x > pad && x + n - 18 > w - pad) { x = pad; y += 19; }
-      out.push(`<rect x="${x.toFixed(1)}" y="${y - 9}" width="10" height="10" rx="2.5" fill="${PALETTE[i % PALETTE.length]}"/><text x="${(x + 15).toFixed(1)}" y="${y}" font-size="12" fill="${theme.muted}">${esc(t)}</text>`);
+      out.push(`<rect x="${x.toFixed(1)}" y="${line ? y - 5.5 : y - 9}" width="10" height="${line ? 3 : 10}" rx="${line ? 1.5 : 2.5}" fill="${PALETTE[i % PALETTE.length]}"/><text x="${(x + 15).toFixed(1)}" y="${y}" font-size="12" fill="${theme.muted}">${esc(t)}</text>`);
       x += n;
     }
     y += 10;
