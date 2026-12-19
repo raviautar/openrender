@@ -9,7 +9,7 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
@@ -63,7 +63,7 @@ export async function startSheet(A, ctx) {
   for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
 
   // ---------- the page's parts
-  const left = $(".subbar .left"), right = $(".subbar .right");
+  const left = $(".subbar .left"), right = $(".subbar .right") || $(".topbar .right");
   left.innerHTML = `
     <div class="sx-namebox"><input class="sx-name" spellcheck="false" aria-label="Name box: go to a cell or range" value="A1"><button type="button" class="sx-name-more" aria-label="Named ranges and tables" aria-haspopup="menu">${icon("down", 12)}</button></div>
     <span class="sx-fx" aria-hidden="true">ƒx</span>
@@ -674,6 +674,12 @@ export async function startSheet(A, ctx) {
   sugg.hidden = true;
   document.body.append(sugg);
 
+  // A phone's keyboard covers the lower half: a cell down there goes up first, so the bars and the formula stay on the
+  // screen, where the phone would push the whole page up.
+  function aboveKeyboard(r, c) {
+    const b = grid.cellBox(r, c), under = grid.canvas.getBoundingClientRect().top + b.y + b.h - innerHeight * 0.45;
+    if (under > 0) { sc.scrollTop += Math.min(under, Math.max(0, b.y - 60)); grid.layout(); }
+  }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
@@ -685,6 +691,7 @@ export async function startSheet(A, ctx) {
     edText.value = start;
     inputEl.value = start;
     ed.hidden = false;
+    if (touchOnly()) aboveKeyboard(r, c);
     placeEditor();
     const target = from === "bar" ? inputEl : edText;
     target.focus();
@@ -1134,7 +1141,8 @@ export async function startSheet(A, ctx) {
     closeMenu();
     const h = grid.hit(e.clientX, e.clientY, e.pointerType === "touch");
     // the scroll bars
-    if (e.offsetX > sc.clientWidth || e.offsetY > sc.clientHeight) return;
+    const at = sc.getBoundingClientRect();
+    if (e.clientX - at.left > sc.clientWidth || e.clientY - at.top > sc.clientHeight) return;
     e.preventDefault();
     const E = G.editing;
     if (E && E.formula && (h.area === "cell") && pointable()) { startPoint(h, e); return; }
@@ -1143,7 +1151,11 @@ export async function startSheet(A, ctx) {
     const add = e.metaKey || e.ctrlKey;
     if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }
     if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
-    if (h.area === "fill" && !G.readOnly) { drag = { kind: "fill", src: selRange() }; focusSink(); return; }
+    if (h.area === "fill" && !G.readOnly) {
+      drag = { kind: "fill", src: selRange(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp } : null };
+      focusSink();
+      return;
+    }
     if (h.area === "colhead") {
       if (e.shiftKey) setSel(0, G.sel.c, { extend: true, end: { r: FULL_R, c: h.c } });
       else setSel(0, h.c, { range: { r1: 0, c1: h.c, r2: FULL_R, c2: h.c }, add });
@@ -1158,24 +1170,27 @@ export async function startSheet(A, ctx) {
       focusSink();
       return;
     }
-    // a cell: its checkbox, its dropdown chip
-    // A finger tapping the cell that's already the one selected edits it (a phone's double tap is slow, and zooms):
-    // on the finger's lift, so a swipe that starts there still scrolls.
-    const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
-    if (e.pointerType === "touch" && !e.shiftKey && !add && one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly) {
+    // A finger picks its cell when it lifts: one that moves scrolls, and the selection stays where it was.
+    if (e.pointerType === "touch" && !e.shiftKey && !add) {
       const x0 = e.clientX, y0 = e.clientY, t0 = e.timeStamp, done = new AbortController();
       sc.addEventListener("pointercancel", () => done.abort(), { once: true, signal: done.signal });   // a swipe
       sc.addEventListener("contextmenu", () => done.abort(), { once: true, signal: done.signal });     // a long press
       sc.addEventListener("pointerup", (u) => {
         done.abort();
-        // A long press is the cell's menu (Android), not an edit.
-        if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing || G.sel.r !== h.r || G.sel.c !== h.c) return;
-        const c = X.cell(h.r, h.c);
-        if (c?.type === "dropdown" || c?.type === "person") menus.pickOption(h.r, h.c);
-        else if (c?.type === "date") menus.datePicker(h.r, h.c);
-        else if (c?.type !== "checkbox") startEdit();
+        // A long press is the cell's menu (Android), not a tap.
+        if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing) return;
+        // Tapping the one cell that's selected opens it (a phone's double tap is slow, and zooms).
+        const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
+        if (one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly && X.cell(h.r, h.c)?.type !== "checkbox") { if (!side.filterClicked(h.r, h.c, h)) tapCell(h.r, h.c); }
+        else pressCell(h, e);
       }, { once: true, signal: done.signal });
+      return;
     }
+    pressCell(h, e);
+  });
+  // A cell pressed: its checkbox, its dropdown chip, or it's selected.
+  function pressCell(h, e) {
+    const add = e.metaKey || e.ctrlKey;
     const now = Date.now();
     const dbl = now - lastClick.t < 400 && lastClick.r === h.r && lastClick.c === h.c;
     lastClick = { t: now, r: h.r, c: h.c };
@@ -1192,10 +1207,18 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (e.pointerType === "touch") tapTip(h, e);
-    side.cellClicked(h.r, h.c);
+    side.cellClicked(h.r, h.c, h);
     if (!e.shiftKey && !add) pivot.clicked(h.r, h.c);
     drag = e.pointerType === "touch" ? null : { kind: "cells", add };   // a finger moving scrolls; it doesn't stretch the selection
-  });
+  }
+  // A finger's tap on a cell: one that isn't selected is selected, the selected one opens.
+  function tapCell(r, c) {
+    if (G.sel.r !== r || G.sel.c !== c) { setSel(r, c); focusSink(); return; }
+    const type = X.cell(r, c)?.type;
+    if (type === "dropdown" || type === "person") menus.pickOption(r, c);
+    else if (type === "date") menus.datePicker(r, c);
+    else if (type !== "checkbox") startEdit();
+  }
   function onCheckbox(h) { const b = grid.cellBox(h.r, h.c); const st = X.cell(h.r, h.c)?.s || {}; const x0 = st.al === "left" ? b.x + 5 : st.al === "right" ? b.x + b.w - 18 : b.x + (b.w - 13) / 2; return h.vx >= x0 - 4 && h.vx <= x0 + 17; }
   let autoScroll = null;
   sc.addEventListener("pointermove", (e) => {
@@ -1288,7 +1311,7 @@ export async function startSheet(A, ctx) {
     const t = e.touches[0];
     if (e.touches.length === 1 && !G.readOnly && grid.hit(t.clientX, t.clientY, true).area === "fill") e.preventDefault();
   }, { passive: false });
-  addEventListener("pointerup", () => {
+  addEventListener("pointerup", (e) => {
     clearInterval(autoScroll);
     if (!drag) return;
     const d = drag;
@@ -1296,6 +1319,8 @@ export async function startSheet(A, ctx) {
     if (d.kind === "fill") {
       const t = G.fillTo;
       G.fillTo = null;
+      // For a finger the handle reaches over a good part of its cell: one that lifts where it landed was a tap on the cell.
+      if (!t && d.tap && e.timeStamp - d.tap.t < 500 && Math.hypot(e.clientX - d.tap.x, e.clientY - d.tap.y) <= 8) { tapCell(d.tap.r, d.tap.c); return; }
       if (t) guard([t]).then((y) => { if (y && apply([{ op: "cells.fill", from: rangeText(d.src), to: rangeText(t), ...hiddenIn(t) }])) setSel(t.r1, t.c1, { range: t }); });
       grid.schedule();
     }

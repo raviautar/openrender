@@ -69,6 +69,17 @@ test("iPhone: a finger that moves, a second finger, a field and a link open no m
   assert.deepEqual(phone({ ios: false }).on, {});
 });
 
+test("iPhone: the second tap of a double-tap that opened a note's words opens no menu, though its lift is never told", () => {
+  const p = phone({ ios: true }), { el, got } = thing(), words = document.createElement("textarea");
+  for (const fn of p.on.focusin) fn({ target: words });
+  p.start(el); p.wait();
+  assert.equal(got.length, 0);
+  const now = Date.now;
+  Date.now = () => now() + 2000;
+  try { p.start(el); p.wait(); } finally { Date.now = now; }
+  assert.equal(got.length, 1, "a long press later is one again");
+});
+
 test("the Enter that ends a Japanese word reaches no field; a real Enter does, on a phone's keyboard too", () => {
   assert.ok(composedKey({ key: "Enter", isComposing: true, keyCode: 229 }));
   assert.ok(composedKey({ key: "Enter", isComposing: false, keyCode: 229 }), "Safari's comes after the word ended");

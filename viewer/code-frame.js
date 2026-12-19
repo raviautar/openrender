@@ -151,7 +151,11 @@
     if (m.type === "copied" && copies[m.id]) copies[m.id](m.ok === true);
     if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
     if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }
-    if (m.type === "part") { var s = tallest(); if (s && m.y > 0) s.scrollTo({ top: m.y, behavior: "instant" }); say("part", { id: m.id, h: s ? s.scrollHeight : 0, view: s ? s.clientHeight : 0 }); }
+    if (m.type === "part") {
+      var s = tallest(), tell = function () { say("part", { id: m.id, h: s ? s.scrollHeight : 0, view: s ? s.clientHeight : 0 }); };
+      if (s && m.y > 0) { s.scrollTo({ top: m.y, behavior: "instant" }); requestAnimationFrame(function () { requestAnimationFrame(tell); }); }      // answered once it shows there: a picture is taken right after
+      else tell();
+    }
     if (m.type === "anchor" && document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();
     if (m.type === "zoom" && P) { if (m.fit) fit(); else zoom(m.to ? m.to / P.z : m.by); }
     if (m.type === "export" && P) save(m.id, m.as);

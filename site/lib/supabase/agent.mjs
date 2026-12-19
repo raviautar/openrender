@@ -33,8 +33,23 @@ export function tokenOf(headers) {
   return m && TOKEN_RE.test(m[1]) ? m[1] : null;
 }
 
-// A client acting as the token's person, and who that is (null when the token isn't valid).
-export async function personForToken(url, anonKey, token) {
+// The name a person gave a token on /connect: how their agent signs what it does. Read with the service client, since a
+// token can't read tokens, and only by the token's own hash. null when it can't be read. A name never changes.
+const named = new Map();
+async function nameOf(service, hash) {
+  if (named.has(hash)) return named.get(hash);
+  const { data, error } = await service.from("agent_tokens").select("name").eq("token_hash", hash).maybeSingle().then((r) => r, (e) => ({ error: e }));
+  if (error) console.error("agent: the token's name", error.message);
+  const name = typeof data?.name === "string" ? data.name.trim() : "";
+  if (!name) return null;
+  if (named.size >= 500) named.delete(named.keys().next().value);
+  named.set(hash, name);
+  return name;
+}
+
+// A client acting as the token's person, who that is (null when the token isn't valid), and which agent: {name, session},
+// the session telling two tokens of one name apart (lib/agent-changes.mjs).
+export async function personForToken(url, anonKey, token, { service = null } = {}) {
   if (!TOKEN_RE.test(token || "")) return { supabase: null, user: null };
   const supabase = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -44,7 +59,11 @@ export async function personForToken(url, anonKey, token) {
   if (error) throw new HostError(503, NO_ANSWER);      // a token that isn't valid is an empty answer, not an error
   const me = Array.isArray(data) ? data[0] : null;
   if (!me) return { supabase: null, user: null };
-  return { supabase, user: { id: me.id, email: me.email ?? null, name: null } };   // the person's name: what their session said
+  const hash = hashToken(token);
+  return {
+    supabase, user: { id: me.id, email: me.email ?? null, name: null },   // the person's name: what their session said
+    agent: { name: service ? await nameOf(service, hash) : null, session: hashToken(`session ${hash}`).slice(0, 16) },
+  };
 }
 
 // ---------- the hosted MCP: MCP over Streamable HTTP, one JSON-RPC message (or a batch) per POST, answered as JSON.
@@ -57,10 +76,17 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "Make or find a render, give the user its link (create_artifact returns it), then build; they see it when they open or reload the page. "
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
   + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
-  + "There are no folders, no archive and no SQLite sources here. For a PNG or a PDF the user opens the link and picks Export.";
+  + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused. "
+  + "undo_change takes back your own last change and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
+  + "export_artifact gives a link the user opens, signed in, to download a render as a file, PNG, PDF, PowerPoint, Word and more; not a dashboard. "
+  + "There are no folders, no archive, no code renders and no SQLite sources here, and nothing on the user's computer can be read from here.";
 
-// Tools the hosted site has nothing behind: opening a browser on the server, folders.
+// Tools the hosted site has nothing behind.
 const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
+  // a file or a folder on the person's own computer
+  "import_design", "import_deck", "sync_design_system",
+  // a design system new renders start from: the site keeps none
+  "set_default_design_system",
   // code renders and what a render keeps: on the person's own computer only
   "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
 
@@ -76,7 +102,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
     const { makeTools, ToolError } = await loadTools();
     const client = {
       async call(method, p, body, { raw = false, type } = {}) {
-        const headers = body == null ? {} : { "content-type": type || "application/json" };
+        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) };
         const payload = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(type ? body : JSON.stringify(body));
         const r = await host.handle({ method, url: `${siteUrl}${p}`, headers, body: payload }, ctx);
         if (r.status >= 400) {
@@ -87,7 +113,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },
     };
-    const tools = makeTools({ client, link: (p) => siteUrl + p, agent: () => agentName || "Agent", platform: "hosted", opener: () => {} });
+    const tools = makeTools({ client, link: (p) => siteUrl + p, agent: () => agentName || ctx.agent?.name || "Agent", platform: "hosted", opener: () => {} });
     return { tools, ToolError };
   }
 

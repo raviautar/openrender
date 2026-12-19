@@ -11,8 +11,9 @@ const FOREVER = 2 ** 31 - 1; // the longest a timer runs
 const NO_RENDER = /^no artifact /;
 
 // Is that answer "later", not "no"? status: none when there was no answer. A render that isn't there may be one of an
-// account that isn't the one signed in now. broken: how often the server failed on this edit before.
-export const isLater = (status, message, broken = 0) => !status || LATER.includes(status)
+// account that isn't the one signed in now. broken: how often the server failed on this edit before. again: what the
+// server said itself, true when it is not the edit's doing, false when it is.
+export const isLater = (status, message, broken = 0, again = null) => !status || again === true || (LATER.includes(status) && again !== false)
   || (status === 404 && NO_RENDER.test(message || "")) || (status >= 500 && broken < MAX_BROKEN);
 
 // Throws, with the status, when the answer to a file's address is not the file: signed out, the hosted site may send

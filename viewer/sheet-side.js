@@ -2,7 +2,8 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom } from "./ui.js";
+import { tellLeft } from "./design-files.js";
+import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
@@ -77,6 +78,25 @@ export function createSide(X) {
     const b = grid.cellBox(r, c);
     return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
   }
+  function scrollOrPick(e, id) {
+    let x = e.clientX, y = e.clientY, moved = false;
+    const sx = x, sy = y, sc = grid.scroller;
+    const mv = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+      moved = true;
+      sc.scrollLeft -= ev.clientX - x; sc.scrollTop -= ev.clientY - y;
+      x = ev.clientX; y = ev.clientY;
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      if (!moved && ev.type === "pointerup") selectChart(id);
+    };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+  }
   function bindChart(el) {
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -86,6 +106,9 @@ export function createSide(X) {
       if (e.target.closest(".sx-chart-tools")) return;
       e.preventDefault(); e.stopPropagation();
       if (G.editing) X.commitEdit();
+      // A finger on a chart that isn't selected scrolls the sheet under it, or, lifted where it came down, selects the
+      // chart; a selected one is moved. A swipe down a sheet would drag its charts about otherwise.
+      if (e.pointerType === "touch" && chartSel !== id) { scrollOrPick(e, id); return; }
       selectChart(id);
       if (G.readOnly) return;
       const hnd = e.target.closest("[data-h]")?.dataset.h;
@@ -251,14 +274,19 @@ export function createSide(X) {
   tbtns.addEventListener("pointerdown", (e) => e.stopPropagation());
 
   // a click on a table's header filter mark opens that column's filter
-  function cellClicked(r, c) {
+  // The filter button at the end of a table's header cell.
+  function filterClicked(r, c, h) {
     const S = G.sheet();
     for (const t of S.tables || []) {
       const g = parseRange(t.range);
       if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2) continue;
       const b = grid.cellBox(r, c);
-      if (lastHover && lastHover.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return; }
+      if ((h || lastHover)?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return true; }
     }
+    return false;
+  }
+  function cellClicked(r, c, h = null) {
+    if (filterClicked(r, c, h)) return;
     const th = threadAt(r, c);
     if (th) openThread(th.id);
     else closeCard();
@@ -316,14 +344,25 @@ export function createSide(X) {
     const p = parseAddr(a);
     const b = grid.cellBox(p.r, p.c);
     const rect = grid.canvas.getBoundingClientRect();
+    card.style.visibility = "";
     let x = rect.left + b.x + b.w + 8, y = rect.top + b.y;
     if (x + card.offsetWidth > innerWidth - 12) x = rect.left + b.x - card.offsetWidth - 8;
     x = Math.max(8, x);
+    if (innerWidth <= 640) { x = 8; y += b.h + 8; }                        // a phone has no room beside a cell: under it, full width (sheet.css)
     // above the tabs, or above a phone's keyboard
     const end = shownBottom(), bottom = end < innerHeight - 60 ? end - 8 : innerHeight - 60;
     y = Math.max(8, Math.min(Math.max(rect.top + 26, y), bottom - card.offsetHeight));
-    card.style.visibility = "";
     card.style.left = x + "px"; card.style.top = y + "px";
+    card.style.maxHeight = innerWidth <= 640 ? Math.max(150, shownBottom() - y - 8) + "px" : "";      // a long thread scrolls in its card
+  }
+  // On a phone a cell low on the screen goes up first, so its card lies over where the keyboard will come, not under it.
+  function cellUp() {
+    const a = innerWidth <= 640 && parseAddr((cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.cell : cardFor.new.a) || "");
+    if (!a) return;
+    const b = grid.cellBox(a.r, a.c), top = grid.canvas.getBoundingClientRect().top;
+    if (top + b.y + b.h + 8 + card.offsetHeight <= innerHeight * 0.5) return;
+    grid.scroller.scrollTop += Math.max(0, b.y - 80);
+    grid.layout();
   }
   for (const t of ["resize", "scroll"]) window.visualViewport?.addEventListener(t, placeCard);      // a keyboard that comes or goes
   const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
@@ -336,6 +375,7 @@ export function createSide(X) {
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       card.hidden = false;
       keepTyping();
+      cellUp();
       placeCard();
       card.querySelector("textarea").focus();
       return;
@@ -410,6 +450,7 @@ export function createSide(X) {
     if (p) { X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
     cardFor = { thread: tid };
     renderCard();
+    if (!card.hidden) { cellUp(); placeCard(); }
   }
   threads.subscribe(() => { rebuildMarks(); if (cardFor?.thread && !card.contains(document.activeElement)) renderCard(); renderPanel(); });
 
@@ -446,8 +487,17 @@ export function createSide(X) {
     const name = (sid) => G.model.book.sheets.find((s) => s.id === sid)?.name || sid;
     panel.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${panel.filter === "resolved" ? "No resolved comments." : `No comments yet. Right-click a cell and choose Comment, or press ${K("⌥⌘M")}.`}</p>`}</div>`;
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${panel.filter === "resolved" ? "No resolved comments." : touchOnly() ? "No comments yet." : `No comments yet. Right-click a cell and choose Comment, or press ${K("⌥⌘M")}.`}</p>`}</div>`;
     const box = panel.el.querySelector(".dp-list");
+    // A phone has no right-click: the list itself takes a comment on the cell that is picked.
+    if (touchOnly() && panel.filter === "open" && !threadAt(G.sel.r, G.sel.c)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn sx-comment-cell";
+      b.innerHTML = `${icon("comment", 14)}Comment on ${esc(addr(G.sel.r, G.sel.c))}`;
+      b.addEventListener("click", () => { closePanel(); commentOn(G.sel.r, G.sel.c); });
+      box.append(b);
+    }
     for (const t of list) {
       const it = document.createElement("button");
       it.type = "button";
@@ -455,7 +505,7 @@ export function createSide(X) {
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${esc(t.anchor.cell)}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
         <div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
-      it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } openThread(t.id); });
+      it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } if (innerWidth <= 640) closePanel(); openThread(t.id); });   // a phone's list covers the sheet
       box.append(it);
     }
     panel.el.querySelector(".dp-close").addEventListener("click", closePanel);
@@ -554,7 +604,7 @@ export function createSide(X) {
       a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
-      toast(`Downloaded ${name}`);
+      if (!tellLeft(res, "About this file", "The numbers came along. Good to know before you send it on:")) toast(`Downloaded ${name}`);
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
   function openExport() {
@@ -622,7 +672,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn,
   };
 }

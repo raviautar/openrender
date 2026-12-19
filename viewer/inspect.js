@@ -808,7 +808,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // so the server can tell that it has it; at.last is the same one after the server found the file changed.
   async function writeOnce(file, build, at) {
     const no = (text, another) => { Object.assign(at.why || {}, { said: true, later: another }); toast(text, { error: true }); return null; };
-    const later = (status, why) => { const is = isLater(status, why, at.broken); if (status >= 500) at.broken++; return is; };
+    const later = (status, why, again) => { const is = isLater(status, why, at.broken, again); if (status >= 500) at.broken++; return is; };
     for (let i = 0; i < 6; i++) {
       let e = at.sent;
       if (!e) {
@@ -845,7 +845,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       at.sent = null;
       at.last = e;
       if (res?.status === 409) continue;
-      if (later(res?.ok ? 0 : res?.status, j?.error)) { at.sent = e; return { later: j?.error || null }; }
+      if (later(res?.ok ? 0 : res?.status, j?.error, j?.again)) { at.sent = e; return { later: j?.error || null }; }
       return no(`Not saved: ${j?.error || "the server said no"}`, res?.status >= 500);
     }
     return no("Not saved: the board keeps changing; try again", true);

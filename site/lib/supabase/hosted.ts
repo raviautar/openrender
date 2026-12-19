@@ -9,7 +9,8 @@ import { createHost, HostError, type HostBrowser, type HostUser } from "./host.m
 import { createClient } from "./server";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { claimsSoon } from "./claims.mjs";
-import { NO_ANSWER, personForToken, tokenOf } from "./agent.mjs";
+import { NO_ANSWER, personForToken, tokenOf, type Agent } from "./agent.mjs";
+import { serviceClient } from "./service";
 import { nameAndPhoto } from "./person";
 import { createClient as createServiceClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { FILE_PASS, PASS_BLOB, PASS_PATH, readFontKey, readPass, withFontKeys } from "./file-pass.mjs";
@@ -64,7 +65,8 @@ export function theHost(): Host {
   return (host ||= createHost({ repoRoot: repoRoot(), browser: hostBrowser(), offersExport: offersExport(), hashedFiles: process.env.OPENRENDER_HASHED_FILES === "on" }));
 }
 
-type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };
+// agent: which one asks, with a token.
+type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null }; agent?: Agent } | { supabase: null; user: null; agent?: undefined };
 
 // The signed-in person and a client acting as them; nobody when Supabase isn't set up or the session is gone. A
 // request with an Authorization header acts as its agent token's person (Bearer ort_...) or as nobody.
@@ -74,7 +76,7 @@ export async function personAndClient(request?: Request): Promise<Person> {
   if (request?.headers.has("authorization")) {
     const token = tokenOf(request.headers);
     if (!token) return { supabase: null, user: null };
-    return (await personForToken(supabaseUrl(), supabaseAnonKey(), token)) as Person;
+    return (await personForToken(supabaseUrl(), supabaseAnonKey(), token, { service: serviceClient() })) as Person;
   }
   // getClaims checks the session's token against the project's signing keys here, without a trip to Supabase Auth on
   // every request (a design's page makes dozens). Row level security checks the same token for every read and write.

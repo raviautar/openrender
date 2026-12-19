@@ -310,7 +310,7 @@ test("hosted: a design from a .zip becomes a render of the person's, with a row 
   const host = newHost();
   const out = await host.handle({ method: "GET", url: `/api/artifacts/${id}/export?format=source`, headers: {}, body: null }, ann.ctx);
   assert.equal(out.status, 200, out.body.toString().slice(0, 200));
-  const r = await host.handle({ method: "POST", url: "/api/artifacts/import?title=x", headers: { "content-type": "application/zip" }, body: out.body }, bob.ctx);
+  const r = await host.handle({ method: "POST", url: "/api/artifacts/import?file=x.zip", headers: { "content-type": "application/zip" }, body: out.body }, bob.ctx);
   const made = JSON.parse(r.body.toString());
   assert.equal(r.status, 201, JSON.stringify(made));
   assert.equal(made.title, "Shop");

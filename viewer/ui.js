@@ -415,7 +415,7 @@ export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
   const put = () => {
     if (!anchor.isConnected) return;
     const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
-    const top0 = Math.round(window.visualViewport?.offsetTop || 0) + 8, bottom = shownBottom() - 8;
+    const top0 = Math.round(shownTop()) + 8, bottom = shownBottom() - 8;
     let top = r.bottom + gap;
     if (top + h > bottom) top = r.top - h - gap >= top0 ? r.top - h - gap : bottom - h;
     const left = align === "right" ? r.right - w : r.left + r.width / 2 - w / 2;
@@ -454,9 +454,33 @@ export function onPanels(fn) {
 // ^ v Done bar as visible), else the window's.
 export function shownBottom() {
   const vv = window.visualViewport;
-  if (!vv || vv.height >= innerHeight - 120) return innerHeight;
-  return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+  if (!vv || (!keyboardUp() && vv.height >= innerHeight - 120)) return innerHeight;
+  return shownTop() + vv.height - keyboardBar();
 }
+// And its top. When iPhone Safari scrolled the page for the keyboard, places on it are told from what shows already.
+export function shownTop() {
+  const d = window.visualViewport?.offsetTop || 0;
+  return window.scrollY > 0 && Math.abs(window.scrollY - d) <= 2 ? 0 : d;
+}
+// A phone's keyboard is up. iPhone Safari (27) makes the window itself shorter with it, so what shows is measured
+// against the tallest the window has been at this width.
+let tall = { w: 0, h: 0 };
+export function keyboardUp() {
+  const vv = window.visualViewport;
+  tall = tall.w === innerWidth ? { w: innerWidth, h: Math.max(tall.h, innerHeight) } : { w: innerWidth, h: innerHeight };
+  return !!vv && vv.height * (vv.scale || 1) < tall.h - 120;
+}
+// The ^ v Done bar iPhone Safari lays over the page above its keyboard, which it counts as visible. Not while its
+// address still floats over that bar, though (until the page scrolls): what shows ends above the address then, some
+// 100 px higher than a keyboard alone (330 or so, and the 60 above the page) makes it. The app has no such bar.
+export function keyboardBar() {
+  if (window.__OPENRENDER_APP__) return 0;
+  if (!/iPhone|iPad/.test(navigator.userAgent) || !keyboardUp()) return 0;
+  const vv = window.visualViewport;
+  const address = window.screen?.height > window.screen?.width && innerWidth <= 500 && window.screen.height - vv.height * (vv.scale || 1) > 440;
+  return address ? 0 : 60;
+}
+if (typeof window !== "undefined" && typeof innerWidth !== "undefined") { keyboardUp(); window.addEventListener?.("resize", () => keyboardUp()); }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
@@ -484,7 +508,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     if (!el || el === document.body || el === document.documentElement) {
       // No scroller around it (a sheet's cell editor): the page goes back when the box still shows above the keyboard.
       const f = document.activeElement;
-      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= shownBottom() - d - 8) window.scrollTo(0, 0);
+      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= window.visualViewport.height - keyboardBar() - 8) window.scrollTo(0, 0);
       return;
     }
     if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear
@@ -496,7 +520,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   const vv = window.visualViewport;
   if (vv) {
     // The keyboard's room comes in after iOS may already have scrolled: the hand-over is tried again once it's there.
-    const kb = () => { document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px"); requestAnimationFrame(handOff); };
+    // While iPhone Safari has the page scrolled up it may say the window is only as tall as what shows, and no room is
+    // left out: it's measured as it will be with the page back first (a chat's box then moves up and lets it go back).
+    const room = (px) => document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(px)) + "px");
+    const kb = () => {
+      const pushed = window.scrollY > 0 && keyboardUp();
+      room(pushed ? tall.h - vv.height + keyboardBar() : innerHeight - shownBottom());
+      requestAnimationFrame(() => { handOff(); if (pushed && window.scrollY > 0) room(innerHeight - shownBottom()); });
+    };
     vv.addEventListener("resize", kb);
     vv.addEventListener("scroll", kb);
   }
@@ -524,11 +555,25 @@ export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool
 }
 
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
+// A phone or tablet with no mouse: no keyboard shortcuts in its menus, and its words say tap.
+export const touchOnly = () => !!globalThis.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+
+// Rows put before a menu's own, after its heading (phone-bar.js: what a phone's one bar leaves to ···).
+let menuExtras = null;
+export function setMenuExtras(fn) { menuExtras = fn; }
+// A button that opens a menu; its rows can be asked for, to show them elsewhere.
+export function menuButton(btn, items, opts) {
+  btn.menuItems = items;
+  btn.addEventListener("click", () => openMenu(btn, items(), opts));
+}
+
 // keys: opened by keyboard at a point of the page (Shift+F10): the first item takes the focus.
 export function openMenu(anchor, items, { align = "left", x, y, keys = false, label = "" } = {}) {
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
+  const extra = menuExtras?.(anchor);
+  if (extra?.length) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
   const before = document.activeElement;
   const el = menuPanel(items);
   if (label) el.setAttribute("aria-label", label);

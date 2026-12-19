@@ -73,6 +73,13 @@ test("on a computer the box sits right of its pin, or left near the edge", () =>
   assert.ok(l.x + size.w < 1000);
 });
 
+test("a pin off the screen leaves its box whole on it, whichever side it went", () => {
+  for (const [W, w] of [[402, 386], [1200, 300]]) for (const x of [-400, -120, -1, W + 1, W + 500]) {
+    const at = cardSpot({ x, y: 300 }, { w, h: 120 }, { W, H: 700 });
+    assert.ok(at.x >= 8 && at.x + w <= W - 8, `${W}: ${x} -> ${at.x}`);
+  }
+});
+
 test("on a phone the box never covers its pin: under it, or above it when the keyboard leaves no room below", () => {
   const size = { w: 300, h: 140 };
   // 390 wide; with the keyboard up about 400 of the stage shows.
