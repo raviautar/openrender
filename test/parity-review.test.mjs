@@ -87,3 +87,15 @@ test("an agent can't put a kept file back over the person's code by its path", a
   assert.equal(r.status, 409, r.text);
   assert.equal((await s.req("GET", `/api/artifacts/${id}/code`)).json.text, "<p>the person's</p>");
 });
+
+test("on a server many people share, no render reaches its owner's Claude, under no host name", async (t) => {
+  const secret = "s".repeat(40), s = await setup(t, { secret, env: { ...process.env, OPENRENDER_RUNTIME_PUBLIC: "1" } });
+  const h = { host: "localhost:3000", origin: "http://localhost:3000", "sec-fetch-site": "same-origin", "x-openrender-secret": secret };
+  const made = await s.req("POST", "/api/artifacts", { type: "data", title: "D" }, h);
+  assert.equal(made.status, 201, made.text);
+  const base = `/api/artifacts/${made.json.id}/runtime`;
+  for (const [m, p] of [["GET", ""], ["POST", "/ask"], ["POST", "/allow"], ["POST", "/claude"], ["PUT", "/storage"]]) {
+    const r = await s.req(m, base + p, m === "GET" ? undefined : { what: "claude", hash: "x", key: "k", value: "v" }, h);
+    assert.deepEqual([r.status, r.json.code], [403, "not_here"], `${m} ${p}`);
+  }
+});
