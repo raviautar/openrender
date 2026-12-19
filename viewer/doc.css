@@ -653,6 +653,10 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
    text you're reading. */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
   body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock:not(:focus-within) { display: none; }
+  /* with words selected their bar has the tools: one bar over the text, not two */
+  body.is-doc:has(.doc-textbar:not([hidden])) .doc-dock { display: none; }
+  /* the block's handle fits the edge of the page, clear of its first letters */
+  .doc-handle { width: 18px; border-left: 0; border-radius: 0 8px 8px 0; }
   /* 16 px words: iPhone Safari zooms the whole page in when you tap into anything editable set smaller */
   .doc-blocks { font-size: 16px; }
 }

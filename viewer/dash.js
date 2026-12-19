@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, toast, openMenu, menuButton, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -225,10 +225,10 @@ export async function startDash(A, ctx = {}) {
     $("#dx-props").addEventListener("click", () => (S.panel?.kind === "props" ? closePanel() : openProps()));
     $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources()));
     $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
-    $("#dx-comments-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
+    menuButton($("#dx-comments-more"), () => [
       { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
       { label: S.pinsHidden ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { S.pinsHidden = !S.pinsHidden; sendPins(); } },
-    ], { align: "right" }));
+    ], { align: "right" });
     $("#dx-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   }
 

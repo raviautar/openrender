@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
 //       onPanel(which), showVersion}
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, glide } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, glide, touchOnly } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
@@ -511,6 +511,8 @@ export function initDocSide(ctx) {
   function backToDoc(tid) {
     const t = tid && threads.thread(tid);
     const at = t && t.anchor?.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
+    // A phone: the keyboard goes too, so the comment and its words show. The next tap in the doc brings it back.
+    if (touchOnly()) { document.activeElement?.blur?.(); return; }
     E.root.focus({ preventScroll: true });
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }
@@ -649,7 +651,7 @@ export function initDocSide(ctx) {
     if (!(d.text || "").trim()) { S.draft = null; refresh(); return; }
     d.kept = true;
     refresh();
-    toast("Comment kept as a draft. Click it to finish it.", {
+    toast(`Comment kept as a draft. ${touchOnly() ? "Tap" : "Click"} it to finish it.`, {
       ms: 6000, action: { label: "Discard", onClick: () => { if (S.draft === d) { S.draft = null; refresh(); } } },
     });
   }
@@ -1139,7 +1141,7 @@ export function initDocSide(ctx) {
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
         <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
-      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
+      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : touchOnly() ? "No comments yet. Tap in a paragraph, then the comment button." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
     // Two or more suggestions on this tab: accept or reject them all from here.
     const here = sgs.filter((x) => x.tab === ctx.tab() && !x.refused);

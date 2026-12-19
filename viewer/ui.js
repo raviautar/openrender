@@ -483,11 +483,25 @@ export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool
 }
 
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
+// A phone or tablet with no mouse: no keyboard shortcuts in its menus, and its words say tap.
+export const touchOnly = () => !!globalThis.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+
+// Rows put before a menu's own, after its heading (phone-bar.js: what a phone's one bar leaves to ···).
+let menuExtras = null;
+export function setMenuExtras(fn) { menuExtras = fn; }
+// A button that opens a menu; its rows can be asked for, to show them elsewhere.
+export function menuButton(btn, items, opts) {
+  btn.menuItems = items;
+  btn.addEventListener("click", () => openMenu(btn, items(), opts));
+}
+
 // keys: opened by keyboard at a point of the page (Shift+F10): the first item takes the focus.
 export function openMenu(anchor, items, { align = "left", x, y, keys = false, label = "" } = {}) {
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
+  const extra = menuExtras?.(anchor);
+  if (extra?.length) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
   const before = document.activeElement;
   const el = menuPanel(items);
   if (label) el.setAttribute("aria-label", label);

@@ -721,7 +721,7 @@ export function initDocBars(ctx) {
       const lineTop = tx.getBoundingClientRect().top;
       const lh = /^(table|code|chart|diagram)$/.test(blk.dataset.type) ? 22 : Math.min(28, parseFloat(getComputedStyle(tx).lineHeight) || 24);
       handle.style.top = (lineTop - s.top + stage.scrollTop + lh / 2 - 11) + "px";
-      handle.style.left = (r.left - s.left - 26 + Math.min(0, -((Number(blk.style.getPropertyValue("--ind")) || 0) * 0))) + "px";
+      handle.style.left = Math.max(touch.matches ? 0 : -Infinity, r.left - s.left - 26) + "px";
       handle.hidden = false;
     } else if (!target?.closest?.(".doc-handle")) handle.hidden = true;
   }

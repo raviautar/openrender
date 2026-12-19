@@ -7,8 +7,8 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide } from "./ui.js";
-import { parseDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
+import { api, icon, esc, toast, openMenu, menuButton, touchOnly, relTime, confirmDialog, TYPES, openNewMenu, glide } from "./ui.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
@@ -669,16 +669,24 @@ export async function startDoc(A, ctx) {
   cBtn.addEventListener("click", () => {
     const at = pressed(), sel = E.getSel() || at;
     if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } comment(); return; }
+    // A phone, the caret in a paragraph: the whole of it is what the comment is on (all comments are under ···).
+    const here = touchOnly() && side.panelKind !== "comments" && sel && sel.a.cell == null ? E.byId(sel.a.bid) : null;
+    if (here && TEXT_TYPES.includes(here.type) && plainOf(here).trim() && !A.readOnly) {
+      E.selectText(E.indexOf(here.id), 0, plainOf(here).length);
+      side.startComment();
+      return;
+    }
+    if (touchOnly()) document.activeElement?.blur?.();      // a phone's keyboard would cover half the list
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
   });
   let hideMargin = false;
   try { hideMargin = localStorage.getItem("oa-doc-hide-margin") === "1"; } catch {}
   side.setHideMargin(hideMargin);
-  cMore.addEventListener("click", () => openMenu(cMore, [
+  menuButton(cMore, () => [
     { label: "Show all comments", icon: "comment", onSelect: () => { side.openPanel("all"); syncCommentsBtn(); } },
-    { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; try { localStorage.setItem("oa-doc-hide-margin", hideMargin ? "1" : ""); } catch {} side.setHideMargin(hideMargin); } },
-  ], { align: "right" }));
+    !touchOnly() && { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; try { localStorage.setItem("oa-doc-hide-margin", hideMargin ? "1" : ""); } catch {} side.setHideMargin(hideMargin); } },
+  ].filter(Boolean), { align: "right" });
 
   // ---------- New ▾
 

@@ -127,6 +127,32 @@ test("an empty new comment just goes on a click away", () => {
   assert.equal(draftPin(), null);
 });
 
+test("a phone: a tap away from a new comment's box closes it and puts the tool down, so the next tap starts none; so does sending one", async () => {
+  const tap = (x, y) => fire(stage, "pointerdown", { clientX: x, clientY: y, pointerType: "touch" });
+  C.setMode(true);
+  tap(100, 100);
+  assert.ok(composer());
+  tap(400, 300);
+  assert.equal(composer(), null, "an empty box goes, and no other opens");
+  tap(400, 320);
+  assert.equal(composer(), null, "the tool is down");
+  C.setMode(true);
+  tap(100, 100);
+  type(composer().querySelector("textarea"), "Half of it");
+  tap(400, 300);
+  assert.equal(composer().hidden, true, "words stay as a draft");
+  assert.ok(!stage.classList.contains("commenting"));
+  fire(draftPin(), "click");
+  globalThis.matchMedia = () => ({ matches: true });
+  C.setMode(true);
+  fire(composer().querySelector(".c-send"), "click");
+  await new Promise((r) => realTimeout(r, 0)); await new Promise((r) => realTimeout(r, 0));
+  delete globalThis.matchMedia;
+  assert.equal(composer(), null);
+  assert.equal(created.at(-1).text, "Half of it");
+  assert.ok(!stage.classList.contains("commenting"), "one comment, then the design again");
+});
+
 test("an open thread closes on a click away, and a reply typed in it comes back", () => {
   const pin = document.querySelector('.pin[data-thread="t1"]');
   assert.ok(pin, "the thread's pin is drawn");

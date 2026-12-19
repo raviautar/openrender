@@ -5,7 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -16,6 +16,7 @@ import { turnItems } from "./turn-menu.js";
 import { openShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { initTimer } from "./timer.js";
+import { initPhoneBar } from "./phone-bar.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
@@ -454,6 +455,7 @@ function renderSystem() {
 
 function bindBar() {
   alsoNew(() => ["-", systemItem(), "-", ...importItems()]);
+  initPhoneBar({ sheet: A.type === "sheet" });
   bindPalette(() => ({ here: A.id }));
   $("[data-home]").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="jump-btn" aria-label="Search every render" aria-haspopup="dialog" data-tip="Search every render  ${K("⌘K")}">${icon("search", 16)}</button>`);
   $("#jump-btn").addEventListener("click", () => openPalette({ here: A.id }));
@@ -509,9 +511,6 @@ async function moreMenu(anchor) {
   if (!A.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: remove });
   openMenu(anchor, items);
 }
-
-// A phone or tablet with no mouse: menus leave out what only helps with a keyboard or a mouse.
-const touchOnly = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 
 // View ▸: the zoom with − and +, fit, 100%, layout guides (designs) and the keyboard shortcuts.
 function viewItems() {

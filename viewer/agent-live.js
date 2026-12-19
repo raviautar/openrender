@@ -9,7 +9,7 @@
 //
 // What is shown when is createLive(), with no page around it. Where things are on each kind of page is in outliner().
 
-import { esc, icon, relTime, toast } from "./ui.js";
+import { esc, icon, relTime, toast, touchOnly } from "./ui.js";
 
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
 const MARK_MS = 2600;                 // how long an outline stays
@@ -449,6 +449,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly } = {}) {
   }
   card.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-al]");
+    // On a phone the card is one line: its words open what changed.
+    if (!b && touchOnly() && e.target.closest?.(".al-t") && card.querySelector('[data-al="look"]')) { openChanges(L.view().card?.id); return; }
     if (!b || busy) return;
     const v = L.view();
     if (b.dataset.al === "close") { L.dismiss(); render(); }

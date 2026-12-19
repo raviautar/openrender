@@ -7,7 +7,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, toast, openMenu, menuButton, touchOnly, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import {
   parseTokens, compileCss, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -294,7 +294,7 @@ export async function startDs(A, ctx = {}) {
     const cover = c ? `<div class="ds-cover" style="--h:${c.marker.height}"><iframe class="ds-frame" data-frame="cover" data-path="${esc(c.path)}" data-h="${c.marker.height}" title="Cover" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe></div>` : "";
     return `<section class="ds-card ds-over" data-sec="readme">${cover}
       <div class="ds-readme${readme ? "" : " empty"}" data-md="README.md" data-find="${esc(readme.slice(0, 100000))}"></div>
-      ${ro() ? "" : `<p class="ds-hint">Markdown shortcuts · select text to format · ${K("⌘")}/ for all shortcuts</p>`}
+      ${ro() || touchOnly() ? "" : `<p class="ds-hint">Markdown shortcuts · select text to format · ${K("⌘")}/ for all shortcuts</p>`}
       ${!readme && !ro() ? "" : ""}
     </section>`;
   }
@@ -650,10 +650,10 @@ export async function startDs(A, ctx = {}) {
     }, 60);
   });
   $("#ds-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
-  $("#ds-comments-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
+  menuButton($("#ds-comments-more"), () => [
     { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
     { label: document.body.classList.contains("hide-pins") ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { document.body.classList.toggle("hide-pins"); threads?.subscribe && render(); } },
-  ], { align: "right" }));
+  ], { align: "right" });
 
   // ---------- panels on the right: comments, history
 

@@ -7,7 +7,7 @@
 // agent's operations arrive on the event stream. Editing on a slide is the design editor's (inspect.js and
 // inspect-more.js): the slide is a board to it, and its writes go as slide.html. Presenting is present.js.
 
-import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom } from "./ui.js";
+import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom, addToolsToggle, touchOnly } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
@@ -205,6 +205,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     <span class="shape-group"><button type="button" class="icon-btn shape-btn" data-tool="rect" aria-label="Rectangle" data-tip="Shapes  R">${icon("rect", 17)}</button><button type="button" class="icon-btn shape-more" data-act="shapes" aria-label="Shapes" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <span class="sep"></span>
     <button type="button" class="text-btn ask" data-act="ask">${icon("sparkle", 15)}Ask agent</button>`;
+  if (!readOnly) addToolsToggle(toolbar, () => { if (S.tool) setTool(null); });      // a phone: + and Ask agent, as on a design
   const SHAPES = [["rect", "Rectangle", "rect", "R"], ["rounded", "Rounded rectangle", "roundRect", "⇧R"], ["ellipse", "Ellipse", "ellipse", "O"], ["diamond", "Diamond", "diamond", "D"],
     ["arrow-right", "Arrow right", "blockArrow"], ["arrow-left", "Arrow left", "blockArrow"], ["arrow-up", "Arrow up", "blockArrow"], ["arrow-down", "Arrow down", "blockArrow"],
     ["line", "Line", "line", "L"], ["arrow", "Arrow", "arrow", "⇧L"]];
@@ -1584,8 +1585,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Fit the slide", hint: K("⌘0"), onSelect: fit },
       { label: "Zoom to selection", hint: K("⇧2"), disabled: !inside.active, onSelect: zoomToSelection },
       { label: "100%", hint: K("⇧0"), onSelect: () => zoomTo(1) },
-      "-",
-      { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => import("./keys.js").then((m) => m.openShortcuts("slides", { readOnly })) },
+      ...(touchOnly() ? [] : ["-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => import("./keys.js").then((m) => m.openShortcuts("slides", { readOnly })) }]),
     ];
   }
 

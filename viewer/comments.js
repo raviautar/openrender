@@ -14,7 +14,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
-import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
+import { icon, esc, toast, openMenu, menuButton, confirmDialog, touchOnly } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
@@ -373,9 +373,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     commentPress(e);
   }, true);
   let endArea = null;      // stops the area being drawn
-  function commentPress(e) { if (!closing()) startAt(e); }
+  function commentPress(e) { if (!closing(e)) startAt(e); }
   // True when the press only closed what was open.
-  function closing() {
+  function closing(e) {
+    // On a phone a tap away from a new comment's box closes it (words stay as a draft) and puts the tool down: the next
+    // tap looks around again, where it used to start another comment.
+    if (e?.pointerType === "touch" && C.draft && !C.draft.kept) { setMode(false); return true; }
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return true; }
     // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
@@ -468,7 +471,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         const more = rest(), wasOpen = C.draft?.pin === pin && !C.draft.kept;
         if (more.trim() && t?.id) replies.set(t.id, more);
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
-        if (C.draft?.pin === pin) cancelDraft();
+        if (C.draft?.pin === pin) { cancelDraft(); if (touchOnly()) setMode(false); }      // a phone: one comment, then the design again
         else { pin.remove(); card.remove(); }
         if (more.trim() && t?.id) {
           if (wasOpen) { openThread(t.id); C.pop?.box.ta.focus({ preventScroll: true }); }
@@ -514,7 +517,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (d.card.contains(document.activeElement)) document.activeElement.blur();
     if (d.told) return;
     d.told = true;
-    toast("Comment kept as a draft. Click its pin to finish it.", {
+    toast(`Comment kept as a draft. ${touchOnly() ? "Tap" : "Click"} its pin to finish it.`, {
       ms: 6000,
       action: { label: "Discard", onClick: () => { if (C.draft === d) cancelDraft(); } },
     });
@@ -922,9 +925,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // ---------- the page bar's button, keys, live
 
   btn?.addEventListener("click", () => setMode(!C.on));
-  more?.addEventListener("click", (e) => {
-    openMenu(e.currentTarget, [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }], { align: "right" });
-  });
+  if (more) menuButton(more, () => [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }], { align: "right" });
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
