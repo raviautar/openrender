@@ -51,6 +51,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender doc-write <id> [tab] [file|-] [--base b]   replace a tab with Markdown from a file or stdin; give the base
                                            doc printed (stderr), so it is refused when the user changed the tab since
                                            (--tab t names the tab; --force and --empty as for put)
+  openrender doc-export <id> [--tab t] [--format md|txt|html|docx|pdf] [-o file]   a doc (or one tab) as another file;
+                                           plain text unless the format or the file's name says otherwise
+  openrender doc-page <id> --wide|--narrow   how wide the doc's page is, also in print and PDF
   openrender doc-edit <id> [--tab t] [--suggest] [file|-]
                                            targeted edits from JSON: [{"find": "old", "replace": "new"},
                                            {"after_heading": "Risks", "insert": "- more"}, {"replace_section": "Goals",
@@ -187,6 +190,12 @@ async function knowsWhat(id, list, kind) {
 // What was read, for the write after it: on stderr, so the text on stdout stays exactly the file.
 const sayBase = (base, cmd) => process.stderr.write(`(base ${base}: give it to openrender ${cmd} as --base, so your write is refused if this changed meanwhile)\n`);
 const unread = (what, read) => `nothing was written: ${what} already has something in it, and the user may have changed it. Read it with: ${read}, make your change on that, and write it with --base <the base it prints>. --force writes over it as it is now`;
+
+// Charts and diagrams just written that can't be drawn: said, not refused (the text is there).
+async function sayProblems(id, tab) {
+  const { problems } = await call("GET", `/api/artifacts/${enc(id)}/doc/tabs/${enc(tab)}/check`).catch(() => ({ problems: [] }));
+  for (const p of problems) process.stderr.write(`(${p.block} “${p.name}”: ${p.problem})\n`);
+}
 
 // --name value pairs out of the arguments.
 function option(args, name, { flag = false } = {}) {
@@ -725,6 +734,26 @@ async function main(argv) {
       return;
     }
 
+    // A doc's text as another file, and the width of its page.
+    case "doc-export": {
+      const format = option(args, "--format") || option(args, "-f"), to = option(args, "-o") || option(args, "--out"), tab = option(args, "--tab");
+      need(args, 1, "openrender doc-export <id> [--tab t] [--format md|txt|html|docx|pdf] [-o file]");
+      const f = (format || /\.(md|txt|html|docx|pdf)$/i.exec(to || "")?.[1] || "txt").toLowerCase();
+      if (!to && /^(docx|pdf)$/.test(f)) throw new CliError(`a ${f} isn't text: say where it goes with -o file.${f}`);
+      const body = await call("GET", `/api/artifacts/${enc(args[0])}/doc/export?format=${enc(f)}${tab ? `&tab=${enc(tab)}` : ""}`, null, { raw: true });
+      if (!to || to === "-") { process.stdout.write(body); return; }
+      fs.writeFileSync(to, body);
+      return show({ file: to, format: f, size: body.length }, `${to}\t${f}\t${body.length} bytes`);
+    }
+
+    case "doc-page": {
+      const wide = option(args, "--wide", { flag: true }), narrow = option(args, "--narrow", { flag: true });
+      need(args, 1, "openrender doc-page <id> --wide | --narrow");
+      if (wide === narrow) throw new CliError("say --wide or --narrow");
+      const r = await call("PATCH", `/api/artifacts/${enc(args[0])}/doc`, { wide: !!wide });
+      return show(r, `${args[0]}\t${r.wide ? "wide" : "narrow"} page`);
+    }
+
     case "doc-write": {
       const usage = "openrender doc-write <id> [tab] [file|-] [--tab t] [--base b]";
       let tab = option(args, "--tab");
@@ -753,6 +782,7 @@ async function main(argv) {
       const now = await call("GET", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`);
       if (base == null && !force && now.markdown.trim() && now.markdown !== text) throw new CliError(unread(`tab ${t.id}`, `openrender doc ${id} ${t.id}`));
       const r = await call("PUT", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}`, { markdown: text, base: base ?? (force ? undefined : now.hash), client: "cli", as: "agent", name: AGENT });
+      await sayProblems(id, t.id);
       return show(r, `${id}\t${t.id}\t${r.unchanged ? "unchanged" : "written"}\tbase ${r.hash}`);
     }
 
@@ -769,6 +799,7 @@ async function main(argv) {
       const t = tab ? info.tabs.find((x) => x.id === tab || x.title.toLowerCase() === tab.toLowerCase()) : info.tabs[0];
       if (!t) throw new CliError(`no tab ${tab}; the tabs are ${info.tabs.map((x) => x.id).join(", ")}`);
       const r = await call("POST", `/api/artifacts/${enc(id)}/doc/tabs/${enc(t.id)}/edits`, { edits: list, suggest, client: "cli", as: "agent", name: AGENT });
+      if (!suggest) await sayProblems(id, t.id);
       return show(r, suggest ? `${id}\t${t.id}\t${r.suggestions.length} suggestion${r.suggestions.length === 1 ? "" : "s"}` : `${id}\t${t.id}\t${r.changed ? "changed" : "unchanged"}`);
     }
 

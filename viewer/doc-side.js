@@ -1207,6 +1207,7 @@ export function initDocSide(ctx) {
       ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Google Chrome or Chromium on this computer")}
       ${row("md", "Markdown", "M↓")}
       ${row("html", "HTML", "&lt;/&gt;")}
+      ${row("txt", "Plain text", "Aa")}
       <p class="dx-foot">${ctx.tabs().length > 1 ? `Exports “${esc(ctx.tabTitle())}”. <button type="button" class="link-btn dx-all">Export every tab</button>` : ""}</p>`;
     document.body.append(d);
     let all = false;

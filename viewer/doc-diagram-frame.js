@@ -22,11 +22,20 @@
     cScale0: "#26396b", cScale1: "#5a3a1b", cScale2: "#1c4a37", cScale3: "#43306b", cScale4: "#5c272d", cScale5: "#194651", cScale6: "#4d421a", cScale7: "#333d52",
     pie1: "#5b84f5", pie2: "#e08437", pie3: "#1f9a72", pie4: "#9867db", pie5: "#d9525a", pie6: "#1894a6", pie7: "#b38a18", pie8: "#74829c", pieSectionTextColor: "#ffffff", pieOuterStrokeColor: "#10182a", pieStrokeColor: "#10182a",
   };
-  for (var i = 0; i < 12; i++) { LIGHT["cScaleLabel" + i] = "#1d2433"; DARK["cScaleLabel" + i] = "#e8edf8"; }
+  var i;
+  for (i = 0; i < 12; i++) { LIGHT["cScaleLabel" + i] = "#1d2433"; DARK["cScaleLabel" + i] = "#e8edf8"; }
+  for (i = 0; i < 12; i++) { LIGHT["cScaleInv" + i] = "#8d98ad"; DARK["cScaleInv" + i] = "#6f7c96"; }
+  var add = function (o, more) { for (var k in more) o[k] = more[k]; };
+  add(LIGHT, { gridColor: "#d5dbe6", sectionBkgColor: "#f3f6fc", sectionBkgColor2: "#f3f6fc", altSectionBkgColor: "#ffffff", taskBkgColor: "#c9d9fc", taskBorderColor: "#8ea9e6", taskTextColor: "#1d2433", taskTextOutsideColor: "#1d2433", taskTextLightColor: "#1d2433", taskTextDarkColor: "#1d2433", doneTaskBkgColor: "#dfe4ec", doneTaskBorderColor: "#b4bdcb", activeTaskBkgColor: "#a9c2fa", activeTaskBorderColor: "#5f85e0", critBkgColor: "#fbd5d7", critBorderColor: "#e5484d", todayLineColor: "#e5484d", titleColor: "#1d2433" });
+  add(DARK, { gridColor: "#313d57", sectionBkgColor: "#17213a", sectionBkgColor2: "#17213a", altSectionBkgColor: "#10182a", taskBkgColor: "#2f4680", taskBorderColor: "#5c7ac4", taskTextColor: "#e8edf8", taskTextOutsideColor: "#e8edf8", taskTextLightColor: "#e8edf8", taskTextDarkColor: "#e8edf8", doneTaskBkgColor: "#333d52", doneTaskBorderColor: "#56627c", activeTaskBkgColor: "#3d5aa6", activeTaskBorderColor: "#7f9ce6", critBkgColor: "#5c272d", critBorderColor: "#e5646a", todayLineColor: "#ff8a8a", titleColor: "#e8edf8" });
+  // What Mermaid's own styles leave crooked when labels are text: an edge's label lets its line show through, the middle
+  // of a mind map starts at its centre; and softer lines in timelines and plans.
+  var CSS = ".edgeLabel rect{opacity:1}.section-root .label text{text-anchor:middle}.eventWrapper{filter:none}.grid .tick{opacity:1}";
+  var lines = function (c, soft) { return ".grid .tick line{stroke:" + c + "}.lineWrapper line{stroke:" + soft + "!important;stroke-width:2px}marker path{fill:" + soft + "}"; };
   function setup(dark) {
     m.initialize({
       startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "base", themeVariables: Object.assign({ fontFamily: FONT, fontSize: "14px" }, dark ? DARK : LIGHT),
-      fontFamily: FONT, htmlLabels: false, flowchart: { htmlLabels: false, useMaxWidth: false }, maxTextSize: 50000, maxEdges: 500, logLevel: "fatal",
+      themeCSS: CSS + (dark ? lines("#313d57", "#6f7c96") : lines("#d5dbe6", "#8d98ad")), gantt: { useWidth: 760, useMaxWidth: false }, fontFamily: FONT, htmlLabels: false, flowchart: { htmlLabels: false, useMaxWidth: false }, maxTextSize: 50000, maxEdges: 500, logLevel: "fatal",
       // What a diagram's own settings (%%{init}%%, a --- block) may not change.
       secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "suppressErrorRendering", "htmlLabels", "dompurifyConfig", "fontFamily", "altFontFamily", "themeCSS"],
     });

@@ -51,17 +51,19 @@ body.doc-panel-open .subbar { right: 360px; }
 #doc-mode-btn.suggesting { color: var(--doc-ins); }
 
 .doc-wrap {
-  position: relative; display: grid; grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(340px, 1fr);
+  position: relative; display: grid; grid-template-columns: minmax(16px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(340px, 1fr);
   min-height: 100%;
 }
 /* the right column keeps room for a whole margin card (40px + 290px); when the stage narrows, the left side gives way first */
-body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(340px, 1fr); }
+body.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(340px, 1fr); }
+/* A wide page (kept with the doc): room for a wide table, chart or diagram. */
+body.doc-wide { --doc-w: 1080px; }
 /* With no card in the margin (no comments, or the comments panel lists them) the words sit in the middle. An old
    version shows no cards: they belong to the doc as it is now. */
 body.doc-viewing-version .doc-margin { visibility: hidden; }
 @media (min-width: 901px) {
-  body.doc-margin-empty .doc-wrap, body.doc-viewing-version .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
-  body.doc-margin-empty.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, 680px) minmax(16px, 1fr); }
+  body.doc-margin-empty .doc-wrap, body.doc-viewing-version .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(16px, 1fr); }
+  body.doc-margin-empty.doc-outline-on .doc-wrap { grid-template-columns: minmax(260px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(16px, 1fr); }
 }
 .doc-page {
   grid-column: 2; min-width: 0; padding: 56px 20px calc(180px + var(--kb, 0px));
@@ -527,6 +529,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .dx-pdf { color: #fff; background: #d8343b; box-shadow: none; font-size: 9.5px; }
 .dx-md { color: var(--ink); }
 .dx-html { color: var(--accent); }
+.dx-txt { color: var(--ink); font-size: 13px; font-weight: 500; }
 .dx-label { flex: 1; display: flex; flex-direction: column; }
 .dx-note { color: var(--muted); font-size: 12px; }
 .dx-foot { margin: 10px 4px 0; color: var(--muted); font-size: 12.5px; }

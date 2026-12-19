@@ -130,6 +130,7 @@ export async function startDoc(A, ctx) {
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
       comment: (bid) => comment(bid),
       get art() { return art; },
+      wide: () => !!D.info.wide, setWide: (v) => setWide(v),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
@@ -182,6 +183,17 @@ export async function startDoc(A, ctx) {
     page.style.setProperty("--doc-body-font", css(f.body));
   }
   applyFonts();
+
+  // ---------- a wide page: kept with the doc, so it is wide for everyone and in print
+
+  const applyWide = () => document.body.classList.toggle("doc-wide", !!D.info.wide);
+  applyWide();
+  async function setWide(wide) {
+    if (A.readOnly) { toast("This doc is read-only"); return; }
+    const was = !!D.info.wide;
+    D.info.wide = wide; applyWide(); side.placeCards();
+    try { await req("PATCH", base, { wide }); } catch (e) { D.info.wide = was; applyWide(); side.placeCards(); toast(e.message, { error: true }); }
+  }
 
   // ---------- the title
 
@@ -244,7 +256,7 @@ export async function startDoc(A, ctx) {
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
-    applyFonts();
+    applyFonts(); applyWide();
     const was = D.tab;
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
     await sync.keepTabs(D.info.tabs.map((t) => t.id), async (tid) => {
@@ -835,6 +847,7 @@ export async function startDoc(A, ctx) {
       { label: info.export ? "PDF" : "PDF needs Chrome or Chromium on this computer", icon: "download", disabled: !info.export, onSelect: () => downloadFrom("pdf") },
       { label: "Markdown", icon: "download", onSelect: () => downloadFrom("md") },
       { label: "HTML", icon: "download", onSelect: () => downloadFrom("html") },
+      { label: "Plain text", icon: "download", onSelect: () => downloadFrom("txt") },
     ],
     moreMenu: (anchor, H) => moreMenu(anchor, H),
   };
@@ -870,6 +883,7 @@ export async function startDoc(A, ctx) {
         { label: "Find", hint: K("⌘F"), onSelect: () => H.find?.() },
       ] },
       { label: "View", icon: "zoomIn", items: [
+        { label: "Wide page", checked: !!D.info.wide, disabled: !!A.readOnly, onSelect: () => setWide(!D.info.wide) },
         { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
         { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
       ] },
