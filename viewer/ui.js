@@ -429,8 +429,15 @@ export function keyboardUp() {
   tall = tall.w === innerWidth ? { w: innerWidth, h: Math.max(tall.h, innerHeight) } : { w: innerWidth, h: innerHeight };
   return !!vv && vv.height * (vv.scale || 1) < tall.h - 120;
 }
-// The ^ v Done bar iPhone Safari lays over the page above its keyboard, which it counts as visible.
-export const keyboardBar = () => (/iPhone|iPad/.test(navigator.userAgent) && keyboardUp() ? 60 : 0);
+// The ^ v Done bar iPhone Safari lays over the page above its keyboard, which it counts as visible. Not while its
+// address still floats over that bar, though (until the page scrolls): what shows ends above the address then, some
+// 100 px higher than a keyboard alone (330 or so, and the 60 above the page) makes it.
+export function keyboardBar() {
+  if (!/iPhone|iPad/.test(navigator.userAgent) || !keyboardUp()) return 0;
+  const vv = window.visualViewport;
+  const address = window.screen?.height > window.screen?.width && innerWidth <= 500 && window.screen.height - vv.height * (vv.scale || 1) > 440;
+  return address ? 0 : 60;
+}
 if (typeof window !== "undefined") window.addEventListener?.("resize", () => keyboardUp());
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }

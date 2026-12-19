@@ -6,7 +6,7 @@ import { makeWindow } from "./fake-dom.mjs";
 const { document } = makeWindow();
 const vv = { height: 714, offsetTop: 0, scale: 1, addEventListener() {} };
 Object.defineProperty(globalThis, "navigator", { value: { userAgent: "iPhone", platform: "iPhone" }, configurable: true });
-Object.assign(globalThis, { document, window: globalThis, addEventListener() {}, innerWidth: 402, innerHeight: 714, scrollY: 0, visualViewport: vv, matchMedia: () => ({ matches: true, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} }, location: { pathname: "/", search: "", hash: "" } });
+Object.assign(globalThis, { document, window: globalThis, addEventListener() {}, innerWidth: 402, innerHeight: 714, screen: { width: 402, height: 874 }, scrollY: 0, visualViewport: vv, matchMedia: () => ({ matches: true, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} }, location: { pathname: "/", search: "", hash: "" } });
 const { keyboardUp, shownBottom, shownTop } = await import("../viewer/ui.js");
 const is = (innerH, height, offsetTop = 0, scrollY = 0, scale = 1) => { Object.assign(globalThis, { innerHeight: innerH, scrollY }); Object.assign(vv, { height, offsetTop, scale }); };
 
@@ -14,6 +14,10 @@ test("a keyboard that makes the window itself shorter is still a keyboard", () =
   is(714, 714); assert.equal(keyboardUp(), false); assert.equal(shownBottom(), 714);
   is(550, 484); assert.equal(keyboardUp(), true); assert.equal(shownBottom(), 424);
   is(714, 714); assert.equal(keyboardUp(), false);
+});
+test("with the address still over the keyboard's bar, what shows ends above both already", () => {
+  is(714, 384); assert.equal(shownBottom(), 384);
+  is(714, 484); assert.equal(shownBottom(), 424);
 });
 test("a page iPhone Safari scrolled for the keyboard is told from what shows", () => {
   is(550, 484, 163, 164); assert.equal(shownTop(), 0); assert.equal(shownBottom(), 424);
