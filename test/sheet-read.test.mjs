@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readColumns, saidOf } from "../viewer/sheet-read.js";
 import { parseInput, toSerial, formatValue } from "../viewer/sheet-format.js";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
-import { parseDelimited, toDelimited } from "../viewer/sheet-io.js";
+import { parseDelimited, toDelimited, copiedCell, pastedCell } from "../viewer/sheet-io.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { startServer } from "./helpers.mjs";
 
@@ -96,4 +96,25 @@ test("an import says what it could not be sure of, and a filled range reads its 
   // the cell's own look stays when it is filled again
   applySheetOps(m, [{ op: "cells.format", range: "B3:B4", fmt: "$#,##0.00" }, { op: "source.fill", source: results[0].id, values: [["Price", "Day"], ["1,5", "x"], ["2,5", "y"]] }]);
   assert.deepEqual([m.sheets.s1.cells.B3.fmt, m.sheets.s1.cells.B3.v], ["$#,##0.00", 1.5]);
+});
+
+test("a number without a format goes out whole: to an agent, in a CSV and from one sheet to another", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "Big" }) })).json();
+    S.app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [[123456789012, 1234567.891234, "=0.1+0.2", { v: 19.6, fmt: "$#,##0" }, "x", true]] }], { author: { name: "t", email: "t@x" } });
+    const want = ["123456789012", "1234567.891234", "0.3", "$20", "x", "TRUE"];
+    assert.deepEqual(S.app.sheets.values(id, {}).rows[0], want);
+    assert.equal(String(S.app.sheets.exportFile(id, "csv").body).trim(), want.join(","));
+  } finally { await S.stop(); }
+});
+
+test("copied cells carry their values beside what they show", () => {
+  const cell = (v, fmt) => copiedCell(v, fmt);
+  for (const [v, fmt] of [[19.6, "$#,##0"], [123456789012, undefined], ["007", undefined], ["=A1", undefined], [true, undefined]]) {
+    const td = cell(v, fmt), a = Object.fromEntries([...td.matchAll(/ data-or-(v|f)="([^"]*)"/g)].map((m) => [m[1], m[2].replace(/&quot;/g, '"').replace(/&amp;/g, "&")]));
+    assert.deepEqual(pastedCell(a.v ?? null, a.f ?? null), fmt ? { v, fmt } : { v });
+  }
+  assert.equal(copiedCell(null), "");
+  for (const bad of [null, "", "{}", "[1]", "x", "1e999"]) assert.equal(pastedCell(bad, "0"), null);
 });

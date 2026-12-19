@@ -16,6 +16,7 @@ import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-for
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { copiedCell, pastedCell } from "./sheet-io.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
@@ -1699,13 +1700,13 @@ export async function startSheet(A, ctx) {
   // ---------- copy, cut and paste: tab-separated text and an HTML table for other apps; formulas move within the sheet
 
   function blockOf(list, g) {
-    const rows = [], vals = [];
+    const rows = [], vals = [], fmts = [];
     for (const r of list) {
-      const row = [], vrow = [];
-      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(G.sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); }
-      rows.push(row); vals.push(vrow);
+      const row = [], vrow = [], frow = [];
+      for (let c = g.c1; c <= g.c2; c++) { const sh = G.engine.show(G.sid, r, c); row.push(sh.text ?? ""); const v = sh.value; vrow.push(v && typeof v === "object" ? sh.text : v ?? null); frow.push(v && typeof v === "object" ? null : sh.fmt); }
+      rows.push(row); vals.push(vrow); fmts.push(frow);
     }
-    return { rows, vals };
+    return { rows, vals, fmts };
   }
   let clip = null;
   function copySelection(cut, ev = null) {
@@ -1713,10 +1714,10 @@ export async function startSheet(A, ctx) {
     // the rows one by one, where the sheet has them in another order or apart
     const apart = G.order.on && !(runs.length === 1 && list.every((r, i) => !i || r > list[i - 1]));
     if (cut && apart) { toast("You sorted these rows just for you, and in the sheet they don't lie together. Copy them instead, or sort for everyone first.", { error: true }); return; }
-    const { rows, vals } = blockOf(list, g);
+    const { rows, vals, fmts } = blockOf(list, g);
     const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
     const S = G.sheet();
-    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${esc(css)}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
     // Copied with a filter on, the rows it hides stay behind; cut, the whole block moves.
     clip = { sid: G.sid, g, cut, tsv, vals, skip: cut ? {} : hiddenIn(g), ...(apart ? { rows: list } : {}) };
     G.copied = { sid: G.sid, g, ...(apart ? { gs: runs } : {}) };
@@ -1786,7 +1787,7 @@ export async function startSheet(A, ctx) {
           let j = 0;
           for (const td of tr.cells) {
             while (taken.has(`${i},${j}`)) j++;
-            row[j] = td.innerText != null && td.innerText !== "" ? td.innerText.trim() : td.textContent.replace(/\s+/g, " ").trim();
+            row[j] = pastedCell(td.getAttribute("data-or-v"), td.getAttribute("data-or-f")) || (td.innerText != null && td.innerText !== "" ? td.innerText.trim() : td.textContent.replace(/\s+/g, " ").trim());
             const rs = Number(td.rowSpan) || 1, cs = Number(td.colSpan) || 1;
             for (let a = 0; a < rs; a++) for (let b = 0; b < cs; b++) if (a || b) { taken.set(`${i + a},${j + b}`, 1); (rows[i + a] = rows[i + a] || [])[j + b] = ""; }
             j += cs;
