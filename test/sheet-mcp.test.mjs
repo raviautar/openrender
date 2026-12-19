@@ -136,6 +136,27 @@ test("a person and the agent write different cells at the same time and neither 
   assert.deepEqual(by.split(", ").map((x) => /\(agent\)$/.test(x)).sort(), [false, true], by);
 });
 
+test("the agent writes over a cell the person just filled: what they had is in the history, and its other cells share their version", async () => {
+  const a = await C.ok("create_artifact", { type: "sheet", title: "Mine" }), url = `/api/artifacts/${a.id}/sheet`;
+  const type = (at, v) => api("POST", `${url}/ops`, { ops: [{ op: "cells.set", at, values: [[v]] }], client: "page" });
+  const count = async () => (await api("GET", `${url}/versions`)).data.length;
+  await type("B2", "rent 1200");
+  await C.ok("set_cells", { id: a.id, at: "C2", values: [["checked"]] });
+  assert.equal(await count(), 1);
+  await C.ok("set_cells", { id: a.id, at: "A1", values: [["x", "y"], ["z", "rent 1300"]] });
+  assert.equal(await count(), 2);
+  const past = (await api("GET", `${url}/versions`)).data[1];
+  const then = (await api("GET", `${url}/versions/${past.id}`)).data;
+  assert.equal(then.sheets.s1.cells.B2.v, "rent 1200");
+  // Its own cells, and cells it only wrote beside, go on in that version.
+  await C.ok("set_cells", { id: a.id, at: "B2", values: [["rent 1400"]] });
+  assert.equal(await count(), 2);
+  // Rows put in above: the person's cell isn't where it was, so any write on that sheet counts.
+  await type("D5", "mine");
+  await C.ok("edit_sheet", { id: a.id, ops: [{ op: "rows.insert", sheet: "s1", at: 1, count: 1 }] });
+  assert.equal(await count(), 3);
+});
+
 test("a comment on a cell reaches the agent with its value and formula; the agent answers and resolves it", async () => {
   const a = await C.ok("create_artifact", { type: "sheet", title: "Checked" });
   await C.ok("set_cells", { id: a.id, at: "A1", values: [[2], [3], ["=SUM(A1:A2)"]] });
