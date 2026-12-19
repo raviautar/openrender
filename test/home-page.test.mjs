@@ -1,0 +1,249 @@
+// The home page and the palette, their own code run against a real server in the small fake page (no browser): what
+// shows, search with its places, filters and their order, folders, the archive, and the keys.
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { startServer, ROOT } from "./helpers.mjs";
+import { makeWindow } from "./fake-dom.mjs";
+import { readShow, passes, sorted, folderTree, under, describe, since, PLAIN } from "../viewer/home-view.js";
+import { markText } from "../viewer/hits.js";
+
+const { document } = makeWindow();
+const kept = new Map();
+const gone = [];
+let S, W, home, pal;
+const realFetch = fetch;
+
+function ev(type, more = {}) { return { type, bubbles: true, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.bubbles = false; }, ...more }; }
+const $ = (s) => document.querySelector(s), $$ = (s) => document.querySelectorAll(s);
+const click = (el) => { assert.ok(el, "there is something to click"); const e = ev("click"); el.dispatchEvent(e); return e; };
+const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail(`waited for ${what}`); };
+const call = async (method, p, body) => (await realFetch(S.url + p, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).json();
+const titles = () => $$("#results .card-title, #results .row-title").map((x) => x.textContent);
+const type = (el, v) => { el.value = v; el.dispatchEvent(ev("input")); };
+const tick = () => W.fire({ type: "changed" });
+const button = (root, words) => root.querySelectorAll("button").find((b) => b.textContent.trim().startsWith(words));
+
+before(async () => {
+  S = await startServer({ watch: false });
+  const made = {};
+  for (const [k, t, title] of [["plan", "doc", "Plan"], ["app", "design", "App <b>screens</b>"], ["budget", "sheet", "Budget"]]) made[k] = await call("POST", "/api/artifacts", { type: t, title });
+  await call("PUT", `/api/artifacts/${made.plan.id}/doc/tabs/t1`, { markdown: "The lighthouse <img src=x onerror=alert(1)> opens at nine" });
+  W = { made, es: [], fire: (e) => W.es.forEach((x) => x.onmessage?.({ data: JSON.stringify(e) })) };
+
+  const html = fs.readFileSync(path.join(ROOT, "viewer", "home.html"), "utf8");
+  document.body.innerHTML = /<body>([\s\S]*?)<script src/.exec(html)[1];
+  const proto = Object.getPrototypeOf(document.body);
+  proto.showModal = function () { this.setAttribute("open", ""); };
+  proto.close = function () { if (!this.hasAttribute("open")) return; this.removeAttribute("open"); this.dispatchEvent({ type: "close" }); };
+  Object.defineProperty(document, "activeElement", { get: () => document.body, configurable: true });
+  const url = new URL(`${S.url}/`);
+  const go = (_s, _t, to) => { url.href = new URL(to, url).href; };
+  Object.defineProperty(url, "replace", { value: (u) => gone.push(u) });
+  const location = new Proxy(url, { get: (t, k) => { const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; }, set: (t, k, v) => { if (k === "href") gone.push(v); else t[k] = v; return true; } });
+  Object.assign(globalThis, {
+    document, window: globalThis, location, history: { pushState: go, replaceState: go }, innerWidth: 1200, innerHeight: 800,
+    localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) },
+    sessionStorage: { getItem: () => null, removeItem() {}, setItem() {} },
+    matchMedia: (q) => ({ matches: /hover: hover/.test(q), addEventListener() {} }), CSS: { escape: (s) => s },
+    addEventListener() {}, removeEventListener() {}, scrollTo() {}, getComputedStyle: () => ({ overflowY: "visible" }),
+    requestAnimationFrame: (f) => setTimeout(f, 0), EventSource: class { constructor() { W.es.push(this); } addEventListener() {} close() {} },
+    fetch: (u, o) => realFetch(new URL(u, S.url), o),
+  });
+  const real = setTimeout;
+  globalThis.setTimeout = (f, ms, ...a) => { const t = real(f, ms, ...a); if (ms > 1000) t.unref(); return t; };
+  globalThis.setInterval = () => 0;
+  home = await import("../viewer/home.js");
+  await until(() => titles().length === 4, "the list");
+});
+after(async () => { await S.stop(); });
+
+test("home lists what isn't archived; a title is never markup", () => {
+  assert.equal($("#heading").textContent, "Renders");
+  assert.ok(titles().includes("App <b>screens</b>"));
+  assert.equal($$("#results b").length, 0);
+});
+
+test("search: names at once, then the words inside with their place, as text", async () => {
+  click($("#btn-search"));
+  type($("#search"), "lighthouse");
+  assert.deepEqual(titles(), []);
+  assert.ok($("#empty").hidden, "nothing is called missing while it's still looking");
+  await until(() => $$("#results .hits a").length, "the hits");
+  assert.deepEqual(titles(), ["Plan"]);
+  const a = $("#results .hits a");
+  assert.equal(a.querySelector("mark").textContent, "lighthouse");
+  assert.match(a.getAttribute("href"), new RegExp(`^/a/${W.made.plan.id}\\?find=lighthouse#tab=t1$`));
+  assert.equal($$("#results img").length, 0);
+  type($("#search"), "zzz");
+  await until(() => !$("#empty").hidden, "the empty note");
+  assert.match($("#empty").textContent, /Nothing matches “zzz”/);
+  $("#search").dispatchEvent(ev("keydown", { key: "Escape" }));
+  assert.equal(titles().length, 4);
+});
+
+test("filters: several types at once, pinned, changed within, sort; kept for next time", async () => {
+  click($("#btn-filter"));
+  const p = $("dialog.show-panel");
+  click(button(p, "Docs")); click(button(p, "Sheets"));
+  assert.deepEqual([...titles()].sort(), ["Budget", "Plan"]);
+  assert.equal(button(p, "Docs").getAttribute("aria-pressed"), "true");
+  assert.equal($("#filter-note span").textContent, "Docs and sheets");
+  click(button(p, "Name"));
+  assert.deepEqual(titles(), ["Budget", "Plan"]);
+  assert.deepEqual(readShow(kept.get("oa-home-show")), { ...PLAIN, types: ["doc", "sheet"], sort: "name" });
+  click(button(p, "Pinned"));
+  assert.match($("#empty").textContent, /Nothing here matches the filter/);
+  click(button(p, "List"));
+  assert.equal(kept.get("oa-view"), "list");
+  click(button(p, "Grid"));
+  click(p.querySelector("[data-clear]"));
+  assert.equal(titles().length, 4);
+  assert.equal(readShow(kept.get("oa-home-show")).sort, "name", "Show all keeps the order");
+  click(p.querySelector("[data-close]"));
+  assert.equal($("dialog.show-panel"), null);
+});
+
+const menuOf = (id) => { click($(`#results [data-id="${id}"]`).querySelector(".more")); return $(".menu"); };
+
+test("a filter goes with the search, and says what it left out", async () => {
+  click($("#btn-filter"));
+  let p = $("dialog.show-panel");
+  click(button(p, "Sheets"));
+  type($("#search"), "lighthouse");
+  await until(() => !$("#empty").hidden, "the empty note");
+  assert.match($("#empty").textContent, /1 render does, but the filter leaves it out/);
+  click(button(p, "Docs"));
+  await until(() => $$("#results .hits a").length, "the hit, with docs picked too");
+  click(p.querySelector("[data-clear]"));
+  click(p.querySelector("[data-close]"));
+  type($("#search"), "");
+});
+
+test("a render goes in a folder from its menu or by dragging, and the folder has a page", async () => {
+  const id = W.made.plan.id;
+  click($("#new-folder"));
+  let d = $("dialog.oa-dialog");
+  d.querySelector("input").value = "Work";
+  click(button(d, "Make folder"));
+  await until(() => $("#folder-list a"), "the folder");
+  const fid = $("#folder-list a").dataset.folder;
+  click(button(menuOf(id), "Move to folder"));
+  click($(`dialog.pick-folder [data-pick="${fid}"]`));
+  await until(() => $$(".toast").some((t) => t.textContent.startsWith("Moved “Plan” to Work")), "the toast");
+  assert.equal((await call("GET", `/api/artifacts/${id}`)).folder, fid);
+  // Dragged: the sheet onto the folder.
+  const bag = new Map(), dataTransfer = { setData: (k, v) => bag.set(k, v), getData: (k) => bag.get(k), get types() { return [...bag.keys()]; } };
+  $(`#results [data-id="${W.made.budget.id}"]`).dispatchEvent(ev("dragstart", { dataTransfer }));
+  const over = ev("dragover", { dataTransfer });
+  $("#folder-list a").dispatchEvent(over);
+  assert.ok(over.defaultPrevented && $("#folder-list a").classList.contains("drop-on"));
+  $("#folder-list a").dispatchEvent(ev("drop", { dataTransfer }));
+  await until(() => $$(".toast").some((t) => t.textContent.startsWith("Moved “Budget”")), "the drop");
+  click($("#folder-list a"));
+  await until(() => titles().length === 2, "the folder's renders");
+  assert.equal($("#heading").textContent, "Work");
+  assert.ok($(".make").hidden && !$("#folder-more").hidden);
+  // Search goes over everything, from inside a folder too.
+  type($("#search"), "app");
+  await until(() => titles().length === 1, "a hit outside the folder");
+  type($("#search"), "");
+  // Deleting the folder keeps the renders.
+  click($("#folder-more"));
+  click(button($(".menu"), "Delete folder"));
+  d = $("dialog.oa-dialog");
+  assert.match(d.textContent, /No render is deleted: the 2 in it go back to Renders/);
+  click(button(d, "Delete folder"));
+  await until(() => !$("#folder-list a") && titles().length === 4, "home again");
+  assert.equal($("#heading").textContent, "Renders");
+  click($$(".toast-action").pop());
+  await until(() => $("#folder-list a"), "the folder back");
+  assert.equal((await call("GET", `/api/artifacts/${id}`)).folder, fid);
+});
+
+test("archive: off the page, on its own, still found", async () => {
+  const id = W.made.budget.id;
+  click(button(menuOf(id), "Archive"));
+  await until(() => titles().length === 3, "it to leave");
+  assert.ok(!$("#recent-list").textContent.includes("Budget"));
+  click($("#side-archive"));
+  assert.deepEqual(titles(), ["Budget"]);
+  assert.equal($("#heading").textContent, "Archive");
+  click($("#side-home"));
+  type($("#search"), "budget");
+  await until(() => titles().length === 1, "the archived one");
+  assert.match($("#results .row-meta").textContent, /Archived/);
+  type($("#search"), "");
+  await call("PATCH", `/api/artifacts/${id}`, { archived: false });
+  tick();
+  await until(() => titles().length === 4, "it to come back by itself");
+});
+
+const key = (k, more = {}) => ev("keydown", { key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target: document.body, ...more });
+
+test("the palette's key: ⌘K or Ctrl+K, never over an editor that took it", async () => {
+  const { isPaletteKey } = await import("../viewer/palette-key.js");
+  assert.ok(isPaletteKey({ key: "k", metaKey: true }, true));
+  assert.ok(isPaletteKey({ key: "K", metaKey: true, shiftKey: true }, true));
+  assert.ok(!isPaletteKey({ key: "k", ctrlKey: true }, true), "Ctrl+K on a Mac deletes to the line's end");
+  assert.ok(isPaletteKey({ key: "k", ctrlKey: true }, false));
+  assert.ok(!isPaletteKey({ key: "k" }, true), "K alone is Scale on a design");
+  assert.ok(!isPaletteKey({ key: "k", metaKey: true, defaultPrevented: true }, true), "a doc's Link keeps it");
+  assert.match(fs.readFileSync(path.join(ROOT, "viewer", "doc.js"), "utf8"), /mod && !e\.shiftKey && e\.key\.toLowerCase\(\) === "k"/);
+});
+
+test("the palette: recent ones and what to make, then names and the words inside; Return opens", async () => {
+  const { open, rowsFor } = await import("../viewer/palette.js");
+  open({});
+  const d = $("dialog.palette"), input = d.querySelector("input");
+  await until(() => d.querySelectorAll(".pal-row.render").length === 4, "the recent ones");
+  assert.ok(button(d, "New doc"));
+  type(input, "lighth");
+  await until(() => d.querySelectorAll(".pal-row.hit").length === 1, "the hit");
+  assert.equal(d.querySelector(".pal-row.hit mark").textContent, "lighth");
+  assert.equal(d.querySelectorAll("img").length, 0);
+  d.dispatchEvent(key("ArrowDown", { target: input }));
+  assert.equal(d.querySelector('[aria-selected="true"]').classList.contains("hit"), true);
+  gone.length = 0;
+  d.dispatchEvent(key("Enter", { target: input }));
+  assert.match(gone[0], /\/a\/\w+\?find=lighth#tab=t1$/);
+  assert.equal($("dialog.palette"), null);
+  // Return before the answer is in waits for it: the render, not a new design.
+  await call("PATCH", `/api/artifacts/${W.made.app.id}`, { title: "Sign-up flow" });
+  open({});
+  const d2 = $("dialog.palette"), box = d2.querySelector("input");
+  assert.equal(d2.querySelector('[aria-selected="true"]'), null, "nothing is picked before the list is in");
+  gone.length = 0;
+  type(box, "sign");
+  d2.dispatchEvent(key("Enter", { target: box }));
+  assert.equal(gone.length, 0);
+  await until(() => gone.length, "the answer");
+  assert.equal(gone[0], `${S.url}/a/${W.made.app.id}`);
+  // Making one, and a folder by its name.
+  const rows = rowsFor("new she", { news: [{ kind: "new", label: "Sheet" }, { kind: "new", label: "Doc" }], found: { results: [] } });
+  assert.deepEqual(rows.map((r) => r.head || r.label), ["New", "Sheet"]);
+  assert.equal(rowsFor("wor", { folders: [{ id: "f1", name: "Work" }], found: { results: [] } })[1].url, "/?folder=f1");
+  assert.deepEqual(rowsFor("", { items: [{ id: "a", title: "A", url: "/a/a", archivedAt: "x" }, { id: "b", title: "B", url: "/a/b" }], here: "b" }).map((r) => r.head), ["New"], "not this one, not archived ones");
+});
+
+test("what shows, as plain rules", () => {
+  const now = new Date(2026, 11, 19, 9, 0);
+  const a = (o) => ({ id: "x", title: "T", type: "doc", updatedAt: now.toISOString(), ...o });
+  assert.equal(since(1, now), new Date(2026, 11, 19).getTime());
+  assert.ok(!passes(a({ updatedAt: new Date(2026, 11, 18, 23, 59).toISOString() }), { ...PLAIN, within: 1 }, now));
+  assert.ok(passes(a({ updatedAt: new Date(2026, 11, 13).toISOString() }), { ...PLAIN, within: 7 }, now));
+  // A type from another version of the app filters as well as any.
+  assert.ok(passes(a({ type: "code" }), { ...PLAIN, types: ["code"] }, now));
+  const list = [a({ title: "b10", createdAt: "2026-01-02" }), a({ title: "B2", createdAt: "2026-01-01", openedAt: "2026-02-01" }), a({ title: "z", pinned: true })];
+  assert.deepEqual(sorted(list, "name").map((x) => x.title), ["z", "B2", "b10"]);
+  assert.deepEqual(sorted(list, "opened").map((x) => x.title), ["z", "B2", "b10"]);
+  for (const bad of ["", "{", "[]", "3", '{"types":"doc","sort":"toString","within":99}']) assert.deepEqual(readShow(bad), { ...PLAIN, types: [] });
+  const f = [{ id: "a", name: "A", parent: null }, { id: "b", name: "B", parent: "a" }, { id: "c", name: "C", parent: null }];
+  assert.deepEqual(folderTree(f).map((x) => [x.id, x.depth]), [["a", 0], ["b", 1], ["c", 0]]);
+  assert.deepEqual(under(f, "a"), ["a", "b"]);
+  assert.equal(describe({ ...PLAIN, types: ["doc"], pinned: true, within: 7 }, () => "Docs"), "Docs, pinned, changed in the last 7 days");
+  assert.equal(markText("<i>a</i> & b", [[3, 4]]), "&lt;i&gt;<mark>a</mark>&lt;/i&gt; &amp; b");
+  assert.equal(markText("abc", [[2, 9], [1, 1]]), "abc", "marks that don't fit are left out");
+});

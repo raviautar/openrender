@@ -246,14 +246,14 @@ export async function startDs(A, ctx = {}) {
     const readme = authorPart(S.files.get("README.md")?.text || "");
     const cover = c ? `<div class="ds-cover" style="--h:${c.marker.height}"><iframe class="ds-frame" data-frame="cover" data-path="${esc(c.path)}" data-h="${c.marker.height}" title="Cover" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe></div>` : "";
     return `<section class="ds-card ds-over" data-sec="readme">${cover}
-      <div class="ds-readme${readme ? "" : " empty"}" data-md="README.md" data-find="${esc(readme.slice(0, 4000))}"></div>
+      <div class="ds-readme${readme ? "" : " empty"}" data-md="README.md" data-find="${esc(readme.slice(0, 100000))}"></div>
       ${ro() ? "" : `<p class="ds-hint">Markdown shortcuts · select text to format · ${K("⌘")}/ for all shortcuts</p>`}
       ${!readme && !ro() ? "" : ""}
     </section>`;
   }
   function renderSection(s) {
     const text = S.files.get(s.path)?.text || "";
-    return `<section class="ds-card ds-over" data-sec="${esc(s.id)}"><div class="ds-path">${esc(s.path)}</div><div class="ds-readme" data-md="${esc(s.path)}" data-find="${esc(text.slice(0, 4000))}"></div></section>`;
+    return `<section class="ds-card ds-over" data-sec="${esc(s.id)}"><div class="ds-path">${esc(s.path)}</div><div class="ds-readme" data-md="${esc(s.path)}" data-find="${esc(text.slice(0, 100000))}"></div></section>`;
   }
   const editors = new Map();   // path -> {E, saved}
   function mountEditors() {

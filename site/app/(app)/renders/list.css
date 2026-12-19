@@ -1,8 +1,10 @@
-/* Your renders: find, filter, and the Undo toast. */
+/* Your renders: find, filter, grid or list, a card's menu, and the Undo toast.
+   .app-cards is the grid from 1100px up (wide.css) and a list below it; .app-rows is a list, and .app-grid a grid, at
+   every width, for someone who picked one. */
 
-.app-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.app-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
 .app-search {
-  flex: 1; min-width: 200px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px;
+  flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px;
   border: 1px solid var(--hair); border-radius: 10px; background: var(--paper); transition: border-color 0.15s;
 }
 .app-search:focus-within { border-color: var(--ink); }
@@ -10,12 +12,15 @@
 .app-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 14px; color: var(--ink); }
 .app-search:has(input:focus-visible) { outline: none; box-shadow: 0 0 0 4px rgba(61, 109, 242, 0.22); }   /* one ring, as the sign-in field */
 .app-shell .app-search input:focus-visible { outline: none; }   /* the box draws it, not the field inside too */
-.app-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-opts { display: contents; }
+.app-opts-btn, .app-opts-foot { display: none; }
+.app-filter { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
 .app-chip {
   height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--paper);
   font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; transition: background-color 0.15s;
 }
 .app-chip:hover { background: var(--soft); }
+.app-chip-pin { display: inline-flex; align-items: center; }
 .app-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 .app-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -35,41 +40,101 @@
 @keyframes app-toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .app-toast { animation: none; } }
 
-.app-ico, .app-del-ico { display: none; }
+.app-ico { display: none; }
 
-/* Phone: one row per render, a kind mark, the name in full width, "Design · 13 min ago" under it, and a bin icon.
-   The kind filters scroll sideways on one line instead of taking three. */
+/* A card's ··· button and its menu. */
+.app-dots { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.app-dots:hover, .app-dots[aria-expanded="true"] { background: var(--soft); color: var(--ink); }
+.app-dots svg { width: 16px; height: 16px; fill: currentColor; }
+.app-cardmenu { position: fixed; z-index: 40; width: 184px; padding: 6px; border: 1px solid var(--hair); border-radius: 12px; background: var(--paper); box-shadow: 0 20px 25px -5px rgba(16, 24, 40, 0.12), 0 8px 10px -6px rgba(16, 24, 40, 0.1); }
+.app-cardmenu-item { display: flex; align-items: center; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer; }
+.app-cardmenu-item:hover, .app-cardmenu-item:focus { background: var(--soft); }
+.app-cardmenu-danger { color: #a32121; }
+/* Under an open menu or panel on a touch screen: a tap beside it closes it and goes no further. */
+.app-scrim { display: none; position: fixed; inset: 0; z-index: 29; }
+@media (hover: none) { .app-scrim { display: block; } }
+
+/* Where the search words are inside a render: up to three places under its name. */
+.app-renders .app-row { flex-wrap: wrap; }
+.app-hits { flex: 0 0 100%; min-width: 0; list-style: none; margin: -6px 0 0; padding: 0 0 8px; display: grid; }
+.app-hit { display: block; padding: 6px 16px; border-radius: 8px; font-size: 13px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
+.app-hit:hover { background: var(--soft); }
+.app-hit-where { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+.app-hit[data-kind="comment"] .app-hit-where, .app-hit[data-kind="chat"] .app-hit-where { color: var(--blue-2); }
+.app-hit-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.app-renders mark { background: #ffeea8; color: inherit; border-radius: 3px; }
+
+/* The grid on a screen narrower than wide.css's. */
+@media (max-width: 1099.98px) {
+  .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 16px; border: 0; border-radius: 0; }
+  .app-grid .app-row, .app-grid .app-row + .app-row { position: relative; display: block; min-width: 0; padding: 0; border: 1px solid var(--hair); border-radius: 16px; background: var(--paper); }
+  .app-grid .app-open { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "thumb thumb" "kind when" "name name"; align-items: center; gap: 10px 8px; padding: 12px 12px 16px; border-radius: 15px; }
+  .app-grid .app-open:hover { background: none; }
+  .app-grid .app-thumb { grid-area: thumb; display: block; position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 10px; }
+  .app-grid .app-kind { grid-area: kind; justify-self: start; }
+  .app-grid .app-when { grid-area: when; justify-self: end; }
+  .app-grid .app-name { grid-area: name; padding: 0 4px; }
+  .app-grid .app-title { font-size: 16px; }
+  .app-grid .app-dots { position: absolute; top: 18px; right: 18px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); }
+}
+/* On a wide screen's cards it shows under the pointer, with focus, and where there's no pointer to hover with. */
+@media (min-width: 1100px) {
+  .app-rows .app-thumb { display: none; }
+  .app-cards .app-dots { position: absolute; top: 18px; right: 18px; width: 36px; height: 36px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); opacity: 0; transition: opacity 0.15s; }
+  .app-cards .app-row:hover .app-dots, .app-cards .app-row:focus-within .app-dots, .app-cards .app-dots[aria-expanded="true"] { opacity: 1; }
+}
+@media (hover: none) { .app-cards .app-dots { opacity: 1; } }
+
+/* Phone: the search and one button in a row, everything else in a panel under it. One row per render: a kind mark, the
+   name in full width, "Design · 13m ago" under it, and its ··· button. */
 @media (max-width: 800px) {
-  .app-tools { flex-wrap: nowrap; flex-direction: column; align-items: stretch; gap: 10px; }
-  .app-search { flex: none; min-width: 0; height: 44px; }
+  .app-tools { flex-wrap: nowrap; gap: 8px; }
+  .app-search { flex: 1; height: 44px; }
   .app-search input { font-size: 16px; }
-  .app-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 4px 16px; }
-  .app-filter::-webkit-scrollbar { display: none; }
+  .app-opts-btn { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--hair); border-radius: 10px; background: var(--paper); color: var(--ink); cursor: pointer; }
+  .app-opts-btn[aria-expanded="true"] { border-color: var(--ink); }
+  .app-opts-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+  .app-opts-on { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+  .app-opts { display: none; }
+  .app-opts.app-opts-open {
+    position: absolute; z-index: 30; top: calc(100% + 8px); left: 0; right: 0; display: grid; gap: 12px; padding: 16px;
+    border: 1px solid var(--hair); border-radius: 16px; background: var(--paper); box-shadow: 0 20px 25px -5px rgba(16, 24, 40, 0.18), 0 8px 10px -6px rgba(16, 24, 40, 0.14);
+  }
   .app-chip { flex: none; height: 34px; }
-  .app-cards { border: 0; border-radius: 0; margin: 0 -16px; }
-  .app-cards .app-row { padding-right: 4px; }
-  .app-cards .app-open {
+  .app-filter { gap: 8px; }
+  .app-filter .app-chip, .app-opts-foot .app-chip, .app-empty .app-chip { height: 40px; padding: 0 14px; font-size: 14px; }
+  .app-opts .app-sort { display: flex; justify-content: space-between; font-size: 15px; color: var(--ink); }
+  .app-opts-foot { display: flex; gap: 8px; margin-top: 4px; }
+  .app-opts-foot .app-chip { flex: 1; height: 44px; }
+  .app-opts-done { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .app-opts-done:hover { background: var(--ink-2); }
+
+  .app-dots { width: 44px; height: 44px; }
+  .app-cardmenu { width: 220px; }
+  .app-cardmenu-item { height: 44px; font-size: 16px; }
+  .app-renders:not(.app-grid) { border: 0; border-radius: 0; margin: 0 -16px; }
+  .app-renders:not(.app-grid) .app-row { gap: 0; padding-right: 4px; }
+  .app-renders:not(.app-grid) .app-open {
     display: grid; grid-template-columns: 56px auto minmax(0, 1fr); grid-template-areas: "ico name name" "ico kind when";
     column-gap: 0; row-gap: 2px; padding: 12px 8px 12px 16px; border-radius: 0;
   }
-  .app-ico { grid-area: ico; margin-right: 12px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--baby); color: var(--blue-2); }
+  .app-renders:not(.app-grid) .app-ico { grid-area: ico; margin-right: 12px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--baby); color: var(--blue-2); }
   .app-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-  .app-ico[data-kind="design"] { background: linear-gradient(140deg, #3d6df2, #7b61ff); color: #fff; }
-  .app-ico[data-kind="doc"] { background: #eef2fb; color: #121a33; }
-  .app-ico[data-kind="slides"] { background: #fff1e6; color: #c2561a; }
-  .app-ico[data-kind="sheet"] { background: #e8f7ee; color: #1f7a45; }
-  .app-ico[data-kind="whiteboard"] { background: #fff8db; color: #8a6a00; }
-  .app-ico[data-kind="data"] { background: #f1ecff; color: #6a4bd8; }
-  .app-cards .app-name { grid-area: name; }
-  .app-cards .app-title { font-size: 16px; }
-  .app-cards .app-open:focus-visible { outline-offset: -2px; }
-  .app-cards .app-open .app-kind { grid-area: kind; padding: 0; background: none; font-weight: 500; font-size: 13px; color: var(--muted); }
-  .app-cards .app-open .app-kind::after { content: "\00a0·\00a0"; }
+  .app-renders:not(.app-grid) .app-ico[data-kind="design"] { background: linear-gradient(140deg, #3d6df2, #7b61ff); color: #fff; }
+  .app-renders:not(.app-grid) .app-ico[data-kind="doc"] { background: #eef2fb; color: #121a33; }
+  .app-renders:not(.app-grid) .app-ico[data-kind="slides"] { background: #fff1e6; color: #c2561a; }
+  .app-renders:not(.app-grid) .app-ico[data-kind="sheet"] { background: #e8f7ee; color: #1f7a45; }
+  .app-renders:not(.app-grid) .app-ico[data-kind="whiteboard"] { background: #fff8db; color: #8a6a00; }
+  .app-renders:not(.app-grid) .app-ico[data-kind="data"] { background: #f1ecff; color: #6a4bd8; }
+  .app-renders:not(.app-grid) .app-name { grid-area: name; }
+  .app-renders .app-title { font-size: 16px; }
+  .app-renders:not(.app-grid) .app-open:focus-visible { outline-offset: -2px; }
+  .app-renders:not(.app-grid) .app-kind { grid-area: kind; padding: 0; background: none; font-weight: 500; font-size: 13px; color: var(--muted); }
+  .app-renders:not(.app-grid) .app-kind::after { content: "\00a0·\00a0"; }
   .app-name .app-summary { display: none; }
-  .app-cards .app-open .app-when { grid-area: when; font-size: 13px; }
-  .app-del-word { display: none; }
-  .app-del-ico { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-  .app-cards .app-del .app-link { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; color: var(--muted); }
+  .app-renders:not(.app-grid) .app-when { grid-area: when; font-size: 13px; }
+  .app-hit { padding: 10px 16px; font-size: 14px; }
+  .app-renders:not(.app-grid) .app-hit { padding-left: 72px; border-radius: 0; }
   .app-toast-wrap { bottom: calc(16px + env(safe-area-inset-bottom)); width: calc(100% - 24px); }
   .app-toast { justify-content: space-between; }
 }
@@ -89,28 +154,22 @@
   .app-trash-acts { width: 100%; }
 }
 
-/* Sort: a quiet select between the search and the kinds. */
+/* Changed within, sort, and grid or list: quiet controls at the end of the kinds' row. */
 .app-sort { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
 .app-sort select { height: 34px; padding: 0 28px 0 10px; border: 1px solid var(--hair); border-radius: 999px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .app-sort select:focus-visible { outline: 2px solid var(--blue, #3d6df2); outline-offset: 2px; }
-/* Right after a delete: no card's Delete shows under the pointer for a moment. */
-.app-cards.app-settling .app-del { visibility: hidden; }
+.app-view { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: 999px; }
+.app-view button { display: grid; place-items: center; width: 34px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+.app-view button:hover { color: var(--ink); }
+.app-view button[aria-pressed="true"] { background: var(--soft); color: var(--ink); }
+.app-view svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+@media (min-width: 801px) { .app-view { margin-left: 2px; } .app-sort > span[aria-hidden] { display: none; } }
+@media (max-width: 800px) {
+  .app-sort select { height: 44px; min-width: 168px; font-size: 16px; }   /* 16px: a smaller one makes an iPhone zoom in */
+  .app-view button { width: 56px; height: 40px; }
+}
 .app-toast a { color: inherit; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }
 .app-empty .app-chip { margin-top: 14px; }
-/* Rename from the list: beside Delete on a card (shown the same way), a field in place of the name. */
-.app-ren { flex: none; }
+/* Rename from the list: a field in place of the name. */
 .app-rename { width: 100%; min-width: 0; font: inherit; font-weight: 600; color: var(--ink); padding: 2px 6px; margin: -3px -7px; border: 1px solid var(--ink); border-radius: 6px; background: #fff; outline: none; box-shadow: 0 0 0 4px rgba(61, 109, 242, 0.22); }
-@media (min-width: 1100px) {
-  .app-cards .app-ren { position: absolute; top: 20px; right: 92px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--hair); opacity: 0; transition: opacity 0.15s; }
-  .app-cards .app-row:hover .app-ren, .app-cards .app-row:focus-within .app-ren { opacity: 1; }
-  .app-cards.app-settling .app-ren { visibility: hidden; }
-}
-@media (hover: none) { .app-cards .app-ren { opacity: 1; } }
 .app-trash-foot { margin: 18px 2px 0; font-size: 13px; color: var(--muted); }
-/* On a phone Rename is a pencil beside the bin, so names keep their room. */
-.app-ren-ico { display: none; }
-@media (max-width: 800px) {
-  .app-ren-word { display: none; }
-  .app-ren-ico { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-  .app-cards .app-ren { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; color: var(--muted); }
-}

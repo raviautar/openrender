@@ -41,6 +41,17 @@ body { overflow-x: hidden; }
 .side-list a:hover { background: var(--hover); color: var(--ink); }
 .side-list a span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-list .type-ink { display: grid; }
+.side-headrow { display: flex; align-items: center; justify-content: space-between; }
+.side-add { width: 26px; height: 24px; }
+.side-folder { position: relative; }
+.side-folder a { padding-left: calc(8px + var(--depth, 0) * 16px); padding-right: 32px; }
+.side-folder .type-ink { color: var(--muted); }
+.side-list a.active { background: var(--press); color: var(--ink); font-weight: 500; }
+.side-more { position: absolute; right: 3px; top: 3px; width: 25px; height: 25px; opacity: 0; }
+.side-folder:hover .side-more, .side-more:focus-visible, .side-more[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .side-more { opacity: 1; } }
+.drop-on { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.dragging { opacity: 0.5; }
 .side-foot { margin-top: auto; padding-top: 12px; }
 
 /* ---------- main column */
@@ -52,17 +63,15 @@ body { overflow-x: hidden; }
 .nav-open { display: none; margin-left: -6px; width: 34px; height: 34px; }
 .scrim { display: none; }
 
-.bar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 30px; }
-.bar-row[hidden] { display: none; }
-
-.tabs { display: flex; gap: 22px; height: 100%; }
-.tab {
-  position: relative; height: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px;
-  border-radius: 0;
+/* In a folder: the way up and the folders inside it. */
+.folder-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.folder-row[hidden] { display: none; }
+.folder-row a {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 8px; border-radius: 8px; border: 1px solid var(--line);
+  color: var(--ink-2); text-decoration: none; font-size: 13.5px; white-space: nowrap;
 }
-.tab:hover { color: var(--ink); }
-.tab[aria-selected="true"] { color: var(--ink); font-weight: 500; }
-.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 1px; height: 2px; border-radius: 1px; background: var(--accent); }
+.folder-row a:hover { background: var(--hover); }
+.heading { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .tools .icon-btn { position: relative; }
 .tools .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
@@ -210,6 +219,51 @@ body { overflow-x: hidden; }
 .row .more { margin-right: 4px; }
 .row .rename-input { flex: 1; }
 
+/* ---------- what a search found: the name, then the words inside that match */
+
+.found { padding: 2px 0 8px; }
+.found + .found { border-top: 1px solid var(--line); padding-top: 8px; }
+.hits { list-style: none; margin: 0; padding: 0 0 0 31px; display: grid; gap: 2px; }
+.hits a { display: block; padding: 4px 8px; margin-left: -8px; border-radius: 8px; color: var(--ink-2); text-decoration: none; font-size: 13.5px; line-height: 1.45; }
+.hits a:hover { background: var(--hover); }
+.hits-more { color: var(--faint); font-size: 12.5px; padding: 2px 0; }
+
+/* ---------- what shows: one panel under its button, a sheet from the bottom on a phone */
+
+dialog.show-panel {
+  position: fixed; inset: var(--top, 80px) var(--right, 20px) auto auto; margin: 0; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--top, 80px) - 16px);
+  overflow-y: auto; padding: 12px 16px 16px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu);
+}
+dialog.show-panel::backdrop { background: transparent; }
+.show-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.show-head h2 { flex: 1; margin: 0; font: 600 14px/1.3 var(--sans); }
+.show-panel h3 { margin: 16px 0 7px; font: 500 12px/1.3 var(--sans); color: var(--muted); }
+.link-btn { border: 0; background: none; padding: 4px; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.link-btn[hidden] { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 9px; border: 1px solid var(--line-strong); border-radius: 15px;
+  background: none; color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer;
+}
+.chip-btn:hover { background: var(--hover); }
+.chip-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); font-weight: 500; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2); }
+.seg button { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 500; box-shadow: var(--shadow-card); }
+.phone-only { display: none; }
+
+/* ---------- picking a folder */
+
+dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-list { max-height: 46dvh; overflow-y: auto; margin: 8px -8px 16px; }
+.pick-list button {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 0 8px 0 calc(8px + var(--depth, 0) * 18px); border: 0; border-radius: 8px;
+  background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.pick-list button:hover { background: var(--hover); }
+.pick-list .ic { color: var(--muted); }
+.pick-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ---------- the trash */
 
 .trash-note { margin: 18px 0 0; color: var(--muted); font-size: 13.5px; }
@@ -251,9 +305,28 @@ body { overflow-x: hidden; }
 @media (max-width: 520px) {
   .head-row { margin: 14px 0 6px; }
   .heading { font-size: 24px; }
-  .tabs { gap: 14px; }
-  .search-box { width: auto; flex: 1; min-width: 0; }
-  .head-row:has(.search-box:not([hidden])) .heading { display: none; }
+  .search-box { width: auto; flex: 1; min-width: 0; height: 40px; }
+  .search-box input { font-size: 16px; }     /* smaller, and iPhone Safari zooms the page into it */
+  .tools .icon-btn, .nav-open { width: 40px; height: 40px; }
+  .tools .dot { top: 8px; right: 8px; }
+  #btn-view { display: none; }               /* it's in the panel, with everything else about what shows */
+  .phone-only { display: block; }
+  /* The panel comes up from the bottom, where the thumb is. */
+  dialog.show-panel { inset: auto 0 0 0; width: 100%; max-width: none; max-height: 82dvh; border-radius: 18px 18px 0 0; padding: 14px 16px calc(20px + env(safe-area-inset-bottom)); }
+  dialog.show-panel::backdrop { background: rgba(14, 20, 34, 0.38); }
+  .show-head .icon-btn { width: 40px; height: 40px; }
+  .chips { gap: 8px; }
+  .chip-btn { height: 40px; border-radius: 20px; padding: 0 14px 0 12px; font-size: 14px; }
+  .seg button { height: 38px; font-size: 13.5px; }
+  .pick-list button { min-height: 44px; }
+  .side-item, .side-list a { height: 40px; }
+  .side-more, .side-add { width: 40px; height: 40px; top: 0; right: 0; }
+  .folder-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+  .folder-row::-webkit-scrollbar { display: none; }
+  .folder-row a { height: 36px; }
+  .hits { padding-left: 8px; }
+  .hits a { padding: 7px 8px; }
+  .head-row:has(.search-box:not([hidden])) :is(.heading, #folder-more, #btn-new) { display: none; }
   .tools:has(.search-box:not([hidden])) { flex: 1; margin-left: 0; }
   .make { margin: 12px -16px 0; }
   .make-head { display: none; }
@@ -280,3 +353,4 @@ body { overflow-x: hidden; }
   .trash-row .restore span { display: none; }
   .trash-row .restore { padding: 0 8px; }
 }
+.found-rest { margin: 14px 8px 0; color: var(--muted); font-size: 13px; }

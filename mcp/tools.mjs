@@ -15,6 +15,7 @@ import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
+import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 
 export class ToolError extends Error {}
 
@@ -71,7 +72,7 @@ const noteFields = {
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard) or design-system; pulled canvases are read-only designs), title, last change, and the link to open it.",
+    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard) or design-system; pulled canvases are read-only designs), title, last change, its folder (list_folders names them), archived when it is, and the link to open it. To find one by what it says, use search_artifacts.",
     inputSchema: obj({}),
   },
   {
@@ -218,6 +219,7 @@ export const TOOLS = [
   ...SHEET_TOOLS,
   ...DASH_TOOLS,
   ...DS_TOOLS,
+  ...HOME_TOOLS,
   {
     name: "list_comments",
     description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
@@ -375,6 +377,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const list = await client.call("GET", "/api/artifacts");
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
+        ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },
@@ -619,6 +622,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.

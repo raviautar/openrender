@@ -26,7 +26,10 @@ const VOLATILE = new Set(["TODAY", "NOW"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
 const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
 
+// opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
+  const until = opts.until || 0;
+  const inTime = () => { if (until && Date.now() > until) throw new Error("the sheet takes too long to work out"); };
   const sheets = new Map();          // sid -> S
   let byName = new Map();            // lower name -> sid
   let names = new Map();             // lower name -> {sid, r1, c1, r2, c2} | null
@@ -63,13 +66,14 @@ export function createEngine(model, opts = {}) {
       for (const [a, raw] of Object.entries(cells)) {
         const p = parseAddr(a);
         if (!p || !raw) continue;
+        inTime();
         const rec = makeRec(S, p.r, p.c, raw);
         S.cells.set(rec.key, rec);
         grow(S, p.r, p.c);
         if (rec.f) all.push(rec);
       }
     }
-    for (const rec of all) register(rec);
+    for (const rec of all) { inTime(); register(rec); }
     recalc(new Set(all), []);
   }
 
@@ -360,6 +364,7 @@ export function createEngine(model, opts = {}) {
       state.set(start, 1);
       const stack = [{ rec: start, ps: precedents(start, dirty), i: 0 }];
       while (stack.length) {
+        inTime();
         const top = stack[stack.length - 1];
         if (top.i >= top.ps.length) { state.set(top.rec, 2); out.push(top.rec); stack.pop(); continue; }
         const p = top.ps[top.i++];
@@ -383,6 +388,7 @@ export function createEngine(model, opts = {}) {
       const queue = positions.slice();
       for (const rec of dirty) queue.push([rec.sid, rec.r, rec.c]);
       for (let i = 0; i < queue.length; i++) {
+        inTime();
         const [sid, r, c] = queue[i];
         const found = new Set();
         readersOf(sid, r, c, found);
@@ -399,7 +405,7 @@ export function createEngine(model, opts = {}) {
       }
       for (const rec of dirty) rec.cyc = false;
       const changed = [];
-      for (const rec of order(dirty)) evaluate(rec, changed);
+      for (const rec of order(dirty)) { inTime(); evaluate(rec, changed); }
       if (!changed.length) return;
       positions = changed;
       dirty = new Set();

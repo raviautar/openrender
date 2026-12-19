@@ -3,16 +3,10 @@ import { form, go } from "@/lib/supabase/auth";
 
 const KINDS = ["design", "doc", "whiteboard", "slides", "sheet", "data", "design-system"];
 
-// GET: your renders as JSON; with ?q=, the ids of those whose text holds the words. POST (form: kind, title?): a new
-// render, then its page.
+// GET: your renders as JSON (GET /api/search finds words in them). POST (form: kind, title?): a new render, then its page.
 export async function GET(request: Request) {
   const { supabase, user } = await personAndClient();
   if (!user) return Response.json({ error: "sign in first" }, { status: 401 });
-  const q = new URL(request.url).searchParams.get("q");
-  if (q != null) {
-    try { return Response.json({ ids: await theHost().search(supabase, q) }); }
-    catch (e) { console.error("renders: search", e instanceof Error ? e.message : e); return Response.json({ ids: [] }); }
-  }
   return Response.json(await theHost().list(supabase, user));
 }
 

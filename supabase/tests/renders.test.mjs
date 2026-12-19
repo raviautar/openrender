@@ -411,12 +411,13 @@ test("hosted: Your renders shows each render's card, worked out when it changes 
   const saved = (await A.client.from("renders").select("card, rev").eq("id", doc.id).single()).data;
   assert.ok(saved.card?.preview?.doc, "and keeps it");
   // Search looks inside: the doc's text finds it, for its owner only, and a word it doesn't hold finds nothing.
-  assert.deepEqual(await fresh.search(A.client, "ship it"), [doc.id], "every word, in any of its files");
-  assert.deepEqual(await fresh.search(B.client, "ship"), [], "never someone else's");
-  assert.deepEqual(await fresh.search(A.client, "nowhere_100%"), [], "% and _ are just characters");
-  assert.deepEqual(await fresh.search(A.client, "artifact"), [], "a file's name isn't a word in it");
-  assert.deepEqual(await fresh.search(A.client, "createdAt"), [], "nor a key in its JSON");
-  assert.deepEqual(await fresh.search(A.client, "sh*t"), [], "* is just a character");
+  const ids = async (who, q) => (await fresh.search(who.client, q, { user: who.user })).results.map((r) => r.id);
+  assert.deepEqual(await ids(A, "ship it"), [doc.id], "every word, in any of its files");
+  assert.deepEqual(await ids(B, "ship"), [], "never someone else's");
+  assert.deepEqual(await ids(A, "nowhere_100%"), [], "% and _ are just characters");
+  assert.deepEqual(await ids(A, "artifact"), [], "a file's name isn't a word in it");
+  assert.deepEqual(await ids(A, "createdAt"), [], "nor a key in its JSON");
+  assert.deepEqual(await ids(A, "sh*t"), [], "* is just a character");
   // A design's card from before pen strokes were drawn on cards (no v) is worked out again, once.
   await admin.from("renders").update({ card: { preview: { boxes: [] }, thumbnail: null } }).eq("id", design.id);
   const again = (await fresh.list(A.client, A.user)).find((r) => r.id === design.id);
