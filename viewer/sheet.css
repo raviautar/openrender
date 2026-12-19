@@ -226,6 +226,9 @@ body.chat-open .sx-pivot { right: 374px; }
 .sx-pop .sx-list { max-height: min(60vh, 520px); overflow: auto; }
 .sx-pop button .hint { white-space: nowrap; }
 .sx-cc { grid-template-columns: repeat(9, 28px); }
+/* a swatch is a square, not a menu's row with its padding */
+.menu .cc { width: 28px; height: 28px; min-height: 0; padding: 0; justify-content: center; }
+@media (pointer: coarse) { .sx-cc { grid-template-columns: repeat(9, 34px); } .menu .cc { width: 34px; height: 34px; } .menu .cc span { width: 26px; height: 26px; } }
 .sx-colors .cc span, .sx-cf .cc span, .sx-borders .cc span { display: grid; place-items: center; }
 .sx-bgrid { display: grid; grid-template-columns: repeat(4, 32px); gap: 4px; padding: 4px; }
 .sx-bgrid .icon-btn { width: 32px; height: 32px; }

@@ -114,3 +114,16 @@ test("a chart's names under its bars don't run into each other", () => {
   for (let i = 1; i < narrow.length; i++) assert.ok(narrow[i][0] - narrow[i - 1][0] > (narrow[i][1].length + narrow[i - 1][1].length) / 2 * 5.5, JSON.stringify(narrow));
   assert.equal(names(700).length, 6, "all of them where they fit");
 });
+
+test("with something to undo, Undo is the first row of ···", () => {
+  bars();
+  let undone = 0;
+  const h = { canUndo: false, canRedo: false, undo: () => { undone++; } };
+  assert.ok(!foldedItems(document, h).some((r) => r.label === "Undo"));
+  h.canUndo = true;
+  const rows = foldedItems(document, h);
+  assert.equal(rows[0].label, "Undo");
+  rows[0].onSelect();
+  assert.equal(undone, 1);
+  assert.equal(foldedItems(document, { ...h, canRedo: true })[1].label, "Redo");
+});

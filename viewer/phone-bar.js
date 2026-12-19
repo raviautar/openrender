@@ -23,8 +23,12 @@ const FOLDED = [
 ];
 
 // The rows ··· starts with. shown: whether a button is there for this render at all (its own hidden attribute).
-export function foldedItems(doc = document) {
+export function foldedItems(doc = document, history = null) {
   const out = [];
+  // No ⌘Z on a phone, and Edit › Undo is a menu in a menu: with something to undo, it's the first row.
+  if (history?.canUndo) out.push({ label: "Undo", icon: "undo", onSelect: () => history.undo() });
+  if (history?.canRedo) out.push({ label: "Redo", icon: "redo", onSelect: () => history.redo() });
+  if (out.length) out.push("-");
   const app = doc.documentElement.classList.contains("in-app");      // the app has its own comments list
   for (const [sel, label, icon] of FOLDED) {
     if (app && sel.includes("comments")) continue;
@@ -36,7 +40,7 @@ export function foldedItems(doc = document) {
   return out;
 }
 
-export function initPhoneBar({ win = window, doc = document, sheet = false } = {}) {
+export function initPhoneBar({ win = window, doc = document, sheet = false, history = () => null } = {}) {
   const top = doc.querySelector(".topbar"), sub = doc.querySelector(".subbar");
   if (!top || !sub || !win.matchMedia) return null;
   const q = win.matchMedia(PHONE), root = doc.documentElement;
@@ -56,7 +60,7 @@ export function initPhoneBar({ win = window, doc = document, sheet = false } = {
       top.insertBefore(more, place.more?.parentNode === top ? place.more : null);
       place.pages.insertBefore(pages, place.pages.firstChild);
     }
-    setMenuExtras(on ? (anchor) => (anchor?.id === "more-btn" ? foldedItems(doc) : null) : null);
+    setMenuExtras(on ? (anchor) => (anchor?.id === "more-btn" ? foldedItems(doc, history()) : null) : null);
   }
   // On a kind with pages a tap on the name shows them (renaming is under ···).
   name.addEventListener("click", (e) => {

@@ -455,7 +455,7 @@ function renderSystem() {
 
 function bindBar() {
   alsoNew(() => ["-", systemItem(), "-", ...importItems()]);
-  initPhoneBar({ sheet: A.type === "sheet" });
+  initPhoneBar({ sheet: A.type === "sheet", history: () => design?.history });
   bindPalette(() => ({ here: A.id }));
   $("[data-home]").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="jump-btn" aria-label="Search every render" aria-haspopup="dialog" data-tip="Search every render  ${K("⌘K")}">${icon("search", 16)}</button>`);
   $("#jump-btn").addEventListener("click", () => openPalette({ here: A.id }));
