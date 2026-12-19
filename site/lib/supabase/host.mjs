@@ -1561,7 +1561,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const p of people.values()) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); }
     if (anon) await anon.close?.();
     people.clear();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    // (a browser an export started may still be writing its own folder as it closes)
+    fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     kept.clear();
     keptSize = 0;
   }
