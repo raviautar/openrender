@@ -55,3 +55,9 @@ test("a chart's own settings last: hidden data shown, stacked to 100%, to Excel 
   applySheetOps(m, [{ op: "chart.update", chart: "c1", hidden: false, stacked: true }]);
   assert.deepEqual([m.sheets.s1.charts[0].stacked, m.sheets.s1.charts[0].hidden], [true, undefined]);
 });
+
+test("the key of a scatter lists its series, not its x", () => {
+  const m = sheet([["Weight", "Price", "Cost"], [1, 10, 5], [2, 20, 8], [3, 30, 9]]), ch = { range: "A1:C4", type: "scatter" };
+  const words = [...chartSvg(ch, data(m, ch), { w: 500, h: 300 }).matchAll(/<rect[^>]*fill="(#\w+)"\/><text[^>]*>([^<]+)</g)].map((x) => x[2]);
+  assert.deepEqual(words, ["Price", "Cost"]);
+});

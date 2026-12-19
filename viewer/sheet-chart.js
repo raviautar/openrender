@@ -203,7 +203,7 @@ const LEGEND_LINE = 16;
 export function chartSvg(chart, d, o) {
   if (!d.series.length) return drawChart(chart, { ...d, empty: emptyWords(chart, d) }, o);
   const w = Number(o.w) > 0 ? Number(o.w) : 400, h = Number(o.h) > 0 ? Number(o.h) : 240;
-  const pie = chart.type === "pie", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]);
+  const pie = chart.type === "pie", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0);      // a scatter's x is no series; the others keep their colours
   if (chart.legend === false || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
   const lines = legendLines(names, w, h), room = 8 + lines.length * LEGEND_LINE;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
