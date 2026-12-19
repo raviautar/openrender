@@ -54,8 +54,8 @@ Start with `<meta name="dash-one-writer">`. One writer per part: words you know 
 Scripts get `d3` and `dash`:
 
 - `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error.
-- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out a value once per change of its inputs; `dash.data(id)` reads it like a dataset, and Sources lists it with its code. Put every number you work out in a calc, not inline in a drawing.
-- `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows.
+- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out a value once per change of its inputs, and of the filters when `fn` reads `dash.params()`; `dash.data(id)` reads it like a dataset, and Sources lists it with its code. Put every number you work out in a calc, not inline in a drawing.
+- `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
 - `dash.onData(fn)` runs before the drawings on every load. `dash.colors` is the look's eight chart colours as `var(--dash-chart-N)`.
 - `dash.params()`, `dash.setParams({region: "APAC"})`, `dash.resetParams()` read and set filters; the sources that use them run again. `dash.refresh(id)` loads a source again. `dash.setLink(name)` sets the part a link points at.
@@ -85,11 +85,15 @@ Mark every number the page shows, or the check can't test it:
 
 - A figure: `data-source="sales" data-field="amount"`, plus `data-row="0"` or `data-where="region=EMEA"` to name the row. A calc's figure needs only `data-source="total"`.
 - A chart: `data-source` on its container.
-- A table: `data-source` and `data-row-key="region"` on the `<table>`, `data-field` on each `<th>`. The cells are marked for you.
+- A table: `data-source` and `data-row-key="region"` on the `<table>`, `data-field` on each `<th>`. The cells are marked for you. When a row doesn't show its key, or shows another name for it, put it on the `<tr>`: `data-key="EMEA"`.
 - `data-embeddable` and an `id` on a card lets another artifact show that card alone by `#id`.
 - `class="dash-skeleton"` on a mark shows a placeholder until its data loads.
 
-The check compares each marked figure with its data, allowing rounding, thousands separators, percentages and dates written another way, and reports a figure that disagrees with where it is.
+The check compares each marked figure with its data and reports one that disagrees, with where it is. Rounding, units, currencies, arrows, brackets for a minus, short forms (1.2M, €3 mln) and dates written another way all pass. To keep it right:
+
+- A percentage is a share of 1 (0.34 shows as 34%). A column in percents needs a value past 1 or a name that says so (`growth_pct`).
+- In `1.234` the page's `lang` says whether that is a thousand, so set it in `dash/meta` when the page isn't in English.
+- A figure left blank or at "—" while its data has a value is reported.
 
 ## The shape of a dashboard
 

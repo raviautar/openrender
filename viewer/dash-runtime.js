@@ -6,7 +6,8 @@
 // The page's scripts get, as on Claude:
 //   dash.data(id)                 {status: ok | loading | error | missing, data, columns, message, refreshing, truncated, meta}
 //   dash.onData(fn)               runs before the drawings on every load
-//   dash.calc(id, {inputs, fn, title, description})     a worked-out value, listed in Sources with its code
+//   dash.calc(id, {inputs, fn, title, description})     a worked-out value, listed in Sources with its code; runs again
+//                                                       when its inputs change, or the filters its fn reads
 //   dash.loader(id, {description, fn})                  makes rows of an answer that isn't rows
 //   dash.draw(name, fn | {mount, update, unmount})      fills each data-draw="name"; reruns on data, filters, the
 //                                                       page's width and the element's own width
@@ -300,41 +301,96 @@
   }
 
   function rowsOf(r) { return r && r.status === "ok" ? (Array.isArray(r.data) ? r.data : r.data && typeof r.data === "object" ? [r.data] : []) : []; }
+  // A value in data-where or data-key may be percent-encoded, or written as it is ("100% cotton").
+  const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+  // region=EMEA;year=2026 as [["region", "EMEA"], ["year", "2026"]]; a ; or & with no name= after it is part of the value (R&D)
+  const whereOfRow = (where) => where.split(/[;&](?=[^=;&]+=)/).map((p) => { const k = p.indexOf("="); return k > 0 ? [p.slice(0, k).trim(), p.slice(k + 1).trim()] : null; }).filter(Boolean);
   function rowIndex(el, rows) {
     const where = el.getAttribute("data-where"), row = el.getAttribute("data-row");
     if (row != null && row !== "") { const i = Number(row); return Number.isInteger(i) && i >= 0 && i < rows.length ? i : -1; }
     if (where) {
-      const conds = where.split(/[;&]/).map((p) => { const k = p.indexOf("="); return k > 0 ? [p.slice(0, k).trim(), decodeURIComponent(p.slice(k + 1).trim())] : null; }).filter(Boolean);
-      return rows.findIndex((r) => conds.every(([c, v]) => String(r[c] ?? "") === v));
+      const conds = whereOfRow(where);
+      return rows.findIndex((r) => conds.every(([c, v]) => { const x = String(r[c] ?? "").trim(); return x === v || x === decoded(v); }));
     }
     return rows.length === 1 ? 0 : -1;
   }
   const isFigure = (el) => el.hasAttribute("data-field") || (!["TABLE", "TBODY", "THEAD", "TR", "UL", "OL", "SELECT", "svg"].includes(el.tagName) && !el.querySelector("svg, canvas, table, div, p, li, tr"));
 
-  // A marked table's cells: each <td> under a <th data-field> in a row whose key matches one row of the data.
-  const tableCells = new WeakMap();   // td -> {source, field, row, key}
+  // A marked table's cells: each <td> under a <th data-field> in a row whose key is one row's of the data, as the data
+  // has it or as a person reads it (Mar 5, 2024). Rows that share a key are told apart by what their cells show.
+  const tableCells = new WeakMap();   // td -> {source, field, row, key, th}
+  const TWINS = 200;                  // rows of one key looked through for a match
+  const keyText = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+  // The rows of a source by key, one lookup per redraw: take(key, cells) gives the row a table's row shows, or -1.
+  function rowFinder(rows, keyCols) {
+    const byKey = new Map();
+    const add = (k, i) => { const l = byKey.get(k); if (l) l.push(i); else byKey.set(k, [i]); };
+    rows.forEach((r, i) => add(JSON.stringify(keyCols.map((k) => keyText(r && r[k]))), i));
+    // A key written another way than the data's: the row after the last one found, else every row that reads the same,
+    // as far as the looks go.
+    let last = -1, looks = 200000;
+    const reads = (key, i) => rows[i] && keyCols.every((k, j) => agrees(key[j], rows[i][k]));
+    // a key that shows a day looks only at the rows of that day and month
+    const days = new Map();   // key column -> "month-day" -> rows
+    const onDay = (key) => {
+      const j = key.findIndex((k) => { const r = readDates(clean(k)); return r && r.dates.every((c) => c.m && c.d); });
+      if (j < 0) return null;
+      let by = days.get(j);
+      if (!by) {
+        days.set(j, (by = new Map()));
+        rows.forEach((r, i) => { for (const at of new Set(daysOf(r && r[keyCols[j]]).map((c) => `${c.m}-${c.d ?? 1}`))) { const l = by.get(at); if (l) l.push(i); else by.set(at, [i]); } });
+      }
+      return [...new Set(readDates(clean(key[j])).dates.flatMap((c) => c.d.flatMap((d) => by.get(`${c.m}-${d}`) || [])))].sort((a, b) => a - b);
+    };
+    const asRead = (key) => { const from = onDay(key), n = from ? from.length : rows.length, l = []; for (let k = 0; k < n && looks-- > 0; k++) { const i = from ? from[k] : k; if (reads(key, i)) l.push(i); } return l; };
+    return (keys, fit) => {
+      const whole = keys.filter((key) => key.length && key.every((k) => k != null)).map((key) => key.map(keyText)), id = (key) => JSON.stringify(key);
+      let left = whole.map((key) => byKey.get(id(key))).find((l) => l && l.length);
+      if (!left) for (const key of whole) {
+        for (const i of [last + 1, last - 1]) if (reads(key, i) && fit(rows[i]) === Infinity) return (last = i);
+        if (!byKey.has(id(key))) byKey.set(id(key), asRead(key));
+        if ((left = byKey.get(id(key))).length) break;
+      }
+      if (!left || !left.length) return -1;
+      if (left.length === 1) return (last = left[0]);
+      let best = 0, most = -1;
+      const near = Math.min(left.length, TWINS);
+      for (let k = 0; k < near; k++) { const n = fit(rows[left[k]]); if (n > most) { most = n; best = k; } if (n === Infinity) break; }
+      if (most !== Infinity && left.length > TWINS) return -1;
+      return (last = left.splice(best, 1)[0]);   // the next row of this key is another one
+    };
+  }
   function markTables() {
     for (const t of document.querySelectorAll("#dash-root table[data-source]")) {
       if (!visible(t)) continue;
       const src = sourceOf(t);
       const keyCols = (t.getAttribute("data-row-key") || "").split(",").map((s) => s.trim()).filter(Boolean);
       const heads = Array.from(t.querySelectorAll("thead th, tr:first-child th"));
-      const fields = heads.map((th) => ({ field: th.getAttribute("data-field"), source: th.getAttribute("data-source") || src }));
-      const base = rowsOf(data(src));
+      const fields = heads.map((th) => ({ th, field: th.getAttribute("data-field"), source: th.getAttribute("data-source") || src }));
+      const found = new Map();   // source -> {rows, take}
+      const finder = (source) => { let f = found.get(source); if (!f) { const rows = rowsOf(data(source)); found.set(source, (f = { rows, take: keyCols.length ? rowFinder(rows, keyCols) : () => -1 })); } return f; };
       for (const tr of t.querySelectorAll("tbody tr")) {
         const cells = Array.from(tr.children);
-        let key;
-        if (tr.hasAttribute("data-key")) key = tr.getAttribute("data-key").split(",").map((s) => decodeURIComponent(s));
-        else key = keyCols.map((k) => { const i = fields.findIndex((f) => f.field === k); return i >= 0 && cells[i] ? cells[i].textContent.trim() : null; });
-        const match = (rows) => keyCols.length ? rows.findIndex((r) => keyCols.every((k, j) => key[j] != null && String(r[k] ?? "") === key[j])) : -1;
+        const attr = tr.getAttribute("data-key");
+        const keys = attr == null ? [keyCols.map((k) => { const i = fields.findIndex((f) => f.field === k); return i >= 0 && cells[i] ? cells[i].textContent.trim() : null; })]
+          : keyCols.length === 1 ? [[attr], [decoded(attr)]] : [attr.split(","), attr.split(",").map(decoded)].filter((k) => k.length === keyCols.length);
+        const rowIn = new Map();   // source -> the row this table row shows
+        const marked = cells.map((td, i) => { const f = fields[i]; return f && f.field && td.tagName === "TD" ? f : null; });
+        const rowFor = (source) => {
+          if (!rowIn.has(source)) {
+            const { rows, take } = finder(source);
+            const its = cells.filter((td, i) => marked[i] && marked[i].source === source).map((td) => [td, fields[cells.indexOf(td)]]);
+            rowIn.set(source, take(keys, (row) => { const n = its.filter(([td, f]) => blankIsDrawn(td) || fits(td, shownOf(td), row[f.field], { rows, source, field: f.field, th: f.th })).length; return n === its.length ? Infinity : n; }));
+          }
+          return rowIn.get(source);
+        };
         cells.forEach((td, i) => {
-          const f = fields[i];
-          if (!f || !f.field || td.tagName !== "TD") { td.removeAttribute("data-oa-field"); return; }
-          const rows = f.source === src ? base : rowsOf(data(f.source));
-          const idx = match(rows);
+          const f = marked[i];
+          if (!f) { td.removeAttribute("data-oa-field"); return; }
+          const idx = rowFor(f.source);
           if (idx < 0) { td.removeAttribute("data-oa-field"); tableCells.delete(td); return; }
           td.setAttribute("data-oa-field", f.field);
-          tableCells.set(td, { source: f.source, field: f.field, row: idx, key });
+          tableCells.set(td, { source: f.source, field: f.field, row: idx, key: keys[keys.length - 1], th: f.th });
         });
       }
     }
@@ -526,42 +582,444 @@
     settleTimer = setTimeout(() => { if (busy()) { settleSoon(); return; } report(); }, 350);
   }
 
-  function num(s) {
-    let t = String(s).replace(/\u2212/g, "-").replace(/[\s,$€£¥]/g, "");
-    let mult = 1;
-    const m = /^(-?\(?[-+]?\d*\.?\d+(?:e[-+]?\d+)?)\)?([kmbt]|%)?$/i.exec(t);
+  // ---------------------------------------------------------------- reading what a figure shows
+
+  // A figure agrees with its data when a common way of reading it gives the data's value, as precisely as it is shown.
+  // readNumbers and readDates turn a text into the ways it can be read; where a form leaves two open (1.234, 500m,
+  // 3/5/2024) either may match, unless the language of the page and the browser settles it.
+
+  // One spelling for look-alikes: plain spaces and digits, - for every dash but the long one, ' for every apostrophe;
+  // the marks that only set the writing direction go.
+  const clean = (s) => String(s).normalize("NFKC").replace(/[\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\u066a/g, "%").replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) & 15)).replace(/\u066c/g, ",").replace(/\u066b/g, ".")
+    .replace(/[\u2010-\u2013\u2212]/g, "-").replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\s+/g, " ").trim();
+  const NONE = /^(?:[-—]*|n\/a|n\.?a\.?|none|unknown|no data|not available)$/i;
+  const ZERO = /^(?:[-—]+|none|nil|zero|no\b.*)$/i;
+  const JUNK = /\bNaN\b|\bundefined\b|\bInfinity\b|\[object |Invalid Date|^null$/;
+
+  // Reading needs a pattern that looks back. A browser without it draws the page all the same, and says no figure is wrong.
+  let READS = true;
+  const rx = (source, flags) => { try { return new RegExp(source, flags); } catch { READS = false; return null; } };
+
+  // What a text was read as is kept: a table shows the same texts again on every run.
+  const kept = (fn) => { const m = new Map(); return (s) => { let v = m.get(s); if (v === undefined) { if (m.size > 20000) m.clear(); m.set(s, (v = fn(s))); } return v; }; };
+
+  // What the page's language and the browser's bring: whether a comma can be the decimal sign, the short words for
+  // thousands and millions, and the names of months and weekdays. A page that names no language leaves the comma open.
+  let LANG = null;
+  function lang() {
+    if (LANG) return LANG;
+    const page = document.documentElement.getAttribute("lang"), list = [...new Set([page, window.navigator && window.navigator.language].filter(Boolean))];
+    LANG = { list, comma: !list.length, scales: new Map(), months: new Map(), days: new Map() };
+    const word = (s) => clean(s).toLowerCase().replace(/[.\u0970]$/, "");
+    const name = (map, s, i) => { const w = word(s); if (w && !/\d/.test(w) && !map.has(w)) map.set(w, i); };
+    for (const l of new Set(["en", ...list])) {
+      try {
+        const part = (parts, type) => { const p = parts.find((x) => x.type === type); return p ? p.value : ""; };
+        if (part(new Intl.NumberFormat(l).formatToParts(1.5), "decimal") === ",") LANG.comma = true;
+        for (const compactDisplay of ["short", "long"]) {
+          const nf = new Intl.NumberFormat(l, { notation: "compact", compactDisplay });
+          // 1, 1.5, 2 and 5 of each, as the word changes with the number
+          for (let e = 3; e < 15; e++) for (const k of [1, 1.5, 2, 5]) {
+            const parts = nf.formatToParts(k * 10 ** e), w = word(part(parts, "compact")), n = Number(clean(`${part(parts, "integer")}.${part(parts, "fraction") || 0}`));
+            if (!w || !n) continue;
+            const by = Math.round((k * 10 ** e) / n), all = LANG.scales.get(w) || [];
+            if (!all.includes(by)) LANG.scales.set(w, [...all, by]);
+          }
+        }
+        for (const style of ["long", "short"]) {
+          const months = [{}, { day: "numeric" }, { year: "numeric" }].map((o) => new Intl.DateTimeFormat(l, { ...o, month: style, timeZone: "UTC" })), day = new Intl.DateTimeFormat(l, { weekday: style, timeZone: "UTC" });
+          for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(2023, i, 2)); for (const f of months) name(LANG.months, part(f.formatToParts(d), "month"), i + 1); }
+          for (let i = 0; i < 7; i++) name(LANG.days, day.format(new Date(Date.UTC(2023, 0, 1 + i))), i);
+        }
+      } catch {}
+    }
+    LANG.months.set("sept", 9);
+    const any = (m) => [...m.keys()].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    LANG.M = `(?<!\\p{L})(${any(LANG.months)})(?!\\p{L})\\.?`;
+    LANG.W = rx(`(?<![\\p{L}\\d])(${any(LANG.days)})(?!\\p{L})\\.?,?`, "u");
+    return LANG;
+  }
+
+  // ---------- numbers
+
+  // What the word after a number multiplies it by. 1 beside another factor: the data may hold the number as shown
+  // (12 min in minutes, in seconds or in hours).
+  const SCALES = {
+    k: 1e3, K: 1e3, M: 1e6, B: 1e9, b: 1e9, G: 1e9, T: 1e12, P: 1e15, E: 1e18, "μ": 1e-6, n: 1e-9,
+    thousand: 1e3, thousands: 1e3, tsd: 1e3, million: 1e6, millions: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, billion: 1e9, billions: 1e9, bn: 1e9, mrd: 1e9, mld: 1e9, md: 1e9,
+    trillion: 1e12, trillions: 1e12, tn: 1e12, trn: 1e12, lakh: 1e5, lac: 1e5, lakhs: 1e5, cr: 1e7, crore: 1e7, crores: 1e7,
+  };
+  const TIMES = { ms: 1e-3, s: 1, sec: 1, secs: 1, second: 1, seconds: 1, m: 60, min: 60, mins: 60, minute: 60, minutes: 60, h: 3600, hr: 3600, hrs: 3600, hour: 3600, hours: 3600, d: 86400, day: 86400, days: 86400, w: 604800, wk: 604800, week: 604800, weeks: 604800 };
+  const PREFIX = { k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, m: 1e-3, c: 1e-2, "μ": 1e-6 };
+  const SI = /^([kKMGTPmcμ])(i?B|b|bit|bps|Wh?|Hz|g|m|L|l|V|J|A|t|cal|Pa)$/;
+  // {by: factors, size, pct, length read} of the unit a text starts with, or null
+  function unitOf(text, money) {
+    const skip = /^\s*(?:in\s+)?(?:\p{Sc}\s*)?/u.exec(text)[0].length, rest = text.slice(skip);
+    const at = (by, n, more = {}) => ({ by, length: skip + n, ...more });
+    let m;
+    if ((m = /^(?:%|percent\b|per cent\b|pct\b|procent\b|prozent\b)(?!\s*-?points?)/i.exec(rest))) return at([0.01], m[0].length, { pct: true });
+    if ((m = /^‰/.exec(rest))) return at([1e-3, 1], 1);
+    if ((m = /^(?:pp|ppts?|p\.p\.|pts?|(?:%|percentage)\s*-?points?|points?)(?!\p{L})/iu.exec(rest))) return at([1, 0.01], m[0].length);
+    if ((m = /^(?:bps?|basis points?)(?!\p{L})/iu.exec(rest))) return at([1, 1e-4], m[0].length);
+    m = /^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)?/u.exec(rest);
     if (!m) return null;
-    t = m[1].replace(/[()]/g, "");
-    if (m[2]) { const u = m[2].toLowerCase(); mult = u === "k" ? 1e3 : u === "m" ? 1e6 : u === "b" ? 1e9 : u === "t" ? 1e12 : u === "%" ? 0.01 : 1; }
-    const v = parseFloat(t);
-    if (!isFinite(v)) return null;
-    const dec = (t.split(".")[1] || "").replace(/e.*/i, "").length;
-    return { v: v * mult, tol: (0.5 * Math.pow(10, -dec)) * mult, pct: m[2] === "%", raw: v };
-  }
-  function agrees(shown, value) {
-    if (value == null || value === "") return shown === "—" || shown === "" || /^(n\/a|none|–|-)$/i.test(shown);
-    const sv = String(value).trim();
-    if (shown === sv || shown.toLowerCase() === sv.toLowerCase()) return true;
-    const a = num(shown), b = typeof value === "number" ? { v: value } : num(sv);
-    if (a && b) {
-      if (Math.abs(a.v - b.v) <= a.tol + 1e-9 * Math.abs(b.v)) return true;
-      if (a.pct && Math.abs(a.raw - b.v) <= a.tol * 100 + 1e-9) return true;
-      return false;
+    const { scales } = lang();
+    for (const w of [m[0], m[0].split(" ")[0]]) {
+      const low = w.toLowerCase(), own = scales.get(low) || [], size = (by, ...also) => at([by, ...also, ...own], w.length, { size: by });
+      if (w === "m") return money ? size(1e6, 1e-3) : size(1e6, 1e-3, 1, ...per(60));
+      if (low === "mm") return money ? size(1e6) : at([1, 1e-3], 2);
+      if (w === "t") return money ? size(1e12) : size(1e12, 1);
+      if (w === "L") return money ? size(1e5) : size(1e5, 1);
+      if (w === "p") return size(1e-12, 1);
+      if (Object.hasOwn(SCALES, w)) return size(SCALES[w]);
+      if (Object.hasOwn(TIMES, low)) return at([1, ...per(TIMES[low])], w.length);
+      if (w.length > 1 && Object.hasOwn(SCALES, low)) return size(SCALES[low]);
+      const by = /^([kmgtp])i?b$/i.exec(w);
+      if (by) { const e = "kmgtp".indexOf(by[1].toLowerCase()) + 1; return at([1, 1e3 ** e, 1024 ** e], w.length); }
+      const si = SI.exec(w);
+      if (si) return at([1, PREFIX[si[1]]], w.length);
+      if (own.length) return size(own[0]);
     }
-    const lo = shown.toLowerCase(), lv = sv.toLowerCase();
-    const dateish = (s) => /\d{4}-\d{1,2}-\d{1,2}|[A-Za-z]{3,}\.? \d{1,2}\b|\b\d{1,2} [A-Za-z]{3,}/.test(s);
-    if (dateish(shown) && dateish(sv)) {
-      // a date printed another way: the same day (and the same year when the page shows one)
-      const da = new Date(shown), dv = new Date(/^\d{4}-\d\d-\d\d$/.test(sv) ? sv + "T00:00:00Z" : sv);
-      if (!isNaN(da) && !isNaN(dv)) {
-        const ys = /\b\d{4}\b/.test(shown);
-        const same = (x, y) => x.getMonth() === y.getUTCMonth() && x.getDate() === y.getUTCDate() || x.getUTCMonth() === y.getUTCMonth() && x.getUTCDate() === y.getUTCDate();
-        return same(da, dv) && (!ys || da.getFullYear() === dv.getUTCFullYear() || da.getUTCFullYear() === dv.getUTCFullYear());
+    // a language that writes no space after it: 1.2万円
+    const run = /^[\u3000-\u9fff\uac00-\ud7af]/.test(rest) && [...scales.keys()].find((w) => rest.startsWith(w));
+    return run ? at(scales.get(run), run.length, { size: scales.get(run)[0] }) : null;
+  }
+  // a time in seconds, as data in milliseconds, seconds, minutes, hours or days would have it
+  function per(sec) { return [1e-3, 1, 60, 3600, 86400].map((u) => sec / u); }
+
+  // The values the digits can stand for: [{n, half}], half being half of the last place shown.
+  function amounts(body, comma) {
+    const [num, exp = "0"] = body.toLowerCase().split("e"), spaced = /[ '_]/.test(num), b = num.replace(/[ '_]/g, "");
+    const value = (int, frac) => ({ n: Number(`${int.replace(/[.,]/g, "") || 0}.${frac || 0}e${exp}`), half: 0.5 * 10 ** (Number(exp) - frac.length) });
+    const seps = b.match(/[.,]/g) || [];
+    if (!seps.length) return [value(b, "")];
+    const last = seps[seps.length - 1], i = b.lastIndexOf(last), int = b.slice(0, i), frac = b.slice(i + 1);
+    const grouped = (t) => /^\d{1,3}(?:[.,]\d{2,3})*[.,]\d{3}$/.test(t);
+    if (seps.some((c) => c !== last)) return seps.filter((c) => c === last).length === 1 && grouped(int) ? [value(int, frac)] : [];
+    if (seps.length > 1) return grouped(b) ? [value(b, "")] : [];
+    if (spaced || frac.length !== 3 || !/^[1-9]\d{0,2}$/.test(int)) return [value(int, frac)];
+    // 1,234 or 1.234: a thousand or a decimal. English reads the comma as thousands, and so does d3.format on any page.
+    const both = [value(b, ""), value(int, frac)];
+    return comma ? both : [both[last === "," ? 0 : 1]];
+  }
+
+  const FIGURE = rx(String.raw`(?<![\d.,])(?:\d{1,3}(?:[ '_]\d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)*|[.,]\d+)(?:e[+-]?\d+(?![\p{L}\d]))?`, "giu");
+  const MONEY = rx(String.raw`(?:(?<!\p{L})[A-Z]{0,3}\p{Sc}|(?<!\p{L})(?:[A-Z]{3}|Rs\.?|[Kk]r\.?|Fr\.?|R|zł))\s*$`, "u");
+  const LESS = rx(String.raw`(?<!\p{L})(?:down|lower|fewer|less|below|under|behind|fell|drop|dropped|decrease|decreased|decline|declined|loss|lost|short|minus|minder|lager|omlaag|gedaald|weniger|niedriger|gesunken|moins|baisse|menos|baja)(?!\p{L})`, "iu");
+  const ABOUT = rx(String.raw`(?:[~≈≃]|(?<!\p{L})(?:about|around|roughly|approx\.?|circa|ca\.?|ongeveer|rond|etwa|rund|environ))\s*$`, "iu");
+  const OVER = rx(String.raw`(?:[>≥]|(?<!\p{L})(?:over|more than|at least|above))\s*$`, "iu");
+  const UNDER = rx(String.raw`(?:[<≤]|(?<!\p{L})(?:under|less than|nearly|almost|below|up to))\s*$`, "iu");
+
+  // The number a text shows: its first, past labels like Q3 and "Week 12:". Each reading is {amounts, signs, by, pct,
+  // size, lo, hi, alone}: lo and hi are how far below and above what is shown the value may be, alone that the text
+  // holds nothing but the number, its sign, currency and unit.
+  function readNumber(t, comma) {
+    const all = [...t.matchAll(FIGURE)];
+    if (!all.length) return null;
+    const label = (m) => { const b = t.slice(0, m.index); return /\p{L}-?$/u.test(b) && !MONEY.test(b); };
+    const m = all.find((x) => !label(x)) || all[0];
+    const ns = amounts(m[0], comma || /^,-/.test(t.slice(m.index + m[0].length)));   // 1.234,- is a whole amount
+    if (!ns.length) return null;
+    let pre = t.slice(0, m.index), post = t.slice(m.index + m[0].length), money = /^\s*(?:\p{Sc}|(?:EUR|USD|GBP|CHF|kr|zł)(?!\p{L}))/u.test(post);
+    const only = all.length === 1;
+    const sign = /([-+±])(\s*)$/;
+    let sg = sign.exec(pre);
+    if (sg) pre = pre.slice(0, sg.index);
+    if (MONEY.test(pre)) { money = true; pre = pre.replace(MONEY, ""); if (!sg && (sg = sign.exec(pre))) pre = pre.slice(0, sg.index); }
+    // %45, as Turkish writes it
+    const ahead = /%\s*$/.test(pre) && !/\d\s*%\s*$/.test(pre), unit = ahead ? { by: [0.01], length: 0, pct: true } : unitOf(post, money);
+    if (ahead) { pre = pre.replace(/%\s*$/, ""); if (!sg && (sg = sign.exec(pre))) pre = pre.slice(0, sg.index); }
+    post = post.slice(unit ? unit.length : 0);
+    let signs = [1];
+    const inside = /\(\s*$/.test(pre) && /^[^()\d]*\)/.test(post);
+    if (sg) {
+      if (sg[1] === "-") signs = /[\p{L}\d]$/u.test(pre) ? [1] : sg[2] && pre.trim() ? [1, -1] : [-1];
+    } else if (inside) {
+      // brackets are a minus in accounts, and just brackets round a count or a share
+      const before = pre.replace(/\(\s*$/, "").replace(MONEY, "").trim();
+      signs = before || unit?.pct || (!money && !/\D/.test(m[0])) ? [1, -1] : [-1];
+      if (!before && MONEY.test(pre.replace(/\(\s*$/, ""))) signs = [-1];
+    } else if (/[▼↓⬇↘🔻]/u.test(pre) || (only && /[▼↓⬇↘🔻]/u.test(post))) signs = [-1];
+    else if (/[▾]/.test(t) || LESS.test(t)) signs = [1, -1];
+    // a round number after "about" or "over", or before a +, is right to its last digit that isn't 0
+    const digits = /[.,]/.test(m[0]) && ns[0].half < 0.5 ? 0 : (/0*$/.exec(m[0].replace(/\D/g, ""))[0].length);
+    const near = ABOUT.test(pre), over = OVER.test(pre) || /^\s*\+(?!\s*\d)/.test(post), under = UNDER.test(pre);
+    // 120k can be 123,456 to two figures, as d3's .2s has it
+    const whole = String(Math.round(ns[0].n)).length, figures = unit && unit.size >= 1e3 && ns[0].half === 0.5 ? Math.max(0, Math.min(digits, whole - 2)) : 0;
+    const room = ns.map(({ n, half: last }) => {
+      const half = last * 10 ** figures; const step = 2 * last * 10 ** (n ? digits : 0);
+      return { n, lo: under ? step : near ? step / 2 : half, hi: over ? step : near ? step / 2 : half };
+    });
+    const left = (pre + post).replace(/[()▲▼△↑↓⬆⬇↗↘🔺🔻▴▾\s.,+-]/gu, "").replace(/\p{Sc}/gu, "").replace(/^(?:EUR|USD|GBP|CHF|kr|zł)$/, "");
+    return { amounts: room, signs, by: unit ? unit.by : [1], pct: !!unit?.pct, size: unit?.size || 0, alone: only && !left };
+  }
+  const readNumbers = kept((t) => {
+    const { comma } = lang(), i = t.search(/: \S/), parts = i > 0 ? [t.slice(0, i), t.slice(i + 2)] : [t];
+    return parts.map((p) => readNumber(p, comma)).filter(Boolean);
+  });
+
+  // A length of time in parts: 1h 23m, 2 days 3 hours, 1:23:45, 3:45. {sec: the lengths it can be, step: its last part}
+  const PARTS = "(\\d+(?:\\.\\d+)?)\\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])";
+  const CLOCK = rx(String.raw`(?<![\d:])(\d+):(\d\d)(?::(\d\d)(?:\.\d+)?)?(?![\d:]|\s*[ap]\.?m)`, "i");
+  const readLength = kept((t) => {
+    const many = new RegExp(`${PARTS}(?:[\\s,]*(?:and )?${PARTS})+`, "i").exec(t);
+    if (many) {
+      const ps = [...many[0].matchAll(new RegExp(PARTS, "gi"))].map((m) => [Number(m[1]), TIMES[m[2].toLowerCase()]]);
+      return { sec: [ps.reduce((s, [n, u]) => s + n * u, 0)], step: ps[ps.length - 1][1] };
+    }
+    const c = CLOCK.exec(t);
+    if (!c) return null;
+    const [a, b, d] = [Number(c[1]), Number(c[2]), Number(c[3])];
+    return c[3] ? { sec: [a * 3600 + b * 60 + d], step: 1 } : { sec: [a * 60 + b, (a * 60 + b) * 60], step: 1 };
+  });
+
+  // The unit a field's name gives its numbers: revenue_mln, popThousands.
+  const nameUnit = kept((name) => {
+    const m = /(?:^|[^a-z])(k|thousands?|mm?|mn|mln|millions?|bn?|billions?|tn?|trillions?)(?![a-z])/.exec(name.replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase());
+    return m ? { k: 1e3, t: m[1].startsWith("th") ? 1e3 : 1e12, m: 1e6, b: 1e9 }[m[1][0]] : 0;
+  });
+
+  // Whether a number is what one of the readings says. about: {name, wide()}, wide being whether its column has values
+  // past 1: a share is kept as 0.34 or as 34, so 0.45% is right for 0.45 only where the column is in percents.
+  function isNumber(reads, value, about) {
+    const unit = about.name ? nameUnit(about.name) : 0;
+    const is = ({ n, lo, hi }, x) => { const eps = 1e-9 * Math.abs(x) + 1e-15; return x >= n - lo - eps && x <= n + hi + eps; };
+    return reads.some((r) => {
+      const by = r.pct && (Math.abs(value) >= 1 || /pct|perc/i.test(about.name || "") || (about.wide && about.wide())) ? [...r.by, 1] : r.by;
+      const values = unit && r.size >= 1e3 ? [value, value * unit] : [value];
+      return values.some((v) => by.some((f) => r.signs.some((s) => r.amounts.some((a) => is(a, (s * v) / f)))));
+    });
+  }
+
+  // ---------- dates
+
+  const civil = (y, m, d, more = {}) => ({ y, m, d, ...more });
+  const utcOf = (ms) => { const x = new Date(ms); return civil(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate(), { h: x.getUTCHours(), min: x.getUTCMinutes(), ms }); };
+  const hereOf = (ms) => { const x = new Date(ms); return civil(x.getFullYear(), x.getMonth() + 1, x.getDate(), { h: x.getHours(), min: x.getMinutes(), ms }); };
+  const weekdayOf = (c) => new Date(Date.UTC(c.y, c.m - 1, c.d)).getUTCDay();
+  // the numbers a day's week can have: ISO, and counted from the year's first Sunday or Monday
+  function weeksOf(c) {
+    const day = Math.round((Date.UTC(c.y, c.m - 1, c.d) - Date.UTC(c.y, 0, 1)) / 864e5), wd = weekdayOf(c);
+    const th = new Date(Date.UTC(c.y, c.m - 1, c.d + 3 - ((wd + 6) % 7))), iso = 1 + Math.floor((th - Date.UTC(th.getUTCFullYear(), 0, 1)) / 864e5 / 7);
+    return [iso, Math.floor((day + 7 - wd) / 7), Math.floor((day + 7 - ((wd + 6) % 7)) / 7)];
+  }
+
+  // The dates a text can be: [{y, m, d: [first, last of a range], q, w, wd, h, min, pm, ago}], with only what it shows;
+  // y under 100 is the year's last two digits. rest is what the text holds besides, loose that its form is also that of
+  // a plain number. null when it shows no date.
+  const TIME = rx(String.raw`(?<![\d:])(\d{1,2}):(\d\d)(?::\d\d(?:\.\d+)?)?\s*(?:([ap])\.?m\b\.?)?(?:\s*(?:z|utc|gmt)\b)?(?:\s*[+-]\d\d:?\d\d)?|(?<!\d)(\d{1,2})\s*([ap])\.?m\b\.?`, "");
+  const readDates = kept((text) => {
+    if (!READS) return null;
+    const { M, W, months, days } = lang();
+    let t = clean(text).toLowerCase(), m, loose = false;
+    const cut = (x) => { t = `${t.slice(0, x.index)} ${t.slice(x.index + x[0].length)}`.trim(); };
+    const also = {};
+    const DAY = 864e5, UNIT = { second: 1e3, sec: 1e3, s: 1e3, minute: 6e4, min: 6e4, m: 6e4, hour: 36e5, hr: 36e5, h: 36e5, day: DAY, d: DAY, week: 7 * DAY, w: 7 * DAY, month: 30.4 * DAY, mo: 30.4 * DAY, year: 365.25 * DAY, y: 365.25 * DAY };
+    const span = "(\\d+|an?|one)\\s*(second|sec|s|minute|min|m|hour|hr|h|day|d|week|w|month|mo|year|y)s?";
+    if ((m = new RegExp(`(?<!\\p{L})(?:${span} ago|(in) ${span}|(today|yesterday|tomorrow|just now))(?!\\p{L})`, "u").exec(t))) {
+      const n = (x) => (/^\d/.test(x) ? Number(x) : 1);
+      const ago = m[6] ? { n: { yesterday: 1, tomorrow: -1 }[m[6]] || 0, unit: m[6] === "just now" ? 6e4 : DAY } : m[3] ? { n: -n(m[4]), unit: UNIT[m[5]] } : { n: n(m[1]), unit: UNIT[m[2]] };
+      return { dates: [{ ago }], rest: "", loose: false };
+    }
+    t = t.replace(/(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]/, "$1-$2-$3").replace(/(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]/, "$1-$2").replace(/(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]/, "$1/$2").replace(/(\d)t(\d)/, "$1 $2").replace(/(\d\.) (?=\d)/g, "$1");
+    if ((m = TIME.exec(t))) {
+      also.h = Number(m[1] ?? m[4]); also.min = m[2] === undefined ? undefined : Number(m[2]);
+      if (m[3] || m[5]) also.pm = (m[3] || m[5]) === "p";
+      cut(m);
+    }
+    const first = (...res) => res.map(([re, of]) => { const x = new RegExp(re, "u").exec(t); return x && { x, of }; }).filter(Boolean).sort((a, b) => a.x.index - b.x.index)[0];
+    const n = (x) => Number(String(x).replace("'", "")), year = (x) => (x === undefined ? {} : { y: n(x) });
+    const range = (a, b) => (b === undefined ? [n(a)] : [n(a), n(b)]);
+    const TH = "(?:st|nd|rd|th|er|[.ºª])?", Y = "'?\\d{2}|\\d{4}";
+    const shapes = [
+      [["(?<!\\d)(\\d{4})([-/.])(\\d{1,2})\\2(\\d{1,2})(?!\\d)", (x) => [{ y: n(x[1]), m: n(x[3]), d: [n(x[4])] }]]],
+      [["(?<!\\d)(\\d{1,2})([-/.])(\\d{1,2})\\2(\\d{4}|\\d{2})(?!\\d)", (x) => [{ m: n(x[1]), d: [n(x[3])], y: n(x[4]) }, { d: [n(x[1])], m: n(x[3]), y: n(x[4]) }, ...(x[4].length === 2 ? [{ y: n(x[1]), m: n(x[3]), d: [n(x[4])] }] : [])]]],
+      [["(?<!\\d)(\\d{4})[\\s-]*q([1-4])(?!\\d)", (x) => [{ y: n(x[1]), q: n(x[2]) }]], [`(?<!\\p{L})q([1-4])(?!\\d)(?:[\\s,/-]*(\\d{4}|'?\\d{2})(?!\\d))?`, (x) => [{ q: n(x[1]), ...year(x[2]) }]]],
+      [["(?<!\\d)(\\d{4})[\\s-]*w(\\d{1,2})(?!\\d)", (x) => [{ y: n(x[1]), w: n(x[2]) }]], ["(?<!\\p{L})(?:week|wk|kw|w)\\s*(\\d{1,2})(?!\\d)(?:[\\s,/-]+(\\d{4}))?", (x) => [{ w: n(x[1]), ...year(x[2]) }]]],
+      [
+        [`(?<!\\d)(\\d{4})[\\s./,-]*${M}(?:[\\s./-]*(\\d{1,2})${TH}(?!\\d))?`, (x) => [{ y: n(x[1]), m: months.get(x[2]), ...(x[3] ? { d: [n(x[3])] } : {}) }]],
+        [`${M}[\\s./-]*(\\d{1,2})${TH}(?![\\d:])(?:\\s*[-—]\\s*(\\d{1,2})${TH}(?!\\d))?(?:,?\\s*('\\d{2}|\\d{4})(?!\\d))?`, (x) => [{ m: months.get(x[1]), d: range(x[2], x[3]), ...year(x[4]) }, ...(x[3] || x[4] ? [] : [{ m: months.get(x[1]), y: n(x[2]), monthly: true }])]],
+        [`${M},?(?:\\s+(?:de|of))?[\\s./-]*(\\d{4}|'\\d{2})(?!\\d)`, (x) => [{ m: months.get(x[1]), y: n(x[2]) }]],
+        [`(?<!\\d)(\\d{1,2})${TH}(?:\\s*[-—]\\s*(\\d{1,2})${TH})?(?:\\s+(?:of|de))?[\\s./-]*${M}(?:,?(?:\\s+(?:de|of))?[\\s./-]*(${Y})(?!\\d))?`, (x) => [{ d: range(x[1], x[2]), m: months.get(x[3]), ...year(x[4]) }]],
+        [M, (x) => [{ m: months.get(x[1]) }]],
+      ],
+      // 5 maart 2024 on a page that isn't in Dutch: the day and the year
+      [["(?<!\\d)(\\d{1,2})\\.?\\s+\\p{L}+\\.?\\s+(\\d{4})(?!\\d)", (x) => [{ d: [n(x[1])], y: n(x[2]) }]]],
+      [["(?<!\\d)(\\d{4})[-/.](\\d{1,2})(?![\\d])", (x) => [{ y: n(x[1]), m: n(x[2]) }]], ["(?<!\\d)(\\d{1,2})[-/.](\\d{4})(?!\\d)", (x) => [{ m: n(x[1]), y: n(x[2]) }]]],
+      [["(?<!\\d)(\\d{1,2})[-/.](\\d{1,2})\\.?(?!\\d)", (x) => ((loose = true), [{ m: n(x[1]), d: [n(x[2])] }, { d: [n(x[1])], m: n(x[2]) }])]],
+      [["(?<![\\d.,])(1[89]\\d{2}|2[01]\\d{2})(?![\\d.,]\\d|\\d)", (x) => ((loose = true), [{ y: n(x[1]) }])]],
+      [["^(\\d{1,2})(?:st|nd|rd|th|\\.)?$", (x) => ((loose = true), [{ d: [n(x[1])] }])]],
+    ];
+    let dates = [{}], weak = true;
+    for (const s of shapes) {
+      const hit = first(...s);
+      if (!hit) continue;
+      dates = hit.of(hit.x).filter((c) => (c.m === undefined || (c.m >= 1 && c.m <= 12)) && (!c.d || c.d.every((d) => d >= 1 && d <= 31)) && (c.w === undefined || c.w <= 53));
+      weak = dates.every((c) => Object.keys(c).length === 1);
+      cut(hit.x);
+      break;
+    }
+    if ((m = W.exec(t))) { also.wd = days.get(m[1]); cut(m); }
+    // a year, a month or a weekday beside digits that were not understood is not all the text says
+    if (weak && /\d/.test(t)) return null;
+    dates = dates.map((c) => ({ ...c, ...also })).filter((c) => Object.values(c).some((v) => v !== undefined));
+    return dates.length ? { dates, rest: t.replace(/[^\p{L}\p{N}]+/gu, ""), loose } : null;
+  });
+
+  // The days the data's own date stands for: one for a plain date; for a moment, its day as written, in UTC and here.
+  // null when the data holds no date.
+  const ISO = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d\d)(?::\d\d(?:\.\d+)?)?\s*(Z|UTC|GMT|[+-]\d\d(?::?\d\d)?)?)?$/i;
+  const datesIn = kept((s) => {
+    const m = ISO.exec(s);
+    if (m) {
+      const [y, mo, d, h, min] = m.slice(1, 6).map((x) => (x === undefined ? undefined : Number(x)));
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      const own = civil(y, mo, d, { h, min, ms: new Date(y, mo - 1, d, h || 0, min || 0).getTime() });
+      if (!m[6]) return [own];
+      const off = /^[+-]/.test(m[6]) ? (m[6][0] === "-" ? -1 : 1) * (Number(m[6].slice(1, 3)) * 60 + Number(m[6].slice(3).replace(":", "") || 0)) : 0;
+      const ms = Date.UTC(y, mo - 1, d, h, min) - off * 6e4;
+      return [{ ...own, ms }, utcOf(ms), hereOf(ms)];
+    }
+    if (s.length > 40) return null;
+    const r = readDates(s);
+    if (!r || r.loose || r.rest || r.dates[0].ago) return null;
+    const zoned = /(?:z|utc|gmt|[+-]\d\d:?\d\d)\)?$/i.test(s) ? Date.parse(s) : NaN;
+    return [...r.dates.flatMap((c) => {
+      const y = c.y !== undefined && c.y < 100 ? 2000 + c.y : c.y;
+      if (c.w === undefined) return [{ ...c, y, d: c.d && c.d[0], ...(c.pm === undefined ? {} : { h: (c.h % 12) + (c.pm ? 12 : 0) }) }];
+      // a week is its Monday, or the Sunday before it
+      const jan4 = new Date(Date.UTC(y || 2024, 0, 4)), mon = 4 - ((jan4.getUTCDay() + 6) % 7) + (c.w - 1) * 7;
+      return [mon, mon - 1].map((d) => { const x = new Date(Date.UTC(y || 2024, 0, d)); return { ...civil(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate()), w: c.w, wy: y }; });
+    }), ...(isNaN(zoned) ? [] : [utcOf(zoned), hereOf(zoned)])];
+  });
+  // a number that holds a date: milliseconds or seconds since 1970, 20240305, 202403; or just a month, a weekday, an hour
+  function datesOfNumber(v) {
+    const out = [], whole = Number.isInteger(v), a = Math.abs(v);
+    if (a >= 1e11 && a < 8.64e15) out.push(utcOf(v), hereOf(v));
+    else if (a >= 1e8) out.push(utcOf(v * 1e3), hereOf(v * 1e3));
+    if (whole && v >= 18000101 && v <= 21991231) out.push(civil(Math.floor(v / 1e4), Math.floor(v / 100) % 100, v % 100));
+    if (whole && v >= 180001 && v <= 219912) out.push(civil(Math.floor(v / 100), v % 100, undefined));
+    if (whole && v >= 1 && v <= 12) out.push({ m: v });
+    if (whole && v >= 0 && v <= 7) out.push({ wd: v % 7 });
+    if (whole && v >= 0 && v <= 24) out.push({ h: v % 24, min: 0 });
+    return out;
+  }
+  function daysOf(v) {
+    const time = v && typeof v.getTime === "function" ? v.getTime() : null;
+    return time !== null ? (isNaN(time) ? [] : [utcOf(time), hereOf(time)]) : typeof v === "number" ? datesOfNumber(v) : datesIn(clean(v ?? "")) || [];
+  }
+  function isDate(read, days) {
+    const same = (c, o) => {
+      if (c.ago) return o.ms !== undefined && Math.abs((Date.now() - o.ms) / c.ago.unit - c.ago.n) <= 1.5;
+      const full = o.y !== undefined && o.m !== undefined && o.d !== undefined;
+      if (c.y !== undefined && o.y !== undefined && (c.y < 100 ? o.y % 100 !== c.y : o.y !== c.y && !(c.w !== undefined && Math.abs(o.y - c.y) === 1))) return false;
+      if (c.m !== undefined && (o.m === undefined ? o.q !== undefined && Math.ceil(c.m / 3) !== o.q : o.m !== c.m)) return false;
+      if (c.m !== undefined && o.m === undefined && o.q === undefined && o.y === undefined) return false;
+      // Mar 24 is March of 2024 only beside data by the month
+      if (c.monthly && (o.d ?? 1) !== 1) return false;
+      // a month as data is its first day
+      if (c.d && !c.d.includes(o.d === undefined && c.m !== undefined ? 1 : o.d)) return false;
+      if (c.q !== undefined && c.q !== (o.q ?? (o.m === undefined ? -1 : Math.ceil(o.m / 3)))) return false;
+      if (c.w !== undefined && !(o.w !== undefined ? o.w === c.w : full && weeksOf(o).includes(c.w))) return false;
+      if (c.wd !== undefined && c.wd !== (full ? weekdayOf(o) : o.wd ?? c.wd)) return false;
+      if (c.h !== undefined) {
+        // a time beside a plain date says nothing the data can deny; a time alone has to be the data's
+        if (o.h === undefined) return c.d !== undefined;
+        if (c.pm === undefined ? o.h % 12 !== c.h % 12 || (c.h > 12 && o.h !== c.h) : o.h !== (c.h % 12) + (c.pm ? 12 : 0)) return false;
+        if (c.min !== undefined && o.min !== undefined && c.min !== o.min) return false;
       }
-      return lo.includes(lv) || lv.includes(lo);
-    }
-    return lo.includes(lv) || lv.includes(lo);
+      return c.wd === undefined || full || o.wd !== undefined || Object.keys(c).length > 1;
+    };
+    return read.dates.some((c) => days.some((o) => same(c, o)));
   }
+
+  // How the page's and the browser's language write a day, for the forms readDates doesn't know.
+  const STYLES = [{}, ...["short", "medium", "long", "full"].flatMap((dateStyle) => [{ dateStyle }, { dateStyle, timeStyle: "short" }]), ...["short", "long"].flatMap((month) => [{ month }, { month, day: "numeric" }, { month, year: "numeric" }, { month, day: "numeric", weekday: "short" }])];
+  let FORMS = null;
+  const forms = kept((at) => {
+    if (!FORMS) FORMS = lang().list.filter((l) => !/^en\b/i.test(l)).flatMap((l) => STYLES.map((o) => { try { return new Intl.DateTimeFormat(l, { ...o, timeZone: "UTC" }); } catch { return null; } })).filter(Boolean);
+    return new Set(FORMS.map((f) => clean(f.format(Number(at)))));
+  });
+  // plain: a form that is also that of a number (3.5, 1952) may be a date
+  const isDay = (shown, days, plain = true) => { const r = readDates(shown); return (!!r && (plain || !r.loose) && isDate(r, days)) || days.some((o) => o.y !== undefined && o.m !== undefined && forms(String(Date.UTC(o.y, o.m - 1, o.d ?? 1, o.h || 0, o.min || 0))).has(shown)); };
+
+  // ---------- words
+
+  const NOT = /^(?:not|no|non|never|without|un|partly|partially|isn|aren|wasn|don|doesn|didn|niet|geen|nicht|kein|keine|ohne|pas|sans|sin|não)$/;
+  // The same words, or some of them (a name cut short, a word beside it), as long as what differs isn't a "not".
+  function sameWords(shown, text) {
+    const words = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/(^| )v(?=\d)/g, "$1").trim(), a = words(shown), b = words(text);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (shown.includes("...")) { const [head, ...tail] = shown.split("...").map(words); if (b.startsWith(head) && b.endsWith(tail.join(" "))) return true; }
+    const [long, part] = a.length > b.length ? [a, b] : [b, a], at = ` ${long} `.indexOf(` ${part} `);
+    return at >= 0 && !`${long.slice(0, at)} ${long.slice(at + part.length)}`.split(" ").some((w) => NOT.test(w));
+  }
+
+  function agrees(shown, value, about = {}) {
+    if (!READS) return true;
+    shown = clean(shown);
+    const nothing = value == null || (typeof value === "number" && !Number.isFinite(value));
+    if (nothing) return NONE.test(shown) || (/^[-+]?∞$/.test(shown) && Math.abs(value) === Infinity);
+    if (Array.isArray(value)) value = value.join(", ");
+    if (typeof value === "object" && typeof value.getTime === "function") { return isNaN(value) ? NONE.test(shown) : isDay(shown, daysOf(value)); }
+    if (typeof value === "object") return Object.values(value).some((v) => v !== null && agrees(shown, v, about));
+    const text = clean(value);
+    if (!text) return NONE.test(shown);
+    if (shown === text || shown.toLowerCase() === text.toLowerCase()) return true;
+    if (!shown || JUNK.test(shown)) return false;
+    if (/^(?:true|false)$/i.test(text) && (/^true$/i.test(text) ? /^(?:yes|y|on|1|[✓✔✅☑]|ja|oui|sí)\ufe0f?$/i : /^(?:no|n|off|0|[✗✘✕❌×-]|nee|nein|non)\ufe0f?$/i).test(shown)) return true;
+    const data = typeof value === "number" ? [value] : numbersIn(text);
+    if (data) {
+      if (ZERO.test(shown)) return data.includes(0);
+      const long = readLength(shown);
+      if (!long && data.some((v) => isNumber(readNumbers(shown), v, about))) return true;
+      if (long && data.some((v) => long.sec.some((s) => [1e-3, 1, 60, 3600, 86400].some((u) => Math.abs(s - Math.abs(v) * u) <= long.step * (1 + 1e-9))))) return true;
+      return isDay(shown, data.flatMap(datesOfNumber), false);
+    }
+    if (NONE.test(shown)) return false;
+    const days = datesIn(text);
+    if (days) return isDay(shown, days);
+    return sameWords(shown, text);
+  }
+  // the values a text of the data holds when it is nothing but a number (1.234,50 €, 45%, (1,200)), else null
+  const numbersIn = kept((t) => {
+    if (datesIn(t)) return null;
+    const r = readNumber(t, true);
+    if (!r || !r.alone) return null;
+    const by = r.pct ? [0.01, 1] : r.size ? [r.size] : [1];
+    return by.flatMap((f) => r.signs.flatMap((s) => r.amounts.map((a) => s * a.n * f)));
+  });
+
+  // ---------- a mark on the page
+
+  const shownOf = (el) => el.textContent.replace(/\s+/g, " ").trim();
+  const NO_TEXT = new Set(["INPUT", "TEXTAREA", "SELECT", "PROGRESS", "METER", "IMG", "VIDEO"]);
+  // Nothing written, but something drawn: a bar, a dot, an icon. Only a mark with nothing to it counts as empty.
+  function blankIsDrawn(el) {
+    if (el.children.length) return true;
+    const plain = (a) => a.name === "id" || a.name.startsWith("data-") || (a.name === "class" && (el.tagName === "TD" || el.classList.contains("dash-skeleton") || a.value.split(/\s+/).every((c) => !c || c.startsWith("oa-"))));
+    return !Array.from(el.attributes).every(plain);
+  }
+  const said = (v) => { const s = typeof v === "number" ? String(v) : JSON.stringify(v) ?? String(v); return s.length > 200 ? `${s.slice(0, 200)}…` : s; };
+  const wideOf = new WeakMap();   // rows -> field -> whether it holds numbers past 1
+  function wide(rows, field) {
+    let f = wideOf.get(rows);
+    if (!f) wideOf.set(rows, (f = new Map()));
+    if (!f.has(field)) f.set(field, rows.some((r) => r && r[field] !== "" && Math.abs(Number(r[field])) > 1));
+    return f.get(field);
+  }
+  // Whether a mark shows its value. The unit may stand outside the mark: in the text right after it, or in its column's
+  // heading ("Share (%)").
+  function fits(el, shown, value, { rows, source, field, th }) {
+    if (shown === String(value) && !JUNK.test(shown)) return true;
+    const about = { name: field || source, wide: rows && field ? () => wide(rows, field) : null };
+    if (agrees(shown, value, about)) return true;
+    if (!/\d\)?$/.test(shown)) return false;
+    const next = th ? (/[([]\s*([^)\]]+)[)\]]\s*$|(%)\s*$/.exec(shownOf(th)) || []).slice(1).find(Boolean) : el.nextSibling && el.nextSibling.textContent.trim().slice(0, 20);
+    return !!next && /^[^\d\s]/.test(next) && !!unitOf(clean(next), false) && agrees(`${shown} ${next}`, value, about);
+  }
+
   function markProblems() {
     const out = [];
     const root = rootEl();
@@ -574,31 +1032,35 @@
       const r = calcs.has(src) ? calcResult(src) : results.get(src);
       if (!r || r.status !== "ok") continue;
       const field = el.getAttribute("data-field");
-      const shown = el.textContent.replace(/\s+/g, " ").trim();
-      if (!shown || shown === "—" || el.querySelector("svg, canvas")) continue;
-      let value;
+      const shown = shownOf(el);
+      if (el.querySelector("svg, canvas") || NO_TEXT.has(el.tagName)) continue;
+      const none = !shown || NONE.test(clean(shown));
+      let value, rows = null;
       if (field == null) {
         if (!isFigure(el) || Array.isArray(r.data) || (r.data && typeof r.data === "object")) continue;
         value = r.data;
       } else {
-        const rows = rowsOf(r);
+        rows = rowsOf(r);
         const i = rowIndex(el, rows);
+        // nothing shown where there is no row or no such field is right
+        if (none && (i < 0 || !(field in rows[i]))) continue;
         if (i < 0) { out.push({ where: whereOf(el), problem: `${src} has no row for ${el.getAttribute("data-where") || (el.hasAttribute("data-row") ? `data-row="${el.getAttribute("data-row")}"` : "this mark (give data-row or data-where)")}`, source: src }); continue; }
         if (!(field in rows[i])) { out.push({ where: whereOf(el), problem: `${src} has no field ${field}`, source: src }); continue; }
         value = rows[i][field];
       }
-      if (!agrees(shown, value)) out.push({ where: whereOf(el), problem: `shows "${shown.slice(0, 60)}" but ${src}${field ? `.${field}` : ""} is ${JSON.stringify(value)}`, source: src, field, shown, value, el });
+      if (!shown && blankIsDrawn(el)) continue;
+      if (!fits(el, shown, value, { rows, source: src, field })) out.push({ where: whereOf(el), problem: `shows ${shown ? `"${shown.slice(0, 60)}"` : "nothing"} but ${src}${field ? `.${field}` : ""} is ${said(value)}`, source: src, field, shown, value, el });
     }
-    let cells = 0;
+    const rowsIn = new Map();   // source -> its rows
     for (const td of root.querySelectorAll("td[data-oa-field]")) {
-      if (++cells > 400) break;
       const c = tableCells.get(td);
       if (!c) continue;
-      const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
-      const row = rows[c.row];
+      if (!rowsIn.has(c.source)) rowsIn.set(c.source, rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source)));
+      const rows = rowsIn.get(c.source), row = rows[c.row];
       if (!row) continue;
-      const shown = td.textContent.replace(/\s+/g, " ").trim();
-      if (!agrees(shown, row[c.field])) out.push({ where: whereOf(td), problem: `a cell shows "${shown.slice(0, 60)}" but ${c.source}.${c.field} for ${c.key.join(", ")} is ${JSON.stringify(row[c.field])}`, source: c.source, field: c.field, shown, value: row[c.field], el: td });
+      const shown = shownOf(td);
+      if (!shown && blankIsDrawn(td)) continue;
+      if (!fits(td, shown, row[c.field], { ...c, rows })) out.push({ where: whereOf(td), problem: `a cell shows ${shown ? `"${shown.slice(0, 60)}"` : "nothing"} but ${c.source}.${c.field} for ${c.key.join(", ")} is ${said(row[c.field])}`, source: c.source, field: c.field, shown, value: row[c.field], el: td });
     }
     for (const t of root.querySelectorAll("table[data-source][data-row-key]")) {
       if (!visible(t)) continue;
@@ -663,6 +1125,7 @@
     const keep = new Set();
     let k = 0;
     const out = marks.map(({ el, ...m }) => {
+      if (typeof m.value === "string" && m.value.length > 500) m.value = `${m.value.slice(0, 500)}…`;
       if (el && el.isConnected && m.shown != null) { el.setAttribute("data-oa-wrong", String(k)); keep.add(el); return { ...m, k: k++ }; }
       return m;
     });
@@ -714,7 +1177,7 @@
       const c = tableCells.get(el);
       const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
       const raw = rows[c.row] && rows[c.row][c.field];
-      return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(raw), shown: base.text, ...(rows[c.row] && !agrees(base.text, raw) ? { off: true } : {}) };
+      return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(raw), shown: base.text, ...(rows[c.row] && !(!base.text && blankIsDrawn(el)) && !fits(el, shownOf(el), raw, { ...c, rows }) ? { off: true } : {}) };
     }
     const src = sourceOf(el);
     if (src && isFigure(el)) {
@@ -722,10 +1185,10 @@
       const r = calcs.has(src) ? calcResult(src) : results.get(src);
       let value = base.text, row = null, key = null, off = false;
       if (r && r.status === "ok") {
-        if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && field in rows[row]) { value = valueText(rows[row][field]); off = !!base.text && !agrees(base.text, rows[row][field]); } }
-        else if (!Array.isArray(r.data)) { value = valueText(r.data); off = !!base.text && !(r.data && typeof r.data === "object") && !agrees(base.text, r.data); }
+        if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && field in rows[row]) { value = valueText(rows[row][field]); off = !!base.text && !fits(el, shownOf(el), rows[row][field], { rows, source: src, field }); } }
+        else if (!Array.isArray(r.data)) { value = valueText(r.data); off = !!base.text && !(r.data && typeof r.data === "object") && !fits(el, shownOf(el), r.data, { source: src }); }
       }
-      if (el.getAttribute("data-where")) key = el.getAttribute("data-where").split(/[;&]/).map((p) => decodeURIComponent(p.split("=").slice(1).join("=")));
+      if (el.getAttribute("data-where")) key = whereOfRow(el.getAttribute("data-where")).map(([, v]) => decoded(v));
       return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text, ...(off ? { off: true } : {}) };
     }
     if (src) return { ...base, kind: el.tagName === "TABLE" ? "table" : "chart", source: src, field: null, value: null };
