@@ -60,7 +60,9 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "There are no folders, no archive and no SQLite sources here. For a PNG or a PDF the user opens the link and picks Export.";
 
 // Tools the hosted site has nothing behind: opening a browser on the server, folders.
-const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder"]);
+const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
+  // code renders and what a render keeps: on the person's own computer only
+  "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
 
 // A batch is answered a few calls at a time (an export runs a browser the instance shares), and only so long a one.
 export const MAX_BATCH = 20;

@@ -349,3 +349,126 @@ test("home, the Trash and back, an agent over MCP, another site, signing out", {
   assert.equal((await me.page("/api/artifacts")).status, 401);
   assert.match((await me.open(`/a/${d.id}`)).headers.location, /\/signin\?next=/);
 });
+
+// ---------- what a render holds never runs as the site
+
+const back = () => signIn(me, `walk-${run}@test.openrender.local`);   // the walk above ends signed out
+
+// Every way its files can be asked for, and how a browser asks: an answer that a browser would run carries the sandbox.
+const RUNNABLE = /^(text\/html|image\/svg|application\/xhtml|(text|application)\/([\w.+-]+\+)?xml|text\/xsl|multipart)/i;
+function harmless(r, how) {
+  if (r.status >= 300 && r.status !== 304) return;
+  const type = String(r.headers["content-type"] || ""), csp = String(r.headers["content-security-policy"] || "");
+  assert.equal(r.headers["x-content-type-options"], "nosniff", how);
+  if (r.status !== 304) assert.ok(type, `${how}: no type`);
+  if (RUNNABLE.test(type)) assert.match(csp, SANDBOXED, `${how}: ${type} with ${csp || "no policy"}`);
+  assert.equal(r.headers["set-cookie"]?.filter((c) => !/^or_files=/.test(c)).length || 0, 0, how);
+  assert.ok(![SITE, "*"].includes(r.headers["access-control-allow-origin"]), how);
+}
+
+test("HTML, SVG and scripts in any render, through every address, stay in the sandbox", { skip }, async () => {
+  await back();
+  const run = `<script>fetch("/api/artifacts").then((r) => r.json()).then((j) => { document.title = j.length; })</script>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>`, hash = crypto.randomBytes(16).toString("hex");
+  const evil = {
+    [`assets/${hash}.svg`]: svg, "assets/page.html": run, "assets/PAGE.HTML": run, "assets/page.htm": run, "assets/x.xhtml": `<html xmlns="http://www.w3.org/1999/xhtml">${run}</html>`,
+    "assets/x.xml": `<?xml version="1.0"?>${svg}`, "assets/x.js": "fetch('/api/artifacts')", "assets/x.mjs": "export default 1", "assets/noending": run, "assets/pic.png": run,
+    "project/page.html": run, "project/a/b.svg": svg, "project/assets/c.svg": svg, "project/components/x/preview.html": run,
+  };
+  const other = await make("design", "Copied into");
+  const follow = async (url) => { const r = await me.frame(url); return r.status === 308 ? me.frame(r.headers.location) : r; };   // the site drops a last slash
+  let runs = 0;
+  for (const type of ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"]) {
+    const d = await make(type, `Hostile ${type}`), took = [];
+    for (const [rel, body] of Object.entries(evil)) if ((await put(d.id, rel, body)).status < 300) took.push(rel);
+    if (type === "data") { const up = await me.page(`/api/artifacts/${d.id}/dash/upload?name=x.html`, { method: "POST", body: run, headers: { "content-type": "text/html" } }); if (up.status < 300) took.push(`_blob/${up.json.id || up.json.blob || up.json.hash}`); }
+    const versions = (await me.page(`/api/artifacts/${d.id}/versions`)).status < 300 ? (await me.page(`/api/artifacts/${d.id}/versions`)).json : [];
+    const v = (Array.isArray(versions) ? versions : versions.list || [])[0]?.id || "v1";
+    for (const rel of took) {
+      const name = path.posix.basename(rel), enc = rel.split("/").map(encodeURIComponent).join("/");
+      const at = rel.startsWith("_blob/") ? [`/a/${d.id}/${rel}`, `/${rel}`] : [
+        `/a/${d.id}/files/${enc}`, `/a/${d.id}/files/${enc}?frame`, `/a/${d.id}/files/${enc}?frame=1&theme=dark`, `/a/${d.id}/files//${enc}`, `/a/${d.id}/files/./${enc}`, `/a/${d.id}/files/${encodeURIComponent(rel)}`, `/a/${d.id}/files/${enc}/`,
+        `/a/${d.id}/v/${v}/files/${enc}`, `/api/artifacts/${d.id}/files/${enc}`, `/_blob/${name}`, `/_blob/${name.replace(/\.[^.]+$/, "")}`, `/_blob/${name.replace(/\.[^.]+$/, "")}/x.html`, `/a/${d.id}/_blob/${name.replace(/\.[^.]+$/, "")}`,
+        `/a/${other.id}/files/${enc}`, `/a/${other.id}/v/v1/files/${enc}`, `/thumbs/${name}`,
+      ];
+      for (const url of at) {
+        const first = await me.open(url);
+        for (const [how, r] of [["opened", first], ["framed", await me.frame(url)], ["in a frame", await me.inFrame(url, "iframe")]]) {
+          harmless(r, `${type} ${url} ${how}`);
+          if (r.status === 200 && RUNNABLE.test(r.headers["content-type"])) runs++;
+        }
+        if (first.status >= 400) continue;
+        const r = await me.open(url, { headers: { range: "bytes=0-20" } });
+        harmless(r, `${url} in part`);
+        if (r.headers.etag) { const same = await me.open(url, { headers: { "if-none-match": r.headers.etag } }); harmless(same, `${url} again`); assert.equal(same.headers["content-security-policy"], r.headers["content-security-policy"], `${url} unchanged`); }
+        harmless(await me.open(url, { method: "HEAD" }), `${url} HEAD`);
+      }
+    }
+    // The document a code render runs in, asked of a render that is none.
+    for (const url of [`/a/${d.id}/run/`, `/a/${d.id}/run/?card`, `/a/${d.id}/run/?h=x&v=${v}`]) { const r = await follow(url); harmless(r, url); assert.ok(r.status >= 400, `${url}: ${r.status}`); }
+  }
+  assert.ok(runs > 100, `the sandbox was seen ${runs} times`);
+});
+
+test("a code render can't be made on the site, whichever way it is asked for", { skip }, async () => {
+  await back();
+  const said = (r, how) => assert.ok(r.status >= 400 && r.status < 500, `${how}: ${r.status} ${r.text.slice(0, 200)}`);
+  for (const type of ["code", "html", "react", "svg", "mermaid"]) said(await me.page("/api/artifacts", { json: { type, title: "x", code: "<script>1</script>" } }), type);
+  const d = await make("design", "Turns into code"), before = ok(await me.page("/api/artifacts"), "list").json.length;
+  said(await me.page(`/api/artifacts/${d.id}/turn-into`, { json: { to: "code", type: "code" } }), "turn into");
+  said(await me.page(`/api/artifacts/${d.id}/code`, { method: "PUT", json: { code: "<script>1</script>", kind: "html" } }), "written as code");
+  await me.page(`/api/artifacts/${d.id}`, { method: "PATCH", json: { type: "code" } });
+  await put(d.id, "artifact.json", JSON.stringify({ type: "code" }));
+  const { zip } = await import("../../lib/zip.mjs");
+  const bring = (files) => me.page("/api/artifacts/import?title=x", { method: "POST", headers: { "content-type": "application/zip" }, body: zip(files) });
+  said(await bring([{ name: "openrender.json", data: '{"type":"code"}' }, { name: "project/index.html", data: "<script>1</script>" }]), "imported");
+  // Straight into the database, as anyone signed in can with their own session.
+  const { createClient } = createRequire(path.join(REPO, "site", "package.json"))("@supabase/supabase-js");
+  const S = (() => { const out = execFileSync("supabase", ["status", "-o", "json"], { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); return JSON.parse(out.slice(out.indexOf("{"))); })();
+  const email = `walk-${run}@test.openrender.local`, link = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  const c = createClient(S.API_URL, S.ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  assert.ifError((await c.auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: "email" })).error);
+  const content = { files: { "artifact.json": '{"type":"code","kind":"html"}', "index.html": "<script>1</script>", "project/index.html": "<script>1</script>", "code.json": '{"kind":"html"}' } };
+  assert.ok((await c.from("renders").insert({ id: `code${run}`, kind: "code", title: "x", content })).error, "the database knows no such kind");
+  assert.ok((await c.from("renders").update({ kind: "code" }).eq("id", d.id).select("id")).error, "nor does a render become one");
+  assert.ifError((await c.from("renders").insert({ id: `mask${run}`, kind: "design", title: "x", content })).error);
+  assert.equal(ok(await me.page(`/api/artifacts/mask${run}`), "its details").json.type, "design");
+  for (const url of [`/a/mask${run}/run`, `/a/mask${run}/run?card`]) assert.ok((await me.frame(url)).status >= 400, url);
+  for (const f of ["index.html", "project/index.html"]) { const r = await me.frame(`/a/mask${run}/files/${f}`); ok(r, f); assert.match(r.headers["content-security-policy"], SANDBOXED); }
+  assert.equal(ok(await me.page("/api/artifacts"), "list").json.filter((x) => x.type === "code").length, 0);
+  assert.equal(ok(await me.page("/api/artifacts"), "list").json.length, before + 1);
+});
+
+test("a render can't ask Claude, keep data, or use tools on the site; nor can anyone reach another person's", { skip }, async () => {
+  await back();
+  const you = browser();
+  await signIn(you, `walk2-${run}@test.openrender.local`);
+  const d = await make("data", "Asks"), rt = `/api/artifacts/${d.id}/runtime`;
+  ok(await me.page(`/api/artifacts/${d.id}/dash/write`, { json: { writes: [{ op: "set", path: "files/index.html", data: { text: "<p>hi</p><script>window.claude?.complete('hi')</script>" } }] } }), "a page with a script");
+  const hash = ok(await me.page(`/api/artifacts/${d.id}/dash`), "its code").json.code;
+  const calls = [
+    ["", {}], ["/ask", { json: { what: "claude", hash } }], ["/ask", { json: { what: "server", server: "files", hash } }], ["/allow", { json: { ask: "x" } }], ["/claude", { json: { hash, prompt: "hi" } }],
+    [`/servers?hash=${hash}`, {}], ["/tools", { json: { hash, server: "files" } }], ["/call", { json: { hash, server: "files", tool: "read", args: { path: "/etc/passwd" } } }],
+    ["/storage?scope=personal", {}], ["/storage?scope=shared&key=a", {}], ["/storage", { method: "PUT", json: { scope: "shared", key: "a", value: "b" } }], ["/storage", { method: "PUT", json: { scope: "personal", key: "a", value: "b" } }], ["/storage?scope=all", { method: "DELETE" }], ["/allow", { method: "DELETE" }],
+  ];
+  for (const [p, o] of calls) {
+    const how = `${o.method || (o.json ? "POST" : "GET")} ${p || "/"}`;
+    const mine = await me.page(rt + p, { ...o });
+    assert.equal(mine.status, 403, `${how}: ${mine.status} ${mine.text.slice(0, 200)}`);
+    assert.equal(mine.json.code, "not_here", how);
+    assert.equal((await you.page(rt + p, { ...o })).status, 404, `someone else's ${how}`);
+    assert.equal((await browser().page(rt + p, { ...o })).status, 401, `signed out ${how}`);
+    // From inside a board's frame: what its fetch carries is the file pass and no more.
+    const body = o.json ? JSON.stringify(o.json) : undefined, url = rt + p;
+    const cookie = [...me.jar].filter(([, c]) => c.none).map(([k, c]) => `${k}=${c.value}`).join("; ");
+    const framed = await raw(url, { method: o.method || (body ? "POST" : "GET"), body, headers: { cookie, origin: "null", "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", ...(body ? { "content-type": "application/json" } : {}) } });
+    assert.ok([401, 403].includes(framed.status), `framed ${how}: ${framed.status}`);
+    assert.notEqual(framed.headers["access-control-allow-origin"], "*");
+  }
+  // A file pass opens its own person's files only.
+  const pic = `/a/${d.id}/files/assets/s.svg`;
+  ok(await put(d.id, "assets/s.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>"), "a picture");
+  ok(await me.inFrame(pic), "mine in my frame");
+  assert.ok((await you.inFrame(pic)).status >= 400, "mine in somebody else's frame");
+  assert.ok((await you.inFrame(`/_blob/s`)).status >= 400);
+});
