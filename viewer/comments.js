@@ -17,7 +17,7 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
-import { sendBox, sendsOnEnter } from "./send-box.js";
+import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 import { keepTouchFocus } from "./pinch.js";
 
 const PIN = 28;
@@ -102,7 +102,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // Words typed and not posted, kept in this browser across a reload: the new comment's draft ("new": {anchor, page,
   // text}), replies by thread, and an edit to a message by thread ({mid, text}).
   const store = draftStore(threads.state.id);
-  const replies = store.map("reply:"), edits = store.map("edit:");
+  const replies = store.map("reply:"), edits = store.map("edit:"), replying = new Map();
   const btn = document.querySelector("#comments-btn"), more = document.querySelector("#comments-more");
 
   // ---------- where a thread sits
@@ -392,11 +392,19 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     card.className = "c-card c-composer";
     const box = composer({
       placeholder: "Add a comment",
-      onPost: async (text) => {
+      onPost: async (text, rest) => {
         const t = await threads.create({ text, anchor, page });
+        await box.composed();
+        // Words typed while it was posting are the start of a reply to it: kept on its thread, which opens on them.
+        const more = rest(), wasOpen = C.draft?.pin === pin && !C.draft.kept;
+        if (more.trim() && t?.id) replies.set(t.id, more);
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
         if (C.draft?.pin === pin) cancelDraft();
         else { pin.remove(); card.remove(); }
+        if (more.trim() && t?.id) {
+          if (wasOpen) { openThread(t.id); C.pop?.box.ta.focus({ preventScroll: true }); }
+          else toast("Comment added. What you typed after it is kept as a reply.");
+        }
         return t;
       },
       onCancel: keepDraft,
@@ -498,14 +506,17 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
     let busy = false;
     const post = async () => {
-      const text = ta.value.trim();
+      const sent = ta.value, text = sent.trim();
       if (!text || busy) return;
       busy = true;
       sb.busy(true);
       try {
-        await onPost(text);
-        ta.value = "";
-        grow();
+        await onPost(text, () => leftOver(sent, ta.value));
+        // Only what was sent goes: words typed while it was sending stay, in the box and in the kept draft. A word the
+        // keyboard is still composing is left alone until it's done.
+        await sb.composed();
+        ta.value = leftOver(sent, ta.value);
+        ta.dispatchEvent(new Event("input"));
       } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sb.busy(false); sb.sync(); }
     };
     const sb = sendBox(ta, send, post);
@@ -516,7 +527,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       else if (e.key === "Escape") { e.preventDefault(); onCancel?.(); }
     });
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
-    return { el, ta, destroy: () => {} };
+    return { el, ta, composed: sb.composed, destroy: () => {} };
   }
 
   // ---------- a thread's popover
@@ -534,12 +545,24 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     card.innerHTML = '<div class="c-msgs"></div><div class="c-status"></div>';
     const box = composer({
       placeholder: "Reply", reply: true,
-      onPost: async (text) => { const r = await threads.reply(tid, text); replies.delete(tid); return r; },
+      onPost: async (text, rest) => {
+        // (Closed and opened again while it sent, and Enter once more: the same words go once.)
+        const was = replying.get(tid), p = was?.text === text ? was.p : threads.reply(tid, text);
+        replying.set(tid, { text, p });
+        let r;
+        try { r = await p; } finally { if (replying.get(tid)?.p === p) replying.delete(tid); }
+        // Closed and opened again while it sent: that box holds the words now. Else this one, open or closed.
+        const now = C.pop?.tid === tid && C.pop.box !== box ? C.pop.box.ta : null;
+        if (now) { now.value = leftOver(text, now.value); now.dispatchEvent(new Event("input")); return r; }
+        const more = rest();
+        if (more.trim()) replies.set(tid, more); else replies.delete(tid);
+        return r;
+      },
       onCancel: closePop,
     });
     // A reply typed earlier and not posted comes back.
     if (replies.has(tid)) { box.ta.value = replies.get(tid); box.ta.dispatchEvent(new Event("input")); }
-    box.ta.addEventListener("input", () => { if (box.ta.value.trim()) replies.set(tid, box.ta.value); else replies.delete(tid); });
+    box.ta.addEventListener("input", () => { if (C.pop && C.pop.box !== box) return; if (box.ta.value.trim()) replies.set(tid, box.ta.value); else replies.delete(tid); });
     card.append(box.el);
     card.addEventListener("pointerdown", (e) => e.stopPropagation());
     layer.append(card);
@@ -553,7 +576,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   function closePop() {
     if (!C.pop) { C.open = null; return; }
-    if (C.pop.editing) {
+    const gone = !threads.thread(C.pop.tid);
+    if (gone) {
+      // Deleted, here or elsewhere: nothing to open again, so nothing is kept, but the words can be copied.
+      const words = (C.pop.card.querySelector(".c-edit") || C.pop.box.ta).value.trim();
+      edits.delete(C.pop.tid);
+      replies.delete(C.pop.tid);
+      if (!C.pop.deleting) toldGone("This comment was deleted", words);
+    } else if (C.pop.editing) {
       // An edit with changes is kept: the thread opens on it again.
       const ed = C.pop.card.querySelector(".c-edit"), m = threads.thread(C.pop.tid)?.messages.find((x) => x.id === C.pop.editing);
       if (ed && m && ed.value.trim() && ed.value.trim() !== m.text.trim()) {
@@ -594,18 +624,31 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const { card } = C.pop;
     const msgs = card.querySelector(".c-msgs");
     const keepScroll = msgs.scrollTop;
-    msgs.innerHTML = t.messages.map((m, i) => msgHtml(t, m, i)).join("");
+    if (C.pop.editing && !t.messages.some((m) => m.id === C.pop.editing)) lostEdit(t.id);
+    const html0 = t.messages.map((m, i) => msgHtml(t, m, i)).join("");
+    // A message being edited stays as it is, box, caret and half-composed word: only what is around it is drawn again.
+    const open = C.pop.editing ? msgs.querySelector(".c-edit") : null, own = open?.closest(".c-msg");
+    const editOn = !!own && own.dataset.m === C.pop.editing;
+    if (editOn) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = html0;
+      const fresh = [...tmp.children], at = t.messages.findIndex((m) => m.id === C.pop.editing);
+      for (const el of [...msgs.children]) if (el !== own) el.remove();
+      fresh.forEach((el, i) => { if (i < at) msgs.insertBefore(el, own); else if (i > at) msgs.append(el); });
+      own.querySelector(".c-who")?.replaceWith(fresh[at].querySelector(".c-who"));
+    } else msgs.innerHTML = html0;
     msgs.scrollTop = keepScroll;
     const status = card.querySelector(".c-status");
     const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>` : "";
     status.innerHTML = html;
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
-    if (ed) {
+    if (ed && !editOn) {
       const kept = edits.get(t.id);
       if (kept?.mid === C.pop.editing) ed.value = kept.text;
       ed.addEventListener("input", () => edits.set(t.id, { mid: C.pop.editing, text: ed.value }));
-      ed.focus();
+      ed.focus({ preventScroll: true });
+      ed.scrollIntoView?.({ block: "nearest" });
       ed.setSelectionRange(ed.value.length, ed.value.length);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
@@ -630,6 +673,47 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     place();
   }
 
+  // The message being edited was deleted elsewhere: the box goes, and its words can be copied.
+  function lostEdit(tid) {
+    const words = (C.pop.card.querySelector(".c-edit")?.value ?? edits.get(tid)?.text ?? "").trim();
+    const own = C.pop.editing === dropping;
+    C.pop.editing = null;
+    edits.delete(tid);
+    if (!own) toldGone("The comment you were editing was deleted", words);
+  }
+  function toldGone(text, words) {
+    toast(text, words ? { ms: 10000, action: { label: "Copy your words", onClick: () => { navigator.clipboard?.writeText(words).catch((er) => toast(er.message, { error: true })); } } } : {});
+  }
+
+  // A thread and its replies go for good, so it asks first (as in a doc).
+  async function deleteThread(t) {
+    // (A reply that came in while it asked: it asks again, with that one counted.)
+    for (let n = -1, now; (now = threads.thread(t.id)) && now.messages.length - 1 > n;) {
+      n = now.messages.length - 1;
+      const yes = await confirmDialog({
+        title: "Delete this comment?", body: n ? `The comment and its ${n} repl${n === 1 ? "y" : "ies"} go for good.` : "It goes for good.",
+        confirm: "Delete", danger: true,
+      });
+      if (!yes) return;
+    }
+    if (!threads.thread(t.id)) return;      // gone meanwhile
+    if (C.pop?.tid === t.id) C.pop.deleting = true;
+    try { await threads.removeThread(t.id); } catch (er) { if (C.pop) C.pop.deleting = false; throw er; }
+    replies.delete(t.id);
+    edits.delete(t.id);
+    if (C.pop?.tid === t.id) closePop();
+  }
+  let dropping = null;
+  async function deleteReply(t, m) {
+    if (!(await confirmDialog({ title: "Delete this reply?", body: "It goes for good.", confirm: "Delete", danger: true }))) return;
+    if (!threads.thread(t.id)?.messages.some((x) => x.id === m.id)) return;      // gone meanwhile
+    // An edit of it goes with it, once it is deleted: if it can't be, the words are still there.
+    dropping = m.id;
+    try { await threads.removeMessage(t.id, m.id); } finally { dropping = null; }
+    if (edits.get(t.id)?.mid === m.id) edits.delete(t.id);
+    if (C.pop?.editing === m.id) { C.pop.editing = null; renderPop(); }
+  }
+
   layer.addEventListener("click", (e) => {
     if (!C.pop || !C.pop.card.contains(e.target)) return;
     const t = threads.thread(C.pop.tid);
@@ -646,9 +730,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const mine = m.author?.kind === "person";
       const head = m === t.messages[0];
       openMenu(b, [
-        { label: "Edit", icon: "edit", disabled: !mine, onSelect: () => { C.pop.editing = m.id; renderPop(); } },
+        { label: "Edit", icon: "edit", disabled: !mine, onSelect: () => { if (C.pop?.tid === t.id) { C.pop.editing = m.id; renderPop(); } } },
         { label: head ? "Delete thread" : "Delete", icon: "trash", danger: true, disabled: !mine,
-          onSelect: () => (head ? threads.removeThread(t.id).then(closePop) : threads.removeMessage(t.id, m.id)).catch((er) => toast(er.message, { error: true })) },
+          onSelect: () => (head ? deleteThread(t) : deleteReply(t, m)).catch((er) => toast(er.message, { error: true })) },
         "-",
         { label: "Copy link to comment", icon: "link", onSelect: () => copyLink(t.id) },
       ], { align: "right" });
@@ -785,7 +869,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.on) { e.stopImmediatePropagation(); setMode(false); }
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen()) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen() || host.dragging?.()) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
     if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;

@@ -4,7 +4,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
-import { sendBox, sendsOnEnter } from "./send-box.js";
+import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 
 export function initChat(threads, { onPanel = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
@@ -48,13 +48,14 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     panel.querySelector(".chat-close").addEventListener("click", close);
     let busy = false;
     const post = async () => {
-      const text = ta.value.trim();
+      const sent = ta.value, text = sent.trim();
       if (!text || busy) return;
       busy = true;
       sb.busy(true);
       try {
         await threads.create({ kind: "chat", text });
-        ta.value = "";
+        await sb.composed();
+        ta.value = leftOver(sent, ta.value);      // words typed while it was sending stay
         grow(ta);
       } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sb.busy(false); sb.sync(); }
     };

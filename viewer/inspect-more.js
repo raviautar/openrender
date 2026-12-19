@@ -779,6 +779,7 @@ export function initInspectMore(X) {
     const k = e.key, lower = k.length === 1 ? k.toLowerCase() : k, code = e.code;
     const mod = IS_MAC ? e.metaKey : e.ctrlKey;
     const done = (fn) => { e.preventDefault(); fn(); return true; };
+    if (I.dragging && k !== "Escape") { if (k === "Backspace" || k === "Delete" || k.startsWith("Arrow") || (mod && "zydgxcv".includes(lower))) e.preventDefault(); return true; }
     if (k === "Escape" && I.tableSel) return done(() => { I.tableSel = null; X.draw(); X.emit(); });
     if (mod && e.altKey) {
       if (code === "KeyC") return done(copyProps);

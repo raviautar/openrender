@@ -6,7 +6,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import {
   parseTokens, compileCss, cleanName, colorIn, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -519,7 +519,7 @@ export async function startDs(A, ctx = {}) {
     const r = anchorEl?.getBoundingClientRect() || { left: innerWidth / 2 - 160, bottom: 120, top: 120 };
     const w = cardEl.offsetWidth, h = cardEl.offsetHeight;
     let x = Math.max(8, Math.min(r.right ? r.right - w : r.left, innerWidth - w - 8)), y = r.bottom + 8;
-    if (y + h > innerHeight - 70) y = Math.max(8, r.top - h - 8);
+    if (y + h > shownBottom() - 70) y = Math.max(8, r.top - h - 8);
     cardEl.style.left = x + "px"; cardEl.style.top = y + "px"; cardEl.style.visibility = "";
   }
   function newComment(anchor, el) {
@@ -1108,7 +1108,7 @@ export async function startDs(A, ctx = {}) {
     document.body.append(el);
     const r = anchor.getBoundingClientRect();
     el.style.left = `${Math.min(innerWidth - 220, Math.max(8, r.left - 10))}px`;
-    el.style.top = `${r.bottom + 220 > innerHeight ? Math.max(8, r.top - 216) : r.bottom + 6}px`;
+    el.style.top = `${r.bottom + 220 > shownBottom() ? Math.max(8, r.top - 216) : r.bottom + 6}px`;
     picker = { el, name, th };
     const sv = el.querySelector(".ds-sv"), hue = el.querySelector(".ds-hue"), al = el.querySelector(".ds-alpha"), hex = el.querySelector(".ds-phex"), pa = el.querySelector(".ds-palpha");
     const draw = () => {
@@ -1174,7 +1174,7 @@ export async function startDs(A, ctx = {}) {
     const r = anchor.getBoundingClientRect();
     const w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
-    pop.style.top = `${r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`;
+    pop.style.top = `${r.bottom + h + 8 > shownBottom() ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`;
     setTimeout(() => document.addEventListener("pointerdown", popAway, true), 0);
     return pop;
   }

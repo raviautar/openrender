@@ -5,16 +5,36 @@
 //   Its keys (arrows, Enter, Tab, Escape) come before the box's own while the list is open.
 // mentionHtml(escapedText, people): the escaped words with each "@Name" of a known person in a span.
 
-import { esc } from "./ui.js";
+import { esc, shownBottom } from "./ui.js";
 import { avatarColor, face } from "./threads.js";
+
+// Where the list goes for a box at r: under it, above it when there's no room, and never out of what shows (a phone's
+// keyboard up may have scrolled the page: what shows then starts at `top`, not at 0).
+export function listTop(r, h, { top, bottom }) {
+  if (r.bottom + 4 + h + 8 <= bottom) return r.bottom + 4;
+  return Math.max(top + 8, Math.min(r.top, bottom) - h - 4);
+}
 
 const AT = /(^|[\s(])@([^\s@]{0,30})$/u;
 
 export function mentionBox(ta, people) {
   let list = null, items = [], pick = 0, start = -1;
   const away = (e) => { if (list && !list.contains(e.target) && e.target !== ta) close(); };
-  const close = () => { list?.remove(); list = null; items = []; start = -1; document.removeEventListener("pointerdown", away, true); };
+  const vv = typeof window !== "undefined" ? window.visualViewport : null;
+  let composing = false;
+  ta.addEventListener("compositionstart", () => { composing = true; });
+  ta.addEventListener("compositionend", () => { composing = false; });
+  const close = () => { list?.remove(); list = null; vv?.removeEventListener("resize", put); vv?.removeEventListener("scroll", put); items = []; start = -1; document.removeEventListener("pointerdown", away, true); };
   const choose = (p) => {
+    // A phone's keyboard may still be composing the name typed so far: leaving the box ends that, or the keyboard
+    // writes the word again after the name.
+    if (composing && document.activeElement === ta) {
+      const at = ta.selectionStart;
+      ta.blur();
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(at, at);
+      composing = false;
+    }
     // Where the "@" is now (the caret may have moved since the list was drawn).
     const m = ta.isConnected && p ? AT.exec(ta.value.slice(0, ta.selectionStart)) : null;
     if (!m) { close(); return; }
@@ -44,16 +64,23 @@ export function mentionBox(ta, people) {
       document.body.append(list);
       // A tap anywhere else (the send arrow, the page) closes it.
       document.addEventListener("pointerdown", away, true);
+      // A phone's keyboard came, went or scrolled the page: the list goes with the box.
+      vv?.addEventListener("resize", put);
+      vv?.addEventListener("scroll", put);
     }
     list.innerHTML = items.map((p, i) => `<button type="button" role="option" data-i="${i}" aria-selected="${i === pick}"${i === pick ? ' class="on"' : ""}><span class="avatar sm" style="background:${avatarColor(p)}">${face(p)}</span><span class="grow">${esc(p.name)}</span>${p.kind === "agent" ? '<span class="faint">agent</span>' : ""}</button>`).join("");
+    put();
+  };
+  function put() {
+    if (!list) return;
+    if (!ta.isConnected) { close(); return; }
     const r = ta.getBoundingClientRect();
     const h = list.offsetHeight, w = Math.max(200, Math.min(280, r.width));
     list.style.width = w + "px";
     list.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
     // Above the box when there's no room under it (a phone's keyboard, the bottom of a card).
-    const room = (window.visualViewport ? visualViewport.height + visualViewport.offsetTop : innerHeight) - r.bottom;
-    list.style.top = (room > h + 12 ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + "px";
-  };
+    list.style.top = listTop(r, h, { top: vv?.offsetTop || 0, bottom: shownBottom() }) + "px";
+  }
   const update = () => {
     if (!ta.isConnected || document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) { close(); return; }
     const m = AT.exec(ta.value.slice(0, ta.selectionStart));

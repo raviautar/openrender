@@ -1153,6 +1153,8 @@ export async function startSheet(A, ctx) {
   sc.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     const h = grid.hit(e.clientX, e.clientY);
+    // A finger resting on a cell it points at for a formula: the formula goes on.
+    if (G.editing?.formula && h.area === "cell" && (e.held || e.pointerType === "touch")) return;
     if (G.editing) commitEdit();
     const inSel = (r, c) => G.sel.ranges.some((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
     if (h.area === "colhead") { if (!inSel(0, h.c) || selRange().r2 < FULL_R) setSel(0, h.c, { range: { r1: 0, c1: h.c, r2: FULL_R, c2: h.c } }); menus.headerMenu("col", e.clientX, e.clientY); return; }

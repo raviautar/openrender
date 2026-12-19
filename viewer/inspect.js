@@ -10,7 +10,7 @@
 // Paths: a live board's elements are named by their path in the frame ("run"), the file's by their path in the
 // file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
 
-import { icon, esc, toast } from "./ui.js";
+import { icon, esc, toast, placeUnder } from "./ui.js";
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
@@ -522,11 +522,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   function placePop() {
     const { el, anchor } = I.pop;
     if (!anchor.isConnected) { closePop(); return; }
-    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
-    let top = r.bottom + 6;
-    if (top + h > innerHeight - 8) top = r.top - h - 6;
-    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-    el.style.top = Math.max(8, top) + "px";
+    placeUnder(el, anchor);
   }
   function closePop() {
     if (!I.pop) return false;

@@ -36,6 +36,22 @@ async function design() {
   return a.id;
 }
 
+test("a board or a note that was moved and then deleted: its pins stay where it last was, and undo puts them back on it", async () => {
+  const id = await design();
+  const ops = (list) => ok("POST", `/api/artifacts/${id}/canvas/ops`, { ops: list });
+  await ops([{ op: "page.add", page: { id: "p9", name: "Later" } }]);
+  const on = await ok("POST", `/api/artifacts/${id}/comments`, { text: "On the board", anchor: { board: "Home.dc.html", x: 40, y: 60, cx: 40, cy: 60 }, page: "p1" });
+  const sticky = await ok("POST", `/api/artifacts/${id}/comments`, { text: "On the sticky", anchor: { note: "s1", x: 10, y: 5, cx: 10, cy: 905 }, page: "p1" });
+  const free = await ok("POST", `/api/artifacts/${id}/comments`, { text: "On the canvas", anchor: { x: 7, y: 8 }, page: "p1" });
+  await ops([{ op: "board.update", file: "Home.dc.html", set: { x: 1000, y: 500, page: "p9" } }, { op: "note.update", id: "s1", set: { x: 300 } }]);
+  const r = await ops([{ op: "board.remove", file: "Home.dc.html" }, { op: "note.remove", id: "s1" }]);
+  assert.ok(!("gone" in r));
+  const by = Object.fromEntries((await ok("GET", `/api/artifacts/${id}/comments`)).threads.map((t) => [t.id, t]));
+  assert.deepEqual([by[on.id].anchor, by[on.id].page], [{ board: "Home.dc.html", x: 40, y: 60, cx: 1040, cy: 560 }, "p9"]);
+  assert.deepEqual([by[sticky.id].anchor, by[sticky.id].page], [{ note: "s1", x: 10, y: 5, cx: 310, cy: 905 }, "p1"]);
+  assert.deepEqual(by[free.id].anchor, { x: 7, y: 8 });
+});
+
 test("threads: create, reply, edit and delete own messages, resolve and reopen; every change is an event", async () => {
   const id = await design();
   const sub = await collectEvents(S.url, (ev) => ev.filter((e) => e.type === "comments" && e.id === id).length >= 6, 4000);
