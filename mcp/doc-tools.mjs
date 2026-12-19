@@ -56,7 +56,7 @@ export const DOC_TOOLS = [
   },
   {
     name: "export_doc",
-    description: "A doc, or one tab of it, as plain text: what it says without Markdown's marks, charts as their tables and diagrams in words. For pasting somewhere else, or to read it over. Word, PDF and HTML files: the Export menu on the doc's page, or openrender doc-export.",
+    description: "A doc, or one tab of it, as plain text: what it says without Markdown's marks, charts as their tables, diagrams as their description and their code. For pasting somewhere else, or to read it over. Word, PDF and HTML files: the Export menu on the doc's page, or openrender doc-export.",
     inputSchema: obj({ id, tab: str("One tab (id or title). Leave it out for the whole doc.") }, ["id"]),
   },
   {

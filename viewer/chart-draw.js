@@ -10,13 +10,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 // Round axis steps: about n steps from lo to hi.
 export function niceScale(lo, hi, n = 5) {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = 0; hi = 1; }
+  lo = Math.max(-1e300, lo); hi = Math.min(1e300, hi);
+  // Closer together than numbers this big can be told apart: a scale around them.
+  if (hi - lo < Math.max(Math.abs(lo), Math.abs(hi)) * 1e-12) { const by = Math.max(Math.abs(hi) * 1e-9, 1e-300); if (lo !== hi) { lo -= by; hi += by; } }
   if (lo === hi) { if (lo === 0) hi = 1; else if (lo > 0) lo = 0; else hi = 0; }
   const raw = (hi - lo) / n;
   const p = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((s) => s >= raw * 0.999) || 10 * p;
   const min = Math.floor(lo / step + 1e-9) * step, max = Math.ceil(hi / step - 1e-9) * step;
-  const ticks = [];
-  for (let v = min; v <= max + step / 2; v += step) ticks.push(Number(v.toPrecision(12)));
+  // Counted, never added up until it is past the end: a step can be too small for a big number to grow by.
+  const ticks = [], count = Math.min(40, Math.round((max - min) / step) || 0);
+  for (let k = 0; k <= count; k++) ticks.push(Number((min + k * step).toPrecision(12)));
   return { min, max, step, ticks };
 }
 
@@ -29,6 +33,8 @@ const short = (n) => {
 };
 
 // A value as the axis and tips show it: short, with the cells' money sign or percent.
+// (Cut in the middle of an emoji: without its half.)
+const whole = (s) => s.replace(/[\ud800-\udbff]$/, "");
 export const withUnit = (n, unit = "") => unit === "%" ? short(n * 100) + "%" : unit ? (n < 0 ? "-" : "") + unit + short(Math.abs(n)) : short(n);
 
 // The chart as SVG text, w by h.
@@ -57,7 +63,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
     let x = 14;
     const y = h - 12;
     names.forEach((n, i) => {
-      const t = String(n).slice(0, 24);
+      const t = whole(String(n).slice(0, 24));
       if (x > w - 40) return;
       out.push(`<rect x="${x}" y="${y - 8}" width="9" height="9" rx="2" fill="${color(i)}"/><text x="${x + 14}" y="${y}" font-size="11" fill="${muted}">${esc(t)}</text>`);
       x += 24 + t.length * 6.2;
@@ -125,7 +131,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
   const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((horizontal ? B - T : R - L) / (horizontal ? 16 : 46)))));
   d.labels.forEach((l, i) => {
     if (i % every) return;
-    const t = String(l).length > 14 ? String(l).slice(0, 13) + "…" : String(l);
+    const t = String(l).length > 14 ? whole(String(l).slice(0, 13)) + "…" : String(l);
     if (horizontal) out.push(`<text x="${L - 6}" y="${(catPos(i) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
     else out.push(`<text x="${catPos(i).toFixed(1)}" y="${B + 15}" text-anchor="middle" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
   });

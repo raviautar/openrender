@@ -2,7 +2,7 @@
 // doc's links for outside OpenRender. No DOM.
 
 import { readText, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
-import { readArt, artAlt } from "./doc-art.js";
+import { readArt, diagramKind } from "./doc-art.js";
 
 const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
 
@@ -65,8 +65,8 @@ export function plainText(title, blocks) {
       case "image": put(`[${b.video ? "Video" : "Image"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : ""}]`, pad); break;
       case "footnote": notes.push(`[${fn.get(b.fid) ?? b.fid}] ${text}`); break;
       case "table": put(table(b.rows.map((r) => r.map((c) => runs(c, fn))), b.aligns, b.header !== false), pad); break;
-      case "chart": { const a = readArt(b); put([a.title, a.rows.length ? table(a.rows, ["", ...a.rows[0].slice(1).map(() => "right")]) : "", a.caption].filter(Boolean).join("\n"), pad); break; }
-      case "diagram": { const a = readArt(b); put([`[${artAlt(b)}]`, a.caption].filter(Boolean).join("\n"), pad); break; }
+      case "chart": { const a = readArt(b); put([a.title, a.big ? a.rows.map((r) => r.join(", ")).join("\n") : a.rows.length ? table(a.rows, ["", ...a.rows[0].slice(1).map(() => "right")]) : "", a.caption].filter(Boolean).join("\n"), pad); break; }
+      case "diagram": { const a = readArt(b); put(`[${a.alt || diagramKind(a.code) || "Diagram"}]`, pad); put(a.code.trim(), pad + "    "); if (a.caption) put(a.caption, pad); break; }
       default: if (text.trim()) put(text, pad);
     }
   }

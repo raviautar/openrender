@@ -39,6 +39,8 @@ const KIND_WORDS = {
 };
 const SETTINGS = ["type", "title", "caption", "alt", "width", "id"];
 const one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+// More than this is not drawn or laid out in a table: a doc from anywhere must not hold up the server or the page.
+const MAX = { rows: 2000, cols: 100, cells: 20000 };
 const widthOf = (v) => { const n = Math.round(parseFloat(v)); return n >= 10 && n < 100 ? n : 0; };
 
 const B36 = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -60,8 +62,9 @@ function cellsOf(line, sep) {
       let j = i + 1, v = "";
       while (j < line.length && !(line[j] === '"' && line[j + 1] !== '"')) { if (line[j] === '"') j++; v += line[j++]; }
       cur = v;
-      for (i = j + 1; i < line.length && line[i] !== sep; i++) cur += line[i] === " " ? "" : line[i];
-      out.push(cur); cur = null;
+      let rest = "";
+      for (i = j + 1; i < line.length && line[i] !== sep; i++) rest += line[i];
+      out.push(rest.trim() ? cur + rest.trimEnd() : cur); cur = null;
       if (i >= line.length) return out;
       i++; cur = "";
       continue;
@@ -72,20 +75,59 @@ function cellsOf(line, sep) {
   out.push(cur.trim());
   return out;
 }
+// Whether a quoted cell is still open at the end of the line: its words go on in the next one.
+function openQuote(line, sep) {
+  for (let i = 0, start = true; i < line.length;) {
+    if (start && line[i] === '"') {
+      let j = i + 1;
+      while (j < line.length && !(line[j] === '"' && line[j + 1] !== '"')) j += line[j] === '"' ? 2 : 1;
+      if (j >= line.length) return true;
+      i = j + 1; start = false;
+      continue;
+    }
+    if (line[i] === sep) start = true; else if (line[i] !== " ") start = false;
+    i++;
+  }
+  return false;
+}
+// Lines as rows: a cell in quotes may hold a line break (at most 20 lines, else the quote was only a quote).
+function rowsIn(lines, sep) {
+  if (sep === "|") return lines;
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i], k = i;
+    if (l.includes('"') && openQuote(l, sep)) {
+      let all = l;
+      while (k + 1 < lines.length && k - i < 20 && openQuote(all, sep)) all += " " + lines[++k];
+      if (openQuote(all, sep)) k = i; else l = all;
+    }
+    out.push(l); i = k;
+  }
+  return out;
+}
 const csvCell = (v) => { const s = one(v); return /[",\t|]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
-// {type, title, caption, alt, width, id, more: [other settings as written], rows: [[text]], problem?}
+// The table as comma-separated text, a row a line.
+export const csvOf = (rows) => rows.map((r) => { const l = r.map(csvCell).join(","); return l.trim() ? l : '""' + l; });
+
+// {type, title, caption, alt, width, id, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
+// written twice counts the first time, and a width that is no share of the page is kept as written: both are in more.
+// big: too much to draw; its rows are then as long as they were written.
 export function readChart(text) {
   const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
   const c = { type: "bar", title: "", caption: "", alt: "", width: 0, id: "", more: [], rows: [] };
-  let i = 0;
+  const had = new Set();
+  let i = 0, begun = false;
   for (; i < lines.length; i++) {
     const l = lines[i];
-    if (!l.trim()) { if (i && lines.slice(0, i).some((x) => x.trim())) { i++; break; } continue; }
+    if (!l.trim()) { if (begun) { i++; break; } continue; }
+    begun = true;
     const m = SETTING.exec(l), k = m?.[1].toLowerCase();
     // (The table may start without an empty line above it: its first row is no setting.)
     if (!m || (!SETTINGS.includes(k) && /,|\t|\|/.test(l))) break;
     const v = one(m[2]);
+    if (had.has(k) || (k === "width" && !widthOf(v) && !/^(100\s*%?)?$/.test(v))) { c.more.push(l.trim()); continue; }
+    if (SETTINGS.includes(k) && v) had.add(k);
     if (k === "type") {
       const w = v.toLowerCase();
       c.type = CHART_KINDS.includes(w) ? w : KIND_WORDS[w] || "bar";
@@ -98,9 +140,11 @@ export function readChart(text) {
   if (body.length) {
     const first = body[0];
     const sep = /^\s*\|/.test(first) ? "|" : first.includes("\t") ? "\t" : !first.includes(",") && first.includes(";") ? ";" : !first.includes(",") && first.includes("|") ? "|" : ",";
-    const rows = body.filter((l, k) => !(sep === "|" && k && /^[\s|:-]+$/.test(l) && l.includes("-"))).map((l) => cellsOf(l, sep));
-    const n = Math.max(...rows.map((r) => r.length));
-    c.rows = rows.map((r) => Array.from({ length: n }, (_, k) => r[k] ?? ""));
+    // (The second line of a Markdown table is its rule; dashes further down are a row of the table.)
+    const rows = rowsIn(body.filter((l, k) => !(sep === "|" && k === 1 && /^[\s|:-]+$/.test(l) && l.includes("-"))), sep).map((l) => cellsOf(l, sep));
+    const n = rows.reduce((x, r) => Math.max(x, r.length), 0);
+    if (rows.length > MAX.rows || n > MAX.cols || rows.length * n > MAX.cells) { c.big = true; c.rows = rows; c.problem ||= `This chart is too big to draw: at most ${MAX.rows.toLocaleString("en-US")} rows, ${MAX.cols} columns and ${MAX.cells.toLocaleString("en-US")} cells. Put the numbers in a sheet, or fewer of them here.`; }
+    else c.rows = rows.map((r) => Array.from({ length: n }, (_, k) => r[k] ?? ""));
   }
   if (!c.problem) {
     const d = chartNumbers(c);
@@ -118,13 +162,12 @@ export function writeChart(c) {
   if (widthOf(c.width)) out.push(`width: ${widthOf(c.width)}`);
   if (c.id) out.push(`id: ${one(c.id)}`);
   out.push(...(c.more || []));
-  if (c.rows?.length) out.push("", ...c.rows.map((r) => { const l = r.map(csvCell).join(","); return l.trim() ? l : '""' + l; }));
-  return out.join("\n");
+  return out.join("\n") + (c.rows?.length ? `\n\n${csvOf(c.rows).join("\n")}` : "");
 }
 
 // A cell as a number with its unit: "$1,200" is 1200 in $, "12%" is 0.12 in %, "1.5M" is 1500000; null when it is none.
 export function cellNumber(s) {
-  let t = one(s);
+  let t = String(s ?? "").length > 60 ? "" : one(s);
   if (!t) return null;
   let neg = false, unit = "";
   if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1).trim(); }
@@ -139,14 +182,14 @@ export function cellNumber(s) {
   if (/^\d{1,3}([,\u00a0\u202f '’]\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/[,\u00a0\u202f '’]/g, "");
   else if (/^\d{1,3}(\.\d{3})+,\d+$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
   else if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(",", ".");
-  if (!/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return null;
+  if (!/^(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(t)) return null;
   const n = Number(t) * k * (neg ? -1 : 1) * (unit === "%" ? 0.01 : 1);
   return Number.isFinite(n) ? { n, unit } : null;
 }
 
 // The chart's table as the drawing takes it: {labels, series: [{name, values, unit}], xNumbers, unit}.
 export function chartNumbers(c) {
-  const [head = [], ...rows] = c.rows || [];
+  const [head = [], ...rows] = c.big ? [] : c.rows || [];
   const n = head.length;
   const col = (k) => rows.map((r) => cellNumber(r[k]));
   const labels = rows.map((r, i) => (n > 1 ? one(r[0]) : "") || String(i + 1));
@@ -172,16 +215,19 @@ export function chartNumbers(c) {
 // ---------- a diagram's text
 
 const D_SETTING = /^[ \t]*%%[ \t]*(id|width|caption|alt)[ \t]*:[ \t]?(.*)$/i;
-// {id, width, caption, alt, code}: our settings stand above the code, as Mermaid comments.
+// {id, width, caption, alt, more: [a width as written, when it is no share of the page], code}: our settings stand above
+// the code, as Mermaid comments. One that is there already is a comment of the code's own.
 export function readDiagram(text) {
   const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const d = { id: "", width: 0, caption: "", alt: "", code: "" };
+  const d = { id: "", width: 0, caption: "", alt: "", more: [], code: "" }, had = new Set();
   let i = 0;
   for (; i < lines.length; i++) {
     const m = D_SETTING.exec(lines[i]);
-    if (!m) break;
-    const k = m[1].toLowerCase();
-    d[k] = k === "width" ? widthOf(m[2]) : one(m[2]);
+    const k = m?.[1].toLowerCase(), v = one(m?.[2]);
+    if (!m || had.has(k)) break;
+    if (k === "width" && !widthOf(v) && !/^(100\s*%?)?$/.test(v)) { d.more.push(lines[i].trim()); continue; }
+    if (v) had.add(k);
+    d[k] = k === "width" ? widthOf(v) : v;
   }
   d.code = lines.slice(i).join("\n");
   return d;
@@ -191,6 +237,7 @@ export function writeDiagram(d) {
   if (d.id) out.push(`%% id: ${one(d.id)}`);
   if (widthOf(d.width)) out.push(`%% width: ${widthOf(d.width)}`);
   for (const k of ["caption", "alt"]) if (one(d[k])) out.push(`%% ${k}: ${one(d[k])}`);
+  out.push(...(d.more || []));
   out.push(d.code || "");
   return out.join("\n");
 }
@@ -249,14 +296,31 @@ function kindLine(code) {
 }
 export const diagramKind = (code) => DIAGRAMS.find(([re]) => re.test(kindLine(code)))?.[1] || null;
 
-// The words in a diagram, as someone reading it sees them: its labels, not its arrows.
+// Its lines as far as a name or a description looks: a long line is cut and a long diagram left off, so that no pattern
+// below runs over more than a little text.
+function* shortLines(code) {
+  let left = 20000;
+  for (const raw of String(code || "").slice(0, 200000).split("\n")) {
+    const l = raw.trim().slice(0, 300);
+    if (!l) continue;
+    yield l;
+    if ((left -= l.length) < 0) return;
+  }
+}
+function titleIn(code) {
+  for (const l of shortLines(code)) { const m = /^title:?\s+(.+)$/.exec(l); if (m) return one(m[1]); }
+  return "";
+}
+// The words in a diagram, as someone reading it sees them: its labels, not its arrows. For its description only, which is
+// short: an export of the words takes the code (doc-text.js).
 function diagramWords(code) {
-  const out = [], seen = new Set();
-  const add = (w) => { w = one(w.replace(/<br\s*\/?>/gi, " ").replace(/^["'`]+|["'`]+$/g, "")); if (w && !seen.has(w)) { seen.add(w); out.push(w); } };
-  const kind = diagramKind(code);
-  for (const raw of String(code || "").split("\n")) {
-    const l = raw.trim();
-    if (!l || l.startsWith("%%") || l === "---" || /^(config|theme|look|layout):/.test(l) || l === kindLine(code) && !/^pie\b.*title/.test(l)) continue;
+  const out = [], seen = new Set(), bare = [], named = new Set();
+  let size = 0;
+  const add = (w) => { w = one(w.replace(/<br\s*\/?>/gi, " ").replace(/^["'`]+|["'`]+$/g, "")); if (w && !seen.has(w)) { seen.add(w); out.push(w); size += w.length; } };
+  const kind = diagramKind(code), first = kindLine(code).slice(0, 300);
+  for (const l of shortLines(code)) {
+    if (size > 700) break;
+    if (l.startsWith("%%") || l === "---" || /^(config|theme|look|layout):/.test(l) || l === first && !/^pie\b.*title/.test(l)) continue;
     const t = /^(?:title|section|accTitle|accDescr)\b:?\s+(.+)$/.exec(l) || /^title:\s*(.+)$/.exec(l);
     if (t) { add(t[1]); continue; }
     if (kind === "Timeline" || kind === "Gantt chart" || kind === "User journey") {
@@ -265,8 +329,25 @@ function diagramWords(code) {
     }
     if (kind === "Mind map") { const m = /[\[({]+"?([^\])}"]+)"?[\])}]+/.exec(l); add(m ? m[1] : l); continue; }
     if (kind === "Sequence diagram") { const m = /^(?:participant|actor)\s+\S+\s+as\s+(.+)$/.exec(l) || /^(?:participant|actor)\s+(.+)$/.exec(l) || /^[^:]+:\s*(.+)$/.exec(l); if (m) add(m[1]); continue; }
+    if (kind === "State diagram") {
+      if (/^(direction|\}|--$|end note)/.test(l)) continue;
+      const s = /^state\s+"([^"]+)"/.exec(l) || /^state\s+([^\s{<]+)/.exec(l);
+      if (s) { add(s[1]); continue; }
+      const [line, said = ""] = [l.split(" : ")[0].split(/:(?!:)/)[0], l.slice(l.split(/:(?!:)/)[0].length + 1)];
+      for (const w of line.split("-->")) if (w.trim() !== "[*]") add(w.replace(/^note\s+(left|right) of\s+/, ""));
+      add(said);
+      continue;
+    }
+    if (kind === "Class diagram" || kind === "Entity diagram") { if (!/^(direction|\}|<<)/.test(l)) add(l.replace(/[|}o]{2}(?=--|\.\.)|(--|\.\.)[|{o]{2}/g, " ").replace(/[<>|{}*~"]+|--+|\.\.+|\bclass\b|\bo(?=\s)/g, " ")); continue; }
+    // Names of boxes that have no words of their own, and words on an arrow (-- like this -->).
+    if (kind === "Flowchart" && !/^(subgraph|end|direction|style|classDef|class|click|linkStyle)\b/.test(l)) {
+      for (const m of l.matchAll(/([\p{L}\p{N}_]+)[[({>]/gu)) named.add(m[1]);
+      for (const m of l.matchAll(/(?:--|==|-\.) +([^-=.|>[\]]+) +(?:--|==|\.-)/g)) add(m[1]);
+      for (const part of l.replace(/(?:--|==|-\.) +[^-=.|>[\]]+ +(?=--|==|\.-)/g, "--").split(/[-=.~]{2,}[>xo]?|&|;/)) { const n = /^\s*(?:\|[^|]*\|)?\s*([\p{L}\p{N}_]+)\s*(?::::\w+)?\s*$/u.exec(part); if (n) bare.push(n[1]); }
+    }
     for (const m of l.matchAll(/\[\(?\[?\/?"?([^\]"/)]+)"?\/?\]|\(\[?\(?"?([^)"\]]+)"?|\{\{?"?([^}"]+)"?|\|"?([^|"]+)"?\||"([^"]+)"/g)) add(m[1] || m[2] || m[3] || m[4] || m[5] || "");
   }
+  for (const n of bare) if (!named.has(n)) add(n);
   return out;
 }
 
@@ -283,12 +364,12 @@ export function artWords(b) {
 export function artName(b) {
   if (b.type === "chart") { const c = readChart(b.text); return c.title || c.caption || `${KIND_LABELS[c.type]} chart`; }
   const d = readDiagram(b.text);
-  const t = /^\s*title:?\s+(.+)$/m.exec(d.code);
-  return d.caption || (t ? one(t[1]) : "") || diagramKind(d.code) || "Diagram";
+  return d.caption || titleIn(d.code) || diagramKind(d.code) || "Diagram";
 }
 
 const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
-const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+// (Never half of an emoji at the end.)
+const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, "").trimEnd() + "…" : s);
 // What the picture shows, for someone who can't see it.
 export function artAlt(b) {
   const a = readArt(b);
@@ -358,16 +439,18 @@ export const THEMED = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--l
 
 // Roughly how wide words are, for breaking a title and laying out the key (no DOM to ask): CJK takes a whole em.
 const wide = (s, size, k = 0.55) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 1 : /[il.,:;|!' ]/.test(ch) ? 0.3 : /[A-ZMW@%]/.test(ch) ? k * 1.22 : k), 0) * size;
-function wrap(s, size, max, rows = 3) {
-  const out = [];
-  let cur = "";
-  for (const w of s.split(" ")) {
-    const next = cur ? cur + " " + w : w;
-    if (cur && wide(next, size, 0.58) > max) { out.push(cur); cur = w; } else cur = next;
+// All of the words, on as many lines as they take; a word longer than a line goes on in the next.
+function wrap(s, size, max) {
+  const out = [], at = (t) => wide(t, size, 0.58), gap = at(" ");
+  let cur = "", w = 0;
+  for (const word of s.split(" ")) {
+    const n = at(word);
+    if (cur && w + gap + n > max) { out.push(cur); cur = ""; w = 0; }
+    if (n <= max) { w += (cur ? gap : 0) + n; cur += (cur ? " " : "") + word; continue; }
+    for (const ch of word) { const c = at(ch); if (cur && w + c > max) { out.push(cur); cur = ""; w = 0; } cur += ch; w += c; }
   }
   out.push(cur);
-  if (out.length > rows) { out.length = rows; out[rows - 1] += "…"; }
-  return out.map((l) => { while (l.length > 4 && wide(l, size, 0.58) > max) l = l.slice(0, -2).trimEnd() + "…"; return l; });
+  return out;
 }
 
 // {svg, w, h}: the title, the chart and its key, w wide. Null when there is nothing to draw.
@@ -407,6 +490,17 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
   return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${esc(font)}"><rect width="${w}" height="${h}" fill="${theme.bg}"/>${out.join("")}</svg>` };
 }
 
+// The cells of a chart that its picture can't show, as words for an export: "Q2, Note: late". ("n/a" and dashes say nothing.)
+export function undrawn(a) {
+  if (a.big || !a.rows.length) return "";
+  const out = [], xy = a.type === "scatter";
+  a.rows.slice(1).forEach((r, i) => r.forEach((v, k) => {
+    if ((!k && !xy) || cellNumber(v) || !/[\p{L}\p{N}]/u.test(v) || /^(n\/?a|none|null|-)$/i.test(one(v))) return;
+    out.push(`${[k ? one(r[0]) : `Row ${i + 1}`, one(a.rows[0][k])].filter(Boolean).join(", ")}: ${one(v)}`);
+  }));
+  return out.length ? `Not in the picture: ${out.join("; ")}.` : "";
+}
+
 // ---------- in HTML: the export, the printout and the clipboard
 
 export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -418,7 +512,8 @@ export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } 
   const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%"` : ""}>`;
   if (b.type === "chart") {
     const p = as === "words" ? null : chartPicture(a, { w: Math.round((pageWidth * (a.width || 100)) / 100) });
-    if (p) return `${open("chart")}${p.svg.replace("<svg ", `<svg role="img" aria-label="${esc(alt)}" `)}${cap}</figure>`;
+    const rest = p && undrawn(a);
+    if (p) return `${open("chart")}${p.svg.replace("<svg ", `<svg role="img" aria-label="${esc(alt)}" `)}${cap}${rest ? `<figcaption>${esc(rest)}</figcaption>` : ""}</figure>`;
     const rows = a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("");
     return `${a.title ? `<p><strong>${esc(a.title)}</strong></p>` : ""}${rows ? `<table>${rows}</table>` : ""}${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
   }

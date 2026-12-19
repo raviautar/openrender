@@ -642,6 +642,8 @@ function writeRuns(runs, opts) {
     for (const w of closes[k]) {
       const of = runs[w.a];
       if (w.bare) continue;
+      // ([^1] would be a footnote, whatever comes after it.)
+      if (w.k === "link" || w.k === "span") out = out.replace(/\[(?=\^[A-Za-z0-9_-]{1,32}$)/, "[\\");
       out += w.k === "link" ? `](${targetMd(of.link, { title: of.tip })})` : w.k === "span" ? `]{${attrText(of, SPAN)}}` : w.html ? "</i>" : CLOSE[w.k];
     }
     if (k === runs.length) break;

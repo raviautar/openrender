@@ -85,6 +85,7 @@ Settings first, an empty line, then the numbers as CSV: labels in the first colu
 - Put the point in the title ("Signups doubled since January"), the source in the caption. `alt` is what a screen reader and Word say; leave it out and the numbers are read.
 - Write numbers plainly: `1200`, `$1200`, `12%`. A name with a comma goes in quotes.
 - `width: 60` makes it 60% of the page's width.
+- At most 2,000 rows and 100 columns. More than that is kept but not drawn: put the numbers in a sheet, or the ones that matter here.
 
 ## Diagrams and timelines
 

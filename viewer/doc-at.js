@@ -62,6 +62,8 @@ export function daysFor(q, now = new Date()) {
 // ---------- the rows for "@"
 
 const found = (name, q) => { const n = name.toLowerCase(), w = q.trim().toLowerCase(); return !w ? 1 : n.startsWith(w) ? 3 : n.split(/[\s\-_/.]+/).some((x) => x.startsWith(w)) ? 2 : w.length > 2 && n.includes(w) ? 1 : 0; };
+// (A name may hold half of an emoji, which has no address.)
+const enc = (s) => encodeURIComponent(String(s).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd"));
 // {head} or {icon, label, hint, runs}: what a pick puts in the words. src: {people, tabs, renders, now}.
 export function rowsForAt(q, { people = [], tabs = [], renders = [], now } = {}) {
   const best = (list, name, n) => list.map((x, i) => [found(name(x), q), i, x]).filter(([s]) => s).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, n).map(([, , x]) => x);
@@ -69,7 +71,7 @@ export function rowsForAt(q, { people = [], tabs = [], renders = [], now } = {})
   group("Dates", daysFor(q, now).slice(0, 4).map((d) => ({ kind: "date", label: d.label, hint: d.label === prettyDate(d.value) ? "" : prettyDate(d.value), runs: [{ atom: "date", value: d.value }] })));
   const named = [], seen = new Set();
   for (const p of people) { const k = p.name.toLowerCase(); if (p.name && !seen.has(k)) { seen.add(k); named.push(p); } }
-  group("People", best(named, (p) => p.name, q ? 5 : 3).map((p) => ({ kind: "person", person: p, label: p.name, hint: p.kind === "agent" ? "Agent" : "", runs: [{ text: `@${p.name}`, link: `#person=${encodeURIComponent(p.name)}` }] })));
+  group("People", best(named, (p) => p.name, q ? 5 : 3).map((p) => ({ kind: "person", person: p, label: p.name, hint: p.kind === "agent" ? "Agent" : "", runs: [{ text: `@${p.name}`, link: `#person=${enc(p.name)}` }] })));
   group("Tabs", best(tabs, (t) => t.title, q ? 5 : 3).map((t) => ({ kind: "tab", label: t.title, hint: "", runs: [{ text: t.title, link: `#tab=${encodeURIComponent(t.id)}` }] })));
   group("Renders", best(renders, (a) => a.title, q ? 6 : 4).map((a) => ({ kind: "render", type: a.type, label: a.title, hint: "", runs: [{ text: a.title, link: `/a/${encodeURIComponent(a.id)}` }] })));
   return out;

@@ -9,6 +9,8 @@ import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
 
+// (A link can be typed with a % that is no address.)
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
   table: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'),
@@ -443,7 +445,7 @@ export function initDocBars(ctx) {
     const person = /^#person=(.+)$/.exec(href);
     try { if (!href.startsWith("#")) { const u = new URL(href, location.href); shown = u.host + (u.pathname === "/" ? "" : u.pathname) + u.search; } } catch {}
     if (href.startsWith("#")) {
-      const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decodeURIComponent(href.slice(1)));
+      const p = new URLSearchParams(href.slice(1)), slug = p.get("h") || (p.has("tab") ? "" : decoded(href.slice(1)));
       const name = slug && page.headingName?.(slug);
       if (name) shown = name;
     }
