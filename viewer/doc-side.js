@@ -11,6 +11,8 @@ import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
+import { fetchExport, undrawnWords } from "./doc-send.js";
+import { leftOut } from "./design-files.js";
 import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
@@ -1324,7 +1326,7 @@ export function initDocSide(ctx) {
         await ctx.flush?.();
         const busy = toast(f === "pdf" ? "Printing the PDF…" : "Exporting…", { ms: 60000 });
         try {
-          const res = await fetch(`${base}/export?format=${f}${all ? "" : `&tab=${enc(ctx.tab())}`}`);
+          const res = await fetchExport(base, f, all ? null : ctx.tab());
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
           const cd = res.headers.get("content-disposition") || "";
           const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
@@ -1334,7 +1336,8 @@ export function initDocSide(ctx) {
           a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           busy.remove();
-          toast(`Downloaded ${name}`);
+          const undrawn = undrawnWords(leftOut(res));
+          toast(undrawn ? `Downloaded ${name}. ${undrawn}` : `Downloaded ${name}`, undrawn ? { ms: 8000 } : {});
           d.close();
         } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
       });

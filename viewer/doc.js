@@ -19,6 +19,8 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
+import { fetchExport, picturesFor, tabTexts, undrawnWords } from "./doc-send.js";
+import { leftOut } from "./design-files.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 
@@ -913,7 +915,7 @@ export async function startDoc(A, ctx) {
     await flush();
     const busy = toast("Exporting…", { ms: 60000 });
     try {
-      const res = await fetch(`${base}/export?format=${f}&tab=${enc(D.tab)}`);
+      const res = await fetchExport(base, f, D.tab);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
       const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
       const url = URL.createObjectURL(await res.blob());
@@ -921,6 +923,8 @@ export async function startDoc(A, ctx) {
       a.href = url; a.download = m ? decodeURIComponent(m[1]) : `document.${f}`; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
+      const undrawn = undrawnWords(leftOut(res));
+      if (undrawn) toast(undrawn, { ms: 8000 });
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
 
@@ -951,7 +955,7 @@ export async function startDoc(A, ctx) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
-      ...(H.turnItems?.({ before: async () => { await flush(); return !sync.dirty; } }) || []),
+      ...(H.turnItems?.({ info: H.info, before: async () => { await flush(); return !sync.dirty; }, sends: async () => picturesFor(await tabTexts(base)) }) || []),
       // A phone reloads its own way (pull down), as on the other kinds.
       ...(touchScreen() ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [

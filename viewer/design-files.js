@@ -68,6 +68,10 @@ function report(r) {
   d.showModal();
 }
 
+// The hosted site's server takes no more than this in one request, and says so in no words of its own.
+const MOST_HOSTED = 4.4 * 1024 * 1024;
+const tooBig = (file) => `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. Make its pictures smaller first (in PowerPoint: File, Compress Pictures), or import it in OpenRender on your own computer`;
+
 let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in.
 export async function importFile(file, { folder } = {}) {
@@ -79,6 +83,7 @@ export async function importFile(file, { folder } = {}) {
   let status = 0;
   const note = toast(`Importing ${file.name}…`, { ms: 300000 });
   try {
+    if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) { status = 413; throw new Error(tooBig(file)); }
     const res = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
     status = res.status;
     const r = await res.json().catch(() => null);

@@ -97,14 +97,23 @@ export function fakeDb() {
   }
   // Supabase storage's isValidKey: letters of ASCII, digits and a few signs
   const KEY = /^(\w|\/|!|-|\.|\*|'|\(|\)| |&|\$|@|=|;|:|\+|,|\?)*$/;
-  const storage = { from: () => ({
-    list: async (p) => ({ data: [], error: null }),
-    upload: async (p, buf) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; const e = await H.before?.(i); if (e) return { error: e.message ? e : { message: e } }; files.set(p, Buffer.from(buf)); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },
-    download: async (p) => { const i = { op: "download", p }; H.gets++; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } }; return files.has(p) ? { data: new Blob([files.get(p)]), error: null } : { data: null, error: { message: "not found" } }; },
-    remove: async (ps) => { const i = { op: "remove", ps }; await H.wait(i); const e = await H.before?.(i); if (e) return { error: { message: e } }; for (const p of ps) files.delete(p); return { error: null }; },
-  }) };
-  const rpc = async (name, { render_id, viewer }) => { const r = rows.find((x) => x.id === render_id && !x.deleted_at); if (!r) return { data: null, error: null }; r.opened_at = now(); r.activity = { views: (r.activity?.views || 0) + 1 }; return { data: r.activity, error: null }; };
-  return { H, rows, files, calls, client: (owner) => ({ from: () => from(owner), storage, rpc }) };
+  // The bucket's own row level security: the first folder of a name is its person's id, and nobody else gets there.
+  const storageOf = (owner) => ({ from: () => bucket((p) => String(p).split("/")[0] === owner) });
+  const bucket = (mine) => ({
+    // One level of a folder: files with an id, folders without one, as the real one answers.
+    list: async (p, { limit = 100, offset = 0, sortBy } = {}) => {
+      const i = { op: "list", p }; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } };
+      const here = new Map();
+      for (const f of files.keys()) if (mine(f) && f.startsWith(`${p}/`)) { const [name, ...more] = f.slice(p.length + 1).split("/"); here.set(name, { name, id: more.length ? null : f }); }
+      const all = [...here.values()].sort((a, b) => (a.name < b.name ? -1 : 1) * (sortBy?.order === "desc" ? -1 : 1));
+      return { data: all.slice(offset, offset + limit), error: null };
+    },
+    upload: async (p, buf) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!mine(p)) return { error: { message: "new row violates row-level security policy" } }; if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; const e = await H.before?.(i); if (e) return { error: e.message ? e : { message: e } }; files.set(p, Buffer.from(buf)); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },
+    download: async (p) => { const i = { op: "download", p }; H.gets++; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } }; return files.has(p) && mine(p) ? { data: new Blob([files.get(p)]), error: null } : { data: null, error: { message: "not found" } }; },
+    remove: async (ps) => { const i = { op: "remove", ps }; await H.wait(i); const e = await H.before?.(i); if (e) return { error: { message: e } }; for (const p of ps) if (mine(p)) files.delete(p); return { error: null }; },
+  });
+  const rpcOf = (owner) => async (name, { render_id, viewer }) => { const r = rows.find((x) => x.id === render_id && x.owner_id === owner && !x.deleted_at); if (!r) return { data: null, error: null }; r.opened_at = now(); r.activity = { views: (r.activity?.views || 0) + 1 }; return { data: r.activity, error: null }; };
+  return { H, rows, files, calls, client: (owner) => ({ from: () => from(owner), storage: storageOf(owner), rpc: rpcOf(owner) }) };
 }
 
 
