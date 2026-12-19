@@ -9,6 +9,8 @@
 //        hash: the running code's, or a function that gives it; only: the features to give, all by default;
 //        key: what the frame's document was given to sign its messages with; shown: whether the person sees this frame now (a frame with the class "next" isn't shown yet);
 //        web: its frame may reach other sites (a dashboard's), which the question to the person says;
+//        trial: OpenRender's own browser runs it with nobody there: "saved" reads what is saved, "empty" starts with nothing;
+//        what it saves stays in this page, and the rest is refused at once
 //        oneLoad: the frame is written once, so a second load means it went somewhere else and gets nothing more
 //   rt.detach();                                                              the frame was reloaded or the page closes
 //   openRuntimePermissions({id, title})                                       what this render may do, with a way back
@@ -184,9 +186,41 @@ function turn(signal) {
 }
 function turnDone() { asked--; held.shift()?.(); }
 
+// Storage for a run with nobody there. saved: the handlers that read what is saved, or null to start empty. What the
+// render saves or deletes is kept here, over that, and never sent.
+function trialStorage(saved) {
+  const kept = { personal: new Map(), shared: new Map() };       // key -> text, null when deleted
+  const of = (v) => kept[v.shared === true ? "shared" : "personal"];
+  const get = async (v, s) => {
+    const key = String(v.key), m = of(v);
+    if (saved && !m.has(key)) return saved["storage.get"](v, s);
+    if (m.get(key) == null) throw new Refusal("no_key", `Nothing is saved under ${key}.`);
+    return { key, value: m.get(key), shared: v.shared === true };
+  };
+  // A key the server would refuse is refused here too.
+  const good = (v, s) => get(v, s).catch((e) => { if (e.code !== "no_key") throw e; });
+  return {
+    "storage.get": get,
+    "storage.set": async (v, s) => {
+      if (typeof v.value !== "string") throw new Refusal("bad_value", "A storage value is text: use JSON.stringify for anything else.");
+      if (new Blob([v.value]).size > 5 << 20) throw new Refusal("too_big", "A storage value can be at most 5 MB.");
+      await good(v, s);
+      of(v).set(String(v.key), v.value);
+      return { key: String(v.key), value: v.value, shared: v.shared === true };
+    },
+    "storage.delete": async (v, s) => { await good(v, s); of(v).set(String(v.key), null); return { key: String(v.key), deleted: true, shared: v.shared === true }; },
+    "storage.list": async (v, s) => {
+      const prefix = String(v.prefix || ""), m = of(v);
+      const keys = new Set(saved ? (await saved["storage.list"](v, s)).keys : []);
+      for (const [k, t] of m) if (t == null) keys.delete(k); else if (k.startsWith(prefix)) keys.add(k);
+      return { keys: [...keys].sort(), ...(prefix ? { prefix } : {}), shared: v.shared === true };
+    },
+  };
+}
+
 // ---------- one frame
 
-export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, web = false, oneLoad = false, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
+export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, web = false, oneLoad = false, trial = null, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
   const gone = new AbortController();
   const open = new Map();            // request id -> AbortController
   const asking = new Map();          // what -> the question already on its way
@@ -280,6 +314,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
       return withPermission((pass) => callJson(id, "POST", "/call", { hash: running(), ...x, ...(pass ? { pass } : {}) }, s), x);
     },
   };
+  if (trial) Object.assign(handlers, trialStorage(trial === "saved" ? { ...handlers } : null));
   const WRITES = new Set(["claude", "storage.set", "storage.delete", "mcp.servers", "mcp.tools", "mcp.call"]);
 
   async function onMessage(e) {
@@ -294,6 +329,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     if (typeof m.type !== "string" || !Object.hasOwn(handlers, m.type) || open.has(rid)) return;
     const fail = (code, message) => send({ type: "answer", id: rid, ok: false, error: { code, message } });
     if (!has(m.type.split(".")[0])) return fail("not_here", "This kind of render can't do that.");
+    if (trial && !m.type.startsWith("storage.")) return fail("not_here", "OpenRender is running this by itself to look at it, with nobody there to allow Claude or a tool.");
     if (!live && WRITES.has(m.type)) return fail("read_only", "This is an older or read-only view, so it can't do that.");
     if (open.size >= MAX_OPEN) return fail("busy", "This render is doing too much at once.");
     if (!fits(m.value)) return fail("too_big", "That's too much to send at once.");

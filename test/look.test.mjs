@@ -72,6 +72,24 @@ test("the picture's words: no false alarms from tight lines, links that lead now
   await assert.rejects(T.run("look_at", { id: d, board: "Home", tweaks: { nope: 1 } }), /no tweak "nope"; the tweaks are accent/);
 });
 
+test("a board that asks, never ends or is very tall, a page by its name, and a caller who left", { skip, timeout: 240000 }, async () => {
+  const d = await make("design"), board = (name, html, h = 400) => ok("add_board", { id: d, name, w: 390, h, html });
+  await board("Asks", "<h1>Asks</h1><script>alert(1);confirm('x')</script>");
+  await board("Loops", "<h1>Loops</h1><script>setTimeout(() => { for (;;); }, 0)</script>");
+  await board("Tall", "<h1>Tall</h1>", 20000);
+  assert.equal((await T.run("look_at", { id: d, board: "Asks" }))[0].type, "image");
+  // whoever asked has left: its browser stops, and the next one has its turn
+  const t0 = Date.now(), c = new AbortController(), one = fetch(`${S.url}/api/artifacts/${d}/look?board=Loops`, { signal: c.signal }).catch(() => null);
+  await assert.rejects(T.run("look_at", { id: d, board: "Loops" }), /its script never ends/);
+  c.abort(); await one;
+  assert.ok(Date.now() - t0 < 60000);
+  assert.match((await T.run("look_at", { id: d, board: "Tall" }))[1].text, /20000 px tall; only the first 14000/);
+  const w = await make("whiteboard");
+  await ok("add_items", { id: w, items: [{ kind: "sticky", text: "First" }] });
+  await assert.rejects(T.run("look_at", { id: w, page: "nope" }), /no page "nope"; the pages are p1 \(Page 1\)/);
+  assert.match((await T.run("look_at", { id: w, page: "page 1" }))[1].text, /Page 1/);
+});
+
 test("a sheet's picture has its charts on it, by the tab's name", { skip, timeout: 120000 }, async () => {
   const id = await make("sheet");
   await ok("set_cells", { id, at: "A1", values: [["Month", "Sold"], ["Jan", 3], ["Feb", 5]] });
@@ -219,4 +237,85 @@ test("a new design system's first cut lands in one or more calls: its own starte
   // now there is something in it
   const t = makeTools({ client: clientOf(S), link: (p) => p, agent: () => "Other" });
   await assert.rejects(t.call("write_design_system", { id, files: { "design-system.json": JSON.stringify({ v: 1, title: "Y" }) } }), /already something in design-system\.json/);
+});
+
+const html = (code, title = "Page") => ok("create_code", { kind: "html", title, code: `<!doctype html><body>${code}` });
+const saved = async (id) => (await (await fetch(`${S.url}/api/artifacts/${id}/runtime/storage?scope=personal`)).json()).keys;
+
+test("a check watches a render for a few seconds, so an error after it loaded counts", { skip, timeout: 180000 }, async () => {
+  const late = await html("<script>setTimeout(() => { throw new Error('AT-100'); }, 100);</script>");
+  const r = await ok("check_code", { id: late.id });
+  assert.deepEqual([r.ran, r.ok], [true, false]);
+  assert.match(r.errors.join(" "), /AT-100/);
+  const later = await html("<script>setTimeout(() => { throw new Error('AT-4000'); }, 4000);</script>");
+  const three = await ok("check_code", { id: later.id });
+  assert.equal(three.ok, true);
+  assert.match(three.note, /watched for 3 seconds/);
+  const six = await ok("check_code", { id: later.id, wait: 6 });
+  assert.match(six.errors.join(" "), /AT-4000/);
+});
+
+test("a check right after another, with the text changed between, runs the new text", { skip, timeout: 180000 }, async () => {
+  let w = await html("<script>throw new Error('ONE')</script>");
+  for (const [was, now] of [["ONE", "TWO"], ["TWO", "THREE"]]) {
+    assert.match((await ok("check_code", { id: w.id })).errors.join(" "), new RegExp(was));
+    w = await ok("edit_code", { id: w.id, edits: [{ find: was, replace: now }] });
+  }
+  assert.match((await ok("check_code", { id: w.id })).errors.join(" "), /THREE/);
+});
+
+test("a run that can't be made just now isn't taken for a computer with no browser", { timeout: 60000 }, async () => {
+  const s = await startServer({ watch: false, browser: "/usr/bin/false" });
+  try {
+    const t = makeTools({ client: clientOf(s), link: (p) => p, agent: () => "Tester" });
+    const { id } = JSON.parse(await t.call("create_code", { kind: "html", code: "<!doctype html><p>x" }));
+    const r = JSON.parse(await t.call("check_code", { id }));
+    assert.equal(r.ran, false);
+    assert.match(r.note, /couldn't be run just now, because .*stopped.*Try again/);
+  } finally { await s.stop(); }
+});
+
+test("in OpenRender's own browser storage answers, and what it saves reaches nobody", { skip, timeout: 180000 }, async () => {
+  // it says what it read in an error, so the check brings it back
+  const say = "(async () => { const s = window.storage, at = performance.now(); const was = await s.get('n').then((r) => r.value, (e) => e.code);"
+    + "await s.set('n', 'changed'); await s.set('more', 'x'); await s.delete('old'); const now = (await s.get('n')).value, gone = await s.get('old').catch((e) => e.code), bad = await s.set('a b', 'x').catch((e) => e.code);"
+    + "const claude = await window.claude.complete('hi').catch((e) => e.code);"
+    + "throw new Error([was, now, gone, bad, claude, (await s.list()).keys.join('+')].join(' ') + (performance.now() - at < 2500 ? ' soon' : ' late')); })();";
+  const { id } = await html(`<script>${say}</script>`);
+  await ok("set_render_storage", { id, entries: { n: "7", old: "y" } });
+  const r = await ok("check_code", { id });
+  assert.match(r.errors.join(" "), /7 changed no_key bad_key not_here more\+n soon/);
+  await T.run("look_at", { id });
+  assert.deepEqual(await saved(id), ["n", "old"]);
+  assert.equal(await ok("get_render_storage", { id, key: "n" }), 7);
+});
+
+test("a picture for someone elsewhere doesn't show what the person saved", { skip, timeout: 120000 }, async () => {
+  const { id } = await html("<script>storage.get('n').then((r) => { document.body.style.background = r.value; }, () => {});</script>");
+  const look = async (headers = {}) => (await (await fetch(`${S.url}/api/artifacts/${id}/look?width=390`, { headers })).json()).image;
+  const plain = await look();
+  await ok("set_render_storage", { id, entries: { n: "rgb(255, 0, 0)" } });
+  assert.notEqual(await look(), plain, "the person's own agent sees it");
+  assert.equal(await look({ "x-forwarded-for": "203.0.113.9" }), plain);
+});
+
+test("a tall render is shown in parts, whether its page or a part of it scrolls", { skip, timeout: 180000 }, async () => {
+  const rows = Array.from({ length: 23 }, (_, i) => `<div style="height:100px;background:hsl(${i * 15} 80% 50%)">Row ${i + 1}</div>`).join("");
+  const page = await html(`<style>body{margin:0}</style>${rows}`);
+  const [one, said] = await T.run("look_at", { id: page.id, width: 390 });
+  assert.match(said.text, /The render \(2300 px tall\), part 1 of 2, 390 × 1400/);
+  const [two, then] = await T.run("look_at", { id: page.id, width: 390, part: 2 });
+  assert.match(then.text, /part 2 of 2, 390 × 1400/);
+  assert.notEqual(one.data, two.data);
+  const app = await html(`<style>body{margin:0}</style><div style="height:100vh;display:flex;flex-direction:column"><header style="height:60px">Bar</header><main style="flex:1;overflow:auto">${rows}</main></div>`);
+  assert.match((await T.run("look_at", { id: app.id, width: 390 }))[1].text, /The render \(2360 px tall\), part 1 of 2/);
+  const short = await html("<p>Hi");
+  assert.match((await T.run("look_at", { id: short.id, width: 390 }))[1].text, /^The render, 390 × 1400/);
+});
+
+test("a Mermaid diagram may start with an init line", { skip, timeout: 60000 }, async () => {
+  const d = await ok("create_code", { code: '%%{init: {"flowchart": {"wrappingWidth": 400}}}%%\nflowchart LR\n  A["A label that is long enough to wrap at two hundred pixels"] --> B\n' });
+  assert.equal(d.kind, "mermaid");
+  assert.doesNotMatch(d.next, /open page/);
+  assert.equal((await ok("check_code", { id: d.id })).ok, true);
 });
