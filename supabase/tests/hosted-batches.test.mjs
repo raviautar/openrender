@@ -115,3 +115,43 @@ for (const [type, k] of Object.entries(KINDS)) test(`${type}: both instances' ed
   assert.ok(!(".batches.json" in (await files(copy.id))), "a copy starts its own");
   for (const id of [made.id, copy.id]) await one.purge(client, user, id);
 });
+
+test("an instance that stops before or after its save leaves nothing half done; asked whether it can save, the row is written", async () => {
+  const gone = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "gone") });
+  for (const [type, k] of Object.entries(KINDS)) {
+    const made = ok(await ask(one, "POST", "/api/artifacts", { type, title: "Stops" }), "made"), url = `/api/artifacts/${made.id}/${k.path}`;
+    // never: the save doesn't get to the database. Else it does, and nobody hears of it.
+    const stops = (never) => {
+      let there;
+      const at = new Promise((r) => { there = r; });
+      const c = new Proxy(client, { get(t, key) {
+        if (key !== "from") return typeof t[key] === "function" ? t[key].bind(t) : t[key];
+        return (table) => {
+          const q = t.from(table), update = q.update.bind(q);
+          q.update = (v) => {
+            const b = update(v), then = b.then.bind(b);
+            if (v.content) b.then = () => { if (never) there(); else then(() => there()); return new Promise(() => {}); };
+            return b;
+          };
+          return q;
+        };
+      } });
+      return { c, at };
+    };
+    for (const [never, word] of [[true, "NOT-SAVED-THERE"], [false, "SAVED-NOT-SAID"]]) {
+      const host = never ? gone : createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, `gone-${type}`) }), s = stops(never), edit = { ops: k.op(never ? 1 : 2, word), batch: batchId(), client: "c1" };
+      ask(host, "POST", url, edit, s.c);
+      await s.at;
+      assert.equal(!!ok(await ask(two, "POST", url, edit), `${type}: sent again`).repeated, !never, `${type}: ${word}`);
+      const f = await files(made.id);
+      assert.equal(k.found(f, word), 1, `${type}: ${word}`);
+      assert.ok(!JSON.parse(f[".batches.json"]).doing);
+      if (!never) await host.close();
+    }
+    const rev = async () => (await client.from("renders").select("rev").eq("id", made.id).single()).data.rev, was = await rev();
+    ok(await ask(one, "POST", url, { batches: [], client: "c1" }), "can save");
+    assert.equal(await rev(), was + 1);
+    await one.purge(client, user, made.id);
+  }
+  await gone.close();
+});
