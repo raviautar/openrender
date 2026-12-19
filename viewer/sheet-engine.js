@@ -8,6 +8,7 @@
 //   e.touch(sid, ["A1", ...])           after those cells changed in the model: recalculates only what depends on them
 //   e.rebuild()                         after rows, columns, sheets or names changed
 //   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
+//   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
 //
 // Every formula cell keeps the cells and ranges it reads. A change finds what reads it (single cells through a map,
@@ -24,12 +25,18 @@ const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
 const VOLATILE = new Set(["TODAY", "NOW"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
-const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
+const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE", "PMT", "IPMT", "PPMT", "PV", "FV", "NPV"]);
+const RATE_FNS = new Set(["RATE", "IRR"]);
+// These ask where a range is and how big, not what is in it: they don't depend on its cells, so a range around the
+// formula's own cell is no loop. A whole column or row counts as far as the sheet is filled, so that one is read.
+const SHAPE_FNS = new Set(["ROWS", "COLUMNS", "ROW", "COLUMN"]);
+const shapeOnly = (n, g) => n.name === "ROWS" || n.name === "COLUMNS" || (n.name === "ROW" ? g.r2 < MAX_ROWS - 1 || g.r1 === g.r2 : g.c2 < MAX_COLS - 1 || g.c1 === g.c2);
 // the arguments a result's format comes from, where not all count
 const pickArgs = (...at) => (a) => at.map((i) => a[i]);
 const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
 const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
-  XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0) };
+  XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0),
+  PMT: pickArgs(2, 3), IPMT: pickArgs(3, 4), PPMT: pickArgs(3, 4), PV: pickArgs(2, 3), FV: pickArgs(2, 3), NPV: (a) => a.slice(1) };
 
 // opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
@@ -120,7 +127,10 @@ export function createEngine(model, opts = {}) {
           const like = areaOf(n.args[0], rec), g = areaOf(n.args[2], rec);
           if (like && g) out.push({ ...g, r2: Math.min(MAX_ROWS - 1, g.r1 + like.r2 - like.r1), c2: Math.min(MAX_COLS - 1, g.c1 + like.c2 - like.c1) });
         }
-        n.args.forEach(walk);
+        for (const a of n.args) {
+          const g = SHAPE_FNS.has(n.name) && a ? areaOf(a, rec) : null;
+          if (!g || !shapeOnly(n, g)) walk(a); else if (a.t === "name") named = true;
+        }
       } else if (n.t === "bin") { walk(n.a); walk(n.b); }
       else if (n.t === "neg" || n.t === "pct") walk(n.a);
     };
@@ -504,6 +514,8 @@ export function createEngine(model, opts = {}) {
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
+      if (SHAPE_FNS.has(n.name)) return null;
+      if (RATE_FNS.has(n.name)) return "0.00%";
       if (DATE_FNS.has(n.name)) return loc(X.locale).date;
       if (n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
       if (n.name === "MOD") { const f = of(n.args[0]); return dateKind(f) === "time" ? f : null; }      // a shift past midnight: MOD(end-start,1)
@@ -594,6 +606,16 @@ export function createEngine(model, opts = {}) {
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
+    // every cell that shows an error: [{sid, r, c, error, f: its formula, from?: {r, c} when the formula is in another cell}]
+    errors() {
+      const out = [];
+      for (const S of sheets.values()) for (const rec of S.cells.values()) {
+        if (!rec.f) continue;
+        if (isErr(rec.v)) out.push({ sid: S.id, r: rec.r, c: rec.c, error: rec.v.error, f: rec.f });
+        rec.arr?.forEach((row, i) => row.forEach((v, j) => { if ((i || j) && isErr(v)) out.push({ sid: S.id, r: rec.r + i, c: rec.c + j, error: v.error, f: rec.f, from: { r: rec.r, c: rec.c } }); }));
+      }
+      return out;
+    },
     formulaCount() { let n = 0; for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.f) n++; return n; },
     tick() { const d = new Set(); for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.vol) d.add(rec); if (d.size) recalc(d, []); },
     setClock(fn) { clock = fn; },

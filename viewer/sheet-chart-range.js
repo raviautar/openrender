@@ -7,6 +7,9 @@
 //
 //   chartParts(text) -> [{sheet: name | null, g: {r1, c1, r2, c2}}] | null   null for "#REF!" and for what is no range
 //   partsText(parts) -> the range as text
+//   rowSeries(parts) -> true when each row is a series: every block is one row and they share their columns
+//   ("A3:M3,A7:M7,A18:M18": months across, then a row for each series). A chart's own byRows goes before it
+//   partsProblem(parts) -> why blocks can't be read together, with how to write them, or null
 //   shiftChart, renameInChart, dropFromChart, moveInChart -> the chart after rows, columns, sheets or cells moved: the
 //   same object when nothing it plots did
 
@@ -26,6 +29,34 @@ export function chartParts(text) {
   return out.length ? out : null;
 }
 export const partsText = (parts) => (parts.length ? parts.map((p) => (p.sheet != null ? `${sheetRef(p.sheet)}!` : "") + rangeText(p.g)).join(",") : GONE);
+
+// One row of two cells is a label and its number ("A1:B2,A4:B4"), so that is no series.
+const oneRow = (g) => g.r1 === g.r2 && g.c2 - g.c1 >= 2;
+export const rowSeries = (parts) => parts.every(({ g }) => oneRow(g) && g.c1 === parts[0].g.c1 && g.c2 === parts[0].g.c2);
+// ...and for a chart being made: rows one under the other too ("A3:M3,A7:M8"), when they are wider than there are of them.
+export function madeByRows(parts) {
+  if (rowSeries(parts)) return true;
+  const g = parts[0].g;
+  if (parts.length < 2 || !oneRow(g) || !parts.every((p) => p.g.c1 === g.c1 && p.g.c2 === g.c2)) return false;
+  return parts.slice(1).reduce((n, p) => n + p.g.r2 - p.g.r1 + 1, 0) < g.c2 - g.c1;
+}
+export function partsProblem(parts) {
+  const on = (p, q) => same(p.sheet ?? "", q.sheet ?? ""), text = (p) => partsText([p]);
+  for (const [i, p] of parts.entries()) for (const q of parts.slice(i + 1)) {
+    if (!on(p, q)) continue;
+    const a = p.g, b = q.g;
+    const colsMeet = a.c1 <= b.c2 && a.c2 >= b.c1, rowsMeet = a.r1 <= b.r2 && a.r2 >= b.r1;
+    if (oneRow(a) && oneRow(b) && a.r1 !== b.r1 && colsMeet && (a.c1 !== b.c1 || a.c2 !== b.c2)) {
+      const c1 = Math.min(a.c1, b.c1), c2 = Math.max(a.c2, b.c2);
+      return `${text(p)} and ${text(q)} are rows over different columns, so their numbers don't line up. Give every row the same columns, the one with the names too: ${JSON.stringify([p, q].map((x) => text({ ...x, g: { ...x.g, c1, c2 } })).join(","))}`;
+    }
+    if (!colsMeet && rowsMeet && a.r1 !== b.r1) {
+      const r1 = Math.min(a.r1, b.r1), r2 = Math.max(a.r2, b.r2);
+      return `${text(p)} and ${text(q)} start on different rows, so labels and numbers don't line up. Give every column the same rows, the one with the names too: ${JSON.stringify([p, q].map((x) => text({ ...x, g: { ...x.g, r1, r2 } })).join(","))}`;
+    }
+  }
+  return null;
+}
 
 // fn(part) -> the part as it is now, or null when its cells are gone.
 function mapParts(ch, fn) {
@@ -47,7 +78,7 @@ export function shiftChart(ch, mine, axis, at, count, shift) {
   const first = chartParts(ch.range)?.[0];
   if (out !== ch && count < 0 && first && mine(first.sheet)) {
     const i = axis === "rows" ? first.g.r1 : first.g.c1;
-    if (i >= at && i < at - count) delete out[(axis === "rows") !== !!ch.byRows ? "head" : "labels"];
+    if (i >= at && i < at - count) delete out[(axis === "rows") !== (ch.byRows ?? rowSeries(chartParts(ch.range))) ? "head" : "labels"];
   }
   return out;
 }

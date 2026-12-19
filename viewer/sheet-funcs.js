@@ -7,6 +7,7 @@
 //   X.here {sheet, r, c}
 
 import { formatValue, parseInput, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+import { MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -274,6 +275,86 @@ def("LN", "value", "The natural logarithm.", num1((n) => (n <= 0 ? E.NUM : Math.
 def("LOG10", "value", "The base-10 logarithm.", num1((n) => (n <= 0 ? E.NUM : Math.log10(n))));
 def("PI", "", "The number π.", () => Math.PI);
 
+// Money: loans, savings and returns, in Excel's argument order and signs: what you pay is negative, what you get is
+// positive. type 1: payments at the start of each period. Every one works on arrays, so =PPMT(r, SEQUENCE(12), 12, -p) spills.
+// need: how many arguments it can't do without.
+const money = (argc, need, fn) => {
+  const one = lift((v, X) => { const n = v.map((x, i) => (x == null && i >= need ? null : toNum(x, X.locale))); const bad = n.find(isErr); if (bad) return bad; const out = fn(...n); return isErr(out) ? out : finite(out + 0); }, argc);
+  return (a, X) => (a.length < need || a.length > argc ? E.VALUE : one(a, X));
+};
+const due = (type) => (type ? 1 : 0);
+// what n periods of interest make of 1, less 1; exact where the rate is tiny
+const grown = (r, n) => (r > -1 ? Math.expm1(n * Math.log1p(r)) : Math.pow(1 + r, n) - 1);
+const payment = (r, n, pv, fv, type) => {
+  if (!n) return E.NUM;
+  if (!r) return -(pv + fv) / n;
+  const g = grown(r, n);
+  return g ? -(pv * (g + 1) + fv) * r / ((1 + r * due(type)) * g) : E.NUM;
+};
+const future = (r, n, pmt, pv, type) => (r ? -(pv * (grown(r, n) + 1) + pmt * (1 + r * due(type)) * grown(r, n) / r) : -(pv + pmt * n));
+// the interest in payment k: the rate over what is still owed before it
+const interest = (r, k, n, pv, fv, type) => {
+  if (k < 1 || k > n) return E.NUM;
+  const pmt = payment(r, n, pv, fv, type);
+  if (isErr(pmt)) return pmt;
+  if (due(type)) return k < 2 ? 0 : (future(r, k - 2, pmt, pv, 1) - pmt) * r;
+  return future(r, k - 1, pmt, pv, 0) * r;
+};
+def("PMT", "rate, periods, present_value, [future_value], [type]", "The payment each period that pays off a loan, =PMT(5%/12, 60, -80000), or saves up to a future value. type 1: at the start of each period.", money(5, 3, (r, n, pv, fv, type) => payment(r, n, pv, fv ?? 0, type)));
+def("IPMT", "rate, period, periods, present_value, [future_value], [type]", "The interest in one payment of a loan.", money(6, 4, (r, k, n, pv, fv, type) => interest(r, k, n, pv, fv ?? 0, type)));
+def("PPMT", "rate, period, periods, present_value, [future_value], [type]", "What one payment takes off the loan itself.", money(6, 4, (r, k, n, pv, fv, type) => { const i = interest(r, k, n, pv, fv ?? 0, type); return isErr(i) ? i : payment(r, n, pv, fv ?? 0, type) - i; }));
+def("PV", "rate, periods, payment, [future_value], [type]", "What payments to come are worth now.", money(5, 3, (r, n, pmt, fv, type) => {
+  if (!r) return -((fv ?? 0) + pmt * n);
+  if (r === -1) return E.NUM;
+  const g = grown(r, n);
+  return -((fv ?? 0) + pmt * (1 + r * due(type)) * g / r) / (g + 1);
+}));
+def("FV", "rate, periods, payment, [present_value], [type]", "What payments and a start amount grow to.", money(5, 3, (r, n, pmt, pv, type) => future(r, n, pmt, pv ?? 0, type)));
+def("NPER", "rate, payment, present_value, [future_value], [type]", "How many payments it takes.", money(5, 3, (r, pmt, pv, fv, type) => {
+  if (!r) return pmt ? -(pv + (fv ?? 0)) / pmt : E.NUM;
+  if (r <= -1) return E.NUM;
+  const z = pmt * (1 + r * due(type)) / r, k = (z - (fv ?? 0)) / (z + pv);
+  return k > 0 ? Math.log(k) / Math.log1p(r) : E.NUM;
+}));
+// Where f is 0 near x, or #NUM!: Newton's steps, then halving between two points of a net around it with f on either side.
+// The net goes from a loss of nearly all of it to a thousandfold.
+function rootOf(f, x) {
+  let r = x;
+  for (let i = 0; i < 60 && r > -1; i++) {
+    const h = Math.max(1e-7, Math.abs(r) * 1e-7), y = f(r), d = (f(r + h) - f(r - h)) / (2 * h), next = r - y / d;
+    if (y === 0) return r;
+    if (!Number.isFinite(next) || next <= -1) break;
+    if (Math.abs(next - r) < 1e-12 * Math.max(1, Math.abs(r))) return next;
+    r = next;
+  }
+  const net = [-0.9999, -0.99, -0.95, -0.9, -0.8, -0.7, -0.6, -0.5, -0.4, -0.3, -0.2, -0.1, -0.05, -0.02, -0.005, 0.0005, 0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 2, 5, 10, 100, 1000];
+  let best = null;
+  for (let i = 1; i < net.length; i++) if (f(net[i - 1]) * f(net[i]) <= 0 && (!best || Math.abs(net[i] - x) < Math.abs(best[1] - x))) best = [net[i - 1], net[i]];
+  if (!best) return E.NUM;
+  let [lo, hi] = best;
+  for (let i = 0; i < 200 && hi - lo > 1e-15; i++) { const mid = (lo + hi) / 2; if (f(lo) * f(mid) <= 0) hi = mid; else lo = mid; }
+  return (lo + hi) / 2;
+}
+def("RATE", "periods, payment, present_value, [future_value], [type], [guess]", "The interest rate of each period.", money(6, 3, (n, pmt, pv, fv, type, guess) => {
+  if (n <= 0 || (guess ?? 0.1) <= -1) return E.NUM;
+  // something has to come in and something go out
+  const flows = [pv, pmt, fv ?? 0];
+  if (!flows.some((v) => v > 0) || !flows.some((v) => v < 0)) return E.NUM;
+  return rootOf((r) => future(r, n, pmt, pv, type) - (fv ?? 0), guess ?? 0.1);
+}));
+// NPV counts from the end of the first period; text and empty cells in the ranges are left out, as Excel does.
+const worth = (r, list, from) => list.reduce((s, v, i) => s + v / Math.pow(1 + r, i + from), 0);
+def("NPV", "rate, value1, [value2, …]", "What amounts at the end of each period are worth now. An amount paid today goes outside: =NPV(8%, B2:B6) + B1.", spread((i) => i === 0, (a, X) => {
+  if (a.length < 2) return E.VALUE;
+  const r = toNum(scalar(a[0], X), X.locale), n = nums(a.slice(1), X);
+  return firstErr(r, n) || (r === -1 ? E.DIV0 : finite(worth(r, n, 1)));
+}));
+def("IRR", "values, [guess]", "The return of amounts paid (negative) and got (positive), one each period.", (a, X) => {
+  const n = nums(a.slice(0, 1), X), g = a[1] == null ? 0.1 : toNum(scalar(a[1], X), X.locale);
+  if (firstErr(n, g)) return firstErr(n, g);
+  return g > -1 && n.some((v) => v > 0) && n.some((v) => v < 0) ? rootOf((r) => worth(r, n, 0), g) : E.NUM;
+});
+
 // Conditional sums and counts
 // The cells SUMIF adds: from sum_range's first cell, as many as the tested range has (the engine's depsOf reads the same).
 const resized = (to, like) => (isRef(to) && isRef(like) ? new Ref(to.sheet, to.r1, to.c1, to.r1 + like.rows - 1, to.c1 + like.cols - 1) : to);
@@ -338,8 +419,10 @@ def("ISNA", "value", "TRUE for #N/A.", lift(([v]) => v === E.NA));
 def("NA", "", "The error #N/A.", () => E.NA);
 def("ROWS", "range", "How many rows the range has.", (a, X) => (isRef(a[0]) ? a[0].rows : toArr(a[0], X).length));
 def("COLUMNS", "range", "How many columns the range has.", (a, X) => (isRef(a[0]) ? a[0].cols : toArr(a[0], X)[0]?.length || 0));
-def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : toArr(a[0], X).map((_, r) => [a[0].r1 + r + 1])));
-def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [toArr(a[0], X)[0].map((_, c) => a[0].c1 + c + 1)]));
+// (A whole column or row counts as far as the sheet is filled, which is why it is read; see shapeOnly in sheet-engine.js.)
+const upTo = (from, n) => Array.from({ length: n }, (_, i) => from + i + 1);
+def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : upTo(a[0].r1, a[0].r2 === MAX_ROWS - 1 ? toArr(a[0], X).length : a[0].rows).map((n) => [n])));
+def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [upTo(a[0].c1, a[0].c2 === MAX_COLS - 1 ? toArr(a[0], X)[0].length : a[0].cols)]));
 
 // Lookups
 def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first column and gives the value in another column.", spread((i) => i === 0 || i === 2, (a, X) => {
