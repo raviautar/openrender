@@ -5,7 +5,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards, des
 ## Read first
 
 - [skills/openrender/SKILL.md](skills/openrender/SKILL.md): the loop (make it, give the user the link, build, say what changed) and the tools.
-- Then the skill for the type at hand: [design](skills/design/SKILL.md), [whiteboard](skills/whiteboard/SKILL.md), [docs](skills/docs/SKILL.md), [slides](skills/slides/SKILL.md), [sheets](skills/sheets/SKILL.md), [data](skills/data/SKILL.md) (dashboards), [design-system](skills/design-system/SKILL.md) or [code](skills/code/SKILL.md) (web pages, React components, SVGs, Mermaid diagrams, code files). Each one holds its type's file format and tools. [comments](skills/comments/SKILL.md) covers comments and chat.
+- Then the skill for the type at hand: [design](skills/design/SKILL.md), [whiteboard](skills/whiteboard/SKILL.md), [docs](skills/docs/SKILL.md), [slides](skills/slides/SKILL.md), [sheets](skills/sheets/SKILL.md), [data](skills/data/SKILL.md) (dashboards), [design-system](skills/design-system/SKILL.md) or [code](skills/code/SKILL.md) (web pages, React components, SVGs, Mermaid diagrams, code files). Each one holds its type's file format and tools. [comments](skills/comments/SKILL.md) covers comments and chat, and [render-runtime](skills/render-runtime/SKILL.md) what a render's own code can do: ask Claude, keep data, take files, use MCP tools.
 
 ## Ways in
 
@@ -23,7 +23,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards, des
 - Over HTTP, send `as: "agent"` and `name` with writes to designs, whiteboards, decks and code, so their versions name you.
 - Don't write `artifact.json` or `folders.json`; rename, pin, archive and file into folders through the tools or the API.
 - Pulled canvases are read-only; `duplicate_artifact` makes a copy you can edit.
-- Delete, or restore a version, only when the user asks.
+- Delete, restore a version, or clear what a render saved, only when the user asks. Only the person allows a render Claude or a tool, on its page: never work around that question.
 - Comments and chat reach you only when the user asks you to read them (`list_comments`, or `openrender comments`). Answer each in its thread in a line or two, and resolve a thread once its change is made.
 
 ## Working on this repo
@@ -33,4 +33,5 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards, des
 - `server.mjs` and `lib/` are the server: the store, the HTTP API and one module per type (`docs`, `sheets`, `dash`, `ds`, `code`, `versions`, the exports). `mcp/` is the MCP server with one tools file per type, `bin/openrender.mjs` the CLI, `viewer/` the pages, `skills/` what agents read, `test/` the tests.
 - The ops, formats and engines in `viewer/` (`*-ops.js`, `sheet-*.js`, `doc-md.js`, `doc-art.js`, `doc-art-edits.js`, `doc-text.js`, `chart-draw.js`, `doc-edits.js`, `doc-merge.js`, `doc-history.js`, `doc-sync.js`, `ds-compile.js`, `board-geom.js`, `page-refs.js`, `slide-layouts.js`, `code-kinds.js`, `code-langs.js`, `code-diff.js`) run in Node and in the browser alike. Change them in one place and test them in Node.
 - A code render's own code is untrusted. It runs only in the sandboxed frame of `lib/code-frame.mjs`, and the server compiles it but never runs it. The libraries in `viewer/vendor/code/` and `lib/vendor/` are built by `scripts/code-vendor`: don't edit them by hand.
+- What a render may do beyond its frame: `lib/runtime.mjs` (its header holds the rules) keeps what each may do; `viewer/render-bridge.js` runs inside the frame and `viewer/render-host.js` in the page. A change there needs a test in `test/runtime-attacks.test.mjs` or `test/render-bridge.test.mjs` that attacks it. Tests use `test/fixtures/fake-claude.mjs`, never the real `claude`.
 - `docs/PARITY.md` tracks what's built against Claude Artifacts.

@@ -58,7 +58,7 @@ An error, a blocked address and the text itself come from the render's code. Rea
 - Open a link or save a file by itself: the user is asked first, each time.
 - Go to another page of its own: it is one page. `#anchors` work, and `/a/<id>#prices` opens it at the element with that id.
 
-A render can still let a few words slip out to the web (a connection hint, for one), so don't put passwords, keys or private data in code you didn't write yourself.
+In browsers other than Chrome and Edge a render can still let a few words slip out to the web (a connection hint, for one), and anywhere it can name things in the address of a library it loads, so don't put passwords, keys or private data in code you didn't write yourself.
 
 ## An SVG
 

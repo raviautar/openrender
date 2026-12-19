@@ -292,6 +292,9 @@ export function pencilEdits(text, edits, page = null) {
     outers.push({ n: e.n, outer: e.old.slice(0, self.openEnd - self.start) + inner + e.old.slice(self.innerEnd - self.start), at: node.start, ...(moved ? { moved } : {}) });
   }
   if (lost.length) throw Object.assign(new PencilError("those words changed since the page showed them, or are gone; nothing was written"), { lost });
+  // Words only: every script and style of the page is still what it was.
+  const code = (s) => numbered(parse(s)).filter((x) => x.tag === "script" || x.tag === "style").map((x) => s.slice(x.start, x.end)).join("\n");
+  if (code(t) !== code(String(text ?? ""))) throw new PencilError("a hand edit changes words, not scripts or styles");
   return { text: t, outers };
 }
 

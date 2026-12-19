@@ -185,6 +185,7 @@ test("get_code, write_code and a stale base", async () => {
   // The kind changes only when asked.
   const k = await C.ok("write_code", { id, code: "print(1)\n", base: w.hash, kind: "code", language: "python" });
   assert.deepEqual([k.kind, k.language], ["code", "python"]);
+  await C.ok("read_file", { id, path: "project/code.py" });       // write_file asks for a read first; then it says which tool to use
   await C.no("write_file", { id, path: "project/code.py", content: "x" }, /write_code or edit_code/);
   const doc = await C.ok("create_artifact", { type: "doc" });
   await C.no("get_code", { id: doc.id }, /is a doc; this tool works on code renders/);

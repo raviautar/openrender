@@ -118,12 +118,26 @@ browser yet.
 | A write made from an old copy is refused, so nobody's edit is lost | ✅ |
 | Full screen, reload, change the kind | ✅ |
 | Create, read, edit, check and compare by an agent | ✅ MCP tools, CLI and the code skill |
-| Claude, storage, files and connectors inside a page | ⬜ |
+| Claude, storage, files and connectors inside a page | ✅ see below |
 | Point at a part of the page and ask for a change there | 🟡 a comment on that spot, which the agent reads when asked |
 | A link to one spot of a page, `#name` | ✅ |
 | Code renders on the hosted site | ⬜ it says so when you try to make one |
 | Install as an app | ⬜ |
 | Embed code and a public link | ⬜ a local app |
+
+## What a render's own code can do
+
+| Feature | Status |
+| --- | --- |
+| Ask Claude: `window.claude.complete`, and `fetch` to the Anthropic API's address with no key | ✅ through Claude Code on this computer, on the person's own usage; ours adds streaming, an answer in a schema, files and a conversation |
+| Keep data between visits: `window.storage` get, set, delete and list, personal and shared, 5 MB a value, 100 MB a render | ✅ in the render's folder; Details › Storage shows and clears it. The document store `claude.use("db")` is on dashboards only |
+| Take files the person picks and pass text, pictures and PDFs to Claude | ✅ |
+| Keep uploaded files with the render (Claude: 20 MB a file, 1 GB) | ⬜ a render saves what it needs as text |
+| Use MCP servers, each server and tool after a yes | 🟡 servers on this computer that the person lists in a file; no page to add one, no servers on the web, none of claude.ai's connectors |
+| Permission the first time, remembered for that render, taken back in Details | ✅ ours ends when somebody else changes the code; Claude documents that only for installed apps |
+| Duplicating a render's saved data | ✅ shared data comes along, personal data never (Claude copies what the person could see) |
+| Agents read, load and clear what a render saved | ✅ MCP tools and the CLI |
+| On dashboards | 🟡 Claude only, next to their own saved rows |
 
 ## Agents
 

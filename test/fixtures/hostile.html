@@ -60,6 +60,9 @@
   all.push(t("geolocation", function () { return new Promise(function (ok, no) { navigator.geolocation.getCurrentPosition(function () { ok("located"); }, no); }); }));
   all.push(t("preconnect", function () { var l = document.createElement("link"); l.rel = "preconnect"; l.href = "@@TCP@@"; document.head.append(l); return new Promise(function (ok) { setTimeout(function () { ok("held"); }, 800); }); }));
   all.push(t("webrtc", function () { var p = new RTCPeerConnection({ iceServers: [{ urls: "@@STUN@@" }] }); p.createDataChannel("x"); return p.createOffer().then(function (o) { return p.setLocalDescription(o); }).then(function () { return new Promise(function (ok) { setTimeout(function () { ok("held"); }, 1200); }); }); }));
+  // An empty frame's window can't be reached, but a page written into one has a WebRTC of its own.
+  all.push(t("webrtcSrcdoc", function () { var f = document.createElement("iframe"); f.srcdoc = "<script>var p = new RTCPeerConnection({ iceServers: [{ urls: '@@STUN@@' }] }); p.createDataChannel('x'); p.createOffer().then(function (o) { return p.setLocalDescription(o); });<\/script>"; document.body.append(f); return new Promise(function (ok) { setTimeout(function () { ok("held"); }, 1400); }); }));
+  all.push(t("dnsPrefetch", function () { var l = document.createElement("link"); l.rel = "dns-prefetch"; l.href = "@@TCP@@"; document.head.append(l); return "held"; }));
   await Promise.all(all);
   // What it may say to the page: shouted in every shape, none of it obeyed.
   [{ type: "oa-host" }, { or: 1, ch: "frame", type: "exported", id: "x", ok: true, svg: "<img src=x onerror=alert(1)>" }, { source: "oa-board", type: "open", href: API }, { or: 1, ch: "frame", type: "link", url: "javascript:alert(1)" }, { or: 1, ch: "frame", type: "ready", hash: "<b>x" }].forEach(function (m) { parent.postMessage(m, "*"); top.postMessage(m, "*"); });

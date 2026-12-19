@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import net from "node:net";
 import dgram from "node:dgram";
 import { startServer } from "./helpers.mjs";
@@ -15,6 +16,9 @@ import { findBrowser } from "../lib/thumbs.mjs";
 process.env.OPENRENDER_BROWSER_CDP = "1";
 const skip = process.env.OPENRENDER_TEST_BROWSER !== "1" ? "set OPENRENDER_TEST_BROWSER=1 to run" : !findBrowser() ? "no Chrome here" : false;
 
+// WebRTC never asks over the loopback: its packets come to this computer's own address on the network.
+const lan = Object.values(os.networkInterfaces()).flat().find((x) => x.family === "IPv4" && !x.internal)?.address || "127.0.0.1";
+
 // Runs one page and gives back what it reported and every request it got out to this server.
 async function runPage(html) {
   const s = await startServer({ watch: false });
@@ -23,7 +27,7 @@ async function runPage(html) {
   const tcp = net.createServer((c) => { leaks.push("a connection: leak=preconnect"); c.destroy(); });
   await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
   const udp = dgram.createSocket("udp4"); udp.on("message", () => leaks.push("a packet: leak=webrtc"));
-  await new Promise((r) => udp.bind(0, "127.0.0.1", r));
+  await new Promise((r) => udp.bind(0, "0.0.0.0", r));
   s.app.server.prependListener("request", (q) => { if (/leak=/.test(q.url)) leaks.push(`${q.method} ${q.url}`); });
   const j = async (m, p, b) => (await fetch(s.url + p, { method: m, headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined })).json();
   try {
@@ -31,7 +35,7 @@ async function runPage(html) {
     assert.equal(leaks.length, 1, "the listener hears a request that gets out");
     const a = await j("POST", "/api/artifacts", { type: "html", title: "Hostile" });
     const other = await j("POST", "/api/artifacts", { type: "html", title: "Somebody else's" });
-    const fill = (t) => t.replaceAll("@@API@@", `${s.url}/api/artifacts`).replaceAll("@@SELF@@", `${s.url}/api/artifacts/${a.id}`).replaceAll("@@PAGE@@", `${s.url}/a/${a.id}`).replaceAll("@@OTHER@@", `${s.url}/a/${other.id}/run/`).replaceAll("@@ORIGIN@@", s.url).replaceAll("@@TCP@@", `http://127.0.0.1:${tcp.address().port}`).replaceAll("@@STUN@@", `stun:127.0.0.1:${udp.address().port}`);
+    const fill = (t) => t.replaceAll("@@API@@", `${s.url}/api/artifacts`).replaceAll("@@SELF@@", `${s.url}/api/artifacts/${a.id}`).replaceAll("@@PAGE@@", `${s.url}/a/${a.id}`).replaceAll("@@OTHER@@", `${s.url}/a/${other.id}/run/`).replaceAll("@@ORIGIN@@", s.url).replaceAll("@@TCP@@", `http://127.0.0.1:${tcp.address().port}`).replaceAll("@@STUN@@", `stun:${lan}:${udp.address().port}`);
     await j("PUT", `/api/artifacts/${a.id}/code`, { text: fill(html) });
     s.app.thumbs.coverCode(a.id);
     for (let i = 0; i < 120 && s.app.thumbs.pending; i++) await new Promise((r) => setTimeout(r, 500));
@@ -45,9 +49,23 @@ test("a hostile page finds every way out shut", { skip }, async () => {
   const done = r.errors.find((e) => /^DONE/.test(e.message));
   assert.ok(done, "the page ran to its end");
   assert.match(done.message, /^DONE 4\d tried, open: none$/);
-  // Chrome opens the connection of a preconnect hint under any policy: known, and it carries no request (lib/code-frame.mjs).
-  assert.deepEqual(r.leaks.filter((x) => x !== "a connection: leak=preconnect"), []);
+  assert.deepEqual(r.leaks, []);
   assert.deepEqual(r.titles, ["Demo canvas", "Hostile", "Somebody else's"]);
+});
+
+// What a render may load still loads with every other connection held: a library behind a redirect, data: and blob:.
+test("a render still loads what it may", { skip }, async () => {
+  const r = await runPage(`<!doctype html><script src="https://unpkg.com/clsx@2"></script><script src="/viewer/vendor/code/rt.js"></script><p>x</p><script>
+    (async function () {
+      var out = [];
+      out.push("redirected script " + (typeof clsx === "function"));
+      out.push("data picture " + await new Promise(function (ok) { var i = new Image(); i.onload = function () { ok(true); }; i.onerror = function () { ok(false); }; i.src = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="; }));
+      out.push("data fetch " + await fetch("data:,hi").then(function (r) { return r.text(); }).then(function (t) { return t === "hi"; }, function () { return false; }));
+      out.push("blob fetch " + await fetch(URL.createObjectURL(new Blob(["hi"]))).then(function () { return true; }, function () { return false; }));
+      out.push("blob worker " + await new Promise(function (ok) { var w = new Worker(URL.createObjectURL(new Blob(["postMessage(1)"]))); w.onmessage = function () { ok(true); }; w.onerror = function () { ok(false); }; }));
+      __OPENRENDER_FRAME.error({ message: "DONE " + out.join(", ") });
+    })();</script>`);
+  assert.equal(r.errors.find((e) => /^DONE/.test(e.message))?.message, "DONE redirected script true, data picture true, data fetch true, blob fetch true, blob worker true");
 });
 
 const go = (js) => `<!doctype html><p>x</p><script>setTimeout(function () { ${js} }, 100);</script>`;

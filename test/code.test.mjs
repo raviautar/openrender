@@ -144,6 +144,9 @@ test("the frame's document: sandboxed, shut off from this server, the author's l
     const host = new URL(s.url).host;
     for (const [d, list] of Object.entries(dir)) for (const x of list) if (x.includes(host)) assert.match(x, /\/viewer\/(code-frame\.js|render-bridge\.js|vendor\/code\/)$/, `${d} ${x}`);
     assert.ok(!csp.includes("*"));
+    // Every other kind of connection (preconnect, WebRTC) is held to the same hosts, in browsers that can.
+    assert.match(r.headers.get("connection-allowlist"), /^\(response-origin( "https:\/\/[a-z.]+\/\*")+\); redirects=allow; webrtc=block$/);
+    assert.deepEqual([...r.headers.get("connection-allowlist").matchAll(/"https:\/\/([a-z.]+)/g)].map((m) => m[1]).sort(), [...new Set(csp.match(/https:\/\/[a-z.]+/g))].map((x) => x.slice(8)).sort());
     assert.equal(r.headers.get("access-control-allow-origin"), null);
     assert.equal(r.headers.get("cross-origin-resource-policy"), "same-origin");
     assert.ok(r.text.indexOf("code-frame.js") < r.text.indexOf("<html>"));

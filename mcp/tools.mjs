@@ -17,6 +17,7 @@ import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
+import { RUNTIME_TOOLS, makeRuntimeTools } from "./runtime-tools.mjs";
 import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
@@ -237,6 +238,7 @@ export const TOOLS = [
   ...SHEET_TOOLS,
   ...DASH_TOOLS,
   ...DS_TOOLS,
+  ...RUNTIME_TOOLS,
   ...CODE_TOOLS,
   ...HOME_TOOLS,
   ...FILE_TOOLS,
@@ -538,9 +540,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       let from = base ?? seen.get(aid, path);
       if (from == null) {
         const cur = await readBytes(aid, path);
-        // (A code render's text is refused by the server, which names the tool for it.)
-        const code = cur?.length && !/^assets\//.test(path) && (await getArtifact(aid)).type === "code";
-        if (cur?.length && !cur.equals(body) && !code) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
+        if (cur?.length && !cur.equals(body)) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
         from = contentHash(cur);
       }
       let r;
@@ -716,6 +716,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.

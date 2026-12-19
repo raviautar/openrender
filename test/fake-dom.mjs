@@ -135,6 +135,10 @@ class Element0 extends Node0 {
   get innerHTML() { return this.childNodes.map(serialize).join(""); }
   set innerHTML(v) { this.textContent = ""; for (const n of parseHtml(this.ownerDocument, String(v))) this.appendChild(n); }
   get outerHTML() { return serialize(this); }
+  insertAdjacentHTML(where, v) {
+    const [p, ref] = { beforebegin: [this.parentNode, this], afterbegin: [this, this.childNodes[0] || null], beforeend: [this, null], afterend: [this.parentNode, this.nextSibling] }[where];
+    for (const n of parseHtml(this.ownerDocument, String(v))) p.insertBefore(n, ref);
+  }
   replaceChildren(...cs) { this.textContent = ""; this.append(...cs); }
 }
 

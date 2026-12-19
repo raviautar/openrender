@@ -34,6 +34,7 @@ The user edits while you work, and other agents may too. Read again before each 
 - `export_artifact {id, format}` saves an artifact as a file (HTML, PDF, PowerPoint, Word, Excel and so on, whatever its type has) and `import_design {path}` makes a design from a .zip. Tell the user what the answer says could not come along.
 - `rename_artifact`, `duplicate_artifact`; `delete_artifact` only when the user asks.
 - `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`. Comments, suggestions and the timer are kept by OpenRender: they have their own tools and can't be written as files.
+- A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill. It also covers reading, loading and clearing what a render saved.
 - When the user asks you to look at their comments or chat, work through them as the comments skill says.
 
 ## Good to know

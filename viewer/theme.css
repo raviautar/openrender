@@ -220,6 +220,22 @@ dialog.oa-dialog p { margin: 0 0 18px; color: var(--muted); }
 dialog.oa-dialog .left-list { margin: -8px 0 18px; padding-left: 18px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 dialog.oa-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* a question a render's code raised (render-host.js) */
+dialog.oa-ask { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; overflow-wrap: anywhere; }
+dialog.oa-ask p { margin: 0 0 12px; }
+dialog.oa-ask .oa-ask-by { font-size: 12.5px; }
+dialog.oa-ask .oa-ask-says { margin: 0 0 12px; padding: 2px 0 2px 10px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 12.5px; white-space: pre-wrap; max-height: 120px; overflow: auto; }
+dialog.oa-ask .oa-ask-code { margin: 0 0 14px; padding: 8px 10px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; font: 12px/1.5 var(--mono, ui-monospace, monospace); white-space: pre-wrap; }
+dialog.oa-ask .actions { flex-wrap: wrap; margin-top: 4px; }
+dialog.oa-ask .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+dialog.oa-ask .oa-theirs { padding: 0 4px; border-radius: 4px; background: var(--accent-soft); unicode-bidi: isolate; }
+dialog.oa-ask dl dt { font-weight: 600; } dialog.oa-ask dl dd { margin: 0 0 6px; }
+dialog.oa-ask .oa-ask-all { margin: 0 0 12px; font-size: 12.5px; }
+dialog.oa-ask .oa-perms { margin: 12px 0 4px; padding: 0; list-style: none; }
+dialog.oa-ask .oa-perms li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+dialog.oa-ask .oa-perms small { color: var(--muted); }
+@media (max-width: 640px) { dialog.oa-ask .btn { min-height: 44px; } dialog.oa-ask .actions .btn { flex: 1 1 auto; } }
+
 /* ---------- toast */
 
 /* (--kb: what a phone's keyboard covers, ui.js; the margin adds to whatever bottom a view gives it) */
