@@ -19,7 +19,7 @@
 - `openrender doc-write` and `put` no longer write an empty file when nothing came in on stdin, and say so when a word could be a tab or a file.
 - Docs, Undo: ⌘Z takes back only your own change. It used to put the whole doc back as it was, so it wiped what an agent or another tab had written since. Each tab has its own Undo.
 - Docs save themselves again after a failed save, and words you typed offline or just before closing are there when you open the doc again. When you and an agent change the same paragraph, both stay.
-- Suggesting covers everything: every command goes in as a suggestion or says it can't, and suggestions next to each other can be accepted in any order.
+- Suggesting covers all of the doc's text: every command that changes it goes in as a suggestion or says it can't, and suggestions next to each other can be accepted in any order.
 - Markdown from elsewhere keeps its shape in a doc: pictures in the middle of a line, nested lists, code and tables in quotes, front matter, HTML and reference links come back as they were.
 - Dashboards: Save on a draft keeps what was written to the dashboard meanwhile and asks when both changed; a replaced draft can be brought back.
 - Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
