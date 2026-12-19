@@ -1,4 +1,5 @@
-// OpenRender MCP tools for files: a render exported to a file on this computer, a design brought in from a .zip and a deck from PowerPoint.
+// OpenRender MCP tools for files: a render exported to a file on this computer, a design brought in from a .zip, a deck from PowerPoint and a
+// sheet from Excel or a CSV (mcp/sheet-file.mjs).
 // Used by mcp/tools.mjs; the CLI's export and import commands use the same parts (bin/openrender.mjs).
 //
 // On the hosted site there is no disk to write to: export_artifact gives a link the person opens, and the import tools
@@ -7,6 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { IMPORT_SHEET, otherTool, importSheet, sheetImported } from "./sheet-file.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -38,7 +40,7 @@ export const FILE_TOOLS = [
       format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The first for its type when left out." },
       board: str("A design: only this board."), page: str("A design or a whiteboard: only this page."), slide: str("png: the slide's number or id."),
       fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: the design's own fonts, ones every computer has, or a picture of each slide." },
-      source: str("csv: the dataset, when there are several."),
+      source: str("csv: the dataset, when there are several."), sheet: str("A sheet as csv or tsv: the tab; else the first."),
       path: str("A folder or a file; the Downloads folder when left out. A file there is never written over."),
     }, ["id"]),
   },
@@ -52,10 +54,11 @@ export const FILE_TOOLS = [
     description: "Make a deck from a PowerPoint file (.pptx) on this computer: ordinary slides, with words, pictures, shapes, tables, charts, notes and transitions. The answer lists what differs (tell the user); what couldn't be read has a marked place (data-oa-missing) on its slide, to replace or remove.",
     inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
   },
+  IMPORT_SHEET,
 ];
 
 // The address that exports an artifact: {url, format}. a: {id, type}. Throws a plain message for a format it doesn't have.
-export function exportUrl(a, { format, board, page, slide, fonts, source } = {}) {
+export function exportUrl(a, { format, board, page, slide, fonts, source, sheet } = {}) {
   const has = FORMATS[a.type];
   if (!has) throw new Error(`a ${a.type} can't be exported to a file`);
   format = String(format || has[0]).toLowerCase();
@@ -67,6 +70,8 @@ export function exportUrl(a, { format, board, page, slide, fonts, source } = {})
   if (page && (a.type === "design" || a.type === "whiteboard")) q.set("page", page);
   if (slide && a.type === "slides") q.set("slide", slide);
   if (source && a.type === "data") q.set("source", source);
+  if (sheet && a.type === "sheet" && format === "xlsx") throw new Error("xlsx always has every tab; csv and tsv take one, with sheet");
+  if (sheet && a.type === "sheet") q.set("sheet", sheet);
   if (fonts && format === "pptx") q.set("fonts", fonts);
   const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format };
@@ -108,9 +113,11 @@ export function saveAs(buf, name, to = null) {
 
 export function makeFileTools({ client, link, agent, platform, ToolError }) {
   const hosted = platform === "hosted";
-  async function bring(from, title, what, item) {
+  async function bring(from, title, what, item, tool) {
     if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on their OpenRender page: New, Import ${item}`);
     if (!from) throw new ToolError(`path is needed: ${what}`);
+    const no = otherTool(from, tool);
+    if (no) throw new ToolError(no);
     let buf;
     try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, from, agent() || "Agent"), buf, { type: "application/zip" });
@@ -136,8 +143,13 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
         return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
       },
-      import_design: ({ path: from, title }) => bring(from, title, "the .zip file", "a design"),
-      import_deck: ({ path: from, title }) => bring(from, title, "the PowerPoint file", "a PowerPoint"),
+      import_design: ({ path: from, title }) => bring(from, title, "the .zip file", "a design", "import_design"),
+      import_deck: ({ path: from, title }) => bring(from, title, "the PowerPoint file", "a PowerPoint", "import_deck"),
+      async import_sheet(args) {
+        if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on the sheet's page: ··· at the top right, Details, Import CSV or Import from Excel${args.id ? "" : " (make the sheet first)"}`);
+        const r = await importSheet({ ...args, call: (method, p, body, type) => client.call(method, p, body, type ? { type } : undefined), name: agent() || "Agent", Err: ToolError });
+        return sheetImported(r, link(r.url));
+      },
     },
   };
 }
