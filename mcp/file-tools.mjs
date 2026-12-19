@@ -20,36 +20,34 @@ const FORMATS = {
 export const FILE_TOOLS = [
   {
     name: "look_at",
-    description: "See an artifact as the user sees it, as a picture, to check your own work before you call it done: an artboard, a slide, a whole canvas page, a sheet with its charts, a dashboard, a doc, a design system, a code render. With an artboard or a slide it also says which words are cut off, run past the edge or lie on top of others. Something tall comes in parts.",
+    description: "See an artifact as the user sees it, as a picture, to check your work before you call it done: a board, a slide, a canvas page, a sheet with its charts, a dashboard, a doc, a code render. For a board or a slide it also names words that are cut off, run past the edge or lie on others.",
     inputSchema: obj({
-      id: str("The artifact's id."), board: str("A design: this artboard (Home.dc.html). Without it, the whole page of the canvas."),
-      slide: str("Slides: the slide's number or id. The first when left out."), page: str("A design or a whiteboard: the page's id."), sheet: str("A sheet: the tab's name or id."),
-      part: { type: "integer", description: "Something tall: which part, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's width, e.g. 390 for a phone (1280 by default)." },
-      dark: { type: "boolean", description: "A dashboard: in dark." },
+      id: { type: "string" }, board: str("A design: one board; the whole page without it."),
+      slide: str("Its number or id; the first when left out."), page: str("A design or a whiteboard: the page's id."), sheet: str("The tab's name or id."),
+      part: { type: "integer", description: "Of something tall, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's width (1280; a phone 390)." },
+      dark: { type: "boolean", description: "A dashboard in dark." },
     }, ["id"]),
   },
   {
     name: "export_artifact",
-    description: "Save an artifact as a file the user can send or open elsewhere, and get its path (on the hosted site: a link the user opens to download it). A design: html (one file that opens with no network, pictures and fonts inside and links between artboards working; the whole design, one page or one board), source (a .zip import_design brings back as the same design), pptx (one slide per artboard, text you can edit, notes in the speaker notes), pdf (a page each) or png (one board or one page). Slides: pdf, pptx, png (one slide) or zip (every slide as PNG). A whiteboard: png. A doc: docx, pdf, html, md or txt (plain text). A sheet: xlsx, csv or tsv. A design system: zip or css. The answer also lists what could not come along: tell the user.",
+    description: "Save an artifact as a file to send or open elsewhere, and get its path. A design: html (one file that works offline), source (a .zip for import_design), pptx, pdf, png. Slides: pdf, pptx, png (one slide), zip (a PNG each). A whiteboard: png. A doc: docx, pdf, html, md, txt. A sheet: xlsx, csv, tsv. A design system: zip, css. Tell the user what the answer says didn't come along. To look at something yourself: look_at.",
     inputSchema: obj({
-      id: str("The artifact's id."),
-      format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The kind of file; which ones depends on the artifact (see above). The first one listed for its type when left out." },
-      board: str("A design: only this board file, e.g. \"Home.dc.html\" (html, pptx, png)."),
-      page: str("A design or a whiteboard: only this page, by its id (html, pptx, png)."),
-      slide: str("Slides, png: the slide's id or file. The first one by default."),
-      fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: the design's own fonts (default), fonts every computer has, or each slide as one picture." },
-      path: str("Where to save it: a folder or a file path. The user's Downloads folder by default. A file that is there is never written over; the new one gets a number."),
+      id: { type: "string" },
+      format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The first for its type when left out." },
+      board: str("A design: only this board."), page: str("A design or a whiteboard: only this page."), slide: str("png: the slide's number or id."),
+      fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: the design's own fonts, ones every computer has, or a picture of each slide." },
+      path: str("A folder or a file; the Downloads folder when left out. A file there is never written over."),
     }, ["id"]),
   },
   {
     name: "import_design",
-    description: "Make a new design from a .zip on this computer: one that export_artifact made with format source, or a folder of .dc.html artboards (with a canvas.json, if it has one) zipped by hand. Its pages, artboards, notes, pictures, tweaks and design system come in; anything that can't is listed.",
-    inputSchema: obj({ path: str("The .zip file's path."), title: str("The design's title, when the .zip doesn't have one.") }, ["path"]),
+    description: "Make a design from a .zip on this computer: one export_artifact made with format source, or a folder of .dc.html boards. Says what couldn't come in.",
+    inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
   },
   {
     name: "import_deck",
-    description: "Make a deck from a PowerPoint file (.pptx) on this computer. Its slides come in order as ordinary slides to edit: words with their styles, bullets, pictures, shapes, tables, charts drawn from their numbers, backgrounds, theme colours and fonts, speaker notes, sections, hidden slides, links and transitions. The answer lists what differs from the file; where something couldn't be read, the slide has a marked place (data-oa-missing) that presenting and exporting leave out: replace or remove it. Tell the user what is listed.",
-    inputSchema: obj({ path: str("The .pptx file's path."), title: str("The deck's title. The file's name when left out.") }, ["path"]),
+    description: "Make a deck from a PowerPoint file (.pptx) on this computer: ordinary slides, with words, pictures, shapes, tables, charts, notes and transitions. The answer lists what differs (tell the user); what couldn't be read has a marked place (data-oa-missing) on its slide, to replace or remove.",
+    inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
   },
 ];
 

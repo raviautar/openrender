@@ -1,26 +1,28 @@
 // OpenRender MCP tools for what agents changed: list the changes (a burst of writes is one), and take one back without
 // touching anything done since (lib/agent-changes.mjs). Every type has them, at /api/artifacts/<id>/agent.
 
+import { say } from "./say.mjs";
+
 const enc = encodeURIComponent;
-const id = { type: "string", description: "The artifact's id, as list_artifacts or create_artifact gives it." };
+const id = { type: "string" };
 
 export const CHANGE_TOOLS = [
   {
     name: "list_changes",
-    description: "What agents changed in an artifact, newest first: your writes less than a minute apart are one change, with what it did as a whole. change: an id shows that one in full, with the text before and after each part, its last writes one by one (lastWrites, newest first) and the later edits it overlaps.",
-    inputSchema: { type: "object", properties: { id, change: { type: "string", description: "One change's id, to see it in full." } }, required: ["id"], additionalProperties: false },
+    description: "What agents changed in an artifact, newest first. Writes less than a minute apart are one change.",
+    inputSchema: { type: "object", properties: { id, change: { type: "string", description: "Only this one, in full: the text before and after, its last writes, and later edits on the same places." } }, required: ["id"], additionalProperties: false },
   },
   {
     name: "undo_change",
-    description: "Take back just one change an agent made (your latest, unless you name another) and keep everything the user and anyone else did since; restore_version would lose that. Your writes less than a minute apart are one change: to take back only the last thing you did, give writes (1 for your last write), or what you made just before goes too. The answer says what was undone, and the undo can itself be taken back (undo_change on the change it returns). When someone edited the same place after you, nothing is written and you get the list: ask the user, then call again with overlaps. Another agent's change only when the user asks.",
+    description: "Take back one change an agent made, your latest when none is named, and keep what everyone did since (restore_version would lose that). Writes less than a minute apart are one change: writes: 1 takes back only your last one. Where someone edited the same place after you, nothing is written and you get the list: ask the user, then call again with overlaps. Another agent's change only when the user asks.",
     inputSchema: {
       type: "object",
       properties: {
         id,
-        change: { type: "string", description: "The change's id from list_changes. Leave it out for your own latest one." },
-        writes: { type: "integer", description: "Only the change's last so many writes. Left out: the whole change." },
+        change: { type: "string", description: "Its id, from list_changes." },
+        writes: { type: "integer", description: "Only the last so many writes; the whole change when left out." },
         overlaps: {
-          description: "What to do where a later edit sits on the same place: \"keep\" leaves those parts as they are now, \"undo\" takes those later edits away too (only when the user said so), or {key: \"keep\" | \"undo\"} with the keys you were given.",
+          description: "Where a later edit sits on the same place: \"keep\" it, or \"undo\" it too (only when the user said so); or one of them for each key you were given.",
           anyOf: [{ type: "string", enum: ["keep", "undo"] }, { type: "object", additionalProperties: { type: "string", enum: ["keep", "undo"] } }],
         },
       },
@@ -36,7 +38,7 @@ export const overlapText = (list) => list.map((o) => `- ${o.key}: ${o.label}${o.
 
 export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
   const base = (aid) => { if (aid == null || aid === "") throw new ToolError("id is needed"); return `/api/artifacts/${enc(aid)}/agent`; };
-  const pretty = (v) => JSON.stringify(v, null, 2);
+  const pretty = say;
   const brief = (c) => ({
     change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was",
     ...(c.undoes ? { undoes: c.undoes } : {}), ...(c.again ? { putBack: c.again } : {}),

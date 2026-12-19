@@ -99,6 +99,18 @@ test("edit_file changes part of a board, a slide or a page, on the file as it is
   await refused("edit_file", { id: d.id, path, find: "gone", replace: "y" }, /isn't in project\/Home\.dc\.html as it is now.*read_file/);
   assert.match(await read(), /New words/);
   await refused("edit_file", { id: d.id, path: "project/Nope.dc.html", find: "a", replace: "b" }, /no file project\/Nope/);
+  await refused("read_file", { id: d.id, path: "Home.dc.html" }, /did you mean project\/Home\.dc\.html\?/);
   const doc = await ok("create_artifact", { type: "doc" });
   await refused("edit_file", { id: doc.id, path: "doc/t1.md", find: "a", replace: "b" }, /edit_doc/);
+});
+
+test("what every chat pays for the tools stays small, and an answer's JSON takes few lines", async () => {
+  const size = JSON.stringify(T.list).length;
+  assert.ok(size < 62000, `the tools take ${size} characters in every chat: say it in fewer words, or in a skill`);
+  for (const t of T.list) assert.ok(t.inputSchema.type === "object" && t.description, t.name);
+  const { say } = await import("../mcp/say.mjs");
+  const v = { none: undefined, list: Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, text: `words "${i}"\n` })), at: new Date(0), gap: [undefined, null] };
+  assert.deepEqual(JSON.parse(say(v)), JSON.parse(JSON.stringify(v)));
+  assert.ok(say(v).split("\n").length < 40);
+  assert.equal(say({ id: "x", ok: true }), '{"id": "x", "ok": true}');
 });

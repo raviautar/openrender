@@ -1,5 +1,7 @@
 // OpenRender MCP tools for the home page: search inside every render, folders and the archive. Used by mcp/tools.mjs.
 
+import { say } from "./say.mjs";
+
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -10,34 +12,32 @@ export const HOME_TOOLS = [
     description: "Find artifacts by the words in them: titles, the text of every type (a sheet's values as shown, a dashboard's rows), speaker notes, comments and chat. An artifact has to hold every word, anywhere in it; \"words in quotes\" have to stand together. Case and accents don't matter. Each result has up to 3 hits: where, the words around the match (in **bold**) and a link that opens there. Archived artifacts are found too, trashed ones aren't.",
     inputSchema: obj({
       query: str("The words; a phrase in \"quotes\"."),
-      type: { type: "array", items: { type: "string" }, description: "Only these types, e.g. [\"doc\", \"slides\"]. Optional." },
-      folder: str("Only in this folder: its id or name. Optional."),
-      limit: { type: "number", description: "How many artifacts at most (20 by default, 100 at most)." },
+      type: { type: "array", items: { type: "string" }, description: "E.g. [\"doc\", \"slides\"]." },
+      folder: str("A folder's id or name."),
+      limit: { type: "number", description: "20 when left out, at most 100." },
     }, ["query"]),
   },
   {
     name: "list_folders",
-    description: "The folders on the user's home page: id, name, the folder each sits in (parent), and how many artifacts are in it.",
+    description: "The folders on the user's home page: id, name, parent, and how many artifacts are in each.",
     inputSchema: obj({}),
   },
   {
     name: "edit_folder",
-    description: "Make, rename, move or delete a folder on the home page. action create: name (and parent, to make it inside another folder). update: folder, with a new name, or parent to move it into another folder (null: to the top). delete: folder; the artifacts and folders in it are never deleted, they move to the folder above it. Delete only when the user asks.",
+    description: "Make, rename, move or delete a folder on the home page. Deleting one deletes nothing in it: that moves up. Delete only when the user asks.",
     inputSchema: obj({
-      action: { type: "string", enum: ["create", "update", "delete"], description: "What to do." },
-      folder: str("update, delete: the folder's id or name."),
-      name: str("create, update: the folder's name."),
-      parent: { type: ["string", "null"], description: "The folder to put it in, by id or name; null for the top. Optional." },
+      action: { type: "string", enum: ["create", "update", "delete"] },
+      folder: str("update, delete: its id or name."), name: str("create, or a new name."),
+      parent: { type: ["string", "null"], description: "The folder to put it in, by id or name; null for the top." },
     }, ["action"]),
   },
   {
     name: "organize_artifact",
-    description: "Put an artifact in a folder, archive it, or pin it. Only what you give changes, and none of it counts as an edit. An archived artifact leaves the home page but is kept, and search still finds it. Only when the user asks, or for what you made yourself.",
+    description: "Put an artifact in a folder, archive it (off the home page, still found) or pin it. Only when the user asks, or for what you made yourself.",
     inputSchema: obj({
-      id: str("The artifact's id."),
-      folder: { type: ["string", "null"], description: "The folder to put it in, by id or name; null takes it out. Optional." },
-      archived: { type: "boolean", description: "true archives it, false brings it back. Optional." },
-      pinned: { type: "boolean", description: "true shows it first on the home page. Optional." },
+      id: { type: "string" },
+      folder: { type: ["string", "null"], description: "Its id or name; null takes it out." },
+      archived: { type: "boolean" }, pinned: { type: "boolean" },
     }, ["id"]),
   },
 ];
@@ -50,7 +50,7 @@ export function boldHit(h, on = "**", off = on) {
 }
 
 export function makeHomeTools({ client, link, ToolError }) {
-  const pretty = (v) => JSON.stringify(v, null, 2);
+  const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
   const handlers = {
     async search_artifacts({ query, type, folder, limit }) {
