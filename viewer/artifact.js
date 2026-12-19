@@ -74,7 +74,7 @@ async function start() {
   if (A.type === "data" && (EXPORTING || BARE)) {
     document.body.classList.add("exporting");
     document.documentElement.dataset.theme = "light";
-    design = await (await import("./dash.js")).startDash(A, { bare: true });
+    design = await (await import("./dash.js")).startDash(A, { bare: true, hosted: () => HOSTED });
     return;
   }
   // A code render's picture: the render alone, and what its run says goes to the agent as from any open page.
@@ -190,7 +190,7 @@ async function start() {
     const mod = await import("./dash.js");
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
-    design = await mod.startDash(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "design-system") {

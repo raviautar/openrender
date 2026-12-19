@@ -9,6 +9,7 @@ import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { sniff, parseDelimited, toDelimited } from "../viewer/sheet-io.js";
+import { isDateFormat, formatValue } from "../viewer/sheet-format.js";
 import { startServer } from "./helpers.mjs";
 
 function sample() {
@@ -212,4 +213,19 @@ test("a sheet of formulas that would take minutes answers, for a person, an agen
   assert.deepEqual([cells.A1.f, cells.B1.f, cells.C1.f], heavy.slice(0, 3));
   const took = process.cpuUsage(t);
   assert.ok(took.user + took.system < 25e6, `${(took.user + took.system) / 1e6} s`);
+});
+
+test("a pasted CSV: Excel's sep= line, blank lines above and a header with a line break say which delimiter it is", () => {
+  assert.deepEqual(parseDelimited("sep=;\r\na;b,c\r\n1;2"), [["a", "b,c"], ["1", "2"]]);
+  assert.deepEqual(parseDelimited("\n\na;b\n1;2").slice(2), [["a", "b"], ["1", "2"]]);
+  assert.deepEqual(parseDelimited('"x\ny, z";b\n1;2'), [["x\ny, z", "b"], ["1", "2"]]);
+  assert.deepEqual(parseDelimited("sep=;\na;b", ","), [["sep=;"], ["a;b"]], "one that was told its delimiter is read as it is");
+});
+
+test("words in a number's format without quotes are words, not a date", () => {
+  for (const [f, shown] of [["#,##0 USD", "1,235 USD"], ["#,##0.00 CHF;-#,##0.00 CHF", "1,234.50 CHF"], ["0 days", "1235 days"], ["0.00 m", "1234.50 m"], ["0.00E+00", "1.23E+03"]]) {
+    assert.equal(isDateFormat(f), false, f);
+    assert.equal(formatValue(1234.5, f).text, shown);
+  }
+  for (const f of ["yyyy-mm-dd hh:mm:ss.000", "mm:ss.0", "ss.00", "[h]:mm", "d", "h:mm AM/PM"]) assert.equal(isDateFormat(f), true, f);
 });

@@ -1,18 +1,27 @@
 // OpenRender sheets: CSV and tab-separated text in and out. Shared by the page (copy and paste) and the server
 // (import and export).
 
-// The delimiter a text uses: tab, comma or semicolon, whichever its first line has most of outside quotes.
+// Excel's own first line, sep=; says what separates the cells and is no row.
+const SEP_LINE = /^\uFEFF?\s*"?sep=([^\w\s"]|\t)"?[,;\t ]*(?:\r\n?|\n|$)/i;
+
+// The delimiter a text uses: what a sep= line says, else tab, comma or semicolon, whichever its first line with something
+// in it has most of outside quotes (which may hold line breaks).
 export function sniff(text) {
-  const line = String(text).split(/\r?\n/, 1)[0] || "";
-  let q = false;
+  const s = String(text), sep = SEP_LINE.exec(s);
+  if (sep) return sep[1];
+  let q = false, any = false;
   const n = { "\t": 0, ",": 0, ";": 0 };
-  for (const ch of line) { if (ch === '"') q = !q; else if (!q && ch in n) n[ch]++; }
+  for (const ch of s) {
+    if (ch === '"') { q = !q; any = true; } else if (q) continue;
+    else if (ch === "\n" || ch === "\r") { if (any) break; } else if (ch in n) { n[ch]++; any = true; } else if (ch.trim() && ch !== "\uFEFF") any = true;
+  }
   return n["\t"] ? "\t" : n[";"] > n[","] ? ";" : ",";
 }
 
 // Rows of fields. Quotes may hold delimiters, line breaks and doubled quotes.
-export function parseDelimited(text, delim = sniff(text)) {
-  const s = String(text).replace(/^﻿/, "");
+export function parseDelimited(text, delim) {
+  const s = (delim ? String(text) : String(text).replace(SEP_LINE, "")).replace(/^\uFEFF/, "");
+  delim ||= sniff(text);
   const rows = [];
   let row = [], f = "", q = false, i = 0, quoted = false;
   while (i < s.length) {

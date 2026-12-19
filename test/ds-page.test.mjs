@@ -70,7 +70,7 @@ function browser() {
   document.createRange = () => { let n = null; return { setStart() {}, setEnd(x) { n = x; }, cloneContents: () => n.cloneNode(true), toString: () => n.textContent }; };
   const at = () => ({ commonAncestorContainer: caret.node, startContainer: caret.node, endContainer: caret.node, startOffset: caret.node.data.length, endOffset: caret.node.data.length, collapsed: true, getBoundingClientRect: () => box });
   const listeners = new Map();
-  const store = { getItem: () => null, setItem() {}, removeItem() {} };
+  const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) };
   for (const [k, v] of Object.entries({
     document, window: g, localStorage: store, sessionStorage: store, innerWidth: 1200, innerHeight: 800,
     location: { href: "/a/x", origin: server.url, pathname: "/a/x", search: "", hash: "" }, history: { replaceState() {} },
@@ -122,6 +122,8 @@ async function open(files = {}, { checks = false, raw = null } = {}) {
     const f = net.fault?.(m, p);
     if (net.delay) await sleep(net.delay);
     if (f === "offline") throw new TypeError("Failed to fetch");
+    // no answer ever: it ends when the page's own time limit is up, which a test doesn't wait for
+    if (f === "hang") return new Promise((_, no) => { if (o.signal) realTimeout(() => no(new DOMException("timed out", "TimeoutError")), 50); });
     if (f && f !== "lost") return new Response(f.body ?? JSON.stringify({ error: f.error }), { status: f.status });
     if (posted && checks) {
       const stale = Object.entries(posted.bases).filter(([x, h]) => h !== (fs.existsSync(path.join(dir, x)) ? hashText(read(x)) : "none")).map(([x]) => x);
@@ -363,6 +365,75 @@ test("a note's box stays open with its words until they are saved, and going els
   for (const fn of p.document._listeners.get("pointerdown")) fn(p.ev("pointerdown", { target: p.document.body }));
   assert.ok(!p.$(".ds-pop"), "the box closes");
   await until(() => notes() === "# Button\n\nNewer notes.\n", "the words to be saved");
+});
+
+test("a comment's words and a reply's are there again after Escape, not after Cancel or once posted", async () => {
+  const p = await open();
+  const row = (n) => p.click(p.$(`[data-act="comment"][data-name="${n}"]`));
+  const box = () => p.$(".ds-tcard textarea"), type = (v) => { box().value = v; p.fire(box(), "input"); }, esc = () => p.fire(box(), "keydown", { key: "Escape" });
+  const press = async (k) => { p.click(p.$(`.ds-tcard [data-k="${k}"]`)); await sleep(10); };
+  row("ink"); type("Half a thought"); esc();
+  assert.equal(p.$(".ds-tcard").hidden, true);
+  row("sea"); assert.equal(box().value || "", "", "another color has none");
+  row("ink"); assert.equal(box().value, "Half a thought");
+  await press("cancel");
+  row("ink"); assert.equal(box().value || "", "", "cancelled");
+  const t = { id: "t1", anchor: { ds: "colors", name: "ink" }, messages: [{ text: "Why?", author: { name: "You" } }] };
+  const own = { ...threads };
+  Object.assign(threads, { thread: () => t, create: async () => t, reply: async () => {} });
+  try {
+    type("Why?"); await press("post");
+    type("Because"); esc();
+    row("ink"); assert.equal(box().value || "", "", "posted");
+    type("Why too?"); await press("post");
+    assert.equal(box().value, "Because", "the reply");
+    await press("reply");
+    assert.equal(box().value || "", "", "sent");
+  } finally { for (const k of ["thread", "create", "reply"]) delete threads[k]; Object.assign(threads, own); }
+});
+
+test("a save the server never answers is sent again, with what was changed after it", async () => {
+  const p = await open();
+  let n = 0;
+  p.net.fault = (m) => (m === "POST" && !n++ ? "hang" : null);
+  p.enter(p.hex("ink"), "#333333");
+  await until(() => n === 1, "the first try");
+  p.enter(p.hex("sea"), "#444444");
+  await p.saved("ink #333333, sea #444444");
+});
+
+test("words saved without an answer, then typed on or changed, are there once", async () => {
+  for (const [first, then, want] of [["Be calm and kind.", "Be calm and gentle.", "Be calm and gentle."], ["Hello", "Hello there", "Hello there"]]) {
+    const p = await open({ "components/Button/README.md": "Old.\n", "components/Button/preview.html": "<b>hi</b>" });
+    let n = 0;
+    p.net.fault = (m) => (m === "POST" && !n++ ? "lost" : null);
+    const write = async (text) => { if (!p.$(".ds-pop textarea")) { p.act("note", '[data-key="comp:Button"]'); p.click(p.$(".ds-pop [data-edit]")); } p.$(".ds-pop textarea").value = text; p.click(p.$(".ds-pop [data-save]")); };
+    await write(first);
+    await until(() => n === 1 && p.toasts().length, "the first one sent");
+    await write(then);
+    await until(() => !p.$(".ds-pop"), "saved");
+    assert.equal(p.read("components/Button/README.md").trim(), want);
+    assert.ok(!p.toasts().some((t) => /Both versions/.test(t)));
+  }
+});
+
+test("words typed on while a save is under way are there once, whether its answer comes or not", async () => {
+  for (const fault of ["lost", null]) {
+    const p = await open({ "components/Button/README.md": "Intro words.\n", "components/Button/preview.html": "<b>hi</b>" }, { checks: true });
+    p.act("note", '[data-key="comp:Button"]');
+    p.click(p.$(".ds-pop [data-edit]"));
+    let n = 0;
+    p.net.fault = (m) => (m === "POST" && !n++ ? fault : null);
+    p.net.delay = 60;
+    p.$(".ds-pop textarea").value = "Intro words, first version by Ann.";
+    p.click(p.$(".ds-pop [data-save]"));
+    await until(() => n === 1, "the first on its way");
+    p.$(".ds-pop textarea").value = "Intro words, second version by Ann, longer.";
+    for (const fn of p.document._listeners.get("pointerdown")) fn(p.ev("pointerdown", { target: p.document.body }));
+    await until(() => /second/.test(p.read("components/Button/README.md")), "the second");
+    await sleep(200);
+    assert.equal(p.read("components/Button/README.md"), "Intro words, second version by Ann, longer.\n", String(fault));
+  }
 });
 
 test("leaving the page with something unsaved sends it and asks; with nothing unsaved it doesn't", async () => {

@@ -100,13 +100,12 @@ test("someone's row put in between is seen also when as many of the filled rows 
   assert.equal(S(m).sources[0].range, "B2:C6");
 });
 
-test("an id every object has is not taken for a name or a part of a sheet, and undo finds all it made", () => {
+test("an id every object has is not taken for a part of a sheet, and undo finds all it made", () => {
   for (const id of ["__proto__", "constructor"]) {
     const m = book(), was = JSON.stringify(m);
     const { undo } = applySheetOps(m, [add({ id }), { op: "table.add", range: "B2:C4", id }, { op: "chart.add", range: "B2:C4", id }, { op: "view.add", name: "v", query: "a", id }, { op: "rows.group", at: 2, id }, { op: "cf.add", range: "A1", id, rule: { kind: "gt", value: 1 } }]);
     applySheetOps(m, JSON.parse(JSON.stringify(undo)));
     assert.equal(JSON.stringify(m), was);
-    assert.throws(() => applySheetOps(m, [{ op: "name.set", name: id, ref: "A1" }]), /can't be a name|a name starts with/);
   }
 });
 

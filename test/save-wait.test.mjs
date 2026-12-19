@@ -6,6 +6,7 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import * as B from "../viewer/board-source.js";
 import { startServer } from "./helpers.mjs";
+import { jsonFrom } from "../viewer/save-wait.js";
 import { makeWindow } from "./fake-dom.mjs";
 
 const SIGNIN = "<!doctype html><html><head><title>Sign in</title></head><body><main><h1>Hey there</h1><p>Sign in or make a free account.</p></main></body></html>";
@@ -183,4 +184,21 @@ test("which answers mean later and which mean no", () => {
   for (const s of [400, 403, 404, 409, 413]) assert.ok(!wait.isLater(s, "no"), String(s));
   assert.ok(wait.isLater(404, "no artifact abc"));
   assert.ok(!wait.isLater(500, "", 5), "a server that keeps breaking on it is not asked forever");
+});
+
+test("a request: an answer that comes down slowly is read whole, one that goes silent ends without a status", async (t) => {
+  const { createServer } = await import("node:http");
+  const s = createServer(async (req, res) => {
+    if (req.url === "/never") return;
+    if (req.url === "/no") { res.writeHead(409); return res.end('{"error":"no"}'); }
+    res.write('{"a":"');
+    for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 60)); if (req.url === "/stops" && i === 3) return; res.write("xé"); }
+    res.end('"}');
+  });
+  await new Promise((r) => s.listen(0, r));
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const get = (p) => jsonFrom(`http://127.0.0.1:${s.address().port}${p}`, { silent: 250, limit: 250 });
+  assert.deepEqual(await get("/slow"), { a: "xé".repeat(8) });
+  for (const p of ["/never", "/stops"]) await assert.rejects(get(p), (e) => e.status === 0 && /didn't answer/.test(e.message));
+  await assert.rejects(get("/no"), (e) => e.status === 409 && e.message === "no");
 });

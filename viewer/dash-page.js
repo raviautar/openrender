@@ -57,11 +57,12 @@ export async function withFonts(look, read) {
 
 // ---------- what went wrong on the page
 
-// What threw in the page's scripts, as the page reported it, each once: [{what, where}]. A source that didn't load and a
+// What is wrong with the dashboard itself: documents of it that can't be read (broken), then what threw in its scripts, as the page reported it, each once: [{what, where}]. A source that didn't load and a
 // figure that is off have their own places in Sources.
-export function pageErrors(report) {
+export function pageErrors(report, broken = {}) {
+  const bad = Object.entries(broken || {}).map(([p, b]) => ({ what: `${p} can't be read: ${b.why}. Ask the agent to mend it, or restore an earlier version`, where: "" }));
   const list = Array.isArray(report?.runs?.errors) ? report.runs.errors : [];
-  return list.filter((e) => e && typeof e.what === "string" && e.what).map((e) => ({ what: e.what, where: typeof e.where === "string" ? e.where : "" }));
+  return [...bad, ...list.filter((e) => e && typeof e.what === "string" && e.what).map((e) => ({ what: e.what, where: typeof e.where === "string" ? e.where : "" }))];
 }
 // What a source that did load has to say: "2 rows have more cells than..." as a sentence, or null.
 export function sourceNote(r) {

@@ -73,7 +73,8 @@ export function lookName(look) { return look?.system?.name || (look?.light ? "Cu
 // rules; a Font or Corners tweak still wins over them.
 const STACK = /^[^;{}<>\\]{1,400}$/;
 export function resolveLook(look) {
-  const base = look && look.light && look.dark ? look : DEFAULT_LOOK;
+  // one given by its name only is one of ours
+  const base = look && look.light && look.dark ? look : LOOKS.find((l) => !look?.light && !look?.dark && l.system.name.toLowerCase() === String(look?.system?.name || "").toLowerCase()) || DEFAULT_LOOK;
   const fill = (p, d) => ({ ...d, ...p, charts: Array.isArray(p?.charts) && p.charts.length ? [...p.charts, ...d.charts].slice(0, 8) : d.charts });
   const light = fill(base.light, DEFAULT_LOOK.light), dark = fill(base.dark, DEFAULT_LOOK.dark);
   const t = (look && look.tweaks) || {};

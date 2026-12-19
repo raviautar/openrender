@@ -94,7 +94,7 @@ test("a sheet with nothing odd in it is read as it is", () => {
     cols: { A: { w: 80 }, C: { hidden: true } }, rows: { 2: { h: 30 } }, frozen: { rows: 1, cols: 0 }, merges: ["B1:C2"],
     tables: [{ id: "t1", range: "A1:A4", header: true, name: "T", filters: { 0: { values: ["1"] } }, query: "x" }],
     charts: [{ id: "c1", type: "line", range: "A1:A4", at: "D2", dx: 0, dy: 3, w: 400, h: 240, title: "T", legend: false, head: true }],
-    cf: [{ id: "f1", range: "A1:A4", rule: { kind: "gt", value: 1, fill: "#fff" } }], protectedRanges: ["A1:A2"],
+    cf: [{ id: "f1", range: "A1:A4", rule: { kind: "gt", value: 1, fill: "#fff" } }], protectedRanges: ["A1:A2"], groups: [{ id: "g1", range: "2:3" }], views: [], sources: [],
   };
   assert.deepEqual(normalizeSheet(JSON.parse(JSON.stringify(s))), s);
 });
