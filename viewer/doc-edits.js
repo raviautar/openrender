@@ -370,11 +370,13 @@ export function locate(blocks, an, sure = false) {
   if (!best && !quote && (before || after)) blocks.forEach((b, bi) => {
     if (!isText(b)) return;
     const p = plainOf(b), here = bi === an.hint;
+    // In another line, words on one side only say little: "the starter" of one sentence isn't the one of the next.
+    const sure = before && after || prefixMatch(p, an.blockText || "") >= 8 ? 10 : 24;
     for (let k = 0; k <= p.length; k++) {
       if (p[k - 1] !== before[before.length - 1] && p[k] !== after[0]) continue;
       const n = suffixMatch(p.slice(Math.max(0, k - CTX), k), before) + prefixMatch(p.slice(k, k + CTX), after);
       const edge = here && (!before && !k || !after && k === p.length) ? 4 : 0;          // still the line's very start or end
-      if (n && n + edge >= Math.min(here ? 7 : 10, before.length + after.length) && (!best || n + here > best.score)) best = { bi, start: k, end: k, score: n + here };
+      if (n && n + edge >= Math.min(here ? 7 : sure, before.length + after.length) && (!best || n + here > best.score)) best = { bi, start: k, end: k, score: n + here };
     }
   });
   // The same words with other space between them: text an older version read differently (a line break that was a space).

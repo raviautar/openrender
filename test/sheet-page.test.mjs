@@ -2,6 +2,7 @@
 // an answer comes.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { HW, HH } from "../viewer/sheet-grid.js";
 import { openSheet, $, net, type, shown, sleep, until, fire, click, button, buttons, key } from "./sheet-page.mjs";
 const { setMe } = await import("../viewer/threads.js");
 
@@ -70,6 +71,25 @@ test("a change to a second tab shows, also when the first one's read was late en
   await done();
 });
 
+test("a finger's tap near the fill handle opens the selected cell, as anywhere else on it; a drag from there fills", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["7"]] }]);
+  const sc = $(".sg-scroll"), finger = (x, y, t) => ({ pointerType: "touch", pointerId: 1, button: 0, clientX: x, clientY: y, offsetX: x, offsetY: y, timeStamp: t, target: sc, preventDefault() {}, stopPropagation() {} });
+  sc.scrollLeft = sc.scrollTop = 0;
+  const at = finger(HW + 88, HH + 16, 100);
+  shown("A1");
+  assert.ok($(".sx-editor").hidden);
+  sc.dispatchEvent({ type: "pointerdown", ...at });
+  fire("pointerup", finger(HW + 88, HH + 16, 180));
+  assert.ok(!$(".sx-editor").hidden, "the cell opens");
+  $(".sx-editor textarea")._listeners.get("keydown").forEach((fn) => fn({ key: "Escape", target: $(".sx-editor textarea"), preventDefault() {}, stopPropagation() {} }));
+  sc.dispatchEvent({ type: "pointerdown", ...at });
+  sc.dispatchEvent({ type: "pointermove", ...finger(HW + 88, HH + 60, 160) });
+  fire("pointerup", finger(HW + 88, HH + 60, 220));
+  await until(async () => (await p.cells()).A2 != null);
+  assert.ok($(".sx-editor").hidden);
+  await done();
+});
+
 test("a copy of a tab that an agent changed just before shows what was saved", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["a"]] }]);
   let release = null;
@@ -132,6 +152,81 @@ test("Turn into, with a cell still open: what is typed in it is saved first", as
   assert.equal(await before(), true);
   assert.equal((await p.cells()).B2, "open");
   net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
+  await done();
+});
+
+const press = (el) => { for (const fn of el._listeners.get("click") || []) fn({ target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} }); };
+
+test("on a phone the empty list of comments takes one on the cell that is picked", async () => {
+  await open([{ op: "cells.set", at: "B2", values: [["x"]] }]);
+  const mm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+  try {
+    press($("#sx-comments"));
+    const panel = document.body.querySelector(".sx-panel");
+    assert.doesNotMatch(panel.innerHTML, /Right-click/);
+    const b = panel.querySelector(".sx-comment-cell");
+    assert.match(b.innerHTML, /Comment on [A-Z]\d/);
+    press(b);
+    assert.equal(document.body.querySelector(".sx-panel"), null);
+    assert.equal($(".sx-card").hidden, false);
+  } finally { globalThis.matchMedia = mm; }
+  await done();
+});
+
+test("on a phone a cell low on the screen goes up before its keyboard comes", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  const mm = globalThis.matchMedia, sc = $(".sg-scroll"), high = innerHeight;
+  const edit = () => { $(".sx-name").value = "A20"; for (const f of $(".sx-name")._listeners.get("keydown")) f({ key: "Enter", target: $(".sx-name"), preventDefault() {}, stopPropagation() {} }); type("A20", "n"); };
+  sc.scrollTop = sc.scrollLeft = 0;
+  try {
+    globalThis.innerHeight = 300;
+    edit(); const before = sc.scrollTop;
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    edit();
+    assert.ok(sc.scrollTop > before, `${before} -> ${sc.scrollTop}`);
+  } finally { globalThis.matchMedia = mm; globalThis.innerHeight = high; }
+  await done();
+});
+
+test("a finger picks a cell when it lifts, also low on a scrolled sheet; a swipe leaves the selection", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["7"]] }]);
+  const sc = $(".sg-scroll"), name = () => $(".sx-name").value;
+  // offsetY is told from the sheet's whole height, which is what the finger is on
+  const finger = (type, x, y, t) => sc.dispatchEvent({ type, pointerType: "touch", pointerId: 1, button: 0, clientX: x, clientY: y, offsetX: x, offsetY: y + 4000, timeStamp: t, preventDefault() {} });
+  sc.scrollLeft = sc.scrollTop = 0;
+  shown("A1");
+  finger("pointerdown", HW + 130, HH + 60, 100);
+  finger("pointercancel", HW + 130, HH + 40, 160);
+  finger("pointerup", HW + 130, HH + 60, 200);
+  assert.equal(name(), "A1");
+  finger("pointerdown", HW + 130, HH + 60, 1100);
+  finger("pointerup", HW + 130, HH + 60, 1160);
+  assert.match(name(), /^B[2-9]$/);
+  assert.ok($(".sx-editor").hidden);
+  finger("pointerdown", HW + 130, HH + 60, 2100);
+  finger("pointerup", HW + 130, HH + 60, 2160);
+  assert.ok(!$(".sx-editor").hidden, "a second tap opens it");
+  await done();
+});
+
+test("a swipe over a chart scrolls the sheet; the chart moves only once it is selected", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Day", "n"], ["Mon", 1], ["Tue", 2]] }, { op: "chart.add", type: "column", range: "A1:B3", at: "D2", w: 300, h: 180 }]);
+  await until(() => document.querySelector(".sx-chart"));
+  const el = document.querySelector(".sx-chart"), sc = $(".sg-scroll"), moves = [];
+  sc.scrollLeft = sc.scrollTop = 0;
+  net.gate = (url, o, go) => { if (isPost(o)) moves.push(o.body); return go(); };
+  const at = (y, type) => ({ type, pointerType: "touch", pointerId: 1, button: 0, clientX: 300, clientY: y, preventDefault() {}, stopPropagation() {} });
+  const drag = (a, b) => { el.dispatchEvent(at(a, "pointerdown")); if (b !== a) fire("pointermove", at(b, "pointermove")); fire("pointerup", at(b, "pointerup")); };
+  drag(150, 90); await sleep(80);
+  assert.equal(sc.scrollTop, 60);
+  assert.equal(moves.length, 0);
+  assert.ok(!el.classList.contains("on"));
+  drag(150, 150);
+  assert.ok(el.classList.contains("on"), "a tap selects it");
+  drag(150, 190);
+  await until(() => moves.length);
+  assert.match(String(moves[0]), /chart\.update/);
   await done();
 });
 

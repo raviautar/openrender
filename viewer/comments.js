@@ -15,7 +15,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
-import { icon, esc, decoded, toast, openMenu, confirmDialog } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, confirmDialog, menuButton, touchOnly, keyboardUp, shownBottom, shownTop } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
@@ -33,8 +33,8 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
   // Y0: the top of what shows (iOS scrolls the page up under a keyboard), so the card's buttons stay in sight.
   const clampY = (y) => Math.max(Y0 + GAP, Math.min(y, H - h - GAP));
   const right = s.x + PIN + 10, left = s.x - w - 10;
-  if (right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
-  if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
+  if (right >= GAP && right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
+  if (left >= GAP && left + w <= W - GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: clampY(below) };
@@ -279,16 +279,13 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     }
     const vv = window.visualViewport;
     if (!vv) return { W, H };
-    // iPhone Safari counts its keyboard's ^ v Done bar as visible, so with a keyboard up the box keeps clear of it.
-    const bar = vv.height < innerHeight - 120 && /iPhone|iPad/.test(navigator.userAgent) ? 46 : 0;
-    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, vv.offsetTop + vv.height - top - bar)), Y0: Math.max(0, vv.offsetTop - top) };
+    return { W: Math.min(W, vv.offsetLeft + vv.width), H: Math.max(0, Math.min(H, shownBottom() - top)), Y0: Math.max(0, shownTop() - top) };
   }
   // A phone keyboard coming up over a low pin: the design moves up once so the pin and its box both show, the box
   // above the pin when there's room, else under it.
   let kbUp = false;
   function keepPinInSight() {
-    const vv = window.visualViewport;
-    const up = vv.height < innerHeight - 120, was = kbUp;
+    const up = keyboardUp(), was = kbUp;
     kbUp = up;
     if (!up || was) return;
     const card = C.draft && !C.draft.kept ? C.draft.card : C.pop?.card;
@@ -380,9 +377,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     commentPress(e);
   }, true);
   let endArea = null, endTap = null;      // stops the area being drawn, and the tap it might have been
-  function commentPress(e) { if (!closing()) startAt(e); }
+  function commentPress(e) { if (!closing(e)) startAt(e); }
   // True when the press only closed what was open.
-  function closing() {
+  function closing(e) {
+    // On a phone a tap away from a new comment's box closes it (words stay as a draft) and puts the tool down: the next
+    // tap looks around again, where it used to start another comment.
+    if (e?.pointerType === "touch" && C.draft && !C.draft.kept) { setMode(false); return true; }
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return true; }
     // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
@@ -475,7 +475,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         const more = rest(), wasOpen = C.draft?.pin === pin && !C.draft.kept;
         if (more.trim() && t?.id) replies.set(t.id, more);
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
-        if (C.draft?.pin === pin) cancelDraft();
+        if (C.draft?.pin === pin) { cancelDraft(); if (touchOnly()) setMode(false); }      // a phone: one comment, then the design again
         else { pin.remove(); card.remove(); }
         if (more.trim() && t?.id) {
           if (wasOpen) { openThread(t.id); C.pop?.box.ta.focus({ preventScroll: true }); }
@@ -521,7 +521,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (d.card.contains(document.activeElement)) document.activeElement.blur();
     if (d.told) return;
     d.told = true;
-    toast("Comment kept as a draft. Click its pin to finish it.", {
+    toast(`Comment kept as a draft. ${touchOnly() ? "Tap" : "Click"} its pin to finish it.`, {
       ms: 6000,
       action: { label: "Discard", onClick: () => { if (C.draft === d) cancelDraft(); } },
     });
@@ -537,6 +537,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     d.told = false;     // folded again, the toast offers Discard again: the box itself has no way to drop it
     d.card.hidden = false;
     d.pin.classList.remove("kept");
+    // Its pin may be off the screen by now (asked about from a new comment somewhere else): the view goes there.
+    const p = draftPoint(), s = p && host.toScreen(p.x, p.y);
+    if (s && host.kind !== "slides" && !(s.x >= 0 && s.y >= PIN && s.x <= stage.clientWidth && s.y <= stage.clientHeight)) host.centerOn(p.x, p.y);
     place();
     d.ta.focus({ preventScroll: true });
   }
@@ -936,9 +939,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // ---------- the page bar's button, keys, live
 
   btn?.addEventListener("click", () => setMode(!C.on));
-  more?.addEventListener("click", (e) => {
-    openMenu(e.currentTarget, [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }], { align: "right" });
-  });
+  if (more) menuButton(more, () => [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }], { align: "right" });
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;

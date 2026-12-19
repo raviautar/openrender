@@ -531,3 +531,12 @@ body:has(.toolbar) .toasts { bottom: 68px; }
 @media (hover: none) {
   #page-list li .pmore, #page-list li .padd, .board-label .more { visibility: visible; }
 }
+
+/* A render on its way on a slow line: a thin line runs under the bar after a second, where the page was just blank. */
+body.opening::after {
+  content: ""; position: fixed; z-index: 50; top: calc(var(--top-h) - 2px); left: 0; width: 34%; height: 2px; border-radius: 2px;
+  background: var(--accent); opacity: 0; pointer-events: none; animation: opening 1.3s 1s ease-in-out infinite;
+}
+@keyframes opening { from { opacity: 1; transform: translateX(-100%); } to { opacity: 1; transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { body.opening::after { width: 100%; animation-name: opening-still; } }
+@keyframes opening-still { from, to { opacity: .35; } 50% { opacity: 1; } }

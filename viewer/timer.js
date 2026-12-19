@@ -156,7 +156,7 @@ export function initTimer(A, { readOnly = false } = {}) {
   function place() {
     const el = T.card;
     if (!el) return;
-    const r = btn.getBoundingClientRect();
+    const r = (btn.offsetParent ? btn : document.querySelector("#more-btn") || btn).getBoundingClientRect();      // a phone has it under ···
     const w = el.offsetWidth;
     // Not over the side panel when it is open: then it sits just left of it.
     const side = document.querySelector("#side-panel:not([hidden])");

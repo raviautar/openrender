@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -227,10 +227,10 @@ export async function startDash(A, ctx = {}) {
     $("#dx-props").addEventListener("click", () => (S.panel?.kind === "props" ? closePanel() : openProps()));
     $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources()));
     $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
-    $("#dx-comments-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
+    menuButton($("#dx-comments-more"), () => [
       { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
       { label: S.pinsHidden ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { S.pinsHidden = !S.pinsHidden; sendPins(); } },
-    ], { align: "right" }));
+    ], { align: "right" });
     $("#dx-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   }
 
@@ -827,8 +827,9 @@ export async function startDash(A, ctx = {}) {
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
-    if (info.source && !bare) openSources({ view: info.source, pick: info });
+    if (innerWidth > 640) showSource(info);       // on a phone it would cover the page: the small bar has Source
   }
+  function showSource(info) { if (info.source && !bare) openSources({ view: info.source, pick: info }); }
   function aboutText(info) {
     if (!info) return "";
     const t = titleOf(info.source);
@@ -840,6 +841,7 @@ export async function startDash(A, ctx = {}) {
   function onBar(action, info) {
     if (action === "ask") ctx.chat?.()?.open(aboutText(info));
     else if (action === "comment") newComment(info);
+    else if (action === "source") showSource(info);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 
@@ -1529,7 +1531,7 @@ export async function startDash(A, ctx = {}) {
     const list = dashThreads().filter((t) => (p.filter === "resolved" ? t.resolved : p.filter === "all" ? true : !t.resolved));
     p.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : "No comments yet. Click a figure, a chart or any part of the page, then the comment button in the small bar."}</p>`}</div>`;
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : `No comments yet. ${touchOnly() ? "Tap" : "Click"} a figure, a chart or any part of the page, then the comment button in the small bar.`}</p>`}</div>`;
     const box = p.el.querySelector(".dp-list");
     for (const t of list) {
       const it = document.createElement("button");
@@ -1537,7 +1539,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
-      it.addEventListener("click", () => openThread(t.id));
+      it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);

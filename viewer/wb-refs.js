@@ -5,7 +5,7 @@
 // last one used is remembered), and the pages with their parents, filtered as you type; arrows and Return pick.
 // Mention puts a chip in the words, Link the page's name as a link, Card a page card on the board under the item.
 
-import { icon, esc, store, shownBottom } from "./ui.js";
+import { icon, esc, store, shownBottom, shownTop } from "./ui.js";
 import { parseRefs, hasRefs, mention, pageLink, DELETED } from "./page-refs.js";
 
 const TAB_KEY = "oa-wb-at-tab";
@@ -120,7 +120,7 @@ export function atMenu(el, opts) {
     const w = pop.offsetWidth, h = pop.offsetHeight;
     let x = Math.max(8, Math.min(innerWidth - w - 8, r.left - 12));
     let y = r.top - h - 8;
-    if (y < 8 + (window.visualViewport?.offsetTop || 0)) y = r.bottom + 8;
+    if (y < 8 + shownTop()) y = r.bottom + 8;
     y = Math.max(8, Math.min(y, shownBottom() - h - 8));      // a phone's keyboard is up
     pop.style.left = x + "px";
     pop.style.top = y + "px";
