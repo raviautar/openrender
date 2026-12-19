@@ -449,3 +449,51 @@ test("sqlite: nothing that writes or reaches another file gets by in quotes, com
     assert.deepEqual(fs.readdirSync(dir), ["s.db"]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("CSV: a heading with a comma in it doesn't split a semicolon file, and a comma file stays one", () => {
+  for (const s of ["Umsatz, EUR;Monat\n1.200,50;Jan\n800,25;Feb", "Monat;Umsatz, EUR\nJan;1200\nFeb;800", "Monat;Umsatz, EUR;Kosten, EUR\nJan;1.200,50;800,25"]) assert.equal(sniffDelimiter(s), ";", s);
+  for (const s of ["Size,Dims;cm\n10,20;30\n12,22;32", "Name,Tags (a;b)\nAnn,x;y\nBob,z", "Name,Tags;Notes\nAnn,4\nBob,5", "Name, Size;cm\nAnn, 4;5\nBob, 5;6"]) assert.equal(sniffDelimiter(s), ",", s);
+  assert.deepEqual(parseCsv("Umsatz, EUR;Monat\n1.200,50;Jan").rows, [{ "Umsatz, EUR": "1.200,50", Monat: "Jan" }]);
+});
+
+test("CSV: a cell of only blanks is empty, and a line of them no row", () => {
+  assert.deepEqual(parseCsv("a,b\n1,  \n  , \n x ,2\n").rows, [{ a: "1", b: null }, { a: " x ", b: "2" }]);
+});
+
+test("rows that are cut say so, whatever the source", async () => {
+  const csv = `n\n${"1\n".repeat(50001)}`, r = await runSource({ kind: "file", name: "a.csv" }, { readText: csv });
+  assert.deepEqual([r.rows.length, r.truncated], [50000, true]); assert.match(r.message, /^50,000 rows came and there are more/);
+  assert.equal((await runSource({ kind: "file", name: "a.csv" }, { readText: "n\n1\n" })).message, null);
+  const both = await runSource({ kind: "file", name: "a.csv" }, { readText: `n,m\n1,2,3\n${"1,1\n".repeat(50001)}` });
+  assert.match(both.message, /more cells than the header.*; 50,000 rows came/);
+  const part = await runSource({ kind: "store", path: "x" }, { storeRows: () => ({ columns: ["a"], rows: [{ a: 1 }], truncated: true }) });
+  assert.match(part.message, /^1 row came and there are more/);
+});
+
+test("JSON: an answer that says it goes on is cut, one with a total of its own is whole", () => {
+  const rows = [{ amount: 3000 }, { amount: 2000 }];
+  for (const more of [{ has_more: true }, { hasMore: true }, { next: "https://api.example/x?page=2" }, { next_cursor: "abc" }, { nextPageToken: "t" }]) assert.equal(parseAs(JSON.stringify({ data: rows, ...more }), "json").truncated, true, JSON.stringify(more));
+  for (const more of [{ has_more: false }, { next: null }, { next_cursor: "" }, { total: 5000 }, { next: { a: 1 } }]) assert.equal(parseAs(JSON.stringify({ data: rows, ...more }), "json").truncated, false, JSON.stringify(more));
+});
+
+test("JSON: an id too long for a number keeps all its digits as text, an amount stays a number", { skip: Number(process.versions.node.split(".")[0]) < 22 }, () => {
+  const { rows } = parseAs('[{"id":1801234567890123456,"order_id":1801234567890123457,"userId":7,"bytes":12345678901234567},{"id":5,"order_id":6,"userId":-0,"bytes":1}]', "json");
+  assert.deepEqual(rows[0], { id: "1801234567890123456", order_id: "1801234567890123457", userId: 7, bytes: 12345678901234567 });
+  assert.equal(rows[1].id, 5);
+});
+
+test("a filter given as text is a number where its rule or its default is one", async (t) => {
+  const source = { query: "SELECT {{n}}", kind: "sqlite" }, num = { n: { type: "number", minimum: 1, maximum: 50 } };
+  const got = (v, rules, n) => valuesFor({ ...source, ...(rules ? { rules } : {}) }, { n: v }, n === undefined ? {} : { n }).n;
+  assert.equal(got("10", num), 10); assert.equal(got("-2.5", null, 1), -2.5); assert.equal(got("3", { n: { enum: [1, 2, 3] } }), 3);
+  assert.deepEqual(got(["1", "2"], { n: { type: "array", items: { type: "integer" }, minItems: 0 } }), [1, 2]);
+  for (const v of ["007", "1e3", "", "0x1F", "Infinity", "12 "]) assert.equal(got(v, null, 1), v, v);
+  assert.equal(got("2025", null, "2024"), "2025"); assert.equal(got("2025", { n: { pattern: "\\d{4}" } }, 2024), "2025"); assert.equal(got("2025", { n: { type: "string" } }, 2024), "2025");
+  assert.throws(() => got("60", num), /at most 50/);
+  if (!(await loadSqlite())?.DatabaseSync) return t.skip("no sqlite in this Node");
+  const { DatabaseSync } = await loadSqlite(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-num-")), db = new DatabaseSync(path.join(dir, "a.db"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  db.exec("CREATE TABLE s (shop TEXT, amount INTEGER); INSERT INTO s VALUES ('N', 20), ('N', 15), ('S', 8)"); db.close();
+  const run = async (op) => (await runSource({ kind: "sqlite", file: "a.db", query: `SELECT shop, SUM(amount) AS t FROM s GROUP BY shop HAVING SUM(amount) ${op} {{n}}` }, { params: { n: "10" }, defaults: { n: 5 }, env: { OPENRENDER_DATA_SQL_DIR: dir } })).rows.map((r) => `${r.shop} ${r.t}`);
+  assert.deepEqual([await run("<="), await run(">=")], [["S 8"], ["N 35"]]);
+});
