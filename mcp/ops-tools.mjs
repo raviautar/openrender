@@ -58,6 +58,8 @@ const DECK = {
 const OTHER = { "board.add": "add_board", "page.remove": "remove_page", "slide.add": "add_slide", "deck.update": "set_deck" };
 // Other names for an op's own, by the kind of thing it is about.
 const ALSO = { board: { name: "file", board: "file" }, note: { note: "id" }, page: { page: "id" }, slide: { id: "slide" }, section: { section: "id" } };
+// What a note takes here beside add_note's fields; ink is the colour of a label's words.
+const also = (kind) => ["group", "locked", ...(kind === "rect" || kind === "oval" ? ["ink"] : [])];
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 
 // Goes through a list of ops: each(op, fail) for every one, after its name and keys are checked. fail(message) throws with
@@ -121,7 +123,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           return update({ op: name, file, set }, c.boards[file], "board", file);
         }
         case "note.update": {
-          const n = note(op.id), kind = kindOf(n), set = ends(noteSet(kind, op.set, n, (m) => fail(m, false), ["group", "locked"]), c, (m) => fail(m, false));
+          const n = note(op.id), kind = kindOf(n), set = ends(noteSet(kind, op.set, n, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (set.page != null) set.page = pageIn(c.pages, set.page, (m) => fail(m, false));
           if (!Object.keys(set).length) fail("there is nothing to change in it");
           checkNote(kind, { ...n, ...set }, (m) => fail(m, false));
@@ -131,7 +133,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           if (!isObj(op.note)) fail("note is an object");
           const { kind = "sticky", ...given } = op.note;
           if (kind !== "title1" && !NOTE_KINDS.includes(kind)) fail(`kind is one of ${NOTE_KINDS.join(", ")}`, false);
-          const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), ["group", "locked"]), c, (m) => fail(m, false));
+          const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
           n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
           return added.push(put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id);

@@ -152,7 +152,9 @@ test("a rectangle and an oval have words, whichever tool gives them, and a colou
   assert.deepEqual(looks(await at(one)), ["rect", "API", 18, true, "#00f", undefined, "#eee"]);
   assert.deepEqual(looks(await at(two)), ["oval", "API", 18, true, "#00f", undefined, "#eee"]);
   await ok("update_note", { id, note: one, text: "Web", color: "#f00" });
-  await ok("design_ops", { id, ops: [{ op: "note.update", id: two, set: { text: "Web", color: "#f00", bold: null } }] });
+  await ok("design_ops", { id, ops: [{ op: "note.update", id: two, set: { text: "Web", color: "#f00", bold: null, ink: "#0a0" } }] });
+  assert.equal((await at(two)).ink, "#0a0", "its words' own colour");
+  await refused("design_ops", { id, ops: [{ op: "note.add", note: { kind: "sticky", x: 0, y: 0, text: "x", ink: "#0a0" } }] }, /a sticky has no ink/);
   assert.deepEqual(looks(await at(one)), ["rect", "Web", 18, true, "#f00", undefined, "#eee"]);
   assert.deepEqual(looks(await at(two)), ["oval", "Web", 18, undefined, "#f00", undefined, "#eee"]);
 });
