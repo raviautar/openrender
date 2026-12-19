@@ -155,6 +155,19 @@ test("a PDF of pictures: as big on paper however sharp, and its title in any let
 const deckOf = async (slides) => { const a = await api("POST", "/api/artifacts", { type: "slides", title: "Deck für alle" }); await api("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: slides.map((s) => ({ op: "slide.add", ...s })) }); return a.id; };
 const box = (css, text = "Words") => `<div style="position:absolute;left:100px;top:100px;width:600px;height:300px;font-size:40px;${css}">${text}</div>`;
 
+test("a deck's PDF has no mask that Preview draws as a grey block, keeps its words, and its title", chrome, async () => {
+  for (const css of ["box-shadow:0 10px 30px rgba(0,0,0,.4);background:#fff", "box-shadow:inset 0 0 30px rgba(0,0,0,.4)", "text-shadow:0 2px 8px rgba(0,0,0,.5)", "background:linear-gradient(90deg,rgba(0,0,255,1),rgba(0,0,255,0))"]) {
+    const id = await deckOf([{ html: box(css, 'Find me <a href="https://example.com/in">here</a>') }]), pdf = (await bytes(`/api/artifacts/${id}/export?format=pdf`)).toString("latin1");
+    assert.doesNotMatch(pdf, /\/S \/Luminosity/, css);
+    assert.match(pdf, /\/Type \/Font\b/, `${css}: its words are words`);
+    assert.match(pdf, /https:\/\/example\.com\/in/, `${css}: its link is a link`);
+    assert.equal((pdf.match(/\/Type \/Page\b/g) || []).length, 1);
+    assert.doesNotMatch(pdf, /\/Title \(Slides\)/);
+  }
+  const plain = (await bytes(`/api/artifacts/${await deckOf([{ html: box("background:#eee;box-shadow:0 2px 0 red") }])}/export?format=pdf`)).toString("latin1");
+  assert.doesNotMatch(plain, /\/Subtype \/Image/, "a slide without one has no picture in it");
+});
+
 test("PowerPoint: an item with a list in it keeps its number and its styled words together", chrome, async () => {
   const id = await deckOf([{ html: '<ol style="font-size:30px"><li>One</li><li>Two <b>bold</b> words<ul><li>In</li></ul></li><li><b>Three</b> too<ul><li>In</li></ul></li></ol>' }]);
   const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), all = parts(z).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => part(z, n)).join("");
