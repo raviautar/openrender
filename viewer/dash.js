@@ -14,6 +14,8 @@ import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { webHref } from "./links.js";
+import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
+import { saveOn, savePencil as sendPencil } from "./dash-saves.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
 const $ = (s) => document.querySelector(s);
@@ -279,9 +281,16 @@ export async function startDash(A, ctx = {}) {
     if (!bare && !S.embed) checking(f.seq);
     return f;
   }
-  function swapIn(f) {
+  // The words being typed with the pencil are saved before the frame that holds them goes; while they can't be, it stays.
+  const flush = (f) => new Promise((done) => { f.saved = done; post(f, { t: "save" }); setTimeout(done, 1000); }).then(() => pencilQ);
+  async function swapIn(f) {
     if (S.next !== f) return;
     const old = S.frame;
+    if (S.unsaved && S.unsaved.f === old) { savePencil(old, []); return; }
+    if (S.tool === "pencil" && old?.ready) {
+      await flush(old);
+      if (S.next !== f || S.frame !== old || S.unsaved?.f === old) return;
+    }
     S.frame = f; S.next = null;
     f.el.classList.remove("next");
     dropFrame(old);
@@ -359,6 +368,7 @@ export async function startDash(A, ctx = {}) {
       case "pick": if (!f.version) onPick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
       case "pencil": if (f === live()) savePencil(f, m.edits || []); break;
+      case "saved": f.saved?.(); break;
       case "report":
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
         if (f === live() && !f.version) {
@@ -506,26 +516,44 @@ export async function startDash(A, ctx = {}) {
   // ---------- the pencil: hand edits saved into files/index.html
 
   let pencilQ = Promise.resolve();
+  const postDash = (p, body) => req("POST", `${base}/${p}`, { ...body, client: CLIENT });
+  const copyWords = (t) => Promise.resolve(navigator.clipboard?.writeText(t)).then(() => toast("Copied"), () => toast(t, { ms: 20000 }));
   function savePencil(f, edits) {
     pencilQ = pencilQ.then(async () => {
+      // with the ones that couldn't be saved before
+      if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
       const list = [];
       for (const e of edits) {
         const old = f.outers.get(e.n) ?? outerOf(f.text, e.n);
         if (old) list.push({ n: e.n, old, inner: e.inner, at: f.prep.nodes[e.n]?.start || 0 });
       }
-      if (!list.length) return;
+      if (!list.length) { if (S.unsaved?.f === f) S.unsaved = null; return; }
       const before = S.docs.files?.["index.html"];
       try {
-        const r = await req("POST", `${base}/pencil`, { file: "index.html", edits: list, client: CLIENT });
-        for (const o of r.outers || []) f.outers.set(o.n, o.outer);
-        if (!r.unchanged) {
+        const { r, kept } = await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list });
+        S.unsaved = null;
+        for (const o of r?.outers || []) f.outers.set(o.n, o.outer);
+        if (r && !r.unchanged) {
           S.undo.push({ before, hash: r.hash });
           showUndo();
           S.docs.files = { ...S.docs.files, "index.html": null };
         }
+        if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy yours", onClick: () => copyWords(kept.join("\n")) } });
+        // the page moved on under these words: show it as it is now, with them in it
+        if (!S.versionFrame && (kept.length || S.next || S.frame !== f || r?.outers?.some((o) => o.moved))) { S.docs = await req("GET", base); rebuild(); }
       } catch (e) {
-        toast(e.message, { error: true });
-        if (e.status === 409) { S.docs = await req("GET", base); rebuild(); }
+        // refused for good (a drawing's words, say): they get them back
+        if (e.words) {
+          S.unsaved = null;
+          toast(e.message, { error: true, ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(e.words.join("\n")) } });
+          S.docs = await req("GET", base);
+          rebuild();
+          return;
+        }
+        // not saved: they stay on the page as typed, and go along with the next save
+        S.unsaved = { f, edits };
+        const again = { label: "Try again", onClick: () => savePencil(f, []) };
+        toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, not saved yet`, { error: true, ms: 15000, ...(/signed out/i.test(e.message) ? {} : { action: again }) });
       }
     });
     return pencilQ;
@@ -538,7 +566,7 @@ export async function startDash(A, ctx = {}) {
     try {
       S.docs = await req("GET", base);
       if (S.docs.hashes?.["index.html"] !== u.hash) { S.undo = []; showUndo(); toast("The page changed since that edit. Version history has the earlier page."); return; }
-      await req("POST", `${base}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: u.before } }], client: CLIENT });
+      await req("POST", `${base}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: u.before }, base: u.hash }], client: CLIENT });
       S.docs = await req("GET", base);
       const keep = S.undo;
       rebuild();
@@ -905,9 +933,11 @@ export async function startDash(A, ctx = {}) {
     }
     if (a === "save") {
       try {
-        const { updated, ...rest } = S.docs.datasets[id];
-        void updated;
-        await req("POST", `${base}/write`, { writes: [{ op: "set", path: `datasets/${id}`, data: { ...rest, source: draft } }], client: CLIENT });
+        await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, build: (docs) => {
+          const { updated, ...rest } = docs.datasets[id] || ds;
+          void updated;
+          return [{ op: "set", path: `datasets/${id}`, data: { ...rest, source: draft } }];
+        } });
         p.editing = false;
         S.docs = await req("GET", base);
         if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
@@ -1041,7 +1071,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelectorAll("[data-ap]").forEach((b) => b.addEventListener("click", () => { try { if (b.dataset.ap === "app") localStorage.removeItem(APPEAR_KEY); else localStorage.setItem(APPEAR_KEY, b.dataset.ap); } catch {} sendLook(); renderProps(); }));
     p.el.querySelectorAll("[data-tw]").forEach((el) => el.addEventListener("change", () => setTweak(el.dataset.tw, el.value)));
     p.el.querySelector(".dx-num")?.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); });
-    p.el.querySelector('[data-a="reset"]')?.addEventListener("click", () => saveLook({ ...(curLook() || {}), tweaks: undefined }));
+    p.el.querySelector('[data-a="reset"]')?.addEventListener("click", () => saveLook((look) => ({ ...look, tweaks: undefined })));
     p.el.querySelectorAll("[data-format]").forEach((b) => b.addEventListener("click", () => pickFormat(b.dataset.format)));
   }
 
@@ -1061,8 +1091,10 @@ export async function startDash(A, ctx = {}) {
 
   async function pickFormat(kind, { from = null, when = null } = {}) {
     if (A.readOnly || !FORMATS[kind]) return;
-    let r;
-    try { r = await req("POST", `${base}/drafts`, { kind, ...(from ? { from } : {}) }); } catch (e) { toast(e.message, { error: true }); return; }
+    let out;
+    try { out = await startDraft({ post: postDash, ask: confirmDialog, kind, from, formats: FORMATS }); } catch (e) { toast(e.message, { error: true }); return; }
+    if (out.kept) { openDraft(out.kept); return; }
+    const r = out.started;
     S.draft = { id: r.id, kind };
     keepDraft();
     S.docs = await req("GET", base);
@@ -1076,6 +1108,14 @@ export async function startDash(A, ctx = {}) {
     try { await threads?.create({ kind: "chat", text }); ctx.chat?.()?.open(""); } catch (e) { toast(e.message, { error: true }); }
     toast(`Draft started: the agent is writing the ${name}`);
   }
+  async function openDraft({ id, kind }) {
+    S.draft = { id, kind };
+    keepDraft();
+    S.docs = await req("GET", base);
+    if (S.versionFrame) closeVersion();
+    if (S.panel?.kind === "props") renderProps();
+    showDraft();
+  }
   function showDraft() {
     if (!S.draft) return;
     const d = S.docs.drafts?.[S.draft.id];
@@ -1083,6 +1123,12 @@ export async function startDash(A, ctx = {}) {
     if (S.tool === "pencil") setTool("select");
     const page = d.files?.["index.html"];
     const sig = JSON.stringify([d.files, d.datasets, d.params]);
+    // another draft's page isn't this one's, even while this one has none yet
+    if (S.draftFrame && S.draftFrame.draft !== S.draft.id) {
+      dropFrame(S.draftFrame);
+      S.draftFrame = null;
+      if (!S.versionFrame) document.body.classList.remove("dx-viewing");
+    }
     if (page && (!S.draftFrame || S.draftFrame.sig !== sig)) {
       if (S.draftFrame) dropFrame(S.draftFrame);
       S.draftFrame = makeFrame(draftDocs(d), { version: `draft:${S.draft.id}`, draft: S.draft.id });
@@ -1107,48 +1153,74 @@ export async function startDash(A, ctx = {}) {
   }
   async function saveDraft() {
     if (!S.draft) return;
-    try { await req("POST", `${base}/drafts/${enc(S.draft.id)}/save`, {}); } catch (e) { toast(e.message, { error: true }); return; }
+    try {
+      const r = await saveAsking({ post: postDash, ask: confirmDialog, id: S.draft.id, datasets: S.docs.datasets });
+      if (r.cancelled) return;
+    } catch (e) { toast(e.message, { error: true }); return; }
     closeDraft();
     toast("Saved: the draft is the page now. History keeps the page before.");
   }
   async function discardDraft() {
     if (!S.draft) return;
-    try { await req("POST", `${base}/drafts/${enc(S.draft.id)}/discard`, {}); } catch (e) { if (e.status !== 404) { toast(e.message, { error: true }); return; } }
+    const d = S.draft;
+    let r = null;
+    try { r = await postDash(`drafts/${enc(d.id)}/discard`, {}); } catch (e) { if (e.status !== 404) { toast(e.message, { error: true }); return; } }
     closeDraft();
-    toast("Draft discarded");
+    const undo = async () => { try { await openDraft(await postDash(`drafts/${enc(d.id)}/restore`, {})); } catch (e) { toast(e.message, { error: true }); } };
+    toast("Draft discarded", r?.kept ? { ms: 8000, action: { label: "Undo", onClick: undo } } : {});
   }
   function remixMenu(anchor, v) {
     openMenu(anchor, [{ head: "Remix as a new draft" }, ...Object.entries(FORMATS).map(([k, l]) => ({ label: l, iconHtml: FI[k], onSelect: () => pickFormat(k, { from: v.id, when: day(v.at) }) }))]);
   }
-  async function saveLook(look) {
-    const clean = JSON.parse(JSON.stringify(look || {}));
-    if (clean.tweaks && !Object.keys(clean.tweaks).length) delete clean.tweaks;
-    const writes = [Object.keys(clean).length ? { op: "set", path: "dash/look", data: clean } : { op: "delete", path: "dash/look" }];
-    const cur = S.docs.look;
-    if (cur?.light && !cur.system?.designSystem && !LOOKS.some((l) => l.system.name === cur.system?.name) && clean.system?.name !== cur.system?.name) writes.push({ op: "set", path: "dash/settings", data: { ...(S.docs.settings || {}), customLook: { system: cur.system, light: cur.light, dark: cur.dark } } });
-    const prev = S.docs.look;
-    S.docs.look = Object.keys(clean).length ? clean : null;
-    sendLook();
-    renderProps();
-    try { await req("POST", `${base}/write`, { writes, client: CLIENT }); }
-    catch (e) { S.docs.look = prev; sendLook(); renderProps(); toast(e.message, { error: true }); }
+  // change(look) -> look: the one thing the person changed. It shows at once, and is made again on whatever look the
+  // dashboard has by the time it is saved.
+  let lookQ = Promise.resolve(), looksWaiting = 0;
+  function saveLook(change) {
+    const build = (docs) => {
+      const cur = docs.look;
+      const clean = JSON.parse(JSON.stringify(change(sysLook(cur) || {})));
+      if (clean.tweaks && !Object.keys(clean.tweaks).length) delete clean.tweaks;
+      const writes = [Object.keys(clean).length ? { op: "set", path: "dash/look", data: clean } : { op: "delete", path: "dash/look" }];
+      if (cur?.light && !cur.system?.designSystem && !LOOKS.some((l) => l.system.name === cur.system?.name) && clean.system?.name !== cur.system?.name) writes.push({ op: "set", path: "dash/settings", data: { ...(docs.settings || {}), customLook: { system: cur.system, light: cur.light, dark: cur.dark } } });
+      return writes;
+    };
+    const show = (look) => { S.docs.look = look || null; sendLook(); renderProps(); };
+    const before = { ...S.docs }, first = !looksWaiting++;
+    show(build(before)[0].data);
+    const read = () => req("GET", base);
+    lookQ = lookQ.then(async () => {
+      try {
+        // one after another: the second stands on what the first made
+        const { r, docs } = await saveOn({ post: postDash, read, docs: first ? before : await read(), build });
+        if (--looksWaiting) return;
+        S.docs.bases = { ...S.docs.bases, ...r.bases };
+        const made = build(docs);
+        if (made[1]) S.docs.settings = made[1].data;
+        show(made[0].data);
+      } catch (e) {
+        if (!--looksWaiting) show(before.look);
+        toast(e.message, { error: true });
+      }
+    });
+    return lookQ;
   }
   function pickLook(nm) {
     const l = lookList().find((x) => lkey(x) === nm);
-    if (!l) return;
-    const tweaks = curLook()?.tweaks;
-    if (l.system.name === DEFAULT_LOOK.system.name) saveLook(tweaks ? { system: { name: "Default look" }, tweaks } : {});
-    else if (l.system.designSystem) saveLook({ system: { name: l.system.name, designSystem: l.system.designSystem }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) });
-    else saveLook({ system: { name: l.system.name }, light: l.light, dark: l.dark, ...(tweaks ? { tweaks } : {}) });
+    if (l) saveLook(({ tweaks }) => lookOf(l, tweaks));
+  }
+  function lookOf(l, tweaks) {
+    if (l.system.name === DEFAULT_LOOK.system.name) return tweaks ? { system: { name: "Default look" }, tweaks } : {};
+    if (l.system.designSystem) return { system: { name: l.system.name, designSystem: l.system.designSystem }, light: l.light, dark: l.dark, ...(l.fonts ? { fonts: l.fonts } : {}), ...(l.corners != null ? { corners: l.corners } : {}), ...(l.fontFaces ? { fontFaces: l.fontFaces } : {}), ...(tweaks ? { tweaks } : {}) };
+    return { system: { name: l.system.name }, light: l.light, dark: l.dark, ...(tweaks ? { tweaks } : {}) };
   }
   function setTweak(k, v) {
-    const look = { ...(curLook() || {}) };
-    const t = { ...(look.tweaks || {}) };
-    if (v === "" || v == null) delete t[k];
-    else t[k] = k === "corners" || k === "textSize" ? Number(v) : v;
-    if (k === "corners" && Number(v) === 8) delete t[k];
-    look.tweaks = t;
-    saveLook(look);
+    saveLook((look) => {
+      const t = { ...(look.tweaks || {}) };
+      if (v === "" || v == null) delete t[k];
+      else t[k] = k === "corners" || k === "textSize" ? Number(v) : v;
+      if (k === "corners" && Number(v) === 8) delete t[k];
+      return { ...look, tweaks: t };
+    });
   }
   function sendLook() {
     const css = lookCss(sysLook(S.docs.look)), theme = frameTheme();

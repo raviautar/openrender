@@ -67,7 +67,8 @@ test("a round trip: new, put, get, show, rename, pin, dup, list, rm", async () =
   assert.equal(url, `${S.url.replace("127.0.0.1", "localhost")}/a/${id}`);
 
   const canvas = JSON.stringify({ title: "CLI design", pages: [{ id: "p1", name: "One" }], boards: { "x.dc.html": { page: "p1", x: 0, y: 0, w: 100, h: 100, title: "X" } }, notes: {} });
-  assert.equal((await cli(["put", id, "project/canvas.json", "-"], { input: canvas })).code, 0);
+  const base = /\(base (\w+):/.exec((await cli(["get", id, "project/canvas.json"])).err)[1];
+  assert.equal((await cli(["put", id, "project/canvas.json", "-", "--base", base], { input: canvas })).code, 0);
   const file = path.join(S.base, "x.html");
   fs.writeFileSync(file, "<x-dc>X</x-dc>");
   assert.equal((await cli(["put", id, "project/x.dc.html", file])).code, 0);

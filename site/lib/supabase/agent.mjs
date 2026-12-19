@@ -109,8 +109,8 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         const name = params?.name;
         if (!tools.has(name) || name === "open_url") return error(id, -32602, `unknown tool: ${name}`);
         try {
-          const text = await tools.call(name, params.arguments ?? {});
-          return result(id, { content: [{ type: "text", text }], isError: false });
+          const content = await tools.run(name, params.arguments ?? {});
+          return result(id, { content, isError: false });
         } catch (e) {
           if (!(e instanceof ToolError)) console.error(e);
           return result(id, { content: [{ type: "text", text: e instanceof ToolError ? e.message : `failed: ${e.message}` }], isError: true });

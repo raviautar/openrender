@@ -11,22 +11,18 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount,
+  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun,
 } from "./doc-md.js";
-import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
+import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
+import { cloneBlock } from "./doc-merge.js";
+import { createHistory } from "./doc-history.js";
 import { icon } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
+import { isMedia } from "./doc-pictures.js";
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
 export function withIds(blocks) { for (const b of blocks) if (!b.id) b.id = newId(); return blocks; }
-export function cloneBlock(b) {
-  const c = { ...b, attrs: { ...(b.attrs || {}) } };
-  if (b.inl) c.inl = b.inl.map((r) => ({ ...r, ...(r.options ? { options: [...r.options] } : {}) }));
-  if (b.rows) c.rows = b.rows.map((row) => row.map((cell) => cell.map((r) => ({ ...r }))));
-  if (b.aligns) c.aligns = [...b.aligns];
-  return c;
-}
 const isText = (b) => b && TEXT_TYPES.includes(b.type);
 const CHEV = '<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 const INFO = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>';
@@ -47,7 +43,7 @@ const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascr
 export function createEditor(root, opts = {}) {
   const E = {
     root, blocks: [], els: new Map(), decos: new Map(), ghosts: [], folded: new Set(),
-    readOnly: !!opts.readOnly, undoStack: [], redoStack: [], lastSel: null, composing: false,
+    readOnly: !!opts.readOnly, hist: createHistory(), lastSel: null, composing: false,
   };
   root.classList.add("doc-blocks");
   root.contentEditable = E.readOnly ? "false" : "true";
@@ -60,7 +56,16 @@ export function createEditor(root, opts = {}) {
   const dirty = (b) => { b.raw = null; b.dirty = true; };
   // After a command (a paste, a style, a new block) its result is where the next Undo step starts, so words typed
   // next undo on their own and the command undoes as a step of its own.
-  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !histPending) E.before = snapshot(); opts.onChange?.(what); };
+  // While suggesting, the doc itself never changes: whatever would change it asks here first (every command the bars and
+  // menus call, through api below) and says so instead. Words typed and deleted go to onSuggestInput.
+  const held = (what) => { if (E.readOnly || !opts.suggesting?.()) return false; opts.onToast?.(`Switch to Editing to ${what}`); return true; };
+  // Opening a toggle to read it isn't a change either: while reading or suggesting it opens on this page only (the doc
+  // saves which toggles are open).
+  const here = new Map();
+  const viewing = () => E.readOnly || !!opts.suggesting?.();
+  const isOpen = (b) => here.get(b.id) ?? !!b.open;
+  const UNDO = "undo (reject a suggestion to take it back)";
+  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
 
   // ---------- drawing
 
@@ -70,6 +75,8 @@ export function createEditor(root, opts = {}) {
       if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}">${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
       if (r.atom === "date") return `<span class="atom date" contenteditable="false" data-atom="${data}">${escHtml(prettyDate(r.value))}</span>`;
       if (r.atom === "select") return `<span class="atom sel" contenteditable="false" data-atom="${data}">${escHtml(r.options[r.selected] ?? "") || "&nbsp;"}<span class="caret">▾</span></span>`;
+      // A picture in the words: no .atom, so a click on it opens no card.
+      if (r.atom === "img") { const h = picHtml(r, assetUrl, `data-atom="${data}" contenteditable="false" draggable="false" class="pic-in"`); return safeHref(r.link) ? `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>` : h; }
       return "";
     }
     let h = escHtml(text).replace(/\n/g, "<br>");
@@ -98,8 +105,9 @@ export function createEditor(root, opts = {}) {
     if (r.font) { st.push(`font-family:${cssFont(r.font)}`); data.push(`data-font="${escHtml(r.font)}"`); }
     if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
     if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>`;
-    else if (r.link) h = `<span data-off="${escHtml(r.link)}" title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}" data-lt="${escHtml(r.tip)}"` : ""}>${h}</a>`;
+    else if (r.link) h = `<span data-off="${escHtml(r.link)}"${r.tip ? ` data-lt="${escHtml(r.tip)}"` : ""} title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
+    if (r.md) h = `<span data-md="1">${h}</span>`;     // words kept exactly as they were written (doc-md.js)
     return h;
   }
 
@@ -175,8 +183,8 @@ export function createEditor(root, opts = {}) {
         if (b.checked) el.classList.add("done");
         break;
       case "toggle":
-        el.innerHTML = `<span class="mk tg" ${ce} role="button" aria-expanded="${!!b.open}" aria-label="${b.open ? "Close" : "Open"}">${CHEV}</span>${tx()}`;
-        if (b.open) el.classList.add("open");
+        el.innerHTML = `<span class="mk tg" ${ce} role="button" aria-expanded="${isOpen(b)}" aria-label="${isOpen(b) ? "Close" : "Open"}">${CHEV}</span>${tx()}`;
+        if (isOpen(b)) el.classList.add("open");
         break;
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
@@ -232,7 +240,7 @@ export function createEditor(root, opts = {}) {
   }
 
   const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : (b.inl || []).filter((r) => r.atom === "fn").map((r) => E.fnNum?.get(r.id)).join(","));
-  const sigOf = (b) => `${blockKey(b)}|${b.open ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
+  const sigOf = (b) => `${blockKey(b)}|${isOpen(b) ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
 
   // Draw a block again; a caret inside it stays at the same offset.
   function draw(b) {
@@ -293,7 +301,7 @@ export function createEditor(root, opts = {}) {
       else if (toggleAt >= 0) toggleAt = -1;
       el.classList.toggle("hidden", hide);
       if (!hide && h && E.folded.has(b.id)) foldLevel = h;
-      if (!hide && b.type === "toggle" && !b.open && toggleAt < 0) toggleAt = b.indent || 0;
+      if (!hide && b.type === "toggle" && !isOpen(b) && toggleAt < 0) toggleAt = b.indent || 0;
     }
   }
 
@@ -384,10 +392,11 @@ export function createEditor(root, opts = {}) {
           case "DEL": if (!c.classList.contains("sg")) k.s = true; break;
           case "CODE": k.code = true; break;
           // A bare address drawn as a link (data-bare) stays plain words in the saved doc.
-          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) k.link = c.dataset.href || c.getAttribute("href"); break;
+          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) { k.link = c.dataset.href || c.getAttribute("href"); if (c.dataset.lt) k.tip = c.dataset.lt; } break;
           case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
         }
-        if (c.dataset.off) k.link = c.dataset.off;
+        if (c.dataset.off) { k.link = c.dataset.off; if (c.dataset.lt) k.tip = c.dataset.lt; }
+        if (c.dataset.md) k.md = true;
         if (c.dataset.c) k.color = c.dataset.c;
         if (c.dataset.bg) k.bg = c.dataset.bg;
         if (c.dataset.font) k.font = c.dataset.font;
@@ -398,12 +407,6 @@ export function createEditor(root, opts = {}) {
     walk(tx, {});
     return normRuns(out);
   }
-  function pushRun(out, r) {
-    const last = out[out.length - 1];
-    if (last && !last.atom && !r.atom && ["b", "i", "u", "s", "code", "link", "color", "bg", "font", "size"].every((k) => (last[k] ?? null) === (r[k] ?? null))) last.text += r.text;
-    else out.push(r);
-  }
-
   // How many plain characters a node holds (ins.sg holds none, an atom one).
   function plainLen(n) {
     if (n.nodeType === 3) return n.data.replace(/​/g, "").length;
@@ -432,7 +435,9 @@ export function createEditor(root, opts = {}) {
     return Math.max(0, Math.min(n, total));
   }
 
-  function pointIn(tx, off, ins = null, insOff = 0) {
+  // past: the suggested words the point comes after (see pointOf). Suggested words take no room in off, so the same off
+  // is both before and after them.
+  function pointIn(tx, off, ins = null, insOff = 0, past = null) {
     if (ins) {
       const el = tx.querySelector(`ins.sg[data-sg="${CSS.escape(ins)}"]`);
       if (el) {
@@ -440,6 +445,12 @@ export function createEditor(root, opts = {}) {
         const t = el.firstChild;
         return { node: t, offset: Math.min(insOff, t.data.length) };
       }
+    }
+    if (past?.length) {
+      const el = [...tx.querySelectorAll("ins.sg")].filter((x) => past.includes(x.dataset.sg)).pop();
+      const r = el && document.createRange();
+      if (r) { r.setStart(tx, 0); r.setEndBefore(el); }
+      if (r && plainLen(r.cloneContents()) === off) return { node: el.parentNode, offset: [...el.parentNode.childNodes].indexOf(el) + 1 };
     }
     const last = lastBrOf(tx);
     let left = off;
@@ -506,6 +517,13 @@ export function createEditor(root, opts = {}) {
       r.setStart(insEl, 0);
       try { r.setEnd(node, offset); p.insOff = r.toString().length; } catch { p.insOff = 0; }
     }
+    // The suggested words before the point: at the same off, they tell a caret after them from one before them.
+    if (tx.querySelector("ins.sg")) {
+      const r = document.createRange();
+      r.setStart(tx, 0);
+      try { r.setEnd(node, offset); } catch {}
+      p.past = [...r.cloneContents().querySelectorAll("ins.sg")].map((x) => x.dataset.sg).filter((x) => x !== p.ins);
+    }
     return p;
   }
 
@@ -533,7 +551,7 @@ export function createEditor(root, opts = {}) {
       s.removeAllRanges(); s.addRange(r);
       return;
     }
-    const pa = pointIn(ta, a.off, a.ins, a.insOff), pf = f === a ? pa : pointIn(tf, f.off, f.ins, f.insOff);
+    const pa = pointIn(ta, a.off, a.ins, a.insOff, a.past), pf = f === a ? pa : pointIn(tf, f.off, f.ins, f.insOff, f.past);
     const s = getSelection();
     try { s.setBaseAndExtent(pa.node, pa.offset, pf.node, pf.offset); } catch {}
     E.lastSel = { a, f };
@@ -555,32 +573,34 @@ export function createEditor(root, opts = {}) {
 
   // ---------- history
 
-  const snapshot = () => ({ blocks: E.blocks.map(cloneBlock), sel: E.lastSel });
-  let histTimer = null, histPending = false;
-  // Group typing into one undo step per pause.
+  const snapshot = () => E.hist.capture(withIds(E.blocks), E.lastSel);
+  let histTimer = null;
+  // Called before a change. Typing is grouped into one undo step per pause.
   function remember(now = false) {
     if (E.readOnly) return;
-    if (!histPending) { E.undoStack.push(E.before || snapshot()); if (E.undoStack.length > 200) E.undoStack.shift(); E.redoStack.length = 0; histPending = true; }
+    E.hist.begin(snapshot, getSel());
     clearTimeout(histTimer);
-    const close = () => { histPending = false; E.before = snapshot(); };
-    if (now) close(); else histTimer = setTimeout(close, 800);
+    if (now) E.hist.settle(snapshot()); else histTimer = setTimeout(() => E.hist.settle(snapshot()), 800);
   }
-  function step(from, to) {
-    if (!from.length) return false;
+  // A change that is not the person's to undo (an agent's words, a toggle opened to show what is in it).
+  function aside(fn) { const was = snapshot(); fn(); E.hist.absorb(was, snapshot()); }
+  function step(which) {
+    if (E.composing || E.readOnly) return false;
     clearTimeout(histTimer);
-    histPending = false;
-    to.push(snapshot());
-    const s = from.pop();
-    E.blocks = s.blocks.map(cloneBlock);
-    for (const b of E.blocks) dirty(b);
+    const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
+    const to = E.hist[which](now);
+    if (!to) return false;
+    // Blocks it leaves alone stay as they are, with their own Markdown.
+    E.blocks = to.blocks.map((b) => live.get(b) || cloneBlock(b));
+    if (!E.blocks.length) E.blocks.push({ type: "p", inl: [], indent: 0, attrs: {} });
     reconcile();
-    if (s.sel && byId(s.sel.a.bid)) setSel(s.sel.a, s.sel.f && byId(s.sel.f.bid) ? s.sel.f : s.sel.a);
-    E.before = snapshot();
+    if (to.sel && byId(to.sel.a.bid)) setSel(to.sel.a, to.sel.f && byId(to.sel.f.bid) ? to.sel.f : to.sel.a);
+    to.done(snapshot());
     changed("history");
     return true;
   }
-  const undo = () => step(E.undoStack, E.redoStack);
-  const redo = () => step(E.redoStack, E.undoStack);
+  const undo = () => step("undo");
+  const redo = () => step("redo");
 
   // ---------- changing the model
 
@@ -601,6 +621,7 @@ export function createEditor(root, opts = {}) {
       if (type === "check") b.checked = "checked" in extra ? !!extra.checked : b.type === "check" && !!b.checked; else delete b.checked;
       b.type = type;
       if (type === "toggle") b.open = true; else delete b.open;
+      here.delete(b.id);
       if (type === "callout") b.kind = extra.kind || b.kind || "note"; else delete b.kind;
       if (/^h[123]$/.test(type)) b.indent = 0;
     }
@@ -657,12 +678,12 @@ export function createEditor(root, opts = {}) {
     }
     // Return at the end of a closed toggle: a new toggle after it and what it hides, not one that takes its children.
     // (Under a folded heading the new line goes right under it and the fold opens: see caret().)
-    if (len && off >= len && b.type === "toggle" && !b.open) {
+    if (len && off >= len && b.type === "toggle" && !isOpen(b)) {
       const nb = { type: "toggle", inl: [], indent: b.indent || 0, attrs: {}, open: true };
       replaceBlocks(span(i), 0, [nb]); reconcile(); caret(nb.id, 0);
       return;
     }
-    if (b.type === "toggle" && b.open && off >= len) {
+    if (b.type === "toggle" && isOpen(b) && off >= len) {
       const kid = { type: "p", inl: [], indent: (b.indent || 0) + 1, attrs: {} };
       replaceBlocks(i + 1, 0, [kid]); reconcile(); caret(kid.id, 0);
       return;
@@ -700,7 +721,7 @@ export function createEditor(root, opts = {}) {
     if (nt === "toggle") nb.open = true;
     draw(b);
     // Splitting a closed toggle: what it hides stays with the first half.
-    replaceBlocks(b.type === "toggle" && !b.open ? span(i) : i + 1, 0, [nb]);
+    replaceBlocks(b.type === "toggle" && !isOpen(b) ? span(i) : i + 1, 0, [nb]);
     reconcile();
     caret(nb.id, 0);
   }
@@ -956,16 +977,19 @@ export function createEditor(root, opts = {}) {
   root.addEventListener("beforeinput", (e) => {
     if (E.readOnly) { e.preventDefault(); return; }
     const t = e.inputType;
-    if (t === "historyUndo") { e.preventDefault(); undo(); return; }
-    if (t === "historyRedo") { e.preventDefault(); redo(); return; }
+    if (t === "historyUndo") { e.preventDefault(); api.undo(); return; }
+    if (t === "historyRedo") { e.preventDefault(); api.redo(); return; }
     if (t.startsWith("format")) { e.preventDefault(); return; }
     const sel = getSel();
     if (!sel) { e.preventDefault(); return; }
     // While an input method composes, the browser writes the letters; compositionend turns them into a suggestion.
-    if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t))) return;
-    if (opts.suggesting?.()) { opts.onSuggestInput?.(e, sel, api); return; }
+    // (Only the letters: a line split or words pasted in the middle of it aren't left to the browser.)
+    if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t)) && /^(insert(Text|ReplacementText|CompositionText|FromComposition|DictationResult)|delete.*)$/.test(t)) return;
+    // Words dragged with the mouse: the browser takes them out first and puts them in after, and the second half isn't
+    // done here, so neither is the first (the words would be gone).
+    if (t === "insertFromDrop" || t === "deleteByDrag") { e.preventDefault(); if (t === "insertFromDrop") held("move words"); return; }
+    if (opts.suggesting?.()) { opts.onSuggestInput?.(e, suggestSel(e, sel), api); return; }
     const multi = sel.a.bid !== sel.f.bid;
-    if (t === "insertFromDrop") { e.preventDefault(); return; }
     // A triple click (or a drag to the start of the next line) ends the selection at the very start of the next block.
     // Typing replaces the words up to the end of the line before, and deleting whole paragraphs takes them out; the
     // next block (a heading, a list item) stays as it is instead of joining the typed words.
@@ -1046,6 +1070,18 @@ export function createEditor(root, opts = {}) {
     }
   });
 
+  // What an input changes while suggesting. An autocorrect or a spell checker's pick leaves the caret after the word and
+  // says which word goes in its target range. A triple click selects up to the start of the next line: it is its line.
+  function suggestSel(e, sel) {
+    const r = /^insert(Text|ReplacementText|DictationResult)$/.test(e.inputType) ? e.getTargetRanges?.()[0] : null;
+    if (r && !(r.startContainer === r.endContainer && r.startOffset === r.endOffset)) {
+      const a = pointOf(r.startContainer, r.startOffset), f = pointOf(r.endContainer, r.endOffset);
+      if (a && f) sel = { ...sel, a, f, collapsed: false };
+    }
+    const tr = trimSel(sel)?.sel;
+    return tr && tr.a.bid === tr.f.bid && tr.f.off > tr.a.off ? { ...tr, f: { ...tr.f, past: true } } : sel;
+  }
+
   root.addEventListener("compositionstart", () => { E.composing = true; E.compStart = getSel(); });
   // The point at a character count into a line's words as drawn (suggested words included). At the seam of two text
   // nodes it is the end of the first, or the start of the second when `next` (the start of words being replaced, so
@@ -1072,10 +1108,18 @@ export function createEditor(root, opts = {}) {
     // like typed letters: the line is drawn again from the doc and only what the composing changed goes in. An
     // Android keyboard composes the whole word the caret touches ("hello" becomes "hellox" for one x), so the line
     // before and after is compared: taking e.data whole would write the word a second time.
-    if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
-      const at = E.compStart, b = byId(at.a.bid);
+    if (opts.suggesting?.() && opts.onSuggestCompose && (E.compStart || getSel())) {
+      const at = E.compStart || getSel(), b = byId(at.a.bid);
       const el = b && E.els.get(b.id), tx = el && txOf(el, at.a.cell);
       const now = tx ? tx.textContent : null;
+      // How many letters stand after the caret: the composing left those alone.
+      let tail = null;
+      const gs = getSelection();
+      if (tx && gs.rangeCount && tx.contains(gs.anchorNode)) {
+        const r = document.createRange();
+        r.setStart(tx, 0); r.setEnd(gs.getRangeAt(0).endContainer, gs.getRangeAt(0).endOffset);
+        tail = now.length - r.toString().length;
+      }
       E.compStart = null;
       if (b) { draw(b); setSel(at.a, at.f); }
       // Compared with the line as the doc has it now (drawn again), so a suggestion that came in meanwhile isn't
@@ -1083,9 +1127,12 @@ export function createEditor(root, opts = {}) {
       const tx2 = b && txOf(E.els.get(b.id), at.a.cell), before = tx2 ? tx2.textContent : null;
       if (b && tx2 && now != null) {
         const max = Math.min(before.length, now.length);
+        // The same letters twice in a row ("l" typed into "hello") fit in more than one place: the caret says which.
         let p = 0, s = 0;
-        while (p < max && before[p] === now[p]) p++;
-        while (s < max - p && before[before.length - 1 - s] === now[now.length - 1 - s]) s++;
+        const same = () => before[before.length - 1 - s] === now[now.length - 1 - s];
+        while (s < Math.min(max, tail ?? 0) && same()) s++;
+        while (p < max - s && before[p] === now[p]) p++;
+        while (s < max - p && same()) s++;
         const end = before.length - s, text = now.slice(p, now.length - s);
         if (end === p && !text) return;
         const pa = drawnAt(tx2, p, end > p), pf = drawnAt(tx2, end);
@@ -1094,22 +1141,30 @@ export function createEditor(root, opts = {}) {
         if (sel) {
           if (text) opts.onSuggestCompose(sel, text);
           else opts.onSuggestInput?.({ inputType: "deleteContentBackward", preventDefault() {} }, sel, api);
+          // The caret goes back where the keyboard had it: after the whole word, not after the letter corrected in it.
+          const tx3 = tail != null && tail < s && txOf(E.els.get(b.id), at.a.cell);
+          if (tx3) { const c = drawnAt(tx3, tx3.textContent.length - tail); try { getSelection().setBaseAndExtent(c.node, c.offset, c.node, c.offset); } catch {} }
           return;
         }
       }
       if (e.data) opts.onSuggestCompose(getSel() || at, e.data);
       return;
     }
+    remember();          // the pause that ends a step may have come while composing
     onInput({ inputType: "insertCompositionText" });
   });
+  // What waited for the composing to end (an agent's words to merge in: drawing the line again would break it off).
+  root.addEventListener("compositionend", () => opts.onComposed?.());
+  root.addEventListener("focusout", () => setTimeout(() => { if (E.composing && !root.contains(document.activeElement)) { E.composing = false; opts.onComposed?.(); } }, 0));
   root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
 
   function onInput(e) {
     if (E.readOnly) return;
     const sel = getSel();
     if (!sel) return;
-    if (opts.suggesting?.()) { opts.onSuggestTyped?.(sel, api); return; }
     const b = byId(sel.a.bid);
+    // Whatever the browser wrote without asking isn't in the doc: the line is shown as it is.
+    if (opts.suggesting?.()) { if (b) draw(b); opts.onSuggestTyped?.(sel, api); return; }
     if (!b) return;
     const el = E.els.get(b.id);
     if (sel.a.cell) {
@@ -1149,10 +1204,10 @@ export function createEditor(root, opts = {}) {
     // While suggesting, only typing and deleting make suggestions: the shortcuts that would change the doc as it is
     // (undo, bold, lists, headings, indent, ticking) say so instead of doing it.
     if (opts.suggesting?.()) {
-      const what = mod && !e.altKey && (k === "z" || k === "y") ? "undo (reject a suggestion to take it back)"
+      const what = mod && !e.altKey && (k === "z" || k === "y") ? UNDO
         : mod && !e.shiftKey && !e.altKey && /^[biue]$/.test(k) || mod && e.shiftKey && k === "x" ? "change the style"
         : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-3]$/.test(e.code) ? "change the kind of line"
-        : mod && k === "enter" ? "tick or open it"
+        : mod && k === "enter" && byId(getSel()?.a.bid)?.type === "check" ? "tick it"
         : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
       if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
     }
@@ -1171,7 +1226,7 @@ export function createEditor(root, opts = {}) {
       const s = getSel();
       const b = s && byId(s.a.bid);
       if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
-      if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !b.open); return; }
+      if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !isOpen(b)); return; }
     }
     // Up and Down in a table go to the cell above or below (the browser goes to the next cell in the row), and out of
     // the table from its first or last row.
@@ -1229,7 +1284,7 @@ export function createEditor(root, opts = {}) {
     if (nc >= n) { nc = 0; nr++; }
     if (nc < 0) { nc = n - 1; nr--; }
     if (nr < 0) return;
-    if (nr >= b.rows.length) { if (opts.suggesting?.()) return; remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
+    if (nr >= b.rows.length) { if (held("add rows or columns")) return; remember(true); b.rows.push(Array.from({ length: n }, () => [])); dirty(b); draw(b); changed(); }
     const el = E.els.get(b.id);
     const cell = txOf(el, [nr, nc]);
     const s = getSelection(), rg = document.createRange();
@@ -1250,7 +1305,7 @@ export function createEditor(root, opts = {}) {
     const b = blk && byId(blk.dataset.bid);
     if (!b) return;
     if (t.closest(".mk.ck") && !E.readOnly) { if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to tick it"); return; } toggleCheck(b); return; }
-    if (t.closest(".mk.tg")) { setOpen(b, !b.open); return; }
+    if (t.closest(".mk.tg")) { setOpen(b, !isOpen(b)); return; }
     if (t.closest(".hfold")) { fold(b); return; }
     if (t.closest(".hlink")) { opts.onHeadingLink?.(b); return; }
     if (t.closest(".code-copy")) { opts.onCopyCode?.(b.text || ""); return; }
@@ -1258,7 +1313,7 @@ export function createEditor(root, opts = {}) {
     // for Editing: a suggestion carries words, not these.
     const shape = !E.readOnly && opts.suggesting?.() && (t.closest(".code-lang") ? "change the code language" : t.closest(".tbl-add") ? "add rows or columns" : t.closest(".atom:not(.fnref)") ? "change it" : "");
     if (shape) { opts.onToast?.(`Switch to Editing to ${shape}`); return; }
-    if (t.closest(".code-lang") && !E.readOnly) { opts.onCodeLang?.(t.closest(".code-lang"), b, LANGS, (lang) => { remember(true); b.lang = lang === "auto" ? "" : lang; dirty(b); draw(b); changed(); }); return; }
+    if (t.closest(".code-lang") && !E.readOnly) { opts.onCodeLang?.(t.closest(".code-lang"), b, LANGS, (lang) => { if (held("change the code language")) return; remember(true); b.lang = lang === "auto" ? "" : lang; dirty(b); draw(b); changed(); }); return; }
     if (t.closest(".tbl-add") && !E.readOnly) {
       remember(true);
       if (t.closest(".tbl-add").classList.contains("col")) for (const row of b.rows) row.push([]);
@@ -1301,6 +1356,7 @@ export function createEditor(root, opts = {}) {
   });
 
   function replaceAtom(b, atomEl, next) {
+    if (held("change it")) return;
     const tx = atomEl.closest(".tx");
     const r = document.createRange();
     r.setStart(tx, 0); r.setEndBefore(atomEl);
@@ -1315,7 +1371,12 @@ export function createEditor(root, opts = {}) {
   }
 
   function toggleCheck(b) { remember(true); b.checked = !b.checked; dirty(b); draw(b); changed(); }
-  function setOpen(b, open) { b.open = open; dirty(b); draw(b); applyVisibility(); changed("toggle"); }
+  function setOpen(b, open) {
+    if (viewing()) { here.set(b.id, open); draw(b); applyVisibility(); return; }
+    here.delete(b.id);
+    aside(() => { b.open = open; dirty(b); });
+    draw(b); applyVisibility(); changed("toggle");
+  }
   function fold(b) {
     if (E.folded.has(b.id)) E.folded.delete(b.id); else E.folded.add(b.id);
     draw(b); applyVisibility();
@@ -1600,7 +1661,7 @@ export function createEditor(root, opts = {}) {
     const sel = getSel();
     if (!sel) return;
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
-    const files = [...(cd.files || [])].filter((f) => /^(image|video)\//.test(f.type));
+    const files = [...(cd.files || [])].filter(isMedia);
     if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
@@ -1681,6 +1742,7 @@ export function createEditor(root, opts = {}) {
     let lastId = null;
     for (const p of ups) {
       const { f, src, err } = await p;
+      if (held("add pictures")) return;          // switched to Suggesting while it uploaded
       if (err) { opts.onToast?.(`Not added: ${err.message}`, true); continue; }
       const blk = { type: "image", src, alt: f.type.startsWith("video/") ? "video" : f.name.replace(/\.[^.]+$/, ""), video: f.type.startsWith("video/") };
       if (lastId && byId(lastId)) {
@@ -1697,9 +1759,11 @@ export function createEditor(root, opts = {}) {
   }
 
   root.addEventListener("drop", (e) => {
-    const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
-    if (!files.length || E.readOnly) return;
-    e.preventDefault();
+    const all = [...(e.dataTransfer?.files || [])], files = all.filter(isMedia);
+    if (!all.length) return;
+    e.preventDefault();          // (Any other file too: the browser would leave the doc to open it.)
+    if (E.readOnly) return;
+    if (!files.length) { opts.onToast?.("Only pictures and videos can be added to a doc"); return; }
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to add pictures"); return; }
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
@@ -1758,21 +1822,59 @@ export function createEditor(root, opts = {}) {
 
   // ---------- loading and replacing
 
-  function setBlocks(blocks, { keepHistory = false } = {}) {
+  function setBlocks(blocks, { keepHistory = false, history = null } = {}) {
+    clearTimeout(histTimer);
     E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
-    if (!keepHistory) { E.undoStack.length = 0; E.redoStack.length = 0; }
-    E.before = snapshot();
+    if (!keepHistory) E.hist = history || createHistory();
+    if (history) history.absorb(snapshot(), snapshot()); else E.hist.settle(snapshot());
     reconcile();
   }
+  // Another tab is about to be shown: this one's words and its Undo, to put back with setBlocks(blocks, {history}).
+  function leave() {
+    clearTimeout(histTimer);
+    E.hist.leave(snapshot());
+    return { blocks: E.blocks, history: E.hist };
+  }
 
-  // Blocks merged in from elsewhere (an agent's edit): the caret stays where it was, in words.
-  function replaceKeepingCaret(blocks) {
-    const sel = getSel();
-    const hadFocus = root.contains(document.activeElement) || document.activeElement === root;
+  // Blocks merged in from elsewhere (an agent's edit): the caret stays where it was, by the same words, and Undo leaves
+  // them alone. own: the person did it, somewhere else on the page (a suggestion accepted, a version restored), so it
+  // is a step Undo takes back.
+  function replaceKeepingCaret(blocks, { own = false } = {}) {
+    const hadFocus = root.contains(document.activeElement) || document.activeElement === root, shown = hadFocus && getSel();
+    const sel = shown || E.lastSel;          // (out of the doc, the place to go back to)
+    const was = snapshot(), order = E.blocks.map((b) => b.id);
+    if (own) { clearTimeout(histTimer); E.hist.settle(was); E.hist.begin(snapshot, sel); }
+    const cellText = (b, c) => { const runs = b?.rows?.[c[0]]?.[c[1]]; return runs ? plainRuns(runs) : null; };
+    const text = (b, p) => (p.cell ? cellText(b, p.cell) : plainOf(b));
+    const before = new Map([sel?.a, sel?.f].filter(Boolean).map((p) => [p.bid + (p.cell || ""), text(was.blocks.find((b) => b.id === p.bid), p) || ""]));
+    const rowsWere = sel?.a.cell && was.blocks.find((b) => b.id === sel.a.bid)?.rows;
     E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
     reconcile();
-    if (sel && hadFocus && byId(sel.a.bid) && byId(sel.f.bid)) setSel(sel.a, sel.f);
-    E.before = snapshot();
+    if (own) E.hist.settle(snapshot()); else E.hist.absorb(was, snapshot());
+    if (!sel) return;
+    const move = (p) => {
+      let b = byId(p.bid);
+      if (!b) {
+        // Its line is gone: the end of the nearest one above that is still there.
+        for (let i = order.indexOf(p.bid) - 1; i >= 0 && !b; i--) { const x = byId(order[i]); if (x && (isText(x) || x.type === "code")) b = x; }
+        b ||= E.blocks.find((x) => isText(x) || x.type === "code");
+        return b ? { bid: b.id, off: plainOf(b).length } : null;
+      }
+      if (p.cell) {
+        if (!b.rows) return { bid: b.id, off: 0 };
+        // A row put in above the caret's moves it down with its row.
+        let [r, c] = p.cell;
+        const key = (row) => JSON.stringify(row || null);
+        if (key(b.rows[r]) !== key(rowsWere?.[r])) { const at = b.rows.findIndex((row) => key(row) === key(rowsWere?.[r])); if (at >= 0) r = at; }
+        r = Math.min(r, b.rows.length - 1); c = Math.min(c, b.rows[r].length - 1);
+        return { bid: b.id, off: mapOffset(before.get(p.bid + p.cell), cellText(b, [r, c]) || "", p.off), cell: [r, c] };
+      }
+      const from = before.get(p.bid), to = plainOf(b);
+      // (ins, insOff: its place among words only suggested, which nobody else writes in.)
+      return from === to ? p : { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
+    };
+    const a = move(sel.a), f = move(sel.f);
+    if (!a || !f) { if (!shown) E.lastSel = null; } else if (shown) setSel(a, f); else E.lastSel = { a, f };
   }
 
   function setDecorations(map) {
@@ -1794,14 +1896,17 @@ export function createEditor(root, opts = {}) {
     let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
     for (let k = i - 1; k >= 0; k--) {
       const x = E.blocks[k], xi = x.indent || 0;
-      if (x.type === "toggle" && xi < need && !x.open) { x.open = true; dirty(x); draw(x); opened = true; }
+      if (x.type === "toggle" && xi < need && !isOpen(x)) {
+        if (viewing()) here.set(x.id, true); else { here.delete(x.id); aside(() => { x.open = true; dirty(x); }); opened = true; }
+        draw(x);
+      }
       need = Math.min(need, xi);
       const h = /^h[123]$/.test(x.type) ? Number(x.type[1]) : 0;
       if (h && h < lvl) { E.folded.delete(x.id); lvl = h; }
     }
     reconcile(); applyVisibility();
     // A toggle opened to show words stays open, as if clicked, and is saved like a click (no "unsaved changes").
-    if (opened && !E.readOnly) changed("shape");
+    if (opened) changed("shape");
   }
 
   // Select words from block bi to block bi2 (the same block when bi2 is left out).
@@ -1824,15 +1929,24 @@ export function createEditor(root, opts = {}) {
     get blocks() { return E.blocks; }, set readOnly(v) { E.readOnly = !!v; root.contentEditable = v ? "false" : "true"; for (const c of root.querySelectorAll(".cell")) c.contentEditable = v ? "false" : "true"; },
     get readOnly() { return E.readOnly; },
     get lastSel() { return E.lastSel; },
-    get canUndo() { return E.undoStack.length > 0; }, get canRedo() { return E.redoStack.length > 0; },
-    root, byId, indexOf, els: E.els, setBlocks, replaceKeepingCaret, renderAll, reconcile, draw, numberAll,
+    get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
+    root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
-    selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed,
+    selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
   };
+
+  // The commands that change the doc, and what each says while suggesting.
+  const COMMANDS = {
+    undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
+    setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
+    insertInline: "add or change blocks", updateBlock: "change it", moveBlock: "move it", removeBlock: "delete it",
+    insertMedia: "add pictures", insertMediaAll: "add pictures", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
+  };
+  for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }
 
   // Blocks drawn for reading only (a version in the history), with a class per block.
   function staticHtml(blocks, cls = () => "") {

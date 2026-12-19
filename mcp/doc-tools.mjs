@@ -2,6 +2,9 @@
 // rejects, and the version history. Every call goes through the server's HTTP API (lib/http.mjs), as the agent,
 // so the person's open page shows each change at once and keeps their own words.
 
+import { contentHash } from "../lib/base.mjs";
+import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -25,13 +28,13 @@ const edits = { type: "array", description: "The edits, applied in order, all or
 export const DOC_TOOLS = [
   {
     name: "get_doc",
-    description: "A doc's tab as Markdown, with the list of tabs. Read it before you change it: the user writes in it too. The format is CommonMark with GitHub task lists and tables, plus callouts (> [!note] text), toggles (<details><summary>…</summary> … </details>), footnotes ([^1]), [[toc]], dates (@2026-12-10), dropdowns ([[select: A | *B]]), images (![alt](assets/x.png)) and {align=center} at the end of a block; see the docs skill. suggestions: true also lists the open suggestions.",
+    description: "A doc's tab as Markdown, with the list of tabs and its base (write_doc takes it). Read it before you change it: the user writes in it too. The format is CommonMark with GitHub task lists and tables, plus callouts (> [!note] text), toggles (<details><summary>…</summary> … </details>), footnotes ([^1]), [[toc]], dates (@2026-12-10), dropdowns ([[select: A | *B]]), images (![alt](assets/x.png)) and {align=center} at the end of a block; see the docs skill. suggestions: true also lists the open suggestions.",
     inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." } }, ["id"]),
   },
   {
     name: "write_doc",
-    description: "Replace a whole tab with your Markdown. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab.",
-    inputSchema: obj({ id, tab: str("The tab (id or title), or \"new\" to add one. Leave it out for the first tab."), title: str("With tab: \"new\": the new tab's title."), markdown: str("The tab's whole Markdown.") }, ["id", "markdown"]),
+    description: "Replace a whole tab with your Markdown. Read the tab first (get_doc): your write is refused when the user changed it since you read it, so their words are never lost; read it again and redo your change. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab.",
+    inputSchema: obj({ id, tab: str("The tab (id or title), or \"new\" to add one. Leave it out for the first tab."), title: str("With tab: \"new\": the new tab's title."), markdown: str("The tab's whole Markdown."), base: baseArg("the tab", "get_doc") }, ["id", "markdown"]),
   },
   {
     name: "edit_doc",
@@ -55,7 +58,7 @@ export const DOC_TOOLS = [
   },
 ];
 
-export function makeDocTools({ client, artifactLink, agent, ToolError }) {
+export function makeDocTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const pretty = (v) => JSON.stringify(v, null, 2);
   const base = (aid) => `/api/artifacts/${enc(aid)}/doc`;
@@ -92,11 +95,13 @@ export function makeDocTools({ client, artifactLink, agent, ToolError }) {
       const a = await docOf(aid);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       const r = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
+      const hash = seen.note(aid, `doc/${r.tab}.md`, contentHash(r.markdown));
       const tabs = r.tabs.map((x) => `${x.id} “${x.title}”${x.id === r.tab ? " (this one)" : ""}`).join(", ");
       const sg = await client.call("GET", `${base(aid)}/suggestions?describe=1&tab=${enc(r.tab)}`);
       const head = [
         `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Tab ${r.tab} “${r.title}”; tabs: ${tabs}`,
+        `base: ${hash}`,
         sg.length ? `${sg.length} suggestion${sg.length === 1 ? "" : "s"} waiting for the user${suggestions ? " (listed after the text)" : " (get_doc with suggestions: true lists them)"}` : null,
         "---",
       ].filter(Boolean).join("\n");
@@ -107,16 +112,31 @@ export function makeDocTools({ client, artifactLink, agent, ToolError }) {
       return out;
     },
 
-    async write_doc({ id: aid, tab: t, title, markdown }) {
+    async write_doc({ id: aid, tab: t, title, markdown, base: given }) {
       await docOf(aid);
       if (typeof markdown !== "string") throw new ToolError("markdown is needed: the tab's whole text");
-      let tid;
+      let tid, from;
       if (t === "new") {
         const n = await client.call("POST", `${base(aid)}/tabs`, { title: title || undefined, ...as() });
         tid = n.tab;
-      } else tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
-      const r = await client.call("PUT", `${base(aid)}/tabs/${enc(tid)}`, { markdown, client: "mcp", ...as() });
-      return pretty({ tab: tid, written: !r.unchanged, version: r.version, url: artifactLink(aid) });
+        from = contentHash("");
+      } else {
+        tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
+        from = given ?? seen.get(aid, `doc/${tid}.md`);
+      }
+      const how = `Read it with get_doc (tab: "${tid}")`, alt = "To change part of it, edit_doc works on the latest text and keeps the rest.";
+      if (from == null) {
+        const cur = (await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`)).markdown;
+        if (cur.trim()) throw new ToolError(unreadText(`tab ${tid}`, how, "write_doc", alt));
+        from = contentHash(cur);
+      }
+      let r;
+      try { r = await client.call("PUT", `${base(aid)}/tabs/${enc(tid)}`, { markdown, base: from, client: "mcp", ...as() }); } catch (e) {
+        if (isStale(e)) throw new ToolError(staleText(`tab ${tid}`, how, "write_doc", alt));
+        throw e;
+      }
+      const hash = seen.wrote(aid, `doc/${tid}.md`, contentHash(markdown));
+      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, url: artifactLink(aid) });
     },
 
     async edit_doc({ id: aid, tab: t, edits: list }) {
@@ -124,6 +144,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError }) {
       checkEdits(list);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, client: "mcp", ...as() });
+      seen.advance(aid, `doc/${tid}.md`, r.before, r.base);
       return pretty({ tab: tid, changed: r.changed, version: r.version, url: artifactLink(aid) });
     },
 

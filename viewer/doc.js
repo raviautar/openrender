@@ -3,15 +3,18 @@
 // The editor (doc-editor.js) holds the open tab as blocks. What the person types is saved a moment later as the
 // tab's Markdown with the hash it was made from; when the agent wrote the tab in between, the server refuses (409)
 // and the page merges block by block: the person's changed blocks go onto the agent's text, and when both changed
-// the same block, both are kept and flagged. An agent's write that arrives while the person types is merged in the
-// same way, without moving the caret.
+// the same words, both are kept and flagged. An agent's write that arrives while the person types is merged in the
+// same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
+// Undo.
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
-import { parseDoc, serializeDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
-import { merge3, mapOffset, spliceRuns, sliceRuns } from "./doc-edits.js";
-import { createEditor } from "./doc-editor.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
+import { spliceRuns, sliceRuns } from "./doc-edits.js";
+import { createEditor, withIds } from "./doc-editor.js";
+import { createSync } from "./doc-sync.js";
+import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
-import { initDocSide } from "./doc-side.js";
+import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -21,8 +24,14 @@ const enc = encodeURIComponent;
 const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const DEFAULT_TITLE = "Untitled document";
 
-async function req(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+async function req(method, url, body, { wait = 0 } = {}) {
+  const text = body ? JSON.stringify(body) : undefined;
+  const res = await fetch(url, {
+    method, headers: body ? { "content-type": "application/json" } : {}, body: text,
+    // A write sent as the page goes is finished without it (browsers take up to 64 KB this way).
+    ...(text && document.visibilityState === "hidden" && text.length < 20000 ? { keepalive: true } : {}),
+    ...(wait && AbortSignal.timeout ? { signal: AbortSignal.timeout(wait) } : {}),
+  });
   let data = null;
   try { data = await res.json(); } catch {}
   if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
@@ -71,12 +80,13 @@ export async function startDoc(A, ctx) {
   let info = await (ctx.prefetch?.info?.catch(() => null)) || await req("GET", base);
   let preTab = ctx.prefetch?.tab || null;
 
-  D = { A, info, tab: null, baseMd: "", baseHash: "", saving: false, again: false, timer: null, mode: "edit", tabCache: new Map(), version: null };
+  let sync = null;
+  D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
 
   const E = createEditor(stage.querySelector(".doc-editor"), {
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
-    onChange: (what) => { scheduleSave(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
+    onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel) => bars.slashTyped(sel),
@@ -105,6 +115,7 @@ export async function startDoc(A, ctx) {
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
     onSuggestTyped: (sel) => side.onSuggestTyped(sel),
     onSuggestCompose: (sel, text) => side.onSuggestCompose(sel, text),
+    onComposed: () => sync.composed(),
   });
 
   const bars = initDocBars({
@@ -114,7 +125,7 @@ export async function startDoc(A, ctx) {
       readOnly: () => !!D.version || A.readOnly,
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
-      setFonts: async (f) => { try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
+      setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
       comment: () => side.startComment(),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
@@ -129,7 +140,7 @@ export async function startDoc(A, ctx) {
     E, threads: ctx.threads, id: A.id, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
-    flush: () => flush(), ask: (text) => ctx.chat()?.open(text),
+    flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
     openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(),
   });
 
@@ -197,95 +208,96 @@ export async function startDoc(A, ctx) {
   // restore: go back to where the reader was in that tab (opening the doc, picking a tab); a jump to a match or a comment doesn't.
   async function openTab(tid, { keepScroll = false, restore = false } = {}) {
     savePos();
-    await flush();
+    await side.flushSuggestions();
     const t = D.info.tabs.find((x) => x.id === tid) || D.info.tabs[0];
     const pre = preTab && await preTab.catch(() => null);
     preTab = null;
-    const r = pre?.tab === t.id ? pre : await req("GET", `${base}/tabs/${enc(t.id)}`);
-    D.tab = r.tab;
-    D.baseMd = asSaved(r.markdown);
-    D.baseHash = r.hash;
-    E.setBlocks(parseDoc(r.markdown));
+    let r;
+    try { r = await sync.open(t.id, pre); } catch (e) {
+      if (!D.tab) throw e;
+      toast(`The tab didn't open: ${e.message}`, { error: true });
+      return null;
+    }
     if (!keepScroll && !(restore && restorePos(D.tab))) stage.scrollTop = 0;
-    const h = new URLSearchParams(location.hash.slice(1));
-    if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}`);
-    try { localStorage.setItem(`oa-doc-tab-${A.id}`, D.tab); } catch {}
+    noteTab();
     renderOutline();
     side.refresh();
     return r;
   }
+  function noteTab() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}`);
+    try { localStorage.setItem(`oa-doc-tab-${A.id}`, D.tab); } catch {}
+  }
 
-  async function reloadInfo() {
+  // The doc's tabs as they are now, one look at a time.
+  let looking = Promise.resolve();
+  const titles = new Map();
+  const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
+  async function lookAgain() {
+    for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
     applyFonts();
+    const was = D.tab;
+    // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
+    await sync.keepTabs(D.info.tabs.map((t) => t.id), async (tid) => {
+      const title = titles.get(tid) || "Tab";
+      try {
+        const r = await req("POST", `${base}/tabs`, { title });
+        D.info.tabs.push({ id: r.tab, title: r.title || title, headings: [] });
+        toast(`“${title}” was deleted while you wrote in it. Your text is in a new tab.`, { ms: 8000 });
+        return r.tab;
+      } catch { return null; }
+    });
+    if (D.tab !== was) noteTab();
     if (!D.info.tabs.some((t) => t.id === D.tab)) await openTab(D.info.tabs[0].id);
     renderOutline();
   }
 
-  // ---------- saving and merging
+  // ---------- saving and merging (doc-sync.js)
 
-  function scheduleSave() {
-    if (D.version) return;
-    clearTimeout(D.timer);
-    D.timer = setTimeout(save, 600);
-    setSaved("Saving…");
-  }
-  addEventListener("focus", () => { if (D.unsaved && !D.saving) save(); });
+  const draftKey = (tab) => `oa-doc-draft-${A.id}-${tab}`;
+  sync = createSync({
+    E, withIds,
+    get: (tab, { base: from, sent = [] } = {}) => req("GET", `${base}/tabs/${enc(tab)}${sent.length ? `?base=${enc(from)}&sent=${sent.map(enc).join(",")}` : ""}`, null, { wait: 30000 }),
+    // exact: this tab by its id, never another that has it for a title.
+    put: (tab, markdown, hash, sent = []) => req("PUT", `${base}/tabs/${enc(tab)}`, { markdown, base: hash, client: CLIENT, exact: true, ...(sent.length ? { sent } : {}) }, { wait: 30000 }),
+    status: (t) => setSaved(t),
+    failed: (e) => toast(`Not saved: ${e.message}. Your words stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
+    gone: () => { reloadInfo(); },
+    merged: (conflicts) => {
+      if (conflicts.length) {
+        for (const b of conflicts) E.els.get(b.id)?.classList.add("conflict");
+        setTimeout(() => { for (const b of conflicts) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
+        toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+      }
+      side.refresh();
+      outlineSoon();
+    },
+    // Words a save never got through for stay in this browser, for when the page is opened again.
+    drafts: {
+      get(tab) { try { const d = JSON.parse(localStorage.getItem(draftKey(tab)) || "null"); return d && typeof d.md === "string" && typeof d.baseMd === "string" ? d : null; } catch { return null; } },
+      set(tab, d) { try { if (d) localStorage.setItem(draftKey(tab), JSON.stringify(d)); else localStorage.removeItem(draftKey(tab)); } catch {} },
+    },
+  });
+  addEventListener("focus", () => sync.retry());
+  addEventListener("online", () => { sync.retry(); if (D.tab) sync.pull(D.tab); });
   async function flush() {
-    clearTimeout(D.timer);
-    await save();
+    await sync.save();
     await side.flushSuggestions();
   }
-  // The server's words as this editor writes them. Markdown an agent wrote (no newline at its end, other spacing) would
-  // otherwise read as unsaved changes: "Leave site?" for nothing and a save nobody made.
-  function asSaved(md) { return serializeDoc(parseDoc(md)); }
 
-  async function save() {
-    clearTimeout(D.timer);
-    if (D.saving) { D.again = true; return D.saving; }
-    const md = E.markdown();
-    if (md === D.baseMd) { setSaved(""); return; }
-    const sentBase = D.baseHash, tab = D.tab;
-    D.saving = (async () => {
-      try {
-        const r = await req("PUT", `${base}/tabs/${enc(tab)}`, { markdown: md, base: sentBase, client: CLIENT });
-        if (D.tab === tab && D.baseHash === sentBase) { D.baseMd = md; D.baseHash = r.hash; }
-        setSaved("Saved");
-        D.unsaved = false;
-      } catch (e) {
-        if (e.status === 409 && e.data?.markdown != null && D.tab === tab) { mergeIn(e.data.markdown, e.data.hash); D.again = true; }
-        else { setSaved("Not saved"); D.unsaved = true; toast(`Not saved: ${e.message}`, { error: true }); }
-      }
-    })();
-    await D.saving;
-    D.saving = false;
-    if (D.again) { D.again = false; return save(); }
-  }
-
-  // Their text onto ours: blocks only we changed stay ours, blocks only they changed become theirs, a block both
-  // changed gets both sides' words. The caret stays by the same words when theirs land before it.
-  function mergeIn(theirMd, theirHash) {
-    const baseBlocks = parseDoc(D.baseMd);
-    const theirs = parseDoc(theirMd);
-    const sel = E.getSel();
-    const at = (p) => p && !p.cell && E.byId(p.bid) ? { ...p, text: plainOf(E.byId(p.bid)) } : null;
-    const was = sel && { a: at(sel.a), f: at(sel.f) };
-    const { blocks, conflicts } = merge3(baseBlocks, E.blocks, theirs);
-    D.baseMd = asSaved(theirMd);
-    D.baseHash = theirHash;
-    E.replaceKeepingCaret(blocks);
-    if (was?.a && was?.f && (E.root.contains(document.activeElement) || document.activeElement === E.root)) {
-      const move = (p) => { const b = E.byId(p.bid); if (!b) return null; const now = plainOf(b); return now === p.text ? p : { bid: p.bid, off: mapOffset(p.text, now, p.off) }; };
-      const a = move(was.a), f = move(was.f);
-      if (a && f && (a !== was.a || f !== was.f)) E.setSel(a, f);
+  // What the person has the server write (a suggestion accepted, a version restored) is theirs to undo: fn tells the
+  // hash of each text it made. When someone else wrote in between, what came in is not.
+  let owning = 0, came = [];
+  async function own(fn) {
+    const made = [];
+    if (!owning++) came = [];
+    try { return await fn((hash) => made.push(hash)); } finally {
+      owning--;
+      const seen = came;
+      if (D.tab) await sync.pull(D.tab, { own: (h) => made.includes(h) && seen.every((x) => made.includes(x)) });
     }
-    if (conflicts.length) {
-      for (const b of conflicts) E.els.get(b.id)?.classList.add("conflict");
-      setTimeout(() => { for (const b of conflicts) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
-      toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
-    }
-    side.refresh();
-    outlineSoon();
   }
 
   const saved = document.createElement("span");
@@ -311,16 +323,9 @@ export async function startDoc(A, ctx) {
     D.tabCache.delete(tab);
     if (tab !== D.tab) { reloadInfo(); return; }
     if (evt.client === CLIENT) return;
-    if (evt.hash && evt.hash === D.baseHash) return;
-    let r;
-    try { r = await req("GET", `${base}/tabs/${enc(tab)}`); } catch { return; }
-    if (r.hash === D.baseHash || tab !== D.tab) return;
-    if (D.saving) await D.saving;
-    if (r.hash === D.baseHash) return;
-    const mine = E.markdown() !== D.baseMd;
-    mergeIn(r.markdown, r.hash);
-    if (mine) scheduleSave();
-    if (!D.saving && E.markdown() === D.baseMd) setSaved("");
+    if (owning) { if (evt.hash) came.push(evt.hash); return; }          // own() fetches it
+    if (evt.hash && evt.hash === sync.baseHash) return;
+    await sync.pull(tab);
   }
 
   // ---------- pictures and videos
@@ -334,6 +339,7 @@ export async function startDoc(A, ctx) {
     input.click();
   }
   async function upload(file) {
+    file = await webPicture(file);
     const ext = (file.name.match(/\.[A-Za-z0-9]{1,5}$/) || [file.type.startsWith("video/") ? ".mp4" : ".png"])[0].toLowerCase();
     const name = `${Date.now().toString(36)}-${(file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "file")}${ext}`;
     const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: file });
@@ -461,7 +467,8 @@ export async function startDoc(A, ctx) {
       { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: async () => {
         const ok = await confirmDialog({ title: `Delete “${t.title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
         if (!ok) return;
-        try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { toast(e.message, { error: true }); }
+        sync.deleting(tid);
+        try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
       } },
     ], { align: "right" });
   }
@@ -571,7 +578,8 @@ export async function startDoc(A, ctx) {
     modeBtn.querySelector("span").textContent = m === "suggest" ? "Suggesting" : "Editing";
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
-    bars.hideBar();
+    // A menu or a small card opened before the switch goes with it.
+    bars.hideBar(); bars.closeSlash(); bars.closeCard();
     bars.handle.hidden = true;
     if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }
@@ -587,12 +595,10 @@ export async function startDoc(A, ctx) {
   cBtn.dataset.tip = "Comments";
   function syncCommentsBtn() { cBtn.setAttribute("aria-pressed", String(side.panelKind === "comments")); }
   // Words selected when the button is pressed are commented on (the press itself mustn't take the selection away).
-  let selAtPress = null;
   cBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  cBtn.addEventListener("pointerdown", () => { const s = E.getSel(); selAtPress = s && !s.collapsed ? s : null; });
+  const pressed = wordsAtPress(cBtn, () => { const s = E.getSel(); return s && !s.collapsed ? s : null; });
   cBtn.addEventListener("click", () => {
-    const sel = E.getSel() || selAtPress;
-    selAtPress = null;
+    const at = pressed(), sel = E.getSel() || at;
     if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } side.startComment(); return; }
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
@@ -676,7 +682,8 @@ export async function startDoc(A, ctx) {
   else if (!plainOf(E.blocks[0] || {}) && E.blocks.length === 1 && !A.readOnly) (titleEl.textContent ? E.focus() : titleEl.focus());
 
   addEventListener("resize", () => side.placeCards());
-  addEventListener("beforeunload", (e) => { if (E.markdown() !== D.baseMd) { save(); e.preventDefault(); } });
+  addEventListener("beforeunload", (e) => { if (sync.dirty || side.state.sync.size) { sync.save(); side.flushSuggestions(); e.preventDefault(); } });
+  addEventListener("pagehide", () => { if (sync.dirty) sync.save(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 
   // ---------- what the artifact page asks of a doc
@@ -686,7 +693,7 @@ export async function startDoc(A, ctx) {
     onChange,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
-    refresh: async () => { await reloadInfo(); const r = await req("GET", `${base}/tabs/${enc(D.tab)}`); if (r.hash !== D.baseHash) { if (E.markdown() !== D.baseMd) mergeIn(r.markdown, r.hash); else { D.baseMd = asSaved(r.markdown); D.baseHash = r.hash; E.replaceKeepingCaret(parseDoc(r.markdown)); side.refresh(); } } await side.loadSuggestions(); },
+    refresh: async () => { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),
