@@ -277,6 +277,10 @@ test("what a person did in the last minute can always be brought back after an a
   assert.ok(holds(s, "NOTESWORDS"));
   await A.ok("remove_slide", { id: s, slide: r.body.results[0].id });
   assert.ok(holds(s, "SLIDEWORDS"));
+  const sh = await make("sheet"), cells = (v, who = {}) => api("POST", `/api/artifacts/${sh}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[v]] }], ...who });
+  await cells("CELLWORDS");
+  await cells("Agent", agent);
+  assert.ok(holds(sh, "CELLWORDS"));
   const ds = await make("design-system");
   await api("POST", `/api/artifacts/${ds}/ds/files`, { files: { "voice.md": "VOICEWORDS\n" } });
   await connect().refused("write_design_system", { id: ds, files: { "voice.md": null } }, UNREAD);
