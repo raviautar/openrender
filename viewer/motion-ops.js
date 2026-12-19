@@ -570,7 +570,7 @@ export function changesIn(a, b) {
 // ---------- what looks wrong, without drawing it: widths are near enough, the page measures them
 
 const sayT = (t) => `${Math.round(t * 100) / 100} s`;
-export function warnings(m, { colours = {}, has = () => true } = {}) {
+export function warnings(m, { colours = {}, has = () => true, fault = () => null } = {}) {
   const out = [], L = layoutOf(m), [W, H] = m.size, add = (at, say) => { if (out.length < 40) out.push({ ...at, say }); };
   const vars = { ...THEME_DEFAULT, ...(m.theme || {}), ...colours }, known = (c) => [...String(c ?? "").matchAll(/var\(\s*--([\w-]+)/g)].map((x) => x[1]).filter((n) => !Object.hasOwn(vars, n));
   const size = (v) => `${Math.round(v)} px`;
@@ -582,6 +582,8 @@ export function warnings(m, { colours = {}, has = () => true } = {}) {
       const at = { scene: place, el: e.id }, sp = spanOf(e, c);
       for (const n of new Set([e.color, e.fill, e.stroke, e.svg].flatMap(known))) add(at, `there is no var(--${n}); the theme${Object.keys(colours).length ? " and the design system have" : " has"} ${Object.keys(vars).slice(0, 14).join(", ")}`);
       if (e.src && !has(e.src)) add(at, `${e.src} isn't there yet`);
+      const bad = e.type === "code" && fault(e.code);
+      if (bad) add(at, `its code can't run, so nothing of it shows: ${bad}`);
       if (e.hidden) continue;
       if (sp.from >= p.tail) { add(at, `never seen: it starts at ${sayT(sp.from)} and the scene is ${sayT(p.length)} long`); continue; }
       if (sp.to <= sp.from) { add(at, `never seen: it ends (${sayT(sp.to)}) before it starts (${sayT(sp.from)})`); continue; }

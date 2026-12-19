@@ -8,6 +8,7 @@
 
 import { applyOps, changesIn, checkMotion, lists, nameOf, readCaptions, warnings, MOTION_FILE, OpError } from "../viewer/motion-ops.js";
 import { layoutOf, placed, spanOf, timeOf, windows, piecesOf, shownText } from "../viewer/motion-time.js";
+import { codeFault } from "../viewer/motion-stage.js";
 import { say } from "./say.mjs";
 import { MEANT } from "./seen.mjs";
 
@@ -126,7 +127,7 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
       ...(r.warnings ? { warnings: warned(r.warnings) } : {}),
       ...(times.length ? { look_at_times: times } : {}),
       url: artifactLink(aid),
-      next: r.unchanged ? "It says that already." : `${r.warnings ? "Put the warnings right, then look" : "Look"} at it: look_at with ${times.length ? "these times" : "times"}.`,
+      next: r.unchanged ? "It says that already." : `${r.warnings ? "Put the warnings right, then look" : "Nothing looks wrong on paper. Look"} at it: look_at with ${times.length ? "these times" : "times"}.`,
     });
   }
 
@@ -166,7 +167,7 @@ export function makeMotionTools({ client, artifactLink, agent, ToolError, seen }
       let alarms = [];
       if (!version) {
         const files = new Set((await client.call("GET", `/api/artifacts/${enc(aid)}/files`)).map((f) => f.path));
-        alarms = warned(warnings(m, { colours: r.vars, has: (src) => files.has(src) }));
+        alarms = warned(warnings(m, { colours: r.vars, has: (src) => files.has(src), fault: codeFault }));
       }
       return say({
         id: aid, title: a.title, ...(version ? { version: r.version, read_only: head[0] } : { base: r.hash }), ...(broken ? { broken } : {}), ...(a.readOnly ? { read_only: "duplicate_artifact makes a copy you can edit" } : {}),

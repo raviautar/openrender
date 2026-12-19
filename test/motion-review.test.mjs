@@ -1,9 +1,10 @@
 // What a second look at animations found, each with the way it went wrong. (The format: motion-format.test.mjs.)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkMotion, normalize, writeMotion, applyOps, nameOf } from "../viewer/motion-ops.js";
+import { checkMotion, normalize, writeMotion, applyOps, nameOf, warnings } from "../viewer/motion-ops.js";
 import { layoutOf, momentAt } from "../viewer/motion-time.js";
 import { drawFrame } from "../viewer/motion-draw.js";
+import { codeFault, compileCode } from "../viewer/motion-stage.js";
 import { createMp4 } from "../viewer/motion-mp4.js";
 import { holdDown, createSound } from "../viewer/motion-sound.js";
 import { gifWidths } from "../viewer/motion-edit.js";
@@ -123,4 +124,24 @@ test("a word that comes in letter by letter stands as it does in one piece", () 
 test("a counter is called by the number it ends on", () => {
   assert.equal(nameOf({ id: "n", type: "text", text: "{value}+", keys: { value: [[0, 0], [2, 48000]] } }), "48,000+");
   assert.equal(nameOf({ id: "n", type: "text", text: "{value} %", value: 12 }), "12 %");
+});
+
+test("an element's code may call its own things top, w or self; code that can't run is said when it is written", () => {
+  assert.equal(codeFault("const top = h * 0.2, self = 1, w = 4, Image = 2; ctx.fillRect(0, top, w, self);"), null);
+  assert.equal(codeFault("return;"), null);
+  assert.match(codeFault("const a = ;"), /SyntaxError/);
+  assert.throws(() => compileCode("Date.now()")({}, {}, Math), /undefined/, "still no clock");
+  const m = one([{ id: "c", type: "code", code: "const a = ;" }]);
+  assert.match(warnings(m, { fault: codeFault }).map((w) => w.say).join(), /can't run/);
+});
+
+test("in a push each scene stays inside its own frame", () => {
+  const m = checkMotion({ size: [1000, 500], fps: 30, scenes: [{ id: "a", length: 2, elements: [{ id: "wide", type: "shape", w: 3000, h: 500 }] }, { id: "b", length: 2, transition: { type: "push", length: 1, ease: "linear" }, elements: [] }] });
+  const ctx = fakeCtx(1000, 500, []), cuts = [];
+  let M = [1, 0, 0, 1, 0, 0];
+  const set = ctx.setTransform; ctx.setTransform = (...a) => { M = a; set(...a); };
+  ctx.rect = (x, y, w) => { cuts.push([x + M[4], w]); };
+  drawFrame(ctx, m, 2.5, { res: fakeRes({}, []) });
+  assert.ok(cuts.some(([x, w]) => Math.abs(x + 500) < 1 && w === 1000), `the one that leaves ends in the middle: ${JSON.stringify(cuts)}`);
+  assert.ok(cuts.some(([x]) => Math.abs(x - 500) < 1));
 });

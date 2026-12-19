@@ -24,11 +24,14 @@ export function seeded(name) {
   return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// An element's code as a function of the frame's time. What tells the time or differs from run to run isn't there.
+// An element's code as a function of the frame's time. What tells the time or differs from run to run isn't there. The code
+// is in a block of its own, so it may call a variable of its own top, self or w.
 const HIDDEN = ["Date", "performance", "requestAnimationFrame", "setTimeout", "setInterval", "queueMicrotask", "crypto", "fetch", "document", "window", "self", "globalThis", "parent", "top", "frames", "postMessage", "localStorage", "Worker", "Image", "Function"];
 export function compileCode(code) {
-  return new Function("ctx", "__o", "Math", ...HIDDEN, `"use strict"; const {t, p, w, h, random, color, params} = __o;\n${code}\n`);
+  return new Function("ctx", "__o", "Math", ...HIDDEN, `"use strict"; const {t, p, w, h, random, color, params} = __o;\n{\n${code}\n}`);
 }
+// What is wrong with how it is written, or null. It is read, never run: the server asks this too.
+export function codeFault(code) { try { compileCode(code); return null; } catch (e) { return `${e.name}: ${e.message}`; } }
 
 export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () => {}, make = () => document.createElement("canvas") }) {
   const S = { m: data.motion || null, vars: {}, L: null, k: 1, files: new Map(), pics: new Map(), videos: new Map(), codes: new Map(), problems: new Map(), asked: new Set(), colours: new Map(), fonts: new Map(), waiting: new Set(), boxes: [] };
