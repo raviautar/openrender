@@ -736,13 +736,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!fresh && S.texts.has(file)) return S.texts.get(file);
     if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
     const n = S.reads;
-    let res = null, t;
+    let res = null, t, status = 0;
     try {
       res = await fetch(fileUrl(file), { cache: "no-store", signal: AbortSignal.timeout?.(ms) });
       await checkFile(res, file);
       t = await res.text();
-    } catch { /* t stays undefined */ }
-    if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status: res?.ok ? 0 : res?.status || 0 });
+    } catch (e) { status = e.status || 0; /* t stays undefined */ }
+    if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status });
     if (n === S.reads) { S.texts.set(file, t); S.known.set(file, t); }
     return t;
   }

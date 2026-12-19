@@ -261,7 +261,6 @@ test("signed out, then another account signed in: the edits stay, and go at once
   assert.equal(server.c.notes.n1.x, 2);
   assert.deepEqual([t.S.pending.length, t.dropped.length, t.waits.length], [0, 0, 2]);
   assert.match(t.said[1], /can't be opened right now/);
-  assert.equal(typeof t.on.visibilitychange, "function");
 });
 
 test("an edit that went through, with its answer lost, isn't done twice: what an agent wrote since stays", async () => {

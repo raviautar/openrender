@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { createApp } from "../lib/http.mjs";
 import { openBatches } from "../lib/batches.mjs";
-import { createSaveQueue, saveNotice } from "../viewer/save-queue.js";
+import { createSaveQueue, bindSaveQueue, saveNotice } from "../viewer/save-queue.js";
 import { ROOT, tempDirs, startServer, collectEvents } from "./helpers.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -423,4 +423,27 @@ test("an edit of a render the account signed in now can't see waits for the othe
   await until(() => !q.size);
   assert.deepEqual(done, ["saved"]);
   assert.match(states.find((s) => s.state === "waiting").message, /can't be opened right now/);
+});
+
+test("edits that wait go at once when the person comes back to the tab, and are kept when they leave it", async () => {
+  const heard = {}, was = { add: globalThis.addEventListener, doc: globalThis.document };
+  globalThis.addEventListener = (t, fn) => { heard[t] = fn; };
+  globalThis.document = { visibilityState: "visible", addEventListener: globalThis.addEventListener };
+  const storage = memoryStorage(), sent = [];
+  let signedIn = false;
+  const q = createSaveQueue({ url: "/x", client: "c", storeKey: "k", storage, wait: () => 1e6, fetch: async (u, o) => { sent.push(JSON.parse(o.body)); return new Response(JSON.stringify(signedIn ? {} : { error: "You're signed out" }), { status: signedIn ? 200 : 401 }); } });
+  try {
+    bindSaveQueue(q, { draft: () => [{ op: "typing" }] });
+    q.add([{ op: "one" }]);
+    await until(() => q.state.state === "waiting");
+    document.visibilityState = "hidden";
+    heard.visibilitychange();
+    assert.match(storage.getItem(q.slot), /"one"[\s\S]*"typing"/);
+    signedIn = true;
+    document.visibilityState = "visible";
+    heard.visibilitychange();
+    await until(() => !q.size);
+    assert.equal(sent.length, 2);
+    assert.equal(storage.length, 0);
+  } finally { q.stop(); globalThis.addEventListener = was.add; globalThis.document = was.doc; }
 });
