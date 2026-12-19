@@ -1,6 +1,6 @@
 // OpenRender presenting: the slides on black, as large as they fit, with a pill (‹ n / N ›, notes, full screen,
 // ×) that fades when the pointer rests. Arrows, Space, Page Up and Down, Home and End, a number then Enter (or 1-9)
-// and Esc. Skipped slides and empty placeholders are left out. Transitions: Fade, Push, and Magic move (the
+// and Esc; a finger taps a side of the slide or swipes. Skipped slides and empty placeholders are left out. Transitions: Fade, Push, and Magic move (the
 // elements two slides share, matched by id or the same words, move and resize; the rest fade in).
 //
 // New window: the presenter view (viewer/presenter.html: this slide, the next one, the notes and the time) opens
@@ -86,6 +86,24 @@ export function walker({ count, at, show }) {
     get at() { return at; },
     get settled() { return want === at; },
   };
+}
+
+// A finger's swipe over an element: on(1) to the left, on(-1) to the right. Not a drag up or down, not two fingers,
+// and not while the page is zoomed in (the finger moves around in it then).
+export function onSwipe(el, on) {
+  let from = null;
+  el.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    from = e.touches.length === 1 && !((window.visualViewport?.scale || 1) > 1.01) ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  el.addEventListener("touchcancel", () => { from = null; });
+  el.addEventListener("touchend", (e) => {
+    const a = from, t = e.changedTouches[0];
+    from = null;
+    if (!a || !t) return;
+    const dx = t.clientX - a.x, dy = t.clientY - a.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) on(dx < 0 ? 1 : -1, e);
+  });
 }
 
 // The slides shown when presenting: not the skipped ones.
@@ -206,7 +224,10 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   root.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") wake(); });
   wake();
 
+  let swiped = -Infinity;
+  onSwipe(stageEl, (d, e) => { swiped = e.timeStamp; step(d); });
   root.addEventListener("click", (e) => {
+    if (e.timeStamp - swiped < 400) return;      // the click some browsers send after a swipe
     // A finger has no hover: a tap brings the pill (and its Stop) back. On the click, not the touch: iPhone Safari drops
     // a tap's click when the touch itself changes what shows.
     wake();

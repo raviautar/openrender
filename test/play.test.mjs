@@ -298,3 +298,41 @@ test("the presenter window: quick Next presses all count, and the room never goe
   await until(() => w.$(".pr-count").textContent === "Slide 4 of 5");
   room.close();
 });
+
+// A finger from one point to another on the slide, with others down too when told.
+function drag(w, x0, y0, x1, y1, { fingers = 1, click = false } = {}) {
+  const st = w.$(".pl-stage"), timeStamp = performance.now();
+  const at = (x, y) => Array.from({ length: fingers }, (_, i) => ({ clientX: x + i * 50, clientY: y }));
+  st.dispatchEvent({ type: "touchstart", bubbles: true, touches: at(x0, y0), timeStamp });
+  st.dispatchEvent({ type: "touchend", bubbles: true, touches: [], changedTouches: at(x1, y1), timeStamp });
+  if (click) w.click(st, { clientX: x1, clientY: y1, pointerType: "touch", timeStamp: timeStamp + 5 });
+}
+
+test("on a phone a swipe goes to the next or the last slide, and taps on the sides still do", async () => {
+  const w = show({ media: (q) => /hover: none/.test(q) });
+  const p = play();
+  await until(() => w.count() === "1 / 5");
+  drag(w, 300, 100, 200, 110, { click: true });
+  await until(() => w.count() === "2 / 5");
+  drag(w, 300, 100, 200, 110);
+  await until(() => w.count() === "3 / 5");
+  drag(w, 200, 100, 300, 90);
+  await until(() => w.count() === "2 / 5");
+  drag(w, 200, 100, 220, 300);                    // up or down
+  drag(w, 200, 100, 180, 100);                    // hardly moved
+  drag(w, 300, 100, 200, 100, { fingers: 2 });    // a pinch
+  globalThis.visualViewport = { scale: 2 };
+  drag(w, 300, 100, 200, 100);                    // moving around in a zoomed-in page
+  delete globalThis.visualViewport;
+  await sleep(30);
+  assert.equal(w.count(), "2 / 5");
+  await sleep(400);
+  w.click(w.$(".pl-stage"), { clientX: 1100, pointerType: "touch" });
+  await until(() => w.count() === "3 / 5");
+  w.click(w.$(".pl-stage"), { clientX: 50, pointerType: "touch" });
+  await until(() => w.count() === "2 / 5");
+  w.click(w.$(".pl-stage"), { clientX: 600, pointerType: "touch" });
+  await sleep(30);
+  assert.equal(w.count(), "2 / 5", "the middle only brings the pill");
+  p.close();
+});
