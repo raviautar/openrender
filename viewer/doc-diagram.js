@@ -1,7 +1,9 @@
 // The diagrams of a doc as pictures. Loaded (with Mermaid behind it, 3.5 MB) only when a doc has a diagram.
 //
 // Mermaid runs in one hidden frame: sandboxed without the page's origin, and by its policy with no network. What comes
-// back is SVG text, shown as an image, so nothing in it runs or loads either. (doc-diagram-frame.js draws.)
+// back is SVG text, shown as an image, so nothing in it runs or loads either. (doc-diagram-frame.js draws.) The server
+// sends the frame with headers that hold it (lib/doc-frame.mjs); a site that has only files gets one with its policy
+// written in it.
 
 import { diagramError } from "./doc-art.js";
 
@@ -18,7 +20,11 @@ export function frameHtml(scripts, policy) {
 <style>html,body{margin:0;background:transparent;font-family:system-ui,sans-serif}</style><body>${scripts.map(tag).join("")}`;
 }
 
-function start() {
+const ROUTE = "/viewer/doc-diagram.html";
+let sent = null;                // whether the server sends the frame itself; asked once, again when it didn't answer
+const isSent = () => (sent ||= fetch(ROUTE, { method: "HEAD" }).then((r) => !!r.ok && !!r.headers.get("connection-allowlist"), () => { sent = null; return false; }));
+
+function start(route) {
   const el = document.createElement("iframe");
   el.setAttribute("sandbox", "allow-scripts");
   el.setAttribute("aria-hidden", "true");
@@ -43,7 +49,7 @@ function start() {
     else done({ said: typeof o.error === "string" ? o.error : "it is too big to show" });
   };
   addEventListener("message", f.hear);
-  el.srcdoc = frameHtml(own.map((src) => ({ src })), own.join(" "));
+  if (route) el.src = ROUTE; else el.srcdoc = frameHtml(own.map((src) => ({ src })), own.join(" "));
   document.body.append(el);
   return f;
 }
@@ -58,7 +64,7 @@ function stop(f, why) {
 }
 
 async function ask(code, dark) {
-  const f = (frame ||= start());
+  const route = await isSent(), f = (frame ||= start(route));
   clearTimeout(f.idle);
   try { await f.ready; } catch (e) { return { error: { message: e.message, line: null }, again: true }; }
   const r = await new Promise((done) => {
