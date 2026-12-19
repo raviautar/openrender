@@ -8,6 +8,7 @@
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
 import crypto from "node:crypto";
+import { replacedList } from "../lib/unseen-words.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { shown } from "./show-file.mjs";
@@ -952,7 +953,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     });
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // The write went through, and what it replaced may be the user's newest.
-    if (c.replaced.length) parts.push({ type: "text", text: `This replaced something you hadn't read, or that changed between two reads on this connection: ${c.replaced.map((x) => `${x.part}${x.was == null ? "" : ` (“${x.was}”)`}`).join("; ")}. If you didn't mean to, undo_change brings it back.` });
+    if (c.replaced.length) parts.push({ type: "text", text: `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
     return parts;
   }
   // The first part alone, as text.

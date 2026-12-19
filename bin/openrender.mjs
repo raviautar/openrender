@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // oa: drive OpenRender from a shell or an agent. Talks to the server's HTTP API. No dependencies.
 
+import { replacedList } from "../lib/unseen-words.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -210,7 +211,7 @@ async function callOnce(method, p, body, { raw = false, type, file = false } = {
   if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
   if (raw) return Buffer.from(await res.arrayBuffer());
   const r = await res.json();
-  if (Array.isArray(r?.replaced)) process.stderr.write(`(this replaced something you hadn't read, or that changed between two reads: ${r.replaced.map((x) => `${x.part}${x.was == null ? "" : ` (“${x.was}”)`}`).join("; ")}; openrender undo brings it back)\n`);
+  if (Array.isArray(r?.replaced)) process.stderr.write(`(this replaced something you hadn't read, or that changed between two reads: ${replacedList(r.replaced)}; openrender undo brings it back)\n`);
   return r;
 }
 
