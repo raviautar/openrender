@@ -45,7 +45,7 @@ const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
 const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size", "md"];
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
-const TABLE_ATTRS = ["header", "borders", "width"];
+const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
 const PUNCT = /[!-/:-@[-`{-~]/;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#].*)?$/i;
 const PICTURE = /\.(png|jpe?g|jfif|gif|webp|svg|avif|apng|bmp|ico|hei[cf]|tiff?)([?#].*)?$/i;
@@ -1066,10 +1066,12 @@ function parseLines(lines, from, to, base, top) {
       const rows = [head];
       let z = i + 2;
       while (z < to && tableRow(get(z))) rows.push(rowCells(trimBlank(get(z++)), n));
+      // Its settings: the line right under it, or after one empty line when they are settings it knows.
       let attrs = {};
-      if (z < to && /^\s*\{[^}]*\}\s*$/.test(get(z))) {
-        const a = parseAttrs(trimBlank(get(z)).slice(1, -1), TABLE_ATTRS);
-        if (a) { attrs = a; z++; }
+      const gap = z + 1 < to && isBlank(get(z)) ? 1 : 0;
+      if (z + gap < to && /^\s*\{[^}]*\}\s*$/.test(get(z + gap))) {
+        const a = parseAttrs(trimBlank(get(z + gap)).slice(1, -1), TABLE_ATTRS);
+        if (a && (!gap || Object.entries(a).every(([k, v]) => TABLE_SETS[k].includes(v)))) { attrs = a; z += gap + 1; }
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
       const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "")));
