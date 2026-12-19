@@ -36,14 +36,19 @@
   const calcs = new Map();     // id -> {inputs, fn, title, description, key, cache}
   const loaders = new Map();   // id -> {fn, description}
   const loading = new Set();   // loaders running
-  const errors = [];           // {what, where}
+  const loaderRun = new Map(); // dataset id -> the number of its latest answer or loader run: an older run's rows are dropped
+  const errors = [];           // {what, where, by}: by is what threw, when it can run again
   let tracking = null;
+  let reading = null;          // what the running calc reads beyond its inputs: {filters, ids}
+  // What threw is a problem until it runs again without throwing.
+  const threw = (by, what, where) => { errors.push({ what, where, by }); };
+  const ranAgain = (by) => { for (let i = errors.length - 1; i >= 0; i--) if (errors[i].by === by) errors.splice(i, 1); };
   const loadingResult = () => ({ status: "loading", data: [], columns: [], message: null, refreshing: false, truncated: false });
 
   function request(id) {
     if (requested.has(id) || !datasets[id]) return;
     requested.add(id);
-    if (STATIC) { const r = (INIT.results || {})[id]; if (r) receive(id, r); return; }
+    if (STATIC) { const r = (INIT.results || {})[id]; if (r && !held.has(id)) receive(id, r, drawing); return; }
     queueNeed(id);
   }
   let needQ = null;
@@ -64,11 +69,13 @@
     return { status: "ok", data: rows, columns: raw.columns || (rows[0] ? Object.keys(rows[0]) : []), message: raw.message || null, refreshing: false, truncated: !!raw.truncated, meta: raw.meta || null, ...(raw.value !== undefined && !rows.length ? { value: raw.value } : {}) };
   }
 
-  function receive(id, raw) {
+  function receive(id, raw, quiet = false) {
     raws.set(id, raw);
+    loaderRun.set(id, (loaderRun.get(id) || 0) + 1);   // a loader still working on an older answer is too late
+    loading.delete(id);
     if (loaders.has(id) && raw && raw.status === "ok") runLoader(id);
     else results.set(id, toResult(raw, results.get(id)));
-    changed(id);
+    if (!quiet) changed(id);
   }
 
   // A loader turns an answer that isn't rows into rows.
@@ -88,58 +95,91 @@
     const prev = results.get(id);
     results.set(id, prev && prev.status === "ok" ? { ...prev, refreshing: true } : loadingResult());
     loading.add(id);
+    const run = (loaderRun.get(id) || 0) + 1, latest = () => loaderRun.get(id) === run, by = `loader ${id}`;
+    loaderRun.set(id, run);
     const answer = raw.value !== undefined && !(raw.rows && raw.rows.length) ? raw.value : raw.rows;
     Promise.resolve().then(() => L.fn({ answer, items: [answer], args: {}, read: readers, call: async () => { throw new Error("call isn't available in OpenRender: a source makes one request"); } }))
       .then((out) => {
+        if (!latest()) return;
         let rows, columns, truncated = false, meta = null;
         if (Array.isArray(out)) rows = out;
         else if (out && Array.isArray(out.rows)) ({ rows, columns, truncated, meta } = out);
         else if (out && "data" in out) { rows = Array.isArray(out.data) ? out.data : out.data; columns = out.columns; truncated = !!out.truncated; meta = out.meta || null; }
         else throw new Error("a loader returns rows, {columns, rows} or {data, columns}");
-        results.set(id, { status: "ok", data: rows, columns: columns || (Array.isArray(rows) && rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : []), message: null, refreshing: false, truncated: !!truncated, meta });
+        ranAgain(by);
+        results.set(id, { status: "ok", data: rows, columns: columns || (Array.isArray(rows) && rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : []), message: null, refreshing: false, truncated: !!truncated || !!raw.truncated, meta });
       })
       .catch((e) => {
+        if (!latest()) return;
+        ranAgain(by);
         results.set(id, { status: "error", data: [], columns: [], message: e && e.message ? e.message : String(e), refreshing: false, truncated: false });
-        errors.push({ what: `the loader of ${id} threw: ${e && e.message ? e.message : e}`, where: withLine(`dash.loader('${id}')`, e) });
+        threw(by, `the loader of ${id} threw: ${e && e.message ? e.message : e}`, withLine(`dash.loader('${id}')`, e));
       })
-      .finally(() => { loading.delete(id); changed(id); });
+      .finally(() => { if (latest()) { loading.delete(id); changed(id); } });
   }
 
+  // An answer that isn't rows is a value: for a loader, or read by the page itself. One nobody reads is said in the check.
+  const valueRead = new Set();
+  function watchValue(id, r) {
+    if (!r || r.value === undefined) return r;
+    const v = r.value;
+    return Object.defineProperty({ ...r }, "value", { enumerable: true, get() { valueRead.add(id); return v; } });
+  }
   function data(id) {
     id = String(id);
-    if (calcs.has(id)) { if (tracking) tracking.add(id); return calcResult(id, []); }
+    if (reading) reading.ids.add(id);
+    if (calcs.has(id)) { if (tracking) tracking.add(id); return calcResult(id); }
     if (!datasets[id]) return { status: "missing", data: [], columns: [], message: `no source ${id}`, refreshing: false, truncated: false };
     if (tracking) tracking.add(id);
     request(id);
-    return results.get(id) || loadingResult();
+    return watchValue(id, results.get(id)) || loadingResult();
   }
 
-  function calcResult(id, stack) {
-    const c = calcs.get(id);
-    if (stack.includes(id)) return { status: "error", data: null, columns: [], message: `${id} depends on itself`, refreshing: false, truncated: false };
-    const ins = c.inputs.map((i) => (calcs.has(i) ? (tracking && tracking.add(i), calcResult(i, stack.concat(id))) : data(i)));
-    const bad = ins.findIndex((r) => r.status === "error" || r.status === "missing");
-    if (bad >= 0) return { status: "error", data: null, columns: [], message: `${c.inputs[bad]} didn't load${ins[bad].message ? `: ${ins[bad].message}` : ""}`, refreshing: false, truncated: false };
-    if (ins.some((r) => r.status !== "ok")) return { status: "loading", data: null, columns: [], message: null, refreshing: false, truncated: false };
-    const key = ins.map((r) => r.data);
-    if (c.key && c.key.length === key.length && c.key.every((v, i) => v === key[i])) return c.cache;
-    let out;
+  // A calc's value, worked out again when an input changed, or something else its fn read: the filters, or a source it
+  // doesn't name in its inputs.
+  const filterKey = () => JSON.stringify({ ...defaults, ...setVals });
+  const sameRead = ([i, was]) => { const r = data(i); return r.status === was.status && (r.status !== "ok" || Object.is(r.data, was.data)); };
+  function calcResult(id) {
+    const c = calcs.get(id), by = `calc ${id}`;
+    const bad = (message) => ({ status: "error", data: null, columns: [], message, refreshing: false, truncated: false });
+    if (c.busy) return bad(`${id} depends on itself`);
+    const outer = reading;
+    c.busy = true;
+    reading = null;
     try {
-      const v = c.fn(...key);
-      out = { status: "ok", data: v, columns: Array.isArray(v) && v[0] && typeof v[0] === "object" ? Object.keys(v[0]) : [], message: null, refreshing: ins.some((r) => r.refreshing), truncated: false };
-    } catch (e) {
-      out = { status: "error", data: null, columns: [], message: e && e.message ? e.message : String(e), refreshing: false, truncated: false };
-      errors.push({ what: `the calc ${id} threw: ${out.message}`, where: withLine(`dash.calc('${id}')`, e) });
-    }
-    c.key = key; c.cache = out;
-    return out;
+      const ins = c.inputs.map((i) => data(i));
+      const off = ins.findIndex((r) => r.status === "error" || r.status === "missing");
+      if (off >= 0) { ranAgain(by); return bad(`${c.inputs[off]} didn't load${ins[off].message ? `: ${ins[off].message}` : ""}`); }
+      if (ins.some((r) => r.status !== "ok")) return { status: "loading", data: null, columns: [], message: null, refreshing: false, truncated: false };
+      const key = ins.map((r) => r.data);
+      const same = c.key && c.key.length === key.length && c.key.every((v, i) => Object.is(v, key[i])) && (c.filters === null || c.filters === filterKey()) && c.reads.every(sameRead);
+      if (!same) {
+        ranAgain(by);
+        reading = { filters: false, ids: new Set() };
+        try {
+          const v = c.fn(...key);
+          c.cache = { status: "ok", data: v, columns: Array.isArray(v) && v[0] && typeof v[0] === "object" ? Object.keys(v[0]) : [], message: null };
+        } catch (e) {
+          c.cache = bad(e && e.message ? e.message : String(e));
+          threw(by, `the calc ${id} threw: ${c.cache.message}`, withLine(`dash.calc('${id}')`, e));
+        }
+        const read = reading;
+        reading = null;
+        c.key = key;
+        c.filters = read.filters ? filterKey() : null;
+        c.reads = [...read.ids].map((i) => { const r = data(i); return [i, { status: r.status, data: r.data }]; });
+      }
+      // rows on their way again, or cut, are so for what is worked out from them too
+      return c.cache.status === "ok" ? { ...c.cache, refreshing: ins.some((r) => !!r.refreshing), truncated: ins.some((r) => !!r.truncated) } : c.cache;
+    } finally { reading = outer; c.busy = false; }
   }
 
   // ---------------------------------------------------------------- drawings
 
   const draws = new Map();     // name -> {spec, els: Map(el -> {made, mounted, deps, width})}
   const onDataFns = [];
-  let started = false, flushing = false, pendingAll = false;
+  let started = false, flushing = false, drawing = false, pendingAll = false;
+  let selfRuns = 0;            // reruns in a row that the drawings asked for themselves
   const pendingIds = new Set(), pendingNames = new Set();
 
   function changed(id) { pendingIds.add(id); schedule(); }
@@ -151,18 +191,17 @@
   }
   let scheduled = false, again = false;
 
-  function depsHit(deps) {
-    if (pendingAll) return true;
+  function depsHit(deps, ids) {
     for (const d of deps) {
-      if (pendingIds.has(d)) return true;
-      if (calcs.has(d) && calcHit(d, new Set())) return true;
+      if (ids.has(d)) return true;
+      if (calcs.has(d) && calcHit(d, ids, new Set())) return true;
     }
     return false;
   }
-  function calcHit(id, seen) {
+  function calcHit(id, ids, seen) {
     if (seen.has(id)) return false;
     seen.add(id);
-    for (const i of calcs.get(id).inputs) { if (pendingIds.has(i)) return true; if (calcs.has(i) && calcHit(i, seen)) return true; }
+    for (const i of calcs.get(id).inputs) { if (ids.has(i)) return true; if (calcs.has(i) && calcHit(i, ids, seen)) return true; }
     return false;
   }
 
@@ -173,6 +212,7 @@
   function runDraw(name, el, entry) {
     const d = draws.get(name);
     tracking = new Set();
+    ranAgain(entry);
     try {
       if (typeof d.spec === "function") d.spec(el);
       else {
@@ -180,7 +220,7 @@
         if (d.spec.update) d.spec.update(el, entry.made);
       }
     } catch (e) {
-      errors.push({ what: `the drawing ${name} threw: ${e && e.message ? e.message : e}`, where: withLine(whereOf(el), e) });
+      threw(entry, `the drawing ${name} threw: ${e && e.message ? e.message : e}`, withLine(whereOf(el), e));
       if (typeof d.spec === "object" && entry.mounted) { try { d.spec.unmount && d.spec.unmount(el, entry.made); } catch {} entry.mounted = false; }
     } finally {
       entry.deps = tracking;
@@ -205,25 +245,33 @@
     again = false;
     try {
       const anyData = pendingAll || pendingIds.size > 0;
-      if (anyData) for (const fn of onDataFns) { try { fn(); } catch (e) { errors.push({ what: `dash.onData threw: ${e && e.message ? e.message : e}`, where: withLine("dash.onData", e) }); } }
+      if (anyData) for (const fn of onDataFns) { ranAgain(fn); try { fn(); } catch (e) { threw(fn, `dash.onData threw: ${e && e.message ? e.message : e}`, withLine("dash.onData", e)); } }
+      // What this run draws for. A filter set, or a drawing asked for, from inside a drawing waits for the next run.
+      const all = pendingAll, ids = new Set(pendingIds), names = new Set(pendingNames);
+      pendingIds.clear(); pendingNames.clear(); pendingAll = false;
+      drawing = true;
       for (const [name, d] of draws) {
         const els = drawEls(name);
         const live = new Set(els);
         for (const [el, entry] of d.els) if (!live.has(el) || !el.isConnected) {
           if (typeof d.spec === "object" && entry.mounted) try { d.spec.unmount && d.spec.unmount(el, entry.made); } catch {}
           d.els.delete(el);
+          ranAgain(entry);
           ro && ro.unobserve(el);
         }
         for (const el of els) {
           let entry = d.els.get(el);
           const fresh = !entry;
           if (fresh) { entry = { made: undefined, mounted: false, deps: new Set(), width: -1 }; d.els.set(el, entry); ro && ro.observe(el); }
-          if (fresh || pendingNames.has(name) || depsHit(entry.deps)) runDraw(name, el, entry);
+          if (fresh || all || names.has(name) || depsHit(entry.deps, ids)) runDraw(name, el, entry);
         }
       }
-      pendingIds.clear(); pendingNames.clear(); pendingAll = false;
+      drawing = false;
       afterDraw();
-    } finally { flushing = false; }
+    } finally { flushing = drawing = false; }
+    selfRuns = pendingAll || pendingNames.size ? selfRuns + 1 : 0;
+    ranAgain(draws);
+    if (selfRuns > 20) { threw(draws, "the drawings keep changing the filters or asking each other to draw, and were stopped", "the page's drawings"); pendingAll = again = false; pendingNames.clear(); selfRuns = 0; }
     if (again) schedule();
     settleSoon();
   }
@@ -307,7 +355,7 @@
       if (!visible(el)) continue;
       const known = datasets[src] || calcs.has(src);
       if (known && !requested.has(src) && datasets[src]) request(src);
-      const r = known ? (calcs.has(src) ? calcResult(src, []) : results.get(src)) : null;
+      const r = known ? (calcs.has(src) ? calcResult(src) : results.get(src)) : null;
       let state = null;
       if (r) {
         if (r.status === "loading") state = "loading";
@@ -332,7 +380,9 @@
   // ---------------------------------------------------------------- params and links
 
   const okValue = (v) => v === null || ["string", "number", "boolean"].includes(typeof v) && (typeof v !== "string" || !/[\n\r]/.test(v));
-  function params() { return { ...defaults, ...setVals }; }
+  // Lists are copied both ways: the page may change the one it got without changing the filter.
+  const copyOf = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.slice() : v]));
+  function params() { if (reading) reading.filters = true; return copyOf({ ...defaults, ...setVals }); }
   function setParams(obj) {
     if (!obj || typeof obj !== "object") return;
     const changedNames = [];
@@ -340,25 +390,44 @@
       if (v === null || v === undefined) { if (k in setVals) { delete setVals[k]; changedNames.push(k); } continue; }
       const ok = okValue(v) || (Array.isArray(v) && v.every(okValue));
       if (!ok) continue;
-      if (JSON.stringify(setVals[k]) !== JSON.stringify(v)) { setVals[k] = v; changedNames.push(k); }
+      if (JSON.stringify(setVals[k]) !== JSON.stringify(v)) { setVals[k] = Array.isArray(v) ? v.slice() : v; changedNames.push(k); }
     }
     if (!changedNames.length) return;
     post({ t: "params", params: setVals, names: changedNames });
+    holdStatic();
     rerunAll();
   }
-  function resetParams() { const names = Object.keys(setVals); setVals = {}; post({ t: "params", params: {}, names }); rerunAll(); }
+  function resetParams() { const names = Object.keys(setVals); setVals = {}; post({ t: "params", params: {}, names }); holdStatic(); rerunAll(); }
+
+  // A downloaded copy has each source's rows for the filters it was saved with (INIT.filters: the names each source
+  // uses). With another value the source says so, as a source that didn't load does, until the value is back.
+  const savedWith = copyOf({ ...defaults, ...setVals });
+  const held = new Set();
+  function holdStatic() {
+    if (!STATIC) return;
+    const now = { ...defaults, ...setVals };
+    for (const [id, names] of Object.entries(INIT.filters || {})) {
+      const off = names.filter((n) => JSON.stringify(now[n] ?? null) !== JSON.stringify(savedWith[n] ?? null));
+      if (off.length) {
+        held.add(id);
+        receive(id, { status: "loading" });
+        results.set(id, { status: "error", data: [], columns: [], message: `this copy was saved with ${off.map((n) => `${n}: ${[].concat(savedWith[n] ?? "none").join(", ")}`).join(", ")}; other values need the dashboard itself`, refreshing: false, truncated: false });
+      } else if (held.delete(id)) { results.delete(id); const raw = (INIT.results || {})[id]; if (raw) receive(id, raw); }
+    }
+  }
 
   // ---------------------------------------------------------------- the dash object
 
   const dash = {
     data,
-    onData(fn) { if (typeof fn === "function") { onDataFns.push(fn); if (started) rerunAll(); } },
+    onData(fn) { if (typeof fn === "function") { onDataFns.push(fn); if (started && !drawing) rerunAll(); } },
     calc(id, spec = {}) {
       if (!spec || typeof spec.fn !== "function") throw new Error(`dash.calc('${id}') needs fn`);
       const inputs = Array.isArray(spec.inputs) ? spec.inputs.map(String) : [];
-      calcs.set(String(id), { inputs, fn: spec.fn, title: spec.title || String(id), description: spec.description || "", key: null, cache: null });
+      calcs.set(String(id), { inputs, fn: spec.fn, title: spec.title || String(id), description: spec.description || "", key: null, cache: null, filters: null, reads: [] });
+      ranAgain(`calc ${id}`);
       for (const i of inputs) if (datasets[i]) request(i);
-      if (started) rerunAll();
+      if (started && !drawing) rerunAll();
     },
     loader(id, spec = {}) {
       if (!spec || typeof spec.fn !== "function") throw new Error(`dash.loader('${id}') needs fn`);
@@ -370,12 +439,13 @@
       if (spec === undefined) { pendingNames.add(name); schedule(); return; }
       if (typeof spec !== "function" && !(spec && typeof spec === "object")) throw new Error(`dash.draw('${name}') takes a function or {mount, update, unmount}`);
       const old = draws.get(name);
-      if (old) for (const [el, entry] of old.els) if (typeof old.spec === "object" && entry.mounted) try { old.spec.unmount && old.spec.unmount(el, entry.made); } catch {}
+      if (old) for (const [el, entry] of old.els) { ranAgain(entry); if (typeof old.spec === "object" && entry.mounted) try { old.spec.unmount && old.spec.unmount(el, entry.made); } catch {} }
       draws.set(name, { spec, els: new Map() });
       if (started) { pendingNames.add(name); schedule(); }
     },
     colors: Array.from({ length: 8 }, (_, i) => `var(--dash-chart-${i + 1})`),
     refresh(id) {
+      if (STATIC) return;
       const ids = id == null ? [...requested] : [String(id)];
       for (const i of ids) { const r = results.get(i); if (r && r.status === "ok") results.set(i, { ...r, refreshing: true }); }
       post({ t: "refresh", ids });
@@ -501,7 +571,7 @@
       const src = sourceOf(el);
       if (!datasets[src] && !calcs.has(src)) { out.push({ where: whereOf(el), problem: `data-source="${src}" names no dataset or calc`, source: src }); continue; }
       if (el.tagName === "TABLE") continue;
-      const r = calcs.has(src) ? calcResult(src, []) : results.get(src);
+      const r = calcs.has(src) ? calcResult(src) : results.get(src);
       if (!r || r.status !== "ok") continue;
       const field = el.getAttribute("data-field");
       const shown = el.textContent.replace(/\s+/g, " ").trim();
@@ -524,7 +594,7 @@
       if (++cells > 400) break;
       const c = tableCells.get(td);
       if (!c) continue;
-      const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source, []) : results.get(c.source));
+      const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
       const row = rows[c.row];
       if (!row) continue;
       const shown = td.textContent.replace(/\s+/g, " ").trim();
@@ -566,6 +636,7 @@
     for (const id of requested) {
       const r = results.get(id);
       sources[id] = { status: r ? r.status : "loading", rows: r && Array.isArray(r.data) ? r.data.length : r && r.status === "ok" ? 1 : 0, ...(r && r.message ? { message: r.message } : {}), ...(r && r.value !== undefined && !(r.data && r.data.length) ? { value: true } : {}) };
+      if (r && r.status === "ok" && r.value !== undefined && !loaders.has(id) && !valueRead.has(id)) problems.push({ what: `the source ${id} came back as a value, not rows, and nothing reads it: make rows of it with dash.loader('${id}', {fn})`, where: `datasets/${id}` });
       if (r && r.status === "error") problems.push({ what: `the source ${id} didn't load: ${r.message || "no message"}`, where: `datasets/${id}` });
     }
     for (const [id, c] of calcs) { sources[id] = sources[id] || { status: c.cache ? c.cache.status : "unused", calc: true, ...(c.cache && c.cache.message ? { message: c.cache.message } : {}) }; }
@@ -575,7 +646,7 @@
     try { for (const e of (window.__oaFormatChecks ? window.__oaFormatChecks() : [])) problems.push({ what: e.what, where: e.where }); } catch {}
     const st = state || (loadingIds.length ? "still_loading" : problems.length ? "failed" : "passed");
     const check = { state: st, page: dedupe(problems).slice(0, 60), at, ...(loadingIds.length ? { loading: loadingIds } : {}) };
-    const runs = st === "passed" ? null : { sources, errors: dedupe(errors).slice(0, 40), marks: marks.slice(0, 60), at };
+    const runs = st === "passed" ? null : { sources, errors: dedupe(errors).slice(0, 40).map(({ what, where }) => ({ what, where })), marks: marks.slice(0, 60), at };
     const pg = pageHtml();
     const filters = {};
     for (const [k, v] of Object.entries(setVals)) if (JSON.stringify(v) !== JSON.stringify(defaults[k])) filters[k] = v;
@@ -602,7 +673,7 @@
 
   function calcList() {
     return [...calcs].map(([id, c]) => {
-      const r = calcResult(id, []);
+      const r = calcResult(id);
       // how the page shows it (34%, $1.2k), from the first figure that marks this calc alone
       let shown = null;
       for (const el of document.querySelectorAll(`#dash-root [data-source="${cssEsc(id)}"]:not([data-field])`)) {
@@ -641,14 +712,14 @@
     const base = { elId: idEl ? idEl.id : null, text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
     if (el.tagName === "TD" && tableCells.has(el)) {
       const c = tableCells.get(el);
-      const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source, []) : results.get(c.source));
+      const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
       const raw = rows[c.row] && rows[c.row][c.field];
       return { ...base, kind: "cell", source: c.source, field: c.field, row: c.row, key: c.key, value: valueText(raw), shown: base.text, ...(rows[c.row] && !agrees(base.text, raw) ? { off: true } : {}) };
     }
     const src = sourceOf(el);
     if (src && isFigure(el)) {
       const field = el.getAttribute("data-field");
-      const r = calcs.has(src) ? calcResult(src, []) : results.get(src);
+      const r = calcs.has(src) ? calcResult(src) : results.get(src);
       let value = base.text, row = null, key = null, off = false;
       if (r && r.status === "ok") {
         if (field) { const rows = rowsOf(r); row = rowIndex(el, rows); if (row >= 0 && field in rows[row]) { value = valueText(rows[row][field]); off = !!base.text && !agrees(base.text, rows[row][field]); } }
@@ -908,7 +979,7 @@
     if (!m || m.oa !== "dash") return;
     switch (m.t) {
       case "data": for (const [id, raw] of Object.entries(m.results || {})) receive(id, raw); break;
-      case "params": setVals = { ...(m.params || {}) }; rerunAll(); break;
+      case "params": setVals = copyOf(m.params || {}); rerunAll(); break;
       case "mode": setMode(m.mode); break;
       case "look": setLook(m.css, m.theme); setTimeout(() => threadMarks(pins), 50); break;
       case "clear": select(null, { quiet: true }); break;

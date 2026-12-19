@@ -12,10 +12,10 @@ const D3 = path.join(ROOT, "viewer", "dash-d3.js");
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const ok = (rows, columns) => ({ status: "ok", rows, columns: columns || Object.keys(rows[0] || {}) });
 
-function page(html, { datasets = { sales: {}, people: {} }, params = {}, defaults = {}, scripts = [] } = {}) {
+function page(html, { datasets = { sales: {}, people: {} }, params = {}, defaults = {}, scripts = [], ...more } = {}) {
   const dom = makeWindow({
     html,
-    init: { datasets: Object.fromEntries(Object.keys(datasets).map((k) => [k, { title: k }])), defaults, params, user: "you", theme: "light", mode: "select", scripts },
+    init: { datasets: Object.fromEntries(Object.keys(datasets).map((k) => [k, { title: k }])), defaults, params, user: "you", theme: "light", mode: "select", scripts, ...more },
   });
   dom.load(D3);
   dom.load(RUNTIME);
@@ -199,4 +199,130 @@ test("a throw inside a drawing or a calc names its line in index.html, from the 
   const all = lastReport(dom).check.page.map((e) => `${e.what} @ ${e.where}`).join("\n");
   assert.match(all, /the drawing box threw: .* @ data-draw="box" in #box-card, index\.html line 43/);
   assert.match(all, /the calc total threw: .* @ dash\.calc\('total'\), index\.html line 41/);
+});
+
+test("a calc that reads the filters runs again when they change, one that doesn't keeps its value", async () => {
+  const dom = page(`<b id="t" data-draw="t" data-source="total"></b><b id="d" data-draw="d" data-source="double"></b>`, { defaults: { region: "EMEA" } });
+  dom.run(`
+    window.ran = { all: 0, total: 0, people: 0 };
+    dash.calc('all', { inputs: ['sales'], fn: (rows) => { ran.all++; return rows.length; } });
+    dash.calc('total', { inputs: ['sales'], fn: (rows) => { ran.total++; return rows.filter((r) => r.region === dash.params().region).reduce((s, r) => s + r.amount, 0); } });
+    dash.calc('double', { inputs: ['total'], fn: (t) => t * 2 });
+    dash.calc('heads', { inputs: [], fn: () => { ran.people++; return dash.data('people').data.length; } });
+    const show = (id) => (el) => { dash.data('all'); window.heads = dash.data('heads').data; const r = dash.data(id); el.textContent = r.status === 'ok' ? String(r.data) : r.status; };
+    dash.draw('t', show('total')); dash.draw('d', show('double'));
+  `);
+  await tick();
+  dom.win.send({ t: "data", results: { sales: ok([{ region: "EMEA", amount: 100 }, { region: "APAC", amount: 7 }]), people: ok([{ n: 1 }, { n: 2 }]) } });
+  await tick(40);
+  const shows = () => ["t", "d"].map((id) => dom.document.getElementById(id).textContent);
+  assert.deepEqual(shows(), ["100", "200"]);
+  assert.equal(dom.win.heads, 2, "a source read without being named in inputs counts too");
+  const before = plain(dom.win.ran);
+  dom.run(`dash.setParams({ region: "APAC" })`);
+  await tick(40);
+  assert.deepEqual(shows(), ["7", "14"]);
+  assert.deepEqual(plain(dom.win.ran), { ...before, total: before.total + 1 }, "only what reads the filters ran again, and once");
+});
+
+test("a source that was cut, or is loading again, says so through a calc and a loader", async () => {
+  const dom = page(`<b data-draw="x" data-source="sum"></b>`);
+  dom.run(`dash.loader('people', { fn: ({ answer }) => answer.map((r) => ({ ...r })) }); dash.calc('sum', { inputs: ['sales'], fn: (r) => r.length }); dash.draw('x', () => { const s = dash.data('sum'), p = dash.data('people'); window.seen = [s.truncated, s.refreshing, p.truncated]; });`);
+  await tick();
+  dom.win.send({ t: "data", results: { sales: { ...ok([{ a: 1 }]), truncated: true }, people: { ...ok([{ a: 1 }]), truncated: true } } });
+  await tick(40);
+  assert.deepEqual(plain(dom.win.seen), [true, false, true]);
+  dom.run(`dash.refresh('sales')`);
+  await tick(40);
+  assert.deepEqual(plain(dom.win.seen), [true, true, true]);
+});
+
+test("a loader still working on an older answer doesn't replace the newer one, nor an error after it", async () => {
+  const dom = page(`<b data-draw="x" data-source="sales"></b>`);
+  dom.run(`window.go = {}; dash.loader('sales', { fn: async ({ answer }) => { await new Promise((r) => { go[answer.r] = r; }); if (answer.r === 'bad') throw new Error('late'); return [{ r: answer.r }]; } }); dash.draw('x', () => { const r = dash.data('sales'); window.seen = r.status + ':' + (r.data[0] ? r.data[0].r : ''); });`);
+  await tick();
+  const send = (r) => dom.win.send({ t: "data", results: { sales: { status: "ok", rows: [], columns: [], value: { r } } } });
+  for (const r of ["A", "bad", "B"]) { send(r); await tick(); }
+  dom.win.go.B(); await tick(40);
+  assert.equal(dom.win.seen, "ok:B");
+  dom.win.go.A(); dom.win.go.bad(); await tick(40);
+  assert.equal(dom.win.seen, "ok:B");
+  send("C"); await tick();
+  dom.win.send({ t: "data", results: { sales: { status: "error", message: "refused" } } }); await tick(40);
+  dom.win.go.C(); await tick(40);
+  assert.match(dom.win.seen, /^error/);
+});
+
+test("a filter set inside a drawing reaches the drawings that already ran, and drawings that chase each other stop", async () => {
+  const dom = page(`<p id="k" data-draw="k"></p><p id="f" data-draw="f"></p>`, { defaults: { country: "NL", city: "Utrecht" } });
+  dom.run(`const C = { NL: 'Utrecht', FR: 'Paris' }; dash.draw('k', (el) => { el.textContent = dash.params().city; }); dash.draw('f', (el) => { const p = dash.params(); if (p.city !== C[p.country]) dash.setParams({ city: C[p.country] }); el.textContent = dash.params().city; });`);
+  await tick();
+  dom.run(`dash.setParams({ country: 'FR' })`);
+  await tick(60);
+  assert.deepEqual(["k", "f"].map((id) => dom.document.getElementById(id).textContent), ["Paris", "Paris"]);
+  const loop = page(`<p data-draw="a"></p><p data-draw="b"></p>`);
+  loop.run(`window.n = 0; dash.draw('a', () => { n++; dash.setParams({ x: 1 }); }); dash.draw('b', () => { dash.setParams({ x: 2 }); });`);
+  await tick(900);
+  assert.ok(loop.win.n < 60, `${loop.win.n} runs`);
+  assert.match(lastReport(loop).check.page.map((p) => p.what).join(), /drawings keep changing the filters/);
+});
+
+test("a list from dash.params() is the page's own copy: changing it, then setting it, works, and so does Reset", async () => {
+  const dom = page(`<p id="p" data-draw="h"></p>`, { defaults: { regions: ["EMEA"] } });
+  dom.run(`window.pick = (v) => { const s = dash.params().regions; s.push(v); dash.setParams({ regions: s }); s.push('later'); }; dash.draw('h', (el) => { el.textContent = dash.params().regions.join('+'); });`);
+  await tick();
+  const text = () => dom.document.getElementById("p").textContent;
+  dom.run(`pick('APAC')`); await tick(40);
+  assert.equal(text(), "EMEA+APAC");
+  dom.run(`pick('LATAM')`); await tick(40);
+  assert.equal(text(), "EMEA+APAC+LATAM");
+  assert.equal(sent(dom, "params").length, 2);
+  dom.run(`dash.resetParams()`); await tick(40);
+  assert.equal(text(), "EMEA");
+});
+
+test("what threw is a problem only until it runs again without throwing", async () => {
+  const dom = page(`<p data-draw="k" data-source="sales"></p><p data-draw="l" data-source="people"></p>`);
+  dom.run(`
+    dash.onData(() => { if (dash.data('sales').status === 'ok' && !dash.data('sales').data.length) throw new Error('on data'); });
+    dash.calc('first', { inputs: ['sales'], fn: (r) => r[0].n });
+    dash.loader('people', { fn: ({ answer }) => [{ n: answer[0].n.length }] });
+    dash.draw('k', (el) => { dash.data('first'); const r = dash.data('sales'); if (r.status === 'ok') el.textContent = r.data[0].n; });
+    dash.draw('l', () => { dash.data('people'); });`);
+  await tick();
+  const go = async (rows, people) => { dom.win.send({ t: "data", results: { sales: ok(rows), people: ok(people) } }); dom.win.send({ t: "report" }); await tick(700); const r = lastReport(dom); return [r.check.state, r.check.page.map((p) => p.what.replace(/ threw.*| didn't load.*/, "")).sort(), r.runs && r.runs.errors.every((e) => Object.keys(e).sort().join() === "what,where")]; };
+  assert.deepEqual(await go([{ n: 1 }], [{ n: "ab" }]), ["passed", [], null]);
+  assert.deepEqual(await go([], [{ n: null }]), ["failed", ["dash.onData", "the calc first", "the drawing k", "the loader of people", "the source people"], true]);
+  assert.deepEqual(await go([{ n: 1 }], [{ n: "ab" }]), ["passed", [], null]);
+});
+
+test("a source that came back as a value nobody reads is said; a loader or a page that reads it is fine", async () => {
+  const run = async (js) => {
+    const dom = page(`<p data-draw="x"></p>`);
+    dom.run(js);
+    await tick();
+    dom.win.send({ t: "data", results: { sales: { status: "ok", rows: [], columns: [], value: "a text" } } });
+    await tick(600);
+    return lastReport(dom).check.page.map((p) => p.what);
+  };
+  assert.match((await run(`dash.draw('x', (el) => { el.textContent = dash.data('sales').data.length + ' rows'; });`)).join(), /^the source sales came back as a value, not rows/);
+  assert.deepEqual(await run(`dash.draw('x', (el) => { el.textContent = dash.data('sales').value || ''; });`), []);
+  assert.deepEqual(await run(`dash.loader('sales', { fn: ({ answer }) => [{ answer }] }); dash.draw('x', (el) => { el.textContent = dash.data('sales').data.length; });`), []);
+});
+
+test("a downloaded copy: a source fed by a filter says which value it was saved with when another is picked", async () => {
+  const dom = page(`<p id="p" data-draw="h" data-source="sales"></p><p id="q" data-draw="q" data-source="people"></p>`, { defaults: { region: "EMEA", note: "a" }, static: true, results: { sales: ok([{ n: 10 }]), people: ok([{ n: 3 }]) }, filters: { sales: ["region"], people: [] } });
+  dom.run(`const show = (id) => (el) => { const r = dash.data(id); el.textContent = dash.params().region + ': ' + (r.status === 'ok' ? r.data[0].n : r.message); }; dash.draw('h', show('sales')); dash.draw('q', show('people'));`);
+  await tick(50);
+  const text = (id) => dom.document.getElementById(id).textContent;
+  assert.equal(text("p"), "EMEA: 10");
+  dom.run(`dash.setParams({ region: 'APAC' })`); await tick(50);
+  assert.match(text("p"), /^APAC: this copy was saved with region: EMEA/);
+  assert.equal(text("q"), "APAC: 3", "a source that doesn't use it keeps its rows");
+  dom.run(`dash.setParams({ note: 'b', region: 'EMEA' })`); await tick(50);
+  assert.equal(text("p"), "EMEA: 10");
+  dom.run(`dash.setParams({ region: 'APAC' })`); await tick(50);
+  dom.run(`dash.resetParams(); dash.refresh()`); await tick(50);
+  assert.equal(text("p"), "EMEA: 10");
+  assert.equal(dom.document.getElementById("p").hasAttribute("data-dash-source-state"), false);
 });
