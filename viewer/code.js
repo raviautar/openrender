@@ -542,8 +542,8 @@ export async function startCode(A, ctx = {}) {
   // The file holds the code only: said when the render keeps files.
   async function filesStay() {
     if (!K1().runs) return;
-    const n = keptCount((await runtimeInfo(A.id)).files);
-    if (n) toast(`The ${many(n, "file")} it keeps ${n === 1 ? "isn't" : "aren't"} in it. Find ${n === 1 ? "it" : "them"} in Details, Storage.`, { ms: 6000 });
+    const f = (await runtimeInfo(A.id)).files, n = keptCount(f);
+    if (n) toast(`The ${many(n, "file")} it keeps ${n === 1 ? "isn't" : "aren't"} in it.${f.personal ? ` Find ${n === 1 ? "it" : "them"} in Details, Storage.` : ""}`, { ms: 6000 });
   }
   function exportItems() {
     const ext = extOf(S.c.kind, S.c.language);

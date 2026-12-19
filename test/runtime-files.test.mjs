@@ -627,3 +627,63 @@ test("a shared server says no in words; Details' storage shows Files", async (t)
   assert.ok(parts.find((p) => p.label === "Files").bytes > 5000);
   assert.deepEqual(parts.map((p) => p.label).filter((l) => /Files|Saved/.test(l)), ["Saved data", "Files"]);
 });
+
+// ---------- after a fresh read
+
+test("a copy opened while it is being made keeps every file", async (t) => {
+  const s = await setup(t, {}), id = await s.make();
+  for (let i = 0; i < 40; i++) await s.add(id, `a${i}`, bytes(50 + i, i + 1), { scope: "shared" });
+  const old = new Date(Date.now() - 2 * HOUR);
+  for (const n of s.ls(id, "blobs")) fs.utimesSync(s.dir(id, "blobs", n), old, old);
+  const link = fs.promises.link;
+  let looked = 0;
+  // Somebody opens the copy as soon as its folder is there.
+  fs.promises.link = async (a, b) => { const r = await link(a, b); if (b.includes(`${path.sep}blobs${path.sep}`) && looked++ === 20) { const to = b.split(path.sep).at(-5); await s.all(to); } return r; };
+  t.after(() => { fs.promises.link = link; });
+  const c = await s.req("POST", `/api/artifacts/${id}/duplicate`);
+  assert.ok(looked > 20);
+  assert.equal(c.files.copied, 40);
+  assert.equal((await s.all(c.id)).files.length, 40);
+});
+
+test("what an agent or the person adds doesn't hang on what the render may do", async (t) => {
+  const s = await setup(t), id = await s.make();
+  await s.allow(id); await s.allow(id, "claude");
+  const p = `/api/artifacts/${id}/runtime/files?`, one = slow(s, `${p}name=a.txt&as=agent&agent=Claude`), two = slow(s, `${p}name=b.txt&hash=${await s.hash(id)}`);
+  one.req.write("aa"); two.req.write("bb");
+  await until(() => s.ls(id, "in").length === 2);
+  assert.equal((await s.req("DELETE", `/api/artifacts/${id}/runtime/allow`, {})).status, 200);
+  await wait(30);
+  one.req.end("a");
+  assert.equal((await one.answer).status, 201);
+  const r = await two.answer.catch(() => ({ status: 0 }));
+  assert.notEqual(r.status, 201);
+});
+
+test("deleting all goes by the list the person saw", async (t) => {
+  const s = await setup(t), id = await s.make(), seen = (l) => `${l.files.length}.${l.files[0]?.id || ""}`;
+  await s.add(id, "a", bytes(5)); await s.add(id, "b", bytes(6));
+  const l = await s.all(id);
+  await wait(5);
+  await s.add(id, "late", bytes(7));
+  const no = await s.f(id, "DELETE", "", { scope: "all", seen: seen(l) });
+  assert.deepEqual([no.status, no.code], [409, "changed"]);
+  assert.match(no.error, /The files changed while you were looking\. Nothing was deleted\./);
+  assert.equal((await s.all(id)).files.length, 3);
+  assert.equal((await s.f(id, "DELETE", "", { scope: "all", seen: seen(await s.all(id)) })).cleared, 3);
+});
+
+test("a disk that tells time in whole seconds: what was just added or deleted is seen", async (t) => {
+  const s = await setup(t), id = await s.make(), stat = fs.statSync;
+  fs.statSync = (f, o) => { const r = stat(f, o); if (r && String(f).includes(".runtime") && r.isDirectory()) r.mtimeMs = 1000; return r; };
+  t.after(() => { fs.statSync = stat; });
+  const a = await s.add(id, "a", bytes(5));
+  assert.equal((await s.all(id)).files.length, 1);
+  const b = await s.add(id, "b", bytes(6));
+  assert.deepEqual((await s.all(id)).files.map((x) => x.name).sort(), ["a", "b"]);
+  assert.equal((await s.f(id, "DELETE", `/${b.id}`)).deleted, true);
+  assert.equal((await s.f(id, "DELETE", `/${a.id}`, { keep: 1, set: "abcdefgh" })).deleted, true);
+  assert.equal((await s.all(id)).files.length, 0);
+  assert.equal((await s.f(id, "PUT", "", {}, { restore: true })).back, 1);
+  assert.equal((await s.all(id)).files.length, 1);
+});

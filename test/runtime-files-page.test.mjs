@@ -393,13 +393,13 @@ async function details(t, fill, opts = {}) {
 
 test("Details lists every file with its kind, size, who and when, and what room is left", async (t) => {
   const { d, rows, s } = await details(t, (s) => {
-    s.put("Lunch 4 May.jpg", { type: "image/jpeg", size: 2.1 * MB, preview: new Blob(["x"]) });
-    s.put("prices.csv", { type: "text/csv", size: 14 * 1024, shared: true, by: "agent" });
     s.put("theirs.pdf", { type: "application/pdf", size: 3 * MB, by: "visitor" });
+    s.put("prices.csv", { type: "text/csv", size: 14 * 1024, shared: true, by: "agent" });
+    s.put("Lunch 4 May.jpg", { type: "image/jpeg", size: 2.1 * MB, preview: new Blob(["x"]) });
   });
   assert.match(flat(d), /^Files this render keeps ?3 files, 5\.1 MB of 1 GB\. This computer has 11 GB free\./);
   assert.deepEqual(rows().map((r) => flat(r.querySelector("small"))), ["JPEG, 2.1 MB · You, May 4", "CSV, 14 KB · Shared · Claude, May 4", "PDF, 3 MB · Visitor, May 4"]);
-  const id = [...s.files.keys()][0], [a] = d.querySelectorAll("a[download]");
+  const id = [...s.files.keys()].at(-1), [a] = d.querySelectorAll("a[download]");
   assert.equal(a.getAttribute("href"), `/api/artifacts/${s.id}/runtime/files/${id}`);
   assert.equal(a.getAttribute("aria-label"), "Download Lunch 4 May.jpg");
   assert.equal(d.querySelectorAll("img").length, 1, "a picture only where there is one");
@@ -535,14 +535,49 @@ test("a copy says which files came along", async () => {
   assert.equal(copiedWords({ copied: 0, left: 2 }), "The 2 files it keeps stay with the original.");
 });
 
+test("Delete all asks about the files there are now, and deletes only those", async (t) => {
+  const { s, d, said, done } = await details(t, (s) => { s.put("a.txt"); s.put("b.txt"); });
+  s.put("late.txt", { by: "visitor" });
+  page.reply = () => "no";
+  press(d.querySelector('[data-do="all"]'));
+  await until(() => page.dialogs.length === 2);
+  assert.match(flat(page.dialogs.at(-1)), /Delete all 3 files\?/);
+  await done();
+  page.reply = (el) => { if (/Delete all/.test(el.textContent)) s.put("later.txt"); return "yes"; };
+  press(d.querySelector('[data-do="all"]'));
+  await until(() => /Nothing was deleted/.test(said()));
+  assert.equal(s.files.size, 4);
+  assert.match(flat(d), /later\.txt/, "the list shows what came in");
+});
+
+test("a render deleted while a file goes up is said so", async (t) => {
+  const { s, files } = await setup(t);
+  s.deleted = true;
+  assert.equal(await words(files.add(text("a"))), "This render was deleted.");
+});
+
+test("a file that can't be read is named; a server away for a moment is tried again", async (t) => {
+  const { s, files } = await setup(t), folder = text("Holiday");
+  s.away = 1;
+  assert.equal((await files.add(text("b.txt"))).name, "b.txt");
+  s.away = 99;
+  assert.match(await words(files.add(text("c.txt"))), /^c\.txt wasn't kept: OpenRender isn't answering\. Is it still running\?$/);
+  s.away = 0;
+  const { whyNotRead } = await import("../viewer/render-files.js");
+  folder.slice = () => ({ arrayBuffer: async () => { throw new DOMException("x", "NotFoundError"); } });
+  assert.match(await whyNotRead(folder), /^Holiday can't be read\. A folder can't be kept, and a file that was moved has to be picked again\.$/);
+  assert.equal(await whyNotRead(text("d")), null);
+});
+
 // ---------- the skill's two examples, as they are written there
 
 const SKILL = fs.readFileSync(path.join(ROOT, "skills", "render-runtime", "SKILL.md"), "utf8");
-const example = (title) => SKILL.slice(SKILL.indexOf(`### ${title}`)).match(/```html\n([\s\S]*?)```/)[1];
+const EXAMPLES = fs.readFileSync(path.join(ROOT, "skills", "render-runtime", "examples.md"), "utf8");
+const example = (title) => EXAMPLES.slice(EXAMPLES.indexOf(`## ${title}`)).match(/```html\n([\s\S]*?)```/)[1];
 async function runExample(t, title, state = {}, server = null) {
   const s = useServer(server || Object.assign(new FakeServer(`e${++n}`), { allowed: false, ...state }));
   const html = example(title), script = html.match(/<script>([\s\S]*)<\/script>/)[1];
-  const f = await openFrame(s.id, { window: { html: html.replace(/^<!doctype html>|<(title|style|script)>[\s\S]*?<\/\1>/g, "") }, save: async () => true });
+  const f = await openFrame(s.id, { hash: s.hash, window: { html: html.replace(/^<!doctype html>|<(title|style|script)>[\s\S]*?<\/\1>/g, "") }, save: async () => true });
   t.after(() => f.rt.detach());
   f.win.claude.complete = async (q, o) => { s.asked = (s.asked || 0) + 1; if (s.claudeSays instanceof Error) throw s.claudeSays; const name = o.files[0].name; return { shop: `Shop of ${name}`, date: "2026-05-04", total: 12.5 }; };
   f.run(script, title);
@@ -603,6 +638,33 @@ test("the skill's receipt tracker says how many are kept, shows them after a yes
   await again.has("sum", /^2 kept/);
   again.click(again.$("show"));
   await again.has("list", /a\.jpg: not read yet/);
+});
+
+test("the skill's receipt tracker: photos picked together are kept though the render is edited, and the rest can be read later", async (t) => {
+  let free;
+  const r = await runExample(t, "A receipt tracker", { allowed: true, hold: new Promise((f) => { free = f; }) }), { s, $, has } = r;
+  const photos = Array.from({ length: 6 }, (_, i) => pic(`p${i}.jpg`));
+  await r.pick(...photos);
+  r.click($("add"));
+  await until(() => s.seen("POST", /files\?/).length === 2);
+  s.hash = "h2";
+  r.rt.detach();
+  const next = await runExample(t, "A receipt tracker", {}, s);
+  free();
+  await until(() => s.files.size === 6);
+  assert.deepEqual(page.toasts(), []);
+  next.rt.onEvent({ type: "runtime", id: s.id, change: "files", scope: "personal" });
+  await next.has("list", /p0\.jpg: not read yet/);
+  // Claude takes ten a minute: what it didn't get to has one button.
+  let asked = 0;
+  next.f = next.win.claude.complete;
+  next.win.claude.complete = async (q, o) => { if (++asked > 4) throw Object.assign(new Error("This render is asking Claude too often. Wait a minute."), { code: "rate" }); return { shop: "S", date: "2026-05-04", total: asked === 1 ? "12,50" : 2 }; };
+  assert.equal(next.$("rest").textContent, "Read the 6 new ones");
+  next.click(next.$("rest"));
+  await next.has("say", /too often/);
+  await until(() => next.$("rest").textContent === "Read the 2 new ones");
+  assert.equal(next.$("rest").hidden, false);
+  await next.has("sum", /^Total 6\.00$/);
 });
 
 test("the skill's file drop: from empty, a drop with one too big, a CSV opened, saved, deleted, another's file", async (t) => {

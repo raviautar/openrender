@@ -67,7 +67,10 @@ export async function openFiles({ id, changed = () => {} }) {
       say(done);
       (focus?.() || d.querySelector("#oa-files-title")).focus();
       changed();
-    } catch (e) { say(e.message, true); } finally { busy = false; d.setAttribute("aria-busy", "false"); }
+    } catch (e) {
+      if (e.code === "changed") try { L = await callJson(id, "GET", "/files?scope=all"); draw(); } catch {}
+      say(e.message, true);
+    } finally { busy = false; d.setAttribute("aria-busy", "false"); }
   }
   const sure = (title, text) => confirmDialog({ title, body: text, confirm: "Delete", danger: true });
 
@@ -93,9 +96,12 @@ export async function openFiles({ id, changed = () => {} }) {
         return r.deleted === false ? `${name} was gone already.` : `Deleted ${name}.`;
       }, () => { const all = body.querySelectorAll('[data-do="one"]'); return all[Math.min(nth, all.length - 1)]; });
       case "all": return void act(async () => {
+        L = await callJson(id, "GET", "/files?scope=all");      // others may have added some since it was drawn
+        draw();
         const n = L.files.length;
+        if (!n) return "No files are kept any more.";
         if (!(await sure(n === 1 ? "Delete the file it keeps?" : `Delete all ${many(n, "file")}?`, "Yours, the shared ones and those visitors keep for themselves. This can't be undone."))) return null;
-        const r = await callJson(id, "DELETE", "/files?scope=all");
+        const r = await callJson(id, "DELETE", `/files?scope=all&seen=${n}.${L.files[0].id}`);
         return `Deleted ${many(r.cleared, "file")}.`;
       });
       case "back": return void act(async () => {

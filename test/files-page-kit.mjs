@@ -92,6 +92,8 @@ export class FakeServer {
   async route(method, url, body, headers = {}) {
     const u = new URL(url, "http://x"), q = u.searchParams, p = u.pathname.replace(`/api/artifacts/${this.id}/runtime`, "");
     this.log.push([method, url, body]);
+    if (this.away > 0 && method === "POST" && /^\/files/.test(p)) { this.away--; throw new Error("no answer"); }
+    if (this.deleted && method === "POST" && /^\/files/.test(p)) return this.answer(404, { error: `no artifact ${this.id}`, gone: true });
     if (p === "" && method === "GET") return this.answer(200, this.overview());
     if (p === "/ask") { this.asks++; return this.answer(200, this.allowed ? { allowed: true } : { allowed: false, ask: "t", what: "files", author: { kind: "agent", name: "Claude" }, kept: { files: this.files.size, bytes: this.bytes() } }); }
     if (p === "/allow") { this.allowed = method === "POST"; return this.answer(200, method === "POST" ? { allowed: true } : this.overview()); }
@@ -102,7 +104,7 @@ export class FakeServer {
     const forPage = !q.has("hash"), f = m[1] && this.files.get(m[1]), gone = () => this.no(404, "no_file", "That file isn't here, or isn't yours to open.");
     if (!m[1] && method === "GET") {
       if (forPage) {
-        const list = [...this.files.values()].map((x) => ({ ...x.entry, scope: x.entry.shared ? "shared" : "personal", byName: x.byName }));
+        const list = [...this.files.values()].reverse().map((x) => ({ ...x.entry, scope: x.entry.shared ? "shared" : "personal", byName: x.byName }));
         return this.answer(200, { files: list, visitors: { files: 0, bytes: 0 }, total: { files: list.length, bytes: this.bytes() }, limits: { file: 20 * MB, svg: 2 * MB, files: 5000, bytes: 1024 * MB }, free: 11 * 1024 * MB, cleared: this.cleared });
       }
       const shared = q.get("scope") === "shared", all = [...this.files.values()].filter((x) => x.entry.shared === shared).map((x) => x.entry).reverse();
@@ -135,7 +137,8 @@ export class FakeServer {
     }
     if (!m[1] && method === "DELETE") {
       if (q.get("cleared")) { this.cleared = this.cleared.filter((c) => c.set !== q.get("cleared")); return this.answer(200, { cleared: 1, bytes: 1 }); }
-      const n = this.files.size;
+      const n = this.files.size, newest = [...this.files.keys()].at(-1) || "";
+      if (q.has("seen") && q.get("seen") !== `${n}.${newest}`) return this.no(409, "changed", "The files changed while you were looking. Nothing was deleted.");
       this.files.clear();
       return this.answer(200, { cleared: n, bytes: 1 });
     }

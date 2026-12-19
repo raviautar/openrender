@@ -142,3 +142,19 @@ test("the shell: storage lists files, storage-file, storage-add, storage-clear -
   assert.equal((await oa("storage-file", id, fid, "-")).code, 1);
   assert.match((await oa("storage-add", "--help")).out, /storage-add/);
 });
+
+test("many keys never hide the files, and a file the answer left out doesn't count as read", async (t) => {
+  const { tools, id, add, call } = await setup(t);
+  for (let i = 0; i < 560; i++) await call("PUT", `/api/artifacts/${id}/runtime/storage`, { scope: "personal", key: `receipt-${String(i).padStart(6, "0")}-${"x".repeat(170)}`, value: "{}" });
+  const ids = [];
+  for (let i = 0; i < 205; i++) ids.push((await add(`photo ${i} ${"y".repeat(100)}.txt`, `text ${i}`)).id);
+  const text = await tools.call("get_render_storage", { id });
+  assert.ok(text.length < 61_000);
+  const shown = ids.filter((x) => text.includes(x));
+  assert.ok(shown.length >= 100, `${shown.length} shown`);
+  assert.match(text, new RegExp(`\\(and ${205 - shown.length} more\\)`));
+  assert.match(text, /use prefix to see fewer keys/);
+  const hidden = ids.find((x) => !text.includes(x));
+  await no(tools.call("set_render_storage", { id, files: [{ delete: hidden }] }), /Read it first/);
+  await tools.call("set_render_storage", { id, files: [{ delete: shown[0] }] });
+});

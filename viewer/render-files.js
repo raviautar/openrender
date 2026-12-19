@@ -11,6 +11,7 @@ import { CLIENT, Refusal, SILENT, call, callJson, clean, many, refusalOf, runtim
 
 const enc = encodeURIComponent;
 const FILE_MAX = 20 * 1024 * 1024, SVG_MAX = 2 * 1024 * 1024;
+const AWAY_MS = [1000, 2500];        // and one that doesn't answer, after these waits
 const BUSY_MS = 30000;               // how long a busy server is tried again
 const SWAP_MS = 5000;                // how long an upload waits for the frame of the changed code
 const FID = /^f[a-z0-9]{15}$/;
@@ -58,6 +59,11 @@ function end(R) {
 }
 const ENDED = new Set(["changed", "not_allowed", "cancelled", "denied"]);
 
+// A folder dropped with the files, or one that was moved after it was picked: the browser fails as it would without a server.
+export async function whyNotRead(file) {
+  try { await file.slice(0, 1).arrayBuffer(); return null; } catch { return `${clean(file.name) || "The file"} can't be read. A folder can't be kept, and a file that was moved has to be picked again.`; }
+}
+
 // One try to send a file. XMLHttpRequest, since fetch doesn't say how far an upload is.
 function post(id, { file, name, shared, hash, signal, onSent }) {
   return new Promise((resolve, reject) => {
@@ -72,7 +78,7 @@ function post(id, { file, name, shared, hash, signal, onSent }) {
       try { j = JSON.parse(x.responseText); } catch {}
       if (x.status >= 200 && x.status < 300 && j?.id) done(resolve, j); else done(reject, refusalOf(x.status, j));
     };
-    x.onerror = () => done(reject, new Refusal("failed", SILENT));
+    x.onerror = () => whyNotRead(file).then((why) => done(reject, Object.assign(new Refusal("failed", why || `${clean(name) || "The file"} wasn't kept: ${SILENT}`), { away: !why })));
     x.onabort = () => done(reject, cancelled());
     signal.addEventListener("abort", off);
     x.send(file);
@@ -118,15 +124,17 @@ export function attachFiles({ id, running, live, trial, permit, refused, save, t
       if (access === "ask" || (access === "no" && refused())) await permit();
     })().catch((e) => { allowed = null; throw e; }));
   }
-  // Sent until it's there: again while the server is busy, and again with the new code's hash when an edit came between.
+  // Sent until it's there: again while the server is busy or was away for a moment (the same file twice is one), and
+  // with the new code's hash when an edit came between.
   async function send(job) {
-    let busy = 0;
+    let busy = 0, away = 0;
     for (let n = 1; ; n++) {
       if (job.turn !== R.turn) throw new Refusal("not_allowed", NOT_LET);
       const hash = ([...R.frames].at(-1) || me).running();
       try { return await post(id, { ...job, hash }); } catch (e) {
         if (e.code === "ask_files") { R.turn++; throw tidy(e); }
         if (e.code === "busy" && Date.now() - (busy ||= Date.now()) < BUSY_MS) { await pause(Math.min(2000, 200 * n), job.signal); continue; }
+        if (e.away && away < AWAY_MS.length) { await pause(AWAY_MS[away++], job.signal); continue; }
         if (e.code !== "changed") throw e;
         const end = Date.now() + SWAP_MS, fresh = () => [...R.frames].at(-1)?.running() ?? hash;
         while (fresh() === hash && Date.now() < end) await pause(100, job.signal);

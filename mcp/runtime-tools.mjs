@@ -17,6 +17,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const id = { type: "string" };
 const scope = { type: "string", enum: ["personal", "shared"], description: "The person's own (default), or the same for everyone." };
 const SHOW = 60_000;
+const FILES_SHOW = 30_000;                        // of that, for the list of files
 
 export const RUNTIME_TOOLS = [
   {
@@ -130,14 +131,21 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
         return r.value;
       }
       const o = await client.call("GET", base(aid));
-      const out = { url: artifactLink(aid), allowed: { claude: o.claude, files: !!o.files?.allowed, servers: o.servers }, usedBytes: o.storage.personal.bytes + o.storage.shared.bytes, limitBytes: o.storage.limit };
-      for (const k of s ? [s] : ["personal", "shared"]) out[k] = (await client.call("GET", `${base(aid)}/storage?scope=${k}&prefix=${enc(prefix || "")}`)).entries;
-      // Last, so a long list of keys never hides that there are files. A prefix asks for keys only.
+      // Files before the keys, with room of their own: a long list of keys never hides them. A prefix asks for keys only.
+      let its = null;
       if (o.files && prefix == null) {
         const all = (await client.call("GET", `${base(aid)}/files?scope=all`)).files.filter((f) => !s || f.scope === s);
-        out.files = all.slice(0, LISTED).map((f) => { knows(aid, f.id); return { id: f.id, name: f.name, type: f.type, size: f.size, by: f.byName || f.by, at: f.at, shared: f.shared }; });
-        if (all.length > LISTED) out.files.push(`(and ${all.length - LISTED} more)`);
+        its = [];
+        for (const f of all) {
+          const x = { id: f.id, name: f.name, type: f.type, size: f.size, by: f.byName || f.by, at: f.at, shared: f.shared };
+          if (its.length >= LISTED || say([...its, x]).length > FILES_SHOW) break;
+          its.push(x);
+          knows(aid, f.id);
+        }
+        if (its.length < all.length) its.push(`(and ${all.length - its.length} more)`);
       }
+      const out = { url: artifactLink(aid), allowed: { claude: o.claude, files: !!o.files?.allowed, servers: o.servers }, usedBytes: o.storage.personal.bytes + o.storage.shared.bytes, limitBytes: o.storage.limit, ...(its ? { files: its } : {}) };
+      for (const k of s ? [s] : ["personal", "shared"]) out[k] = (await client.call("GET", `${base(aid)}/storage?scope=${k}&prefix=${enc(prefix || "")}`)).entries;
       const text = say(out);
       return text.length > SHOW ? `${text.slice(0, SHOW)}\n(cut: use prefix to see fewer keys)` : text;
     },

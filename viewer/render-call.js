@@ -23,6 +23,7 @@ export const visitorHeader = () => { const v = store("oa-visitor"); return v ? {
 export const runtimeUrl = (id, path) => `/api/artifacts/${encodeURIComponent(id)}/runtime${path}`;
 export const SILENT = "OpenRender isn't answering. Is it still running?";
 export function refusalOf(status, body) {
+  if (status === 404 && body?.gone) return new Refusal("gone", "This render was deleted.");
   if (status === 404 && !body?.code) return new Refusal("not_here", "This works only in OpenRender on your own computer.");
   return new Refusal(body?.code || "failed", (body?.code && body.error) || "That didn't work.");
 }
