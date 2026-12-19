@@ -90,22 +90,31 @@ export function createEngine(model, opts = {}) {
 
   // ---------- who reads what
 
+  // the cells a reference or a name stands for, or null
+  function areaOf(n, rec) {
+    if (n.t === "name") { const g = names.get(n.name.toLowerCase()); return g ? { ...g } : null; }
+    if (n.t !== "ref" && n.t !== "range") return null;
+    const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
+    if (!sid) return null;
+    return n.t === "ref" ? { sid, r1: n.r, c1: n.c, r2: n.r, c2: n.c } : { sid, r1: n.r1, c1: n.c1, r2: n.r2, c2: n.c2 };
+  }
+
   function depsOf(rec) {
     const out = [];
     let vol = false, named = false;
     const walk = (n) => {
       if (!n) return;
-      if (n.t === "ref" || n.t === "range") {
-        const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
-        if (!sid) return;
-        if (n.t === "ref") out.push({ sid, r1: n.r, c1: n.c, r2: n.r, c2: n.c });
-        else out.push({ sid, r1: n.r1, c1: n.c1, r2: n.r2, c2: n.c2 });
-      } else if (n.t === "name") {
-        const g = names.get(n.name.toLowerCase());
-        named = true;
-        if (g) out.push({ ...g });
+      if (n.t === "ref" || n.t === "range" || n.t === "name") {
+        const g = areaOf(n, rec);
+        if (n.t === "name") named = true;
+        if (g) out.push(g);
       } else if (n.t === "fn") {
         if (VOLATILE.has(n.name)) vol = true;
+        if ((n.name === "SUMIF" || n.name === "AVERAGEIF") && n.args[2]) {
+          // it adds as many cells as it tests, counted from the first cell of sum_range
+          const like = areaOf(n.args[0], rec), g = areaOf(n.args[2], rec);
+          if (like && g) out.push({ ...g, r2: Math.min(MAX_ROWS - 1, g.r1 + like.r2 - like.r1), c2: Math.min(MAX_COLS - 1, g.c1 + like.c2 - like.c1) });
+        }
         n.args.forEach(walk);
       } else if (n.t === "bin") { walk(n.a); walk(n.b); }
       else if (n.t === "neg" || n.t === "pct") walk(n.a);
@@ -226,8 +235,8 @@ export function createEngine(model, opts = {}) {
         return new Ref(g.sid, g.r1, g.c1, g.r2, g.c2);
       }
       case "arr": return n.rows.map((row) => row.map((x) => ev(x, rec)));
-      case "neg": return unary(ev(n.a, rec), (v) => { const x = toNum(v); return isErr(x) ? x : -x; });
-      case "pct": return unary(ev(n.a, rec), (v) => { const x = toNum(v); return isErr(x) ? x : x / 100; });
+      case "neg": return unary(ev(n.a, rec), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : -x; });
+      case "pct": return unary(ev(n.a, rec), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : x / 100; });
       case "bin": return binary(n.op, ev(n.a, rec), ev(n.b, rec));
       case "fn": {
         const f = FUNCS[n.name];
@@ -252,7 +261,7 @@ export function createEngine(model, opts = {}) {
       const k = compareValues(x, y);
       return o === "=" ? k === 0 : o === "<>" ? k !== 0 : o === "<" ? k < 0 : o === ">" ? k > 0 : o === "<=" ? k <= 0 : k >= 0;
     }
-    const a = toNum(x), b = toNum(y);
+    const a = toNum(x, X.locale), b = toNum(y, X.locale);
     if (isErr(a)) return a;
     if (isErr(b)) return b;
     if (o === "+") return a + b;

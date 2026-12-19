@@ -131,3 +131,32 @@ test("an array or a range where a function takes one value gives a result for ea
   ["=SUM(INDEX({1,2;3,4},0,2))", 6], ["=SUM(INDEX({1,2;3,4},2))", 7], ["=INDEX({1,2;3,4},3,1)", "#REF!"], ["=INDEX({5,6,7},2)", 6],
   ["=IF(TRUE,B2,0)", 2], ["=SUM(IF(TRUE,B1:B4,0))", 15],
 ]));
+
+test("conditions of SUMIF, COUNTIF and the like", () => {
+  // A: numbers, numbers kept as text, text, TRUE, an error, empty text from a formula, an empty cell. B: what is added.
+  const rows = [[5, 1], ["5", 2], ["5 kg", 4], ["Pear", 8], [true, 16], ["=NA()", 32], ['=""', 64], [null, 128], [0.15, 256], [-3, 512], [0, 1024]];
+  table(rows, [
+    ["=SUMIF(A1:A11,5,B1:B11)", 3], ['=SUMIF(A1:A11,"5",B1:B11)', 3], ['=SUMIF(A1:A11,"=5",B1:B11)', 3], ['=COUNTIF(A1:A11,"<>5")', 9], ['=SUMIF(A1:A11,">4",B1:B11)', 1],
+    ['=SUMIF(A1:A11,">10%",B1:B11)', 257], ['=SUMIF(A1:A11,"<0",B1:B11)', 512], ['=SUMIF(A1:A11,"p*",B1:B11)', 8], ['=SUMIF(A1:A11,"<>pear",B1:B11)', 2047 - 8],
+    ["=SUMIF(A1:A11,TRUE,B1:B11)", 16], ['=SUMIF(A1:A11,"true",B1:B11)', 16], ['=SUMIF(A1:A11,"#N/A",B1:B11)', 32], ["=SUMIF(A1:A11,A8,B1:B11)", 1024],
+    ['=SUMIF(A1:A11,"",B1:B11)', 192], ['=SUMIF(A1:A11,"=",B1:B11)', 128], ['=COUNTIF(A1:A11,"<>")', 10], ["=COUNTBLANK(A1:A11)", 2],
+    ['=SUMIFS(B1:B11,A1:A11,">=0",A1:A11,"<1")', 1280], ['=SUMIFS(B1:B11,A1:A10,">0")', "#VALUE!"], ['=COUNTIFS(A1:A11,">0",B1:B11,">1")', 1],
+    ['=SUMIF(A1:A11,">=0",B1)', 1281], ['=SUMIF(A1:A3,5,B1:B2)', 3], ['=AVERAGEIF(A1:A11,">0",B1:B11)', 128.5], ['=AVERAGEIF(A1:A11,">99",B1:B11)', "#DIV/0!"], ['=COUNTIF(B1:B11,">"&B10)', 1],
+  ]);
+  table([[{ v: 46360, fmt: "yyyy-mm-dd" }, 1], [{ v: 46366.5, fmt: "yyyy-mm-dd" }, 2]], [['=SUMIF(A1:A2,">=2026-12-10",B1:B2)', 2], ['=COUNTIF(A1:A2,"12/4/2026")', 1], ['=COUNTIF(A1:A2,"<"&DATE(2026,12,5))', 1]]);
+  table([[1.5, "1,5"], [2.5, "x"]], [['=COUNTIF(A1:A2,">"&A1)', 1], ['=COUNTIF(A1:A2,">1,5")', 1], ["=COUNTIF(B1:B2,A1)", 1], ["=VALUE(B1)+1", 2.5], ["=B1*2", 3]], "nl-NL");
+});
+
+test("SUMIF follows a change in the cells it adds past its sum_range", () => {
+  const model = { book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {} }, sheets: { s1: { cells: { A1: { v: "x" }, A2: { v: "x" }, B1: { v: 1 }, B2: { v: 2 }, C1: { f: '=SUMIF(A1:A2,"x",B1)' } } } } };
+  const e = createEngine(model);
+  assert.equal(e.value("s1", 0, 2), 3);
+  model.sheets.s1.cells.B2 = { v: 5 };
+  e.touch("s1", ["B2"]);
+  assert.equal(e.value("s1", 0, 2), 6);
+});
+
+test("text that reads as a number", () => table([["12.5", " 7 ", "15%", "$1,200.50", "2026-12-10", "abc", ""]], [
+  ["=VALUE(A1)", 12.5], ["=VALUE(B1)", 7], ["=VALUE(C1)", 0.15], ["=VALUE(D1)", 1200.5], ["=VALUE(E1)", 46366], ["=VALUE(F1)", "#VALUE!"], ["=VALUE(G1)", "#VALUE!"], ["=VALUE(TRUE)", "#VALUE!"], ["=VALUE(NA())", "#N/A"], ["=VALUE(H1)", 0],
+  ["=A1+C1", 12.65], ["=SUM(A1:G1)", 0], ['=SUM("3",TRUE)', 4], ["=G1+1", "#VALUE!"], ["=H1+1", 1],
+]));

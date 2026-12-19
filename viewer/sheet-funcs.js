@@ -6,7 +6,7 @@
 //   X.read(ref) -> 2D array of the cells' values, X.cellOf(ref) -> one value, X.now() -> a serial, X.locale,
 //   X.here {sheet, r, c}
 
-import { formatValue, parseNumber, parseDate, toSerial, fromSerial, displayGeneral, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, toSerial, fromSerial, displayGeneral, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -35,19 +35,19 @@ export function scalar(v, X) {
   if (isArr(v)) return v[0]?.[0] ?? null;
   return v;
 }
-export function toNum(v) {
+// The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null.
+function textNum(s, locale) {
+  const v = /\d/.test(s) ? parseInput(s.trim(), locale).v : null;
+  return typeof v === "number" ? v : null;
+}
+export function toNum(v, locale) {
   if (typeof v === "number") return v;
   if (v == null) return 0;
   if (typeof v === "boolean") return v ? 1 : 0;
   if (isErr(v)) return v;
   if (typeof v === "string") {
-    if (v.trim() === "") return E.VALUE;
-    const n = parseNumber(v);
+    const n = textNum(v, locale);
     if (n != null) return n;
-    const p = /^\s*(-?[\d.]+)\s*%\s*$/.exec(v);
-    if (p) return Number(p[1]) / 100;
-    const d = parseDate(v);
-    if (d) return d.v;
     return E.VALUE;
   }
   return E.VALUE;
@@ -82,7 +82,7 @@ function nums(args, X) {
     if (isErr(v)) return v;
     if (ref) { if (typeof v === "number") out.push(v); continue; }
     if (v == null) continue;
-    const n = toNum(v);
+    const n = toNum(v, X.locale);
     if (isErr(n)) return n;
     out.push(n);
   }
@@ -131,7 +131,7 @@ const spread = (at, fn) => (args, X) => {
   return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), once), X)));
 };
 const firstErr = (...v) => v.find(isErr);
-const num1 = (fn) => lift(([a]) => { const n = toNum(a); return isErr(n) ? n : fn(n); });
+const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); return isErr(n) ? n : fn(n); });
 const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
 
 // ---------- comparison, as spreadsheets order values: numbers < text < booleans; text ignores case
@@ -163,33 +163,35 @@ function wildRe(s) {
   }
   return new RegExp(`^${out}$`, "is");
 }
-export function criterion(c) {
-  if (typeof c === "number" || typeof c === "boolean") return (v) => compareValues(v, c) === 0 && v != null;
-  if (c == null) return (v) => v == null || v === "";
-  const s = String(c);
-  const m = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(s);
-  const op = m[1] || "=", rhsText = m[2];
-  let rhs = rhsText;
-  const n = parseNumber(rhsText);
-  if (n != null) rhs = n;
-  else if (/^(true|false)$/i.test(rhsText)) rhs = rhsText.toLowerCase() === "true";
-  else { const d = parseDate(rhsText); if (d) rhs = d.v; }
-  if (typeof rhs === "string") {
-    const re = /[*?~]/.test(rhs) ? wildRe(rhs) : null;
-    if (op === "=") return rhs === "" ? (v) => v == null || v === "" : (v) => typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === rhs.toLowerCase());
-    if (op === "<>") return rhs === "" ? (v) => !(v == null || v === "") : (v) => !(typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === rhs.toLowerCase()));
-    return (v) => typeof v === "string" && cmpOp(op, compareValues(v, rhs));
-  }
-  if (op === "=") return (v) => (typeof v === "number" || typeof v === "boolean") && compareValues(v, rhs) === 0;
-  if (op === "<>") return (v) => !((typeof v === "number" || typeof v === "boolean") && compareValues(v, rhs) === 0);
-  return (v) => typeof v === "number" && cmpOp(op, compareValues(v, rhs));
+// A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
+// whether the cell is empty, "" also takes empty text; an empty criterion cell is 0.
+export function criterion(c, locale) {
+  if (isErr(c)) return (v) => v === c;
+  if (typeof c === "boolean") return (v) => v === c;
+  if (typeof c !== "string") return equals(c ?? 0, locale);
+  const [, op, rhs] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c);
+  if (rhs === "") return op === "=" ? (v) => v == null : op === "<>" ? (v) => v != null : op ? () => false : (v) => v == null || v === "";
+  const n = textNum(rhs, locale);
+  const bool = /^(true|false)$/i.test(rhs), want = n ?? (bool ? rhs.toLowerCase() === "true" : rhs);
+  if (op && op !== "=" && op !== "<>") return (v) => typeof v === typeof want && cmpOp(op, compareValues(v, want));
+  const is = n != null ? equals(n, locale) : bool ? (v) => v === want : ERRS.has(rhs.toUpperCase()) ? (v) => v === err(rhs.toUpperCase()) : sameText(rhs);
+  return op === "<>" ? (v) => !is(v) : is;
+}
+const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);
+function sameText(s) {
+  const re = /[*?~]/.test(s) ? wildRe(s) : null, low = s.toLowerCase();
+  return (v) => typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === low);
 }
 const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
 
+const size = (v) => (isRef(v) ? `${v.rows}x${v.cols}` : isArr(v) ? `${v.length}x${v[0]?.length || 0}` : "1x1");
 function ifsCollect(args, X, from) {
-  // pairs of (range, criterion) starting at index from
+  // pairs of (range, criterion) starting at index from; every range has the first one's size
   const pairs = [];
-  for (let i = from; i + 1 < args.length; i += 2) pairs.push([toArr(args[i], X), criterion(scalar(args[i + 1], X))]);
+  for (let i = from; i + 1 < args.length; i += 2) {
+    if (size(args[i]) !== size(args[0])) return E.VALUE;
+    pairs.push([toArr(args[i], X), criterion(scalar(args[i + 1], X), X.locale)]);
+  }
   return pairs;
 }
 function matchAll(pairs, r, c) { return pairs.every(([arr, test]) => test(arr[r]?.[c] ?? null)); }
@@ -271,34 +273,37 @@ def("LOG10", "value", "The base-10 logarithm.", num1((n) => (n <= 0 ? E.NUM : Ma
 def("PI", "", "The number π.", () => Math.PI);
 
 // Conditional sums and counts
+// The cells SUMIF adds: from sum_range's first cell, as many as the tested range has (the engine's depsOf reads the same).
+const resized = (to, like) => (isRef(to) && isRef(like) ? new Ref(to.sheet, to.r1, to.c1, to.r1 + like.rows - 1, to.c1 + like.cols - 1) : to);
 def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const r = toArr(a[0], X), test = criterion(scalar(a[1], X)), s = a[2] != null ? toArr(a[2], X) : r;
+  const r = toArr(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
   let t = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") t += v; }
   return t;
 }));
 def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds the cells that meet every condition.", spread((i) => i > 0 && i % 2 === 0, (a, X) => {
   const s = toArr(a[0], X), pairs = ifsCollect(a, X, 1);
+  if (isErr(pairs)) return pairs;
   let t = 0;
   for (let i = 0; i < s.length; i++) for (let j = 0; j < s[i].length; j++) if (matchAll(pairs, i, j)) { const v = s[i][j]; if (isErr(v)) return v; if (typeof v === "number") t += v; }
   return t;
 }));
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const r = toArr(a[0], X), test = criterion(scalar(a[1], X));
+  const r = toArr(a[0], X), test = criterion(scalar(a[1], X), X.locale);
   let k = 0;
   for (const row of r) for (const v of row) if (test(v)) k++;
   return k;
 }));
 def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cells that meet every condition.", spread((i) => i % 2 === 1, (a, X) => {
   const pairs = ifsCollect(a, X, 0);
-  if (!pairs.length) return E.VALUE;
+  if (isErr(pairs) || !pairs.length) return E.VALUE;
   let k = 0;
-  const R = pairs[0][0].length, C = pairs[0][0][0]?.length || 0;
+  const R = Math.max(...pairs.map((p) => p[0].length)), C = pairs[0][0][0]?.length || 0;
   for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) if (matchAll(pairs, i, j)) k++;
   return k;
 }));
 def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
-  const r = toArr(a[0], X), test = criterion(scalar(a[1], X)), s = a[2] != null ? toArr(a[2], X) : r;
+  const r = toArr(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
   let t = 0, k = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") { t += v; k++; } }
   return k ? t / k : E.DIV0;
@@ -407,7 +412,7 @@ def("INDEX", "range, row, [column]", "The value at a row and column of the range
   if (t.length === 1 && a[2] == null) { col = row; row = 1; }
   if (row < 0 || col < 0 || row > t.length || col > (t[0]?.length || 0)) return E.REF;
   const rows = row ? [t[row - 1]] : t;
-  return col ? rows.map((x) => [x[col - 1]]) : rows;
+  return row && col ? rows[0][col - 1] : col ? rows.map((x) => [x[col - 1]]) : rows;
 }));
 
 // Text
@@ -446,7 +451,7 @@ def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?
   return m && k >= 1 ? m.index + k : E.VALUE;
 }, 3));
 def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { if (isErr(v)) return v; const fs = toStr(f, X.locale); const n = typeof v === "string" ? toNum(v) : v; return formatValue(isErr(n) ? v : n, fs, X.locale).text; }, 2));
-def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v]) => { if (typeof v === "number") return v; if (v == null) return 0; const n = toNum(String(v)); return n; }));
+def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
 def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
 def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => toStr(a, X.locale) === toStr(b, X.locale), 2));
 
@@ -600,7 +605,7 @@ export function pivotCompute(a, X) {
   // which rows count: not empty, and kept by every filter
   const tests = filters.map((f) => {
     if (f.keep) { const ks = new Set(f.keep.map(pkey)); return (v) => ks.has(pkey(v)); }
-    if (f.match != null && f.match !== "") { const t = criterion(f.match); return (v) => t(v); }
+    if (f.match != null && f.match !== "") { const t = criterion(f.match, X.locale); return (v) => t(v); }
     return () => true;
   });
   const rowsIn = [];
