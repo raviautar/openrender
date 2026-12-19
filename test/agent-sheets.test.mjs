@@ -443,6 +443,9 @@ test("clearing cells says which formulas changed, and when none did", async () =
   assert.deepEqual(r.formulas_now, ["“Sheet1”: B1 0, B2 20", "“Plan”: A1 1"]);
   assert.equal(r.next, undefined);
   assert.deepEqual((await edit(id, { op: "cells.clear", range: "D1" })).formulas_now, ["no formula's value changed"]);
+  // next to a sort, which moves the formulas, it claims nothing
+  const sorted = await edit(id, { op: "cells.set", at: "F1", values: [[9, "=F1"], [3, "=F2"]] }, { op: "cells.clear", range: "A2" }, { op: "sort", range: "F1:G2", by: [{ col: "F" }] });
+  assert.equal(sorted.formulas_now, undefined);
   const many = await make();
   await edit(many, { op: "cells.set", at: "A1", values: [[1], ...Array.from({ length: 80 }, () => ["=A$1"])] });
   const big = (await edit(many, { op: "cells.clear", range: "A1" })).formulas_now;
