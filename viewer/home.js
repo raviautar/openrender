@@ -334,6 +334,11 @@ async function restore(a) {
   } catch (e) { toast(e.message, { error: true }); }
 }
 
+// Edits a page of it kept in this browser (save-queue.js) have nowhere to go now.
+function dropUnsaved(id) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(`oa-unsaved:${id}:`)) localStorage.removeItem(k); } catch {}
+}
+
 async function purge(a) {
   const ok = await confirmDialog({
     title: `Delete “${a.title}” for good?`,
@@ -343,6 +348,7 @@ async function purge(a) {
   if (!ok) return;
   try {
     await api.purge(a.trashId);
+    if (!S.items.some((x) => x.id === a.id)) dropUnsaved(a.id);
     toast(`Deleted “${a.title}” for good`);
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
