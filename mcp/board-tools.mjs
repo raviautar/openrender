@@ -107,12 +107,12 @@ export function lines(o) {
 }
 
 export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
-  async function load(aid, { write = true, version = null } = {}) {
+  async function load(aid, { write = true, version = null, read = null } = {}) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
     if (a.type !== "whiteboard") throw new ToolError(`${aid} is a ${a.type}; this tool works on whiteboards`);
     if (write && a.readOnly) throw new ToolError(`${aid} is read-only; duplicate_artifact makes an editable copy`);
-    const r = await client.call("GET", `/api/artifacts/${enc(aid)}/${version ? `versions/${enc(version)}/` : ""}board`);
+    const r = await client.call("GET", `/api/artifacts/${enc(aid)}/${version ? `versions/${enc(version)}/` : ""}board${read && !version ? `?read=${enc(JSON.stringify(read))}` : ""}`);
     return { a, b: normalize(r.board) };
   }
   // The artifact's files, each picture with its size, asked for once a call and only when something names one.
@@ -353,7 +353,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
 
   const handlers = {
     async get_whiteboard({ id: aid, page: p, section, version }) {
-      const { a, b } = await load(aid, { write: false, version });
+      const { a, b } = await load(aid, { write: false, version, read: section != null ? { section } : { page: p ?? "" } });
       const sec = section != null ? b.items[section] : null;
       if (section != null && sec?.kind !== "section") throw new ToolError(`${JSON.stringify(section)} is not a section${sec ? `, it is a ${sec.kind}` : ` here; the sections are ${Object.entries(b.items).filter(([, it]) => it.kind === "section").slice(0, 30).map(([k, it]) => `${k} (${it.title || "no title"})`).join(", ") || "none"}`}`);
       const pid = p == null && sec ? pageOfItem(b, sec) : pageFor(b, p);

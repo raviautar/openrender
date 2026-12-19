@@ -131,7 +131,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
         for (const [k, t] of Object.entries(f)) out.push("", `--- files/${k} ---`, files ? t : `(${t.length} chars)`);
         return out.join("\n");
       }
-      const d = await client.call("GET", base(aid));
+      const d = await client.call("GET", `${base(aid)}?read=${enc(JSON.stringify({ files: !!files, ...(draft ? { draft } : {}) }))}`);
       // what is shown in full is read: its base is remembered, and listed at the end
       const bases = [];
       const read = (p, text, h = d.bases?.[p]) => { if (h) { seen.note(aid, p, h); bases.push(`${p} ${h}`); } return text; };
@@ -217,7 +217,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     async query_source({ id: aid, dataset, params, source, limit = 20, offset = 0 }) {
       await dashOf(aid);
       if (typeof dataset !== "string" || !dataset) throw new ToolError("dataset is a dataset's id");
-      const r = await client.call("POST", `${base(aid)}/source/${enc(dataset)}`, { params: params || {}, ...(source ? { source } : {}), ...as() });
+      const r = await client.call("POST", `${base(aid)}/source/${enc(dataset)}?read=${Math.max(1, Math.min(500, Number(limit) || 20))}`, { params: params || {}, ...(source ? { source } : {}), ...as() });
       if (r.status === "missing") {
         const there = Object.keys((await client.call("GET", base(aid))).datasets || {});
         throw new ToolError(`no dataset ${dataset}; ${there.length ? `the datasets are ${there.join(", ")}` : "there is none yet: edit_dashboard writes one"}`);

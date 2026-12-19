@@ -215,7 +215,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     async get_doc({ id: aid, tab: t, suggestions, version }) {
       const a = await docOf(aid);
       if (version) return older(a, version, t, suggestions);
-      const info = await client.call("GET", base(aid));
+      const info = await client.call("GET", `${base(aid)}?read=1`);
       const tid = (await tabId(aid, t, info)) || info.tabs[0].id;
       const r = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
       const hash = seen.note(aid, `doc/${r.tab}.md`, contentHash(r.markdown));
@@ -300,7 +300,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
 
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
-      const list = await client.call("GET", `${b}/versions`);
+      const list = await client.call("GET", `${b}/versions?read=0`);
       return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 

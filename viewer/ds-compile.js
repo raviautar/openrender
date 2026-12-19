@@ -850,6 +850,19 @@ export function authorPart(md) {
   return parts.map((x, i) => { const t = x.join("\n").replace(/\s+$/, ""); return i ? t.replace(/^\s*\n/, "") : t; }).filter((t) => t.trim()).join("\n\n");
 }
 
+// A generated line that changes with the system's files: one that isn't known may be from before they did, so it isn't kept.
+const GEN_LINE = /^- (`(api\/)?[^`]+`: |Components: |Font: )/;
+// The lines of somebody's own among the generated ones: one written in there, or a generated one whose words were changed.
+// was: the README before this write, which holds what was generated. Without one to go by, none are known. They go in front
+// with the rest of what is the author's, for the generated part is written anew on every save.
+export function rescueLines(md, was) {
+  const gen = (t) => { const own = new Map(); for (const l of authorPart(t).split("\n")) own.set(l, (own.get(l) || 0) + 1); return String(t || "").split("\n").filter((l) => { const n = own.get(l) || 0; if (n) own.set(l, n - 1); return !n && l.trim() && l.trim() !== "---"; }); };
+  const before = gen(was), now = gen(md), known = new Set(before);
+  if (!before.length || now.filter((l) => known.has(l)).length * 2 < before.length) return { text: String(md || ""), lines: [], dropped: 0 };
+  const fresh = now.filter((l) => !known.has(l) && !GEN_HEAD.test(l)), lines = fresh.filter((l) => !GEN_LINE.test(l));
+  return { text: lines.length ? `${authorPart(md)}\n\n${lines.join("\n")}\n` : String(md || ""), lines, dropped: fresh.length - lines.length };
+}
+
 export function generatedReadme(sys) {
   const { title, namespace, components, fonts, sections, assets, hasBundleCss, hasBundle, libraries } = sys;
   const L = ["## Consuming this system (generated, do not edit)", ""];

@@ -187,7 +187,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
   const handlers = {
     async get_sheet({ id: aid, sheet: s, range, formulas, formats, full }) {
       const a = await sheetOf(aid);
-      const v = await values(aid, { sheet: s, range, formulas, formats });
+      const v = await values(aid, { sheet: s, range, formulas, formats, read: 1, cut: full ? null : CUT });
       if (v.run) read.set(aid, { seq: v.seq, run: v.run });
       const sheets = v.sheets.map((x) => `${x.id} “${x.name}”${x.id === v.sheet.id ? " (this one)" : ""}${x.hidden ? " (hidden)" : ""}`).join(", ");
       const out = [

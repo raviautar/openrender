@@ -72,11 +72,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   const pretty = say;
   const base = (aid) => `/api/artifacts/${enc(aid)}`;
 
-  async function deckOf(aid) {
+  async function deckOf(aid, read = null) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", base(aid));
     if (a.type !== "slides") throw new ToolError(`${aid} is a ${a.type}; this tool works on slides`);
-    const d = await client.call("GET", `${base(aid)}/deck`);
+    const d = await client.call("GET", `${base(aid)}/deck${read ? `?read=${enc(JSON.stringify(read))}` : ""}`);
     return { a, d };
   }
   // A slide named by id, file or number.
@@ -126,7 +126,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
 
   const handlers = {
     async get_deck({ id: aid, html, slide: only }) {
-      const { a, d } = await deckOf(aid);
+      const at = only == null ? null : find((await deckOf(aid)).d, only).id, { a, d } = await deckOf(aid, { html: !!html, ...(at ? { slide: at } : {}) });
       const { deck } = d;
       const list = only != null ? [find(d, only)] : deck.slides;
       const slides = [];
