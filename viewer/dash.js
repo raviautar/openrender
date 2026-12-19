@@ -527,7 +527,7 @@ export async function startDash(A, ctx = {}) {
   }
 
   function onFrameKey(m) {
-    if (m.key === "Escape") { if (!card.hidden) closeCard(); return; }
+    if (m.key === "Escape") { if (!card.hidden) closeCard(); else window.dispatchEvent(new Event("oa-escape")); return; }
     if (m.meta && m.key.toLowerCase() === "z" && !m.shift && S.tool === "pencil") { undoPencil(); return; }
     if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
   }
@@ -1614,6 +1614,7 @@ export async function startDash(A, ctx = {}) {
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
+      ...(Hh.fullItem ? [Hh.fullItem] : []),
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },

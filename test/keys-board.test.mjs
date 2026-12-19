@@ -108,5 +108,5 @@ test("the shortcut list is the board's: every key in it does something, and no o
   const { silent, unlisted } = await checkKeys("whiteboard", page, { rest: () => sleep(5) });
   same(unlisted, [], "done and not listed");
   // These are the page's round it (artifact.js, comments.js, details.js: keys.test.mjs), and ⌘V waits for the paste event.
-  same(silent, ["paste ⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "toolbar ⌥⌘.", "select V"], "listed and silent");
+  same(silent, ["paste ⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "toolbar ⌥⌘.", "select V", "full ⇧⌘F"], "listed and silent");
 });

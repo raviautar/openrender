@@ -48,6 +48,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Take back just what the agent did | ✅ on every type: one card per burst of writes, Undo of that alone with everything done since kept, "See what changed" with each part before and after, a question where someone edited the same place since, Put back, and the same for agents (`list_changes`, `undo_change`) |
 | By keyboard and screen reader: F6 between areas, Tab, Return and Escape on the stage, Option+arrow for the order, what is selected read out, and a list of shortcuts that is true for the type | ✅ designs, slides and whiteboards; docs have their own way in and out of the toolbar, sheets and dashboards their own keys. Not walked in a browser yet, nor with a screen reader |
 | A doc laid out first and filled after | ✅ placeholders with a short intent, filled one at a time, never in an export, removable by hand |
+| Full screen | ✅ on every type, by button, ⇧⌘F and the ... menu, back with Escape at the same place. Where a page can't (an iPhone) it fills the window. Decks present, code and a played design show the render alone. Claude documents it for presenting only |
 
 ## Design
 

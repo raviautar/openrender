@@ -203,7 +203,7 @@ const contexts = () => {
 const PAGE = ["find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "toolbar ⌥⌘."];      // round every page: keys.test.mjs
 
 for (const [kind, open, silentOnes] of [
-  ["design", design, ["paste ⌘V", "paste ⇧⌘V"]],                                                                      // (⌘V waits for the paste event)
+  ["design", design, ["paste ⌘V", "paste ⇧⌘V", "full ⇧⌘F"]],                                                                      // (⌘V waits for the paste event)
   ["slides", deck, [...Array.from({ length: 9 }, (_, i) => `presentGo 1–9 (Digit${i + 1})`)]],          // (the numbers are the show's: present.test.mjs)
 ]) test(`${kind}: every key of the shortcut list does something, and no other key does`, async () => {
   await open();

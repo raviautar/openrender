@@ -8,7 +8,7 @@ import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
 import { serverInfo } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
-import { openShortcuts, K } from "./keys.js";
+import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
 import { LANGUAGES, languageOf } from "./code-langs.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
@@ -490,6 +490,11 @@ export async function startCode(A, ctx = {}) {
   }
   function full(v) { S.full = v; body.classList.toggle("cv-filled", v); unfull.hidden = !v; requestAnimationFrame(() => fire("view")); }
   document.addEventListener("fullscreenchange", () => full(document.fullscreenElement === stage));
+  document.addEventListener("keydown", (e) => {
+    if (!pressed("code", e).has("full") || kind() === "code" || e.repeat) return;
+    e.preventDefault();
+    fullScreen(!S.full);
+  }, true);
   addEventListener("keydown", (e) => { if (e.key === "Escape" && S.full && !document.fullscreenElement) { e.preventDefault(); full(false); } });
 
   // ---------- copy, download
@@ -616,7 +621,7 @@ export async function startCode(A, ctx = {}) {
         { label: "Find", hint: K("⌘F"), onSelect: () => find() },
       ] }, { label: "Kind", icon: "turnInto", items: Object.entries(KINDS).map(([k, v]) => ({ label: v.one, checked: k === kind(), onSelect: () => { if (k !== kind()) setKind(k); } })) }]),
       ...(S.c.external?.length ? [{ label: "Loads from the web", icon: "globe", items: [{ head: "Needs a connection to" }, ...S.c.external.map((h) => ({ label: h, onSelect: () => {} }))] }] : []),
-      ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", onSelect: () => fullScreen(true) }]), "-",
+      ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", hint: K("⇧⌘F"), onSelect: () => fullScreen(true) }]), "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },

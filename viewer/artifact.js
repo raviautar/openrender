@@ -19,6 +19,7 @@ import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
+import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decodeURIComponent(location.pathname.split("/")[2] || "");
@@ -53,6 +54,7 @@ let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
+let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
@@ -213,6 +215,7 @@ async function start() {
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
   if (design) live = initAgentLive(A, { design });
+  if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
 }
@@ -473,6 +476,7 @@ async function moreMenu(anchor) {
       systemItems: defaults ? [defaultItem(A, defaults)] : [],
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
+      fullItem: full?.item(),
       agentChanges: live?.has ? () => live.openChanges() : null,
       turnItems: (more) => turnItems(A, { chat: () => chat, ...more }),
     });
@@ -536,6 +540,7 @@ function viewItems() {
     { el: row },
     { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
     { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    ...(full ? [full.item()] : []),
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
   if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });

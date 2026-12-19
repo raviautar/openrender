@@ -11,6 +11,23 @@
 /* Details › Hide header for session: the top bar slides away, the rest moves up; a small button brings it back */
 body.oa-noheader { --top-h: 0px; --bars-h: var(--sub-h); }
 @media (pointer: coarse), (max-width: 640px) { :root { --top-h: 52px; --sub-h: 48px; } }
+/* Full screen (full-screen.js): the bars go, the render and its tools stay; a sheet keeps its formula bar. */
+body.oa-full { --top-h: 0px; --sub-h: 0px; --bars-h: 0px; }
+body.oa-full .topbar, body.oa-full:not(.is-sheet) .subbar, body.oa-full .oa-showheader, body.oa-full .ds-showheader { display: none; }
+body.oa-full.is-sheet { --sub-h: 37px; --bars-h: 37px; }
+body.oa-full.is-sheet .subbar .right > :not(#full-btn):not(.sx-saving) { display: none; }
+.oa-unfull {
+  position: fixed; top: env(safe-area-inset-top, 0px); left: 50%; transform: translateX(-50%); z-index: 40; display: grid; place-items: center; width: 40px; height: 20px; padding: 0;
+  border: 0; border-radius: 0 0 8px 8px; background: var(--surface); box-shadow: var(--shadow-pill, var(--shadow-menu)); color: var(--ink-2); cursor: pointer; opacity: 0.6;
+}
+.oa-unfull:hover, .oa-unfull:focus-visible { opacity: 1; color: var(--ink); }
+body.oa-full.is-sheet .oa-unfull { display: none; }      /* its button stays in the formula bar */
+@media (pointer: coarse), (max-width: 640px) {
+  .oa-unfull { width: 56px; height: 32px; opacity: 0.85; }
+  body.oa-full.is-sheet { --sub-h: 48px; --bars-h: 48px; }
+}
+/* A phone's page bar has no room for it: it is in the ··· menu, and in full screen on the sheet's bar. */
+@media (max-width: 640px) { body:not(.oa-full) #full-btn { display: none; } }
 body.oa-noheader .topbar { height: 44px; transform: translateY(-100%); visibility: hidden; }
 .topbar { transition: transform 0.18s ease-out, visibility 0.18s; }
 .oa-showheader {

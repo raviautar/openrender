@@ -9,6 +9,7 @@
 - A copy, an imported file and a render turned into another can go back to how they were made, also when you edit right away.
 - A PowerPoint deck turned into a doc or a design keeps the words where a picture or chart couldn't be drawn, with the chart's numbers as a table in the doc, and a table with merged cells keeps every value under its own heading.
 - Undo of a design system's first sync from code takes it back whole, so syncing again fills it.
+- Full screen for designs, whiteboards, docs, sheets, dashboards and design systems: a button in the page bar, ⇧⌘F, or the ... menu. The bars go, the tools stay. Escape brings you back to where you were. On an iPhone it fills the window. Code renders take the same key.
 - What a link to a render says about it leaves out skipped slides, stickies on a design, a dashboard's saved rows and code.
 - A design's HTML export no longer says a web font is missing when it is inside. Agents can export a doc as plain text.
 - Docs have charts and diagrams. `/chart` gives a chart with a small table you edit in place: bar, column, stacked, line, area, pie or scatter, a title and a caption. `/diagram` and `/timeline` are Mermaid, with the code a click away and a plain message when it has a mistake. Both resize, take comments and suggestions, copy between docs, follow dark mode, and go out as pictures with alt text in Word and PDF, inline in HTML, and as a fenced block in Markdown that comes back as the same block. An older OpenRender shows them as code and keeps them.

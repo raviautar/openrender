@@ -945,6 +945,7 @@ export async function startDoc(A, ctx) {
         { label: "Wide page", checked: !!D.info.wide, disabled: !!A.readOnly, onSelect: () => setWide(!D.info.wide) },
         { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
         { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
+        ...(H.fullItem ? [H.fullItem] : []),
         ...(touchScreen() ? [] : ["-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => keys.list() }]),
       ] },
       "-",
