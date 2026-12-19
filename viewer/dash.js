@@ -637,7 +637,7 @@ export async function startDash(A, ctx = {}) {
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
-    const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report).length;
+    const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report, S.docs.broken).length;
     const sb = $("#dx-sources");
     if (sb) { sb.classList.toggle("dx-has-off", !!(off || threw)); sb.setAttribute("data-tip", threw ? "Sources: something on the page didn't work" : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
   }
@@ -987,7 +987,7 @@ export async function startDash(A, ctx = {}) {
       groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span><span class="dx-r">${right}</span></button>`);
     }
     for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span><span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
-    const marks = [...(S.report?.runs?.marks || [])], threw = pageErrors(S.report);
+    const marks = [...(S.report?.runs?.marks || [])], threw = pageErrors(S.report, S.docs.broken);
     const any = Object.values(groups).some((g) => g.length);
     p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-list">${threw.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${threw.length === 1 ? "Something on the page didn't work" : `${threw.length} things on the page didn't work`}</div>${threw.slice(0, 12).map((e) => `<div class="dx-warn-i">${esc(e.what)}<span>${esc(e.where)}</span></div>`).join("")}</div>` : ""}${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null

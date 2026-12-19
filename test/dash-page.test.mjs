@@ -4,6 +4,7 @@
 // events (the hosted site). And the parts of the page that need none of it (viewer/dash-page.js).
 import { test, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { startServer, ROOT } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
@@ -724,6 +725,15 @@ test("Edit file: a click beside it or Escape asks before it drops what was typed
     assert.deepEqual(Object.keys((await d.get()).datasets).filter((k) => /runs/.test(k)), ["runs"]);
   }
   assert.ok(i, "there is a file input");
+});
+
+test("a document whose file is damaged is said in Sources, with what to do", async () => {
+  const d = await board([html(WORDS), { op: "set", path: "dash/params", data: { region: "A" } }]);
+  fs.writeFileSync(path.join(S.dataDir, "artifacts", d.a.id, "project/dash/params.json"), '{"region": "A"');
+  const p = await openPage(d);
+  assert.ok(p.q("#dx-sources").classList.contains("dx-has-off"));
+  p.q("#dx-sources").click(); await sleep(80);
+  assert.match(p.q(".dx-warn").textContent, /dash\/params can.*t be read: it isn.*t valid JSON.*restore an earlier version/s);
 });
 
 test("a script that throws, and what a source that loaded has to say, are in Sources", async () => {
