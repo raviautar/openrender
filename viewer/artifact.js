@@ -68,7 +68,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(e
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Could not open this render", e.message)).finally(() => document.body.classList.remove("opening"));
+start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => document.body.classList.remove("opening"));
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
 const reread = () => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh());
@@ -78,7 +78,7 @@ async function start() {
     const pre = takePrefetch("meta");
     A = await (pre ? pre.catch(() => api.get(id)) : api.get(id));
   } catch (e) {
-    showGone("Nothing here", `There is no render with the id “${id}”. It may have been deleted${HOSTED ? "" : ": look in the Trash"}.`);
+    showGone("Nothing here", `There's no render at this address. It may have been deleted${HOSTED ? "" : ": look in the Trash"}.`);
     return;
   }
   renderBar();
@@ -164,7 +164,7 @@ async function start() {
     startTalk(host);
     design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
     design.hooks.ask = (text) => chat.open(text);
-    design.hooks.setThumbnail = (file) => setThumbnail(file, "The gallery card shows this slide now");
+    design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     panel = initPanel(design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => design.findIn(q) });
@@ -264,7 +264,7 @@ async function startVersionView() {
   else if (A.type === "slides") design = await (await import("./slides.js")).startSlides(A, { readOnly: true });
   else if (A.type === "code") design = await (await import("./code.js")).startCode(A, { version: SHOWN_VERSION });
   else if (A.type === "motion") design = await (await import("./motion.js")).startMotion(A, { version: SHOWN_VERSION });
-  else showStageMessage("No versions here", "This kind of artifact shows its versions in its own history.");
+  else showStageMessage("No versions here", "This kind of render shows its versions in its own version history.");
   // It opens on the page shown now; a page made since wasn't there yet, so say why another one shows.
   if (want && A.type === "design" && design?.editorApi?.pageId && design.editorApi.pageId !== want) toast("That page wasn't in this version yet");
 }
@@ -448,8 +448,8 @@ function renderBar() {
   chip.hidden = !A.readOnly;
   if (A.readOnly) {
     const s = A.source || {};
-    const when = s.pulledAt ? `pulled ${s.pulledAt.replace("T", " ").slice(0, 16)}` : "pulled";
-    chip.dataset.tip = `A pulled canvas, ${when}${s.version ? ` · version ${s.version}` : ""}. Duplicate it to edit.`;
+    const when = s.pulledAt ? ` from ${s.pulledAt.replace("T", " ").slice(0, 16)}` : "";
+    chip.dataset.tip = `This design is a copy${when}${s.version ? ` · version ${s.version}` : ""}. Duplicate it to edit.`;
   }
   $("#more-btn").hidden = false;
   if (A.type === "doc") design?.renamed?.(A.title);
@@ -476,7 +476,7 @@ function renderSystem() {
   if (!u && !s) { el?.remove(); return; }
   if (!el) { el = document.createElement("span"); el.id = "uses-system"; el.className = "based-on"; ($("#based-on") || $(".title-wrap")).after(el); }
   el.innerHTML = u ? `Uses <a href="${esc(u.url)}">${esc(u.title)}</a>` : `Synced from ${esc(s.name)}`;
-  el.title = u ? "The design system it uses" : `Brought in from the code folder ${s.name}${s.at ? `, last ${relTime(s.at) === "now" ? "just now" : `${relTime(s.at)} ago`}` : ""}. Edits made here stay when it is synced again; where the code changed the same thing, it asks first.`;
+  el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : `${relTime(s.at)} ago`}` : ""}. Your edits here stay when it's synced again.`;
 }
 
 function bindBar() {
@@ -597,7 +597,7 @@ async function copyArtifactLink() {
 }
 
 // Set as thumbnail: the gallery card shows this artboard.
-async function setThumbnail(file, said = "The gallery card shows this artboard now") {
+async function setThumbnail(file, said = "This artboard is the thumbnail now") {
   try {
     Object.assign(A, (await api.patch(A.id, { thumbnail: file })));
     toast(said);
@@ -660,7 +660,7 @@ async function togglePin() {
 async function remove() {
   const ok = await confirmDialog({
     title: `Delete “${A.title}”?`,
-    body: HOSTED ? "It waits in the Trash for 30 days, in case you change your mind." : "It moves to the Trash, where you can restore it.",
+    body: HOSTED ? "It moves to the Trash, where you can restore it for 30 days." : "It moves to the Trash, where you can restore it.",
     confirm: "Delete", danger: true,
   });
   if (!ok) return;
@@ -739,7 +739,7 @@ function onEvent(evt) {
   if (evt.type === "agent") { live?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
-    if (!deleting) showGone("This render was deleted", HOSTED ? "It's in the Trash now, where you can restore it." : "It is in the Trash now, where you can restore it.", HOSTED);
+    if (!deleting) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", HOSTED);
     return;
   }
   if (evt.type === "renamed" && evt.title) {
@@ -772,13 +772,13 @@ function showStageMessage(title, body, type = A.type) {
 function showGone(title, body, restorable = false) {
   const el = $("#gone");
   el.hidden = false;
-  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p>${restorable ? `<button type="button" class="btn primary" data-restore>Bring it back</button> ` : ""}<a class="btn${restorable ? "" : " primary"}" href="${HOME}" data-home>${HOME === "/" ? "Back to renders" : "Back to your renders"}</a></div>`;
+  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><p>${esc(body)}</p>${restorable ? `<button type="button" class="btn primary" data-restore>Restore</button> ` : ""}<a class="btn${restorable ? "" : " primary"}" href="${HOME}" data-home>${HOME === "/" ? "Back to renders" : "Back to your renders"}</a></div>`;
   const back = el.querySelector("[data-restore]");
   back?.addEventListener("click", async () => {
     back.disabled = true;
     const r = await fetch(`/api/renders/${encodeURIComponent(id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (r?.ok) location.reload();
-    else { back.disabled = false; toast("Couldn't bring it back just now. Try again?", { error: true }); }
+    else { back.disabled = false; toast("Couldn't restore it just now. Try again.", { error: true }); }
   });
   document.title = "OpenRender";
 }

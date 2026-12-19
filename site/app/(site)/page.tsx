@@ -31,7 +31,7 @@ const faq = [
   { q: "Does it cost anything?", a: "Local is free forever under the MIT licence. Hosted is free while it's in beta. No card, no catch." },
   { q: "Is this made by Anthropic?", a: "Nope. Claude agents built it by studying how Claude Artifacts behaves and writing their own version from scratch. None of it is Anthropic's code." },
   { q: "Can I take my work with me?", a: "Any time. Every type exports to the usual formats, and underneath it's all plain JSON, HTML and Markdown." },
-  { q: "Oops, I deleted something.", a: `Breathe. Deleted renders hang out in the trash for ${TRASH_DAYS} days, so you can bring them back from the Trash, right under Your renders.` },
+  { q: "Oops, I deleted something.", a: `Breathe. Deleted renders hang out in the Trash for ${TRASH_DAYS} days, so you can restore them there, right under Your renders.` },
 ];
 
 export default function Home() {

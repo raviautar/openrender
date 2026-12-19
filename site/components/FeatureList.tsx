@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Mark } from "./Logo";
 
 const features = [
-  { title: "Comments reach the agent", body: "Stick a note right on the thing that bugs you. Your agent reads it where it sits, fixes it and replies in the thread. Like magic, but with receipts." },
+  { title: "Comments reach the agent", body: "Stick a note right on the thing that bugs you. Your agent reads it where it sits, fixes it and replies right there. Like magic, but with receipts." },
   { title: "Edit at the same time", body: "You and your agent on the same page, typing at once. Nobody trips over anybody, nobody loses a word." },
   { title: "Undo for everything", body: "Every render keeps its history and who changed what. Tried something wild? Hop back. Nothing ever gets lost." },
   { title: "Take it anywhere", body: "Word, PDF, Markdown, PowerPoint, PNG, Excel and CSV. Your work leaves as easily as it showed up." },

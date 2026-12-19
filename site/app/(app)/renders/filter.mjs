@@ -14,7 +14,7 @@ const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
 export const kindLabel = (type) => own(KIND_LABEL, type) || (type ? type[0].toUpperCase() + type.slice(1).replaceAll("-", " ") : "Render");
 export const kindsOf = (items) => [...new Set(items.map((r) => r.type))].sort((a, b) => (KIND_ORDER.indexOf(a) + 1 || 99) - (KIND_ORDER.indexOf(b) + 1 || 99));
 
-export const SORTS = { recent: "Last changed", opened: "Last opened", name: "Name", oldest: "Oldest first" };
+export const SORTS = { recent: "Last edited", opened: "Last opened", name: "Name", oldest: "Oldest first" };
 export const CHANGED = { any: "Any time", today: "Today", week: "Last 7 days", month: "Last 30 days" };
 export const VIEWS = { grid: "Grid", list: "List" };
 const DAY = 86400000;

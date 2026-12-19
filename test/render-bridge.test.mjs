@@ -132,7 +132,7 @@ test("every question says what could leave with the render's code", async (t) =>
   await s.win.openrender.mcp.call("notes", "add_note", { text: "x" });
   await s.win.claude.complete("hi");
   assert.equal(questions.length, 3);
-  for (const q of questions) assert.match(q.text, /a few words of what it gets back could still slip out to the web, above all outside Chrome and Edge\. Say yes only if you trust where it came from\./);
+  for (const q of questions) assert.match(q.text, /a few words of what it gets back could still slip out to the web, above all in browsers other than Chrome and Edge\. Say yes only if you trust where it came from\./);
   const d = await setup(t, { only: ["claude"], web: true });
   await d.win.claude.complete("hi");
   assert.match(questions[0].text, /This render's code can reach the web, so what it gets back could be sent on\./);

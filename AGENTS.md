@@ -35,3 +35,13 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards, des
 - A code render's own code is untrusted. It runs only in the sandboxed frame of `lib/code-frame.mjs`, and the server compiles it but never runs it. The libraries in `viewer/vendor/code/` and `lib/vendor/` are built by `scripts/code-vendor`: don't edit them by hand.
 - What a render may do beyond its frame: `lib/runtime.mjs` (its header holds the rules) keeps what each may do; `viewer/render-bridge.js` runs inside the frame and `viewer/render-host.js` in the page. A change there needs a test in `test/runtime-attacks.test.mjs` or `test/render-bridge.test.mjs` that attacks it. Tests use `test/fixtures/fake-claude.mjs`, never the real `claude`.
 - `docs/PARITY.md` tracks what's built against Claude Artifacts.
+
+### The words people read
+
+One name for one thing, in menus, dialogs, toasts, errors, empty states and tooltips:
+
+- A **render** is anything made here, of any type: design, whiteboard, doc, slides, sheet, dashboard, design system, code. Never "artifact" or "canvas". A design has **artboards**, a **board** is a whiteboard, a whole set of slides is a **deck**, a sheet has **tabs**.
+- **Picture**, not image. **Comment** and **reply**, not thread. **Colour, centre, grey**. **Your agent**, whichever it is; "Claude" only where it is Claude alone. **OpenRender**, not "the server", and no JSON, MCP, sandbox, batch or instance.
+- **Delete** puts a render in **the Trash**, **Delete for good** can't be undone, **Remove** takes something out of its place, **Restore** brings back a version or a deleted render. **Export** is the menu, **Download** saves a file that exists. **Present** slides, **Play** a prototype.
+- Sentence case, contractions, names in “curly quotes”. One sentence on a label or toast has no full stop. An error says what happened, what is safe and what to do next: "Couldn't export it. Try again." A button says what it does, never OK.
+- It fits a phone of 390 px: a button in 24 characters, a toast in 90.

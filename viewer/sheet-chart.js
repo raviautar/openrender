@@ -160,7 +160,7 @@ export function autoTitle(d) {
 }
 
 // Why a chart shows nothing.
-const emptyWords = (chart, d) => (chart.range === GONE ? "The cells of this chart were deleted" : d.missing != null ? `There is no sheet “${d.missing}”` : `No numbers in ${chart.range}`);
+const emptyWords = (chart, d) => (chart.range === GONE ? "The cells of this chart were deleted" : d.missing != null ? `There's no tab called “${d.missing}”` : `No numbers in ${chart.range}`);
 
 // What a chart shows, in words, for whoever made it: "3 series (Revenue, Costs, Cash) over 12 labels (Jan … Dec)".
 export function chartWords(chart, d) {

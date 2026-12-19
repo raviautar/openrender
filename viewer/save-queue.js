@@ -104,11 +104,11 @@ export function createSaveQueue({
       const message = j?.error || `${res.status} ${res.statusText || ""}`.trim(), later = !!j?.again || [...LATER, ...again].includes(res.status);
       if (res.status === 404 && j?.forGood) return { refused: "this render was deleted for good", status: 404 };
       // In the trash, or another person is signed in now: it may be there again later.
-      if (res.status === 404 && (j?.gone || /^no artifact /.test(message))) return { failed: "this render can't be opened right now, it may be in the trash", said: true, later: true };
+      if (res.status === 404 && (j?.gone || /^no artifact /.test(message))) return { failed: "this render can't be opened right now (it may be in the Trash)", said: true, later: true };
       if (res.ok || res.status >= 500 || later) return { failed: message, said: !!j?.error, later };
       return { refused: message, status: res.status };
     } catch (e) {
-      return { failed: e?.name === "AbortError" ? "it did not answer in time" : e?.message || "no connection" };
+      return { failed: e?.name === "AbortError" ? "it didn't answer in time" : e?.message || "no connection" };
     } finally { clearTimeout(t); }
   }
   // left: a copy of it is kept, which may come again much later.
@@ -134,7 +134,7 @@ export function createSaveQueue({
       r = await attempt(unitOf(u), { ctl: me.ctl });
       if (r.failed != null && !r.later && tries >= 2 && online()) {
         fails = await check() ? fails + 1 : 0;
-        if (fails >= (r.said ? FAILS_SAID : FAILS_UNSAID)) r = { refused: r.said ? r.failed : `the server can't take it in (${r.failed})`, gaveUp: true };
+        if (fails >= (r.said ? FAILS_SAID : FAILS_UNSAID)) r = { refused: r.said ? r.failed : `OpenRender can't take it in (${r.failed})`, gaveUp: true };
       }
     } catch (e) { console.error(e); r = { failed: e.message }; }
     if (r.failed != null || stopped) busy = null;

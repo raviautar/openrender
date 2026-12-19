@@ -59,7 +59,7 @@
     if (m.type !== "answer") return;
     waiting.delete(m.id);
     if (w.off) w.off();
-    if (m.ok) w.resolve(m.value); else w.reject(problem(String((m.error && m.error.code) || "failed"), String((m.error && m.error.message) || "That didn't work.")));
+    if (m.ok) w.resolve(m.value); else w.reject(problem(String((m.error && m.error.code) || "failed"), String((m.error && m.error.message) || "That didn't work. Try again.")));
   });
   raw({ type: "hello" });
 

@@ -317,8 +317,8 @@ function withAttr(s, node, name, value) {
 function target(root, change) {
   if (!Array.isArray(change.path)) throw new ChangeError("no path");
   const node = nodeAt(root, change.path);
-  if (!node) throw new ChangeError("that element is not in the board any more");
-  if (change.tag && node.tag !== String(change.tag).toLowerCase()) throw new ChangeError("that element is not in the board any more");
+  if (!node) throw new ChangeError("that element isn't there any more");
+  if (change.tag && node.tag !== String(change.tag).toLowerCase()) throw new ChangeError("that element isn't there any more");
   return node;
 }
 
@@ -384,7 +384,7 @@ function wsBefore(s, at) {
 
 function parentAt(root, path) {
   const p = path.length ? nodeAt(root, path) : bodyOf(root);
-  if (!p) throw new ChangeError("that element is not in the board any more");
+  if (!p) throw new ChangeError("that element isn't there any more");
   if (VOID.has(p.tag) || RAW.has(p.tag)) throw new ChangeError(`a <${p.tag}> holds no elements`);
   return p;
 }
@@ -396,14 +396,14 @@ export function countElements(html) {
 
 export function outerOf(s, path) {
   const n = nodeAt(parse(s), path);
-  if (!n) throw new ChangeError("that element is not in the board any more");
+  if (!n) throw new ChangeError("that element isn't there any more");
   return s.slice(n.start, n.end);
 }
 
 // The inner text of an element, as the file has it.
 export function innerOf(s, path) {
   const n = nodeAt(parse(s), path);
-  if (!n) throw new ChangeError("that element is not in the board any more");
+  if (!n) throw new ChangeError("that element isn't there any more");
   return s.slice(n.openEnd, n.innerEnd ?? n.end);
 }
 
@@ -432,7 +432,7 @@ function insertAt(s, root, parentPath, index, html, lead) {
 // since (an agent, another tab): found something else there, it is refused, so it never writes over or removes a
 // neighbour that moved into place. Compared as values, not bytes: an undo of a change gives the same values back
 // written its own way (style spacing, entities, line breaks).
-const GONE = "that element is not in the board any more";
+const GONE = "that element isn't there any more";
 const words = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 const styleSig = (css) => parseStyle(css || "").map(([p, v]) => p + ":" + v).sort().join(";");
 // The element and everything in it (a picture in a figure counts), so a look-alike neighbour isn't taken for it.
@@ -537,8 +537,8 @@ function applyEditNow(s, e) {
       if (!Array.isArray(e.path) || !e.path.length) throw new ChangeError("replace needs a path");
       const parent = parentAt(root, e.path.slice(0, -1));
       const k = kids(parent), i = e.path[e.path.length - 1], count = Math.max(1, Number(e.count) || 1);
-      if (!Number.isInteger(i) || i < 0 || i + count > k.length) throw new ChangeError("that element is not in the board any more");
-      if (e.tag && k[i].tag !== String(e.tag).toLowerCase()) throw new ChangeError("that element is not in the board any more");
+      if (!Number.isInteger(i) || i < 0 || i + count > k.length) throw new ChangeError("that element isn't there any more");
+      if (e.tag && k[i].tag !== String(e.tag).toLowerCase()) throw new ChangeError("that element isn't there any more");
       const html = String(e.html ?? "");
       let from = k[i].start;
       const to = k[i + count - 1].end;

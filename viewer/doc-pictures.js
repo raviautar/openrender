@@ -33,7 +33,7 @@ function redraw(img, type) {
 export async function webPicture(file, { open = openPicture, draw = redraw } = {}) {
   if (!isMedia(file) || /^video\//.test(file.type)) return file;
   const web = WEB.test(file.type), ext = ending(file);
-  const cant = () => new Error(web ? "this file doesn't open as a picture" : `this browser can't open ${OTHER[ext] || "this kind of"} pictures. Save it as a JPEG or PNG and add that`);
+  const cant = () => new Error(web ? "this file doesn't open as a picture" : `this browser can't open ${OTHER[ext] || "this kind of"} pictures. Save it as a JPEG or PNG and add that.`);
   let img;
   try { img = await open(file); } catch { throw cant(); }
   try {

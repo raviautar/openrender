@@ -612,7 +612,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     };
     for (const [rel, seen] of snap) {
       if (!safePath(rel) && rel.startsWith(".kept/")) continue;      // a copy of a deleted file, its name longer than the file's
-      if (!safePath(rel)) throw new HostError(400, `Nothing was saved: the name ${rel.slice(0, 80)}${rel.length > 80 ? "…" : ""} is too long or has signs a file's name can't have here`);
+      if (!safePath(rel)) throw new HostError(400, `Nothing was saved: the name ${rel.slice(0, 80)}${rel.length > 80 ? "…" : ""} is too long or has characters a file's name can't have here`);
       if (prevSnap?.get(rel) === seen && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], hash: seen }; continue; }
       const buf = fs.readFileSync(path.join(dir, rel)), h = sha(buf);
       snap.set(rel, h);
@@ -664,7 +664,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return Array.isArray(data?.saves) && data.saves.includes(mark) ? data.rev : null;
   }
   const refused = (error, what) => (/renders_content_size/.test(error.message)
-    ? new HostError(413, "This render is at the most the site can keep in one (20 MB of text), so this wasn't saved. Take something out of it, or go on in a copy with less in it.")
+    ? new HostError(413, "This wasn't saved: the render is at 20 MB of text, the most the site can keep in one. Take something out of it, or go on in a copy with less in it.")
     : new HostError(502, `could not save ${what}: ${error.message}`, itsOwn(error)));
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -998,7 +998,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
     if (designSystem) await loadAlso(supabase, user, p, designSystem);
     const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost" }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }) })));
-    if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "could not make it");
+    if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
   }

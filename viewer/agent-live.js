@@ -387,7 +387,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   const req = async (method, path, body) => {
     const r = await fetch(base + path, { method, headers: body ? { "content-type": "application/json" } : {}, ...(body ? { body: JSON.stringify(body) } : {}) });
     const j = await r.json().catch(() => null);
-    if (!r.ok) throw Object.assign(new Error(j?.error || `${r.status} ${r.statusText}`.trim()), { status: r.status, data: j });
+    if (!r.ok) throw Object.assign(new Error(j?.error || "OpenRender couldn't do that just now. Try again."), { status: r.status, data: j });
     return j;
   };
 
@@ -433,11 +433,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     if (v.undone) {
       const c = v.undone.change, by = v.undone.by;
       const who = v.undone.mine ? "You" : by?.kind === "agent" && by.name === c.agent.name ? nameOf(c.agent) : by?.kind === "agent" ? nameOf(by) : by?.name || "Someone";
-      const its = who === nameOf(c.agent) ? "its own" : `${nameOf(c.agent)}’s`;
+      const its = who === nameOf(c.agent) ? "its own" : `${nameOf(c.agent)}'s`;
       html = `<div class="al-t"><strong>${esc(`${who} undid ${its} change`)}</strong></div>${close}<div class="al-b">${undo && c.undone?.change ? BTN("back", "Put back", "btn") : ""}</div>`;
     } else if (v.card) {
       const c = v.card;
-      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}’s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span></div>${close}
+      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span></div>${close}
         <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${BTN("look", "See what changed", "text-btn")}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
     }
     card.hidden = !html;
@@ -477,7 +477,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       for (;;) {
         try {
           const r = await req("POST", `/changes/${enc(c.id)}/undo`, { client: CLIENT, ...(overlaps ? { overlaps } : {}) });
-          const said = r.unchanged ? (put ? "Nothing was left to put back" : "Nothing was left of it to undo") : r.notes?.length ? r.notes.join(". ") : r.kept?.length ? `Undone, except what was edited since: ${clip(r.kept.join(", "), 120)}` : null;
+          const said = r.unchanged ? (put ? "Nothing was left to put back" : "Nothing was left of it to undo") : r.notes?.length ? r.notes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ") : r.kept?.length ? `Undone, except what was edited since: ${clip(r.kept.join(", "), 120)}` : null;
           if (said) toast(said, { ms: 6000 });
           return true;
         } catch (e) {
@@ -487,7 +487,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
           again = true;
         }
       }
-    } catch (e) { toast(e.status ? e.message : "Couldn't reach OpenRender, so nothing was undone. Try again?", { error: true, ms: 6000 }); return false; }
+    } catch (e) { toast(e.status ? e.message : "Couldn't reach OpenRender, so nothing was undone. Try again.", { error: true, ms: 6000 }); return false; }
     finally {
       busy = false;
       await load();
@@ -509,11 +509,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       d.setAttribute("aria-labelledby", "al-ask-t");
       const line = (k, v, none) => `<div class="al-v"><span>${esc(k)}</span><p>${v == null || v === "" ? `<em>${esc(none)}</em>` : esc(clip(v, 400))}</p></div>`;
       d.innerHTML = `<form method="dialog"><h2 id="al-ask-t">${esc(again ? "It changed again meanwhile" : put ? "Some of this was edited since" : `Some of this was edited after ${who}`)}</h2>
-        <p>${overlaps.length === 1 ? "Keep the later edit here" : `Keep the later edits in these ${overlaps.length} places`}, or go back there too? Everything else edited since stays either way.</p>
-        ${overlaps.length > 1 ? `<div class="al-all"><button type="button" class="text-btn" data-all="keep">Keep all</button><button type="button" class="text-btn" data-all="undo">Go back on all</button></div>` : ""}
+        <p>${overlaps.length === 1 ? "Keep the later edit here" : `Keep the later edits in these ${overlaps.length} places`}, or undo ${overlaps.length === 1 ? "it" : "them"} too? Everything else edited since stays either way.</p>
+        ${overlaps.length > 1 ? `<div class="al-all"><button type="button" class="text-btn" data-all="keep">Keep all</button><button type="button" class="text-btn" data-all="undo">Undo all</button></div>` : ""}
         <ul class="al-list">${overlaps.map((o, i) => `<li><fieldset><legend>${esc(o.label || "A part of it")}</legend>
           ${line("Now", o.now, "It's gone")}${line(put ? "Put back" : "Before", o.before, "It wasn't there")}
-          <div class="al-pick"><label><input type="radio" name="o${i}" value="keep" checked> Keep what's there now</label><label><input type="radio" name="o${i}" value="undo"> ${put ? "Put back here too" : "Go back here too"}</label></div></fieldset></li>`).join("")}</ul>
+          <div class="al-pick"><label><input type="radio" name="o${i}" value="keep" checked> Keep what's there now</label><label><input type="radio" name="o${i}" value="undo"> ${put ? "Put back here too" : "Undo it here too"}</label></div></fieldset></li>`).join("")}</ul>
         <div class="actions"><button type="button" class="btn" data-no>Cancel</button><button type="submit" class="btn primary">${put ? "Put back" : "Undo"}</button></div></form>`;
       document.body.append(d);
       let answer = null;

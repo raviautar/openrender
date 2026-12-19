@@ -1400,7 +1400,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     if (op.was != null && s.name !== op.was) fail("the sheet has another name by now");
     const name = cleanName(op.name);
-    if (model.book.sheets.some((x) => x !== s && x.name.toLowerCase() === name.toLowerCase())) fail(`there is a sheet called ${name} already`);
+    if (model.book.sheets.some((x) => x !== s && x.name.toLowerCase() === name.toLowerCase())) fail(`There's a tab called “${name}” already. Pick another name.`);
     const from = s.name;
     R.book();
     R.undoWith({ op: "sheet.rename", sheet: s.id, name: from, was: name });
@@ -2297,9 +2297,9 @@ function tableOp(model, op, filters = false) {
 
 function cleanName(n) {
   const v = String(n ?? "").replace(/\s+/g, " ").trim();
-  if (!v) fail("a sheet's name must not be empty");
-  if (v.length > 100) fail("a sheet's name is at most 100 characters");
-  if (/[\\/?*[\]:]/.test(v)) fail("a sheet's name has none of \\ / ? * [ ] :");
+  if (!v) fail("A tab needs a name");
+  if (v.length > 100) fail("A tab's name is at most 100 characters");
+  if (/[\\/?*[\]:]/.test(v)) fail("A tab's name can't have \\ / ? * [ ] or :");
   return v;
 }
 function uniqueName(model, name) {

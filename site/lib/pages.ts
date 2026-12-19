@@ -6,14 +6,14 @@ import { TRASH_DAYS } from "./trash-days.mjs";
 export type Page = { title: string; description: string; hero: Hero; blocks: Block[]; agent?: boolean };
 
 const img = {
-  design: { src: "/media/design.webp", w: 1600, h: 857, alt: "A design with four phone screens and a comment thread" },
+  design: { src: "/media/design.webp", w: 1600, h: 857, alt: "A design with four phone screens and a comment" },
   whiteboard: { src: "/media/whiteboard.webp", w: 1440, h: 757, alt: "A whiteboard with stickies in Now, Next and Later" },
   doc: { src: "/media/doc.webp", w: 1440, h: 757, alt: "A doc with tabs and suggestions" },
-  deck: { src: "/media/deck.webp", w: 1440, h: 757, alt: "A slide deck with a purple title slide" },
+  deck: { src: "/media/deck.webp", w: 1440, h: 757, alt: "A deck with a purple title slide" },
   sheet: { src: "/media/sheet.webp", w: 1440, h: 757, alt: "A sheet of weekly runs with a bar chart" },
   dash: { src: "/media/dash.webp", w: 1440, h: 757, alt: "A dashboard where every number shows its source" },
   ds: { src: "/media/ds.webp", w: 1440, h: 757, alt: "A design system with colours, type and components" },
-  gallery: { src: "/media/gallery.webp", w: 1440, h: 757, alt: "The OpenRender gallery of artifacts" },
+  gallery: { src: "/media/gallery.webp", w: 1440, h: 757, alt: "The OpenRender home page, with every render" },
 };
 
 const start = { label: "Start free", href: "/signup" };
@@ -82,7 +82,7 @@ export const pages: Record<string, Page> = {
         { eyebrow: "Hosted · 2", title: "Tell Claude Code about it", body: "Swap ort_your_token for the real thing and paste.", code: claudeAdd },
         { eyebrow: "Hosted · or", title: "Any other MCP client", body: "Cursor, Claude Desktop and friends: drop this in the client's MCP config.", code: mcpJson },
         { eyebrow: "Local", title: "Run it on your machine", body: "One Node process, plain files, no account. Then open localhost:4321.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs" },
-        { eyebrow: "Local · Claude Code", title: "Or grab the plugin", body: "It finds the server on port 4321, and starts one if nobody's home.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
+        { eyebrow: "Local · Claude Code", title: "Or grab the plugin", body: "It finds OpenRender on port 4321, and starts it if nobody's home.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
         { eyebrow: "Then", title: "Ask for something fun", body: "Your agent hands you a link. Open it, grab a snack, watch.", code: "Make a sign-up flow for a running app in OpenRender." },
       ] },
       cta("Your agent,", "your renders."),
@@ -92,7 +92,7 @@ export const pages: Record<string, Page> = {
   /* ---------------- Use cases ---------------- */
   developers: persona("Developers", "Architecture you can", "actually click.", "Ask your coding agent for a system diagram, a spec or a test dashboard, and it shows up next to your code, live.", [
     { title: "Diagrams that", italic: "don't go stale", body: "Your agent already knows the codebase. Have it draw the services or the request path on a whiteboard, then redraw it when the code moves.", bullets: ["Arrows that follow along", "A section per service", "A version for every change"], image: "whiteboard" },
-    { title: "Specs your agent", italic: "can edit", body: "Write the design doc together. The agent suggests changes to your words instead of steamrolling them.", bullets: ["Suggestions mode", "A tab per component", "Markdown out for the repo"], image: "doc" },
+    { title: "Specs your agent", italic: "can edit", body: "Write the design doc together. The agent suggests changes to your words instead of steamrolling them.", bullets: ["Suggesting mode", "A tab per component", "Markdown out for the repo"], image: "doc" },
   ], [
     { title: "Map the request path", body: "Draw how a sign-in request moves through this repo, one section per service." },
     { title: "Write the RFC", body: "Draft an RFC for moving sessions to the edge, with a risks tab." },
@@ -123,7 +123,7 @@ export const pages: Record<string, Page> = {
     { title: "Landing sketch", body: "Design a landing page for this product in two directions." },
   ]),
   writers: persona("Writers", "An agent that", "respects your words.", "Drafts, outlines and edits in a doc you both type in. It suggests, you decide. Always.", [
-    { title: "Suggestions,", italic: "not overwrites", body: "When the agent wants to change your words, it asks nicely. Accept or reject, line by line.", bullets: ["Suggest mode", "Notes in the margin", "Versions to go back to"], image: "doc" },
+    { title: "Suggestions,", italic: "not overwrites", body: "When the agent wants to change your words, it asks nicely. Accept or reject, line by line.", bullets: ["Suggesting mode", "Notes in the margin", "Versions to go back to"], image: "doc" },
     { title: "Outline on", italic: "a whiteboard", body: "Chapters as stickies. Drag them around, then have the agent turn the board into a doc.", bullets: ["A sticky per scene", "A section per act", "Board to doc"], image: "whiteboard" },
   ], [
     { title: "Trim it", body: "Suggest cuts to make this essay 20% shorter without losing the argument." },
@@ -166,7 +166,7 @@ export const pages: Record<string, Page> = {
     description: "Things people and their agents made in OpenRender.",
     hero: { eyebrow: "Showcase", title: "Look what", italic: "we made.", sub: "Every one of these was built by an agent while someone watched, then polished with a comment or two.", primary: start, secondary: local },
     blocks: [
-      { type: "split", eyebrow: "Design", title: "Stride: a running app", body: "Four sign-up screens, two rounds of comments, one much bolder headline.", image: img.design, bullets: ["Four artboards", "Comments answered in thread", "Every change a version"] },
+      { type: "split", eyebrow: "Design", title: "Stride: a running app", body: "Four sign-up screens, two rounds of comments, one much bolder headline.", image: img.design, bullets: ["Four artboards", "Comments answered in place", "Every change a version"] },
       { type: "split", eyebrow: "Whiteboard", title: "Q1 launch plan", body: "Now, Next and Later, with stickies the agent signed and arrows that keep up.", image: img.whiteboard, flip: true, bullets: ["Three sections", "Signed stickies", "Pages and subpages"] },
       { type: "split", eyebrow: "Sheet", title: "Weekly runs", body: "A training log with formulas, a colour scale and a bar chart. Legs not included.", image: img.sheet, bullets: ["508 functions on tap", "Colour scale", "Bar chart"] },
       { type: "split", eyebrow: "Slides", title: "A seed deck", body: "A purple title slide and the whole story in nine more.", image: img.deck, flip: true, bullets: ["Ten layouts", "Speaker notes", "PowerPoint export"] },
@@ -233,7 +233,7 @@ export const pages: Record<string, Page> = {
       { type: "compare", title: "Pick what", italic: "fits", cols: ["Hosted", "Local"], rows: [
         ["Setup", "Sign in, done", "Node 20, one command"],
         ["Where renders live", "Your private account", "A folder on your disk"],
-        ["Open from anywhere", "Yes", "Wherever the server runs"],
+        ["Open from anywhere", "Yes", "Wherever OpenRender runs"],
         ["Works offline", "No", "Yes"],
         ["Account", "Google or an emailed link, no password", "None at all"],
         ["Connect your agent", "A personal token and one line", "The plugin or a local MCP server"],
@@ -276,9 +276,9 @@ export const pages: Record<string, Page> = {
       ] },
       { type: "faq", items: [
         { q: "I can't sign in.", a: "Check the inbox you used and ask for a fresh link: they expire after a while. Still stuck? Open an issue on GitHub and we'll dig in. No password ever needed." },
-        { q: "My agent can't see OpenRender.", a: "Hosted: check the token in your agent's config is the one on Connect your agent. Local: make sure the server runs on port 4321, or let the Claude Code plugin start it. Then restart your agent." },
+        { q: "My agent can't see OpenRender.", a: "Hosted: check the token in your agent's config is the one on Connect your agent. Local: make sure OpenRender is running on port 4321, or let the Claude Code plugin start it. Then restart your agent." },
         { q: "Can I move renders between hosted and local?", a: "Designs and slides, yep: export a design as a .zip or slides as PowerPoint, then import the file on the other side. A sheet goes by Excel or CSV. The other kinds stay where you made them, for now." },
-        { q: "I deleted something by accident.", a: `Phew moment: deleted renders wait in the trash for ${TRASH_DAYS} days. Open the Trash (in the sidebar of Your renders) and press Restore.` },
+        { q: "I deleted something by accident.", a: `Phew moment: deleted renders wait in the Trash for ${TRASH_DAYS} days. Open the Trash (in the sidebar of Your renders) and press Restore.` },
       ] },
     ],
   },
@@ -368,9 +368,9 @@ export const pages: Record<string, Page> = {
       { type: "legal", short: "Only you can see your renders. Nothing is sold or tracked, and the only cookies keep you signed in and load your own pictures.", clauses: [
         { title: "What we keep", html: "<p>We store your email address so you can sign in with a link. If you sign in with Google or GitHub, we receive your email address and name from them. We store the renders you make so we can show them back to you.</p>", means: "Your email, maybe your name, and your work. That's it." },
         { title: "How it's locked", html: "<p>Every render belongs to one account. Row level security in the database means a request for a render you don't own returns nothing, even with its link. Agent tokens act on your behalf and reach only your renders.</p>", means: "Nobody else can open your renders, not even with the link." },
-        { title: "What we don't do", html: "<p>This site runs no analytics, advertising or third-party tracking scripts. It sets cookies to keep you signed in and to let your own boards load their pictures, and no others. We don't sell or share your data.</p>", means: "No tracking, no ads, just the cookies your account needs (not the tasty kind)." },
+        { title: "What we don't do", html: "<p>This site runs no analytics, advertising or third-party tracking scripts. It sets cookies to keep you signed in and to let your own renders load their pictures, and no others. We don't sell or share your data.</p>", means: "No tracking, no ads, just the cookies your account needs (not the tasty kind)." },
         { title: "Who processes it", html: "<p>Vercel hosts the site and runs its code. Supabase stores accounts and renders and sends the sign-in emails.</p>", means: "Two companies help run it, and they only touch what that needs." },
-        { title: "Your choices", html: `<p>Every render exports to its own formats. Deleted renders stay in a trash for ${TRASH_DAYS} days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href="/local">Run it locally</a>: it binds to 127.0.0.1 and sends nothing anywhere.</p>`, means: "Take your work with you or delete it, any time." },
+        { title: "Your choices", html: `<p>Every render exports to its own formats. Deleted renders stay in the Trash for ${TRASH_DAYS} days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href="/local">Run it locally</a>: it binds to 127.0.0.1 and sends nothing anywhere.</p>`, means: "Take your work with you or delete it, any time." },
       ] },
     ],
   },

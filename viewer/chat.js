@@ -38,12 +38,12 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
     onPanel("chat");
     panel = document.createElement("aside");
     panel.id = "chat-panel";
-    panel.setAttribute("aria-label", "Chat with the agent");
+    panel.setAttribute("aria-label", "Chat with your agent");
     panel.innerHTML = `<div class="chat-head"><span class="title">${icon("chat", 16)}Chat</span><span class="grow"></span>
         <button type="button" class="icon-btn chat-close" aria-label="Close chat">${icon("x", 16)}</button></div>
       <div class="chat-log" role="log" aria-live="polite"></div>
       <div class="chat-foot">
-        <div class="chat-box"><textarea rows="1" placeholder="Message the agent about this render" aria-label="Message the agent"></textarea>
+        <div class="chat-box"><textarea rows="1" placeholder="Message your agent about this render" aria-label="Message your agent"></textarea>
         <button type="button" class="c-send" aria-label="Send">${icon("send", 15)}</button></div></div>`;
     document.body.append(panel);
     document.body.classList.add("chat-open");

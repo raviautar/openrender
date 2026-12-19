@@ -7,9 +7,9 @@ export const news: News[] = [
     date: "17 December 2026",
     items: [
       "Your renders can live online now. Sign in and open them from any device, for your eyes only.",
-      "Sign in with Google or a magic link by email. No password to forget.",
+      "Sign in with Google or a sign-in link by email. No password to forget.",
       "Hook up your agent with one personal token and one line, on Connect your agent.",
-      "Deleted renders chill in the trash for 30 days, and there's an Undo right after you delete.",
+      "Deleted renders chill in the Trash for 30 days, and there's an Undo right after you delete.",
       "Comments wait for your agent until you ask it to read them, instead of being queued and sent.",
     ],
   },
@@ -42,7 +42,7 @@ export const news: News[] = [
     items: [
       "Edit inside a design: click any text or element and change it.",
       "Whiteboards work: stickies, shapes, connectors and drawing.",
-      "Pin comments right on the thing you mean, and your agent answers in the thread.",
+      "Pin comments right on the thing you mean, and your agent replies right there.",
       "Move, resize and draw on a design by hand.",
       "A home for everything you make, with search, pins and a trash.",
     ],

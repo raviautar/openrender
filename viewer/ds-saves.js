@@ -54,7 +54,7 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
     if (!t?.trim()) return {};
     let v;
     try { v = JSON.parse(t); } catch { v = null; }
-    if (!isObj(v)) throw new Error(`${path} can't be read as it is now, and a save would replace it. Ask the agent to mend it`);
+    if (!isObj(v)) throw new Error(`${path} can't be read as it is now, and a save would replace it. Ask your agent to fix it.`);
     return v;
   }
   function take(d) {

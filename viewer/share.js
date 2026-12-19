@@ -32,45 +32,45 @@ const fileName = (res, fallback) => {
 // A file from the server: {board} or {page} as a PNG, {pdf: true} the whole design as a PDF, {boards: [file]} a .zip of PNGs.
 export async function exportPng(id, what, fallback = "export.png") {
   const i = await serverInfo();
-  if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+  if (!i.export) { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
   const busy = toast(what.pdf || what.boards ? "Exporting… this takes a little while" : "Exporting…", { ms: 180000 });
   try {
     const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what),
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
     save(await res.blob(), fileName(res, fallback));
     busy.remove();
     toast("Exported");
-  } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+  } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
 }
 
 // A deck's export from the server (lib/slides-export.mjs): pdf, png (one slide), zip (every slide as PNG), pptx.
 export async function exportDeck(id, query, fallback = "slides") {
   const i = await serverInfo();
-  if (!i.export) { toast("Export needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+  if (!i.export) { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
   // (That its own fonts need a computer that has them, the menu says before it starts.)
-  await download(id, query, fallback, (res) => { if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:", (l) => l.boards?.length)) toast("Exported"); });
+  await download(id, query, fallback, (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:", (l) => l.boards?.length)) toast("Exported"); });
 }
 async function download(id, query, fallback, done) {
   const busy = toast("Exporting…", { ms: 180000 });
   try {
     const res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/export?${new URLSearchParams(query)}`);
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
     save(await res.blob(), fileName(res, fallback));
     busy.remove();
     done(res);
-  } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+  } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
 }
 
 // A deck's export items: PDF, PNG (this slide, or every slide in a .zip), and PowerPoint in three kinds.
 function deckItems(ctx, i) {
-  if (!i.export) return [{ label: "Export needs Chrome or Chromium on this computer", icon: "download", disabled: true }];
+  if (!i.export) return [{ label: "Export needs Chrome or Chromium where OpenRender runs", icon: "download", disabled: true }];
   const s = ctx.slide();
   return [
-    { label: "Download as PDF", icon: "download", onSelect: () => exportDeck(ctx.id, { format: "pdf" }, "slides.pdf") },
+    { label: "PDF", icon: "download", onSelect: () => exportDeck(ctx.id, { format: "pdf" }, "slides.pdf") },
     { label: "PowerPoint", icon: "slides", items: [
-      { label: "Current fonts", desc: "Editable; uses the presentation's fonts", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "current" }, "slides.pptx") },
+      { label: "Current fonts", desc: "Editable; uses the deck's fonts", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "current" }, "slides.pptx") },
       { label: "Basic fonts", desc: "Editable; fonts every computer has", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "basic" }, "slides.pptx") },
       { label: "Slides as pictures", desc: "Each slide as one picture; text can't be edited", onSelect: () => exportDeck(ctx.id, { format: "pptx", fonts: "pictures" }, "slides.pptx") },
     ] },
@@ -89,7 +89,7 @@ export async function exportItems(ctx) {
   if (ctx.type === "slides") return deckItems(ctx, i);
   const items = [];
   const board = ctx.board?.();
-  if (!i.export) items.push({ label: "PNG needs Chrome or Chromium on this computer", icon: "image", disabled: true });
+  if (!i.export) items.push({ label: "PNG needs Chrome or Chromium where OpenRender runs", icon: "image", disabled: true });
   if (ctx.type === "design") {
     if (i.export) {
       const boards = ctx.boards?.() || [];
@@ -119,7 +119,7 @@ export async function openShare({ title, link, exportCtx }) {
     ? `<span class="sh-ic">${icon("computer", 16)}</span><span><strong>Only this computer.</strong> The link opens in a browser here. To open it on your phone or send it to someone, start OpenRender with a public address (OPENRENDER_PUBLIC_URL).</span>`
     : `<span class="sh-ic">${icon("globe", 16)}</span><span><strong>Through ${esc(i.publicUrl)}.</strong> Whoever can reach that address can open the link.</span>`;
   d.innerHTML = `<div class="sh-head"><h2 id="share-title">${esc(title)}</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
-    ${i.hosted || i.local ? "" : `<p class="sh-lead">Anyone who can reach this server can open this link.</p>`}
+    ${i.hosted || i.local ? "" : `<p class="sh-lead">Anyone who can reach this OpenRender can open this link.</p>`}
     <div class="sh-where">${where}</div>
     <div class="sh-link"><input type="text" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn primary sh-copy">${icon(native ? "share" : "link", 15)}${native ? "Send link" : "Copy link"}</button></div>
     <button type="button" class="sh-export" aria-haspopup="menu">${icon("download", 16)}<span>Export</span>${icon("right", 15)}</button>`;

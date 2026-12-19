@@ -68,7 +68,7 @@ async function ask(code, dark) {
   clearTimeout(f.idle);
   try { await f.ready; } catch (e) { return { error: { message: e.message, line: null }, again: true }; }
   const r = await new Promise((done) => {
-    const k = ++n, t = setTimeout(() => stop(f, "Drawing this diagram took too long."), WAIT);
+    const k = ++n, t = setTimeout(() => stop(f, "This diagram took too long to draw. Try a smaller one."), WAIT);
     f.waiting.set(k, (v) => { clearTimeout(t); done(v); });
     f.el.contentWindow.postMessage({ or: 1, ch: "dg", n: k, code, dark }, "*");
   });

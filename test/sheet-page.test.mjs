@@ -127,7 +127,7 @@ test("an edit too big for the server to take in: it is said, and what was typed 
     const at = `/api/artifacts/${a.id}/sheet`, d = await (await fetch(at)).json();
     const on = { seq: d.seq, run: d.run, by: ["old"] };
     localStorage.setItem(`oa-unsaved:${a.id}:old`, JSON.stringify({ at: 1, batches: [{ id: "big-00001", on, ops: [{ op: "rows.insert", sheet: "s1", at: 1, count: 2 }] }, { id: "big-00002", on, ops: [{ op: "cells.set", sheet: "s1", at: "B4", values: [["for b"]] }] }] }));
-    net.gate = (url, o, go) => (isPost(o) && /rows\.insert/.test(o.body) ? new Response(JSON.stringify({ error: "A request can be at most 20 MB." }), { status: 413 }) : go());
+    net.gate = (url, o, go) => (isPost(o) && /rows\.insert/.test(o.body) ? new Response(JSON.stringify({ error: "That's too big. OpenRender takes at most 20 MB at once." }), { status: 413 }) : go());
   };
   net.gate = null;
   p = await openSheet([{ op: "cells.set", at: "A1", values: [["a"], ["b"], ["c"]] }], { before });
@@ -247,7 +247,7 @@ test("undo brings no formula back that would read another tab with the name of t
   await open(tabs);
   type("A1", "5");
   click('.sx-tab[data-sid="s2"]', "contextmenu");
-  click(button("Delete sheet"));
+  click(button("Delete tab"));
   await until(() => button("Cancel"));
   click(button("Delete"));
   await until(async () => !(await p.cells("s2").catch(() => null)));

@@ -1183,7 +1183,7 @@ export function initBoardEdit(D) {
       case "ungroup": ungroup(); break;
       case "tidy": tidy(); break;
       case "bold": case "italic": case "underline": setAll({ [what]: it[what] ? null : true }, cap(what)); break;
-      case "dash": setAll({ dash: it.dash ? null : true }, "Dash"); break;
+      case "dash": setAll({ dash: it.dash ? null : true }, "Dashed"); break;
       case "label": startEdit(id); break;
       case "size": {
         const key = it.kind === "shape" ? "textSize" : "size";
@@ -1682,7 +1682,7 @@ export function initBoardEdit(D) {
     const ro = D.readOnly;
     const btn = (t, spec, extra = "", inner = null) => {
       const draws = t !== "select" && t !== "hand";
-      const tip = ro && draws ? "Read-only" : `${spec.label}${spec.key ? "  " + spec.key : ""}`;
+      const tip = ro && draws ? "Read-only. Duplicate to edit." : `${spec.label}${spec.key ? "  " + spec.key : ""}`;
       return `<button type="button" class="icon-btn" data-tool="${t}" aria-pressed="false" aria-label="${spec.label}" data-tip="${tip}" data-tip-pos="top"${ro && draws ? ' aria-disabled="true"' : ""}${extra}>${inner || icon(spec.icon, 17)}</button>`;
     };
     bar.classList.add("wb-toolbar");

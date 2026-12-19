@@ -126,8 +126,8 @@ export function tweakSaver({ url, client, say, wait = 250, again = 3000, patienc
     try {
       const res = await put(going), j = await res.json().catch(() => null);
       if (res.ok) told = false;
-      else if (res.status < 500) say(`Not saved: ${j?.error || res.statusText}`);
-      else { left = going; why = j?.error || res.statusText; }
+      else if (res.status < 500) say(`Not saved: ${j?.error || "something went wrong"}`);
+      else { left = going; why = j?.error || "something went wrong"; }
     } catch { left = going; why = "OpenRender can't be reached"; }
     going = null;
     if (left) {

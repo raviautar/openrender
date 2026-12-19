@@ -198,7 +198,7 @@ export async function startDoc(A, ctx) {
   const applyWide = () => document.body.classList.toggle("doc-wide", !!D.info.wide);
   applyWide();
   async function setWide(wide) {
-    if (A.readOnly) { toast("This doc is read-only"); return; }
+    if (A.readOnly) { toast("Read-only. Duplicate to edit."); return; }
     if (E.held("change the page's width")) return;
     const was = !!D.info.wide;
     D.info.wide = wide; applyWide(); side.placeCards();
@@ -273,7 +273,7 @@ export async function startDoc(A, ctx) {
     let r;
     try { r = await sync.open(t.id, pre); } catch (e) {
       if (!D.tab) throw e;
-      toast(`The tab didn't open: ${e.message}`, { error: true });
+      toast(`Couldn't open the tab: ${e.message}`, { error: true });
       return null;
     }
     if (!keepScroll && !(restore && restorePos(D.tab))) stage.scrollTop = 0;
@@ -329,7 +329,7 @@ export async function startDoc(A, ctx) {
       const marked = [...conflicts, ...back.map((x) => x.b)];
       for (const b of marked) E.els.get(b.id)?.classList.add("conflict");
       if (marked.length) setTimeout(() => { for (const b of marked) E.els.get(b.id)?.classList.remove("conflict"); }, 8000);
-      if (conflicts.length) toast("You and the agent changed the same words. Both versions are kept, one under the other.", { ms: 6000 });
+      if (conflicts.length) toast("You and someone else changed the same words. Both are kept, one under the other.", { ms: 6000 });
       // A part one deleted while another changed it stays, and the page that sees both says so.
       for (const mine of [true, false]) {
         const n = back.filter((x) => x.mine === mine).length;
@@ -638,7 +638,7 @@ export async function startDoc(A, ctx) {
   async function deleteTab(tid) {
     if (D.info.tabs.length < 2) { toast("A doc keeps at least one tab"); return; }
     if (E.held("delete a tab")) return;
-    const ok = await confirmDialog({ title: `Delete “${D.info.tabs.find((x) => x.id === tid).title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
+    const ok = await confirmDialog({ title: `Delete “${D.info.tabs.find((x) => x.id === tid).title}”?`, body: "The tab and its text go. To get them back, restore an earlier version.", confirm: "Delete", danger: true });
     if (!ok) return;
     sync.deleting(tid);
     try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
@@ -918,7 +918,7 @@ export async function startDoc(A, ctx) {
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
     async replaceIn(q, w, all, hit) {
-      if (E.readOnly) { if (D.version) toast("Back to the current version to replace words"); return null; }
+      if (E.readOnly) { if (D.version) toast("Go back to the current version to replace words"); return null; }
       if (!q) return 0;
       if (D.mode === "suggest") {
         // Suggested, not changed: the match stays in the doc, so Replace goes on to the next one.
@@ -926,7 +926,7 @@ export async function startDoc(A, ctx) {
         if (!all) { if (hit && hit.tab === D.tab && E.blocks[hit.bi]?.inl) list.push({ bi: hit.bi, at: hit.at, len: hit.len }); }
         else E.blocks.forEach((b, bi) => { if (b.inl) for (const [at, len] of matchesIn(plainOf(b), q)) list.push({ bi, at, len }); });
         const n = side.suggestReplace(list, w);
-        toast(n ? `Suggested ${n === 1 ? "a change" : `${n} changes`}` : list.length ? "Already suggested" : "Only words in lines can be suggested over");
+        toast(n ? `Suggested ${n === 1 ? "a change" : `${n} changes`}` : list.length ? "Already suggested" : "Suggestions work on words in paragraphs, headings and lists");
         return all ? null : 0;
       }
       const swap = (b, at, n) => {
@@ -1020,7 +1020,7 @@ export async function startDoc(A, ctx) {
     },
     exportItems: (info) => [
       { label: "Word (.docx)", icon: "download", onSelect: () => downloadFrom("docx") },
-      { label: info.export ? "PDF" : "PDF needs Chrome or Chromium on this computer", icon: "download", disabled: !info.export, onSelect: () => downloadFrom("pdf") },
+      { label: info.export ? "PDF" : "PDF needs Chrome or Chromium where OpenRender runs", icon: "download", disabled: !info.export, onSelect: () => downloadFrom("pdf") },
       { label: "Markdown", icon: "download", onSelect: () => downloadFrom("md") },
       { label: "HTML", icon: "download", onSelect: () => downloadFrom("html") },
       { label: "Plain text", icon: "download", onSelect: () => downloadFrom("txt") },
@@ -1040,8 +1040,8 @@ export async function startDoc(A, ctx) {
       a.href = url; a.download = m ? decodeURIComponent(m[1]) : `document.${f}`; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
-      tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:");
-    } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
+      tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:");
+    } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }
 
   // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,

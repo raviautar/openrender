@@ -142,7 +142,7 @@ test("a CSV with more rows than a call takes arguments comes in, and one with to
   const imp = await up("n\n" + "1\n".repeat(N));
   assert.deepEqual([imp.status, imp.data.rows, imp.data.cols], [200, N + 1, 1], JSON.stringify(imp.data));
   const many = await up("1\n".repeat(500001));
-  assert.deepEqual([many.status, many.data.error], [413, "at most 500,000 cells"]);
+  assert.deepEqual([many.status, many.data.error], [413, "the file has more than 500,000 cells. Split it into smaller files."]);
 });
 
 test("xlsx export and import through the API: a fresh book takes the file's sheets", async () => {

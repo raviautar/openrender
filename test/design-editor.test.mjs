@@ -146,7 +146,7 @@ test("an artboard whose page can't be read isn't deleted: undone, it would come 
   key("Delete");
   await tick();
   assert.ok(S.data.boards["a.dc.html"]);
-  assert.ok(globalThis.document.querySelectorAll(".toast").some((t) => /Not deleted/.test(t.textContent)));
+  assert.ok(globalThis.document.querySelectorAll(".toast").some((t) => /Couldn't delete it/.test(t.textContent)));
 });
 
 test("a finger held on the selected note opens its menu, and the lift doesn't start typing behind it", () => {

@@ -45,7 +45,7 @@ def("SUMPRODUCT", "array1, [array2, …]", "Multiplies the arrays item by item a
 });
 def("ROUND", "value, [places]", "Rounds to a number of decimal places.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "half"); }, 2));
 def("ROUNDUP", "value, [places]", "Rounds away from zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "up"); }, 2));
-def("ROUNDDOWN", "value, [places]", "Rounds toward zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "down"); }, 2));
+def("ROUNDDOWN", "value, [places]", "Rounds towards zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "down"); }, 2));
 def("INT", "value", "Rounds down to a whole number.", num1((n) => Math.floor(n)));
 def("ABS", "value", "The number without its sign.", num1((n) => Math.abs(n)));
 def("SQRT", "value", "The square root.", num1((n) => (n < 0 ? E.NUM : Math.sqrt(n))));
@@ -116,10 +116,10 @@ const unless = (bad) => (a, X) => { const v = a[0].get(); return many(v) ? lift(
 lazily("IFERROR", "value, value_if_error", "The value, or another when it is an error.", unless(isErr));
 lazily("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", unless((v) => v === E.NA));
 const bools = (a, X) => { const out = []; for (const { v, ref } of each(a, X, null)) { if (isErr(v)) return v; if (ref && (v == null || typeof v === "string")) continue; const b = toBool(v); if (isErr(b)) return b; out.push(b); } return out; };
-def("AND", "logical1, [logical2, …]", "TRUE when every argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.every(Boolean) : E.VALUE; });
-def("OR", "logical1, [logical2, …]", "TRUE when any argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.some(Boolean) : E.VALUE; });
-def("XOR", "logical1, [logical2, …]", "TRUE when an odd number of arguments are true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.filter(Boolean).length % 2 === 1 : E.VALUE; });
-def("NOT", "logical", "The opposite of a logical value.", lift(([v]) => { const b = toBool(v); return isErr(b) ? b : !b; }));
+def("AND", "logical1, [logical2, …]", "TRUE when every condition is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.every(Boolean) : E.VALUE; });
+def("OR", "logical1, [logical2, …]", "TRUE when any condition is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.some(Boolean) : E.VALUE; });
+def("XOR", "logical1, [logical2, …]", "TRUE when an odd number of conditions are true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.filter(Boolean).length % 2 === 1 : E.VALUE; });
+def("NOT", "logical", "TRUE when the condition is false, FALSE when it is true.", lift(([v]) => { const b = toBool(v); return isErr(b) ? b : !b; }));
 def("TRUE", "", "The value TRUE.", () => true);
 def("FALSE", "", "The value FALSE.", () => false);
 lazily("CHOOSE", "index, choice1, [choice2, …]", "The choice at the index.", (a, X) => {
@@ -221,7 +221,7 @@ def("INDEX", "range, row, [column], [area]", "The value at a row and column of t
 // Text
 def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X, null)) { if (isErr(v)) return v; s += toStr(v, X.locale); if (s.length > 32767) return E.VALUE; } return s; });
 def("CONCATENATE", "value1, [value2, …]", "Joins values into one text.", (a, X) => F.CONCAT.fn(a, X));
-def("TEXTJOIN", "delimiter, ignore_empty, value1, [value2, …]", "Joins values with a delimiter between them.", (a, X) => {
+def("TEXTJOIN", "delimiter, ignore_empty, value1, [value2, …]", "Joins values with the same text between each, like a comma.", (a, X) => {
   const d = textOf(a[0], X), skip = toBool(scalar(a[1], X));
   const parts = [];
   for (const { v } of each(a.slice(2), X, null)) { if (isErr(v)) return v; const s = toStr(v, X.locale); if (skip && s === "") continue; parts.push(s); }
@@ -285,8 +285,8 @@ def("WEEKDAY", "date, [type]", "The day of the week: 1 (Sunday) to 7 by default.
   if (k >= 11 && k <= 17) return ((t.wd + 17 - Math.trunc(k)) % 7) + 1;      // 11: the week starts on Monday, ... 17: on Sunday
   return E.NUM;
 }, 2));
-def("EDATE", "start_date, months", "The date months before or after.", lift(([s, m], X) => { const a0 = toNum(s, X.locale), k = toNum(m); return firstErr(a0, k, day(a0)) || day(addMonths(a0, Math.trunc(k))); }, 2));
-def("EOMONTH", "start_date, months", "The last day of the month, months away.", lift(([s, m], X) => {
+def("EDATE", "start_date, months", "The date that many months later, or earlier with a minus.", lift(([s, m], X) => { const a0 = toNum(s, X.locale), k = toNum(m); return firstErr(a0, k, day(a0)) || day(addMonths(a0, Math.trunc(k))); }, 2));
+def("EOMONTH", "start_date, months", "The last day of the month that many months later. 0 is this month.", lift(([s, m], X) => {
   const a0 = toNum(s, X.locale), k = toNum(m); if (firstErr(a0, k, day(a0))) return firstErr(a0, k, day(a0));
   const t = fromSerial(a0);
   const total = t.y * 12 + (t.m - 1) + Math.trunc(k);
@@ -507,7 +507,7 @@ export function pivotCompute(a, X) {
   out.meta = { pivot: true, bold: valsF.length || !rowsF.length ? 2 : 1, colFmt, headFmt };
   return out;
 }
-def("PIVOT", "column_field, kind, range, [kind, range, …]", "A pivot table: row fields, values summed (or counted, averaged...) and filters, with a Total row.", (a, X) => pivotCompute(a, X));
+def("PIVOT", "column_field, kind, range, [kind, range, …]", "A pivot table: row fields, values summed (or counted, averaged…) and filters, with a Total row.", (a, X) => pivotCompute(a, X));
 
 export const FUNCS = F;
 export const FUNC_NAMES = Object.keys(F).sort();

@@ -82,7 +82,7 @@ export async function saveFile({ post, read, ask, id, title, was, base, source }
       base = docs.bases?.[`datasets/${id}`] ?? "none";
       if (now && JSON.stringify(now.source) === JSON.stringify(was)) continue;
       const ok = await ask(now
-        ? { title: "This file changed while you were editing it", body: `${now.updated?.by || "Someone"} put ${now.source?.name ? `“${now.source.name}”` : "another source"} in its place. Saving puts yours over it; History keeps the dashboard as it is now.`, confirm: "Save mine" }
+        ? { title: "This file changed while you were editing it", body: `${now.updated?.by || "Someone"} put ${now.source?.name ? `“${now.source.name}”` : "another source"} in its place. Saving puts yours over it; Version history keeps the dashboard as it is now.`, confirm: "Save mine" }
         : { title: "This source was removed while you were editing it", body: "Saving brings it back with your file.", confirm: "Save mine" });
       if (!ok) return null;
       was = now?.source;

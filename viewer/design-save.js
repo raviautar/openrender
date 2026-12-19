@@ -13,7 +13,7 @@ import { textHash, bothChanges } from "./board-source.js";
 
 const SLOW = 4000;               // a write the server has not answered by then goes on by itself: the page doesn't wait
 const KEPT = "What was changed since stays as it is";
-const plain = (message) => String(message || "the server said no").replace(/^op \d+ \([^)]*\): /, "");
+const plain = (message) => String(message || "something went wrong").replace(/^op \d+ \([^)]*\): /, "");
 
 // read(file): an artboard's text on the server, null when it isn't there. reload(): the canvas read again. commit(ops,
 // opts): an edit of this page. dropped(meta): its step leaves the undo list. saved(files): the files are there now.
@@ -64,7 +64,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
   // What an edit is about, for a message about it.
   function named(ops) {
     const o = ops[0] || {}, [kind, what] = String(o.op).split("."), n = S.data?.notes?.[o.id]?.text || o.note?.text, t = S.data?.boards?.[o.file]?.title || o.entry?.title;
-    const it = kind === "note" ? (n ? `the note "${String(n).replace(/\s+/g, " ").slice(0, 30)}"` : "a note") : kind === "board" ? (t ? `the artboard ${t}` : "an artboard") : kind === "page" ? "a page" : "an edit";
+    const it = kind === "note" ? (n ? `the note “${String(n).replace(/\s+/g, " ").slice(0, 30)}”` : "a note") : kind === "board" ? (t ? `the artboard “${t}”` : "an artboard") : kind === "page" ? "a page" : "an edit";
     return `${{ add: "adding ", remove: "deleting " }[what] || ""}${it}${ops.length > 1 ? ` and ${ops.length - 1} more` : ""}`;
   }
 
@@ -81,7 +81,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
   }
   // After the first read and the editor is there: says what came of it.
   function say(back) {
-    if (back.saved) toast("Saved what was left from your last visit.");
+    if (back.saved) toast("Saved what was left from your last visit");
     const html = (ops) => ops.length === 1 && ops[0].op === "board.html" && ops[0].base != null;
     back.refusedOps.forEach((ops, i) => {
       if (html(ops)) lose({ ops, meta: { file: ops[0].file, html: ops[0].html } });
@@ -99,7 +99,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     if (Q.state.state === "waiting" && known.has(file)) return known.get(file);
     let t;
     try { t = await read(file); } catch (e) { if (!known.has(file)) throw e; return known.get(file); }
-    if (t == null) throw new Error(`could not read ${file} (404)`);
+    if (t == null) throw new Error("Couldn't read the artboard: it isn't there any more");
     known.set(file, t);
     return t;
   }
@@ -152,7 +152,7 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
     const at = S.data?.boards?.[file], entry = at ? { ...at, x: at.x + at.w + 80, title: `${at.title || "Artboard"} (yours)` } : { x: 0, y: 0, w: 390, h: 844, title: "Your words" };
     delete entry.locked;
     if (commit([{ op: "board.add", file: `yours-${randomId(8)}.dc.html`, entry, html }], { label: "Your words" })) {
-      toast(at ? `Someone changed ${at.title || "the artboard"} while your words were on their way. Yours are on an artboard beside it.` : "The artboard you wrote in was deleted meanwhile. Your words are on a new one.", { ms: 12000 });
+      toast(at ? `Someone changed ${at.title ? `“${at.title}”` : "the artboard"} while you were typing. Your words are on an artboard beside it.` : "The artboard you wrote in was deleted. Your words are on a new one.", { ms: 12000 });
     }
     if (at) saved([file]);
   }

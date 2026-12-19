@@ -365,7 +365,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       const say = document.createElement("div");
       say.className = "pl-say";
       say.setAttribute("role", "status");
-      say.textContent = "The browser blocked the presenter window, so the notes are here. Allow pop-ups for this site to get the window.";
+      say.textContent = "Your browser blocked the presenter window, so the notes are here. Allow pop-ups to get it.";
       root.append(say);
       setTimeout(() => say.remove(), 10000);
     }
@@ -383,7 +383,7 @@ export async function startPresenter() {
   const res = await fetch(`/api/artifacts/${enc(id)}/deck`).catch(() => null);
   const d = res?.ok ? await res.json() : null;
   const app = document.querySelector("#presenter");
-  if (!d) { app.innerHTML = `<p class="pr-gone">This deck could not be read.</p>`; return; }
+  if (!d) { app.innerHTML = `<p class="pr-gone">Couldn't open this deck. Close this window and present it again.</p>`; return; }
   const { w, h } = d;
   let list = shownOf(d.deck).length ? shownOf(d.deck) : d.deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === q.get("slide")));

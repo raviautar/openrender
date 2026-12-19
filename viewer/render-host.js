@@ -71,14 +71,14 @@ export function fits(v, { nodes = 100_000, chars = 30_000_000, depth = 60 } = {}
 // ---------- the question to the person
 
 // What a yes hands over can leave with the code: said in every question, as it is for this kind of render.
-const leaves = (web) => `<p class="oa-ask-by">${web ? "This render's code can reach the web, so what it gets back could be sent on." : "It can't talk to other servers, but a few words of what it gets back could still slip out to the web, above all outside Chrome and Edge."} Say yes only if you trust where it came from.</p>`;
+const leaves = (web) => `<p class="oa-ask-by">${web ? "This render's code can reach the web, so what it gets back could be sent on." : "It can't connect to other sites or services, but a few words of what it gets back could still slip out to the web, above all in browsers other than Chrome and Edge."} Say yes only if you trust where it came from.</p>`;
 
 function questionHtml(title, q, args, web) {
   const name = theirs(title || "This render", 80), server = theirs(q.server, 60);
-  const by = q.author ? (q.author.kind === "person" ? "You changed its code last." : q.author.kind === "agent" ? `The agent that changed its code last calls itself ${theirs(q.author.name, 60)}.` : "Its code was last changed outside OpenRender, by nobody we know.") : "";
+  const by = q.author ? (q.author.kind === "person" ? "You changed its code last." : q.author.kind === "agent" ? `The agent that changed its code last calls itself ${theirs(q.author.name, 60)}.` : "Its code was last changed outside OpenRender, so we can't tell who did it.") : "";
   if (q.what === "claude") return {
     title: `Let ${name} ask Claude?`,
-    body: `<p>It can send Claude what's on it and any file you give it. Its questions go through Claude Code on this computer and count towards your usage.</p><p class="oa-ask-by">${by} If somebody else changes it, you're asked again.${q.ready === false ? " Claude Code isn't installed here yet, so it won't get answers." : ""}</p>${leaves(web)}`,
+    body: `<p>It can send Claude what's on it and any file you give it. Its questions go through Claude Code on this computer and count towards your usage of Claude.</p><p class="oa-ask-by">${by} If somebody else changes it, you're asked again.${q.ready === false ? " Claude Code isn't installed here yet, so it won't get answers." : ""}</p>${leaves(web)}`,
   };
   if (q.what === "server") return {
     title: `Let ${name} use the tools of ${server}?`,
@@ -265,7 +265,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     let buf = "";
     for (;;) {
       let r;
-      try { r = await reader.read(); } catch { throw new Refusal(signal.aborted ? "cancelled" : "failed", signal.aborted ? "The question was cancelled." : "The answer broke off."); }
+      try { r = await reader.read(); } catch { throw new Refusal(signal.aborted ? "cancelled" : "failed", signal.aborted ? "The question was cancelled." : "Claude's answer broke off. Try again."); }
       buf += r.done ? dec.decode() : dec.decode(r.value, { stream: true });
       let i;
       while ((i = buf.indexOf("\n")) >= 0) {
@@ -277,7 +277,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
         if (m.done) return { text: m.text, data: m.data };
         if (m.text) onText(m.text);
       }
-      if (r.done) throw new Refusal("failed", "The answer broke off.");
+      if (r.done) throw new Refusal("failed", "Claude's answer broke off. Try again.");
     }
   }
 
@@ -318,7 +318,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     if (!has(m.type.split(".")[0])) return fail("not_here", ofFiles && web ? 'A dashboard can\'t keep files. Its rows are saved with claude.use("db").' : "This kind of render can't do that.");
     if (trial && !ofFiles && !m.type.startsWith("storage.")) return fail("not_here", "OpenRender is running this by itself to look at it, with nobody there to allow Claude or a tool.");
     if (!live && WRITES.has(m.type)) return fail("read_only", "This is an older or read-only view, so it can't do that.");
-    if (ofFiles ? fileCalls >= MAX_FILE_CALLS : open.size - fileCalls >= MAX_OPEN) return fail("busy", "This render is doing too much at once.");
+    if (ofFiles ? fileCalls >= MAX_FILE_CALLS : open.size - fileCalls >= MAX_OPEN) return fail("busy", "This render is doing too much at once. Wait a moment, then try again.");
     // A file to keep comes beside its name and scope, and what it is, is checked where it is used (render-files.js).
     let value = m.value, file;
     if (m.type === "files.add" && value && typeof value === "object") { file = value.file; value = { name: value.name, shared: value.shared }; }
@@ -335,7 +335,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
       const got = await handlers[m.type](v, c.signal, (text) => { if (!c.signal.aborted) send({ type: "chunk", id: rid, value: text }); });
       send({ type: "answer", id: rid, ok: true, value: got });
     } catch (err) {
-      fail(err instanceof Refusal ? err.code : "failed", err instanceof Refusal ? err.message : "That didn't work.");
+      fail(err instanceof Refusal ? err.code : "failed", err instanceof Refusal ? err.message : "That didn't work. Try again.");
     } finally {
       open.delete(rid);
       if (ofFiles) fileCalls--;
@@ -374,7 +374,7 @@ export async function openRuntimePermissions({ id, title = "" }) {
   d.setAttribute("aria-labelledby", "oa-perm-title");
   const draw = (r) => {
     const rows = [];
-    const nothing = !r?.error ? `Nothing yet. ${esc(clean(title, 80)) || "It"} asks you the first time it wants Claude, a tool or to keep files.` : esc(r.error);
+    const nothing = !r?.error ? `Nothing yet. ${clean(title, 80) ? `“${esc(clean(title, 80))}”` : "It"} asks you the first time it wants Claude, a tool or to keep files.` : esc(r.error);
     if (r?.claude) rows.push(["Ask Claude", "", { what: "claude" }]);
     if (r?.files?.allowed) {
       const n = keptCount(r.files);

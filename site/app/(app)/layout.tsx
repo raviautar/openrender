@@ -45,8 +45,8 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
           </SideLink>
         </nav>
         <div className="app-side-card">
-          <strong>Point your agent here</strong>
-          <span>Give it a token and it builds right here, in the same viewer as OpenRender on your laptop.</span>
+          <strong>Connect your agent</strong>
+          <span>Give it a token and it works right here, just like OpenRender on your own computer.</span>
           <Link href="/local" className="app-side-link">Or run it locally →</Link>
         </div>
       </aside>

@@ -83,8 +83,8 @@ export async function startSheet(A, ctx) {
   document.body.insertBefore(stage, $("#toolbar"));
   const foot = document.createElement("footer");
   foot.className = "sx-tabs";
-  foot.innerHTML = `<button type="button" class="icon-btn sx-add" aria-label="Add sheet" data-tip="Add sheet" data-tip-pos="top-start">${icon("plus", 16)}</button>
-    <button type="button" class="icon-btn wide sx-list" aria-label="All sheets" aria-haspopup="menu" data-tip="All sheets" data-tip-pos="top">${icon("list", 16)}${icon("down", 12)}</button>
+  foot.innerHTML = `<button type="button" class="icon-btn sx-add" aria-label="Add tab" data-tip="Add tab" data-tip-pos="top-start">${icon("plus", 16)}</button>
+    <button type="button" class="icon-btn wide sx-list" aria-label="All tabs" aria-haspopup="menu" data-tip="All tabs" data-tip-pos="top">${icon("list", 16)}${icon("down", 12)}</button>
     <div class="sx-tablist" role="tablist" aria-label="Sheets"></div><span class="grow"></span>
     <button type="button" class="text-btn sx-views" aria-haspopup="menu" hidden></button>
     <button type="button" class="text-btn sx-sum" aria-haspopup="menu" hidden></button>`;
@@ -131,7 +131,7 @@ export async function startSheet(A, ctx) {
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
   if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT); Q.keep(); }
   for (const ops of stillToSend(back.waiting)) try { applySheetOps(G.model, ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
-  if (back.saved) toast("Saved what was left from your last visit.");
+  if (back.saved) toast("Saved what was left from your last visit");
   if (back.refused.length) toast(`Some changes from your last visit couldn't be saved (${back.refusedOps.map(editName).join("; ")}): ${back.refused[0]}`, { error: true, ms: 15000 });
   for (const r of back.answers) sayGone(r);
 
@@ -815,7 +815,7 @@ export async function startSheet(A, ctx) {
       if (hit) break;
     }
     if (!hit) return true;
-    return confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they are not changed by mistake.", confirm: "Change them" });
+    return confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they aren't changed by mistake.", confirm: "Change them" });
   }
   X.isProtected = isProtected;
 

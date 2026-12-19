@@ -133,7 +133,7 @@ test("a render goes in a folder from its menu or by dragging, and the folder has
   const fid = $("#folder-list a").dataset.folder;
   click(button(menuOf(id), "Move to folder"));
   click($(`dialog.pick-folder [data-pick="${fid}"]`));
-  await until(() => $$(".toast").some((t) => t.textContent.startsWith("Moved “Plan” to Work")), "the toast");
+  await until(() => $$(".toast").some((t) => t.textContent.startsWith("Moved “Plan” to “Work”")), "the toast");
   assert.equal((await call("GET", `/api/artifacts/${id}`)).folder, fid);
   // Dragged: the sheet onto the folder.
   const bag = new Map(), dataTransfer = { setData: (k, v) => bag.set(k, v), getData: (k) => bag.get(k), get types() { return [...bag.keys()]; } };

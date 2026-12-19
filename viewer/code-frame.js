@@ -204,7 +204,7 @@
       el = new DOMParser().parseFromString(o.text, "text/html").querySelector("svg");
       if (!el) {
         var said = bad ? str(bad.textContent, 400).replace(/\s+/g, " ") : "", at = /line (\d+) at column (\d+): (.*?)(?: Below is|$)/.exec(said);
-        return error({ kind: "compile", message: at ? at[3].trim() : "There is no <svg> in this code.", line: at ? Number(at[1]) : undefined, col: at ? Number(at[2]) : undefined });
+        return error({ kind: "compile", message: at ? at[3].trim() : "There's no <svg> in this code.", line: at ? Number(at[1]) : undefined, col: at ? Number(at[2]) : undefined });
       }
     }
     show(document.importNode(el, true), view);
@@ -297,7 +297,7 @@
     c.style.maxWidth = "";
     var text = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(c);
     if (as === "svg") return say("exported", { id: id, ok: true, svg: text });
-    var fail = function () { say("exported", { id: id, ok: false, error: "The picture couldn't be drawn as a PNG. Save it as SVG instead." }); };
+    var fail = function () { say("exported", { id: id, ok: false, error: "The picture couldn't be drawn as a PNG. Download it as SVG instead." }); };
     var s = Math.min(Math.max(2, 1024 / Math.max(P.w, P.h)), 8192 / Math.max(P.w, P.h), Math.sqrt(6e7 / (P.w * P.h)));
     var img = new Image();
     img.onerror = fail;

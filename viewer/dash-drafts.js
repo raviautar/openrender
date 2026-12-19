@@ -2,11 +2,11 @@
 // the person says which way, and the same request goes again naming exactly that. No dependencies, so a test runs it
 // against the server. post(path, body) and ask({title, body, confirm}) -> true or false come from the page.
 
-// The documents in plain words: "the page, app.js and the source Weeks".
+// The documents in plain words: "the page, app.js and the source “Weeks”".
 export function docNames(paths, datasets = {}) {
   const names = paths.map((p) => {
     const [kind, name] = p.split("/");
-    if (kind === "datasets") return `the source ${datasets[name]?.title || name}`;
+    if (kind === "datasets") return `the source “${datasets[name]?.title || name}”`;
     if (p === "dash/params") return "the filters' defaults";
     return name === "index.html" ? "the page" : name;
   });
@@ -23,8 +23,8 @@ export async function saveDraft({ post, ask, id, datasets }) {
       if (!c) throw e;
       const ok = await ask({
         title: "The dashboard changed since this draft began",
-        body: `${up(docNames(Object.keys(c), datasets))} changed there and in the draft. Saving puts the draft's in place; History keeps the dashboard as it is now. To keep both, cancel and ask the agent to bring the changes into the draft.`,
-        confirm: "Save the draft's",
+        body: `${up(docNames(Object.keys(c), datasets))} changed there and in the draft. Saving puts the draft's in place; Version history keeps the dashboard as it is now. To keep both, cancel and ask your agent to bring the changes into the draft.`,
+        confirm: "Save the draft",
       });
       if (!ok) return { cancelled: true };
       overwrite = { ...overwrite, ...c };

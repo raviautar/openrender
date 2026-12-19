@@ -280,7 +280,7 @@ export function initPageList(host) {
       if (!ok) return;
     }
     let opts;
-    try { opts = (await host.removeOpts?.(ids)) || {}; } catch (e) { toast(`Not deleted: ${e.message}`, { error: true }); return; }
+    try { opts = (await host.removeOpts?.(ids)) || {}; } catch (e) { toast(`Couldn't delete it: ${e.message}`, { error: true }); return; }
     if (!host.pages().some((p) => p.id === page.id)) return;      // gone meanwhile
     const wasHere = ids.includes(host.current());
     // Where it stood, so the page that takes its place (or the one before it, when it was last) opens next.

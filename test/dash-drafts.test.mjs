@@ -338,7 +338,7 @@ test("the page's Save and Pick a format: a confirm says what would be lost, Canc
   const asked = [];
   const ask = (a) => (q) => { asked.push(q); return a; };
   assert.deepEqual(await saveDraft({ post, ask: ask(false), id: d }), { cancelled: true });
-  assert.match(asked[0].body, /^The page changed there and in the draft\. .*History keeps/);
+  assert.match(asked[0].body, /^The page changed there and in the draft\. .*Version history keeps/);
   assert.equal((await b.get()).files["index.html"], "<h1>By hand</h1>");
   const kept = await startDraft({ post, ask: ask(false), kind: "dashboard", formats: { "visual-short": "Visual short" } });
   assert.equal(kept.kept.id, d);
@@ -348,7 +348,7 @@ test("the page's Save and Pick a format: a confirm says what would be lost, Canc
   const s = await startDraft({ post, ask: ask(true), kind: "dashboard" });
   assert.ok(s.started.id && s.started.id !== d2);
   await assert.rejects(saveDraft({ post, ask: ask(true), id: s.started.id }), /no page yet/);
-  assert.equal(docNames(["files/index.html", "files/app.js", "datasets/w", "dash/params"], { w: { title: "Weeks" } }), "the page, app.js, the source Weeks and the filters' defaults");
+  assert.equal(docNames(["files/index.html", "files/app.js", "datasets/w", "dash/params"], { w: { title: "Weeks" } }), "the page, app.js, the source “Weeks” and the filters' defaults");
 });
 
 // ---------- writes

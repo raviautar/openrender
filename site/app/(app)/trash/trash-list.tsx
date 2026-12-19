@@ -9,6 +9,7 @@ const KIND_LABEL: Record<string, string> = {
   design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
 };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short" });   // "Dec 18", as on every other date in OpenRender
+const named = (r: Trashed) => (r.title ? `“${r.title}”` : `the ${(KIND_LABEL[r.type] || "render").toLowerCase()}`);
 
 // The hosted trash: bring a render back, or delete it for good (a second press, so one slip can't do it).
 export function TrashList({ initial }: { initial: Trashed[] }) {
@@ -29,17 +30,17 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     // Restored or deleted somewhere else meanwhile (another tab, its time was up): it isn't here any more.
     if (res?.status === 404) {
       setItems((list) => list.filter((x) => x.id !== r.id));
-      setNote({ text: `${r.title || KIND_LABEL[r.type] || "It"} isn't in the Trash any more: it was restored or deleted somewhere else.`, href: "/renders", link: "See your renders" });
+      setNote({ text: `Not in the Trash any more: ${named(r)} was restored or deleted somewhere else.`, href: "/renders", link: "See your renders" });
       return;
     }
     if (!res?.ok) {
-      setNote({ text: what === "restore" ? "Couldn't bring that one back just now. Try again?" : "Couldn't delete that one just now. Try again?", error: true });
+      setNote({ text: what === "restore" ? "Couldn't restore it just now. Try again." : "Couldn't delete it just now. Try again.", error: true });
       return;
     }
     setItems((list) => list.filter((x) => x.id !== r.id));
     setNote(what === "restore"
-      ? { text: `${r.title || KIND_LABEL[r.type] || "It"} is back in Your renders.`, href: `/a/${encodeURIComponent(r.id)}` }
-      : { text: `${r.title || KIND_LABEL[r.type] || "It"} is gone for good.` });
+      ? { text: `Restored ${named(r)}.`, href: `/a/${encodeURIComponent(r.id)}` }
+      : { text: `Deleted ${named(r)} for good` });
   }
 
   return (
@@ -53,8 +54,8 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="app-empty-art" src="/art/empty/empty-renders.svg" alt="" width={160} height={107} />
-          <p className="app-empty-title">Nothing in the trash</p>
-          <p className="app-empty-help">What you delete lands here first, so a slip is never the end of it.</p>
+          <p className="app-empty-title">The Trash is empty</p>
+          <p className="app-empty-help">When you delete a render, it waits here first, so you can still restore it.</p>
         </div>
       ) : (
         <ul className="app-list app-trash">
@@ -63,7 +64,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
               <span className="app-kind">{KIND_LABEL[r.type] || r.type}</span>
               <span className="app-name">
                 <span className="app-title" title={r.title}>{r.title || KIND_LABEL[r.type] || "Untitled"}</span>
-                <span className="app-summary">{local ? `Deleted ${day(r.deletedAt)} · goes for good ${day(r.goesAt)}` : "\u00a0"}</span>
+                <span className="app-summary">{local ? `Deleted ${day(r.deletedAt)} · gone for good on ${day(r.goesAt)}` : "\u00a0"}</span>
               </span>
               <span className="app-trash-acts">
                 <button type="button" className="app-chip" disabled={busy.includes(r.id)} onClick={() => act(r, "restore")}>Restore</button>

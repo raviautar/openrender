@@ -171,9 +171,9 @@ export async function serve(request: Request): Promise<Response> {
         if (ctx.user && ctx.supabase && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) {
           const { data: gone } = await ctx.supabase.from("renders").select("title, kind").eq("id", id).not("deleted_at", "is", null).maybeSingle();
           if (gone) {
-            return page(404, "In the <em>Trash</em>", `You deleted ${gone.title?.trim() && !/^Untitled( \w+)?$/.test(gone.title.trim()) ? `“${gone.title.trim()}”` : `this ${gone.kind === "data" ? "dashboard" : gone.kind === "design-system" ? "design system" : gone.kind || "render"}`}. It waits in the Trash for a while, so you can still bring it back.`, "",
+            return page(404, "In the <em>Trash</em>", `You deleted ${gone.title?.trim() && !/^Untitled( \w+)?$/.test(gone.title.trim()) ? `“${gone.title.trim()}”` : `this ${gone.kind === "data" ? "dashboard" : gone.kind === "design-system" ? "design system" : gone.kind || "render"}`}. It waits in the Trash for a while, so you can still restore it.`, "",
               `<a class="alt" href="/trash">Open the Trash</a>`,
-              `<form method="post" action="/api/renders/${encodeURIComponent(id)}/restore"><button class="go" type="submit">Bring it back</button></form>`);
+              `<form method="post" action="/api/renders/${encodeURIComponent(id)}/restore"><button class="go" type="submit">Restore</button></form>`);
           }
         }
         const who = ctx.user && "email" in ctx.user && ctx.user.email ? ctx.user.email : null;

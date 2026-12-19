@@ -13,7 +13,7 @@ const sent = [];
 globalThis.fetch = async (u, o) => { sent.push([String(u), o?.method, o?.body]); return { ok: true, status: 201, headers: new Map(), json: async () => ({ id: "n", url: "/a/n" }), text: async () => JSON.stringify({ id: "n", url: "/a/n" }) }; };
 const { turnItems } = await import("../viewer/turn-menu.js");
 const names = (type, o) => { const [m] = turnItems({ id: "x", type }, o); return m ? m.items.map((i) => (i === "-" ? "-" : i.items ? [i.label, ...i.items.map((x) => x.label)] : i.label)) : null; };
-const ASK = "Ask the agent to do it";
+const ASK = "Ask your agent to do it";
 
 test("each kind offers what it can be made into, and a kind with nothing has no item", () => {
   assert.deepEqual(names("slides"), ["Doc", "Design", "-", [ASK, "Doc", "Design"]]);

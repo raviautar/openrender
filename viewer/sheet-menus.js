@@ -62,7 +62,7 @@ export const SI = {
 const si = (n, size = 16) => svg(SI[n] || "", size);
 
 const PALETTE = [
-  ["Gray", "#6b7280", "#e9ebef"], ["Red", "#c0392b", "#fde2e1"], ["Orange", "#c2620a", "#fde9d4"], ["Yellow", "#a17c00", "#fff3b0"],
+  ["Grey", "#6b7280", "#e9ebef"], ["Red", "#c0392b", "#fde2e1"], ["Orange", "#c2620a", "#fde9d4"], ["Yellow", "#a17c00", "#fff3b0"],
   ["Green", "#1e8a4c", "#dcf3e4"], ["Blue", "#2a5bd7", "#dfe9ff"], ["Purple", "#7a3fd1", "#ece2fd"], ["Pink", "#c03a83", "#fbe0ef"],
 ];
 const CHIP = { gray: "#8a94a6", blue: "#3d6df2", green: "#1fa67a", orange: "#f08c3a", red: "#e5484d", purple: "#9b5de5", yellow: "#c99a12", pink: "#d6409f" };
@@ -220,7 +220,7 @@ export function createMenus(X) {
       ]),
       align: () => openMenu(b, [
         { label: "Left", icon: "alignLeft", checked: curStyle().al === "left", onSelect: () => fmtRanges({ style: { al: "left" } }) },
-        { label: "Center", icon: "alignCenter", checked: curStyle().al === "center", onSelect: () => fmtRanges({ style: { al: "center" } }) },
+        { label: "Centre", icon: "alignCenter", checked: curStyle().al === "center", onSelect: () => fmtRanges({ style: { al: "center" } }) },
         { label: "Right", icon: "alignRight", checked: curStyle().al === "right", onSelect: () => fmtRanges({ style: { al: "right" } }) },
         { label: "Automatic", checked: !curStyle().al, onSelect: () => fmtRanges({ style: { al: null } }) },
         "-",
@@ -250,8 +250,8 @@ export function createMenus(X) {
         { label: "Insert rows", iconHtml: si("insRow"), items: insertRowItems() },
         { label: "Insert columns", iconHtml: si("insCol"), items: insertColItems() },
         { label: mergedHere() ? "Unmerge cells" : "Merge cells", iconHtml: si("merge"), onSelect: () => toggleMerge() },
-        { label: "Decrease decimal places", iconHtml: si("decLess"), onSelect: () => decimals(-1) },
-        { label: "Increase decimal places", iconHtml: si("decMore"), onSelect: () => decimals(1) },
+        { label: "Fewer decimal places", iconHtml: si("decLess"), onSelect: () => decimals(-1) },
+        { label: "More decimal places", iconHtml: si("decMore"), onSelect: () => decimals(1) },
         "-",
         { label: "More actions", icon: "more", onSelect: () => { const r = b.getBoundingClientRect(); cellMenu(r.left, r.top - 8, true); } },
       ]),
@@ -993,7 +993,7 @@ export function createMenus(X) {
   }
   function chartMenu(anchor) {
     const P = openPop(anchor, { cls: "sx-chartmenu", above: true, width: 260 });
-    P.el.innerHTML = `<input type="text" class="sx-search" placeholder="Ask the agent to make a chart" aria-label="Ask the agent to make a chart"><div class="sx-list"></div>`;
+    P.el.innerHTML = `<input type="text" class="sx-search" placeholder="Ask your agent to make a chart" aria-label="Ask your agent to make a chart"><div class="sx-list"></div>`;
     const list = P.el.querySelector(".sx-list");
     const add = (el, fn) => { if (fn) el.addEventListener("click", fn); list.append(el); return el; };
     list.append(head("Suggested"));
@@ -1022,13 +1022,13 @@ export function createMenus(X) {
     const s = G.model.book.sheets.find((x) => x.id === sid);
     const shown = G.model.book.sheets.filter((x) => !x.hidden).length;
     openMenu(anchor, [
-      { label: "Rename sheet", icon: "rename", disabled: G.readOnly, onSelect: () => X.renameTab(sid) },
-      { label: "Duplicate sheet", icon: "copy", disabled: G.readOnly, onSelect: () => { const id = X.nextSheetId(); if (apply([{ op: "sheet.duplicate", sheet: sid, id }])) X.switchSheet(id); } },
-      { label: "Copy link to sheet", icon: "link", hint: K("⌥⌘L"), onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(X.A.id)}#sheet=${encodeURIComponent(sid)}`).then(() => toast("Link to the sheet copied")) },
+      { label: "Rename tab", icon: "rename", disabled: G.readOnly, onSelect: () => X.renameTab(sid) },
+      { label: "Duplicate tab", icon: "copy", disabled: G.readOnly, onSelect: () => { const id = X.nextSheetId(); if (apply([{ op: "sheet.duplicate", sheet: sid, id }])) X.switchSheet(id); } },
+      { label: "Copy link to tab", icon: "link", hint: K("⌥⌘L"), onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(X.A.id)}#sheet=${encodeURIComponent(sid)}`).then(() => toast("Link to the tab copied")) },
       "-",
-      { label: s.protected ? "Unprotect sheet" : "Protect sheet", icon: s.protected ? "unlock" : "lock", disabled: G.readOnly, onSelect: () => apply([{ op: "sheet.protect", sheet: sid, on: !s.protected }]) },
-      { label: "Hide sheet", icon: "eyeOff", disabled: shown < 2 || G.readOnly, onSelect: () => apply([{ op: "sheet.hide", sheet: sid, hidden: true }]) },
-      { label: "Delete sheet", icon: "trash", danger: true, disabled: G.model.book.sheets.length < 2 || G.readOnly, onSelect: async () => { if (await confirmDialog({ title: `Delete “${s.name}”?`, body: "Formulas that use it show #REF!. You can undo this.", confirm: "Delete", danger: true })) apply([{ op: "sheet.delete", sheet: sid }]); } },
+      { label: s.protected ? "Unprotect tab" : "Protect tab", icon: s.protected ? "unlock" : "lock", disabled: G.readOnly, onSelect: () => apply([{ op: "sheet.protect", sheet: sid, on: !s.protected }]) },
+      { label: "Hide tab", icon: "eyeOff", disabled: shown < 2 || G.readOnly, onSelect: () => apply([{ op: "sheet.hide", sheet: sid, hidden: true }]) },
+      { label: "Delete tab", icon: "trash", danger: true, disabled: G.model.book.sheets.length < 2 || G.readOnly, onSelect: async () => { if (await confirmDialog({ title: `Delete “${s.name}”?`, body: "Formulas that use it show #REF!. You can undo this.", confirm: "Delete", danger: true })) apply([{ op: "sheet.delete", sheet: sid }]); } },
     ]);
   }
   function sheetList(anchor) {

@@ -80,7 +80,7 @@ export function createBoardSync({
     const back = S.readOnly ? null : await Q.recover();
     take(await read());
     restoreHistory();
-    if (back?.saved) toast("Saved what was left from your last visit.");
+    if (back?.saved) toast("Saved what was left from your last visit");
     if (back?.refused.length) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused[0])}`, { error: true, ms: 8000 });
   }
 

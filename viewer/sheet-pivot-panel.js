@@ -9,7 +9,7 @@ import { regionAround, lastDataRow, pivotsOn } from "./sheet-ops.js";
 import { isPivotFormula, PIVOT_BY } from "./sheet-pivot.js";
 
 const ORDER = [["asc", "Ascending"], ["desc", "Descending"]];
-const SORT = [["", "Don’t sort"], ["asc", "Ascending"], ["desc", "Descending"]];
+const SORT = [["", "Don't sort"], ["asc", "Ascending"], ["desc", "Descending"]];
 const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(cur ?? "") === v ? "selected" : ""}>${esc(l)}</option>`).join("");
 
 export function createPivotPanel(X) {
@@ -126,7 +126,7 @@ export function createPivotPanel(X) {
     const colsHtml = S.cols.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`cols.${i}.field`, f.field)}${minus(`cols.${i}`)}</div>
       <label>Order<select data-k="cols.${i}.order">${opt(ORDER, f.order || "asc")}</select></label></div>`).join("");
     const valsHtml = S.values.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`values.${i}.field`, f.field)}${minus(`values.${i}`)}</div>
-      <label>Summarize by<select data-k="values.${i}.by">${opt(PIVOT_BY, f.by === "count" ? "counta" : f.by)}</select></label>
+      <label>Summarise by<select data-k="values.${i}.by">${opt(PIVOT_BY, f.by === "count" ? "counta" : f.by)}</select></label>
       <label>Sort rows by this<select data-k="values.${i}.sort">${opt(SORT, f.sort || "")}</select></label>
       <label>Heading<input type="text" data-k="values.${i}.heading" value="${esc(f.heading || "")}" spellcheck="false"></label></div>`).join("")
       + (S.cols.length ? `<p class="pv-note">With a field in Columns, a pivot table shows only one value.</p>` : "");

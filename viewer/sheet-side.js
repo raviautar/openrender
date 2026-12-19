@@ -399,7 +399,7 @@ export function createSide(X) {
     if (cardFor.new) {
       const shown = X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
       card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
-        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
+        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask your agent" aria-label="Comment"></textarea></div>
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       card.hidden = false;
       keepTyping();
@@ -450,7 +450,7 @@ export function createSide(X) {
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
       if (k === "more") openMenu(b, [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(X.A.id)}#comment-${t.id}`).then(() => toast("Link copied")) },
-        { label: "Delete thread", icon: "trash", danger: true, onSelect: async () => { if (await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); } } },
+        { label: "Delete comment", icon: "trash", danger: true, onSelect: async () => { if (await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); } } },
       ]);
     } catch (er) { toast(er.message, { error: true }); }
   });
@@ -575,7 +575,7 @@ export function createSide(X) {
       it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { panel.open = null; X.closeVersion(); renderHistory(); return; }
         try { const data = await X.req("GET", `${X.base}/versions/${enc(v.id)}`); panel.open = v.id; renderHistory(); X.showVersion(v, data); } catch (e) { toast(e.message, { error: true }); }
@@ -619,10 +619,10 @@ export function createSide(X) {
         await X.refetch();
         const target = r.sheet || r.sheets?.[0]?.id;
         if (target && G.model.sheets[target]) X.switchSheet(target);
-        const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
+        const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
         if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
         else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
-      } catch (e) { busy.remove(); toast(`Not imported: ${e.message}`, { error: true }); }
+      } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
     });
     input.click();
   }
