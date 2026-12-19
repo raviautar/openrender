@@ -218,6 +218,30 @@ test("an agent's sync taken back stays taken back through the next sync, until t
   await assert.rejects(go(), /changed both here and in the code/);
 }));
 
+test("a code file that can't be read on one run takes nothing out of the system; with a word it goes on without it", { skip: process.getuid?.() === 0 }, () => inFolder(async ({ go, folder }) => {
+  const f = path.join(folder, "components"), button = path.join(f, "Button.tsx"), has = async (id) => (await call("GET", `/api/artifacts/${id}/ds`)).files.some((x) => /Button/.test(x.path));
+  fs.mkdirSync(f);
+  fs.writeFileSync(button, "export function Button({ label }) { return <button>{label}</button>; }\n");
+  const { id } = await go();
+  assert.ok(await has(id));
+  try {
+    for (const [what, off, on] of [[button, 0, 0o644], [f, 0, 0o755]]) {
+      fs.chmodSync(what, off);
+      await assert.rejects(go(), (e) => e.status === 409 && /components.*couldn't be read this time/.test(e.message), what);
+      assert.ok(await has(id));
+      fs.chmodSync(what, on);
+    }
+    assert.equal((await go()).unchanged, true);
+    fs.chmodSync(button, 0);
+    const r = await go({ edits: "mine" });
+    assert.ok(r.notes.some((n) => /Couldn't be read, so left out: components\/Button.tsx/.test(n)));
+    assert.ok(!await has(id));
+    assert.equal((await go()).unchanged, true, "it couldn't be read the last time either");
+  } finally { fs.chmodSync(f, 0o755); fs.chmodSync(button, 0o644); }
+  await go();
+  assert.ok(await has(id), "readable again, it is back");
+}));
+
 test("a sync with nothing new writes nothing; an index that can't be read stops it; a look that fails makes no second system", () => inFolder(async ({ go, folder }) => {
   const first = await go(), n = (await versionsOf(first.id)).length, at = (await call("GET", `/api/artifacts/${first.id}`)).updatedAt;
   const r = await go();
