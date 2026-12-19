@@ -323,6 +323,41 @@ test("design and deck ops that can't all be written change nothing", async () =>
   assert.deepEqual(JSON.parse(disk(deck, "project/deck.json")), two);
 });
 
+test("a file that can't be read is never taken for an empty one and written over", async () => {
+  const id = await make("doc"), root = path.join(S.dataDir, "artifacts", id);
+  const post = (text) => api("POST", `/api/artifacts/${id}/comments`, { text, anchor: { tab: "t1", quote: "One" }, page: "t1" });
+  await person.tab(id, "One.\n");
+  await post("First");
+  // Comments broken by a hand edit: the next comment sets them aside, whole.
+  const broken = disk(id, "comments.json").slice(0, -5);
+  fs.writeFileSync(path.join(root, "comments.json"), broken);
+  assert.equal((await post("Second")).status, 201);
+  const aside = fs.readdirSync(root).find((n) => n.startsWith(".comments.json.unreadable-"));
+  assert.equal(fs.readFileSync(path.join(root, aside), "utf8"), broken);
+  // The history's list broken: the versions are still there.
+  const r = await api("GET", `/api/artifacts/${id}/doc/versions`);
+  fs.writeFileSync(path.join(root, "doc/.history/index.json"), "[{");
+  await person.tab(id, "Two.\n");
+  const now = (await api("GET", `/api/artifacts/${id}/doc/versions`)).body.map((v) => v.id);
+  for (const v of r.body) assert.ok(now.includes(v.id), `${v.id} in ${now}`);
+  // A tab that can't be read is an error, not "" (which the open page would merge in as "everything was deleted").
+  if (process.getuid?.() !== 0) {
+    const f = path.join(root, "doc/t1.md");
+    fs.chmodSync(f, 0);
+    try {
+      assert.equal((await api("GET", `/api/artifacts/${id}/doc/tabs/t1`)).status, 500);
+      assert.equal((await person.tab(id, "Three.\n", hashText("Two.\n"))).status, 500);
+    } finally { fs.chmodSync(f, 0o644); }
+    const w = await make("whiteboard"), wf = path.join(S.dataDir, "artifacts", w, "whiteboard.json");
+    const was = fs.readFileSync(wf, "utf8");
+    fs.chmodSync(wf, 0);
+    const b = await api("POST", `/api/artifacts/${w}/board/ops`, { ops: [{ op: "item.add", id: "a", item: { kind: "sticky", x: 0, y: 0, w: 10, h: 10, text: "x" } }] });
+    fs.chmodSync(wf, 0o644);
+    assert.equal(b.status, 500);
+    assert.equal(fs.readFileSync(wf, "utf8"), was);
+  }
+});
+
 // ---------- the MCP server over a bad connection
 
 test("a write that may have been made is not sent again, a hung server is said so, a read is tried again", async () => {
