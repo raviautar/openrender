@@ -95,6 +95,8 @@ export function initPageList(host) {
     if (!host.readOnly()) {
       const add = document.createElement("li");
       add.className = "new-page";
+      add.setAttribute("role", "option");
+      add.setAttribute("aria-selected", "false");
       add.tabIndex = -1;
       add.innerHTML = `<span class="tick">${icon("plus", 14)}</span><span>New page</span>`;
       add.addEventListener("click", (e) => { e.stopPropagation(); addPage(null); });
@@ -291,8 +293,12 @@ export function initPageList(host) {
     }
   }
 
-  // The keyboard: ↑ ↓ (Home, End) walk the rows, Enter or Space opens a page (or makes a new one), F2 renames,
-  // Escape closes the list and gives the keyboard back to the page button.
+  // The keyboard: ↑ ↓ (Home, End) walk the rows, Enter or Space opens a page (or makes a new one), F2 renames, Shift+F10
+  // opens the row's menu, Option+↑ ↓ moves the page. Escape closes the list and gives the keyboard back to the page
+  // button; going on from it (Tab, F6) closes it too.
+  ul.addEventListener("focusout", (e) => { const to = e.relatedTarget; if (to && !ul.contains(to) && !to.closest?.(".menu, dialog") && !ul.querySelector("input")) toggle(false); });
+  ul.addEventListener("contextmenu", (e) => { if (e.target.closest?.("li") && menuAt && Date.now() - menuAt < 600) { e.preventDefault(); e.stopPropagation(); } }, true);
+  let menuAt = 0;
   ul.addEventListener("keydown", (e) => {
     const li = e.target.closest?.("li");
     // A button in a row (its ⋯) has the keyboard: its keys are no design's (Backspace deleted what was selected behind).
@@ -302,6 +308,18 @@ export function initPageList(host) {
     const at = rows.indexOf(li);
     const to = (i) => { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus(); };
     if (!e.metaKey && !e.ctrlKey) e.stopPropagation();   // arrows would nudge the selection; ⌘Z and the like still work
+    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+      e.preventDefault();
+      const p = host.pages().find((q) => q.id === li.dataset.page), r = li.getBoundingClientRect();
+      if (p && !host.readOnly()) { menuAt = Date.now(); openMenu(null, menuItems(p), { x: r.left + 24, y: r.bottom, keys: true, label: p.name }); }
+      return;
+    }
+    if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      const sibs = siblingsOf(host.pages(), li.dataset.page), i = sibs.findIndex((q) => q.id === li.dataset.page), n = i + (e.key === "ArrowUp" ? -1 : 1);
+      if (i >= 0 && n >= 0 && n < sibs.length && !host.readOnly()) host.commit([{ op: "page.move", id: li.dataset.page, at: n }], { label: "Move page" });
+      return;
+    }
     if (e.key === "ArrowDown") to(at + 1);
     else if (e.key === "ArrowUp") to(at - 1);
     else if (e.key === "Home") to(0);

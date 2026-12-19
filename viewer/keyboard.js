@@ -136,6 +136,14 @@ export function initKeyboard(host) {
     await host.pick(l.items[to]);
   }
 
+  async function chosen(key) {
+    const row = () => all(document, '[role="tree"] [role="treeitem"]').find((x) => x.dataset.key === key);
+    const on = () => row()?.getAttribute("aria-selected") === "true";
+    if (!on()) row()?.click();
+    for (let n = 0; n < 40 && !on(); n++) await new Promise((r) => setTimeout(r, 25));
+    return on();
+  }
+
   document.addEventListener("keydown", (e) => {
     keyed = true;
     if (e.key === "Tab" || e.key === "F6") document.body.classList.add("by-keys");
@@ -160,15 +168,25 @@ export function initKeyboard(host) {
       return;
     }
     const bar = ae?.closest?.(BARS);
-    if (bar && ae.matches("button") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    const byKeys = document.body.classList.contains("by-keys");     // not someone who clicked that button and goes on
+    if (bar && byKeys && ae.matches("button") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
       if (e.key === "ArrowDown" && ae.hasAttribute("aria-haspopup")) { take(); ae.click(); return; }
       if (along(all(bar, "button").filter(canFocus), e)) { take(); return; }
     }
     const i = areaOf(ae), strip = !!host.strip?.();
     const commenting = stage.classList.contains("commenting");
-    if (e.key === "Escape" && !commenting && !document.querySelector(".c-card") && (i === 0 || i === 1 || i === 3 || i === 6) && !document.querySelector("#page-list:not([hidden])")) {
+    if (e.key === "Escape" && byKeys && !commenting && !document.querySelector(".c-card") && (i === 0 || i === 1 || i === 3 || i === 6) && !document.querySelector("#page-list:not([hidden])")) {
       take();
       stage.focus({ preventScroll: true });
+      return;
+    }
+    // A layer of the panel: its menu, and its order. It is selected first, when it isn't what is selected.
+    const layer = ae?.closest?.('[role="tree"] [role="treeitem"]');
+    if (layer && (is.has("menu") || e.key === "ContextMenu" || is.has("order"))) {
+      const d = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1, menu = !is.has("order");
+      take();
+      menuKey = e.key === "ContextMenu";
+      inTurn(async () => { if (await chosen(layer.dataset.key)) await (menu ? host.menu() : host.order(d)); });
       return;
     }
     const onStage = ae === stage, nowhere = !ae || ae === document.body;

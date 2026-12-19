@@ -424,13 +424,13 @@ function makeLabel(file, b) {
   el.title = b.title || file;
   // As on Claude: a prototype (is_interactive) shows download, reload, play and full window; a static board expand
   // and download (and reload when it runs code of its own). Our board menu comes last.
-  const btn = (act, ic, label) => `<button type="button" class="dl" data-act="${act}" aria-label="${label}" title="${label}">${icon(ic, 14)}</button>`;
+  const btn = (act, ic, label) => `<button type="button" class="dl" data-act="${act}" aria-label="${label}" title="${label}" tabindex="-1">${icon(ic, 14)}</button>`;
   el.innerHTML = '<span class="name"></span><span class="icon">'
     + (b.locked ? `<span class="lock" title="Locked">${icon("lock", 12)}</span>` : "")
     + (b.is_interactive
       ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Restart") + btn("play", "play", "Play") + btn("open", "expand", "Open full window")
       : btn("open", "expand", "Open full window") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Restart") : ""))
-    + `<button type="button" class="more" data-act="menu" aria-label="Artboard options">${icon("more", 15)}</button></span>`;
+    + `<button type="button" class="more" data-act="menu" aria-label="Artboard options" tabindex="-1">${icon("more", 15)}</button></span>`;
   el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
   el.addEventListener("pointerdown", (e) => {
     // A right press pans from the name's buttons too; a left one is theirs.

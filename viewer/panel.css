@@ -30,6 +30,7 @@ body.side-open #comments-panel { right: 306px; }
   white-space: nowrap; overflow: hidden; color: var(--ink-2);
 }
 .layer:hover { background: var(--hover); }
+.layer:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 6px; }
 .layer.on { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
 .layer .lcaret { flex: none; width: 14px; display: grid; place-items: center; color: var(--faint); cursor: pointer; }
 .layer .lic { flex: none; display: grid; place-items: center; color: var(--faint); }
