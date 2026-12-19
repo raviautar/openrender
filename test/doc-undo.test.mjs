@@ -642,6 +642,31 @@ test("page: Accept, Restore this version and Replace all are each one Cmd+Z, whi
   assert.deepEqual(d.lines(), ["One new.", "Two old. Typed.", "Agent, later."]);
 });
 
+test("page: while suggesting, tabs, the page's width and earlier versions wait for Editing; the title doesn't", async () => {
+  const S = server({ t1: "One.\n", t2: "Two.\n" });
+  S.versions.set("v1", { t1: "Before.\n", t2: "Two.\n" });
+  S.id = "x" + pages;
+  localStorage.setItem(`oa-doc-mode-${S.id}`, "suggest");
+  const d = await openPage(S);
+  const tab = () => document.querySelector('.doc-outline-pinned [data-tab="t2"]');
+  const pick = (label) => { fire(tab().querySelector(".ol-more"), "click"); fire(document.querySelectorAll(".menu button").find((x) => x.textContent.includes(label)), "click"); };
+  S.calls.length = 0;
+  pick("Delete"); pick("Rename");
+  fire(document.querySelector(".doc-outline-pinned .ol-new"), "click");
+  await d.page.openHistory();
+  fire(document.querySelector(".dp-item.ver"), "click");
+  await until(() => document.querySelector(".vb-restore"));
+  fire(document.querySelector(".vb-restore"), "click");
+  await tick(20);
+  for (const what of ["delete a tab", "rename a tab", "add a tab", "restore a version"]) assert.ok(d.toasts().includes(`Switch to Editing to ${what}`), what);
+  assert.ok(!document.querySelector("dialog") && !document.querySelector(".ol-input"));
+  assert.deepEqual(S.calls.filter((c) => c.method !== "GET").map((c) => c.at), []);
+  assert.deepEqual([...S.text], [["t1", "One.\n"], ["t2", "Two.\n"]]);
+  document.querySelector(".doc-title").textContent = "New name";
+  fire(document.querySelector(".doc-title"), "blur", { bubbles: false });
+  assert.match(localStorage.getItem(`oa-doc-title-${S.id}`) || "", /New name/, "on its way to be saved");
+});
+
 test("page: words a save never got through for are there when the page is opened again", async () => {
   const S = server({ t1: "One.\n\nTwo.\n" }), d = await openPage(S);
   S.net = (c) => { if (c.method === "PUT") offline(); };

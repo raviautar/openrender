@@ -198,6 +198,7 @@ export async function startDoc(A, ctx) {
   applyWide();
   async function setWide(wide) {
     if (A.readOnly) { toast("This doc is read-only"); return; }
+    if (E.held("change the page's width")) return;
     const was = !!D.info.wide;
     D.info.wide = wide; applyWide(); side.placeCards();
     try { await req("PATCH", base, { wide }); } catch (e) { D.info.wide = was; applyWide(); side.placeCards(); toast(e.message, { error: true }); }
@@ -532,11 +533,14 @@ export async function startDoc(A, ctx) {
   mark.addEventListener("mouseenter", () => openOutline(mark, true));
   mark.addEventListener("click", () => openOutline(mark));
 
+  // (Suggesting is about the words: adding, naming and deleting a tab change the doc for everyone, so they wait for
+  // Editing. The title is the render's name, not the doc's words, and can always be changed.)
   function tabMenu(anchor, tid) {
     const t = D.info.tabs.find((x) => x.id === tid);
     openMenu(anchor, [
-      { label: "Rename", icon: "edit", onSelect: () => renameTab(tid) },
+      { label: "Rename", icon: "edit", onSelect: () => { if (!E.held("rename a tab")) renameTab(tid); } },
       { label: "Delete", icon: "trash", danger: true, disabled: D.info.tabs.length < 2, tip: D.info.tabs.length < 2 ? "A doc keeps at least one tab" : undefined, onSelect: async () => {
+        if (E.held("delete a tab")) return;
         const ok = await confirmDialog({ title: `Delete “${t.title}”?`, body: "The tab and its text go. Its earlier text stays in the version history.", confirm: "Delete", danger: true });
         if (!ok) return;
         sync.deleting(tid);
@@ -573,6 +577,7 @@ export async function startDoc(A, ctx) {
     input.addEventListener("blur", () => finish(true));
   }
   async function newTab() {
+    if (E.held("add a tab")) return;
     try {
       const r = await req("POST", `${base}/tabs`, {});
       await reloadInfo();
@@ -658,11 +663,11 @@ export async function startDoc(A, ctx) {
     // A menu or a small card opened before the switch goes with it.
     bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close(); at.close();
     bars.handle.hidden = true;
-    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
+    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits to the text become suggestions" : "Editing: you change the text directly");
   }
   modeBtn.addEventListener("click", () => openMenu(modeBtn, [
     { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
-    { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits become suggestions", onSelect: () => setMode("suggest") },
+    { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits to the text become suggestions", onSelect: () => setMode("suggest") },
   ].map((it) => ({ ...it, label: it.label, badge: null })), { align: "right" }));
 
   // ---------- the comments button and its menu
@@ -708,7 +713,7 @@ export async function startDoc(A, ctx) {
     bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-key add"></span>added or changed <span class="v-key del"></span>removed · ${esc(summary)}</div></div>
       <span class="grow"></span><button type="button" class="btn vb-back">Back to current</button><button type="button" class="btn primary vb-restore">Restore this version</button>`;
     bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
-    bar.querySelector(".vb-restore").addEventListener("click", restore);
+    bar.querySelector(".vb-restore").addEventListener("click", () => { if (D.mode === "suggest") toast("Switch to Editing to restore a version"); else restore(); });
     document.body.classList.add("doc-viewing-version");
     stage.scrollTop = 0;
   }

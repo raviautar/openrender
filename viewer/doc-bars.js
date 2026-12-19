@@ -668,7 +668,7 @@ export function initDocBars(ctx) {
     const c = openCard(anchor, `<div class="wc"><strong>${words.toLocaleString()} word${words === 1 ? "" : "s"}</strong> in this tab · ${chars.toLocaleString()} character${chars === 1 ? "" : "s"}</div><hr>
       <button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>
       ${page.setWide ? `<label class="ol-pin more-wide"><span>Wide page</span><input type="checkbox" role="switch" ${page.wide() ? "checked" : ""} ${ro() ? "disabled" : ""}></label>` : ""}`, "more-card");
-    c.querySelector(".more-wide input")?.addEventListener("change", (e) => page.setWide(e.target.checked));
+    c.querySelector(".more-wide input")?.addEventListener("change", (e) => { page.setWide(e.target.checked); e.target.checked = page.wide(); });
     c.querySelector("[data-fonts]").addEventListener("click", (e) => {
       openMenu(e.currentTarget, [
         { label: "Serif", checked: page.fonts().body === "serif", onSelect: () => page.setFonts({ body: "serif", headings: "serif" }) },
