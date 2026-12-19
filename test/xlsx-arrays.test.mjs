@@ -329,3 +329,11 @@ test("every kind of filter in an Excel file hides here what it hides there", () 
   applySheetOps(r.m, [{ op: "filter.clear", table: r.S.tables[0].id }]);
   assert.deepEqual(r.S.rows, {});
 });
+
+test("a file that counts from 1904: its dates move, its lengths of time don't, and a length below zero shows", () => {
+  const fmts = ["[h]:mm", "h:mm", "yyyy\\-mm\\-dd", "h:mm", "h:mm", "[mm]:ss"];
+  const styles = `<styleSheet><numFmts>${fmts.map((f, i) => `<numFmt numFmtId="${170 + i}" formatCode="${f}"/>`).join("")}</numFmts><cellXfs count="7"><xf numFmtId="0"/>${fmts.map((_, i) => `<xf numFmtId="${170 + i}" applyNumberFormat="1"/>`).join("")}</cellXfs></styleSheet>`;
+  const back = read(`<row r="1">${[1.5, -0.25, 43099, 43099.375, 0.375, 0.0625].map((v, i) => `<c r="${"ABCDEF"[i]}1" s="${i + 1}"><v>${v}</v></c>`).join("")}</row>`, { wbPr: '<workbookPr date1904="1"/>', styles });
+  assert.deepEqual(["A1", "B1", "C1", "D1", "E1", "F1"].map((a) => back.sheets.s1.cells[a].v), [1.5, -0.25, 44561, 44561.375, 0.375, 0.0625]);
+  assert.deepEqual(["A1", "B1", "C1", "D1", "E1"].map((a) => show(back, a)), ["36:00", "-6:00", "2021-12-31", "9:00", "9:00"]);
+});
