@@ -24,6 +24,13 @@ test("every op is known, and an empty or unknown list is refused", () => {
   assert.throws(() => apply(emptyDeck(), [{ op: "slide.fly" }]), /op 1 \(slide.fly\): unknown op/);
 });
 
+test("an update's fields may sit in a set; a deck.update that says nothing is refused, not called done", () => {
+  const { deck } = apply(emptyDeck(), [{ op: "slide.add", id: "a", layout: "title", text: { title: "Hello" } }]);
+  const r = apply(deck, [{ op: "slide.update", id: "a", set: { notes: "Say hello" } }], { [deck.slides[0].file]: "<p>x</p>" });
+  assert.equal(r.deck.slides[0].notes, "Say hello");
+  assert.throws(() => apply(deck, [{ op: "deck.update", title: "New" }]), /size or background/);
+});
+
 test("slide.add: from a layout, from html, placed after, before and at an index; ids and files are unique", () => {
   const r = apply(emptyDeck(), [
     { op: "slide.add", id: "a", layout: "title", text: { title: "Hello" } },

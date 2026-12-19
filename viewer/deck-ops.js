@@ -203,6 +203,8 @@ function setDeck(d, op, { text, write }) {
 function applyOne(d, op, ctx, undo) {
   const { write, gone, text, used, makeId } = ctx;
   if (!isObj(op) || typeof op.op !== "string") throw new Error("an op is {op: \"slide.add\", ...}");
+  // The fields in a set, as the other types' ops have them: meant the same here.
+  if (isObj(op.set) && /^(slide|section|deck)\.update$/.test(op.op)) { const { set, ...rest } = op; op = { ...set, ...rest }; }
   switch (op.op) {
     case "slide.add": {
       let id = op.id != null ? String(op.id) : null;
@@ -308,6 +310,7 @@ function applyOne(d, op, ctx, undo) {
       return undo ? { undo: undoSections(was, d) } : null;
     }
     case "deck.update": {
+      if (op.size === undefined && op.background === undefined) throw new Error("deck.update takes size or background");
       const was = { size: d.size, background: d.background }, back = {}, now = {};
       setDeck(d, op, ctx);
       for (const k of ["size", "background"]) if (was[k] !== d[k]) { back[k] = was[k]; now[k] = d[k]; }
