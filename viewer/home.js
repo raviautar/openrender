@@ -7,6 +7,7 @@ import {
   themeMenuItems, getTheme, store, promptDialog,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
+import { importItem } from "./design-files.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 
@@ -479,7 +480,7 @@ function renderTiles() {
 }
 
 function newMenu(anchor, align = "left") {
-  openMenu(anchor, newItems(createAndOpen), { align });
+  openMenu(anchor, [...newItems(createAndOpen), "-", importItem()], { align });
 }
 
 let creating = false;

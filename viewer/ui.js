@@ -180,11 +180,11 @@ export function newItems(make) {
     ...(t === "code" ? { items: codeItems(make) } : { onSelect: () => make(t) }),
   }));
 }
-// The New menu of a render's own page: makes one and opens it.
+// The New menu of a render's own page: makes one and opens it. more: what that page adds under the types.
 export async function makeNew(type, kind) {
   try { location.href = (await api.create(type, null, kind)).url; } catch (e) { toast(e.message, { error: true }); }
 }
-export const openNewMenu = (anchor) => openMenu(anchor, newItems(makeNew));
+export const openNewMenu = (anchor, more = []) => openMenu(anchor, [...newItems(makeNew), ...more]);
 export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
 export function typeMark(type, size = 22, iconSize = 14) {

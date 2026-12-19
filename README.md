@@ -97,7 +97,7 @@ node server.mjs          # http://localhost:4321  (or: node server.mjs 5000)
   </tr>
 </table>
 
-**Designs** (at the top) are pages of boards, each a real HTML page, with stickies, arrows and shapes around them, a Play mode, tweaks and PNG export.
+**Designs** (at the top) are pages of boards, each a real HTML page, with stickies, arrows and shapes around them, a Play mode, tweaks, and export to a single HTML file, PowerPoint, PDF or PNG.
 
 **Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG or a Mermaid diagram. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 

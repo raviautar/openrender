@@ -49,6 +49,13 @@
 - Ctrl (⌘) and a mouse wheel zooms a quarter per notch in designs, whiteboards and slides; it jumped 2.7 times. A trackpad's pinch is as it was.
 - The Enter that ends a Japanese, Chinese or Korean word no longer saves a name, a value or a comment half typed.
 - The hosted site on a phone: the three tabs of your renders fit, and the menu scrolls when the phone is held sideways and closes on a tap.
+- A design goes out as one HTML file: an artboard, a page or the whole design. Links between artboards work, pictures and fonts are inside, and it opens from disk with no network. What couldn't come along is listed in the dialog and in the file.
+- A design's source comes out as a .zip, and Import a design (home, New or ⌘K) makes the same design from it. A folder of .dc.html artboards zipped by hand works too.
+- Designs export to PowerPoint: a slide per artboard, text you can edit, notes kept. What PowerPoint can't draw goes in as a picture. Slides gained by it too: gradients, shadows, right-to-left text and pictures stored once.
+- Pictures go into a design: drop them, paste them or pick them, beside the artboards or into one. Works on a phone, with its photo library. ⌘Z takes them out.
+- When a script in an artboard, a slide or a dashboard breaks, a small panel on it shows the message, with Ask the agent to fix it, which puts the details in the chat for you to send.
+- A page saved as a PNG could have empty artboards in it, most often on a big page. It waits for all of them now.
+- For agents: `export_artifact` and `import_design`, pictures as notes on a design, and `openrender export` and `openrender import`.
 
 ## 0.16.0, 16 December 2026
 

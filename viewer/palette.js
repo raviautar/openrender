@@ -6,6 +6,7 @@
 
 import * as ui from "./ui.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
+import { importItem } from "./design-files.js";
 
 const { api, icon, typeMark, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -55,7 +56,8 @@ export function rowsFor(q, { items = [], found = null, folders = [], here = null
 function newRows(make) {
   const flat = (its) => its.flatMap((it) => (!it || it === "-" || it.head || it.disabled ? [] : it.items ? flat(it.items) : [{ kind: "new", label: it.label, iconHtml: it.iconHtml || (it.icon ? icon(it.icon, 16) : ""), run: it.onSelect }]));
   if (typeof ui.newItems === "function") return flat(ui.newItems(make));
-  return MENU_ORDER.filter((t) => TYPES[t].creatable).map((t) => ({ kind: "new", label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`, run: () => make(t) }));
+  return MENU_ORDER.filter((t) => TYPES[t].creatable).map((t) => ({ kind: "new", label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`, run: () => make(t) }))
+    .concat([importItem()].map((it) => ({ kind: "new", label: it.label, iconHtml: it.iconHtml, run: it.onSelect })));
 }
 
 let D = null;
