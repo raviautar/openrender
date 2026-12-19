@@ -149,6 +149,9 @@ export function jsonbSize(v) {
   return (Array.isArray(v) ? v : Object.entries(v)).reduce((n, x) => n + (Array.isArray(v) ? jsonbSize(x) : 4 + Buffer.byteLength(x[0]) + jsonbSize(x[1])), 8);
 }
 
+// How a render lies in its row and the bucket (pack, below), for site/scripts/import-lib.mjs, which writes rows of its own.
+export const ROW = { history: HISTORY, historyMax: HISTORY_IN_ROW, storable: STORABLE, max: 20 * 1024 * 1024, fileMax: 50 * 1024 * 1024 };
+
 // Every file under dir as rel -> its hash. memo (rel -> {stamp, hash, size}) is what was read before: a file whose size
 // and times are the same is not read again, so a request on a design with hundreds of pictures reads only what changed.
 export function hashFolder(dir, memo = new Map()) {
