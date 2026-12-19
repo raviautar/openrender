@@ -822,12 +822,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: false }));
   }
 
-  // The design systems a request about a render needs: the one it uses now, and one a PATCH links it to.
-  function systemsFor(p, id, body) {
-    const out = new Set();
-    try { const s = JSON.parse(fs.readFileSync(path.join(p.dataDir, "artifacts", id, "artifact.json"), "utf8")).designSystem; if (s) out.add(s); } catch {}
-    if (body?.length && body.length < 64 * 1024) {
-      try { const s = JSON.parse(body.toString()).designSystem; if (typeof s === "string") out.add(s); } catch {}
+  // The other renders a request about one reads: the design system it uses now, or one the body links it to, and the
+  // sheets a dashboard's sources name (saved, in a draft, in the version asked about, or in the body).
+  const NAMES = /"(designSystem|artifact)"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._-]{0,63})"/g;
+  function alsoFor(p, id, url, body) {
+    const out = new Set(), dir = path.join(p.dataDir, "artifacts", id);
+    const scan = (text, what) => { for (const m of text.matchAll(NAMES)) if (m[1] === what) out.add(m[2]); };
+    const read = (rel) => { try { return fs.readFileSync(path.join(dir, rel), "utf8"); } catch { return ""; } };
+    const sent = body?.length && body.length < 1024 * 1024 ? body.toString() : "";
+    scan(read("artifact.json"), "designSystem");
+    scan(read("project/dash/look.json"), "designSystem");
+    scan(sent, "designSystem");
+    if (/\/dash\/source\//.test(url)) {
+      for (const folder of ["project/datasets", "project/drafts"]) for (const [rel, buf] of readFolder(path.join(dir, folder))) if (rel.endsWith(".json")) scan(buf.toString("utf8"), "artifact");
+      const from = new URL(url, "http://localhost").searchParams.get("from") || /"from"\s*:\s*"([\w-]{1,40})"/.exec(sent)?.[1];
+      if (from && /^[\w-]{1,40}$/.test(from)) scan(read(`.dash-history/${from}.json`), "artifact");
+      scan(sent, "artifact");
     }
     out.delete(id);
     return [...out];
@@ -919,7 +929,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const full = !reads || /\/(versions|v)(\/|$|\?)|[?&](kept|restore)=/.test(url);
         const row = await ensureLoaded(supabase, user, p, id, { full });
         if (!row) throw new HostError(404, `no artifact ${id}`);
-        for (const sys of systemsFor(p, id, body)) await loadAlso(supabase, user, p, sys);
+        for (const also of alsoFor(p, id, url, body)) await loadAlso(supabase, user, p, also);
         const r = await runApp(p.app, method, url, headers, body);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
@@ -931,6 +941,21 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
+  }
+
+  // An agent waiting for what the open page found (GET dash/report?wait=): asked again every second, so the page's
+  // answer and the person's own saves get in between, and an answer another instance stored is seen.
+  async function waitForReport(supabase, user, id, u, headers) {
+    const until = Date.now() + Math.min(120, Math.max(0, Number(u.searchParams.get("wait")) || 0)) * 1000;
+    const now = new URLSearchParams(u.searchParams);
+    now.set("wait", "0");
+    for (;;) {
+      const r = await forRender(supabase, user, id, "GET", `${u.pathname}?${now}`, headers, null);
+      let fresh = true;
+      try { fresh = JSON.parse(r.body.toString()).fresh !== false; } catch {}
+      if (r.status !== 200 || fresh || Date.now() >= until) return r;
+      await new Promise((next) => setTimeout(next, Math.min(1000, Math.max(50, until - Date.now()))));
+    }
   }
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
@@ -1025,7 +1050,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p === "/api/info") {
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
-        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: !!offersExport, browser: !!offersExport, local: false, hosted: true, home: "/renders" }); } catch { return r; }
+        // user: whose account answers, so a page left open can tell that another one was signed in since.
+        try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, user: { id: user.id, email: user.email || null }, export: !!offersExport, browser: !!offersExport, local: false, hosted: true, home: "/renders" }); } catch { return r; }
       }
       if (p === "/api/search") {
         if (method !== "GET" && method !== "HEAD") return jsonOut(405, { error: "use GET" });
@@ -1099,6 +1125,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
           if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));
         }
+        if (p.startsWith("/api/") && m[2] === "/dash/report" && method === "GET" && u.searchParams.has("wait")) return await waitForReport(supabase, user, id, u, h);
         const r = await forRender(supabase, user, id, method, pathAndQuery, h, body);
         if (p.startsWith("/api/") && m[2] === "/storage" && r.status === 200) return withSkipped(r, people.get(user.id)?.loaded.get(id));
         if (p.startsWith("/api/") && !m[2] && method === "GET" && r.status === 200) return await withOriginal(supabase, r);

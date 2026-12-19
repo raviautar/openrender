@@ -14,9 +14,10 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const { createClient } = createRequire(path.join(REPO, "site", "package.json"))("@supabase/supabase-js");
+const { createClient, isAuthRetryableFetchError } = createRequire(path.join(REPO, "site", "package.json"))("@supabase/supabase-js");
 const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
 const { newToken, personForToken, createMcp } = await import(path.join(REPO, "site", "lib", "supabase", "agent.mjs"));
+const { claimsSoon } = await import(path.join(REPO, "site", "lib", "supabase", "claims.mjs"));
 const { createSync } = await import(path.join(REPO, "viewer", "doc-sync.js"));
 const { createHistory } = await import(path.join(REPO, "viewer", "doc-history.js"));
 const { parseDoc, serializeDoc } = await import(path.join(REPO, "viewer", "doc-md.js"));
@@ -203,4 +204,50 @@ test("a dashboard's draft: written, discarded, brought back and saved, each step
   assert.match(ok(await ask(one, "GET", at), "dash").files["index.html"], /Live/);
   await fresh.close();
   await one.purge(client, user, d.id);
+});
+
+test("an agent waiting for a dashboard's report holds nobody up, and hears it from the other instance", async () => {
+  const d = await one.create(client, user, { kind: "data", title: "Report" }), at = `/api/artifacts/${d.id}/dash`;
+  const w = ok(await ask(one, "POST", `${at}/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>Hi</h1>" } }], as: "agent", name: "Agent" }), "a write");
+  const t0 = Date.now();
+  const waiting = ask(one, "GET", `${at}/report?wait=20`).then((r) => ({ ...r, ms: Date.now() - t0 }));
+  await new Promise((r) => setTimeout(r, 300));
+  ok(await ask(one, "POST", `/api/artifacts/${d.id}/comments`, { text: "meanwhile" }), "a save on the same instance");
+  assert.ok(Date.now() - t0 < 5000, `it went through at once: ${Date.now() - t0} ms`);
+  ok(await ask(two, "POST", `${at}/report`, { seq: w.seq, check: { state: "passed", problems: [] }, page: "Hi" }), "the page's report, elsewhere");
+  const r = await waiting;
+  assert.equal(r.data.fresh, true, JSON.stringify(r.data));
+  assert.ok(r.ms < 10000, `${r.ms} ms`);
+  await one.purge(client, user, d.id);
+});
+
+test("a dashboard reads the person's sheet on an instance that never opened it, as the sheet is now", async () => {
+  const s = await one.create(client, user, { kind: "sheet", title: "Numbers" }), d = await one.create(client, user, { kind: "data", title: "Reads it" });
+  const cells = (n) => ask(one, "POST", `/api/artifacts/${s.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["n"], [n]] }] });
+  ok(await cells(12), "cells");
+  ok(await ask(one, "POST", `/api/artifacts/${d.id}/dash/write`, { writes: [{ op: "set", path: "datasets/n", data: { title: "N", source: { kind: "sheet", artifact: s.id } } }] }), "a source");
+  const rows = async () => ok(await ask(two, "GET", `/api/artifacts/${d.id}/dash/source/n`), "its rows");
+  assert.deepEqual((await rows()).rows, [{ n: 12 }]);
+  ok(await cells(99), "changed on the other instance");
+  assert.deepEqual((await rows()).rows, [{ n: 99 }]);
+  for (const x of [s, d]) await one.purge(client, user, x.id);
+});
+
+test("no answer from the database is said as such, never as a bad token", async () => {
+  await assert.rejects(personForToken("http://127.0.0.1:9", S.ANON_KEY, newToken().token), (e) => e.status === 503 && /try again/.test(e.message));
+  assert.equal((await personForToken(S.API_URL, S.ANON_KEY, newToken().token)).user, null);
+});
+
+test("a session that can't be refreshed because nobody answers is no answer soon, not signed out after half a minute", async () => {
+  const kept = { at: JSON.stringify({ access_token: "a.b.c", refresh_token: "r", expires_at: 1, expires_in: -1, token_type: "bearer", user: { id: "x" } }) };
+  const away = createClient("http://127.0.0.1:9", S.ANON_KEY, { auth: { autoRefreshToken: false, persistSession: true, storageKey: "at", storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { delete kept[k]; } } } });
+  const from = Date.now(), { error } = await claimsSoon(away, 500);
+  assert.ok(Date.now() - from < 3000, "it doesn't hang");
+  assert.ok(isAuthRetryableFetchError(error));
+  assert.ok(kept.at, "the session is kept");
+  assert.equal((await claimsSoon(client)).data.claims.sub, user.id);
+});
+
+test("the page is told whose account answers", async () => {
+  assert.deepEqual(ok(await ask(one, "GET", "/api/info"), "info").user, { id: user.id, email: user.email });
 });
