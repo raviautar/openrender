@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { openStore, newId, safeRel, computePreview, boardAsCanvas, StoreError } from "../lib/store.mjs";
+import { readVersionIndex } from "../lib/atomic.mjs";
 import { tempDirs } from "./helpers.mjs";
 
 function setup(t) {
@@ -289,4 +290,20 @@ test("a folder of a render's files put there by hand is in the list, and can be 
   assert.deepEqual(store.list().filter((a) => !a.readOnly).map((a) => [a.id, a.type, a.title]), [["by-hand", "design", "Found"]]);
   store.update("by-hand", { title: "Named" });
   assert.equal(store.get("by-hand").title, "Named");
+});
+
+test("what a render holds can be anything, and it is listed all the same, its card empty", (t) => {
+  const { store } = setup(t), quiet = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = quiet; });
+  const a = store.create({ type: "design", title: "Mine" }), b = store.create({ type: "whiteboard", title: "Board" });
+  const file = { [a.id]: "project/canvas.json", [b.id]: "whiteboard.json" };
+  for (const text of ["null", "7", "{\"boards\": {\"a.dc.html\": null}, \"notes\": 3, \"pages\": null}", "{\"items\": {\"x\": null}, \"pages\": 1}"]) {
+    for (const id in file) fs.writeFileSync(path.join(store.artifactsDir, id, file[id]), text);
+    assert.deepEqual(store.list().filter((x) => !x.readOnly).map((x) => x.title).sort(), ["Board", "Mine"], text);
+  }
+  // a list of versions with something in it that is none
+  const index = path.join(store.artifactsDir, a.id, "index.json");
+  fs.writeFileSync(index, JSON.stringify([null, 1, "x", { id: "v1", at: "2026-01-01T00:00:00.000Z" }]));
+  assert.deepEqual(readVersionIndex(index, store.artifactsDir).map((v) => v.id), ["v1"]);
 });
