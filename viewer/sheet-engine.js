@@ -17,14 +17,19 @@
 // it shows #SPILL!. Cells that read spilled values are worked out again in a second pass.
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, compareValues, pick } from "./sheet-funcs.js";
-import { formatValue, nowIn, toSerial, isDateFormat, loc } from "./sheet-format.js";
+import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick } from "./sheet-funcs.js";
+import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
 const VOLATILE = new Set(["TODAY", "NOW"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
 const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
+// the arguments a result's format comes from, where not all count
+const pickArgs = (...at) => (a) => at.map((i) => a[i]);
+const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
+const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
+  XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0) };
 
 // opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
@@ -481,34 +486,66 @@ export function createEngine(model, opts = {}) {
     if (rec) return rec.f && rec.arr ? rec : null;
     return S?.spills.get(KEY(r, c)) || null;
   }
-  // A formula with no format of its own takes a date, currency or percent format from what it adds up.
+  // A formula with no format of its own takes a date, currency or percent format from the cells its result comes from.
   function autoFmt(rec, depth = 0) {
     if (rec.raw?.fmt) return rec.raw.fmt;
-    const n = rec.ast;
-    if (!n) return null;
-    if (n.t === "fn" && DATE_FNS.has(n.name)) return loc(X.locale).date;
-    if (n.t === "fn" && n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
-    let ok = n.t === "ref" || n.t === "range" || (n.t === "fn" && KEEP_FMT_FNS.has(n.name)) || (n.t === "bin" && (n.op === "+" || n.op === "-"));
-    if (n.t === "bin" && n.op === "-" && rec.deps.length >= 2) {
-      // a date minus a date is a number of days
-      const f0 = fmtAtDep(rec.deps[0], depth), f1 = fmtAtDep(rec.deps[1], depth);
-      if (f0 && f1 && isDateFormat(f0) && isDateFormat(f1)) return null;
-    }
-    if (!ok) return null;
-    for (const d of rec.deps) { const f = fmtAtDep(d, depth); if (f) return f; }
-    return null;
+    return rec.ast ? nodeFmt(rec.ast, rec, depth, true) : null;
   }
-  // A cell it reads: its own format, else (one cell that is a formula, a few steps deep at most) the one that formula
-  // takes, so
+  function nodeFmt(n, rec, depth, top = false) {
+    const of = (x) => (x ? nodeFmt(x, rec, depth) : null);
+    const first = (list) => { for (const x of list) { const f = of(x); if (f) return f; } return null; };
+    if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
+    if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
+    if (n.t === "fn") {
+      if (DATE_FNS.has(n.name)) return loc(X.locale).date;
+      if (n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
+      if (n.name === "MOD") { const f = of(n.args[0]); return dateKind(f) === "time" ? f : null; }      // a shift past midnight: MOD(end-start,1)
+      if (KEEP_FMT_FNS.has(n.name)) {
+        const g = lookedUp(n, rec);
+        if (g) return fmtAtDep(g, depth);
+        const f = first((FMT_ARGS[n.name] || ((a) => a))(n.args));
+        // times that are added up run past 24 hours
+        return /^SUM/.test(n.name) && dateKind(f) === "time" ? elapsedFormat(f) : f;
+      }
+    }
+    if (top) return null;
+    // inside another: money times a number is money still, but no longer a date
+    const f = first(n.t === "bin" ? [n.a, n.b] : n.t === "neg" || n.t === "pct" ? [n.a] : n.args || []);
+    return dateKind(f) ? null : f;
+  }
+  // What a sum or a difference shows: a date and a number give a date, two dates a number of days, two times (or two
+  // dates with times) the time between them. Else the first format there is.
+  function sumFmt(o, a, b) {
+    const ka = dateKind(a), kb = dateKind(b);
+    if (!ka && !kb) return a || b;
+    if (o === "-") {
+      if (ka && kb) return ka === kb ? elapsedFormat(a, b) : ka === "date" ? a : null;
+      return ka ? a : kb === "time" ? b : null;
+    }
+    if (ka === "date" && kb === "date") return null;
+    return ka === "date" || (ka && kb !== "date") ? a : b;
+  }
+  // The column (or row) of its table that a lookup takes its value from, when the table is a range.
+  function lookedUp(n, rec) {
+    const [, table, at] = n.name === "INDEX" ? [null, n.args[0], n.args[2]] : n.name === "VLOOKUP" || n.name === "HLOOKUP" ? n.args : [];
+    const g = table && at && areaOf(table, rec);
+    if (!g) return null;
+    X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
+    const k = Math.trunc(toNum(scalar(ev(at, rec), X)));
+    if (!(k >= 1)) return null;
+    return n.name === "HLOOKUP" ? { ...g, r1: g.r1 + k - 1, r2: g.r1 + k - 1 } : { ...g, c1: g.c1 + k - 1, c2: g.c1 + k - 1 };
+  }
+  // A cell it reads: its own format, else the one the first formula there takes (a few steps deep at most), so
   // =Budget!C5 on another sheet shows $ when C5 is the $ total of $ cells.
   function fmtAtDep(d, depth = 0) {
     const S = sheets.get(d.sid);
     if (!S) return null;
+    let asked = false;
     const r2 = Math.min(d.r2, d.r1 + 50, S.maxR), c2 = Math.min(d.c2, d.c1 + 10, S.maxC);
     for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
       const p = S.cells.get(KEY(r, c));
       if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") return p.raw.fmt;
-      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4 && d.r1 === d.r2 && d.c1 === d.c2) { const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
+      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4 && !asked) { asked = true; const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
     }
     return null;
   }

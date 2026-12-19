@@ -179,3 +179,34 @@ test("time formats: hours past 24, minutes after [h], parts of a second, days no
   [1.0625, "h:mm", "1:30"], [1.5 / 86400, "mm:ss.0", "00:01.5"], [0.5, "h:mm AM/PM", "12:00 PM"], [0, "h:mm AM/PM", "12:00 AM"], [46366.999999, "m/d/yyyy h:mm", "12/10/2026 23:59"],
   [46366, "dd.mm.yyyy", "10.12.2026"], [46366, "mmm d", "Dec 10"], [1e9, "m/d/yyyy", "#NUM!"], [-1, "m/d/yyyy", "#NUM!"],
 ]));
+
+const DAY = (v) => ({ v, fmt: "yyyy-mm-dd" }), CLOCK = (h, fmt = "hh:mm") => ({ v: h / 24, fmt }), AT = (v) => ({ v, fmt: "m/d/yyyy h:mm" }), EUR = (v) => ({ v, fmt: "€#,##0.00" });
+
+test("date arithmetic shows a number of days or a date, whichever it is", () => {
+  // row 1: a date, a later date, a number, a number in its own format
+  const F = ["=TODAY()-A1", "=NOW()-A1", "=A1-TODAY()", "=B1-A1", "=B1-A1-1", "=A1+C1", "=C1+A1", "=D1+A1", "=A1-C1", "=A1-D1", "=(B1-A1)+A1", "=A1+A1", "=C1-A1", "=ABS(A1-B1)", '=IF(A1="","",TODAY()-A1)', "=MAX(0,B1-A1)", "=MAX(A1,B1)", "=EDATE(A1,1)-A1", "=ROUND(B1-A1,1)", "=(B1-A1)/7", "=IF(B1>A1,C1,0)"];
+  shown([[DAY(46360), DAY(46367), 3, { v: 2, fmt: "#,##0" }], F], [
+    ["A2", "6"], ["B2", "6.5"], ["C2", "-6"], ["D2", "7"], ["E2", "6"], ["F2", "2026-12-07"], ["G2", "2026-12-07"], ["H2", "2026-12-06"], ["I2", "2026-12-01"], ["J2", "2026-12-02"],
+    ["K2", "2026-12-11"], ["L2", "92720"], ["M2", "-46357"], ["N2", "7"], ["O2", "6"], ["P2", "7"], ["Q2", "2026-12-11"], ["R2", "31"], ["S2", "7"], ["T2", "1"], ["U2", "3"],
+  ]);
+});
+
+test("a time minus a time shows the time between them", () => shown([
+  [CLOCK(9), CLOCK(17.5), CLOCK(22, "h:mm AM/PM"), CLOCK(6.25, "h:mm AM/PM"), AT(46360.375), AT(46361.75), DAY(46360), CLOCK(0.5)],
+  ["=B1-A1", "=A1-B1", "=MOD(D1-C1,1)", "=1-C1+D1", "=F1-E1", "=E1-H1", "=G1+A1", "=E1-G1", "=(B1-A1)*24", "=B1-A1-H1", "=C1+A1", "=NOW()-E1"],
+  ["=B1-A1", "=B1-A1", "=B1-A1", "=SUM(A3:C3)", "=SUM(B1,B1,B1)", "=AVERAGE(A1:B1)", "=ROUND((B1-A1)*24,2)", '=IF(A1="","",B1-A1)', { f: "=B1-A1", fmt: "0.00" }, "=SUMIF(A1:B1,\">0\")"],
+  [{ v: 1 / 24, fmt: "hh:mm:ss" }, { v: 1.5 / 24, fmt: "hh:mm:ss" }, "=B4-A4"],
+], [
+  ["A2", "8:30"], ["B2", "-8:30"], ["C2", "8:15"], ["D2", "8:15 AM"], ["E2", "33:00"], ["F2", "12/4/2026 8:30"], ["G2", "2026-12-04"], ["H2", "0.375"], ["I2", "8.5"], ["J2", "8:00"], ["K2", "7:00 AM"], ["L2", "147:00"],
+  ["D3", "25:30"], ["E3", "52:30"], ["F3", "13:15"], ["G3", "8.5"], ["H3", "8:30"], ["I3", "0.35"], ["J3", "26:30"], ["C4", "0:30:00"],
+]));
+
+test("a result's format comes from the cells its value comes from", () => {
+  const rows = [["Day", "Cost", "n"], [DAY(46360), EUR(10), 2], [DAY(46361), EUR(20), 3],
+    ['=SUMIF(A2:A3,">=2026-12-05",B2:B3)', '=SUMIFS(B2:B3,A2:A3,">0")', "=VLOOKUP(A2,A2:C3,2,FALSE)", "=VLOOKUP(A2,A2:C3,3,FALSE)", "=INDEX(A2:C3,2,2)", "=INDEX(A2:C3,MATCH(A3,A2:A3,0),3)", "=XLOOKUP(A2,A2:A3,B2:B3)", "=IF(A2>A3,B2,B3)", "=ROUND(B2*C2,1)", "=B2*C2", "=SUMIF(C2:C3,2,A2:A3)", "=IFS(A2>0,C2)"]];
+  shown(rows, [["A4", "€20.00"], ["B4", "€30.00"], ["C4", "€10.00"], ["D4", "2"], ["E4", "€20.00"], ["F4", "3"], ["G4", "€10.00"], ["H4", "€20.00"], ["I4", "€20.00"], ["J4", "20"], ["K4", "2026-12-04"], ["L4", "2"]]);
+});
+
+test("a length of time past a day opens in the editor as its number, a clock time as a time", () => {
+  assert.deepEqual([editText({ v: 1.0625, fmt: "[h]:mm" }), editText({ v: 0.5, fmt: "hh:mm" }), editText({ v: 46360, fmt: "m/d/yyyy" })], ["1.0625", "12:00", "2026-12-04"]);
+});

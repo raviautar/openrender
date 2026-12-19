@@ -150,6 +150,11 @@ export function dateKind(fmt) {
   const s = bare(compile(fmt).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h");
   return /[yd]/i.test(s) || !/[hs]/i.test(s) && !/\[m+\]/i.test(s) ? "date" : "time";
 }
+// The format for a time taken from another, both with a time in them ([h]:mm, with seconds when one shows them), or null.
+export function elapsedFormat(a, b = a) {
+  const parts = [a, b].map((f) => (dateKind(f) ? bare(compile(f).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h") : ""));
+  return parts.every((s) => /[hs]/i.test(s)) ? (parts.some((s) => /s/i.test(s)) ? "[h]:mm:ss" : "[h]:mm") : null;
+}
 export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"/g, "")); }
 
 // |n| in a numeric section, as {text, zero}: zero when every digit shown is 0. The section is read into pieces: {lit}
@@ -303,8 +308,10 @@ export function formatValue(v, fmt, locale = "en-US") {
   else { sec = sx[0]; if (n < 0) neg = true; }
   let text;
   if (sec.date) {
-    if (n < 0 || n >= MAX_SERIAL) return { text: "#NUM!", error: true };
-    text = datePart(n, sec.raw);
+    // a length of time may be negative, a date or a clock time not
+    const back = n < 0 && /\[[hms]+\]/i.test(sec.raw);
+    if ((n < 0 && !back) || n >= MAX_SERIAL) return { text: "#NUM!", error: true };
+    text = back ? "-" + datePart(-n, sec.raw) : datePart(n, sec.raw);
   } else {
     const part = numberPart(n, sec.raw, locale);
     text = neg && !part.zero && /[0-9]/.test(part.text) ? "-" + part.text : part.text;
@@ -436,6 +443,7 @@ export function editText(cell, locale = "en-US") {
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
   if (typeof v === "number") {
     if (cell.fmt && isDateFormat(cell.fmt)) {
+      if (dateKind(cell.fmt) === "time" && (v < 0 || v >= 1)) return fullNumber(v, locale);      // no clock shows it
       const t = fromSerial(v);
       const hasTime = Math.abs(v - Math.floor(v)) > 1e-9;
       const ds = cell.fmt.match(/[hs]/i) && !cell.fmt.match(/[yd]/i) ? "" : formatValue(v, "yyyy-mm-dd").text;
