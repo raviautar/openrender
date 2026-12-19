@@ -236,3 +236,21 @@ test("a page drawn all over keeps a small card, and odd colours don't break it",
   const d = computePreview({ pages: [{ id: "p" }], notes: { n: { kind: "pen", x: 0, y: 0, w: 5, h: 5, d: "M0 0 L5 5", css: { stroke: 42 } } } });
   assert.equal(d.boxes[0].fill, undefined, "a colour that isn't text is left out");
 });
+
+test("an artifact.json left blank by a power cut is made again from the files beside it; one that can't be read is never written over", (t) => {
+  const { store } = setup(t);
+  for (const type of ["design", "doc", "slides", "sheet", "whiteboard", "data", "design-system", "code"]) {
+    const a = store.create({ type, title: "Mine" }), file = path.join(store.artifactsDir, a.id, "artifact.json");
+    for (const blank of ["", "\0\0\0\0"]) {
+      fs.writeFileSync(file, blank);
+      const back = store.list().find((x) => x.id === a.id);
+      assert.equal(back?.type, type);
+      assert.ok(back.title && Date.parse(back.updatedAt));
+    }
+    store.update(a.id, { title: "Named again" });
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).title, "Named again");
+    fs.writeFileSync(file, "{ \"title\": \"Mi");
+    assert.throws(() => store.update(a.id, { title: "x" }), /unreadable/);
+    assert.equal(fs.readFileSync(file, "utf8"), "{ \"title\": \"Mi");
+  }
+});
