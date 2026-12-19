@@ -43,8 +43,9 @@ const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(
 // missing?} from the cells as shown. range: a range as text, or the chart ({range, head?, labels?, byRows?}).
 // hidden: rows of the chart's own sheet a filter hides, left out as a spreadsheet leaves them out. sheet: the sheet's
 // model, to leave out total rows at the bottom (rows that add up the rows above), as sorting keeps them at the bottom.
-// sheets: every sheet's model by id, for the rows hidden on another sheet and its total rows.
-export function chartData(engine, sid, range, hidden = null, sheet = null, sheets = null) {
+// sheets: every sheet's model by id, for the rows hidden on another sheet and its total rows. own: by what its reader
+// sees of it (its `mine`), not by the filters everyone sees.
+export function chartData(engine, sid, range, hidden = null, sheet = null, sheets = null, own = false) {
   const chart = range && typeof range === "object" ? range : { range };
   const parts = chartParts(chart.range);
   if (!parts) return { labels: [], series: [] };
@@ -68,7 +69,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
     else if (val(first, 0) == null || val(first, 0) === "") head = rest.length > 1 && runs(rest.map((v) => val(v, 0))) && !rest.every((v) => isYear(val(v, 1)));
     // ...or dates over numbers: time goes along the axis, so each row under them is a series
     if (!head && rest.every((v) => isDate(v, 0)) && !rest.every((v) => isDate(v, 1))) {
-      if (chart.byRows == null && !byRows && rest.length > 1) return chartData(engine, sid, { ...chart, byRows: true }, hidden, sheet, sheets);
+      if (chart.byRows == null && !byRows && rest.length > 1) return chartData(engine, sid, { ...chart, byRows: true }, hidden, sheet, sheets, own);
       head = true;
     }
   }
@@ -97,7 +98,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       if (!labelCol && chart.type !== "scatter") labelCol = runs(filled.map((i) => val(first, i))) && filled.every((i) => /^\d{4}$/.test(txt(first, i).trim()));
     }
   }
-  const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show) : null;
+  const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show, own ? sheets[first.sid].mine : null) : null;
   const rowsIn = [];
   for (let i = i0; i < n; i++) if (!hid || !hid.has(first.at[i])) rowsIn.push(i);
   const labels = rowsIn.map((i) => (labelCol ? txt(first, i) : String(i - i0 + 1)));

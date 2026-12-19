@@ -180,6 +180,52 @@ test("an Excel file whose tab or name the book has already keeps its own formula
   } finally { await s.stop(); }
 });
 
+// Every file of the artifact, and what its cells show.
+async function stateOf(id) {
+  const files = {}, walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else files[path.relative(S.dataDir, p)] = fs.readFileSync(p, "utf8"); } };
+  walk(path.join(S.dataDir, "artifacts", id));
+  const shown = [];
+  for (const s of ["s1", "s2"]) shown.push((await j("GET", `/api/artifacts/${id}/sheet/values?sheet=${s}`)).data.rows);
+  return { files, shown };
+}
+
+test("a list of ops refused at its end, or one that can't be written, leaves the files and the numbers as they were", async () => {
+  const { data: a } = await j("POST", "/api/artifacts", { type: "sheet", title: "Whole or not at all" }), on = (ops, more) => j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops, ...more });
+  await on([{ op: "cells.set", sheet: "s1", at: "A1", values: [["Item", "n"], ["a", 1], ["b", 2], ["sum", "=SUM(B2:B3)"]] }, { op: "sheet.add", id: "s2", name: "Two" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B4*2"]] }, { op: "name.set", name: "All", ref: "Sheet1!B2:B3" }]);
+  const was = await stateOf(a.id);
+  const much = [{ op: "rows.insert", sheet: "s1", at: 2, count: 3 }, { op: "cells.set", sheet: "s1", at: "B2", values: [[50]] }, { op: "rows.move", sheet: "s1", at: 6, to: 1 }, { op: "sheet.rename", sheet: "s2", name: "New" }, { op: "sort", sheet: "s1", range: "A1:B7", by: [{ col: "B" }] },
+    { op: "rows.group", sheet: "s1", at: 2, count: 2 }, { op: "sheet.duplicate", sheet: "s1" }, { op: "name.remove", name: "All" }, { op: "source.add", sheet: "s1", at: "F1", kind: "file", name: "x.csv", values: [["h"], ["1"]] }, { op: "sheet.delete", sheet: "s2" }];
+  const one = [{ op: "cells.set", sheet: "s1", at: "B2", values: [[7]] }, { op: "cells.set", sheet: "s2", at: "B2", values: [[7]] }];
+  for (const author of [undefined, "agent"]) for (let n = 1; n <= much.length; n++) {
+    const r = await on([...much.slice(0, n), { op: "merge", sheet: "s1", range: "A1" }], { author });
+    assert.equal(r.status, 400, `the first ${n}`);
+    assert.match(r.data.error, /merge two or more cells/, `the first ${n}: every op before the last is fine`);
+  }
+  assert.deepEqual(await stateOf(a.id), was);
+  // the second of two files can't be written
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { if (String(to).endsWith("s2.json")) throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); return rename(from, to); };
+  try { assert.ok((await on(one)).status >= 400); } finally { fs.renameSync = rename; }
+  const is = await stateOf(a.id), project = (files) => Object.fromEntries(Object.entries(files).filter(([f]) => /[\\/]project[\\/]/.test(f)));
+  assert.deepEqual([project(is.files), is.shown], [project(was.files), was.shown]);
+  assert.equal((await on(one)).status, 200);
+});
+
+test("a sheet of formulas that would take minutes answers, for a person, an agent and an export, and keeps them", async () => {
+  const { data: a } = await j("POST", "/api/artifacts", { type: "sheet", title: "Heavy" }), t = process.cpuUsage();
+  const heavy = ["=SUM(MAP(SEQUENCE(1000),LAMBDA(a,SUM(MAP(SEQUENCE(1000),LAMBDA(b,SUM(MAP(SEQUENCE(1000),LAMBDA(c,a+b+c)))))))))", "=SEQUENCE(300,10)&REPT(\"x\",30000)", '=REPT("ab",1E9)', "=SUM(INDIRECT(\"A\"&ROW()))"];
+  assert.equal((await j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", sheet: "s1", at: "A1", values: [heavy.slice(0, 3), ["", "", "", heavy[3]]] }] })).status, 200);
+  assert.equal((await j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", sheet: "s1", at: "F1", values: [["=1+2"]] }] })).status, 200);
+  const r = await j("GET", `/api/artifacts/${a.id}/sheet/values?sheet=s1&range=A1:F3`);
+  assert.deepEqual([r.data.rows[0][0], r.data.rows[0][5]], ["#ERROR!", "3"]);
+  const back = readXlsx((await j("GET", `/api/artifacts/${a.id}/sheet/export?format=xlsx`)).data).sheets.s1.cells;
+  assert.deepEqual([back.A1.f, back.F1.f, back.B1.f ?? "", back.C1.f], [heavy[0], "=1+2", back.B1.f ? heavy[1] : "", heavy[2]]);
+  const cells = JSON.parse(fs.readFileSync(path.join(S.dataDir, "artifacts", a.id, "project/sheets/s1.json"), "utf8")).cells;
+  assert.deepEqual([cells.A1.f, cells.B1.f, cells.C1.f], heavy.slice(0, 3));
+  const took = process.cpuUsage(t);
+  assert.ok(took.user + took.system < 25e6, `${(took.user + took.system) / 1e6} s`);
+});
+
 test("a pasted CSV: Excel's sep= line, blank lines above and a header with a line break say which delimiter it is", () => {
   assert.deepEqual(parseDelimited("sep=;\r\na;b,c\r\n1;2"), [["a", "b,c"], ["1", "2"]]);
   assert.deepEqual(parseDelimited("\n\na;b\n1;2").slice(2), [["a", "b"], ["1", "2"]]);

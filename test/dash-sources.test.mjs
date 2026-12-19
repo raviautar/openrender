@@ -147,6 +147,35 @@ test("a sheet's rows: the header row names the columns, numbers stay numbers, em
   } finally { await S.stop(); }
 });
 
+test("a sheet's rows by a table or a name follow the cells when rows and columns come, go and move; an address doesn't", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "Sales" }) })).json();
+    const ops = async (...list) => { const r = await fetch(`${S.url}/api/artifacts/${id}/sheet/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: list }) }); assert.equal(r.status, 200, await r.clone().text()); };
+    await ops({ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["N", 10], ["S", 20], ["E", 30], ["Total", "=SUM(B2:B4)"]] }, { op: "table.add", id: "t1", range: "A1:B4", name: "Regions" }, { op: "name.set", name: "Sales_2026", ref: "Sheet1!A1:B4" },
+      { op: "sheet.add", id: "s2", name: "Other" }, { op: "cells.set", sheet: "s2", at: "C3", values: [["x", 1], ["y", 2]] }, { op: "table.add", sheet: "s2", id: "t9", range: "C3:D4", name: "Bare", header: false });
+    const read = (range, sheet) => { const r = S.app.sheets.rows(id, { range, ...(sheet ? { sheet } : {}) }); return [r.range, r.rows.map((x) => Object.values(x).join(" "))]; };
+    const N = [["N 10", "S 20", "E 30"], ["N 10", "E 30"]];
+    for (const how of ["regions", "t1", "Sales_2026"]) assert.deepEqual(read(how), ["A1:B4", N[0]], how);
+    assert.deepEqual(read("Regions", "s1"), ["A1:B4", N[0]]);
+    // a row out, one in over the last, a title over it and a column before it
+    await ops({ op: "rows.delete", at: 3 });
+    for (const how of ["Regions", "Sales_2026"]) assert.deepEqual(read(how), ["A1:B3", N[1]], how);
+    assert.deepEqual(read("A1:B4")[1], ["N 10", "E 30", "Total 40"]);
+    await ops({ op: "rows.insert", at: 1 }, { op: "cols.insert", at: "A" }, { op: "cells.set", at: "B1", values: [["Sales of 2026"]] }, { op: "rows.insert", at: 4 }, { op: "cells.set", at: "B4", values: [["W", 40]] });
+    for (const how of ["Regions", "Sales_2026"]) assert.deepEqual(read(how), ["B2:C5", ["N 10", "W 40", "E 30"]], how);
+    await ops({ op: "rows.move", at: 4, to: 6 });
+    assert.deepEqual(read("Regions")[1].length >= 2, true);
+    // a table without a header, on another sheet, found by its name
+    const bare = S.app.sheets.rows(id, { range: "Bare" });
+    assert.deepEqual([bare.columns, bare.rows, bare.sheet.id], [["C", "D"], [{ C: "x", D: 1 }, { C: "y", D: 2 }], "s2"]);
+    assert.throws(() => S.app.sheets.rows(id, { range: "Nothing" }), /no table \(Regions\) and no name \(Sales_2026\)/);
+    await ops({ op: "table.add", sheet: "s2", id: "t2", range: "G1:H2", name: "Regions" });
+    assert.equal(read("Regions")[0][0], "B");
+    assert.throws(() => S.app.sheets.rows(id, { range: "bare", sheet: "s1" }), /no table/);
+  } finally { await S.stop(); }
+});
+
 // ---------- as an attacker would write a source
 
 test("addresses: every way of writing a private one is refused, public ones pass", () => {

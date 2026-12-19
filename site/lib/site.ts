@@ -76,7 +76,7 @@ export const types = [
   { key: "whiteboard", label: "Whiteboards", img: "/media/whiteboard.webp", w: 1440, h: 757, line: "Stickies, shapes and arrows that actually follow along. Your agent lays out the mess, you shuffle it around." },
   { key: "doc", label: "Docs", img: "/media/doc.webp", w: 1440, h: 757, line: "One doc, two writers. Your agent suggests, you accept, and it all goes out as Word, PDF or Markdown." },
   { key: "deck", label: "Slides", img: "/media/deck.webp", w: 1440, h: 757, line: "Ten layouts, speaker notes and a presenter view, so Monday's pitch is done by Sunday lunch." },
-  { key: "sheet", label: "Sheets", img: "/media/sheet.webp", w: 1440, h: 757, line: "A quick grid with 98 functions, charts and pivots. Excel and CSV go in and come back out." },
+  { key: "sheet", label: "Sheets", img: "/media/sheet.webp", w: 1440, h: 757, line: "A quick grid with 508 functions, charts and pivots. Excel and CSV go in and come back out." },
   { key: "dash", label: "Dashboards", img: "/media/dash.webp", w: 1440, h: 757, line: "Every number shows its homework: the file, sheet, web address or database it came from." },
   { key: "ds", label: "Design systems", img: "/media/ds.webp", w: 1440, h: 757, line: "Colours, type and components in one spot. Change the blue once and every design and deck keeps up." },
 ] as const;

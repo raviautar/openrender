@@ -81,7 +81,7 @@ export function fitSizes(bag, axis) {
     if (i < 0 || i >= (axis === "cols" ? MAX_COLS : MAX_ROWS)) continue;
     const o = isObj(v) ? v : { [size]: v };
     const px = (n) => (n > 0 ? clamp(n, 1, 2000) : undefined);
-    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") ? true : undefined });
+    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") === "filter" ? "filter" : own(o, "hidden") ? true : undefined });
     if (Object.keys(fit).length) out[axis === "cols" ? colName(i) : String(i + 1)] = fit;
   }
   return out;

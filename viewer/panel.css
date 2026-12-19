@@ -166,6 +166,16 @@ body.chat-open #find-bar { right: 372px; }
 #find-bar .rbtn { height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 12px var(--sans); cursor: pointer; }
 #find-bar .rbtn:hover { background: var(--hover, rgba(0,0,0,0.05)); }
 
+#find-bar.with-options { height: auto; flex-wrap: wrap; padding-top: 4px; padding-bottom: 5px; max-width: 470px; }
+#find-bar .orow { order: 2; flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-left: 21px; }
+#find-bar .orow select, #find-bar .otog { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 12px var(--sans); cursor: pointer; }
+#find-bar .otog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+@media (hover: none) and (pointer: coarse) {
+  #find-bar.with-options .orow select, #find-bar.with-options .otog, #find-bar.with-options .rbtn { height: 36px; padding: 0 12px; }
+  #find-bar.with-options .icon-btn { width: 36px; height: 36px; }
+  #find-bar.with-options input { font-size: 16px; }
+}
+
 /* ---------- share */
 
 dialog.share-dialog { width: min(440px, calc(100vw - 32px)); padding: 16px 18px 10px; }

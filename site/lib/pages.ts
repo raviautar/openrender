@@ -116,7 +116,7 @@ export const pages: Record<string, Page> = {
   ]),
   founders: persona("Founders", "The pitch, the plan", "and the numbers.", "A deck for Monday, a model for the board and a landing page sketch, made by your agent and kept in files you own.", [
     { title: "Decks that", italic: "present nicely", body: "Ten layouts, speaker notes and a presenter view. PDF or PowerPoint when the investor asks.", bullets: ["Presenter view", "Speaker notes", "PDF, PNG, PowerPoint"], image: "deck" },
-    { title: "A model you", italic: "can trust", body: "A real formula engine with 98 functions, tables, charts and pivots. No mystery maths.", bullets: ["98 functions", "Charts and pivots", "Excel in and out"], image: "sheet" },
+    { title: "A model you", italic: "can trust", body: "A real formula engine with 508 functions, tables, charts and pivots. No mystery maths.", bullets: ["508 functions", "Charts and pivots", "Excel in and out"], image: "sheet" },
   ], [
     { title: "Seed deck", body: "Make a 10-slide seed deck from this one-pager." },
     { title: "Runway model", body: "Build a runway sheet with three hiring scenarios." },
@@ -140,7 +140,7 @@ export const pages: Record<string, Page> = {
   ]),
   analysts: persona("Analysts", "Dashboards that", "show their work.", "Every number says where it came from. Sheets with real formulas. Your agent does the plumbing.", [
     { title: "A source on", italic: "every number", body: "Dashboards read from a file, a sheet, a web address or, on your own machine, a SQLite database, and say so on each tile.", bullets: ["Files, sheets, URLs", "Live when the source changes", "Comments on a tile"], image: "dash" },
-    { title: "A sheet that", italic: "keeps up", body: "Tables, filters, pivots and conditional formats, with Excel and CSV in and out.", bullets: ["98 functions", "Pivot tables", "Conditional formats"], image: "sheet" },
+    { title: "A sheet that", italic: "keeps up", body: "Tables, filters, pivots and conditional formats, with Excel and CSV in and out.", bullets: ["508 functions", "Pivot tables", "Conditional formats"], image: "sheet" },
   ], [
     { title: "Weekly KPIs", body: "Build a dashboard of these five KPIs from the CSV, one tile each." },
     { title: "Pivot it", body: "Pivot sales by region and month, and chart it." },
@@ -168,7 +168,7 @@ export const pages: Record<string, Page> = {
     blocks: [
       { type: "split", eyebrow: "Design", title: "Stride: a running app", body: "Four sign-up screens, two rounds of comments, one much bolder headline.", image: img.design, bullets: ["Four artboards", "Comments answered in thread", "Every change a version"] },
       { type: "split", eyebrow: "Whiteboard", title: "Q1 launch plan", body: "Now, Next and Later, with stickies the agent signed and arrows that keep up.", image: img.whiteboard, flip: true, bullets: ["Three sections", "Signed stickies", "Pages and subpages"] },
-      { type: "split", eyebrow: "Sheet", title: "Weekly runs", body: "A training log with formulas, a colour scale and a bar chart. Legs not included.", image: img.sheet, bullets: ["98 functions on tap", "Colour scale", "Bar chart"] },
+      { type: "split", eyebrow: "Sheet", title: "Weekly runs", body: "A training log with formulas, a colour scale and a bar chart. Legs not included.", image: img.sheet, bullets: ["508 functions on tap", "Colour scale", "Bar chart"] },
       { type: "split", eyebrow: "Slides", title: "A seed deck", body: "A purple title slide and the whole story in nine more.", image: img.deck, flip: true, bullets: ["Ten layouts", "Speaker notes", "PowerPoint export"] },
       cta("Make the", "next one."),
     ],

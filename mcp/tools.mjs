@@ -847,7 +847,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);

@@ -5,9 +5,12 @@
 // buttons).
 //
 // createGrid(G, stage) -> grid; G is the page's state (sheet.js): model, engine, sid, sel, and what is being typed.
+//
+// Who sorted a table for themselves sees its rows in an order of their own (G.order, sheet-order.js): the running sums and
+// the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
 import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, foldedLines } from "./sheet-ops.js";
 
 export const HH = 24, HW = 46;          // header height, row-number width
 export const REF_COLORS = ["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
@@ -32,6 +35,7 @@ export function createGrid(G, stage) {
   let theme = null;
   let W = 0, H = 0, dpr = 1;
   let queued = false;
+  let folded = { rows: new Set(), cols: new Set() };      // in closed groups
 
   function readTheme() {
     theme = {
@@ -55,16 +59,12 @@ export function createGrid(G, stage) {
     const nRows = Math.min(MAX_ROWS, Math.max(1000, used.rows + 200, prevRows, (S.frozen?.rows || 0) + 50, (G.sel?.r || 0) + 100));
     const nCols = Math.min(MAX_COLS, Math.max(26, used.cols + 6, (S.frozen?.cols || 0) + 10, L && L.sid === G.sid ? L.nCols : 0, (G.sel?.c || 0) + 10));
     const rowY = new Float64Array(nRows + 1), colX = new Float64Array(nCols + 1);
-    const hidden = G.hiddenRows || new Set();
-    const rowMeta = S.rows || {}, colMeta = S.cols || {};
-    for (let r = 0; r < nRows; r++) {
-      const m = rowMeta[r + 1];
-      const h = (m && m.hidden) || hidden.has(r) ? 0 : (m && m.h) || DEFAULT_H;
-      rowY[r + 1] = rowY[r] + h;
-    }
+    folded = { rows: foldedLines(S, "rows", S.mine?.folds), cols: foldedLines(S, "cols", S.mine?.folds) };
+    const colMeta = S.cols || {};
+    for (let p = 0; p < nRows; p++) rowY[p + 1] = rowY[p] + heightOf(S, rowAt(p));
     for (let c = 0; c < nCols; c++) {
       const m = colMeta[colName(c)];
-      const w = m && m.hidden ? 0 : (m && m.w) || DEFAULT_W;
+      const w = (m && m.hidden) || folded.cols.has(c) ? 0 : (m && m.w) || DEFAULT_W;
       colX[c + 1] = colX[c] + w;
     }
     const fr = Math.min(S.frozen?.rows || 0, nRows), fc = Math.min(S.frozen?.cols || 0, nCols);
@@ -76,7 +76,10 @@ export function createGrid(G, stage) {
     return L;
   }
 
-  const rowH = (r) => L.rowY[r + 1] - L.rowY[r];
+  // the row at a place on the screen, and the place a row is at
+  const rowAt = (p) => (G.order?.on ? G.order.row(p) : p), placeOf = (r) => (G.order?.on ? G.order.place(r) : r);
+  const heightOf = (S, r) => { const m = S.rows?.[r + 1]; return (m && m.hidden) || G.hiddenRows?.has(r) || folded.rows.has(r) ? 0 : (m && m.h) || DEFAULT_H; };
+  const heightAt = (p) => L.rowY[p + 1] - L.rowY[p], rowH = (r) => heightAt(placeOf(r));
   const colW = (c) => L.colX[c + 1] - L.colX[c];
   // the index whose span holds pos (running sums, binary search)
   function find(arr, n, pos) {
@@ -93,7 +96,12 @@ export function createGrid(G, stage) {
     if (m) return boxOf(m);
     return boxOf({ r1: r, c1: c, r2: r, c2: c });
   }
-  function boxOf(g) {
+  // A range's box; of one whose rows lie apart on the screen, the part that has its last row (for the fill handle).
+  function boxOf(g) { const list = boxesOf(g); return list.at(-1); }
+  const boxesOf = (g) => partsOf(g).map(placeBox);
+  // A range as blocks of places
+  const partsOf = (g) => (G.order?.on ? G.order.places(g.r1, g.r2).map(([r1, r2]) => ({ ...g, r1, r2 })) : [g]);
+  function placeBox(g) {
     const sx = scroller.scrollLeft, sy = scroller.scrollTop;
     const x = HW + L.colX[g.c1] - (g.c1 >= L.fc ? sx : 0);
     const y = HH + L.rowY[g.r1] - (g.r1 >= L.fr ? sy : 0);
@@ -123,16 +131,16 @@ export function createGrid(G, stage) {
     if (vx < HW) {
       const r = toR(vy);
       const yb = HH + L.rowY[r + 1] - (r >= L.fr ? sy : 0), yt = HH + L.rowY[r] - (r >= L.fr ? sy : 0);
-      if (Math.abs(vy - yb) <= 3) return { ...out, area: "rowEdge", r };
-      if (Math.abs(vy - yt) <= 2 && r > 0) return { ...out, area: "rowEdge", r: r - 1 };
-      return { ...out, area: "rowhead", r };
+      if (Math.abs(vy - yb) <= 3) return { ...out, area: "rowEdge", r: rowAt(r) };
+      if (Math.abs(vy - yt) <= 2 && r > 0) return { ...out, area: "rowEdge", r: rowAt(r - 1) };
+      return { ...out, area: "rowhead", r: rowAt(r), place: r };
     }
-    const r = toR(vy), c = toC(vx);
+    const p = toR(vy), r = rowAt(p), c = toC(vx);
     // the fill handle: the dot at the selection's bottom right
-    const fh = G.fillHandle?.();
+    const fg = G.fillHandle?.(), fb = fg && placeBox(fg), fh = fb && { x: fb.x + fb.w - 1, y: fb.y + fb.h - 1 };
     const reach = finger ? 16 : 5;
-    if (fh && Math.abs(vx - fh.x) <= reach && Math.abs(vy - fh.y) <= reach) return { ...out, area: "fill", r, c };
-    return { ...out, area: "cell", r, c };
+    if (fh && Math.abs(vx - fh.x) <= reach && Math.abs(vy - fh.y) <= reach) return { ...out, area: "fill", r, c, place: p };
+    return { ...out, area: "cell", r, c, place: p };
   }
 
   function viewSize() { return { w: W, h: H }; }
@@ -144,7 +152,8 @@ export function createGrid(G, stage) {
   // Scroll so a cell shows.
   function reveal(r, c) {
     if (r >= L.nRows - 1 || c >= L.nCols - 1) layout();
-    const box = { y: L.rowY[r], h: rowH(r), x: L.colX[c], w: colW(c) };
+    r = placeOf(r);
+    const box = { y: L.rowY[r], h: heightAt(r), x: L.colX[c], w: colW(c) };
     const viewH = H - HH - L.frH - 16, viewW = W - HW - L.fcW - 16;
     if (r >= L.fr) {
       const top = scroller.scrollTop + L.frH;
@@ -188,7 +197,7 @@ export function createGrid(G, stage) {
     const S = G.sheet();
     const rowY = new Float64Array(L.nRows + 1);
     rowY.set(L.rowY.subarray(0, from + 1));
-    for (let r = from; r < L.nRows; r++) { const m = S.rows?.[r + 1]; rowY[r + 1] = rowY[r] + ((m && m.hidden) || G.hiddenRows?.has(r) ? 0 : (m && m.h) || DEFAULT_H); }
+    for (let p = from; p < L.nRows; p++) rowY[p + 1] = rowY[p] + heightOf(S, rowAt(p));
     L.rowY = rowY;
     spacer.style.height = (HH + rowY[L.nRows] + 60) + "px";
   }
@@ -232,52 +241,52 @@ export function createGrid(G, stage) {
     for (const P of parts) {
       ctx.save();
       ctx.beginPath(); ctx.rect(...P.clip); ctx.clip();
-      const [r1, r2] = P.rr, [c1, c2] = P.cc;
-      const X = (c) => P.ox + L.colX[c], Y = (r) => P.oy + L.rowY[r];
+      const [p1, p2] = P.rr, [c1, c2] = P.cc;
+      const X = (c) => P.ox + L.colX[c], Y = (p) => P.oy + L.rowY[p];
       // merged cells cover others
       const covered = new Set();
-      const mergesHere = L.merges.filter((m) => m.r2 >= r1 && m.r1 <= r2 && m.c2 >= c1 && m.c1 <= c2);
-      for (const m of mergesHere) for (let r = Math.max(m.r1, r1); r <= Math.min(m.r2, r2); r++) for (let c = Math.max(m.c1, c1); c <= Math.min(m.c2, c2); c++) covered.add(r * MAX_COLS + c);
+      const mergesHere = L.merges.map((m) => ({ ...m, p1: placeOf(m.r1), p2: placeOf(m.r2) })).filter((m) => m.p2 >= p1 && m.p1 <= p2 && m.c2 >= c1 && m.c1 <= c2);
+      for (const m of mergesHere) for (let p = Math.max(m.p1, p1); p <= Math.min(m.p2, p2); p++) for (let c = Math.max(m.c1, c1); c <= Math.min(m.c2, c2); c++) covered.add(p * MAX_COLS + c);
       // fills
-      for (let r = r1; r <= r2; r++) {
-        const h = rowH(r); if (!h) continue;
+      for (let p = p1; p <= p2; p++) {
+        const h = heightAt(p), r = rowAt(p); if (!h) continue;
         for (let c = c1; c <= c2; c++) {
-          const w = colW(c); if (!w || covered.has(r * MAX_COLS + c)) continue;
+          const w = colW(c); if (!w || covered.has(p * MAX_COLS + c)) continue;
           const fill = fillOf(S, cells[addr(r, c)], r, c, cfs, tables);
-          if (fill) { ctx.fillStyle = fill; ctx.fillRect(X(c), Y(r), w, h); }
+          if (fill) { ctx.fillStyle = fill; ctx.fillRect(X(c), Y(p), w, h); }
         }
       }
       // grid lines
       ctx.strokeStyle = theme.line;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let r = r1; r <= r2 + 1; r++) { const y = Math.round(Y(r)) - 0.5; ctx.moveTo(X(c1), y); ctx.lineTo(X(c2 + 1), y); }
-      for (let c = c1; c <= c2 + 1; c++) { const x = Math.round(X(c)) - 0.5; ctx.moveTo(x, Y(r1)); ctx.lineTo(x, Y(r2 + 1)); }
+      for (let p = p1; p <= p2 + 1; p++) { const y = Math.round(Y(p)) - 0.5; ctx.moveTo(X(c1), y); ctx.lineTo(X(c2 + 1), y); }
+      for (let c = c1; c <= c2 + 1; c++) { const x = Math.round(X(c)) - 0.5; ctx.moveTo(x, Y(p1)); ctx.lineTo(x, Y(p2 + 1)); }
       ctx.stroke();
       // merged cells: one box each
       for (const m of mergesHere) {
-        const x = X(m.c1), y = Y(m.r1), w = L.colX[m.c2 + 1] - L.colX[m.c1], h = L.rowY[m.r2 + 1] - L.rowY[m.r1];
+        const x = X(m.c1), y = Y(m.p1), w = L.colX[m.c2 + 1] - L.colX[m.c1], h = L.rowY[m.p2 + 1] - L.rowY[m.p1];
         ctx.fillStyle = fillOf(S, cells[addr(m.r1, m.c1)], m.r1, m.c1, cfs, tables) || theme.bg;
         ctx.fillRect(x, y, w - 1, h - 1);
       }
       // text and controls
-      for (let r = r1; r <= r2; r++) {
-        const h = rowH(r); if (!h) continue;
+      for (let p = p1; p <= p2; p++) {
+        const h = heightAt(p), r = rowAt(p); if (!h) continue;
         for (let c = c1; c <= c2; c++) {
-          const key = r * MAX_COLS + c;
+          const key = p * MAX_COLS + c;
           if (covered.has(key) && !mergesHere.some((m) => m.r1 === r && m.c1 === c)) continue;
           const m = covered.has(key) ? mergesHere.find((x) => x.r1 === r && x.c1 === c) : null;
           const w = m ? L.colX[m.c2 + 1] - L.colX[m.c1] : colW(c);
-          const hh = m ? L.rowY[m.r2 + 1] - L.rowY[m.r1] : h;
+          const hh = m ? L.rowY[m.p2 + 1] - L.rowY[m.p1] : h;
           if (!w) continue;
-          drawCell(S, sid, r, c, X(c), Y(r), w, hh, cfs, tables, c2, P, !!m);
+          drawCell(S, sid, r, c, X(c), Y(p), w, hh, cfs, tables, c2, P, !!m);
         }
       }
       // borders on top
-      for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+      for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
         const s = cells[addr(r, c)]?.s;
         if (!s || !(s.bt || s.bb || s.bl || s.br)) continue;
-        const x = X(c), y = Y(r), w = colW(c), h = rowH(r);
+        const x = X(c), y = Y(p), w = colW(c), h = heightAt(p);
         const line = (spec, x1, y1, x2, y2) => {
           if (!spec) return;
           const [style, color] = String(spec).split(/\s+/);
@@ -294,23 +303,26 @@ export function createGrid(G, stage) {
       }
       // tables: an outline and a filter mark in each header cell
       for (const { t, g } of tables) {
-        if (g.r2 < r1 || g.r1 > r2 || g.c2 < c1 || g.c1 > c2) continue;
+        // (a table's places are its rows: only the order in it is one's own)
+        if (g.r2 < p1 || g.r1 > p2 || g.c2 < c1 || g.c1 > c2) continue;
         const x = X(g.c1), y = Y(g.r1), w = L.colX[g.c2 + 1] - L.colX[g.c1], h = L.rowY[g.r2 + 1] - L.rowY[g.r1];
         ctx.strokeStyle = theme.lineStrong; ctx.lineWidth = 1;
         ctx.strokeRect(x - 0.5, y - 0.5, w, h);
-        if (t.header !== false && g.r1 >= r1 && g.r1 <= r2) {
+        if (t.header !== false && g.r1 >= p1 && g.r1 <= p2) {
+          const own = S.mine?.tables?.[t.id], filters = own ? own.filters : null;
           for (let c = Math.max(g.c1, c1); c <= Math.min(g.c2, c2); c++) {
             if (!colW(c)) continue;
-            const on = t.filters && t.filters[c - g.c1];
-            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + rowH(g.r1) / 2, on ? theme.accent : theme.faint, on);
+            const on = own ? filters?.[colName(c)] : t.filters && t.filters[c - g.c1];
+            drawFilterMark(X(c) + colW(c) - 16, Y(g.r1) + heightAt(g.r1) / 2, on ? theme.accent : theme.faint, on);
           }
         }
       }
       // comments: a mark in the cell's corner
       for (const [k, st] of comments) {
         const [r, c] = k;
-        if (r < r1 || r > r2 || c < c1 || c > c2) continue;
-        const x = X(c) + colW(c), y = Y(r);
+        const p = placeOf(r);
+        if (p < p1 || p > p2 || c < c1 || c > c2) continue;
+        const x = X(c) + colW(c), y = Y(p);
         ctx.fillStyle = st === "agent" ? css("--agent") || "#7b61ff" : theme.comment;
         ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
       }
@@ -525,20 +537,19 @@ export function createGrid(G, stage) {
   function drawSelection(P, X, Y) {
     const sel = G.sel;
     if (!sel) return;
-    const boxOfRange = (g) => {
+    const boxesOfRange = (g) => partsOf(g).map(placesBox);
+    const placesBox = (g) => {
       const x = X(g.c1), y = Y(g.r1);
       return { x, y, w: X(Math.min(g.c2 + 1, L.nCols)) - x, h: Y(Math.min(g.r2 + 1, L.nRows)) - y };
     };
     // the ranges a formula being typed names
-    for (const ref of G.typedRefs?.() || []) {
-      const b = boxOfRange(ref.g);
+    for (const ref of G.typedRefs?.() || []) for (const b of boxesOfRange(ref.g)) {
       ctx.fillStyle = hexA(ref.color, 0.1); ctx.fillRect(b.x, b.y, b.w, b.h);
       ctx.strokeStyle = ref.color; ctx.lineWidth = 2; ctx.setLineDash(ref.dashed ? [5, 3] : []);
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 2, b.h - 2); ctx.setLineDash([]);
     }
     if (!G.editing || !G.editing.formula) {
-      for (const g of sel.ranges) {
-        const b = boxOfRange(g);
+      for (const g of sel.ranges) for (const b of boxesOfRange(g)) {
         if (g.r1 !== g.r2 || g.c1 !== g.c2 || sel.ranges.length > 1) { ctx.fillStyle = hexA(theme.accent, theme.dark ? 0.18 : 0.1); ctx.fillRect(b.x, b.y, b.w, b.h); }
         ctx.strokeStyle = theme.accent; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
       }
@@ -546,7 +557,7 @@ export function createGrid(G, stage) {
     // the current cell
     const m = mergeAt(G.sheet(), sel.r, sel.c);
     const cg = m || { r1: sel.r, c1: sel.c, r2: sel.r, c2: sel.c };
-    const cb = boxOfRange(cg);
+    const cb = boxesOfRange(cg)[0];
     if (!(G.editing && G.editing.inCell)) {
       ctx.strokeStyle = theme.accent; ctx.lineWidth = 2;
       ctx.strokeRect(cb.x + 0.5, cb.y + 0.5, cb.w - 2, cb.h - 2);
@@ -559,27 +570,26 @@ export function createGrid(G, stage) {
         let r2 = sp.r, c2 = sp.c;
         while (r2 + 1 < L.nRows && G.engine.spillAt(G.sid, r2 + 1, sp.c)?.r === sp.r) r2++;
         while (c2 + 1 < L.nCols && G.engine.spillAt(G.sid, sp.r, c2 + 1)?.c === sp.c) c2++;
-        const b = boxOfRange({ r1: sp.r, c1: sp.c, r2, c2 });
         ctx.strokeStyle = theme.accent; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-        ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3); ctx.setLineDash([]);
+        for (const b of boxesOfRange({ r1: sp.r, c1: sp.c, r2, c2 })) ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
+        ctx.setLineDash([]);
       }
     }
     // the fill handle and its preview
-    const pg = sel.ranges[sel.ranges.length - 1];
-    if (!G.editing && pg && sel.ranges.length === 1) {
-      const b = boxOfRange(pg);
+    const at = G.fillHandle?.();
+    if (at) {
+      const b = placesBox(at);
       ctx.fillStyle = theme.accent; ctx.strokeStyle = theme.bg; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(b.x + b.w - 1, b.y + b.h - 1, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     if (G.fillTo) {
-      const b = boxOfRange(G.fillTo);
+      const b = placesBox(G.fillTo);
       ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); ctx.setLineDash([]);
     }
     if (G.copied && G.copied.sid === G.sid) {
-      const b = boxOfRange(G.copied.g);
       ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -((Date.now() / 60) % 9);
-      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+      for (const x of G.copied.gs || [G.copied.g]) for (const b of boxesOfRange(x)) ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     }
   }
 
@@ -624,9 +634,9 @@ export function createGrid(G, stage) {
     rRanges.push([Math.max(L.fr, find(L.rowY, L.nRows, sy + L.frH)), find(L.rowY, L.nRows, sy + H - HH), HH - sy]);
     const filtered = G.filteredTables?.() || [];
     for (const [r1, r2, oy] of rRanges) {
-      for (let r = r1; r <= r2; r++) {
-        const y = oy + L.rowY[r], h = rowH(r);
-        if (r >= L.fr && y + h < HH + L.frH) continue;
+      for (let p = r1; p <= r2; p++) {
+        const y = oy + L.rowY[p], h = heightAt(p), r = rowAt(p);
+        if (p >= L.fr && y + h < HH + L.frH) continue;
         if (!h) { ctx.fillStyle = theme.faint; ctx.fillRect(HW - 8, y - 2, 4, 4); continue; }
         if (selRows.has(r)) { ctx.fillStyle = fullR.has(r) ? theme.accent : theme.headSel; ctx.fillRect(0, y, HW, h); }
         const inFilter = filtered.some((g) => r > g.r1 && r <= g.r2);
@@ -675,7 +685,7 @@ export function createGrid(G, stage) {
   layout();
   resize();
   return {
-    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, reveal, visibleRows, viewSize, fitWidth, fitHeight,
+    canvas, scroller, over, layout, draw, schedule, hit, cellBox, boxOf, boxesOf, placeBox, rowAt, placeOf, reveal, visibleRows, viewSize, fitWidth, fitHeight,
     get L() { return L; }, rowH, colW, readTheme, tableAt: (r, c) => tableAt(G.sheet(), r, c),
   };
 }

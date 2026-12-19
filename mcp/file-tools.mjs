@@ -38,6 +38,7 @@ export const FILE_TOOLS = [
       format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The first for its type when left out." },
       board: str("A design: only this board."), page: str("A design or a whiteboard: only this page."), slide: str("png: the slide's number or id."),
       fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: the design's own fonts, ones every computer has, or a picture of each slide." },
+      sheet: str("csv, tsv: the tab's name or id; the first when left out."), view: str("csv, tsv: only the rows a saved view shows, in its order, or \"shared\" for what everyone's filters show."),
       path: str("A folder or a file; the Downloads folder when left out. A file there is never written over."),
     }, ["id"]),
   },
@@ -53,13 +54,13 @@ export const FILE_TOOLS = [
   },
   {
     name: "import_doc",
-    description: "Make a doc from a Markdown file (.md) on this computer, to show it as a page and edit it there. The text stays as it is written; its first heading becomes the title. Pictures that lie beside the file don't come along and are named: tell the user.",
-    inputSchema: obj({ path: str("The .md file's path."), title: str("The doc's title. The file's own when left out.") }, ["path"]),
+    description: "Make a doc from a Markdown file (.md) on this computer, its text as it is. Pictures beside the file don't come along and are named: tell the user.",
+    inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
   },
 ];
 
 // The address that exports an artifact: {url, format}. a: {id, type}. Throws a plain message for a format it doesn't have.
-export function exportUrl(a, { format, board, page, slide, fonts } = {}) {
+export function exportUrl(a, { format, board, page, slide, fonts, sheet, view } = {}) {
   const has = FORMATS[a.type];
   if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
   format = String(format || has[0]).toLowerCase();
@@ -70,6 +71,7 @@ export function exportUrl(a, { format, board, page, slide, fonts } = {}) {
   if (board && a.type === "design") q.set("board", board);
   if (page && (a.type === "design" || a.type === "whiteboard")) q.set("page", page);
   if (slide && a.type === "slides") q.set("slide", slide);
+  if (a.type === "sheet" && format !== "xlsx") { if (sheet) q.set("sheet", sheet); if (view) q.set("view", view); }
   if (fonts && format === "pptx") q.set("fonts", fonts);
   const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format };

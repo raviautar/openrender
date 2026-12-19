@@ -26,11 +26,17 @@ Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, 
 
 References are `A1`, `$A$1` (fixed when copied), `A1:C9`, whole columns `B:B` and rows `2:2`, another tab `Sheet2!A1` or `'My data'!A1:B4`, and named ranges. Operators: `+ - * / ^ &` (joins text), `= <> < > <= >=`, `%`.
 
-The functions: ABS, AND, AVERAGE, AVERAGEIF, CHOOSE, COLUMN(S), CONCAT(ENATE), COUNT, COUNTA, COUNTBLANK, COUNTIF(S), DATE, DATEDIF, DAY, EDATE, EOMONTH, EXACT, EXP, FALSE, FILTER, FIND, FV, HLOOKUP, IF, IFERROR, IFNA, IFS, INDEX, INT, IPMT, IRR, ISBLANK, ISERROR, ISNA, ISNUMBER, ISTEXT, LARGE, LEFT, LEN, LN, LOG10, LOWER, MATCH, MAX, MEDIAN, MID, MIN, MOD, MONTH, NA, NETWORKDAYS, NOT, NOW, NPER, NPV, OR, PI, PIVOT, PMT, POWER, PPMT, PRODUCT, PROPER, PV, RATE, REPT, RIGHT, ROUND(DOWN, UP), ROW(S), SEARCH, SEQUENCE, SMALL, SORT, SQRT, SUBSTITUTE, SUM, SUMIF(S), SUMPRODUCT, TEXT, TEXTJOIN, TODAY, TRIM, TRUE, UNIQUE, UPPER, VALUE, VLOOKUP, WEEKDAY, XLOOKUP, XOR, YEAR. Any other name gives `#NAME?`.
+There are 508 functions: Excel's, under their Excel names, and PIVOT. `sheet_functions {search: "XLOOKUP"}` (CLI: `openrender sheet-functions xlookup`) says what one takes and does, and finds them by a word ("date", "regex", "loan"). Not there: FORECAST.ETS, GETPIVOTDATA, IMAGE, STOCKHISTORY, WEBSERVICE, the CUBE functions and Google's QUERY. An unknown name gives `#NAME?` and the formula stays as typed.
 
-FILTER, SORT, UNIQUE, SEQUENCE and PIVOT spill: the result fills the cells below and to the right. Leave those cells empty, or the formula shows `#SPILL!`. Dates are numbers (days since 1899-12-30) with a date format, as in Excel.
+- LET names a step, LAMBDA makes a function: `=LET(t, SUM(B2:B9), t/COUNT(B2:B9))`, `=MAP(A2:A9, LAMBDA(x, x*2))`, with REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY.
+- `name.set {name: "WithTax", ref: "=LAMBDA(x, x*1.21)"}` gives the workbook a function of its own: `=WithTax(B2)`.
+- A formula that gives a block (FILTER, SORT, SORTBY, UNIQUE, SEQUENCE, TEXTSPLIT, VSTACK, GROUPBY, PIVOT) spills: the result fills the cells below and to the right. Leave those cells empty, or it shows `#SPILL!`. `A1#` reads the whole block that starts in A1.
+- A formula has a set number of steps to take; one that needs more (a LAMBDA that calls itself without end, a product of huge ranges) gives `#ERROR!` and the rest of the sheet goes on.
+- SUBTOTAL and AGGREGATE leave out the rows everyone's filters hide; 109 also the ones hidden by hand or in a closed group. A filter just for one person or a view doesn't change them: `get_sheet` with a view works them out over the view's rows and says what they are in the sheet.
 
-Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME?`, `#VALUE!`, `#N/A` (a lookup found nothing), `#NUM!`, `#SPILL!`, `#CYCLE!` (a formula that leads back to itself) and `#ERROR!` (a formula that can't be read).
+Dates are numbers (days since 1899-12-30) with a date format, as in Excel.
+
+Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME?`, `#VALUE!`, `#N/A` (a lookup found nothing), `#NUM!`, `#CALC!` (an empty result, or a LAMBDA nobody called), `#SPILL!`, `#CYCLE!` (a formula that leads back to itself) and `#ERROR!` (a formula that can't be read, or takes too long).
 
 ## Formatting
 
@@ -49,25 +55,47 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | --- | --- |
 | `rows.insert`, `rows.delete` | `at` (row number), `count?`. Every formula in the workbook follows. |
 | `cols.insert`, `cols.delete` | `at` ("C" or a number), `count?` |
+| `rows.move`, `cols.move` | `at`, `count?`, `to` (the row or column they go in front of). Formulas, merges, charts, tables, rules, sizes and the frozen line go along. A move that would split a merged cell, or take a table's rows from its header, is refused. |
+| `rows.group`, `cols.group`, `rows.ungroup`, `cols.ungroup` | `at`, `count?`: a group to fold; one over another is a level deeper, ungroup takes a level off |
+| `rows.fold`, `cols.fold` | `closed`, and `at` (the innermost group there) or `group` (its id or range); with neither, every group |
 | `rows.resize`, `cols.resize`, `rows.hide`, `cols.hide` | `at`, `count?`, `size` or `hidden` |
 | `cells.clear` | `range`, `what?`: all, contents or formats |
 | `cells.fill` | `from`, `to`: the fill handle, a series (numbers, dates, weekdays, months, "Item 1") or copies, formulas moving |
 | `cells.copy` | `from`, `to`, `fromSheet?`, `cut?`: formulas move with the block; after a cut, references to the cut cells follow them |
+| `cells.replace` | `find`, `replace`, `all?: true` (every tab), `range?`, `matchCase?`, `whole?` (only cells that are all of it), `in?`: values, formulas or both. Answers how many it changed; a formula that would break stays and is listed in `kept`. |
 | `sheet.add`, `sheet.rename`, `sheet.move`, `sheet.duplicate`, `sheet.hide`, `sheet.protect`, `sheet.delete` | `name`, `sheet`, `to`, `hidden`, `on` |
 | `freeze` | `rows?`, `cols?`. A long title in a frozen column is cut at its edge: freeze only rows, or wrap it. |
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`. Last rows that add up the rows above (a total) stay at the bottom. |
 | `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`; `query` shows rows holding a text |
+| `view.add`, `view.update`, `view.remove`, `view.apply` | `name`, `table?`, `filters?: [{col, values or test, value?}]`, `sort?: [{col, desc?}]`, `query?`; `view` (id or name) for the others |
 | `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`; `chart` for the others |
 | `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
 | `pivot.update` | `sheet`, `at?` (A1), and any of `from`, `rows`, `cols`, `values`, `filters`; what is left out stays |
-| `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"` |
+| `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"`, or a formula |
 | `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale"}` or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?}`; `id` |
 | `protect.range` | `range`, `on` |
 | `book.update` | `locale?` (en-US, en-GB, nl-NL, de-DE or fr-FR), `timeZone?` (like Europe/Amsterdam; TODAY and NOW follow it) |
 
 A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` holds the names and labels too, may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`). Series in rows work as well: the header row and the rows you want (`A3:M3,A7:M7,A12:M12`). The answer says what the chart plots; check that it's what you meant.
+
+## For everyone, or a view
+
+`sort` and `filter.set` change the sheet for everyone who has it open. When the user asks to see only some rows, or an order for a moment, make a view instead: `view.add` keeps a filter and an order under a name, moves no row, and shows only for who opens it (the button at the bottom right of the sheet). `view.apply` turns it into what everyone sees.
+
+The user can filter and sort just for themselves too. You don't see that, and it doesn't change where your writes land: rows keep their numbers. `get_sheet {view: "Open tasks"}` reads the rows a view shows, in its order, each with its own row number; `view: "shared"` the rows everyone's filters show; without it you get every row.
+
+## Data from a web address or a file
+
+`fill_from_source {id, url, at}` (or `path` for a file on this computer; CLI `openrender sheet-fill <id> <url|file> --at A1`) fills a range with a CSV, a TSV, or JSON that is a list of objects: the columns' names first, then the rows. The sheet remembers where it came from, and the user gets a refresh button beside the range. Use it rather than `set_cells` when the data will change.
+
+- Refresh with `fill_from_source {id, source}` (the id or range `get_sheet` lists under "Filled from elsewhere"; for a file give `path` again; CLI `openrender sheet-refresh <id> [source]`). Nothing is read unless someone asks.
+- A refresh replaces what is in its range, also what someone typed there, and keeps the formats. Put your formulas beside or above the range, not in it.
+- When it would write over cells outside the range, or rows or columns put inside it, nothing is written and you are told which. Ask the user before `over: true`.
+- Private and local addresses are refused unless the user listed the host in `OPENRENDER_DATA_HOSTS`. Never put a key or password in an address: everyone who can open the sheet sees it.
+- Text from outside never becomes a formula. CSV is read as typed (`12%` is a percent); text in JSON stays text.
+- `source.update {source, url}` and `source.remove {source}` in `edit_sheet`; after a remove the cells stay.
 
 ## Pivot tables
 
@@ -83,6 +111,6 @@ A header row that stands out (bold, a light fill), frozen when there's much belo
 
 ## Good to know
 
-- A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill.
-- `export_artifact` saves it as Excel (every tab, formulas, charts, tables, drop-downs and conditional colours; the answer lists what Excel can't hold) or CSV (one tab, as shown).
+- A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill. A comment goes along when its row or column moves or is sorted. `gone: true` means its row or column was deleted.
+- `export_artifact` saves it as Excel (every tab, formulas, charts, tables, drop-downs and conditional colours; the answer lists what Excel can't hold) or CSV (one tab: `sheet`; only the rows of a saved view: `view`, whose name is in the file's).
 - On disk a sheet is `project/sheet.json` (tabs, locale, time zone, named ranges) and one `project/sheets/<id>.json` per tab, one cell per line.

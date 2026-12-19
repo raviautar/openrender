@@ -1,0 +1,317 @@
+// OpenRender sheets: the values a formula works with, the helpers the functions share, and the list they go in. Shared
+// by the page and the server. The functions: sheet-funcs.js (the common ones) and sheet-fn-*.js (the rest, by family).
+//
+// A value is a number, a string, a boolean, null (an empty cell, or an argument left empty), an error (FErr), a reference
+// (Ref, a block of cells the engine reads), a 2D array (rows of values; a formula that ends in one spills it into the
+// cells around) or a Lambda (what LAMBDA makes).
+//
+// def(name, args, desc, fn, opts): fn(args, X) gets its arguments worked out; one left out at the end is undefined, one
+// left empty between commas is null. X is the engine's side:
+//   X.read(ref) -> 2D array of the cells' values (null where empty); X.cellOf(ref) -> one value
+//   X.now() -> a serial; X.locale; X.here {sheet, r, c}; X.rand() -> 0 to 1, the same on the page and the server
+//   X.step(n)        says n more steps are about to be taken: a formula has so many, then it gives up (an exception that
+//                    must not be caught). Reading cells and calling a Lambda count by themselves; say it before making
+//                    an array or a text, or looping, larger than what was read
+//   X.call(lambda, args) -> its value; X.hidden(sheet, r) -> 0 shown, 1 hidden by a filter, 2 hidden by hand
+//   X.formulaAt(sheet, r, c) -> "=..." or null
+// opts: {lazy: true} fn gets its arguments unread ({node, get()}); {volatile: true} worked out again on every change;
+//   {shows: "date" | "time" | "datetime" | "percent" | "currency" | [argument numbers]} how a result without a format of
+//   its own looks: as such, or as those arguments do; {wide: true} takes ranges whole, so an Excel file doesn't mark it
+
+import { formatValue, parseInput, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+
+export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
+const ERRS = new Map();
+export const err = (code) => { let e = ERRS.get(code); if (!e) ERRS.set(code, (e = new FErr(code))); return e; };
+export const isErr = (v) => v instanceof FErr;
+export const E = { DIV0: err("#DIV/0!"), REF: err("#REF!"), NAME: err("#NAME?"), VALUE: err("#VALUE!"), NA: err("#N/A"), NUM: err("#NUM!"), SPILL: err("#SPILL!"), CYCLE: err("#CYCLE!"), ERROR: err("#ERROR!"), NULL: err("#NULL!"), CALC: err("#CALC!") };
+
+export class Ref {
+  constructor(sheet, r1, c1, r2 = r1, c2 = c1) { this.sheet = sheet; this.r1 = r1; this.c1 = c1; this.r2 = r2; this.c2 = c2; }
+  get rows() { return this.r2 - this.r1 + 1; }
+  get cols() { return this.c2 - this.c1 + 1; }
+  get single() { return this.r1 === this.r2 && this.c1 === this.c2; }
+}
+export const isRef = (v) => v instanceof Ref;
+// What LAMBDA makes: its parameters ([{name, opt}]), what it works out, the names it can see and the formula it is in; or
+// a function of ours by its name (native), as in =BYROW(A1:C3,SUM).
+export class Lambda { constructor(params, body, scope, rec, native = null) { this.params = params; this.body = body; this.scope = scope; this.rec = rec; this.native = native; } }
+// an optional parameter that was not given
+export const OMITTED = new Lambda([], null, null, null);
+export const isArr = Array.isArray;
+
+// ---------- coercion
+
+export function toArr(v, X) {
+  if (isRef(v)) return X.read(v);
+  if (isArr(v)) return v;
+  return [[v]];
+}
+export function scalar(v, X) {
+  if (isRef(v)) return v.single ? X.cellOf(v) : X.read(v)[0]?.[0] ?? null;
+  if (isArr(v)) return v[0]?.[0] ?? null;
+  return v;
+}
+// The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null. No number is written
+// in more than LONG characters, so a long text costs nothing to look at.
+// What the texts looked at last read as is kept: a condition looks at the same ones again and again.
+const LONG = 1000, KEPT = 2000, seen = new Map();
+function textNum(s, locale) {
+  if (s.length > LONG || !/\d/.test(s)) return null;
+  const key = `${locale} ${s}`, had = seen.get(key);
+  if (had !== undefined) return had;
+  const v = parseInput(s.trim(), locale).v, n = typeof v === "number" ? v : null;
+  if (seen.size >= KEPT) seen.clear();
+  seen.set(key, n);
+  return n;
+}
+export function toNum(v, locale) {
+  if (typeof v === "number") return v;
+  if (v == null) return 0;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (isErr(v)) return v;
+  if (typeof v === "string") {
+    const n = textNum(v, locale);
+    if (n != null) return n;
+    return E.VALUE;
+  }
+  return E.VALUE;
+}
+export function toStr(v, locale) {
+  if (v == null) return "";
+  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+  if (typeof v === "number") return fullNumber(v, locale);
+  if (isErr(v)) return v;
+  return typeof v === "object" ? E.VALUE : String(v);
+}
+// A text a cell can hold: 32,767 characters, as in Excel, else #VALUE!.
+export const longest = (s) => (typeof s === "string" && s.length > 32767 ? E.VALUE : s);
+export function toBool(v) {
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return v !== 0;
+  if (v == null) return false;
+  if (isErr(v)) return v;
+  if (typeof v === "string") { const u = v.trim().toUpperCase(); if (u === "TRUE") return true; if (u === "FALSE") return false; }
+  return E.VALUE;
+}
+
+// Every value of the arguments, flat: from references and arrays as they are; direct arguments as given, and one left
+// out between commas is gap: 0, as in Excel, or null where texts are joined.
+export function* each(args, X, gap = 0) {
+  for (const a of args) {
+    if (isRef(a) || isArr(a)) { for (const row of toArr(a, X)) for (const v of row) yield { v, ref: true }; }
+    else yield { v: a === null ? gap : a, ref: false };
+  }
+}
+// Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
+export function nums(args, X) { const out = []; return eachNum(args, X, (n) => { out.push(n); }) || out; }
+// fn(number) for each of them, in order; gives the first error there is.
+export function eachNum(args, X, fn) {
+  for (const a of args) {
+    if (isRef(a) || isArr(a)) {
+      const t = toArr(a, X);
+      for (let r = 0; r < t.length; r++) for (let row = t[r], i = 0; i < row.length; i++) { const v = row[i]; if (typeof v === "number") fn(v); else if (isErr(v)) return v; }
+      continue;
+    }
+    if (a == null) continue;
+    const n = toNum(a, X.locale);
+    if (isErr(n)) return n;
+    fn(n);
+  }
+  return null;
+}
+
+// The smallest and the largest of a list of any length (a call takes only so many arguments, a range has more cells).
+export const least = (n) => n.reduce((a, b) => (b < a ? b : a));
+export const most = (n) => n.reduce((a, b) => (b > a ? b : a));
+
+// What an array gives at row r and column c of a grid at least its size: its one row or column repeats, an empty cell
+// is null, and past its end is #N/A.
+export function pick(arr, r, c) {
+  const row = arr[arr.length === 1 ? 0 : r], v = row?.[row.length === 1 ? 0 : c];
+  return v === undefined ? E.NA : v;
+}
+export const many = (a) => isArr(a) || (isRef(a) && !a.single);
+
+// The steps a text takes to go through.
+export const weight = (v) => (typeof v === "string" ? v.length >> 3 : 0);
+
+// Map a function over arrays given where it takes one value: =LEN(A1:A3) gives three lengths.
+export function lift(fn, argc = 1) {
+  // a long text it makes is as much work as it has characters
+  const one = (vs, X) => { const out = fn(vs, X), n = weight(out); if (n > 8) X.step(n); return out; };
+  return (args, X) => {
+    const vals = args.map((a, i) => (i >= argc ? a : many(a) ? toArr(a, X) : scalar(a, X)));
+    const arrs = vals.slice(0, argc).filter(isArr);
+    const each = vals.reduce((n, v) => n + weight(v), 0);
+    if (!arrs.length) { if (each) X.step(each); return one(vals, X); }
+    const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
+    X.step(R * C * (8 + each));
+    const out = [];
+    for (let r = 0; r < R; r++) {
+      const row = [];
+      for (let c = 0; c < C; c++) {
+        let more = 0;
+        const vs = vals.map((v, i) => { if (i >= argc || !isArr(v)) return v; const x = pick(v, r, c); more += weight(x); return x; });
+        if (more) X.step(more);
+        row.push(one(vs, X));
+      }
+      out.push(row);
+    }
+    return out;
+  };
+}
+// The same for a function that takes ranges and one value side by side: an array where at(i) holds gives one result per
+// item (=SUMIF(A:A,{"x","y"},B:B), =LARGE(A:A,{1,2,3})).
+export const spread = (at, fn) => (args, X) => {
+  const lifted = args.map((a, i) => at(i) && many(a) && toArr(a, X)), arrs = lifted.filter(Boolean);
+  if (!arrs.length) return fn(args, X);
+  const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
+  // every item goes through the arrays that are no reference again
+  const each = 10 + args.reduce((n, a, i) => n + (!lifted[i] && isArr(a) ? a.length * (a[0]?.length || 0) : 0), 0) / 2;
+  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => { X.step(each); return scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), X), X); }));
+};
+export const firstErr = (...v) => v.find(isErr);
+export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); return isErr(n) ? n : fn(n); });
+export const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
+
+// ---------- comparison, as spreadsheets order values: numbers < text < booleans; text ignores case
+
+export function compareValues(a, b) {
+  const rank = (v) => (v == null ? 0 : typeof v === "number" ? 1 : typeof v === "string" ? 2 : typeof v === "boolean" ? 3 : 4);
+  if (a == null && typeof b === "number") a = 0;
+  if (b == null && typeof a === "number") b = 0;
+  if (a == null && typeof b === "string") a = "";
+  if (b == null && typeof a === "string") b = "";
+  if (a == null && typeof b === "boolean") a = false;
+  if (b == null && typeof a === "boolean") b = false;
+  const ra = rank(a), rb = rank(b);
+  if (ra !== rb) return ra - rb;
+  if (typeof a === "string") { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; }
+  if (typeof a === "boolean") return (a ? 1 : 0) - (b ? 1 : 0);
+  if (a == null) return 0;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// ---------- criteria (SUMIF, COUNTIF): 5, ">=10", "<>done", "a*", "=x"
+
+// A pattern with * (any text), ? (one character) and ~ (the next one as it is) -> {test(text): all of it fits,
+// find(text): where a part that fits starts, or -1}. Any case. It never tries a place twice: no pattern takes long.
+export function wild(pattern) {
+  const parts = [[]];
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "~" && /[*?~]/.test(pattern[i + 1] || "")) parts.at(-1).push(small(pattern[++i]));
+    else if (ch === "*") parts.push([]);
+    else parts.at(-1).push(ch === "?" ? null : small(ch));
+  }
+  const at = (s, part, i) => i + part.length <= s.length && part.every((ch, k) => ch === null || ch === s[i + k]);
+  const next = (s, part, i) => { for (; i + part.length <= s.length; i++) if (at(s, part, i)) return i; return -1; };
+  // the parts from k on, each at its first place after the one before -> where the last one ends
+  const rest = (s, k, i, end) => { for (; k < end; k++) { const j = next(s, parts[k], i); if (j < 0) return -1; i = j + parts[k].length; } return i; };
+  return {
+    test(text) {
+      const s = small(text), last = parts.length - 1;
+      if (!at(s, parts[0], 0)) return false;
+      if (!last) return s.length === parts[0].length;
+      const i = rest(s, 1, parts[0].length, last), j = s.length - parts[last].length;
+      return i >= 0 && j >= i && at(s, parts[last], j);
+    },
+    find(text) {
+      const s = small(text), i = next(s, parts[0], 0);
+      return i >= 0 && rest(s, 1, i + parts[0].length, parts.length) >= 0 ? i : -1;
+    },
+  };
+}
+// In small letters, as long as it was ("İ" has two).
+function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }
+// A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
+// whether the cell is empty, "" also takes empty text; an empty criterion cell is 0.
+export function criterion(c, locale) {
+  if (isErr(c)) return (v) => v === c;
+  if (typeof c === "boolean") return (v) => v === c;
+  if (typeof c !== "string") return equals(c ?? 0, locale);
+  const [, op, rhs] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(c);
+  if (rhs === "") return op === "=" ? (v) => v == null : op === "<>" ? (v) => v != null : op ? () => false : (v) => v == null || v === "";
+  const n = textNum(rhs, locale);
+  const bool = /^(true|false)$/i.test(rhs), want = n ?? (bool ? rhs.toLowerCase() === "true" : rhs);
+  if (op && op !== "=" && op !== "<>") return (v) => typeof v === typeof want && cmpOp(op, compareValues(v, want));
+  const is = n != null ? equals(n, locale) : bool ? (v) => v === want : ERRS.has(rhs.toUpperCase()) ? (v) => v === err(rhs.toUpperCase()) : sameText(rhs);
+  return op === "<>" ? (v) => !is(v) : is;
+}
+export const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);
+export function sameText(s) {
+  const re = /[*?~]/.test(s) ? wild(s) : null, low = s.toLowerCase();
+  // in small letters a text is as long as it was, or longer
+  return (v) => typeof v === "string" && (re ? re.test(v) : v.length <= low.length && v.toLowerCase() === low);
+}
+export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
+
+export const size = (v) => (isRef(v) ? `${v.rows}x${v.cols}` : isArr(v) ? `${v.length}x${v[0]?.length || 0}` : "1x1");
+export function ifsCollect(args, X, from) {
+  // pairs of (range, criterion) starting at index from; every range has the first one's size
+  const pairs = [];
+  for (let i = from; i + 1 < args.length; i += 2) {
+    if (size(args[i]) !== size(args[0])) return E.VALUE;
+    const t = toArr(args[i], X);
+    X.step(t.length * (t[0]?.length || 0));
+    pairs.push([t, criterion(scalar(args[i + 1], X), X.locale)]);
+  }
+  return pairs;
+}
+export function matchAll(pairs, r, c) { return pairs.every(([arr, test]) => test(arr[r]?.[c] ?? null)); }
+
+// ---------- dates
+
+// a day the sheet has (0 to the end of the year 9999), or #NUM!
+export const day = (n) => (n >= 0 && n < MAX_SERIAL ? n : E.NUM);
+export function dateArgs(v, X) { const n = toNum(v, X.locale); if (isErr(n)) return n; return isErr(day(n)) ? E.NUM : fromSerial(n); }
+export function addMonths(serial, months) {
+  const t = fromSerial(serial);
+  const total = t.y * 12 + (t.m - 1) + months;
+  const y = Math.floor(total / 12), m = total % 12 + 1;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return toSerial(y, m, Math.min(t.d, last));
+}
+
+// ---------- lookups
+
+export function lookupIn(list, value, mode) {
+  // mode 0: exact (wildcards for text), 1: the last of the largest <= value (sorted ascending), -1: the last of the
+  // smallest >= value (sorted descending). Only cells of the value's own kind are looked at: blanks, errors and the
+  // other kinds are passed over wherever they stand. An empty cell looks for 0.
+  value ??= 0;
+  const same = (v) => v != null && typeof v === typeof value;
+  if (mode === 0) {
+    const re = typeof value === "string" && /[*?~]/.test(value) ? wild(value) : null;
+    return list.findIndex((v) => same(v) && (re ? re.test(v) : compareValues(v, value) === 0));
+  }
+  const at = [];
+  for (let i = 0; i < list.length; i++) if (same(list[i])) at.push(i);
+  // binary search, as spreadsheets do on sorted data
+  let lo = 0, hi = at.length - 1, best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (compareValues(list[at[mid]], value) * mode <= 0) { best = at[mid]; lo = mid + 1; } else hi = mid - 1;
+  }
+  return best;
+}
+
+// ---------- text
+
+export function textOf(v, X) { const s = toStr(scalar(v, X), X?.locale); return s; }
+
+// ---------- the list of functions
+
+export const F = {};
+// args: the signature shown while typing, optional ones in brackets: "value, [places]"; "…" when more may follow.
+// desc: one short line. fn(args, X): see the top. opts.lazy: fn gets the arguments unread ({node, get()}), for functions
+// that read only some of them or make names (IF, LET, LAMBDA).
+export const def = (name, args, desc, fn, opts = null) => { F[name] = { args, desc, fn, ...(opts || {}) }; };
+
+// How many arguments a function takes, from its signature: "value, [places]" -> [1, 2].
+export function argRange(f) {
+  if (f.count) return f.count;
+  const list = f.args.split(",").map((x) => x.trim()).filter(Boolean), opt = list.findIndex((x) => x.startsWith("["));
+  return (f.count = [opt < 0 ? list.length : opt, /…/.test(f.args) ? Infinity : list.length]);
+}
