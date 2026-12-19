@@ -169,7 +169,8 @@ test("undo brings no formula back that would read another tab with the name of t
 test("the People list of a cell has each person once, by their name", async () => {
   setMe({ name: "jane" });
   const by = (name, kind = "person") => ({ messages: [{ author: { name, kind } }] });
-  await open([{ op: "cells.format", range: "A1", type: "person" }], { comments: [by("jane@example.com"), by("You"), by("bob"), by("Claude", "agent")] });
+  const said = [by("jane@example.com"), by("You"), by("bob"), by("Claude", "agent")];
+  await open([{ op: "cells.format", range: "A1", type: "person" }], { threads: { state: { user: { name: "jane" } }, comments: () => said } });
   shown("A1");
   key($(".sx-sink"), "@");
   await until(() => button("jane"));
