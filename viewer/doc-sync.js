@@ -5,7 +5,7 @@
 // than the one it was asked for. A tab left keeps its words (saved or not) and its Undo while the page is open; a save
 // that fails is tried again until it goes through, also for a tab no longer on screen.
 
-import { parseDoc, serializeDoc, hashText } from "./doc-md.js";
+import { parseDoc, serializeDoc, hashText, plainOf } from "./doc-md.js";
 import { merge3 } from "./doc-merge.js";
 
 // A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, lost: a text sent with no answer}, and
@@ -48,6 +48,8 @@ export function createSync({
   async function saveAll() {
     const list = all().filter(unsaved);
     let ok = true, bad = null;
+    // Words that couldn't be saved and were taken back since aren't waiting any more.
+    for (const s of all()) if (s.drafted && !unsaved(s)) draft(s, null);
     held = false;
     for (const s of list) { const e = await saveOne(s); if (e) { ok = false; bad ||= e; } }
     if (bad) {
@@ -59,6 +61,7 @@ export function createSync({
     } else { error = ""; tries = 0; status(held ? "Saving…" : list.length ? "Saved" : ""); }
     return ok;
   }
+  function draft(s, d) { s.drafted = !!d; drafts.set(s.tab, d); }
   // Null once it is saved, else what went wrong.
   async function saveOne(s) {
     for (let n = 0; n < 50; n++) {
@@ -67,7 +70,7 @@ export function createSync({
       try {
         const r = await put(s.tab, md, s.baseHash);
         s.baseMd = md; s.baseHash = r.hash; s.lost = null;
-        drafts.set(s.tab, null);
+        draft(s, null);
         return null;
       } catch (e) {
         if (e.status === 409 && e.data?.markdown != null) {
@@ -77,7 +80,7 @@ export function createSync({
           continue;
         }
         if (!e.status) s.lost = md;          // no answer: it may have been saved all the same
-        drafts.set(s.tab, { md, baseMd: s.baseMd, baseHash: s.baseHash });
+        draft(s, { md, baseMd: s.baseMd, baseHash: s.baseHash });
         if (e.status === 404) gone(s.tab);
         return e;
       }
@@ -114,6 +117,8 @@ export function createSync({
   function leave() {
     const s = cur;
     Object.assign(s, E.leave());
+    // Empty lines aren't in the saved text: the tab opens again without them, as after a reload.
+    s.blocks = s.blocks.filter((b) => b.type !== "p" || plainOf(b));
     s.text = serializeDoc(s.blocks);
     cur = null;
     left.delete(s.tab);
@@ -149,7 +154,7 @@ export function createSync({
           E.replaceKeepingCaret(merge3(parseDoc(d.baseMd), E.blocks, parseDoc(d.md)).blocks, { own: true });
           cur.baseHash = d.baseHash; cur.lost = d.md;
           if (r.hash !== d.baseHash) bring(cur, r.markdown, r.hash);
-          if (!unsaved(cur)) drafts.set(r.tab, null);
+          draft(cur, unsaved(cur) ? d : null);
         }
       }
       if (all().some(unsaved)) schedule();

@@ -721,6 +721,24 @@ test("saves: no server at all: tabs already opened still open, a new one says so
   assert.equal(F.text.get("t2"), "Agent.\n\nTwo, mine.\n");
 });
 
+test("saves: words that couldn't be saved and were taken back don't come back with the next visit; a tab opened again has no empty lines", async () => {
+  const F = files({ t1: "One.\n", t2: "Two.\n" }), E = plainEditor(), kept = new Map();
+  const sync = createSync({ E, withIds, get: F.get, put: F.put, drafts: { get: (t) => kept.get(t), set: (t, d) => (d ? kept.set(t, d) : kept.delete(t)) } });
+  await sync.open("t1");
+  const was = E.blocks;
+  F.down = true;
+  E.blocks = change(was, 0, say("One, oops."));
+  await sync.save();
+  assert.equal(kept.get("t1").md, "One, oops.\n");
+  E.blocks = was;
+  await sync.save();
+  assert.equal(kept.size, 0);
+  E.blocks = [{ type: "p", inl: [], indent: 0, attrs: {}, id: nid() }, ...was];
+  F.down = false;
+  await sync.open("t2"); await sync.open("t1");
+  assert.deepEqual(words(E.blocks), ["One."], "where find says a match is, it is");
+});
+
 test("saves: 60 tabs opened keep the last 20 and every one with unsaved words", async () => {
   const F = files(Object.fromEntries(Array.from({ length: 60 }, (_, i) => ["t" + i, `Tab ${i}.\n`]))), E = plainEditor(), got = [];
   const sync = createSync({ E, withIds, get: async (t) => { got.push(t); return F.get(t); }, put: F.put });

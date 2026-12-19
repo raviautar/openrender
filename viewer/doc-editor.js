@@ -585,7 +585,7 @@ export function createEditor(root, opts = {}) {
   // A change that is not the person's to undo (an agent's words, a toggle opened to show what is in it).
   function aside(fn) { const was = snapshot(); fn(); E.hist.absorb(was, snapshot()); }
   function step(which) {
-    if (E.composing) return false;
+    if (E.composing || E.readOnly) return false;
     clearTimeout(histTimer);
     const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
     const to = E.hist[which](now);
