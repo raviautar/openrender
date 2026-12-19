@@ -318,3 +318,32 @@ test("the page as sent says nothing that isn't for show: skipped slides, stickie
   assert.doesNotMatch(await words(C), /sk-test/);
   assert.equal((await find("sk-test")).length, 1, "search still finds it");
 });
+
+test("a copy, an import and a render turned into another go back to how they were made, also after an edit right away", async () => {
+  const W = await make("whiteboard");
+  await ok("POST", `${W.at}/board/ops`, { ops: [{ op: "item.add", id: "s1", item: { kind: "sticky", x: 0, y: 0, w: 200, h: 200, text: "Blue teapot" } }] });
+  const c = await ok("POST", `${W.at}/duplicate`, {}), C = { id: c.id, at: `/api/artifacts/${c.id}` };
+  await ok("POST", `${C.at}/board/ops`, { ops: [{ op: "item.remove", id: "s1" }] });
+  let list = await ok("GET", `${C.at}/versions`);
+  assert.equal(list.length, 2);
+  await ok("POST", `${C.at}/versions/${list.at(-1).id}/restore`, {});
+  assert.match(JSON.stringify((await ok("GET", `${C.at}/board`)).board.items), /Blue teapot/);
+
+  const d = await make("doc");
+  await ok("PUT", `${d.at}/doc/tabs/t1`, { markdown: "Blue teapot\n" });
+  const e = await ok("POST", `${d.at}/duplicate`, {}), E = { id: e.id, at: `/api/artifacts/${e.id}` };
+  await ok("PUT", `${E.at}/doc/tabs/t1`, { markdown: "Red\n" });
+  list = await ok("GET", `${E.at}/versions`);
+  assert.equal((await ok("GET", `${E.at}/versions/${list.at(-1).id}`)).md.t1, "Blue teapot\n");
+
+  const r = await fetch(`${S.url}/api/artifacts/import?title=Deck`, { method: "POST", body: fs.readFileSync(path.join(ROOT, "test/fixtures/every-kind.pptx")) });
+  const i = await r.json(), I = { id: i.id, at: `/api/artifacts/${i.id}` };
+  for (const A of [I, await turn(I, "design")]) {
+    assert.equal((await ok("GET", `${A.at}/versions`)).length, 1);
+    if (A === I) {
+      const slide = (await ok("GET", `${A.at}/deck`)).deck.slides[0].id;
+      await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.remove", slide }] });
+    } else await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "board.remove", file: "Slide-1.dc.html" }] });
+    assert.equal((await ok("GET", `${A.at}/versions`)).length, 2);
+  }
+});

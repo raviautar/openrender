@@ -6,6 +6,10 @@
 - Undo of an agent's change in a doc: a tab you added meanwhile raises no question, and Put back works after you made a new tab. In code you have made another language since, the agent's line goes back where the code is now. Tweaks go back on an open design too, also when an older version is restored.
 - A copy of a dashboard no longer carries what each reader saved for themselves, and search shows nobody's. A copy keeps its cover and starts no timer. Search reads web pages with big pictures in them.
 - What a render saved has no versions, so an agent or the command line can no longer write over it when it changed since they read it: `storage-set` takes `--base`, `--force` and `--empty`.
+- A copy, an imported file and a render turned into another can go back to how they were made, also when you edit right away.
+- A PowerPoint deck turned into a doc or a design keeps the words where a picture or chart couldn't be drawn, with the chart's numbers as a table in the doc, and a table with merged cells keeps every value under its own heading.
+- Undo of a design system's first sync from code takes it back whole, so syncing again fills it.
+- What a link to a render says about it leaves out skipped slides, stickies on a design, a dashboard's saved rows and code.
 - A design's HTML export no longer says a web font is missing when it is inside. Agents can export a doc as plain text.
 - Docs have charts and diagrams. `/chart` gives a chart with a small table you edit in place: bar, column, stacked, line, area, pie or scatter, a title and a caption. `/diagram` and `/timeline` are Mermaid, with the code a click away and a plain message when it has a mistake. Both resize, take comments and suggestions, copy between docs, follow dark mode, and go out as pictures with alt text in Word and PDF, inline in HTML, and as a fenced block in Markdown that comes back as the same block. An older OpenRender shows them as code and keeps them.
 - In a doc `@` puts in a date, a person from the comments, a tab or another render, and `:` an emoji from a small list. Neither gets in the way of an email address, a time or a smiley.
