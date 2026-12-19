@@ -63,10 +63,10 @@ export async function startMotion(A, ctx = {}) {
   bar.innerHTML = `${b("start", "toStart", "To the start", "To the start  Home")}<button type="button" class="icon-btn mo-play" data-b="play" aria-label="Play" data-tip="Play or pause  Space">${icon("play", 18)}</button>
     <label class="mo-clock"><input type="text" aria-label="Time" inputmode="decimal" autocomplete="off" value="0:00.00"><span></span></label>
     <input class="mo-seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time">
-    ${ro() ? "" : `<button type="button" class="text-btn mo-add" data-b="add" aria-haspopup="menu">${icon("plus", 15)}<span>Add</span></button><button type="button" class="text-btn mo-words" data-b="words" hidden>${icon("edit", 15)}<span>Edit text</span></button>`}
+    ${ro() ? "" : `<button type="button" class="text-btn mo-add" data-b="add" aria-haspopup="menu">${icon("plus", 15)}<span>Add</span></button><button type="button" class="text-btn mo-words" data-b="words" hidden>${icon("edit", 15)}<span>Edit text</span></button><button type="button" class="icon-btn mo-more" data-b="more" aria-haspopup="menu" aria-label="More with what is selected" data-tip="More" hidden>${icon("more", 16)}</button>`}
     <span class="mo-gap"></span><span class="mo-state" role="status"></span>
-    ${b("out", "minus", "Show more time", "Show more time  -", 'data-wide')}${b("fit", "fit", "Whole timeline in view", "Whole timeline in view  0", 'data-wide')}${b("in", "plus", "Show less time", "Show less time  +", 'data-wide')}
-    ${b("loop", "loop", "Again and again", "Again and again  L", `aria-pressed="${S.loop}"`)}${b("mute", S.muted ? "soundOff" : "sound", "Sound", "Sound on or off  M", `aria-pressed="${!S.muted}"`)}${b("full", "fullscreen", "Full screen", "Full screen  F")}`;
+    ${b("out", "minus", "Zoom out", "Zoom out  -", 'data-wide')}${b("fit", "fit", "Whole timeline in view", "Whole timeline in view  0", 'data-wide')}${b("in", "plus", "Zoom in", "Zoom in  +", 'data-wide')}
+    ${b("loop", "loop", "Loop", "Loop  L", `aria-pressed="${S.loop}"`)}${b("mute", S.muted ? "soundOff" : "sound", "Sound", "Sound on or off  M", `aria-pressed="${!S.muted}"`)}${b("full", "fullscreen", "Full screen", "Full screen  F")}`;
   if (!version) {
     const right = $(".subbar .right");
     if (!ro()) right.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="mo-undo" aria-label="Undo" data-tip="Undo  ${K("⌘Z")}" data-tip-pos="left">${icon("undo", 16)}</button><button type="button" class="icon-btn" id="mo-redo" aria-label="Redo" data-tip="Redo  ${K("⇧⌘Z")}" data-tip-pos="left">${icon("redo", 16)}</button>`);
@@ -270,6 +270,19 @@ export async function startMotion(A, ctx = {}) {
     if (u) { u.disabled = !sync.canUndo; r.disabled = !sync.canRedo; }
     const w = $(".mo-words", bar);
     if (w) w.hidden = !(S.sel && (S.sel.kind === "caption" || thing(S.sel)?.type === "text"));
+    const more = $(".mo-more", bar);
+    if (more) { more.hidden = !S.sel; bar.classList.toggle("with-sel", !!S.sel); }
+    emptyNote();
+  }
+  // An animation with nothing in it says how to start.
+  function emptyNote() {
+    if (ro() || sync.info.broken) return;
+    const x = m(), none = !x.scenes.some((s) => s.elements.length) && !x.under?.length && !x.over?.length && !x.captions.length && !x.sounds.length;
+    note.hidden = !none;
+    if (none && !note.firstChild) {
+      note.innerHTML = '<span>This animation is empty. Add a text or a picture, or ask your agent to build it.</span><button type="button" class="btn small">Add</button>';
+      $("button", note).addEventListener("click", (e) => openMenu(e.currentTarget, addItems()));
+    }
   }
   function saying() { if (!S.built) return; const s = sync.state.state, el = $(".mo-state", bar); if (el) el.textContent = s === "waiting" ? "Not saved yet" : s === "saving" ? "Saving…" : ""; }
   const edit = (ops, o) => { if (ro() || !ops?.length) return false; return sync.edit(ops, o); };
@@ -594,7 +607,7 @@ export async function startMotion(A, ctx = {}) {
 
   bar.addEventListener("click", (e) => {
     const what = e.target.closest("[data-b]")?.dataset.b;
-    ({ play: toggle, start: () => seek(0), loop: () => setLoop(), mute: () => mute(), full: () => full(), in: () => tl.zoom(1.5), out: () => tl.zoom(1 / 1.5), fit: () => tl.zoom("fit"), add: () => openMenu(e.target.closest("[data-b]"), addItems()), words: () => words(S.sel) })[what]?.();
+    ({ play: toggle, start: () => seek(0), loop: () => setLoop(), mute: () => mute(), full: () => full(), in: () => tl.zoom(1.5), out: () => tl.zoom(1 / 1.5), fit: () => tl.zoom("fit"), add: () => openMenu(e.target.closest("[data-b]"), addItems()), words: () => words(S.sel), more: () => { const r = e.target.closest("[data-b]").getBoundingClientRect(); menu(S.sel, r.left, r.top); } })[what]?.();
   });
   addEventListener("keydown", (e) => {
     if (e.defaultPrevented || openDialogOrMenu() || (S.text && !S.full)) return;

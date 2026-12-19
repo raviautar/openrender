@@ -217,7 +217,7 @@ async function start() {
     startTalk(design.commentHost());
     find = initFind({ search: (q) => design.findIn(q) });
   } else {
-    showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
+    showStageMessage("This needs a newer OpenRender", "It was made in a version that knows this kind of render. Update OpenRender to open it; nothing of it is lost.");
   }
   if (design) {
     shareBtn.hidden = false;

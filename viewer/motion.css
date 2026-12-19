@@ -49,6 +49,7 @@ body.motion-playing #pins > .pin { display: none; }
 .mo-state { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .mo-bar [aria-pressed="true"]:not(.mo-play) { color: var(--accent); }
 .mo-words[hidden] { display: none; }
+.mo-more { display: none; }      /* with a mouse it is the right click */
 
 /* ---------- the timeline */
 .mo-time { flex: none; height: clamp(150px, 32vh, 300px); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
@@ -145,7 +146,7 @@ dialog.mo-export progress { width: 100%; height: 6px; margin: 0 0 16px; accent-c
 
 /* ---------- full screen */
 body.mo-filled #motion-stage { inset: 0 !important; z-index: 60; background: #000; }
-body.mo-filled .mo-time, body.mo-filled .mo-props, body.mo-filled #pins, body.mo-filled .mo-add, body.mo-filled .mo-words, body.mo-filled [data-wide], body.mo-filled .mo-gap { display: none !important; }
+body.mo-filled .mo-note, body.mo-filled .mo-time, body.mo-filled .mo-props, body.mo-filled #pins, body.mo-filled .mo-add, body.mo-filled .mo-words, body.mo-filled [data-wide], body.mo-filled .mo-gap { display: none !important; }
 body.mo-filled .mo-paper { box-shadow: none; }
 body.mo-filled .mo-bar { position: absolute; left: 0; right: 0; bottom: 0; padding-bottom: env(safe-area-inset-bottom); height: calc(48px + env(safe-area-inset-bottom)); border: 0; opacity: 0.94; transition: opacity 0.25s; }
 body.mo-filled #motion-stage.playing:not(:hover) .mo-bar { opacity: 0; }
@@ -163,6 +164,9 @@ body.mo-filled .mo-seek { display: block; }
   .mo-clock { margin: 0 2px; } .mo-clock input { width: 56px; padding: 0 2px; font-size: 16px; } .mo-clock span { display: none; }
   .mo-add span, .mo-words span { display: none; } .mo-add, .mo-words { flex: none; width: 44px; height: 44px; padding: 0; justify-content: center; }
   .mo-state { display: none; }
+  /* What is selected has its menu here: a finger has no right click. It takes the place of two that can wait. */
+  .mo-more:not([hidden]) { display: grid; }
+  .mo-bar.with-sel [data-b="mute"], .mo-bar.with-sel .mo-add { display: none; }
   .mo-time { height: calc(136px + env(safe-area-inset-bottom)); }
   .mt-row { height: 50px; } .mt-ruler { height: 28px; } .mt-b { top: 3px; bottom: 3px; } .mt-c::after { inset: -14px; }
   .mt-scroll { touch-action: pan-y; }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 import { fakeCtx, fakeRes } from "./fixtures/motion.mjs";
-import { applyOps, checkMotion, findEl } from "../viewer/motion-ops.js";
+import { applyOps, checkMotion, findEl, normalize } from "../viewer/motion-ops.js";
 import { drawFrame } from "../viewer/motion-draw.js";
 
 const { document } = makeWindow(), body = document.body, noop = () => {}, heard = new Map(), kept = new Map();
@@ -53,7 +53,7 @@ async function open({ motion = start(), ctx = {}, A = {}, problems = null } = {}
   const { startMotion } = await import("../viewer/motion.js");
   const page = await startMotion({ id: "x", type: "motion", title: "X", readOnly: false, updatedAt: new Date().toISOString(), ...A }, ctx);
   document.createElement = make;
-  await until(() => page._state.boxes.length);
+  await until(() => page._state.boxes.length || !motion.scenes.some((s) => s.elements.length));
   return { page, S: page._state, sync: page._sync, srv, log, view: document.querySelector(".mo-view"), root: document.querySelector("#motion-stage") };
 }
 globalThis.CSS ||= { escape: (s) => String(s).replace(/["\\]/g, "\\$&") };
@@ -268,4 +268,19 @@ test("by keyboard: Tab goes along the scene's things, a scene is taken on the ti
   await rest();
   assert.ok(document.activeElement === block(), "drawn anew, and still where the keyboard is");
   assert.equal(block().getAttribute("aria-pressed"), "true");
+});
+
+test("an empty animation says how to start, and a finger has a menu for what is selected", async () => {
+  const { S, sync } = await open({ motion: normalize(null) }), note = document.querySelector(".mo-note"), more = document.querySelector(".mo-more");
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /This animation is empty.*ask your agent/);
+  assert.equal(more.hidden, true);
+  sync.edit([{ op: "el.add", scene: sync.m.scenes[0].id, el: { id: "t", type: "text", text: "Hello" } }]);
+  assert.equal(note.hidden, true, "gone with the first thing in it");
+  await until(() => document.querySelector(`.mt-el[data-el="t"]`));
+  document.querySelector(`.mt-el[data-el="t"]`).dispatchEvent(ev("click", 0, 0, { detail: 0 }));
+  await until(() => S.sel?.id === "t");
+  assert.equal(more.hidden, false);
+  more.dispatchEvent(ev("click", 0, 0));
+  assert.match(document.querySelector(".menu").textContent, /Edit the words.*Duplicate.*Delete/s);
 });
