@@ -5,7 +5,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 import { startServer } from "./helpers.mjs";
-import { areaOn, areaPress, areaSpot, insideWords } from "../viewer/comment-area.js";
+import { areaOn, areaPress, areaSpot, insideWords, cutTo, tapOnly } from "../viewer/comment-area.js";
 
 const { document } = makeWindow();
 const nodeFetch = fetch, realTimeout = setTimeout;
