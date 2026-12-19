@@ -18,7 +18,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
 const require = createRequire(path.join(REPO, "site", "package.json"));
 const { createClient } = require("@supabase/supabase-js");
-const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
+const { createHost, purgeExpired, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
+const { allow } = await import(path.join(REPO, "site", "lib", "supabase", "limits.mjs"));
 const { findBrowser } = await import(path.join(REPO, "lib", "thumbs.mjs"));
 // This machine's Chrome stands in for the serverless Chromium the site runs on Vercel.
 const CHROME = findBrowser();
@@ -244,7 +245,7 @@ test("hosted: binary files go to the owner's folder in the bucket and come back"
   const row = (await A.client.from("renders").select("content").eq("id", made.id).single()).data;
   assert.ok(row.content.blobs["assets/pic.png"], "listed as a blob");
   assert.ok(!row.content.files["assets/pic.png"]);
-  const { data } = await A.client.storage.from(BUCKET).download(`${A.user.id}/${made.id}/assets/pic.png`);
+  const { data } = await A.client.storage.from(BUCKET).download(`${A.user.id}/${made.id}/${row.content.blobs["assets/pic.png"].key}`);
   assert.ok(Buffer.from(await data.arrayBuffer()).equals(png));
 
   const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h4b") });
@@ -253,10 +254,10 @@ test("hosted: binary files go to the owner's folder in the bucket and come back"
   assert.ok(back.body.equals(png), "a fresh instance serves it from the bucket");
 
   await host.handle(req("DELETE", `/api/artifacts/${made.id}`), ctx);
-  const kept = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}/assets`);
+  const kept = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}/.blobs`);
   assert.equal(kept.data.length, 1, "in the trash, its files stay for Undo");
   await host.purge(A.client, A.user, made.id);
-  const left = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}/assets`);
+  const left = await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}`);
   assert.deepEqual(left.data, [], "deleting it for good empties its folder");
   await host.close();
   await fresh.close();
@@ -445,6 +446,70 @@ test("hosted, with a browser: a board exports as a PNG and a doc as a PDF", { sk
   assert.equal(pdf.body.subarray(0, 4).toString(), "%PDF");
   for (const id of [d.id, doc.id]) await host.purge(A.client, A.user, id);
   await host.close();
+});
+
+test("hosted: two instances saving one picture at once leave the row and the bucket agreeing, and nothing orphaned", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h12a") }), two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h12b") });
+  const ctx = { supabase: A.client, user: A.user };
+  const made = await one.create(A.client, A.user, { kind: "doc", title: "Two tabs" });
+  const put = (host, bytes) => host.handle({ method: "PUT", url: `http://localhost:3000/api/artifacts/${made.id}/files/assets/pic.png`, headers: { "content-type": "image/png" }, body: Buffer.from([137, 80, 78, 71, 0, 255, ...bytes]) }, ctx);
+  for (let round = 0; round < 4; round++) {
+    const got = await Promise.all([put(one, [1, round]), put(two, [2, round, 9])]);
+    assert.ok(got.some((r) => r.status < 300), got.map((r) => r.status).join());
+    const { blobs } = (await A.client.from("renders").select("content").eq("id", made.id).single()).data.content;
+    const info = blobs["assets/pic.png"];
+    const { data } = await A.client.storage.from(BUCKET).download(`${A.user.id}/${made.id}/${info.key}`);
+    const bytes = Buffer.from(await data.arrayBuffer());
+    assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), info.hash, `round ${round}: the bytes are the ones the row names`);
+  }
+  await one.purge(A.client, A.user, made.id);
+  assert.deepEqual((await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}`)).data, [], "the loser's uploads go with the render");
+  await one.close();
+  await two.close();
+});
+
+test("hosted: with the service client a file pass brings, only the owner's own renders load", async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h13") });
+  const sys = await host.create(B.client, B.user, { kind: "design-system", title: "B's system" });
+  const deck = await host.create(A.client, A.user, { kind: "design", title: "A's design" });
+  const { data: row } = await admin.from("renders").select("content").eq("id", deck.id).single();
+  const meta = JSON.parse(row.content.files["artifact.json"]);
+  row.content.files["artifact.json"] = JSON.stringify({ ...meta, designSystem: sys.id });
+  await admin.from("renders").update({ content: row.content, rev: 50 }).eq("id", deck.id);
+  const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h13b") });
+  const asPass = { supabase: admin, user: { id: A.user.id, email: null, name: null } };
+  await fresh.handle(req("GET", `/a/${deck.id}/files/project/canvas.json`), asPass);
+  assert.ok(!fresh.people.get(A.user.id).loaded.has(sys.id), "B's design system isn't copied in");
+  assert.equal((await fresh.handle(req("GET", `/a/${sys.id}/files/project/index.json`), asPass)).status, 404);
+  await host.purge(A.client, A.user, deck.id);
+  await host.purge(B.client, B.user, sys.id);
+  await host.close();
+  await fresh.close();
+});
+
+test("the daily Trash job empties everyone's old Trash, whoever visits", async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h14") });
+  const a = await host.create(A.client, A.user, { kind: "doc", title: "old A" }), b = await host.create(B.client, B.user, { kind: "doc", title: "old B" });
+  const fresh = await host.create(B.client, B.user, { kind: "doc", title: "new B" });
+  await admin.from("renders").update({ deleted_at: new Date(Date.now() - 31 * 86400000).toISOString() }).in("id", [a.id, b.id]);
+  await host.remove(B.client, B.user, fresh.id);
+  const gone = await purgeExpired(admin);
+  assert.ok(gone.includes(a.id) && gone.includes(b.id) && !gone.includes(fresh.id));
+  assert.deepEqual((await admin.from("renders").select("id").in("id", [a.id, b.id, fresh.id])).data.map((r) => r.id), [fresh.id]);
+  await host.purge(B.client, B.user, fresh.id, { trashedOnly: true });
+  await host.close();
+});
+
+test("the sign-in limits count in the bucket, where nobody but the service key can look", async () => {
+  const opts = { what: "link-ip", who: `10.0.0.${run}`, secret: "s", max: 2, windowMs: 60000 };
+  const again = await import(`${path.join(REPO, "site", "lib", "supabase", "limits.mjs")}?again`);
+  assert.equal(await allow(admin.storage, opts), true);
+  assert.equal(await allow(admin.storage, opts), true);
+  assert.equal(await again.allow(admin.storage, opts), false, "another instance counts them too");
+  const { data: dirs } = await admin.storage.from(BUCKET).list(".limits/link-ip");
+  assert.ok(dirs.length >= 1);
+  for (const c of [anon, A.client]) assert.deepEqual((await c.storage.from(BUCKET).list(".limits/link-ip")).data, []);
+  for (const d of dirs) { const { data } = await admin.storage.from(BUCKET).list(`.limits/link-ip/${d.name}`); await admin.storage.from(BUCKET).remove(data.map((f) => `.limits/link-ip/${d.name}/${f.name}`)); }
 });
 
 test("hosted, with a browser: board pictures are taken after the response, kept in the bucket, and never taken twice", { skip: !browser && "no Chrome or Chromium here" }, async () => {
