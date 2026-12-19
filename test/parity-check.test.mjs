@@ -540,3 +540,20 @@ test("a copy of a synced design system says nothing of the code folder, and the 
   const again = await syncFolder({ call: (m, p, b) => ok(m, p, b), folder: dir, who: AG });
   assert.notEqual(again.id, c.id);
 });
+
+test("a design imported with its design system: that system isn't synced from the code folder of the first", async (t) => {
+  const { syncFolder } = await import("../mcp/ds-sync.mjs");
+  const dir = fs.mkdtempSync(path.join(path.dirname(S.dataDir), "code-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "tokens.css"), ":root { --accent: #3d6df2; }\n");
+  const s = await syncFolder({ call: (m, p, b) => ok(m, p, b), folder: dir, who: AG });
+  const D = await make("design", { designSystem: s.id });
+  const zip = Buffer.from(await (await fetch(`${S.url}${D.at}/export?format=source`)).arrayBuffer());
+  await ok("DELETE", `/api/artifacts/${s.id}`);
+  const r = await fetch(`${S.url}/api/artifacts/import`, { method: "POST", body: zip }), v = await r.json();
+  assert.ok(r.ok, JSON.stringify(v));
+  assert.ok(v.designSystem && v.designSystem !== s.id);
+  const index = JSON.parse(file({ id: v.designSystem }, "project/design-system.json"));
+  assert.equal(index.source, undefined);
+  assert.match(file({ id: v.designSystem }, "project/tokens.json"), /3d6df2/i);
+});
