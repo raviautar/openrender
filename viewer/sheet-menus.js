@@ -1028,7 +1028,7 @@ export function createMenus(X) {
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), onSelect: () => X.undo() },
         { label: "Redo", hint: K("⇧⌘Z"), onSelect: () => X.redo() },
-        { label: "Find", hint: K("⌘F"), onSelect: () => H.find?.() },
+        { label: "Find and replace", hint: K("⌘F"), onSelect: () => H.find?.() },
       ] },
       { label: "View", icon: "zoomIn", items: [
         { label: "Show formulas", checked: showFormulas, onSelect: () => { showFormulas = !showFormulas; G.showFormulas = showFormulas; grid.schedule(); } },

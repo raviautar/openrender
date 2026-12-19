@@ -31,6 +31,10 @@
 //   cells.copy {sheet, from, to, fromSheet?, values?, cut?, skip?}   paste: formulas move with the block (without the
 //                                                  rows in skip); after a cut, references
 //                                                  to the cut cells, anywhere in the book, follow them
+//   cells.replace {sheet | all: true, find, replace, range?, matchCase?, whole?, in?: values | formulas | both, skip?}   find and
+//                                                  replace in what cells hold: typed values (as their editor shows them),
+//                                                  formulas, or both; whole: only cells that are all of find. What comes out
+//                                                  is read as typed. A formula that would not parse stays -> {count, cells, kept}
 //   rows.insert | rows.delete {sheet, at: 1-based row, count?}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
@@ -60,8 +64,8 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat } from "./sheet-format.js";
+import { parseAddr, parseRange, inRange, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseInput, isDateFormat, editText } from "./sheet-format.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
@@ -913,6 +917,18 @@ const OPS = {
     return { range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
   },
 
+  "cells.replace"(model, op, R) {
+    const { list, kept } = replacements(model, op);
+    let count = 0;
+    for (const x of list) {
+      const old = model.sheets[x.sid].cells[x.a];
+      const nc = x.f != null ? { ...old, f: x.f } : cellFromValue(old, x.text, { raw: x.raw, locale: model.book.locale });
+      count += x.n;
+      setCell(model, x.sid, x.a, nc, R);
+    }
+    return { count, cells: list.length, ...(kept.length ? { kept } : {}) };
+  },
+
   "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), posInt(op.count), R); },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R); },
   "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
@@ -1370,6 +1386,32 @@ const OPS = {
     R.undoWith({ op: "undo.added", sheet: id });
   },
 };
+// Find and replace: what a cells.replace would change, before it does -> {list: [{sid, a, n: how many times, f | text}],
+// kept: the cells whose formula would no longer be one}. Also what the page counts and asks about.
+export function replacements(model, op) {
+  const find = String(op.find ?? ""), to = op.replace == null ? "" : String(op.replace), where = op.in || "values";
+  if (!find) fail("find is the text to look for");
+  if (!["values", "formulas", "both"].includes(where)) fail("in is values, formulas or both");
+  const re = new RegExp(op.whole ? `^${find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$` : find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), op.matchCase ? "gu" : "giu");
+  const skip = new Set(Array.isArray(op.skip) ? op.skip.map((r) => Number(r) - 1) : []);
+  const sheets = op.all ? model.book.sheets : [sheetOf(model, op.sheet)], ranges = op.range == null ? null : (Array.isArray(op.range) ? op.range : [op.range]).map((g) => rangeOf(g));
+  const list = [], kept = [];
+  for (const s of sheets) for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
+    if (cell.f ? where === "values" : where === "formulas" || cell.v == null || cell.type === "checkbox") continue;
+    const p = parseAddr(a);
+    if (skip.has(p.r) || (ranges && !ranges.some((g) => inRange(g, p.r, p.c)))) continue;
+    // text kept as text ('007) stays text
+    const shown = cell.f || editText(cell, model.book.locale), raw = !cell.f && typeof cell.v === "string" && shown.startsWith("'") && shown !== cell.v, was = raw ? cell.v : shown;
+    let n = 0;
+    const text = was.replace(re, () => { n++; return to; });
+    if (!n || text === was) continue;
+    if (!cell.f) { list.push({ sid: s.id, a, n, text, raw }); continue; }
+    let ok = text.startsWith("=");
+    if (ok) try { parse(text); } catch { ok = false; }
+    if (ok) list.push({ sid: s.id, a, n, f: text }); else kept.push(`${sheets.length > 1 ? sheetRef(s.name) + "!" : ""}${a}`);
+  }
+  return { list, kept };
+}
 const sheetsIn = (f) => { try { return refsIn(f).map((x) => x.sheet && String(x.sheet).toLowerCase()).filter(Boolean); } catch { return []; } };
 
 // ---------- pivot tables

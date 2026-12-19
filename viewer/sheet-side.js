@@ -8,7 +8,8 @@ import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
-import { CHART_TYPES } from "./sheet-ops.js";
+import { CHART_TYPES, replacements } from "./sheet-ops.js";
+import { editText } from "./sheet-format.js";
 import { draftStore } from "./comment-drafts.js";
 
 const enc = encodeURIComponent;
@@ -573,28 +574,54 @@ export function createSide(X) {
     ];
   }
 
-  // ---------- find: every sheet's shown values
+  // ---------- find and replace: in this tab, every tab or what is selected; in what cells show and, asked to, in formulas
 
-  function findIn(q) {
-    const needle = q.toLowerCase();
+  // Where to look, as the parts of a cells.replace: rows out of sight in a filter are left alone, as by a paste.
+  function scopes(opts) {
+    if (opts.scope === "sel") return [{ sheet: opts.sid ?? G.sid, range: (opts.ranges || X.selRanges().map(X.clip)).map(rangeText), ...X.hiddenRows(G.sid) }];
+    const ids = opts.scope === "all" ? [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)] : [G.sid];
+    return ids.filter((id) => G.model.sheets[id]).map((id) => ({ sheet: id, ...X.hiddenRows(id) }));
+  }
+  function findIn(q, opts = { scope: "all" }) {
+    // the selection stays the one it was when it was chosen: going to a match selects that one
+    if (opts.scope === "sel") { if (!opts.ranges) { opts.ranges = X.selRanges().map(X.clip); opts.sid = G.sid; } } else delete opts.ranges;
+    const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
+    const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
     const out = [];
-    const order = [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)];
-    for (const sid of order) {
-      const S = G.model.sheets[sid];
-      if (!S) continue;
-      const hits = [];
-      for (const a of Object.keys(S.cells)) {
+    for (const at of scopes(opts)) {
+      const sid = at.sheet, S = G.model.sheets[sid], hits = [], skip = new Set(at.skip || []), gs = at.range?.map((g) => parseRange(g));
+      for (const [a, cell] of Object.entries(S.cells)) {
         const p = parseAddr(a);
+        if (skip.has(p.r + 1) || (gs && !gs.some((g) => p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2))) continue;
         const t = G.engine.show(sid, p.r, p.c).text;
-        if (t && t.toLowerCase().includes(needle)) hits.push({ p, a, t });
+        // a number is found as it shows (1,200) and as it is typed (1200)
+        if (fits(t) || (!cell.f && typeof cell.v === "number" && fits(editText(cell, G.model.book.locale)))) hits.push({ p, a, t });
+        else if (opts.formulas && cell.f && fits(cell.f)) hits.push({ p, a, t: cell.f });
       }
       hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
-      for (const h of hits.slice(0, 200)) out.push({
-        label: `${h.a}: ${h.t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null,
+      for (const h of hits.slice(0, 2000)) out.push({
+        sid, a: h.a, r: h.p.r, c: h.p.c, label: `${h.a}: ${h.t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null,
         go: () => { if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.p.r, h.p.c); X.reveal(h.p.r, h.p.c); },
       });
     }
     return out;
+  }
+  // The match that comes after another, tab by tab in the order find goes through them.
+  const findAfter = (h, was) => (h.sid === was.sid ? h.r > was.r || (h.r === was.r && h.c > was.c) : false);
+  // One match or all of them, as one step back -> how many were changed, or null when nothing may be.
+  async function replaceIn(q, words, all, hit, opts = {}) {
+    if (G.readOnly) { toast("This sheet can't be edited here", { error: true }); return null; }
+    const how = { op: "cells.replace", find: q, replace: words, in: opts.formulas ? "both" : "values", ...(opts.matchCase ? { matchCase: true } : {}), ...(opts.whole ? { whole: true } : {}) };
+    const ops = all ? scopes(opts).map((at) => ({ ...how, ...at })) : [{ ...how, sheet: hit.sid, range: hit.a }];
+    const found = ops.map((op) => replacements(G.model, op)), list = found.flatMap((f) => f.list), kept = found.flatMap((f) => f.kept);
+    const said = kept.length ? ` ${kept.length === 1 ? `The formula in ${kept[0]} was` : `${kept.length} formulas were`} left as ${kept.length === 1 ? "it is: it" : "they are: they"} wouldn't work any more.` : "";
+    if (!list.length) { if (said) toast(said.trim()); return 0; }
+    if (list.some((x) => { const p = parseAddr(x.a); return X.isProtected(p.r, p.c, x.sid); }) && !(await confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they are not changed by mistake.", confirm: "Change them" }))) return null;
+    const out = X.apply(ops.filter((op, i) => found[i].list.length));
+    if (!out) return null;
+    const n = list.reduce((s, x) => s + x.n, 0);
+    if (all) X.undoToast(`Replaced ${n} in ${list.length} cell${list.length === 1 ? "" : "s"}.${said}`);
+    return n;
   }
 
   // ---------- what the page tells us
@@ -618,6 +645,6 @@ export function createSide(X) {
   return {
     place, changed, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn,
+    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findAfter, replaceIn,
   };
 }

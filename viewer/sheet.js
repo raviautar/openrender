@@ -139,6 +139,8 @@ export async function startSheet(A, ctx) {
   const menus = createMenus(X);
   const side = createSide(X);
   const pivot = createPivotPanel(X);
+  // The rows of a tab its filters hide, for an op that leaves them alone.
+  X.hiddenRows = (sid) => { const S = G.model.sheets[sid], set = sid === G.sid ? G.hiddenRows : S ? filteredRows(S, sid, (id, r, c) => G.engine.show(id, r, c)) : new Set(); return set.size ? { skip: [...set].map((r) => r + 1) } : {}; };
   X.menus = menus; X.side = side; X.pivot = pivot;
 
   // ---------- the sheets as tabs
@@ -1652,7 +1654,7 @@ export async function startSheet(A, ctx) {
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
     closePanels() { side.closePanel(); },
     renamed: () => {},
-    findIn: (q) => side.findIn(q),
+    findIn: (q, opts) => side.findIn(q, opts), replaceIn: side.replaceIn, findAfter: side.findAfter,
     exportItems: () => side.exportItems(),
     moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
     // What agent-live.js outlines an agent's cells with.
