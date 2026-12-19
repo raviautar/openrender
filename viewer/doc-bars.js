@@ -8,7 +8,7 @@ import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns } from "./
 import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
-import { iso } from "./doc-at.js";
+import { iso, listAt } from "./doc-at.js";
 
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
@@ -182,7 +182,9 @@ export function initDocBars(ctx) {
     closeSlash();
     const el = document.createElement("div");
     el.className = "menu doc-slash";
+    el.id = "doc-slash-list";
     el.setAttribute("role", "listbox");
+    el.setAttribute("aria-label", "Insert");
     document.body.append(el);
     // The line's length when the menu opened: the caret stays at the end of what's typed after the "/" only while the
     // line grew by exactly that (a click or Ctrl+B inside the words closes the menu).
@@ -199,10 +201,11 @@ export function initDocBars(ctx) {
   function renderSlash() {
     const items = filtered(slash.q);
     slash.items = items.filter((x) => x !== "-");
-    if (!slash.items.length) { slash.el.innerHTML = `<div class="menu-head">No matches</div>`; return; }
+    if (!slash.items.length) { slash.el.innerHTML = `<div class="menu-head" role="status">No matches</div>`; listAt(E.root, slash.el); return; }
     slash.i = Math.min(slash.i, slash.items.length - 1);
-    slash.el.innerHTML = items.map((it) => (it === "-" ? "<hr>" : `<button type="button" role="option" data-id="${it.id}" class="${slash.items[slash.i] === it ? "key" : ""}">${it.icon}<span class="label">${esc(it.label)}</span></button>`)).join("").replace(/^<hr>|<hr>$/g, "");
+    slash.el.innerHTML = items.map((it) => (it === "-" ? "<hr>" : `<button type="button" role="option" id="ds-${it.id}" aria-selected="${slash.items[slash.i] === it}" data-id="${it.id}" class="${slash.items[slash.i] === it ? "key" : ""}">${it.icon}<span class="label">${esc(it.label)}</span></button>`)).join("").replace(/^<hr>|<hr>$/g, "");
     slash.el.querySelector(".key")?.scrollIntoView({ block: "nearest" });
+    listAt(E.root, slash.el, slash.el.querySelector(".key"));
     for (const b of slash.el.querySelectorAll("button")) {
       b.addEventListener("mousedown", (e) => e.preventDefault());
       b.addEventListener("click", () => chooseSlash(b.dataset.id));
@@ -220,7 +223,7 @@ export function initDocBars(ctx) {
     }
     run(id);
   }
-  function closeSlash() { slash?.el.remove(); slash = null; }
+  function closeSlash() { if (slash) listAt(E.root); slash?.el.remove(); slash = null; }
   function slashTyped(sel) {
     if (!slash) return;
     if (!sel || sel.a.bid !== slash.bid || sel.a.off < slash.off) return closeSlash();

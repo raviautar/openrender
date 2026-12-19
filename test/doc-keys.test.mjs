@@ -142,3 +142,24 @@ test("the tips of the tool bar at the bottom open above it, where there is room"
   assert.ok(tips.length > 4);
   assert.deepEqual(tips.filter((b) => b.getAttribute("data-tip-pos") !== "top").map((b) => b.getAttribute("data-tip")), []);
 });
+
+test("a screen reader hears headings with their level, list items with theirs, and which row of an open list is marked", () => {
+  const d = openDoc("# One\n\n### Two\n\n- a\n  - b\n\nText\n"), el = (i) => d.E.els.get(d.E.blocks[i].id);
+  assert.deepEqual([0, 1].map((i) => { const t = el(i).querySelector(":scope > .tx"); return [t.getAttribute("role"), t.getAttribute("aria-level")]; }), [["heading", "1"], ["heading", "3"]]);
+  assert.deepEqual([2, 3].map((i) => [el(i).getAttribute("role"), el(i).getAttribute("aria-level")]), [["listitem", "1"], ["listitem", "2"]]);
+  assert.equal(el(4).getAttribute("role"), null);
+  assert.ok(d.root.getAttribute("aria-label"));
+  const now = () => { const id = d.root.getAttribute("aria-activedescendant"), row = id && document.querySelector("#" + id); return row ? [row.getAttribute("aria-selected"), row.querySelector(".label").textContent, row.closest("[role=listbox]").id === d.root.getAttribute("aria-controls")] : null; };
+  d.bars.openSlash({ bid: d.E.blocks[4].id, off: 4 });
+  const [on, first, its] = now();
+  assert.deepEqual([on, its], ["true", true]);
+  press(d, "ArrowDown");
+  assert.notEqual(now()[1], first);
+  assert.equal(document.querySelectorAll(".doc-slash [aria-selected=true]").length, 1);
+  press(d, "Escape");
+  assert.deepEqual([now(), d.root.getAttribute("aria-controls")], [null, null]);
+  d.caret(4, 4); d.at.start("at");
+  assert.ok(now()?.[2], "the list of days and people too");
+  press(d, "Escape");
+  assert.equal(now(), null);
+});

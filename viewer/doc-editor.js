@@ -53,6 +53,7 @@ export function createEditor(root, opts = {}) {
   root.spellcheck = true;
   root.setAttribute("role", "textbox");
   root.setAttribute("aria-multiline", "true");
+  root.setAttribute("aria-label", "The doc's text");
   const assetUrl = opts.assetUrl || ((s) => s);
   const byId = (id) => E.blocks.find((b) => b.id === id) || null;
   const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
@@ -246,6 +247,9 @@ export function createEditor(root, opts = {}) {
       default: el.innerHTML = tx();
     }
     const t = el.querySelector(":scope > .tx");
+    // What a screen reader says of it: the blocks are plain elements, with no heading or list around them.
+    if (/^h[1-6]$/.test(b.type)) { t.setAttribute("role", "heading"); t.setAttribute("aria-level", b.type[1]); }
+    else if (LIST_TYPES.includes(b.type)) { el.setAttribute("role", "listitem"); el.setAttribute("aria-level", String(ind + 1)); }
     if (t) t.classList.toggle("empty", !plainOf(b).length && !deco?.inserts?.length);
     el._sig = sigOf(b);
     return el;
