@@ -36,6 +36,15 @@ test("hosted: nothing is remembered between calls, so the tools ask for the base
   assert.match(await call("get_doc", { id }), /One\./);
 });
 
+test("hosted: a new logo goes into a design system, and one that is there is asked about", async (t) => {
+  const { raw, call } = agent(t), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const { id } = await call("create_artifact", { type: "design-system", title: "House" }), at = { id, path: "assets/Logos/a.png" };
+  await call("upload_design_system_asset", { ...at, base64: png.toString("base64") });
+  const r = await raw("upload_design_system_asset", { ...at, base64: Buffer.concat([png, Buffer.from("x")]).toString("base64") });
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, /is there already, and the user may have put it there/);
+});
+
 const browser = findBrowser();
 test("hosted: look_at gives a picture, and a dashboard nobody has open is run", { skip: !browser, timeout: 180000 }, async (t) => {
   const { raw, call } = agent(t, { browser: { path: browser, ready: async () => {} } });

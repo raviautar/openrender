@@ -82,7 +82,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
         if (r.status >= 400) {
           let data = null, msg = `${r.status}`;
           try { data = JSON.parse(r.body.toString("utf8")); if (data.error) msg = data.error; } catch {}
-          throw Object.assign(new ToolError(msg), { data });
+          throw Object.assign(new ToolError(msg), { status: r.status, data });
         }
         return raw ? r.body : JSON.parse(r.body.toString("utf8") || "null");
       },
