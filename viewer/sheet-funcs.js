@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, roundTo } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wildRe, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf } from "./sheet-values.js";
+import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wildRe, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
 import "./sheet-fn-math.js";
@@ -86,14 +86,27 @@ def("AVERAGEIF", "range, criterion, [average_range]", "The mean of the cells tha
 }));
 
 // Logic
+// These work out only the branch they give, so a LAMBDA that calls itself comes to an end.
 const choose = ([c, y, n]) => { const b = toBool(c); if (isErr(b)) return b; return b ? (y === undefined ? true : y) : (n === undefined ? false : n); };
-def("IF", "condition, value_if_true, [value_if_false]", "One value when the condition holds, another when not.", (a, X) => (many(a[0]) ? lift(choose, 3)(a, X) : choose([scalar(a[0], X), a[1], a[2]])));
-def("IFS", "condition1, value1, [condition2, value2, …]", "The value for the first condition that holds.", (a, X) => {
-  for (let i = 0; i + 1 < a.length; i += 2) { const b = toBool(scalar(a[i], X)); if (isErr(b)) return b; if (b) return a[i + 1]; }
+const lazily = (name, args, desc, fn, opts) => def(name, args, desc, fn, { lazy: true, ...opts });
+lazily("IF", "condition, value_if_true, [value_if_false]", "One value when the condition holds, another when not.", (a, X) => {
+  const c = a[0].get();
+  if (many(c)) return lift(choose, 3)([c, a[1].get(), a[2] ? a[2].get() : undefined], X);
+  const b = toBool(scalar(c, X));
+  return isErr(b) ? b : b ? a[1].get() : a[2] ? a[2].get() : false;
+});
+lazily("IFS", "condition1, value1, [condition2, value2, …]", "The value for the first condition that holds.", (a, X) => {
+  if (a.length % 2) return E.VALUE;
+  for (let i = 0; i + 1 < a.length; i += 2) {
+    const c = a[i].get();
+    if (many(c)) { const rest = a.slice(i).map((x, k) => (k ? x.get() : c)); return lift((v) => { for (let k = 0; k < v.length; k += 2) { const b = toBool(v[k]); if (isErr(b)) return b; if (b) return v[k + 1]; } return E.NA; }, rest.length)(rest, X); }
+    const b = toBool(scalar(c, X)); if (isErr(b)) return b; if (b) return a[i + 1].get();
+  }
   return E.NA;
 });
-def("IFERROR", "value, value_if_error", "The value, or another when it is an error.", (a, X) => { const v = a[0]; if (many(v)) return lift(([x, y]) => (isErr(x) ? y ?? 0 : x), 2)([v, a[1]], X); const s = scalar(v, X); return isErr(s) ? (a[1] === undefined ? 0 : a[1]) : v; });
-def("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", (a, X) => { if (many(a[0])) return lift(([x, y]) => (x === E.NA ? y ?? 0 : x), 2)(a, X); return scalar(a[0], X) === E.NA ? a[1] : a[0]; });
+const unless = (bad) => (a, X) => { const v = a[0].get(); return many(v) ? lift(([x, y]) => (bad(x) ? y ?? 0 : x), 2)([v, a[1].get()], X) : bad(scalar(v, X)) ? a[1].get() ?? 0 : v; };
+lazily("IFERROR", "value, value_if_error", "The value, or another when it is an error.", unless(isErr));
+lazily("IFNA", "value, value_if_na", "The value, or another when it is #N/A.", unless((v) => v === E.NA));
 const bools = (a, X) => { const out = []; for (const { v, ref } of each(a, X)) { if (isErr(v)) return v; if (ref && (v == null || typeof v === "string")) continue; const b = toBool(v); if (isErr(b)) return b; out.push(b); } return out; };
 def("AND", "logical1, [logical2, …]", "TRUE when every argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.every(Boolean) : E.VALUE; });
 def("OR", "logical1, [logical2, …]", "TRUE when any argument is true.", (a, X) => { const b = bools(a, X); return isErr(b) ? b : b.length ? b.some(Boolean) : E.VALUE; });
@@ -101,7 +114,12 @@ def("XOR", "logical1, [logical2, …]", "TRUE when an odd number of arguments ar
 def("NOT", "logical", "The opposite of a logical value.", lift(([v]) => { const b = toBool(v); return isErr(b) ? b : !b; }));
 def("TRUE", "", "The value TRUE.", () => true);
 def("FALSE", "", "The value FALSE.", () => false);
-def("CHOOSE", "index, choice1, [choice2, …]", "The choice at the index.", (a, X) => { const i = toNum(scalar(a[0], X)); if (isErr(i)) return i; const k = Math.trunc(i); return k >= 1 && k < a.length ? a[k] : E.VALUE; });
+lazily("CHOOSE", "index, choice1, [choice2, …]", "The choice at the index.", (a, X) => {
+  const at = a[0].get();
+  if (many(at)) return lift(([i, ...c]) => { const k = toNum(i); return isErr(k) ? k : k >= 1 && k < c.length + 1 ? c[Math.trunc(k) - 1] : E.VALUE; }, a.length)([at, ...a.slice(1).map((x) => x.get())], X);
+  const i = toNum(scalar(at, X)); if (isErr(i)) return i;
+  const k = Math.trunc(i); return k >= 1 && k < a.length ? a[k].get() : E.VALUE;
+});
 
 // Information
 def("ISBLANK", "value", "TRUE when the cell is empty.", lift(([v]) => v == null));
@@ -110,10 +128,11 @@ def("ISTEXT", "value", "TRUE for text.", lift(([v]) => typeof v === "string"));
 def("ISERROR", "value", "TRUE for any error.", lift(([v]) => isErr(v)));
 def("ISNA", "value", "TRUE for #N/A.", lift(([v]) => v === E.NA));
 def("NA", "", "The error #N/A.", () => E.NA);
+const count = (n, X) => { X.step(n); return Array.from({ length: n }, (_, i) => i); };
 def("ROWS", "range", "How many rows the range has.", (a, X) => (isRef(a[0]) ? a[0].rows : toArr(a[0], X).length));
 def("COLUMNS", "range", "How many columns the range has.", (a, X) => (isRef(a[0]) ? a[0].cols : toArr(a[0], X)[0]?.length || 0));
-def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : toArr(a[0], X).map((_, r) => [a[0].r1 + r + 1])));
-def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [toArr(a[0], X)[0].map((_, c) => a[0].c1 + c + 1)]));
+def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : count(a[0].rows, X).map((r) => [a[0].r1 + r + 1])));
+def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [count(a[0].cols, X).map((c) => a[0].c1 + c + 1)]));
 
 // Lookups
 def("VLOOKUP", "search_key, range, index, [is_sorted]", "Looks down the first column and gives the value in another column.", spread((i) => i === 0 || i === 2, (a, X) => {
@@ -179,9 +198,7 @@ def("INDEX", "range, row, [column]", "The value at a row and column of the range
     if (g.rows === 1 && a[2] == null) { col = row; row = 1; }
     if (row < 0 || col < 0 || row > g.rows || col > g.cols) return E.REF;
     if (row === 0 && col === 0) return g;
-    if (row === 0) return new Ref(g.sheet, g.r1, g.c1 + col - 1, g.r2, g.c1 + col - 1);
-    if (col === 0) return g.cols === 1 ? new Ref(g.sheet, g.r1 + row - 1, g.c1) : new Ref(g.sheet, g.r1 + row - 1, g.c1, g.r1 + row - 1, g.c2);
-    return new Ref(g.sheet, g.r1 + row - 1, g.c1 + col - 1);
+    return X.uses(row === 0 ? new Ref(g.sheet, g.r1, g.c1 + col - 1, g.r2, g.c1 + col - 1) : col === 0 ? new Ref(g.sheet, g.r1 + row - 1, g.c1, g.r1 + row - 1, g.c2) : new Ref(g.sheet, g.r1 + row - 1, g.c1 + col - 1));
   }
   const t = toArr(a[0], X);
   let row = Math.trunc(r), col = Math.trunc(c);
@@ -192,13 +209,13 @@ def("INDEX", "range, row, [column]", "The value at a row and column of the range
 }));
 
 // Text
-def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X)) { if (isErr(v)) return v; s += toStr(v, X.locale); } return s; });
+def("CONCAT", "value1, [value2, …]", "Joins values into one text.", (a, X) => { let s = ""; for (const { v } of each(a, X)) { if (isErr(v)) return v; s += toStr(v, X.locale); if (s.length > 32767) return E.VALUE; } return s; });
 def("CONCATENATE", "value1, [value2, …]", "Joins values into one text.", (a, X) => F.CONCAT.fn(a, X));
 def("TEXTJOIN", "delimiter, ignore_empty, value1, [value2, …]", "Joins values with a delimiter between them.", (a, X) => {
   const d = textOf(a[0], X), skip = toBool(scalar(a[1], X));
   const parts = [];
   for (const { v } of each(a.slice(2), X)) { if (isErr(v)) return v; const s = toStr(v, X.locale); if (skip && s === "") continue; parts.push(s); }
-  return parts.join(d);
+  return parts.reduce((n, s) => n + s.length + d.length, 0) > 40000 ? E.VALUE : longest(parts.join(d));
 });
 def("LEFT", "text, [count]", "The first characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(0, k); }, 2));
 def("RIGHT", "text, [count]", "The last characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(Math.max(0, s.length - Math.trunc(k))); }, 2));
@@ -230,12 +247,12 @@ def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?
 }, 3));
 def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
 def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
-def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
+def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 || s.length * k > 32767.5 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
 def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => { const s = toStr(a, X.locale), t = toStr(b, X.locale); return firstErr(s, t) || s === t; }, 2));
 
 // Dates
-def("TODAY", "", "Today's date.", (a, X) => Math.floor(X.now()));
-def("NOW", "", "The date and time now.", (a, X) => X.now());
+def("TODAY", "", "Today's date.", (a, X) => Math.floor(X.now()), { volatile: true });
+def("NOW", "", "The date and time now.", (a, X) => X.now(), { volatile: true });
 def("DATE", "year, month, day", "A date from its parts.", lift(([y, m, d]) => {
   const Y = toNum(y), M = toNum(m), D = toNum(d);
   if (firstErr(Y, M, D)) return firstErr(Y, M, D);

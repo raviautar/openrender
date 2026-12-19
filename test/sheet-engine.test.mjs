@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { FUNC_NAMES } from "../viewer/sheet-funcs.js";
+import fs from "node:fs";
+import { FUNCS, FUNC_NAMES, argRange } from "../viewer/sheet-funcs.js";
 import { parseAddr, moveFormula, shiftFormula, renameSheetIn } from "../viewer/sheet-formula.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
@@ -128,10 +129,15 @@ test("every function gives the right value", () => {
   CASES.forEach(([f, want], i) => assert.deepEqual(at(e, `H${i + 1}`), want, f));
 });
 
-test("every function the engine knows has a case above", () => {
-  const used = new Set(CASES.flatMap(([f]) => [...f.toUpperCase().matchAll(/([A-Z][A-Z0-9.]*)\(/g)].map((x) => x[1])));
-  const missing = FUNC_NAMES.filter((n) => !used.has(n));
-  assert.deepEqual(missing, []);
+test("every function the engine knows has a case, here or in a sheet-fn test, and its line of help", () => {
+  const dir = new URL(".", import.meta.url), texts = [CASES.map(([f]) => f).join("\n"), ...fs.readdirSync(dir).filter((f) => /^sheet-fn-.*\.test\.mjs$/.test(f)).map((f) => fs.readFileSync(new URL(f, dir), "utf8"))];
+  const used = new Set(texts.flatMap((t) => [...t.toUpperCase().matchAll(/([A-Z][A-Z0-9._]*)\(/g)].map((x) => x[1])));
+  assert.deepEqual(FUNC_NAMES.filter((n) => !used.has(n)), []);
+  for (const n of FUNC_NAMES) {
+    const { args, desc } = FUNCS[n], [min, max] = argRange(FUNCS[n]);
+    assert.ok(typeof args === "string" && desc.length > 8 && desc.length < 130 && /[.)]$/.test(desc) && !/\u2014/.test(desc), `${n}: ${desc}`);
+    assert.ok(min <= max && (args ? max > 0 : max === 0), `${n}(${args}): ${min} to ${max}`);
+  }
 });
 
 test("errors: divide by zero, unknown names, bad values, not found, bad numbers, bad formulas", () => {

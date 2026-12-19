@@ -1,7 +1,7 @@
 // OpenRender sheets: the workbook as files, and every change to it as an operation. Shared by the page and the
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
-//   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4"}}
+//   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
 //   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
@@ -44,7 +44,7 @@
 //   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
-//   name.set {name, ref}, name.remove {name}; cf.add {sheet, range, rule, id?}, cf.remove {sheet, id}
+//   name.set {name, ref} (cells, or a formula: "=LAMBDA(x,x*1.21)" is then =Name(5)), name.remove {name}; cf.add {sheet, range, rule, id?}, cf.remove {sheet, id}
 //   protect.range {sheet, range, on}; book.update {locale?, timeZone?}
 //   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?}], cols?: [field], values: [{field, by,
 //                                                  sort?, heading?}], filters?: [{field, keep? | match?}], at?, after?,
@@ -60,9 +60,9 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, addr, colName, colIndex, rangeText, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseAddr, parseRange, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat } from "./sheet-format.js";
-import { compareValues } from "./sheet-funcs.js";
+import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
@@ -448,11 +448,12 @@ function shiftSheet(model, sid, axis, at, count, R) {
   }
   // named ranges
   const names = {};
-  for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count)); if (r) names[n] = r; }
+  for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count), (f) => shiftFormula(f, { sheet: name, axis, at, count, here: "" })); if (r) names[n] = r; }
   if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
 }
 // A named range after rows or columns of the sheet called sheetName moved; null when all of it went.
-function shiftName(ref, model, sheetName, shift) {
+function shiftName(ref, model, sheetName, shift, formula) {
+  if (ref.startsWith("=")) return formula(ref);
   const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref);
   const sn = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : model.book.sheets[0].name;
   if (sn.toLowerCase() !== sheetName.toLowerCase()) return ref;
@@ -461,6 +462,7 @@ function shiftName(ref, model, sheetName, shift) {
   return r && `${sheetRef(sn)}!${text.includes("$") ? absolute(r) : r}`;
 }
 function renameInName(ref, from, to) {
+  if (ref.startsWith("=")) return renameSheetIn(ref, from, to);
   const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref);
   const sn = m && (m[1] != null ? m[1].replace(/''/g, "'") : m[2]);
   return sn && sn.toLowerCase() === from.toLowerCase() ? `${sheetRef(to)}!${m[3]}` : ref;
@@ -589,7 +591,7 @@ function carryOp(move, op, names) {
     return { ops: [{ ...op, was: side(op.was), now: side(op.now), ...spots }], moves: [move] };
   }
   if (op.op === "undo.book" && (op.was.names || op.now.names)) {
-    const moved = (list) => list && each(list, (ref) => (renamed ? renameInName(ref, name, move.to) : shiftName(ref, { book: { sheets: [{ name: names.values().next().value }] } }, name, range)));
+    const moved = (list) => list && each(list, (ref) => (renamed ? renameInName(ref, name, move.to) : shiftName(ref, { book: { sheets: [{ name: names.values().next().value }] } }, name, range, (f) => formula({ f }, "").f)));
     return { ops: [{ ...op, was: { ...op.was, names: moved(op.was.names) }, now: { ...op.now, names: moved(op.now.names) } }], moves: [move] };
   }
   // before the change deleted it, its id was another sheet's
@@ -1005,7 +1007,7 @@ const OPS = {
       if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
     }
     eachChart(model, R, (ch) => dropFromChart(ch, s.name));
-    for (const [n, ref] of Object.entries(model.book.names)) if (ref.toLowerCase().startsWith(sheetRef(s.name).toLowerCase() + "!")) delete model.book.names[n];
+    for (const [n, ref] of Object.entries(model.book.names)) { if (ref.startsWith("=")) model.book.names[n] = dropSheetIn(ref, s.name); else if (ref.toLowerCase().startsWith(sheetRef(s.name).toLowerCase() + "!")) delete model.book.names[n]; }
   },
 
   freeze(model, op, R) {
@@ -1195,14 +1197,20 @@ const OPS = {
   "name.set"(model, op, R) {
     const n = String(op.name || "");
     if (!/^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
-    const ref = String(op.ref || "");
+    const ref = String(op.ref || "").trim();
+    const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
+    if (ref.startsWith("=")) {
+      if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
+      const here = sheetOf(model, op.sheet).name;
+      try { parse(ref); } catch (e) { fail(`the formula can't be read: ${e.message}`); }
+      // it may be used from any sheet, so its cells say which one they are on
+      return put(rewriteRefs(ref, (t) => (t.sheet == null ? refTokenText({ ...t, sheet: here }) : undefined)));
+    }
     const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref);
     const sn = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : sheetOf(model, op.sheet).name;
     const s = sheetOf(model, sn);
     const g = rangeOf(m ? m[3] : ref, "ref");
-    R.book();
-    for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k];
-    model.book.names[n] = `${sheetRef(s.name)}!${absolute(rangeText(g))}`;
+    put(`${sheetRef(s.name)}!${absolute(rangeText(g))}`);
   },
   "name.remove"(model, op, R) {
     const k = Object.keys(model.book.names).find((x) => x.toLowerCase() === String(op.name || "").toLowerCase());
@@ -1310,7 +1318,7 @@ const OPS = {
   "undo.book"(model, op, R) {
     const book = clone(model.book);
     for (const [id, s] of Object.entries(op.was?.sheets || {})) if (s?.name != null && s.name !== model.book.sheets.find((x) => x.id === id)?.name) cleanName(s.name);
-    for (const ref of Object.values(op.was?.names || {})) if (ref != null) rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
+    for (const ref of Object.values(op.was?.names || {})) if (ref != null && !String(ref).startsWith("=")) rangeOf(String(ref).replace(/^('([^']|'')+'|[^!]+)!/, ""), "ref");
     if (typeof (op.was?.locale ?? "") !== "string" || typeof (op.was?.timeZone ?? "") !== "string") fail("locale and timeZone are text");
     if (!undoBook(book, op, (name, id) => typeof name === "string" && !model.book.sheets.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase()))) return;
     if (!book.sheets.some((s) => !s.hidden)) fail("a workbook keeps at least one sheet shown");

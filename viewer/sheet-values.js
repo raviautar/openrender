@@ -33,6 +33,11 @@ export class Ref {
   get single() { return this.r1 === this.r2 && this.c1 === this.c2; }
 }
 export const isRef = (v) => v instanceof Ref;
+// What LAMBDA makes: its parameters ([{name, opt}]), what it works out, the names it can see and the formula it is in; or
+// a function of ours by its name (native), as in =BYROW(A1:C3,SUM).
+export class Lambda { constructor(params, body, scope, rec, native = null) { this.params = params; this.body = body; this.scope = scope; this.rec = rec; this.native = native; } }
+// an optional parameter that was not given
+export const OMITTED = new Lambda([], null, null, null);
 export const isArr = Array.isArray;
 
 // ---------- coercion
@@ -69,8 +74,10 @@ export function toStr(v, locale) {
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
   if (typeof v === "number") return fullNumber(v, locale);
   if (isErr(v)) return v;
-  return String(v);
+  return typeof v === "object" ? E.VALUE : String(v);
 }
+// A text a cell can hold: 32,767 characters, as in Excel, else #VALUE!.
+export const longest = (s) => (typeof s === "string" && s.length > 32767 ? E.VALUE : s);
 export function toBool(v) {
   if (typeof v === "boolean") return v;
   if (typeof v === "number") return v !== 0;
@@ -120,6 +127,7 @@ export function lift(fn, argc = 1) {
     const arrs = vals.slice(0, argc).filter(isArr);
     if (!arrs.length) return fn(vals, X);
     const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
+    X.step(R * C * 2);
     const out = [];
     for (let r = 0; r < R; r++) {
       const row = [];
@@ -138,7 +146,7 @@ export const spread = (at, fn) => (args, X) => {
   const lifted = args.map((a, i) => at(i) && many(a) && toArr(a, X)), arrs = lifted.filter(Boolean);
   if (!arrs.length) return fn(args, X);
   const reads = new Map();
-  const once = Object.create(X, { read: { value: (ref) => { let v = reads.get(ref); if (!v) reads.set(ref, (v = X.read(ref))); return v; } } });
+  const once = Object.create(X, { read: { value: (ref) => { let v = reads.get(ref); if (!v) reads.set(ref, (v = X.read(ref))); else X.step((v.length * (v[0]?.length || 0)) >> 3); return v; } } });
   const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
   return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), once), X)));
 };

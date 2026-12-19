@@ -306,7 +306,7 @@ export async function startSheet(A, ctx) {
   }
   function afterLocal(changed) {
     if (changed.book || changed.structure.size) G.engine.rebuild();
-    else for (const [sid, set] of changed.cells) G.engine.touch(sid, [...set]);
+    else { for (const [sid, set] of changed.cells) G.engine.touch(sid, [...set]); if (changed.layout?.size) G.engine.relaid(); }
     if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) {
       G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
       G.hiddenRows = hiddenNow();
@@ -463,7 +463,7 @@ export async function startSheet(A, ctx) {
     model.book = d.book;
     if (G.viewing) return;
     if (rebuild) G.engine.rebuild();
-    else for (const [sid, set] of touched) if (set.size) G.engine.touch(sid, [...set]);
+    else { for (const [sid, set] of touched) if (set.size) G.engine.touch(sid, [...set]); if (structure) G.engine.relaid(); }
     if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
     G.hiddenRows = hiddenNow();
     grid.layout();
@@ -667,7 +667,7 @@ export async function startSheet(A, ctx) {
       if (t.type !== "ref" && t.type !== "name") continue;
       let g = null, sid = G.editing?.sid || G.sid;
       if (t.type === "ref") { try { g = refRange(t); } catch {} if (t.sheet) sid = G.engine.sheetId(t.sheet); }
-      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref) continue; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
+      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref || ref.startsWith("=")) continue; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
       if (!g) continue;
       const key = t.text.toUpperCase().replace(/\$/g, "");
       if (!seen.has(key)) seen.set(key, REF_COLORS[seen.size % REF_COLORS.length]);
@@ -976,7 +976,7 @@ export async function startSheet(A, ctx) {
   function goTo(text) {
     let t = text, sid = G.sid;
     const named = Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.toLowerCase());
-    if (named) t = G.model.book.names[named];
+    if (named && !G.model.book.names[named].startsWith("=")) t = G.model.book.names[named];
     const table = (G.model.sheets[G.sid].tables || []).find((x) => x.name && x.name.toLowerCase() === text.toLowerCase());
     if (table) t = table.range;
     const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(t);
@@ -1153,7 +1153,8 @@ export async function startSheet(A, ctx) {
     "#REF!": "It points to a cell, row, column or tab that was deleted.",
     "#VALUE!": "A value of the wrong kind, like text where a number goes.",
     "#N/A": "The lookup found nothing.",
-    "#NUM!": "A number out of range.",
+    "#CALC!": "There's nothing to show: no rows are left, or a LAMBDA wasn't given its values.",
+    "#NUM!": "A number out of range, or a LAMBDA that calls itself without end.",
     "#SPILL!": "Its result needs the cells below and to the right to be empty.",
     "#CYCLE!": "The formula leads back to its own cell.",
     "#ERROR!": "The formula can't be read: check its brackets, commas and quotes.",
@@ -1165,9 +1166,10 @@ export async function startSheet(A, ctx) {
     const code = v && typeof v === "object" && v.error;
     if (!code) { errTipEl?.remove(); errTipEl = null; return; }
     let say = ERR_SAYS[code] || "The formula gives an error.";
+    if (code === "#ERROR!") { const f = X.cell(h.r, h.c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
     if (code === "#NAME?") {
       const f = String(X.cell(h.r, h.c)?.f || "");
-      const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n]);
+      const unknown = [...f.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(/g)].map((m) => m[1].toUpperCase()).find((n) => !FUNCS[n] && !Object.keys(G.model.book.names).some((x) => x.toUpperCase() === n));
       if (unknown) {
         const like = { AVG: "AVERAGE", MEAN: "AVERAGE", CONCATENATE: "CONCAT", LEN: "LEN", COUNTA: "COUNTA", AVERAGEA: "AVERAGE" }[unknown] || FUNC_NAMES.find((n) => n.startsWith(unknown.slice(0, 3)));
         say = `There's no function called ${unknown}.` + (like ? ` Did you mean ${like}?` : "");

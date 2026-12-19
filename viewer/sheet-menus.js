@@ -925,6 +925,13 @@ export function createMenus(X) {
     d.showModal();
     d.querySelector(".v1").focus();
   }
+  // A function of your own: a name for a formula.
+  async function nameFormula(name = null, ref = "=LAMBDA(x, x*1.21)") {
+    const n = name || await promptDialog({ title: "Name a formula", label: "A name for it, used in formulas: =WithTax(A2)", placeholder: "WithTax", confirm: "Next" });
+    if (!n) return;
+    const f = await promptDialog({ title: n, label: "The formula. With LAMBDA it takes values of its own", value: ref, confirm: "Save" });
+    if (f) apply([{ op: "name.set", name: n.trim().replace(/\s+/g, "_"), ref: f.trim().startsWith("=") ? f.trim() : "=" + f.trim() }]);
+  }
   function nameItems() {
     const names = Object.entries(G.model.book.names);
     return [
@@ -933,8 +940,9 @@ export function createMenus(X) {
         const n = await promptDialog({ title: "Name a range", label: `A name for ${rangeText(g)}, used in formulas: =SUM(Name)`, placeholder: "Sales", confirm: "Name it" });
         if (n) apply([{ op: "name.set", name: n.replace(/\s+/g, "_"), ref: `${sheetRef(X.sheetName())}!${rangeText(g)}` }]);
       } },
+      { label: "Name a formula…", onSelect: () => nameFormula() },
       ...(names.length ? ["-", ...names.map(([n, ref]) => ({ label: n, hint: ref, items: [
-        { label: "Go to", onSelect: () => X.goTo(n) },
+        ...(ref.startsWith("=") ? [{ label: "Change…", onSelect: () => nameFormula(n, ref) }] : [{ label: "Go to", onSelect: () => X.goTo(n) }]),
         { label: "Remove", icon: "trash", onSelect: () => apply([{ op: "name.remove", name: n }]) },
       ] }))] : []),
     ];
@@ -942,7 +950,7 @@ export function createMenus(X) {
   function nameMenu(anchor) {
     const tables = G.model.book.sheets.flatMap((s) => (G.model.sheets[s.id]?.tables || []).map((t) => ({ t, s })));
     openMenu(anchor, [
-      ...(Object.keys(G.model.book.names).length ? [{ head: "Named ranges" }, ...Object.entries(G.model.book.names).map(([n, ref]) => ({ label: n, hint: ref, onSelect: () => X.goTo(n) }))] : []),
+      ...(Object.keys(G.model.book.names).length ? [{ head: "Named ranges" }, ...Object.entries(G.model.book.names).map(([n, ref]) => ({ label: n, hint: ref, onSelect: () => (ref.startsWith("=") ? nameFormula(n, ref) : X.goTo(n)) }))] : []),
       ...(tables.length ? [{ head: "Tables" }, ...tables.map(({ t, s }) => ({ label: t.name || `Table ${t.range}`, hint: s.name, onSelect: () => X.goTo(`${sheetRef(s.name)}!${t.range}`) }))] : []),
       ...(Object.keys(G.model.book.names).length || tables.length ? ["-"] : []),
       { label: "Name this range…", onSelect: () => nameItems()[0].onSelect() },

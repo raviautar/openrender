@@ -69,8 +69,8 @@ export function sheetRef(name) {
 
 // ---------- tokens
 
-export const ERRORS = ["#DIV/0!", "#REF!", "#NAME?", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CYCLE!", "#ERROR!"];
-const ERR_RE = /(#DIV\/0!|#REF!|#NAME\?|#VALUE!|#N\/A|#NUM!|#NULL!|#SPILL!|#CYCLE!|#ERROR!)/iy;
+export const ERRORS = ["#DIV/0!", "#REF!", "#NAME?", "#VALUE!", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CALC!", "#CYCLE!", "#ERROR!"];
+const ERR_RE = /(#DIV\/0!|#REF!|#NAME\?|#VALUE!|#N\/A|#NUM!|#NULL!|#SPILL!|#CALC!|#CYCLE!|#ERROR!)/iy;
 const CELL = "\\$?[A-Za-z]{1,3}\\$?[0-9]{1,7}";
 const COLS = "\\$?[A-Za-z]{1,3}:\\$?[A-Za-z]{1,3}";
 const ROWS = "\\$?[0-9]{1,7}:\\$?[0-9]{1,7}";
@@ -78,7 +78,7 @@ const SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!";
 const REF_RE = new RegExp(`(?:${SHEET})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${ROWS}))`, "y");
 const SHEET_REF_ERR = new RegExp(`${SHEET}#REF!`, "iy");
 const NUM_RE = /(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
-const IDENT_RE = /[A-Za-z_\\][A-Za-z0-9_.\\]*/y;
+const IDENT_RE = /[\p{L}_\\][\p{L}\p{N}_.\\]*/uy;
 const AFTER_REF = /[A-Za-z0-9_(.!\\]/;
 const PART_RE = /^(\$?)([A-Za-z]{1,3})?(\$?)([0-9]{1,7})?$/;
 const at = (re, s, i) => { re.lastIndex = i; return re.exec(s); };
@@ -111,7 +111,9 @@ export function tokenize(text) {
       i = j; continue;
     }
     if (ch === "#") {
-      const m = at(ERR_RE, s, i);
+      // A1# is all that A1 spills
+      const last = out.at(-1), m = at(ERR_RE, s, i);
+      if (!m && last?.end === i && (last.type === "rp" || (last.type === "ref" && last.kind === "cell"))) { push("hash", i, i + 1); i++; continue; }
       if (m) { push("err", i, i + m[0].length, { value: m[0].toUpperCase() }); i += m[0].length; continue; }
     }
     // A reference, unless what follows makes it a name or a function (LOG10( is a function, not column LOG row 10).
@@ -148,7 +150,7 @@ export function tokenize(text) {
     }
     const two = s.slice(i, i + 2);
     if (two === "<=" || two === ">=" || two === "<>") { push("op", i, i + 2); i += 2; continue; }
-    if ("+-*/^&=<>%".includes(ch)) { push("op", i, i + 1); i++; continue; }
+    if ("+-*/^&=<>%@".includes(ch)) { push("op", i, i + 1); i++; continue; }
     if (ch === "(") { push("lp", i, i + 1); i++; continue; }
     if (ch === ")") { push("rp", i, i + 1); i++; continue; }
     if (ch === ",") { push("comma", i, i + 1); i++; continue; }
@@ -165,10 +167,14 @@ export function tokenize(text) {
 // ---------- the parser
 //
 // Nodes: {t: "num"|"str"|"bool"|"err", v}, {t: "ref", sheet, r, c} (one cell), {t: "range", sheet, r1, c1, r2, c2},
-// {t: "name", name}, {t: "fn", name, args}, {t: "bin", op, a, b}, {t: "neg", a}, {t: "pct", a}, {t: "arr", rows}.
-// Precedence, lowest first: comparison, &, + -, * /, ^, unary minus, %.
+// {t: "name", name, opt?}, {t: "fn", name, args}, {t: "bin", op, a, b}, {t: "neg", a}, {t: "pct", a}, {t: "arr", rows},
+// {t: "call", f, args} (LAMBDA(x,x+1)(5)), {t: "spill", a} (A1#), {t: "one", a} (@A1:A9, the cell in line with the formula's),
+// {t: "span", a, b} (A1:INDEX(B:B,5)), {t: "cross", a, b} (B2:B9 3:3, the cells in both), {t: "union", list} ((A1,C1:C3)).
+// Precedence, lowest first: comparison, &, + -, * /, ^, unary minus, %, then the ones that join references.
 
 export class ParseError extends Error {}
+// the functions that can give cells rather than values
+const REF_FNS = new Set(["INDEX", "OFFSET", "INDIRECT", "IF", "IFS", "CHOOSE", "SWITCH", "XLOOKUP"]);
 
 export function refRange(tok) {
   const [a, b] = tok.parts;
@@ -179,7 +185,9 @@ export function refRange(tok) {
 }
 
 export function parse(text) {
-  const toks = tokenize(text).filter((t) => t.type !== "ws");
+  const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
+  const apart = new Set();      // what stands after a space
+  all.forEach((t, i) => { if (all[i - 1]?.type === "ws") apart.add(t); });
   let p = 0;
   const peek = () => toks[p];
   const take = () => toks[p++];
@@ -217,9 +225,40 @@ export function parse(text) {
     return postfix();
   }
   function postfix() {
-    let a = primary();
+    let a = joined();
     while (isOp(peek(), "%")) { take(); a = { t: "pct", a }; }
     return a;
+  }
+  const isRef = (n) => ["ref", "range", "name", "span", "cross", "union", "spill"].includes(n.t) || (n.t === "fn" && REF_FNS.has(n.name));
+  function joined() {
+    let a = spanned();
+    while (isRef(a) && apart.has(peek()) && (peek().type === "ref" || ((peek().type === "name" || (peek().type === "fn" && REF_FNS.has(peek().name)))))) a = { t: "cross", a, b: spanned() };
+    return a;
+  }
+  function spanned() {
+    let a = called();
+    while (peek()?.type === "colon") { take(); a = { t: "span", a, b: called() }; }
+    return a;
+  }
+  function called() {
+    let a = primary();
+    for (;;) {
+      if (peek()?.type === "hash") { take(); a = { t: "spill", a }; }
+      else if (peek()?.type === "lp" && !apart.has(peek()) && ["fn", "call", "group", "name"].includes(a.t)) { take(); a = { t: "call", f: a, args: argList() }; }
+      else return a.t === "group" ? a.a : a;
+    }
+  }
+  function argList() {
+    const args = [];
+    if (peek()?.type === "rp") { take(); return args; }
+    for (;;) {
+      if (peek()?.type === "comma" || peek()?.type === "rp") args.push({ t: "blank" });
+      else args.push(compare());
+      const n = take();
+      if (!n) throw new ParseError("missing )");
+      if (n.type === "rp") return args;
+      if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
+    }
   }
   function primary() {
     const t = take();
@@ -236,20 +275,20 @@ export function parse(text) {
     if (t.type === "name") return { t: "name", name: t.name };
     if (t.type === "fn") {
       expect("lp");
-      const args = [];
-      if (peek()?.type === "rp") { take(); return { t: "fn", name: t.name, args }; }
-      for (;;) {
-        if (peek()?.type === "comma") args.push({ t: "blank" });
-        else if (peek()?.type === "rp") args.push({ t: "blank" });
-        else args.push(compare());
-        const n = take();
-        if (!n) throw new ParseError("missing )");
-        if (n.type === "rp") break;
-        if (n.type !== "comma") throw new ParseError(`unexpected ${n.text}`);
-      }
-      return { t: "fn", name: t.name, args };
+      return { t: "fn", name: t.name, args: argList() };
     }
-    if (t.type === "lp") { const e = compare(); expect("rp"); return e; }
+    if (t.type === "lp") {
+      const e = compare();
+      if (peek()?.type !== "comma") { expect("rp"); return { t: "group", a: e }; }
+      const list = [e];
+      while (peek()?.type === "comma") { take(); list.push(compare()); }
+      expect("rp");
+      if (!list.every(isRef)) throw new ParseError("unexpected ,");
+      return { t: "union", list };
+    }
+    if (isOp(t, "@")) return { t: "one", a: called() };
+    // an argument a LAMBDA can do without: [name]
+    if (t.text === "[" && peek()?.type === "name" && toks[p + 1]?.text === "]") { const n = take(); take(); return { t: "name", name: n.name, opt: true }; }
     if (t.type === "lb") {
       const rows = [[]];
       for (;;) {

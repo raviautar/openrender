@@ -14,15 +14,25 @@
 // ranges through buckets of 256 rows per column, tall and wide ranges in their own lists), orders those formulas so
 // each comes after what it reads (an explicit stack, no recursion), marks loops #CYCLE! and evaluates each once.
 // A formula that gives an array spills it into the cells right and below, unless one of them holds something: then
-// it shows #SPILL!. Cells that read spilled values are worked out again in a second pass.
+// it shows #SPILL!. Cells that read spilled values are worked out again in a second pass, and so are formulas whose
+// cells are only known once they run (INDIRECT, OFFSET, A1:INDEX(...)): what they read is written down as they read it.
+//
+// Nothing a formula says can hang the page or the server. A formula has so many STEPS to take (an item made or a part
+// worked out is one, a cell read a quarter), all of them together ALL_STEPS; past that it shows #ERROR!. Calls of a LAMBDA go DEPTH deep,
+// then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick } from "./sheet-funcs.js";
+import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
+import { filteredRows } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
-const VOLATILE = new Set(["TODAY", "NOW"]);
+const MOST = 1e8, FEW_STEPS = 1e4, DEPTH = 200;
+// A formula out of steps, or a server out of time: no function may take it for an error of its own.
+class Stop extends Error {}
+// Functions that ask where a reference is, not what is in it: =ROW(A5) in A5 is no loop.
+const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS", "ISREF", "SHEET", "FORMULATEXT", "ISFORMULA"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
 const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
 // the arguments a result's format comes from, where not all count
@@ -31,10 +41,19 @@ const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
 const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
   XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0) };
 
-// opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
+// opts.steps: how many steps all formulas together may take. opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
   const until = opts.until || 0;
-  const inTime = () => { if (until && Date.now() > until) throw new Error("the sheet takes too long to work out"); };
+  const inTime = () => { if (until && Date.now() > until) throw new Stop("the sheet takes too long to work out"); };
+  const ALL_STEPS = opts.steps || MOST, STEPS = ALL_STEPS / 5;
+  let left = STEPS, all = ALL_STEPS, since = 0, depth = 0;
+  function step(n = 1) {
+    left -= n;
+    if (left < 0) throw new Stop();
+    if (until && (since += n) > 1e5) { since = 0; inTime(); }
+  }
+  // The steps of one formula: fewer once the sheet as a whole has had its share.
+  function begin() { left = all > 0 ? STEPS : FEW_STEPS; depth = 0; return left; }
   const sheets = new Map();          // sid -> S
   let byName = new Map();            // lower name -> sid
   let names = new Map();             // lower name -> {sid, r1, c1, r2, c2} | null
@@ -45,13 +64,18 @@ export function createEngine(model, opts = {}) {
   function newSheet(id, name) {
     return { id, name, cells: new Map(), maxR: -1, maxC: -1, spills: new Map(), anchors: new Set(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set() };
   }
+  let vols = new Set();              // the formulas worked out on every change
+  let mix = null;                    // what RAND goes by: the content of the book, as a number
+  let hides = new Map();             // sid -> the rows its filters hide, while SUBTOTAL asks
 
   function loadNames() {
     byName = new Map();
     for (const s of model.book?.sheets || []) byName.set(String(s.name).toLowerCase(), s.id);
     names = new Map();
-    for (const [n, ref] of Object.entries(model.book?.names || {})) names.set(n.toLowerCase(), resolveRangeText(String(ref)));
+    for (const [n, ref] of Object.entries(model.book?.names || {})) names.set(n.toLowerCase(), String(ref).startsWith("=") ? namedFormula(String(ref)) : resolveRangeText(String(ref)));
   }
+  // A name that stands for a formula: {ast}
+  function namedFormula(text) { try { return { ast: parse(text) }; } catch { return null; } }
   function resolveRangeText(t) {
     const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(t.trim());
     const sheetName = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : null;
@@ -63,6 +87,7 @@ export function createEngine(model, opts = {}) {
 
   function rebuild() {
     sheets.clear();
+    vols = new Set(); mix = null;
     loadNames();
     for (const s of model.book?.sheets || []) sheets.set(s.id, newSheet(s.id, s.name));
     const all = [];
@@ -85,7 +110,7 @@ export function createEngine(model, opts = {}) {
   function grow(S, r, c) { if (r > S.maxR) S.maxR = r; if (c > S.maxC) S.maxC = c; }
 
   function makeRec(S, r, c, raw) {
-    const rec = { sid: S.id, r, c, key: KEY(r, c), raw, f: null, ast: null, deps: [], v: null, arr: null, area: null, want: null, cyc: false, vol: false, lit: null };
+    const rec = { sid: S.id, r, c, key: KEY(r, c), raw, f: null, ast: null, deps: [], v: null, arr: null, area: null, want: null, cyc: false, vol: false, dyn: null, costs: 0, lit: null };
     if (typeof raw.f === "string" && raw.f.startsWith("=") && raw.f.length > 1) {
       rec.f = raw.f;
       try { rec.ast = parse(raw.f); } catch { rec.ast = null; }
@@ -97,7 +122,7 @@ export function createEngine(model, opts = {}) {
 
   // the cells a reference or a name stands for, or null
   function areaOf(n, rec) {
-    if (n.t === "name") { const g = names.get(n.name.toLowerCase()); return g ? { ...g } : null; }
+    if (n.t === "name") { const g = names.get(n.name.toLowerCase()); return g && !g.ast ? { ...g } : null; }
     if (n.t !== "ref" && n.t !== "range") return null;
     const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
     if (!sid) return null;
@@ -105,34 +130,66 @@ export function createEngine(model, opts = {}) {
   }
 
   function depsOf(rec) {
-    const out = [];
-    let vol = false, named = false;
+    const out = [], seen = new Set();
+    let vol = false, named = false, loose = false;
     const walk = (n) => {
       if (!n) return;
-      if (n.t === "ref" || n.t === "range" || n.t === "name") {
-        const g = areaOf(n, rec);
-        if (n.t === "name") named = true;
-        if (g) out.push(g);
-      } else if (n.t === "fn") {
-        if (VOLATILE.has(n.name)) vol = true;
-        if ((n.name === "SUMIF" || n.name === "AVERAGEIF") && n.args[2]) {
-          // it adds as many cells as it tests, counted from the first cell of sum_range
-          const like = areaOf(n.args[0], rec), g = areaOf(n.args[2], rec);
-          if (like && g) out.push({ ...g, r2: Math.min(MAX_ROWS - 1, g.r1 + like.r2 - like.r1), c2: Math.min(MAX_COLS - 1, g.c1 + like.c2 - like.c1) });
+      switch (n.t) {
+        case "name": {
+          named = true;
+          const is = names.get(n.name.toLowerCase());
+          if (is?.ast) { if (!seen.has(is)) { seen.add(is); walk(is.ast); } return; }
         }
-        n.args.forEach(walk);
-      } else if (n.t === "bin") { walk(n.a); walk(n.b); }
-      else if (n.t === "neg" || n.t === "pct") walk(n.a);
+        // falls through
+        case "ref": case "range": { const g = areaOf(n, rec); if (g) out.push(g); return; }
+        case "fn": {
+          const f = FUNCS[n.name];
+          if (f?.volatile) vol = true;
+          if (!f) { const is = names.get(n.name.toLowerCase()); if (is?.ast && !seen.has(is)) { seen.add(is); walk(is.ast); } }
+          if ((n.name === "SUMIF" || n.name === "AVERAGEIF") && n.args[2]) {
+            // it adds as many cells as it tests, counted from the first cell of sum_range
+            const like = areaOf(n.args[0], rec), g = areaOf(n.args[2], rec);
+            if (like && g) out.push({ ...g, r2: Math.min(MAX_ROWS - 1, g.r1 + like.r2 - like.r1), c2: Math.min(MAX_COLS - 1, g.c1 + like.c2 - like.c1) });
+          }
+          n.args.forEach((a, i) => {
+            if (i === 0 && (a.t === "ref" || a.t === "range" || a.t === "name") && (PLACE_FNS.has(n.name) || n.name === "INDEX")) {
+              const g = areaOf(a, rec);
+              // only where it is counts, or (INDEX over a range with the formula in it) the one cell it picks, written down as it is read
+              if (g && g.sid === rec.sid && rec.r >= g.r1 && rec.r <= g.r2 && rec.c >= g.c1 && rec.c <= g.c2) { loose = true; return; }
+            }
+            walk(a);
+          });
+          return;
+        }
+        case "bin": case "cross": walk(n.a); walk(n.b); return;
+        case "span": loose = true; walk(n.a); walk(n.b); return;
+        case "neg": case "pct": case "spill": walk(n.a); return;
+        case "one": { const g = areaOf(n.a, rec); if (g) { const at = inLine(g, rec); if (at) out.push({ sid: g.sid, r1: at.r, c1: at.c, r2: at.r, c2: at.c }); } else walk(n.a); return; }
+        case "call": walk(n.f); n.args.forEach(walk); return;
+        case "union": n.list.forEach(walk); return;
+      }
     };
     walk(rec.ast);
     rec.vol = vol;
     rec.named = named;
+    rec.loose = loose;
     return out;
+  }
+  // The one cell of a range in line with a formula: in its row of a column, in its column of a row.
+  function inLine(g, at) {
+    if (g.r1 === g.r2 && g.c1 === g.c2) return { r: g.r1, c: g.c1 };
+    if (g.c1 === g.c2 && at.r >= g.r1 && at.r <= g.r2) return { r: at.r, c: g.c1 };
+    if (g.r1 === g.r2 && at.c >= g.c1 && at.c <= g.c2) return { r: g.r1, c: at.c };
+    return null;
   }
 
   function register(rec) {
-    rec.deps = depsOf(rec);
-    for (const d of rec.deps) {
+    try { rec.deps = depsOf(rec); } catch { rec.ast = null; rec.deps = []; }      // brackets thousands deep
+    if (rec.vol) vols.add(rec);
+    enter(rec, rec.deps);
+  }
+  function enter(rec, deps) {
+    for (const d of deps) {
       const S = sheets.get(d.sid);
       if (!S) continue;
       const entry = { r1: d.r1, c1: d.c1, r2: d.r2, c2: d.c2, rec };
@@ -161,7 +218,13 @@ export function createEngine(model, opts = {}) {
   }
 
   function unregister(rec) {
-    for (const d of rec.deps) {
+    vols.delete(rec);
+    const deps = [...rec.deps, ...(rec.dyn || [])];
+    rec.deps = []; rec.dyn = null;
+    leave(rec, deps);
+  }
+  function leave(rec, deps) {
+    for (const d of deps) {
       const S = sheets.get(d.sid);
       if (!S) continue;
       if (d.kind === "single") S.single.get(KEY(d.r1, d.c1))?.delete(rec);
@@ -169,7 +232,8 @@ export function createEngine(model, opts = {}) {
       else if (d.kind === "tall") for (let c = d.c1; c <= d.c2; c++) S.tall.get(c)?.delete(d.entry);
       else if (d.kind === "block") for (let c = d.c1; c <= d.c2; c++) for (let b = d.r1 >> 8; b <= d.r2 >> 8; b++) S.blocks.get(c * 4200 + b)?.delete(d.entry);
     }
-    rec.deps = [];
+    // a cell named on its own as well is still read
+    for (const d of [...rec.deps, ...(rec.dyn || [])]) if (d.kind === "single" && !deps.includes(d)) sheets.get(d.sid)?.single.get(KEY(d.r1, d.c1))?.add(rec);
   }
 
   function readersOf(sid, r, c, out) {
@@ -203,6 +267,7 @@ export function createEngine(model, opts = {}) {
     let { r1, c1, r2, c2 } = ref;
     if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.min(r2, Math.max(r1, S.maxR));
     if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.min(c2, Math.max(c1, S.maxC));
+    step((r2 - r1 + 1) * (c2 - c1 + 1) / 4);
     const out = new Array(r2 - r1 + 1);
     for (let r = r1; r <= r2; r++) {
       const row = new Array(c2 - c1 + 1);
@@ -212,20 +277,88 @@ export function createEngine(model, opts = {}) {
     return out;
   }
 
+  let reading = null;        // the cells the formula at work reads that its text does not show
   const X = {
-    read,
-    step() {}, rand: Math.random, hidden: () => 0, formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
+    read, step,
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
     here: { sheet: null, r: 0, c: 0 },
     // the number format of a column's data (below its header), for what a pivot table adds up
     fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }),
+    // a cell's own format
+    fmtOf: (sid, r, c) => fmtOf(sid, r, c),
+    formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
+    // a reference worked out, not written: what is in it is read from now on
+    uses(ref) { if (reading) reading.push({ sid: ref.sheet, r1: ref.r1, c1: ref.c1, r2: ref.r2, c2: ref.c2 }); return ref; },
+    sheets: () => (model.book?.sheets || []).map((s) => ({ id: s.id, name: s.name })),
+    // a reference or a name as text -> Ref, or null
+    refOf(text, sid) {
+      const t = String(text).trim(), hash = t.endsWith("#"), is = names.get(t.toLowerCase());
+      if (is) return is.ast ? null : new Ref(is.sid, is.r1, is.c1, is.r2, is.c2);
+      const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(t), own = m ? byName.get((m[1] != null ? m[1].replace(/''/g, "'") : m[2]).toLowerCase()) : sid;
+      const g = own && parseRange((m ? m[3] : t).replace(/#$/, ""));
+      return g ? (hash ? spillOf(new Ref(own, g.r1, g.c1)) : new Ref(own, g.r1, g.c1, g.r2, g.c2)) : null;
+    },
+    // 0 shown, 1 hidden by a filter everyone sees, 2 hidden by hand or in a closed group
+    hidden(sid, r) {
+      if (model.sheets?.[sid]?.rows?.[r + 1]?.hidden) return 2;
+      let set = hides.get(sid);
+      if (!set) { hides.set(sid, (set = new Set())); const is = filterHides(sid); hides.set(sid, (set = is)); }
+      return set.has(r) ? 1 : 0;
+    },
+    rand,
+    call,
   };
+  const filterHides = (sid) => { const S = model.sheets?.[sid]; return S?.tables?.some((t) => t.filters || t.query) ? filteredRows(S, sid, show) : new Set(); };
+
+  // Random numbers made from what the book holds: new ones with every change, and the same on the page and the server.
+  let roll = 0;
+  function rand() {
+    if (mix == null) {
+      mix = 0x9e3779b9;
+      for (const S of sheets.values()) for (const rec of S.cells.values()) {
+        const t = rec.f || String(rec.lit);
+        let h = rec.key ^ 0x85ebca6b;
+        for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
+        mix = (mix + Math.imul(h ^ (h >>> 13), 0xc2b2ae35)) | 0;
+      }
+    }
+    let h = Math.imul(mix ^ KEY(X.here.r, X.here.c), 0x9e3779b1) ^ Math.imul(++roll, 0x85ebca77);
+    for (let i = 0; i < String(X.here.sheet).length; i++) h = Math.imul(h ^ X.here.sheet.charCodeAt(i), 0x01000193);
+    const next = () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return (t ^ (t >>> 14)) >>> 0; };
+    return (next() * 2 ** 21 + (next() >>> 11)) / 2 ** 53;
+  }
+
+  // What the formula in a cell spills, or the cell alone.
+  function spillOf(ref) {
+    const rec = sheets.get(ref.sheet)?.cells.get(KEY(ref.r1, ref.c1));
+    return rec?.area ? new Ref(ref.sheet, ref.r1, ref.c1, rec.area.r2, rec.area.c2) : null;
+  }
+
+  // A Lambda with its arguments put in.
+  function call(fn, args) {
+    if (isErr(fn)) return fn;
+    if (!(fn instanceof Lambda) || fn === OMITTED) return E.VALUE;
+    step(10);
+    if (fn.native) { const [min, max] = argRange(FUNCS[fn.native]); return args.length < min || args.length > max ? E.VALUE : run(fn.native, args); }
+    if (args.length > fn.params.length || fn.params.slice(args.length).some((p) => !p.opt)) return E.VALUE;
+    if (depth >= DEPTH) return E.NUM;
+    let scope = fn.scope;
+    fn.params.forEach((p, i) => { scope = { name: p.name, value: i < args.length ? args[i] : OMITTED, up: scope }; });
+    depth++;
+    try { return ev(fn.body, fn.rec, scope); } finally { depth--; }
+  }
+  function run(name, args) {
+    try { return FUNCS[name].fn(args, X); } catch (e) { if (e instanceof Stop || e instanceof RangeError) throw e; return E.VALUE; }
+  }
+  const held = (scope, name) => { for (let s = scope; s; s = s.up) if (s.name === name) return s; return null; };
 
   // ---------- evaluating
 
-  function ev(n, rec) {
+  // scope: the names LET and LAMBDA made, the last one first: {name, value, up}
+  function ev(n, rec, scope = null) {
+    step();
     switch (n.t) {
       case "num": case "str": case "bool": return n.v;
       case "err": return err(n.v);
@@ -236,23 +369,71 @@ export function createEngine(model, opts = {}) {
         return n.t === "ref" ? new Ref(sid, n.r, n.c) : new Ref(sid, n.r1, n.c1, n.r2, n.c2);
       }
       case "name": {
-        const g = names.get(n.name.toLowerCase());
-        if (!g) return E.NAME;
-        return new Ref(g.sid, g.r1, g.c1, g.r2, g.c2);
+        const low = n.name.toLowerCase(), own = held(scope, low);
+        if (own) return own.value === OMITTED ? null : own.value;
+        const g = names.get(low);
+        if (!g) return FUNCS[n.name.toUpperCase()] ? new Lambda(null, null, null, null, n.name.toUpperCase()) : E.NAME;
+        if (!g.ast) return new Ref(g.sid, g.r1, g.c1, g.r2, g.c2);
+        if (depth >= DEPTH) return E.NUM;
+        depth++;
+        try { return ev(g.ast, rec); } finally { depth--; }
       }
       case "arr": return n.rows.map((row) => row.map((x) => ev(x, rec)));
-      case "neg": return unary(ev(n.a, rec), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : -x; });
-      case "pct": return unary(ev(n.a, rec), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : x / 100; });
-      case "bin": return binary(n.op, ev(n.a, rec), ev(n.b, rec));
+      case "neg": return unary(ev(n.a, rec, scope), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : -x; });
+      case "pct": return unary(ev(n.a, rec, scope), (v) => { const x = toNum(v, X.locale); return isErr(x) ? x : x / 100; });
+      case "bin": return binary(n.op, ev(n.a, rec, scope), ev(n.b, rec, scope));
       case "fn": {
-        const f = FUNCS[n.name];
-        if (!f) return E.NAME;
-        const args = n.args.map((a) => (a.t === "blank" ? null : ev(a, rec)));
-        try { return f.fn(args, X); } catch { return E.VALUE; }
+        const own = held(scope, n.name.toLowerCase()), f = own ? null : FUNCS[n.name];
+        const get = (a) => (a.t === "blank" ? null : ev(a, rec, scope));
+        if (!f) { const g = own ? own.value : names.get(n.name.toLowerCase()); return !g ? E.NAME : call(own ? g : g.ast ? ev(g.ast, rec) : E.NAME, n.args.map(get)); }
+        const [min, max] = argRange(f);
+        if (n.args.length < min || n.args.length > max) return E.VALUE;
+        if (n.name === "LET") return letIn(n, rec, scope);
+        if (n.name === "LAMBDA") {
+          const params = n.args.slice(0, -1);
+          if (params.some((p) => p.t !== "name")) return E.VALUE;
+          const list = params.map((p) => ({ name: p.name.toLowerCase(), opt: !!p.opt }));
+          return new Set(list.map((p) => p.name)).size < list.length ? E.VALUE : new Lambda(list, n.args.at(-1), scope, rec);
+        }
+        if (n.name === "ISOMITTED") return n.args[0].t === "name" && held(scope, n.args[0].name.toLowerCase())?.value === OMITTED;
+        return run(n.name, f.lazy ? n.args.map((a) => ({ node: a, get: () => get(a) })) : n.args.map(get));
+      }
+      case "call": return call(ev(n.f, rec, scope), n.args.map((a) => (a.t === "blank" ? null : ev(a, rec, scope))));
+      case "spill": { const a = ev(n.a, rec, scope); return isRef(a) && a.single ? spillOf(a) || E.REF : isErr(a) ? a : E.REF; }
+      case "one": {
+        const a = ev(n.a, rec, scope);
+        if (!isRef(a)) return Array.isArray(a) ? a[0]?.[0] ?? null : a;
+        const at = inLine(a, X.here);
+        return at ? new Ref(a.sheet, at.r, at.c) : E.VALUE;
+      }
+      case "span": case "cross": {
+        const a = ev(n.a, rec, scope), b = ev(n.b, rec, scope);
+        if (isErr(a) || isErr(b)) return isErr(a) ? a : b;
+        if (!isRef(a) || !isRef(b) || a.sheet !== b.sheet) return E.VALUE;
+        if (n.t === "span") return X.uses(new Ref(a.sheet, Math.min(a.r1, b.r1), Math.min(a.c1, b.c1), Math.max(a.r2, b.r2), Math.max(a.c2, b.c2)));
+        const g = [Math.max(a.r1, b.r1), Math.max(a.c1, b.c1), Math.min(a.r2, b.r2), Math.min(a.c2, b.c2)];
+        return g[0] > g[2] || g[1] > g[3] ? E.NULL : new Ref(a.sheet, ...g);
+      }
+      case "union": {
+        // all their cells under each other
+        const out = [];
+        for (const x of n.list) { const a = ev(x, rec, scope); if (isErr(a)) return a; for (const row of asRows(a)) for (const v of row) out.push([v]); }
+        out.areas = n.list.length;
+        return out;
       }
     }
     return E.ERROR;
   }
+
+  function letIn(n, rec, scope) {
+    if (n.args.length % 2 === 0) return E.VALUE;
+    for (let i = 0; i + 1 < n.args.length; i += 2) {
+      if (n.args[i].t !== "name") return E.NAME;
+      scope = { name: n.args[i].name.toLowerCase(), value: n.args[i + 1].t === "blank" ? null : ev(n.args[i + 1], rec, scope), up: scope };
+    }
+    return n.args.at(-1).t === "blank" ? null : ev(n.args.at(-1), rec, scope);
+  }
+  const asRows = (v) => (isRef(v) ? read(v) : Array.isArray(v) ? v : [[v]]);
 
   const asOperand = (v) => (isRef(v) ? (v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v)) : v);
   function unary(v, fn) {
@@ -264,7 +445,7 @@ export function createEngine(model, opts = {}) {
   function op(o, x, y) {
     if (isErr(x)) return x;
     if (isErr(y)) return y;
-    if (o === "&") return toStr(x, X.locale) + toStr(y, X.locale);
+    if (o === "&") return longest(toStr(x, X.locale) + toStr(y, X.locale));
     if (o === "=" || o === "<>" || o === "<" || o === ">" || o === "<=" || o === ">=") {
       const k = sameNumber(x, y) ? 0 : compareValues(x, y);
       return o === "=" ? k === 0 : o === "<>" ? k !== 0 : o === "<" ? k < 0 : o === ">" ? k > 0 : o === "<=" ? k <= 0 : k >= 0;
@@ -284,6 +465,7 @@ export function createEngine(model, opts = {}) {
     const ax = Array.isArray(x), ay = Array.isArray(y);
     if (!ax && !ay) return op(o, x, y);
     const R = Math.max(ax ? x.length : 1, ay ? y.length : 1), C = Math.max(ax ? x[0]?.length || 0 : 1, ay ? y[0]?.length || 0 : 1);
+    step(R * C);
     const out = [];
     for (let r = 0; r < R; r++) { const row = []; for (let c = 0; c < C; c++) row.push(op(o, ax ? pick(x, r, c) : x, ay ? pick(y, r, c) : y)); out.push(row); }
     return out;
@@ -294,25 +476,53 @@ export function createEngine(model, opts = {}) {
     if (isRef(v)) v = v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v);
     if (Array.isArray(v)) {
       const meta = v.meta;
-      v = v.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : Array.isArray(x) ? E.VALUE : x)));
-      if (!v.length || !v[0].length) return { v: E.VALUE };
+      v = v.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.CALC) : Array.isArray(x) || x instanceof Lambda ? E.CALC : x)));
+      if (!v.length || !v[0].length) return { v: E.CALC };
       if (v.length === 1 && v[0].length === 1) return { v: v[0][0] ?? 0 };
       if (meta) v.meta = meta;
       return { v: v[0][0] ?? 0, arr: v };
     }
     if (v == null) return { v: 0 };
+    if (v instanceof Lambda) return { v: v.native ? E.NAME : E.CALC };
     if (typeof v === "number" && !Number.isFinite(v)) return { v: E.NUM };
     return { v };
   }
 
+  // A formula worked out, whatever it does: out of steps is #ERROR!, too deep in itself #NUM!.
+  function workOut(ast, rec, uses = null) {
+    const had = begin(), was = reading;
+    X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
+    reading = uses; roll = 0;
+    try { return result(ev(ast, rec)); } catch (e) {
+      if (e instanceof Stop && left >= 0) throw e;         // the server's own time
+      return { v: e instanceof Stop ? E.ERROR : e instanceof RangeError ? E.NUM : E.VALUE };
+    } finally { reading = was; all -= had - Math.max(0, left); }
+  }
+  // The cells it turned out to read, when its text does not show them: it is worked out again when they change, and
+  // once more now when they were not settled yet.
+  let again = new Set();
+  function learn(rec, uses) {
+    const inside = (a, b) => a.sid === b.sid && a.r1 >= b.r1 && a.r2 <= b.r2 && a.c1 >= b.c1 && a.c2 <= b.c2;
+    const list = [];
+    for (const u of uses) if (!rec.deps.some((d) => inside(u, d)) && !list.some((d) => inside(u, d)) && list.length < 5000) list.push(u);
+    const old = rec.dyn || [];
+    if (list.length === old.length && list.every((u, i) => inside(u, old[i]) && inside(old[i], u))) return;
+    rec.dyn = null;
+    leave(rec, old);
+    rec.dyn = list;
+    enter(rec, list);
+    if (unsettled(list, rec)) again.add(rec);
+  }
+  let working = new Set();           // the formulas of this pass
+  function unsettled(deps, rec) { return precedents({ deps, sid: rec.sid, r: rec.r, c: rec.c }, working, rec).length > 0; }
+
   // Evaluate one formula; returns the cells whose shown value changed through its spill.
   function evaluate(rec, changed) {
     const S = sheets.get(rec.sid);
-    X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
     let out;
     if (rec.cyc) out = { v: E.CYCLE };
     else if (!rec.ast) out = { v: E.ERROR };
-    else out = result(ev(rec.ast, rec));
+    else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); }
     const old = rec.area;
     const oldArr = rec.arr;
     // take back the old spill
@@ -349,9 +559,9 @@ export function createEngine(model, opts = {}) {
 
   // ---------- recalculating
 
-  function precedents(rec, dirty) {
+  function precedents(rec, dirty, self = rec) {
     const out = [];
-    for (const d of rec.deps) {
+    for (const d of rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps) {
       const S = sheets.get(d.sid);
       if (!S) continue;
       const area = (d.r2 - d.r1 + 1) * (d.c2 - d.c1 + 1);
@@ -365,7 +575,7 @@ export function createEngine(model, opts = {}) {
         for (const p of dirty) if (p.sid === d.sid && p.r >= d.r1 && p.r <= d.r2 && p.c >= d.c1 && p.c <= d.c2) out.push(p);
       }
       for (const a of S.anchors) {
-        if (!dirty.has(a) || a === rec) continue;
+        if (!dirty.has(a) || a === self) continue;
         const g = a.area || a.want;
         if (g && a.r <= d.r2 && g.r2 >= d.r1 && a.c <= d.c2 && g.c2 >= d.c1) out.push(a);
       }
@@ -400,7 +610,10 @@ export function createEngine(model, opts = {}) {
 
   // dirty: formula cells to work out; positions: [sid, r, c] whose values changed.
   function recalc(dirty, positions) {
-    for (let pass = 0; pass < 32; pass++) {
+    all = ALL_STEPS;
+    hides = new Map();
+    let forced = new Set();
+    for (let pass = 0; pass < 40; pass++) {
       const queue = positions.slice();
       for (const rec of dirty) queue.push([rec.sid, rec.r, rec.c]);
       for (let i = 0; i < queue.length; i++) {
@@ -419,12 +632,26 @@ export function createEngine(model, opts = {}) {
           if (g) for (let rr = rec.r; rr <= g.r2; rr++) for (let cc = rec.c; cc <= g.c2; cc++) if (rr !== rec.r || cc !== rec.c) queue.push([rec.sid, rr, cc]);
         }
       }
-      for (const rec of dirty) rec.cyc = false;
+      for (const rec of dirty) {
+        // a loop through cells worked out, not written, may be gone: look again
+        if (rec.cyc && rec.dyn?.length && pass === 0) { const old = rec.dyn; rec.dyn = null; leave(rec, old); }
+        rec.cyc = forced.has(rec);
+      }
       const changed = [];
+      again = new Set();
+      working = dirty;
       for (const rec of order(dirty)) { inTime(); evaluate(rec, changed); }
-      if (!changed.length) return;
       positions = changed;
-      dirty = new Set();
+      dirty = again;
+      // still another answer each time: it goes round
+      if (pass >= 30) for (const rec of dirty) forced.add(rec);
+      if (!changed.length && !dirty.size) {
+        // SUBTOTAL went by the rows filters hid before their own cells were worked out
+        let moved = false;
+        for (const [sid, was] of hides) { const is = filterHides(sid); if (is.size !== was.size || [...is].some((r) => !was.has(r))) { hides.set(sid, is); moved = true; } }
+        if (!moved || pass > 8) return;
+        dirty = new Set([...vols].filter((rec) => /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(rec.f)));
+      }
     }
   }
 
@@ -433,6 +660,7 @@ export function createEngine(model, opts = {}) {
   function touch(sid, list) {
     const S = sheets.get(sid);
     if (!S) return rebuild();
+    mix = null;
     const cells = model.sheets?.[sid]?.cells || {};
     const dirty = new Set(), positions = [];
     for (const a of list) {
@@ -458,7 +686,7 @@ export function createEngine(model, opts = {}) {
       }
       positions.push([sid, p.r, p.c]);
     }
-    for (const S2 of sheets.values()) for (const rec of S2.cells.values()) if (rec.vol) dirty.add(rec);
+    for (const rec of vols) if (rec.costs < 1e6) dirty.add(rec);      // a heavy one waits for its own cells, or tick()
     recalc(dirty, positions);
   }
 
@@ -505,6 +733,9 @@ export function createEngine(model, opts = {}) {
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
+      const shows = FUNCS[n.name]?.shows;
+      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "currency" ? first(n.args) || "#,##0.00" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${loc(X.locale).date} h:mm AM/PM` : loc(X.locale).date;
+      if (shows) return first(shows.map((i) => n.args[i]));
       if (DATE_FNS.has(n.name)) return loc(X.locale).date;
       if (n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
       if (n.name === "MOD") { const f = of(n.args[0]); return dateKind(f) === "time" ? f : null; }      // a shift past midnight: MOD(end-start,1)
@@ -574,28 +805,18 @@ export function createEngine(model, opts = {}) {
     return S ? { rows: S.maxR + 1, cols: S.maxC + 1 } : { rows: 0, cols: 0 };
   }
 
-  // Work out one formula without keeping it (a conditional format's rule, say).
-  function evalText(text, sid, r = 0, c = 0) {
-    try {
-      const ast = parse(text.startsWith("=") ? text : "=" + text);
-      X.here = { sheet: sid, r, c };
-      return result(ev(ast, { sid, r, c })).v;
-    } catch { return E.ERROR; }
-  }
-
-  // The same, whole: the rows of an array, else the value.
-  function evalAll(text, sid, r = 0, c = 0) {
-    try {
-      const ast = parse(text.startsWith("=") ? text : "=" + text);
-      X.here = { sheet: sid, r, c };
-      const out = result(ev(ast, { sid, r, c }));
-      return out.arr || out.v;
-    } catch { return E.ERROR; }
+  // Work out one formula without keeping it (a conditional format's rule, say); whole: all the rows of an array.
+  function evalText(text, sid, r = 0, c = 0, whole = false) {
+    let ast;
+    try { ast = parse(text.startsWith("=") ? text : "=" + text); } catch { return E.ERROR; }
+    all = Math.max(all, STEPS);
+    const out = workOut(ast, { sid, r, c });
+    return whole ? out.arr || out.v : out.v;
   }
 
   rebuild();
   return {
-    rebuild, touch, show, bounds, evalText, evalAll, fmtOf,
+    rebuild, touch, show, bounds, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
@@ -606,7 +827,9 @@ export function createEngine(model, opts = {}) {
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
     formulaCount() { let n = 0; for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.f) n++; return n; },
-    tick() { const d = new Set(); for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.vol) d.add(rec); if (d.size) recalc(d, []); },
+    // rows were hidden or a filter set: SUBTOTAL counts others now
+    relaid() { const d = new Set([...vols].filter((rec) => /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(rec.f))); if (d.size) recalc(d, []); },
+    tick() { if (vols.size) recalc(new Set(vols), []); },
     setClock(fn) { clock = fn; },
   };
 }
