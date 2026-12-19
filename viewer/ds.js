@@ -6,7 +6,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, MENU_ORDER, api, shownBottom } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import {
   parseTokens, compileCss, cleanName, colorIn, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -104,10 +104,7 @@ export async function startDs(A, ctx = {}) {
   left.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn ds-sections-btn" aria-haspopup="menu">${DI.book}<span>Sections</span>${icon("down", 12)}</button>`);
   right.insertAdjacentHTML("afterbegin", `<span class="split" id="ds-comments-split"><button type="button" class="icon-btn" id="ds-comments" aria-pressed="false" aria-label="Comments" data-tip="Comments" data-tip-pos="left">${icon("comment", 16)}</button><button type="button" class="icon-btn caret" id="ds-comments-more" aria-label="Comment options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="ds-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
-  $("#ds-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
-    label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-    onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
-  }))));
+  $("#ds-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   $(".ds-sections-btn").addEventListener("click", (e) => openMenu(e.currentTarget, navItems().map((s) => ({ label: s.label, onSelect: () => go(s.id) }))));
   $(".ds-ask", stage).addEventListener("click", () => ctx.chat?.()?.open("About this design system: "));
   try { if (sessionStorage.getItem(`oa-ds-noheader-${A.id}`) === "1") hideHeader(true); } catch {}

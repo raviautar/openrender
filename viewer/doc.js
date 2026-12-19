@@ -7,7 +7,7 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, MENU_ORDER } from "./ui.js";
+import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu } from "./ui.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, urlHref, bareUrl, slug } from "./doc-md.js";
 import { spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -613,11 +613,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- New ▾
 
-  $("#doc-new-btn").addEventListener("click", (e) => openMenu(e.currentTarget, MENU_ORDER.map((t) => ({
-    label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-    disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
-    onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
-  }))));
+  $("#doc-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
 
   // ---------- versions shown read-only
 

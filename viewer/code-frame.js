@@ -1,0 +1,307 @@
+// Inside a code render's sandboxed frame, before any of its code (lib/code-frame.mjs puts it there): tells the page
+// around it what happened (errors, what was blocked, links, files to save, scrolling) and draws the React component,
+// the SVG or the Mermaid diagram. It has no more rights than the render itself: the page treats every message as
+// coming from the render. A classic script with no imports.
+//
+// Messages are {or: 1, ch: "frame", type, ...} (parity/SEAM: the runtime bridge uses ch: "rt"); the page is the only
+// window listened to.
+(function () {
+  "use strict";
+  var R = window.__OPENRENDER_RENDER || {};
+  var host = window.parent;
+  var post = host.postMessage.bind(host);
+  var say = function (type, m) { var o = { or: 1, ch: "frame", type: type }; for (var k in m) o[k] = m[k]; try { post(o, "*"); } catch (e) { try { post({ or: 1, ch: "frame", type: type }, "*"); } catch (e2) {} } };
+  var str = function (v, n) { try { v = v == null ? "" : typeof v === "string" ? v : v instanceof Error ? String(v.message || v) : typeof v === "object" ? JSON.stringify(v) : String(v); } catch (e) { v = "(something that can't be shown)"; } return String(v).slice(0, n || 2000); };
+  var errors = 0;
+
+  // ---------- errors
+
+  var missing = [];        // names asked of a library that it doesn't have
+  var note = function (t) { if (missing.indexOf(t) < 0) missing.push(t); };
+  var REACT = {
+    31: "A plain object can't be shown as text. Show one of its fields, or turn it into text first.",
+    130: "One of the parts drawn is undefined: check how it is imported or exported.",
+    152: "The component returned nothing. Return some markup, or null.",
+    185: "The component sets its own state every time it draws, so it never stops. Move that into an event or an effect.",
+    300: "Fewer hooks ran than the time before: a hook sits after an early return or inside a condition.",
+    310: "More hooks ran than the time before: a hook sits after an early return or inside a condition.",
+    321: "A hook was called outside a component.",
+  };
+  function plain(msg) {
+    var m = /Minified React error #(\d+)/.exec(msg);
+    if (m) msg = REACT[m[1]] || "React stopped with its error " + m[1] + " (https://react.dev/errors/" + m[1] + ").";
+    if (m && m[1] === "130" && missing.length) msg = missing.slice(0, 3).join(" ") + " So part of the component is undefined.";
+    if (/'(local|session)Storage' property from 'Window'|access is denied for this document|The operation is insecure/i.test(msg)) msg = "localStorage and sessionStorage don't work in a render. Use window.storage to keep things between visits, or React state.";
+    return msg.replace(/^Uncaught\s+/, "");
+  }
+  function where(stack) {
+    var m = /\b(?:component\.[jt]sx|page\.html)[^\s:)]*:(\d+):(\d+)/.exec(stack || "");
+    // Compiling keeps a component's lines, not its columns.
+    return m ? { line: Number(m[1]), col: R.kind === "react" ? undefined : Number(m[2]) } : {};
+  }
+  function error(e) {
+    if (++errors > 20) return;
+    var stack = str(e.stack, 4000), at = e.line ? { line: e.line, col: e.col } : where(stack);
+    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col });
+  }
+  window.addEventListener("error", function (ev) {
+    var t = ev.target;
+    if (t && t !== window && t.tagName) {
+      var url = t.src || t.href || "";
+      if (t.tagName === "SCRIPT" && url) error({ kind: "load", message: "A script didn't load: " + str(url, 300) + (navigator.onLine === false ? " (you're offline)" : "") });
+      return;
+    }
+    var own = /\/run\/|component\.[jt]sx/.test(ev.filename || "");
+    error({ message: (ev.error && ev.error.message ? (ev.error.name && ev.error.name !== "Error" ? ev.error.name + ": " : "") + ev.error.message : ev.message), stack: ev.error && ev.error.stack, line: own && ev.lineno || undefined, col: own && R.kind !== "react" && ev.colno || undefined });
+  }, true);
+  window.addEventListener("unhandledrejection", function (ev) { var r = ev.reason; error({ kind: "promise", message: r && r.message ? r.message : str(r, 500), stack: r && r.stack }); });
+  // What the policy stopped: said once for each address.
+  var blocked = {};
+  document.addEventListener("securitypolicyviolation", function (ev) {
+    var d = ev.effectiveDirective || "", url = str(ev.blockedURI, 200), key = d + url;
+    if (blocked[key] || Object.keys(blocked).length > 12) return;
+    blocked[key] = 1;
+    var what = /^connect/.test(d) ? "asked the web for data" : /^img|^media/.test(d) ? "asked for a picture or video on the web" : /^script/.test(d) ? "asked for a script" : /^style|^font/.test(d) ? "asked for a style or a font" : /^frame/.test(d) ? "tried to show another page" : /^form/.test(d) ? "tried to send a form" : "asked for something";
+    var hint = /^img|^media/.test(d) ? " Put pictures in the code as data: addresses." : /^script|^style|^font/.test(d) ? " Scripts and styles load from cdnjs, jsdelivr, unpkg, jquery, tailwindcss and plot.ly only." : "";
+    say("error", { kind: "blocked", message: "The render " + what + (url ? ": " + url : "") + ". That's blocked." + hint });
+  });
+
+  // ---------- words that go nowhere in a sandbox
+
+  var quiet = function (name, answer) { return function (t) { say("error", { kind: "blocked", message: name + "() doesn't work in a render" + (t ? ": “" + str(t, 120) + "”" : "") + ". Show the question in the page itself." }); return answer; }; };
+  try { window.alert = quiet("alert"); window.confirm = quiet("confirm", false); window.prompt = quiet("prompt", null); window.print = quiet("print"); } catch (e) {}
+
+  // WebRTC talks to any address, and only Chrome and Edge let the server say no to it (lib/code-frame.mjs). Elsewhere,
+  // taking it away stops code that just uses it, not code that gets a fresh one from a frame of its own.
+  ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport", "RTCDtlsTransport"].forEach(function (k) { try { if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false }); } catch (e) {} });
+
+  // Copying goes through the page, which shows the person what was copied.
+  var copies = {}, nCopy = 0;
+  var copyText = function (t) {
+    return new Promise(function (ok, no) {
+      var id = "c" + (++nCopy);
+      copies[id] = function (yes) { delete copies[id]; if (yes) ok(); else no(new DOMException("Copying works right after a click.", "NotAllowedError")); };
+      setTimeout(function () { if (copies[id]) copies[id](false); }, 3000);
+      say("copy", { id: id, text: String(t) });
+    });
+  };
+  try {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText = copyText;
+      navigator.clipboard.write = function (items) {
+        var it = items && items[0];
+        if (!it || !it.types || it.types.indexOf("text/plain") < 0) return Promise.reject(new DOMException("A render can copy text only.", "NotAllowedError"));
+        return it.getType("text/plain").then(function (b) { return b.text ? b.text() : String(b); }).then(copyText);
+      };
+    }
+  } catch (e) {}
+
+  // ---------- links and files to save: the page asks the person first
+
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  function leave(a) {
+    var href = a.href && a.href.baseVal !== undefined ? a.href.baseVal : a.getAttribute("href") || "";
+    var file = a.hasAttribute("download") || /^(blob|data):/i.test(href);
+    if (file && /^(blob|data):/i.test(href)) {
+      var name = str(a.getAttribute("download"), 120);
+      // Asked for at once: code that makes a file takes its address back right after the click.
+      nativeFetch(href).then(function (r) { return r.blob(); }).then(function (b) { say("download", { name: name || "file", blob: b }); }, function () { error({ kind: "load", message: "The file to save couldn't be read." }); });
+      return true;
+    }
+    if (/^(https?:)?\/\//i.test(href) || /^mailto:/i.test(href)) { say("link", { url: str(/^\/\//.test(href) ? "https:" + href : href, 2000) }); return true; }
+    if (!href || /^#|^javascript:/i.test(href)) return false;
+    say("error", { kind: "blocked", message: "That link goes to another page (" + str(href, 100) + "), and a render is one page." });
+    return true;
+  }
+  window.addEventListener("click", function (ev) {
+    if (ev.defaultPrevented || ev.button > 0) return;
+    var a = ev.composedPath ? ev.composedPath().find(function (n) { return n.tagName && String(n.tagName).toLowerCase() === "a" && n.hasAttribute; }) : null;
+    if (a && leave(a)) ev.preventDefault();
+  });
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (this.isConnected || !leave(this)) click.call(this); };
+  window.open = function (u) { if (u) { var a = document.createElement("a"); a.setAttribute("href", String(u)); leave(a); } return null; };
+
+  // ---------- what the page asks: where a comment sits, zoom, a picture to save
+
+  function describe(el) {
+    if (!el || el === document.documentElement || el === document.body || el.id === "root" || el.id === "view") return "";
+    var t = String(el.tagName).toLowerCase(), words = str(el.getAttribute("aria-label") || el.alt || el.placeholder || el.innerText || el.textContent || "", 400).replace(/\s+/g, " ").trim();
+    var name = { a: "Link", button: "Button", img: "Picture", input: "Field", textarea: "Field", select: "Menu", h1: "Heading", h2: "Heading", h3: "Heading", p: "Text", span: "Text", li: "List item", td: "Cell", th: "Cell", svg: "Drawing", canvas: "Drawing", label: "Label", text: "Text" }[t] || "<" + t + ">";
+    return name + (words ? " “" + (words.length > 60 ? words.slice(0, 60) + "…" : words) + "”" : "");
+  }
+  var scroller = function () { return document.scrollingElement || document.documentElement; };
+  function scrolled() { var s = scroller(); say("scroll", P ? { x: -P.x, y: -P.y, z: P.z } : { x: s.scrollLeft, y: s.scrollTop, z: 1 }); }
+  var raf = 0;
+  window.addEventListener("scroll", function () { if (!raf) raf = requestAnimationFrame(function () { raf = 0; scrolled(); }); }, { passive: true, capture: true });
+  window.addEventListener("message", function (ev) {
+    var m = ev.data;
+    if (ev.source !== host || !m || m.or !== 1 || m.ch !== "frame") return;
+    if (m.type === "copied" && copies[m.id]) copies[m.id](m.ok === true);
+    if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
+    if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }
+    if (m.type === "anchor" && document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();
+    if (m.type === "zoom" && P) { if (m.fit) fit(); else zoom(m.to ? m.to / P.z : m.by); }
+    if (m.type === "export" && P) save(m.id, m.as);
+  });
+
+  // ---------- a React component
+
+  function react(code) {
+    var base = window.__orRequire;
+    if (!base) return error({ kind: "load", message: "React didn't load. Reload the render." });
+    var seen = {};
+    // The component's own require: a name a library doesn't have is noted, for the error it leads to.
+    var req = function (name) {
+      var lib = base(name);
+      if (!/^(lucide-react|recharts|@\/)/.test(name) || typeof Proxy !== "function" || !lib) return lib;
+      return seen[name] || (seen[name] = new Proxy(lib, { get: function (t, k) { if (typeof k === "string" && !(k in t) && !/^(__esModule|default|then|\$\$typeof|toJSON)$/.test(k)) note("“" + k + "” isn't in " + name + "."); return t[k]; } }));
+    };
+    try {
+      var React = base("react"), client = base("react-dom/client");
+      var module = { exports: {} };
+      (0, eval)("(function(require,module,exports){" + code.js + "\n})\n//# sourceURL=" + code.file)(req, module, module.exports);
+      var C = module.exports && module.exports.default !== undefined ? module.exports.default : module.exports;
+      if (!React.isValidElement(C) && typeof C !== "function" && !(C && C.$$typeof)) return error({ message: "The default export isn't a component. Write \"export default function App() { … }\"." });
+      var Guard = function (p) { React.Component.call(this, p); this.state = { broke: false }; };
+      Guard.prototype = Object.create(React.Component.prototype);
+      Guard.prototype.constructor = Guard;
+      Guard.getDerivedStateFromError = function () { return { broke: true }; };
+      Guard.prototype.componentDidCatch = function (e) { error({ message: (e && e.name && e.name !== "Error" ? e.name + ": " : "") + str(e), stack: e && e.stack }); };
+      Guard.prototype.render = function () { return this.state.broke ? null : this.props.children; };
+      client.createRoot(document.getElementById("root")).render(React.createElement(Guard, null, React.isValidElement(C) ? C : React.createElement(C)));
+    } catch (e) { error({ message: (e && e.name && e.name !== "Error" ? e.name + ": " : "") + str(e), stack: e && e.stack }); }
+    try { window.__orTailwind.start({ preflight: true }); } catch (e) { error({ kind: "load", message: "The Tailwind classes didn't load: " + str(e) }); }
+  }
+
+  // ---------- a picture: an SVG or a Mermaid diagram, moved and zoomed
+
+  var P = null, pic, svg;
+  function picture(o) {
+    var view = document.getElementById("view");
+    pic = document.getElementById("pic");
+    if (R.kind === "mermaid") return diagram(o.text, view);
+    var d = new DOMParser().parseFromString(o.text, "image/svg+xml"), bad = d.querySelector("parsererror");
+    var el = !bad && d.documentElement;
+    if (!el || String(el.localName).toLowerCase() !== "svg") {
+      // Not strict XML (an attribute without quotes, say): read as a browser reads it inside a page.
+      el = new DOMParser().parseFromString(o.text, "text/html").querySelector("svg");
+      if (!el) {
+        var said = bad ? str(bad.textContent, 400).replace(/\s+/g, " ") : "", at = /line (\d+) at column (\d+): (.*?)(?: Below is|$)/.exec(said);
+        return error({ kind: "compile", message: at ? at[3].trim() : "There is no <svg> in this code.", line: at ? Number(at[1]) : undefined, col: at ? Number(at[2]) : undefined });
+      }
+    }
+    show(document.importNode(el, true), view);
+  }
+  function diagram(text, view) {
+    var m = window.mermaid;
+    if (!m) return error({ kind: "load", message: "Mermaid didn't load. Reload the render." });
+    m.initialize({ startOnLoad: false, securityLevel: "strict", theme: R.dark ? "dark" : "default", fontFamily: "system-ui, sans-serif", suppressErrorRendering: true });
+    m.render("diagram", text).then(function (r) {
+      var el = new DOMParser().parseFromString(r.svg, "image/svg+xml").documentElement;
+      if (!el || el.localName !== "svg") el = new DOMParser().parseFromString(r.svg, "text/html").querySelector("svg");
+      show(document.importNode(el, true), view);
+    }).catch(function (e) {
+      var msg = str(e), line = /line (\d+)/i.exec(msg);
+      error({ kind: "compile", message: msg, line: line ? Number(line[1]) : undefined });
+      ready();
+    });
+  }
+  function show(el, view) {
+    svg = el;
+    var vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    var px = function (v) { return v && /^[\d.]+(px)?$/.test(v.trim()) ? parseFloat(v) : 0; };
+    var w = px(svg.getAttribute("width")), h = px(svg.getAttribute("height"));
+    var ok = vb.length === 4 && vb[2] > 0 && vb[3] > 0;
+    if (ok && w && !h) h = w * vb[3] / vb[2];
+    if (ok && h && !w) w = h * vb[2] / vb[3];
+    if (!w || !h) { w = ok ? vb[2] : 300; h = ok ? vb[3] : 150; }
+    if (!ok) svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    svg.style.maxWidth = "none";
+    pic.replaceChildren(svg);
+    P = { w: w, h: h, z: 1, x: 0, y: 0, fitted: true };
+    fit();
+    window.addEventListener("resize", function () { if (P.fitted) fit(); else place(); });
+    view.addEventListener("wheel", function (ev) {
+      ev.preventDefault();
+      var k = ev.deltaMode === 1 ? 16 : 1;
+      if (ev.ctrlKey || ev.metaKey) zoom(Math.exp(-Math.max(-60, Math.min(60, ev.deltaY * k)) / 100), ev.clientX, ev.clientY);
+      else { P.x -= ev.deltaX * k; P.y -= ev.deltaY * k; P.fitted = false; place(); }
+    }, { passive: false });
+    var down = new Map();
+    view.addEventListener("pointerdown", function (ev) { if (ev.button) return; down.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); try { view.setPointerCapture(ev.pointerId); } catch (e) {} view.classList.add("drag"); });
+    view.addEventListener("pointermove", function (ev) {
+      var p = down.get(ev.pointerId);
+      if (!p) return;
+      var dx = ev.clientX - p.x, dy = ev.clientY - p.y, all = Array.from(down.values());
+      if (all.length === 1) { P.x += dx; P.y += dy; P.fitted = false; place(); }
+      else if (all.length === 2) {
+        var q = all[0] === p ? all[1] : all[0], was = Math.hypot(p.x - q.x, p.y - q.y), now = Math.hypot(ev.clientX - q.x, ev.clientY - q.y);
+        P.x += dx / 2; P.y += dy / 2;
+        if (was > 0) zoom(now / was, (ev.clientX + q.x) / 2, (ev.clientY + q.y) / 2);
+      }
+      p.x = ev.clientX; p.y = ev.clientY;
+    });
+    var up = function (ev) { down.delete(ev.pointerId); if (!down.size) view.classList.remove("drag"); };
+    view.addEventListener("pointerup", up);
+    view.addEventListener("pointercancel", up);
+    view.addEventListener("dblclick", function () { fit(); });
+    window.addEventListener("keydown", function (ev) {
+      if (ev.key === "+" || ev.key === "=") zoom(1.25); else if (ev.key === "-") zoom(0.8); else if (ev.key === "0") fit(); else return;
+      ev.preventDefault();
+    });
+    ready();
+  }
+  function place() {
+    svg.setAttribute("width", P.w * P.z);
+    svg.setAttribute("height", P.h * P.z);
+    pic.style.transform = "translate(" + P.x + "px," + P.y + "px)";
+    say("view", { z: P.z });
+    scrolled();
+  }
+  // The whole picture in view with some room around it: never bigger than its own size, but a small icon is made
+  // big enough to see.
+  function fit() {
+    var W = innerWidth, H = innerHeight, f = Math.min((W - 32) / P.w, (H - 32) / P.h);
+    P.z = Math.max(0.02, R.card ? f : Math.min(f, Math.max(1, 240 / Math.max(P.w, P.h))));
+    P.x = (W - P.w * P.z) / 2; P.y = (H - P.h * P.z) / 2; P.fitted = true;
+    place();
+  }
+  function zoom(by, cx, cy) {
+    if (!(by > 0)) return;
+    if (cx == null) { cx = innerWidth / 2; cy = innerHeight / 2; }
+    var z = Math.max(0.02, Math.min(40, P.z * by)), k = z / P.z;
+    P.x = cx - (cx - P.x) * k; P.y = cy - (cy - P.y) * k; P.z = z; P.fitted = false;
+    place();
+  }
+  function save(id, as) {
+    var c = svg.cloneNode(true);
+    c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    c.setAttribute("width", P.w); c.setAttribute("height", P.h);
+    c.style.maxWidth = "";
+    var text = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(c);
+    if (as === "svg") return say("exported", { id: id, ok: true, svg: text });
+    var fail = function () { say("exported", { id: id, ok: false, error: "The picture couldn't be drawn as a PNG. Save it as SVG instead." }); };
+    var s = Math.min(Math.max(2, 1024 / Math.max(P.w, P.h)), 8192 / Math.max(P.w, P.h), Math.sqrt(6e7 / (P.w * P.h)));
+    var img = new Image();
+    img.onerror = fail;
+    img.onload = function () {
+      try {
+        var cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(P.w * s)); cv.height = Math.max(1, Math.round(P.h * s));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (b) { if (b) say("exported", { id: id, ok: true, png: b }); else fail(); }, "image/png");
+      } catch (e) { fail(); }
+    };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
+  }
+
+  // ---------- drawn: said once
+
+  var told = false;
+  function ready() { if (told) return; told = true; requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash }); scrolled(); }, 0); }); }
+  say("hello", { hash: R.hash });
+  if (R.kind === "html" || R.kind === "react") window.addEventListener("load", ready);
+
+  window.__OPENRENDER_FRAME = Object.freeze({ error: error, react: react, picture: picture, say: say });
+})();

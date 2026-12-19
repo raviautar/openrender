@@ -5,7 +5,7 @@ description: 'Work through the comments and chat messages the user left in OpenR
 
 # Comments and chat in OpenRender
 
-The user pins comments on designs, whiteboards and slides, comments on words in a doc, and writes in the Chat panel. Nothing sends them to you: you read them when the user asks you to.
+The user pins comments on designs, whiteboards, slides and code renders, comments on words in a doc, and writes in the Chat panel. Nothing sends them to you: you read them when the user asks you to.
 
 ## Working through them
 
@@ -18,6 +18,7 @@ The user pins comments on designs, whiteboards and slides, comments on words in 
    - `anchor.canvas` is a spot on the canvas or whiteboard, often where they want something new.
    - `anchor.slide` is a slide's number, with `slideId` and `file`; `x`, `y` the spot in slide pixels, and `element` what the pin sits on. Read it with `get_deck {id, slide, html: true}`, change it with `write_slide` or `update_slide`.
    - `anchor.quote` is words in a doc. `anchor.tab` and `anchor.tabTitle` say which tab, `anchor.before` and `anchor.after` are a little text on each side (to find the right place when the words repeat), `anchor.section` is the heading above, and `gone: true` means the words are no longer there. Read with `get_doc`, change with `edit_doc`, or `suggest_doc` for the user's own words.
+   - `anchor.line` is a line of a code render, with `text` its words (`gone: true`: they are no longer there, and `line` is where they were). `anchor.preview` is a spot in its preview: `element` what is there, `x`, `y` in the preview's pixels. Read it with `get_code`, change it with `edit_code`.
    - Sheets, dashboards and design systems have anchors of their own; their skills list them.
    - `kind: "chat"` is a message about the artifact as a whole, with no spot. One that starts "About Home, the sticky “…”:" names what was selected.
    - `messages` is the whole thread. Read all of it: later messages change what the first one asked.

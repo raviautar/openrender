@@ -257,7 +257,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
       const secret = newSecret();
-      const app = createApp({ root: repoRoot, dataDir, secret, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      const app = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), loading: new Set(), thumbsSeen: null, thumbsSent: new Set() };
@@ -1068,7 +1068,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
     const secret = newSecret();
-    anon = createApp({ root: repoRoot, dataDir, secret, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    anon = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
     secrets.set(anon, secret);
     return anon;
   }

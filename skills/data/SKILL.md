@@ -60,6 +60,7 @@ Scripts get `d3` and `dash`:
 - `dash.onData(fn)` runs before the drawings on every load. `dash.colors` is the look's eight chart colours as `var(--dash-chart-N)`.
 - `dash.params()`, `dash.setParams({region: "APAC"})`, `dash.resetParams()` read and set filters; the sources that use them run again. `dash.refresh(id)` loads a source again. `dash.setLink(name)` sets the part a link points at.
 - `claude.use("db")` saves rows: `db.collection("notes").add(row)`, `db.doc("notes/x").set(row)`, `.update(row)`, `.delete()`. `claude.use("user")` gives `user.id()`.
+- `claude.complete(prompt, {schema?, files?, onText?})` asks Claude, once the person allows it: on a click, never on load. Pass it the rows it needs (`JSON.stringify(dash.data(id).data)`). The render-runtime skill has the options and the errors.
 
 `d3` is OpenRender's own small module with d3's names: selections and data joins, the common scales, axes, line, area, arc, pie and stack, the array helpers, `d3.format`, time formats and intervals, and colour. No zoom, drag, brush, geo, hierarchy or force. The full list is at the top of `viewer/dash-d3.js`.
 

@@ -144,11 +144,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     }
     if (a.item) {
       const it = host.item?.(a.item);
-      if (!it) return "Item";
-      const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture" }[it.kind] || "Item";
+      if (!it) return host.kind === "code" ? "A line that is gone" : "Item";
+      const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
-    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : "Design";
+    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : host.kind === "code" ? "Render" : "Design";
   }
 
   // ---------- pins

@@ -1,6 +1,7 @@
 // OpenRender shared UI: icons, the API, live events, menus, a confirm dialog, toasts, times, the theme.
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
+import { KINDS, KIND_ORDER } from "./code-kinds.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
@@ -137,6 +138,7 @@ const P = {
   data: '<path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6" rx=".8"/><rect x="10.5" y="5.5" width="3" height="11.5" rx=".8"/><rect x="15.5" y="8.5" width="3" height="8.5" rx=".8"/>',
   "design-system": '<path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.6-1.3.3-2.7 1.7-2.7H17a3 3 0 0 0 3-3C20 7.5 16.4 4 12 4z"/><circle cx="8" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="11" cy="7.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.2" cy="8.6" r="1" fill="currentColor" stroke="none"/>',
   whiteboard: '<rect x="3.5" y="3.5" width="8" height="8" rx="1.6"/><circle cx="16.5" cy="16.5" r="4"/><path d="M11.5 7.5h3a2 2 0 0 1 2 2v3"/>',
+  code: '<path d="m8.5 7.5-4.5 4.5 4.5 4.5M15.5 7.5l4.5 4.5-4.5 4.5M13.2 5.5l-2.4 13"/>',
   left: '<path d="m14 7.5-4.5 4.5 4.5 4.5"/>',
   table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
   roundRect: '<rect x="4.5" y="6" width="15" height="12" rx="4"/>',
@@ -163,10 +165,27 @@ export const TYPES = {
   data: { label: "Dashboards", one: "Dashboard", creatable: true },
   whiteboard: { label: "Whiteboards", one: "Whiteboard", creatable: true },
   "design-system": { label: "Design systems", one: "Design system", creatable: true },
+  code: { label: "Code", one: "Code", creatable: true },
 };
 // One order everywhere: the tiles, the New menus and the filter.
-export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard"];
+export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard", "code"];
 export const MENU_ORDER = [...TILE_ORDER, "design-system"];
+// What a render is called: a code render by its kind ("React component").
+export const oneOf = (a) => (a?.type === "code" && KINDS[a.kind]?.one) || TYPES[a?.type]?.one || a?.type || "";
+// The New menu everywhere: a row per type; Code opens its kinds. make(type, kind) makes it.
+export function newItems(make) {
+  const ink = (t) => `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`;
+  return MENU_ORDER.map((t) => ({
+    label: TYPES[t].one, iconHtml: ink(t), disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
+    ...(t === "code" ? { items: codeItems(make) } : { onSelect: () => make(t) }),
+  }));
+}
+// The New menu of a render's own page: makes one and opens it.
+export async function makeNew(type, kind) {
+  try { location.href = (await api.create(type, null, kind)).url; } catch (e) { toast(e.message, { error: true }); }
+}
+export const openNewMenu = (anchor) => openMenu(anchor, newItems(makeNew));
+export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
 export function typeMark(type, size = 22, iconSize = 14) {
   return `<span class="type-mark" data-type="${esc(type)}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
@@ -202,7 +221,7 @@ export function takePrefetch(key) {
 export const api = {
   list: () => req("GET", "/api/artifacts"),
   get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
-  create: (type, title) => req("POST", "/api/artifacts", title ? { type, title } : { type }),
+  create: (type, title, kind) => req("POST", "/api/artifacts", { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}) }),
   patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
   remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
   duplicate: (id) => req("POST", `/api/artifacts/${enc(id)}/duplicate`),
@@ -520,7 +539,9 @@ export function openMenu(anchor, items, { align = "left", x, y } = {}) {
 
 // ---------- confirm dialog: resolves true or false
 
-export function confirmDialog({ title, body = "", confirm = "OK", danger = false }) {
+// careful: the question comes from a render's code, at a moment it chose. Cancel has the focus and yes waits a moment, so a
+// key or a click meant for the render can't answer it.
+export function confirmDialog({ title, body = "", confirm = "OK", danger = false, careful = false }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.className = "oa-dialog";
@@ -538,7 +559,13 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
     d.addEventListener("close", () => { d.remove(); resolve(answer); });
     d.showModal();
     // A dialog that throws something away waits on Cancel: Enter or a stray key keeps things as they are.
-    d.querySelector(danger ? '[value="no"]' : '[value="yes"]').focus();
+    d.querySelector(danger || careful ? '[value="no"]' : '[value="yes"]').focus();
+    if (!careful) return;
+    const yes = d.querySelector('[value="yes"]');
+    let timer = null;
+    const wait = () => { if (timer === 0) return; clearTimeout(timer); yes.disabled = true; timer = setTimeout(() => { timer = 0; yes.disabled = false; }, 700); };
+    d.addEventListener("pointerdown", wait, true);      // still clicking at the render: the wait starts over
+    wait();
   });
 }
 

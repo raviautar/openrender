@@ -353,6 +353,13 @@ export function outliner(type, design) {
       go(p) { const el = sec(p) || col()?.querySelector('[data-sec="colors"]'); scroll(el); flash([el]); },
     };
   }
+
+  // A code render is one text: all of it is outlined. What is typed goes up first, as in a doc.
+  if (type === "code") return {
+    ...none,
+    mark: () => flash([document.querySelector("#code-stage")]),
+    async settled() { try { await design.flush?.(); } catch { return false; } return !design.unsaved?.(); },
+  };
   return none;
 }
 

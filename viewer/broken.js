@@ -4,6 +4,7 @@
 // The board shim (dc-shim.js) tells what went wrong: each message once, 20 at most, with the load of the board it was in, so
 // a loop of errors is one panel and a board that loads again without one has none. A dashboard's own report says the same.
 // Only the page a person works on starts this: never an export, a thumbnail, a version, Play or Present.
+// A code render's own panel (code.js) is the same box with the same words for the chat: errorBox, copyErrors, fixText.
 //
 //   initBroken({parts, ask, readOnly, area}) -> {draw(), move()}
 //     parts()   what is on show: [{key, noun, name, where?, window?, errors?, box: {x, y, w, h} in the window}]
@@ -39,6 +40,20 @@ export function fixText(p) {
 const WARN = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>';
 const WIDE = 280;              // a part narrower than this on screen gets a button that opens the panel
 
+// The box: what stopped, what it said (the first error, and how many more), and what to do about it. say: whether an agent
+// can be asked; actions: [[what, label]] of one kind's own, between asking and Copy. Every button carries data-p.
+export function errorBox({ title, errors, say = true, actions = [] }) {
+  const e = errors[0], more = errors.length - 1;
+  const text = [[whereOf(e), e.message].filter(Boolean).join(": "), more ? `(and ${more} more)` : ""].filter(Boolean).join(" ");
+  return `<div class="bk-box"><span class="bk-pic">${WARN}</span><div class="bk-text"><strong>${esc(title)}</strong><p class="bk-msg">${esc(text)}</p></div>
+      <button type="button" class="icon-btn" data-p="x" aria-label="Close">${icon("x", 15)}</button>
+      <div class="bk-acts">${say ? `<button type="button" class="btn primary" data-p="fix">${icon("sparkle", 14)}Ask the agent to fix it</button>` : ""}${actions.map(([p, label]) => `<button type="button" class="btn" data-p="${p}">${esc(label)}</button>`).join("")}<button type="button" class="btn" data-p="copy">Copy</button></div></div>`;
+}
+export async function copyErrors(errors) {
+  const t = errors.map((x) => [whereOf(x), x.message].filter(Boolean).join(": ")).join("\n");
+  try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast(t, { ms: 8000 }); }
+}
+
 export function initBroken({ parts, ask, readOnly = false, area }) {
   const layer = document.createElement("div");
   layer.className = "broken-layer";
@@ -53,21 +68,18 @@ export function initBroken({ parts, ask, readOnly = false, area }) {
     });
   }
   function panel(p) {
-    const e = p.errors[0], more = p.errors.length - 1, el = document.createElement("div");
+    const e = p.errors[0], el = document.createElement("div");
     el.className = "broken";
     el.setAttribute("role", "group");
     el.setAttribute("aria-label", `${p.name || `This ${p.noun}`} stopped with an error`);
     el.innerHTML = `<button type="button" class="bk-open" data-p="open" aria-label="This ${esc(p.noun)} stopped with an error" data-tip="Stopped with an error">${WARN}</button>
-      <div class="bk-box"><span class="bk-pic">${WARN}</span><div class="bk-text"><strong>This ${esc(p.noun)} stopped with an error</strong><p class="bk-msg"></p></div>
-      <button type="button" class="icon-btn" data-p="x" aria-label="Close">${icon("x", 15)}</button>
-      <div class="bk-acts">${readOnly ? "" : `<button type="button" class="btn primary" data-p="fix">${icon("sparkle", 14)}Ask the agent to fix it</button>`}<button type="button" class="btn" data-p="copy">Copy</button></div></div>`;
-    el.querySelector(".bk-msg").textContent = [[whereOf(e), e.message].filter(Boolean).join(": "), more ? `(and ${more} more)` : ""].filter(Boolean).join(" ");
-    el.addEventListener("click", async (ev) => {
+      ${errorBox({ title: `This ${p.noun} stopped with an error`, errors: p.errors, say: !readOnly })}`;
+    el.addEventListener("click", (ev) => {
       const what = ev.target.closest("[data-p]")?.dataset.p, at = els.get(p.key);
       if (what === "open") { at.open = !at.open; move(); }
       if (what === "x") { if (at.small) at.open = false; else closed.set(p.key, e.message); draw(); move(); }
       if (what === "fix") { at.open = false; move(); ask(fixText(p)); }
-      if (what === "copy") { const t = p.errors.map((x) => [whereOf(x), x.message].filter(Boolean).join(": ")).join("\n"); try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast(t, { ms: 8000 }); } }
+      if (what === "copy") copyErrors(p.errors);
     });
     return el;
   }

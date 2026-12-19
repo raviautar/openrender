@@ -3,7 +3,7 @@
 // and /?archive the archive. What shows and in what order is in home-view.js.
 
 import {
-  api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER,
+  api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
   themeMenuItems, getTheme, store, promptDialog,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
@@ -102,7 +102,7 @@ function visible() {
     const mine = new Map(list.map((a) => [a.id, a]));
     return S.found.results.filter((r) => mine.has(r.id)).map((r) => ({ ...mine.get(r.id), titleMarks: r.titleMarks, hits: r.hits, more: r.more }));
   }
-  if (q) list = list.filter((a) => fold(a.title).includes(q) || fold(TYPES[a.type]?.one).includes(q) || fold(TYPES[a.type]?.label).includes(q));
+  if (q) list = list.filter((a) => fold(a.title).includes(q) || fold(oneOf(a)).includes(q) || fold(TYPES[a.type]?.label).includes(q));
   return TRASH ? list : sorted(list, S.show.sort);
 }
 
@@ -277,7 +277,7 @@ function card(a) {
   el.innerHTML = `<a class="card-link" href="${esc(a.url)}">
       <div class="thumb">${thumb(a)}</div>
       <span class="card-title">${esc(a.title)}</span>
-      <span class="card-meta"><span class="meta-text">${esc(TYPES[a.type]?.one || a.type)} · ${esc(whenOf(a))}</span><span class="flags">${flags(a)}</span></span>
+      <span class="card-meta"><span class="meta-text">${esc(oneOf(a))} · ${esc(whenOf(a))}</span><span class="flags">${flags(a)}</span></span>
     </a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".more").addEventListener("click", (e) => { e.preventDefault(); itemMenu(a, e.currentTarget); });
@@ -373,6 +373,7 @@ function thumb(a) {
   if (a.type === "doc" && p?.doc) return docThumb(p);
   if (a.type === "sheet" && p?.sheet) return sheetThumb(p);
   if (a.type === "data" && p?.dash) return dashThumb(p);
+  if (a.type === "code" && p?.code) return codeThumb(p.code);
   if ((a.type !== "design" && a.type !== "whiteboard") || !p || !p.boxes?.length) {
     return `<div class="sheet portrait"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 26)}</span></div>`;
   }
@@ -451,6 +452,14 @@ function dashThumb(p) {
     + (!p.title && !p.lede && !figs && !p.charts && !p.tables ? `<span class="type-ink" data-type="data">${icon("data", 26)}</span>` : "") + "</div>";
 }
 
+// A code render's card without a picture: its first lines, the comments and the quoted words in their own shade.
+function codeThumb(c) {
+  const lines = (c.lines || []).filter((l, i, all) => l.trim() || all.slice(i).some((x) => x.trim()));
+  if (!lines.some((l) => l.trim())) return `<div class="sheet portrait"><span class="type-ink" data-type="code">${icon("code", 26)}</span></div>`;
+  const paint = (l) => l.split(/((?:\/\/|#(?![0-9a-fA-F]{3,8}\b)|--\s|%%).*$|"[^"]*"|'[^']*')/).map((s, i) => (i % 2 ? `<i class="${/^["']/.test(s) ? "q" : "c"}">${esc(s)}</i>` : esc(s))).join("");
+  return `<div class="sheet portrait codesheet"><pre>${lines.map(paint).join("\n")}</pre></div>`;
+}
+
 // ---------- making things
 
 function renderTiles() {
@@ -464,27 +473,22 @@ function renderTiles() {
       <span class="name">${esc(info.one)}</span></button>`;
   }).join("") + `<button type="button" class="tile more" aria-label="More types" aria-haspopup="menu" aria-expanded="false" data-tip="More types"><span class="face">${icon("more", 22)}</span><span class="name">More</span></button>`;
   for (const b of tiles.querySelectorAll(".tile[data-type]")) {
+    if (b.dataset.type === "code") { b.setAttribute("aria-haspopup", "menu"); b.addEventListener("click", () => openMenu(b, codeItems(createAndOpen))); continue; }
     b.addEventListener("click", () => { if (TYPES[b.dataset.type].creatable) createAndOpen(b.dataset.type); });
   }
   tiles.querySelector(".tile.more").addEventListener("click", (e) => newMenu(e.currentTarget));
 }
 
 function newMenu(anchor, align = "left") {
-  openMenu(anchor, [...MENU_ORDER.map((t) => ({
-    label: TYPES[t].one,
-    iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-    disabled: !TYPES[t].creatable,
-    badge: TYPES[t].creatable ? null : "Soon",
-    onSelect: () => createAndOpen(t),
-  })), "-", importItem()], { align });
+  openMenu(anchor, [...newItems(createAndOpen), "-", importItem()], { align });
 }
 
 let creating = false;
-async function createAndOpen(type) {
+async function createAndOpen(type, kind) {
   if (creating) return;
   creating = true;
   try {
-    const a = await api.create(type);
+    const a = await api.create(type, null, kind);
     // Made while in a folder, it goes in it.
     if (S.place.folder && folderOf(S.place.folder)) await api.patch(a.id, { folder: S.place.folder }).catch(() => {});
     location.href = a.url;

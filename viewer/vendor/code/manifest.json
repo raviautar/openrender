@@ -1,0 +1,744 @@
+{
+ "libs": {
+  "@/components/ui/accordion": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/alert": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/alert-dialog": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/avatar": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/badge": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/breadcrumb": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/button": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/card": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/checkbox": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/collapsible": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/context-menu": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/dialog": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/dropdown-menu": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/hover-card": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/input": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/label": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/menubar": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/navigation-menu": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/pagination": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/popover": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/progress": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/radio-group": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/scroll-area": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/select": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/separator": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/sheet": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/skeleton": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/slider": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/switch": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/table": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/tabs": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/textarea": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/toggle": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/toggle-group": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/components/ui/tooltip": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@/lib/utils": {
+   "file": "shadcn.js",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "class-variance-authority",
+    "react",
+    "tailwind-merge"
+   ]
+  },
+  "@tensorflow/tfjs": {
+   "file": "tfjs.js",
+   "version": "4.22.0",
+   "licence": "Apache-2.0",
+   "needs": []
+  },
+  "chart.js": {
+   "file": "chart.js",
+   "version": "4.6.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "chart.js/auto": {
+   "file": "chart.js",
+   "version": "4.6.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "chart.js/helpers": {
+   "file": "chart.js",
+   "version": "4.6.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "class-variance-authority": {
+   "file": "class-variance-authority.js",
+   "version": "0.7.1",
+   "licence": "Apache-2.0",
+   "needs": [
+    "clsx"
+   ]
+  },
+  "clsx": {
+   "file": "clsx.js",
+   "version": "2.1.1",
+   "licence": "MIT",
+   "needs": []
+  },
+  "d3": {
+   "file": "d3.js",
+   "version": "7.9.2",
+   "licence": "ISC",
+   "needs": []
+  },
+  "lodash": {
+   "file": "lodash.js",
+   "version": "4.17.23",
+   "licence": "MIT",
+   "needs": []
+  },
+  "lodash/*": {
+   "file": "lodash.js",
+   "version": "4.17.23",
+   "licence": "MIT",
+   "needs": []
+  },
+  "lucide-react": {
+   "file": "lucide-react.js",
+   "version": "0.383.0",
+   "licence": "ISC",
+   "needs": [
+    "react"
+   ]
+  },
+  "mammoth": {
+   "file": "mammoth.js",
+   "version": "1.13.1",
+   "licence": "BSD-2-Clause",
+   "needs": []
+  },
+  "mathjs": {
+   "file": "mathjs.js",
+   "version": "14.9.1",
+   "licence": "Apache-2.0",
+   "needs": []
+  },
+  "papaparse": {
+   "file": "papaparse.js",
+   "version": "5.7.2",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-basic-dist": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-basic-dist-min": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-cartesian-dist-min": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-dist": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-dist-min": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js/dist/plotly": {
+   "file": "plotly.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "react": {
+   "file": "react.js",
+   "version": "18.3.1",
+   "licence": "MIT",
+   "needs": []
+  },
+  "react-dom": {
+   "file": "react.js",
+   "version": "18.3.1",
+   "licence": "MIT",
+   "needs": []
+  },
+  "react-dom/client": {
+   "file": "react.js",
+   "version": "18.3.1",
+   "licence": "MIT",
+   "needs": []
+  },
+  "react-plotly.js": {
+   "file": "react-plotly.js",
+   "version": "2.6.0",
+   "licence": "MIT",
+   "needs": [
+    "plotly.js-dist",
+    "react"
+   ]
+  },
+  "react-plotly.js/factory": {
+   "file": "react-plotly.js",
+   "version": "2.6.0",
+   "licence": "MIT",
+   "needs": [
+    "plotly.js-dist",
+    "react"
+   ]
+  },
+  "react/jsx-runtime": {
+   "file": "react.js",
+   "version": "18.3.1",
+   "licence": "MIT",
+   "needs": []
+  },
+  "recharts": {
+   "file": "recharts.js",
+   "version": "2.15.4",
+   "licence": "MIT",
+   "needs": [
+    "clsx",
+    "lodash",
+    "react"
+   ]
+  },
+  "sheetjs": {
+   "file": "xlsx.js",
+   "version": "0.20.3",
+   "licence": "Apache-2.0",
+   "needs": []
+  },
+  "tailwind-merge": {
+   "file": "tailwind-merge.js",
+   "version": "2.6.2",
+   "licence": "MIT",
+   "needs": []
+  },
+  "three": {
+   "file": "three.js",
+   "version": "0.128.0",
+   "licence": "MIT",
+   "needs": []
+  },
+  "tone": {
+   "file": "tone.js",
+   "version": "14.9.17",
+   "licence": "MIT",
+   "needs": []
+  },
+  "xlsx": {
+   "file": "xlsx.js",
+   "version": "0.20.3",
+   "licence": "Apache-2.0",
+   "needs": []
+  }
+ },
+ "files": {
+  "chart.js": {
+   "bytes": 234833,
+   "sha256": "fd8367465c80f6caa21a55795989da7109341bec9f4a141b30fd745a88821201",
+   "version": "4.6.3",
+   "licence": "MIT"
+  },
+  "class-variance-authority.js": {
+   "bytes": 1280,
+   "sha256": "06ab3b6b2386e2c522c8771d542d3487d665fada67141e2e1627d02634da016f",
+   "version": "0.7.1",
+   "licence": "Apache-2.0"
+  },
+  "clsx.js": {
+   "bytes": 947,
+   "sha256": "2c882b8539922b94bdedd8aa417139533649def666f6c58165f582c6d6f1dc5e",
+   "version": "2.1.1",
+   "licence": "MIT"
+  },
+  "d3.js": {
+   "bytes": 283894,
+   "sha256": "84c6e456c5d319d38160f9f7bfdb1bbec9a84046f2ba2f7e112ce28201184030",
+   "version": "7.9.2",
+   "licence": "ISC"
+  },
+  "editor.js": {
+   "bytes": 1000641,
+   "sha256": "0e858ff4da37af4191dec1625b985cd9a1065ae9057a8feec179a75911e8ec5f",
+   "version": "6.44.3",
+   "licence": "MIT"
+  },
+  "lodash.js": {
+   "bytes": 73019,
+   "sha256": "5a4fa7b81b8f702b8bc712402104b280d0aa2d2eae7bb8db71ceeaa2054c1d08",
+   "version": "4.17.23",
+   "licence": "MIT"
+  },
+  "lucide-react.js": {
+   "bytes": 499214,
+   "sha256": "a71241b5db1883e1fb0cb58f08ab471398cf709e8bf8cbc9c7e001ec2b989c66",
+   "version": "0.383.0",
+   "licence": "ISC"
+  },
+  "mammoth.js": {
+   "bytes": 321970,
+   "sha256": "b57287c2e2912db42ad28ad81a11ef9718d8d7fafdb01557661b2eea25e2ebf0",
+   "version": "1.13.1",
+   "licence": "BSD-2-Clause"
+  },
+  "mathjs.js": {
+   "bytes": 737734,
+   "sha256": "e0dbcea2e1864116573f3e0fec11214dd6e03a41381b019888a3b32b974f58b4",
+   "version": "14.9.1",
+   "licence": "Apache-2.0"
+  },
+  "mermaid.js": {
+   "bytes": 3504731,
+   "sha256": "453928c72528c22704b70d821013049536b245e80e44486f9875907175f0d688",
+   "version": "11.17.2",
+   "licence": "MIT"
+  },
+  "papaparse.js": {
+   "bytes": 19163,
+   "sha256": "beead8012c015d91bc3de5252a5530cc4d358340e30083cead6bfd955021bd63",
+   "version": "5.7.2",
+   "licence": "MIT"
+  },
+  "plotly.js": {
+   "bytes": 1396907,
+   "sha256": "8027e871f06decf5d2de3cbdd4e0e1d7b3a7a5d5bdb0d93f7de8937e1a456cf3",
+   "version": "2.35.3",
+   "licence": "MIT"
+  },
+  "react-plotly.js": {
+   "bytes": 8844,
+   "sha256": "05acd291be30a565f5ea2f6a39a05e69c13ba10fda08d73926b9a5fca0d840fa",
+   "version": "2.6.0",
+   "licence": "MIT"
+  },
+  "react.js": {
+   "bytes": 141890,
+   "sha256": "cf5e141f1f753dc598966fd8361e4233fe606fc0793254dc988d1822b5b4c369",
+   "version": "18.3.1",
+   "licence": "MIT"
+  },
+  "recharts.js": {
+   "bytes": 504994,
+   "sha256": "27ca39d5d7e9d7d3092fd19254b5df6caab78927ac1c04303bfb8d937541d9ae",
+   "version": "2.15.4",
+   "licence": "MIT"
+  },
+  "rt.js": {
+   "bytes": 1377,
+   "sha256": "da36ec5df000aa093d2e0dcf2df36d0dff9ce3fcc1fbfbf453764080b9002db5"
+  },
+  "shadcn.js": {
+   "bytes": 292501,
+   "sha256": "94af008e091017a507112d36ee0446e09b0e9eb618a391397e4b24ffa88b8115",
+   "version": "new-york (Tailwind v3)",
+   "licence": "MIT"
+  },
+  "tailwind-merge.js": {
+   "bytes": 21326,
+   "sha256": "246d367b05d746f58028d44892689a0455c49cb80d537bb59482547a74853fa1",
+   "version": "2.6.2",
+   "licence": "MIT"
+  },
+  "tailwind.js": {
+   "bytes": 315329,
+   "sha256": "393ac485677e3c416f3351673782a67555a0e0a9de5f08f0147e33c1d108a60b",
+   "version": "3.4.19",
+   "licence": "MIT"
+  },
+  "tfjs.js": {
+   "bytes": 1085683,
+   "sha256": "41394336031cfb1e68cccf39ece1e1a3cadff00db20b80e8b0b5dc124a1375f7",
+   "version": "4.22.0",
+   "licence": "Apache-2.0"
+  },
+  "three.js": {
+   "bytes": 598862,
+   "sha256": "71194d5db045d97053ecfa04a27fd6f841783a220c0ddbebf616477ee7f67df3",
+   "version": "0.128.0",
+   "licence": "MIT"
+  },
+  "tone.js": {
+   "bytes": 348230,
+   "sha256": "7a35cc4f8de6d0402d2c40bc76e7011c831fc71890a695a3fbcc61459d2f80f3",
+   "version": "14.9.17",
+   "licence": "MIT"
+  },
+  "xlsx.js": {
+   "bytes": 1316467,
+   "sha256": "cc60f7abfaa5a4e29d0193a1cd05c34e4da9d4c8a4ce56a11d55c228ba385e5a",
+   "version": "0.20.3",
+   "licence": "Apache-2.0"
+  }
+ }
+}

@@ -156,6 +156,9 @@ test("code renders are read by their kind", () => {
   assert.equal(hits("html", "page.html", "<html><head><style>p{}</style></head><body><p class='zed'>Hello <b>moon</b></p><script>var sun</script></body></html>", "hello")[0].text.includes("<"), false);
   assert.equal(hits("html", "page.html", "<body><p>Hi</p><script>var sun</script></body>", "sun"), undefined);
   assert.equal(hits("svg", "image.svg", "<svg><title>Moon map</title><path d='M0'/></svg>", "moon")[0].text, "Moon map");
+  const t = Date.now();
+  assert.equal(hits("svg", "image.svg", `${"<text ".repeat(50000)}<title>Moon</title>`, "moon")[0].text, "Moon");
+  assert.ok(Date.now() - t < 5000, "a picture full of open tags is read as fast as any");
   assert.equal(hits("mermaid", "diagram.mermaid", "graph TD\n  A[Start] --> B[Moonrise]", "moonrise")[0].where, "Line 2");
   assert.equal(hits("react", "component.jsx", "export default () =>\n  <p className='x'>Moon base</p>", "moon")[0].text, "Moon base");
 });

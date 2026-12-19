@@ -5,7 +5,7 @@
 // an agent's reads never count): viewers are the distinct names (or share-link visitors), views every open, and a
 // dotted line shows the views per day over the last 30 days. Storage is what the artifact's folder holds.
 
-import { icon, esc, toast, store } from "./ui.js";
+import { icon, esc, toast, store, confirmDialog } from "./ui.js";
 
 const enc = encodeURIComponent;
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -58,6 +58,10 @@ const HANDOFF = {
   data: {
     what: "dashboard",
     prompt: (link, id) => `Build this dashboard in this codebase: ${link}\n\nIt is an OpenRender dashboard (id ${id}). Read it with the OpenRender tools: get_dashboard {"id": "${id}"} gives its datasets, their sources and the page's files, query_source gives a source's rows, and read_file {"id": "${id}", "path": "project/files/index.html"} the page itself. Keep every number drawn from its data, using this codebase's own components, data access and conventions.`,
+  },
+  code: {
+    what: "render",
+    prompt: (link, id) => `Use this render in this codebase: ${link}\n\nIt is an OpenRender code render (id ${id}). Read it with the OpenRender tools: get_code {"id": "${id}"} gives its kind (a web page, a React component, an SVG, a Mermaid diagram or a code file) and its whole text. Put it where this codebase keeps such things, with its own components and styles.`,
   },
   "design-system": {
     what: "design system",
@@ -155,9 +159,32 @@ function storageItem(A) {
   const parts = s?.parts?.length ? s.parts : [{ label: "Nothing yet", bytes: 0 }];
   return {
     label: "Storage", icon: "storage", hint: s ? sizeText(s.total) : "…",
-    items: parts.map((p) => ({ label: p.label, hint: sizeText(p.bytes), onSelect: () => {} })),
+    items: [
+      ...parts.map((p) => ({ label: p.label, hint: sizeText(p.bytes), onSelect: () => {} })),
+      ...(parts.some((p) => p.label === "Saved data") && !A.readOnly ? ["-", { label: "Clear saved data", icon: "trash", danger: true, onSelect: () => clearSaved(A) }] : []),
+    ],
   };
 }
+
+// What the render saved between visits (lib/runtime-storage.mjs): yours and everyone's, cleared after a yes.
+async function clearSaved(A) {
+  const { runtimeInfo, clearRuntimeStorage } = await import("./render-host.js");
+  const s = (await runtimeInfo(A.id))?.storage;
+  if (!s) { toast("The saved data didn't load", { error: true }); return; }
+  const n = s.personal.keys + s.shared.keys;
+  if (!n) { toast("Nothing is saved"); return; }
+  const ok = await confirmDialog({
+    title: "Clear saved data?",
+    body: `“${A.title}” saved ${n} item${n === 1 ? "" : "s"} (${sizeText(s.personal.bytes + s.shared.bytes)})${s.shared.keys ? ", some of it shared with everyone who opens it" : ""}. This can't be undone.`,
+    confirm: "Clear", danger: true,
+  });
+  if (!ok) return;
+  try { const k = await clearRuntimeStorage(A.id, "all"); loadStorage(A.id); toast(`Cleared ${k} item${k === 1 ? "" : "s"}`); } catch (e) { toast(e.message, { error: true }); }
+}
+
+// The types whose code can ask Claude or use tools: what the person allowed, with a way to take it back.
+const RUNS = new Set(["code", "data"]);
+const permissionsItem = (A) => (RUNS.has(A.type) && !A.readOnly ? [{ label: "What this render may do", icon: "lock", onSelect: () => import("./render-host.js").then((m) => m.openRuntimePermissions(A)) }] : []);
 
 // ---------- the header, hidden until a reload or the menu again
 
@@ -205,6 +232,7 @@ export function detailsItems(A, opts = {}) {
   const items = [
     { label: "Activity", icon: "activity", onSelect: () => openActivity(A) },
     storageItem(A),
+    ...permissionsItem(A),
     "-",
     { label: head.hidden() ? "Show header" : "Hide header for session", icon: "header", onSelect: () => head.set(!head.hidden()) },
   ];

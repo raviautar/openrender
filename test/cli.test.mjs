@@ -145,6 +145,66 @@ test("comments from a shell: list, reply, resolve", async () => {
   assert.match(res.out, /resolved/);
 });
 
+test("code, code-write, code-edit, code-diff, code-check: a code render from a shell", async () => {
+  const made = await cli(["new", "html", "Tip", "page"]);
+  assert.equal(made.code, 0, made.err);
+  const id = made.out.trim().split("\n")[0];
+  const run = async (args, opts) => { const r = await cli(args, opts); assert.equal(r.code, 0, r.err); return r; };
+  const hashOf = async () => JSON.parse((await cli(["code", id, "--json"])).out).hash;
+
+  const page = path.join(S.base, "tip.html");
+  fs.writeFileSync(page, "<!doctype html>\n<h1>Tip</h1>\n");
+  const w = await run(["code-write", id, page]);          // a new one holds its starter: no base needed
+  assert.match(w.out, /\twritten\thtml\thtml\t2 lines\tversion \S+\thash [0-9a-f]+/);
+  const read = await run(["code", id]);
+  assert.equal(read.out, "<!doctype html>\n<h1>Tip</h1>\n", "the text alone on stdout");
+  assert.match(read.err, /html, html, version \S+, hash [0-9a-f]+/);
+  const show = (await run(["show", id])).out;
+  assert.match(show, /kind {6}html\nlanguage {2}html\nlines {5}2\n/);
+  assert.doesNotMatch(show, /^canvas/m);
+
+  // Without the hash it was made from, a rewrite is refused.
+  const stale = await cli(["code-write", id, "-"], { input: "gone" });
+  assert.equal(stale.code, 1);
+  assert.match(stale.err, /not written: .*--base <hash>/);
+  // A file of another kind never changes the kind by itself.
+  const py = path.join(S.base, "tip.py");
+  fs.writeFileSync(py, "print(1)\n");
+  const other = await cli(["code-write", id, py, "--base", await hashOf()]);
+  assert.equal(other.code, 1);
+  assert.match(other.err, /tip\.py looks like a Python file, and this render is a Web page\. Add --kind code --language python/);
+  assert.match((await run(["code", id])).out, /<h1>Tip/);
+
+  const e = await run(["code-edit", id, "-"], { input: JSON.stringify([{ find: "<h1>Tip</h1>", replace: "<h1>Tips</h1>" }]) });
+  assert.match(e.out, /1 edit applied\tversion/);
+  const miss = await cli(["code-edit", id, "-"], { input: JSON.stringify({ edits: [{ find: "nowhere", replace: "" }] }) });
+  assert.equal(miss.code, 1);
+  assert.match(miss.err, /isn't in the code/);
+  const d = await run(["code-diff", id]);
+  assert.match(d.out, /^--- page\.html\n\+\+\+ page\.html\n/);
+  assert.match(d.out, /-<h1>Tip<\/h1>\n\+<h1>Tips<\/h1>/);
+  const first = JSON.parse((await run(["versions", id, "--json"])).out).at(-1).id;
+  assert.match((await run(["code", id, "--version", first])).out, /<h1>Tip<\/h1>/);
+
+  assert.match((await run(["code-check", id, "--wait", "0"])).out, /^not run/);
+  const report = async (errors) => fetch(`${S.url}/api/artifacts/${id}/code/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await hashOf(), errors }) });
+  await report([]);
+  assert.match((await run(["code-check", id, "--wait", "0"])).out, /^ran without errors/);
+  await report([{ kind: "runtime", message: "x is\nnot defined", line: 4 }]);
+  assert.match((await run(["code-check", id, "--wait", "0"])).out, /^ran with errors:\n {2}line 4\truntime\t"x is\\nnot defined"/);
+
+  // Told to, the kind changes, and the language comes from the file's name.
+  assert.match((await run(["code-write", id, py, "--kind", "code", "--base", await hashOf()])).out, /\tcode\tpython\t1 lines?/);
+  assert.match((await run(["code-check", id])).out, /nothing to run/);
+
+  const go = (await run(["new", "code", "Main", "--language", "go"])).out.trim().split("\n")[0];
+  assert.match((await run(["show", go])).out, /title {5}Main\n[\s\S]*kind {6}code\nlanguage {2}go\nlines {5}0\n/);
+  for (const args of [["new", "doc", "--language", "go"], ["new", "code", "--language", "klingon"]]) assert.equal((await cli(args)).code, 1, args.join(" "));
+
+  await fetch(`${S.url}/api/artifacts/${id}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Say hi", anchor: { item: "L1 print(1)", x: 0, y: 0 }, page: "code" }) });
+  assert.match((await run(["comments", id])).out, /· line 1 · “print\(1\)”/);
+});
+
 test("dash, dash-write, dash-upload: a dashboard from a shell", async () => {
   const made = await cli(["new", "dashboard", "Club"]);
   assert.equal(made.code, 0, made.err);

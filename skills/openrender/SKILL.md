@@ -1,22 +1,22 @@
 ---
 name: openrender
-description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
+description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, SVGs, Mermaid diagrams, code files) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
 ---
 
 # OpenRender
 
-OpenRender keeps artifacts as files on the user's machine and shows them in the browser. Every write shows on the user's open page at once, and they edit the same artifact by hand. This is the loop every type shares. The type's skill holds its format and tools: design, whiteboard, docs, slides, sheets, data (dashboards) or design-system, and comments for comments and chat on any of them.
+OpenRender keeps artifacts as files on the user's machine and shows them in the browser. Every write shows on the user's open page at once, and they edit the same artifact by hand. This is the loop every type shares. The type's skill holds its format and tools: design, whiteboard, docs, slides, sheets, data (dashboards), design-system or code (web pages, React components, SVGs, Mermaid diagrams and code files), and comments for comments and chat on any of them.
 
 ## The loop
 
-1. `list_artifacts` to find one, or `search_artifacts {query}` to find it by words inside it (`get_artifact` for its files and pages), or `create_artifact {type, title}` with `design`, `whiteboard`, `doc`, `slides`, `sheet`, `data` or `design-system`. Both give you the link.
+1. `list_artifacts` to find one, or `search_artifacts {query}` to find it by words inside it (`get_artifact` for its files and pages), or `create_artifact {type, title}` with `design`, `whiteboard`, `doc`, `slides`, `sheet`, `data`, `design-system` or `code` (`create_code` makes one and writes it in one call). Both give you the link.
 2. Give the user the link before you build.
 3. Build with the type's tools.
 4. Say in a line or two what changed, and give the link again. `open_url` links to a page or a board; `board` with `play: true` gives play mode; `open: true` also opens it on macOS.
 
 ## Read before every change
 
-The user edits while you work, and other agents may too. Read again before each change: `get_canvas` (then `read_file` for a board), `get_whiteboard`, `get_doc`, `get_deck`, `get_sheet`, `get_dashboard` or `get_design_system`.
+The user edits while you work, and other agents may too. Read again before each change: `get_canvas` (then `read_file` for a board), `get_whiteboard`, `get_doc`, `get_deck`, `get_sheet`, `get_dashboard`, `get_design_system` or `get_code`.
 
 - Keep what the user changed. Don't move, restyle or remove what you didn't make unless they ask.
 - Anything with `locked: true` stays put: leave it, or ask.
@@ -34,6 +34,7 @@ The user edits while you work, and other agents may too. Read again before each 
 - `export_artifact {id, format}` saves an artifact as a file (HTML, PDF, PowerPoint, Word, Excel and so on, whatever its type has) and `import_design {path}` makes a design from a .zip. Tell the user what the answer says could not come along.
 - `rename_artifact`, `duplicate_artifact`; `delete_artifact` only when the user asks.
 - `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`. Comments, suggestions and the timer are kept by OpenRender: they have their own tools and can't be written as files.
+- A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill. It also covers reading, loading and clearing what a render saved.
 - When the user asks you to look at their comments or chat, work through them as the comments skill says.
 
 ## Good to know
