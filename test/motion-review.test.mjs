@@ -177,3 +177,14 @@ test("two frames asked for at once don't turn each other's video", async () => {
     assert.deepEqual(shown.map(Math.floor), [1, 6]);
   } finally { globalThis.document = was; }
 });
+
+test("words past the edge are said in a scene with a camera too, and a camera that goes to them on purpose isn't blamed", () => {
+  const say = (el, camera) => warnings(checkMotion({ v: 1, size: [1920, 1080], fps: 30, scenes: [{ id: "a", length: 6, camera, elements: [{ id: "t", type: "text", text: "The Long Beam", anchor: "left", size: 150, ...el }] }] })).map((w) => w.say).join("\n");
+  const slow = { keys: { zoom: [[0, 1], ["tail", 1.06, "linear"]] } };
+  assert.match(say({ x: 1000, y: 500 }, slow), /past the right edge/);
+  assert.match(say({ x: 790, y: 500 }, slow), /past the right edge at 5\.\d+ s, where the camera/, "inside at first, cut off once the slow camera is done");
+  assert.equal(say({ x: 200, y: 500 }, slow), "");
+  // The camera goes from one thing to another: each is in the frame whole for a while.
+  assert.equal(say({ x: 2200, y: 500 }, { keys: { x: [[0, 960], [2, 2960], [6, 2960]] } }), "");
+  assert.match(say({ x: 2200, y: 500 }, { zoom: 1 }), /past the right edge/);
+});

@@ -12,8 +12,8 @@ Follow the loop in the openrender skill. Here you read with `get_motion` before 
 ## Work in this order
 
 1. **Beats on paper.** Write one line per scene before any JSON: what the viewer learns, the words on screen, the one thing that moves, how many seconds. A clip of 15 seconds has 3 to 5 beats. The first says why to watch, the last says what to remember or do.
-2. **A look.** One ground, one ink, one accent, at most two fonts, taken from the subject or the user's brand (`design_system` in `create_artifact`). Put them in `theme` and use `var(--accent)` everywhere, so a change of mind is one edit. A name in `theme` wins over the design system's.
-3. **Make it.** `create_artifact {type: "motion", title, motion}` with the first scenes, and give the user the link. Build each scene at rest first: where everything stands when it has arrived. Then add how it arrives.
+2. **A look.** One ground, one ink, one accent, at most two fonts (a brand with two colours: the light one is ink and accent both), taken from the subject or the user's brand (`design_system` in `create_artifact`). Put them in `theme` and use `var(--accent)` everywhere, so a change of mind is one edit. A name in `theme` wins over the design system's.
+3. **Make it.** `create_artifact {type: "motion", title, motion}` with the first scenes, and give the user the link. With pictures or sounds of the user's, make it without `motion`, put the files in with `write_file`, then write it all with `write_motion {id, base, motion}`. Build each scene at rest first: where everything stands when it has arrived. Then add how it arrives.
 4. **Look at frames.** `look_at {id, times: [1.2, 3.8, "0:06"]}` gives up to 12 in one picture. Every write answers with `look_at_times`: each scene at rest. Add 0, one in the middle of an arrival and one halfway through a transition.
 5. **Fix and look again.** Put right every line in `warnings`, then what you see: crowded, off balance, too small, empty for too long.
 6. Say in a line or two what it shows and how long it is, with the link.
@@ -22,23 +22,25 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 
 ## What makes it good
 
-- **One idea per scene.** One thing to read and one thing to watch. A second sentence is a second scene.
-- **Big type.** On a frame 1080 high or wide: headlines 110 to 260 px, supporting words 44 to 60, nothing under 36. Many people watch on a phone. Tighten big type: `tracking: -0.03`, `lineHeight: 1`.
+- **One idea per scene.** One thing to read and one thing to watch. A second sentence is a second scene, or takes the first one's place in the same picture when the picture is the point (a title sequence).
+- **Big type.** On a frame 1080 high or wide: headlines 110 to 260 px, supporting words 44 to 60, nothing under 36. Many people watch on a phone. Tighten big type: `tracking: -0.03`, `lineHeight: 1`. A letter is about 0.55 of its size wide, so 13 letters at 150 px take some 1,070 px: count before you place a headline, and give a long one `w` with `fit: "shrink"`.
 - **Time to read.** A text stands still for at least a third of a second per word after it has arrived, and never less than a second. Nothing else arrives while a long line is being read.
 - **Stagger.** Parts of one thing follow each other by 0.04 to 0.12 s: words 0.06 to 0.1, letters 0.03 to 0.04, cards 0.1. Keep a whole group under 0.8 s. The most important part comes first.
 - **Ease.** What arrives slows down (`out`, the default for `in`). What leaves speeds up and is quicker. What goes from place to place is `inOut`. `linear` is for a slow camera and progress lines. `back` and `spring` are for small, light things: a dot, a badge, a cup.
 - **Lengths.** Arrivals 0.4 to 0.7 s, leavings 0.25 to 0.4, moves across the frame 0.6 to 0.9.
 - **Overlap.** Nothing waits for the thing before it to finish: start the next 0.1 to 0.3 s before. Under a transition the old scene keeps moving and the new one starts its own arrivals from about 0.4 s.
 - **Transitions carry meaning.** A `cut` is right most of the time. `push` is the next step in a row, `fade` a change of time, `wipe` a turn in the story. One kind for the whole piece, at most one other for the end. A thing that ends scene one where scene two begins (same place, size and colour, then `cut`) beats any transition.
-- **Restraint.** One kind of arrival for headlines throughout, a plain fade for the rest. No glow, no blur on everything, no spinning, no `loop` unless something really floats. If a scene works without an effect, leave it out.
-- **Contrast.** Words stand on a plain ground or on their own panel, light on dark or dark on light. On a picture, put a dark shape with a gradient under the words.
+- **Restraint.** One kind of arrival for headlines throughout, a plain fade for the rest. No glow (unless light is the subject), no blur on everything, no spinning, no `loop` unless something really floats. If a scene works without an effect, leave it out.
+- **Contrast.** Words stand on a plain ground or on their own panel, light on dark or dark on light. On a picture, put a shape under the words that fades from a dark tone of the picture itself to nothing: `"fill": "linear-gradient(180deg, rgba(14,30,52,0.75), rgba(14,30,52,0))"`.
 - **Space.** Keep a margin of 7% of the frame on every side. Line things up on one edge or on the middle, and stay with it.
-- **A first frame.** Cards, feeds and players show frame 0 before anything plays, so it isn't empty: the ground, a picture or the main shape stands there from 0, and only the words arrive.
+- **A first frame.** Cards, feeds and players show frame 0 before anything plays, so it isn't empty: the ground, a picture or the main shape stands there from 0, and the words arrive. A chart has its title, its axis and its first bar then.
 - **Alive while it rests.** A scene that stands still for 2 s or more looks like a slide. Give it one slow thing: a camera that goes in (`"camera": {"keys": {"zoom": [[0, 1], ["tail", 1.04, "linear"]]}}`), a picture that drifts, a line that goes on. Put words that must stay put in `over`, or give them `"depth": 0`.
 - **Fill the frame.** Look at each scene at rest: if a third of it is empty and that isn't the point, make the words or the picture bigger. Centre what stands alone; don't leave everything in the top half.
 - **An end that rests.** Everything has arrived 1.5 s or more before the end, and nothing leaves: the last frame is the one people remember.
 
 **For a phone (1080 × 1920).** Apps cover the edges: keep words and what matters out of the top 220 px, the bottom 400 px, and the right 160 px in the lower half. Put the hook in the first second, with words, because most people watch without sound. Captions go in the middle (`captionStyle: {"position": "middle"}`), with the headline above and the picture below.
+
+**Photos.** A photo fills the frame and drifts. One that is wider than the frame gets the frame's `h` and a `w` in its own proportion (16:9 in 1080 × 1920: `"w": 3413, "h": 1920`), and moves over 60 to 120 px of what is left over: `"keys": {"x": [[0, 500], ["tail", 580, "linear"]]}`. 3 to 5 seconds each, a `fade` between them, the next one drifting the other way. A photo smaller than half the size it is shown at gets soft: show it smaller, on the ground. Words you made up yourself are stand-ins: say so to the user.
 
 **Captions.** One thought each, 1 to 4 seconds, at most two lines, as it is said. Name the scene (`scene`) and they move along when scenes change length. When the user has an SRT or VTT file, read it and send its text: `edit_motion {id, captions: "1\n00:00:00,500 --> ..."}`. It replaces the captions that are there.
 

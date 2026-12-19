@@ -30,7 +30,7 @@
 import { OpError } from "./canvas-ops.js";
 import { textWidth } from "./board-ops.js";
 import { own, badKey } from "./own.js";
-import { EASES, FX, KEYABLE, isNum, isTime, timeOf, layoutOf, spanOf, stateOf, windows, placed, rgba, keyed, anchorOf, shownText, resolve, wordsOf, piecesOf, lettersOf, DEFAULT_SIZE, THEME_DEFAULT } from "./motion-time.js";
+import { EASES, FX, KEYABLE, isNum, isTime, timeOf, layoutOf, spanOf, stateOf, windows, placed, rgba, keyed, cameraAt, anchorOf, shownText, resolve, wordsOf, piecesOf, lettersOf, DEFAULT_SIZE, THEME_DEFAULT } from "./motion-time.js";
 
 export { OpError, anchorOf, shownText, resolve, THEME_DEFAULT };
 export const MOTION_FILE = "project/motion.json";
@@ -578,6 +578,22 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
     const p = L.scenes.find((x) => x.scene.id === place) || { scene: null, i: 0, start: 0, length: L.total, tail: L.total, into: 0 };
     if (p.scene && !list.length && !m.under?.length && !m.over?.length) add({ scene: place }, `nothing is in this scene (${sayT(p.start)} to ${sayT(p.start + p.length)})`);
     const c = { scene: p, W, H }, boxes = [];
+    // How far a text's box goes past the frame, as the camera has it. A camera on its way from one thing to another may
+    // leave words behind: they are cut off only where they never stand in the frame whole. A slow zoom has to keep them.
+    const past = (r, depth, t) => {
+      const cam = p.scene && cameraAt(p.scene, t, c), d = depth ?? 1, z = cam ? 1 + (cam.zoom - 1) * d : 1, to = (v, mid, at) => mid + (v - (mid + (at - mid) * d)) * z;
+      if (cam?.rotate) return null;
+      const l = to(r.l, W / 2, cam?.x ?? W / 2), top = to(r.t, H / 2, cam?.y ?? H / 2), [side, by] = [["left", -l], ["top", -top], ["right", l + r.w * z - W], ["bottom", top + r.h * z - H]].sort((x, y) => y[1] - x[1])[0];
+      return by > 0 ? { side, by, t } : null;
+    };
+    const cutOff = (r, depth, from, to) => {
+      const first = past(r, depth, from), cam = p.scene?.camera;
+      if (!cam) return first;
+      const all = [first, ...[0.25, 0.5, 0.75, 1].map((f) => past(r, depth, from + (to - from) * f))], k = cam.keys || {};
+      if (all.every(Boolean)) return first;
+      const slow = !k.x && !k.y && !k.rotate && (k.zoom || []).every(([, v]) => v > 0.85 && v < 1.15);
+      return slow && all.at(-1) ? { ...all.at(-1), late: true } : null;
+    };
     for (const e of list) {
       const at = { scene: place, el: e.id }, sp = spanOf(e, c);
       for (const n of new Set([e.color, e.fill, e.stroke, e.svg].flatMap(known))) add(at, `there is no var(--${n}); the theme${Object.keys(colours).length ? " and the design system have" : " has"} ${Object.keys(vars).slice(0, 14).join(", ")}`);
@@ -602,8 +618,9 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
       const b = textBox(e, s);
       if (b.size * Math.abs(s.scale) < H * 0.018) add(at, `its letters are ${size(b.size * Math.abs(s.scale))} high on a frame of ${H}: too small to read in a video`);
       if (e.w && b.widest > e.w * 1.02) add(at, `a word is wider (about ${size(b.widest)}) than its w (${e.w})`);
-      const r = { l: s.x - b.ax * b.w * s.scale, t: s.y - b.ay * b.h * s.scale, w: b.w * s.scale, h: b.h * s.scale }, cam = p.scene?.camera;
-      if (!cam && s.opacity > 0.05 && (r.l < 0 || r.t < 0 || r.l + r.w > W || r.t + r.h > H)) { const past = [["left", -r.l], ["top", -r.t], ["right", r.l + r.w - W], ["bottom", r.t + r.h - H]].sort((x, y) => y[1] - x[1])[0]; add(at, `its text runs about ${size(past[1])} past the ${past[0]} edge at ${sayT(p.start + rest)}${e.w ? "" : "; give it a w to wrap in"}`); }
+      const r = { l: s.x - b.ax * b.w * s.scale, t: s.y - b.ay * b.h * s.scale, w: b.w * s.scale, h: b.h * s.scale };
+      const cut = s.opacity > 0.05 ? cutOff(r, s.depth, rest, sp.leave - 0.02) : null;
+      if (cut) add(at, `its text runs about ${size(cut.by)} past the ${cut.side} edge at ${sayT(p.start + cut.t)}${cut.late ? ", where the camera has gone by then" : e.w ? "" : "; give it a w to wrap in"}`);
       const ink = s.color && rgba(resolve(s.color, vars)), ground = rgba(resolve(p.scene?.background ?? m.background ?? "var(--ground)", vars));
       if (ink && ground && ink[3] > 0.5 && list.filter((x) => x.type !== "text").every((x) => list.indexOf(x) > list.indexOf(e)) && contrast(ink, ground) < 2.5) add(at, "its colour is hard to tell from the background");
       boxes.push({ e, r, from: w.in.end, to: sp.leave });
