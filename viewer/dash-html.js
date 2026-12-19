@@ -211,6 +211,9 @@ export function pencilEdits(text, edits) {
     t = t.slice(0, at) + outer + t.slice(at + e.old.length);
     outers.push({ n: e.n, outer, at });
   }
+  // Words only: every script and style of the page is still what it was.
+  const code = (s) => numbered(parse(s)).filter((x) => x.tag === "script" || x.tag === "style").map((x) => s.slice(x.start, x.end)).join("\n");
+  if (code(t) !== code(String(text ?? ""))) throw new PencilError("a hand edit changes words, not scripts or styles");
   return { text: t, outers };
 }
 

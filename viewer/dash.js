@@ -56,12 +56,12 @@ const SYS_LOOKS = new Map();
 const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); return l ? { ...l, ...(look.tweaks ? { tweaks: look.tweaks } : {}) } : look; };
 
 // The frame's whole document: the look, the libraries, what the page needs to start, and the page.
-export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null }) {
+export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null }) {
   const files = docs.files || {};
   const prep = preparePage(files["index.html"] || "", files);
   const init = {
     datasets: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, { title: v.title || k }])),
-    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, results: results || undefined, scripts: [],
+    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, results: results || undefined, scripts: [], key: key || undefined,
   };
   const lang = String(docs.meta?.lang || "en").replace(/[^A-Za-z0-9-]/g, "") || "en";
   const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(sysLook(docs.look))}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}${bridge ? `<script>\n${noClose(bridge)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
@@ -209,7 +209,10 @@ export async function startDash(A, ctx = {}) {
 
   function makeFrame(docs, { version = null, draft = null } = {}) {
     const theme = frameTheme();
+    // Known to this document alone: another page the frame goes to can't speak as this one.
+    const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     const { html, prep } = buildSrcdoc(docs, {
+      key,
       d3, runtime, formats, bridge, theme, mode: version ? "select" : frameMode(), params: S.setVals, user: S.docs.user || "you", userName: threads?.state.user?.name || "You",
       embed: version ? null : S.embed, hash: null,
     });
@@ -227,7 +230,7 @@ export async function startDash(A, ctx = {}) {
     // Its scripts may ask Claude, once the person says yes (lib/runtime.mjs). A dashboard saves rows with its own
     // store, and its frame may load from other sites, so it gets neither render storage nor tools.
     f.code = docs.code || "";
-    if (!version && !draft && !bare && !S.embed) f.rt = attachRuntime(el, { id: A.id, hash: () => f.code, readOnly: !!A.readOnly, only: ["claude"], title: () => A.title, oneLoad: true });
+    if (!version && !draft && !bare && !S.embed) f.rt = attachRuntime(el, { id: A.id, hash: () => f.code, readOnly: !!A.readOnly, only: ["claude"], title: () => A.title, oneLoad: true, key, shown: () => f === S.frame && !S.draftFrame && !el.hidden });
     el.srcdoc = html;
     return f;
   }
@@ -362,7 +365,8 @@ export async function startDash(A, ctx = {}) {
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
-      case "pencil": if (f === live()) savePencil(f, m.edits || []); break;
+      // the pencil's last words come just after it is put down
+      case "pencil": if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []); break;
       case "report":
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
         if (f === live() && !f.version) {
@@ -440,7 +444,7 @@ export async function startDash(A, ctx = {}) {
     const old = S.docs;
     S.docs = await req("GET", base);
     const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-    if (evt.client === CLIENT) { if (S.frame) { S.frame.seq = S.docs.seq; S.frame.code = S.docs.code; } renderSub(); refreshPanel("docs"); return; }
+    if (evt.client === CLIENT) { if (S.frame) { S.frame.seq = S.docs.seq; } renderSub(); refreshPanel("docs"); return; }
     const idsChanged = !same(Object.keys(old.datasets || {}).sort(), Object.keys(S.docs.datasets || {}).sort());
     if (!same(old.files, S.docs.files) || idsChanged || !same(old.params, S.docs.params) || !same(old.meta?.lang, S.docs.meta?.lang)) {
       if (S.tool === "pencil") post(S.frame, { t: "save" });
@@ -493,6 +497,7 @@ export async function startDash(A, ctx = {}) {
   function setTool(t) {
     if (A.readOnly && t === "pencil") return;
     if (S.versionFrame) return;
+    if (S.tool === "pencil" && t !== "pencil") S.pencilDown = Date.now();
     S.tool = t;
     for (const b of document.querySelectorAll(".dx-toolbar [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
     document.body.classList.toggle("dx-pencil", t === "pencil");
@@ -522,6 +527,8 @@ export async function startDash(A, ctx = {}) {
       try {
         const r = await req("POST", `${base}/pencil`, { file: "index.html", edits: list, client: CLIENT });
         for (const o of r.outers || []) f.outers.set(o.n, o.outer);
+        // The frame runs the saved page still, unless somebody else's change came in between.
+        if (r.code && r.code.before === f.code) f.code = r.code.after;
         if (!r.unchanged) {
           S.undo.push({ before, hash: r.hash });
           showUndo();

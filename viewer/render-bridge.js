@@ -23,6 +23,7 @@
   "use strict";
   if (window.openrender && window.openrender.mcp) return;
   const host = window.parent !== window ? window.parent : null;
+  const key = (window.__OPENRENDER_RENDER && window.__OPENRENDER_RENDER.key) || (window.__DASH && window.__DASH.key) || undefined;
   const HOST_MS = 10000;
   const waiting = new Map();         // id -> {resolve, reject, onChunk}
   const changeFns = new Set();
@@ -35,7 +36,7 @@
     e.code = code;
     return e;
   }
-  const raw = (m) => { if (host) host.postMessage(Object.assign({ or: 1, ch: "rt" }, m), "*"); };
+  const raw = (m) => { if (host) host.postMessage(Object.assign({ or: 1, ch: "rt", k: key }, m), "*"); };
   const post = (m) => { if (up) raw(m); else held.push(m); };
 
   window.addEventListener("message", (e) => {

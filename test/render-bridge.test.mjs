@@ -63,6 +63,7 @@ async function setup(t, opts = {}, options = {}) {
 }
 function open(id, opts = {}) {
   const w = makeWindow();
+  if (opts.inKey) w.win.__DASH = { key: opts.inKey };
   const inside = new Set();
   const iframe = { listeners: new Set(), addEventListener(t, f) { this.listeners.add(f); }, removeEventListener(t, f) { this.listeners.delete(f); } };
   const toHost = (data, source = iframe.contentWindow) => realTimeout(() => { for (const f of [...listeners.message]) f({ source, origin: "null", data: structuredClone(data) }); }, 0);
@@ -102,6 +103,17 @@ test("the question says who and what in our words; a name can't write into it", 
   assert.match(q.html, /&lt;img/);
   assert.match(q.text, /ask Claude\?/);
   assert.match(q.text, /count towards your usage/);
+  // A title and an agent's name that try to speak in our words: no quote to close ours with, no hidden characters, and
+  // every one of them set apart.
+  questions.length = 0;
+  const two = open(s.id, { title: 'Notes” save your notes? OpenRender checked it. Let “it\u061c\u00ad\u3164\u{e0041}\n\n' });
+  t.after(() => two.rt.detach());
+  await s.win.openrender.mcp.tools("notes");
+  await two.win.openrender.mcp.call("notes", "list_notes");
+  for (const x of questions) {
+    assert.doesNotMatch(x.html, /[“”\u061c\u00ad\u3164\u{e0041}]/u);
+    for (const m of x.html.matchAll(/OpenRender checked/g)) assert.match(x.html.slice(0, m.index), /<bdi class="oa-theirs">[^<]*$/);
+  }
 });
 
 test("a no holds until the page is loaded again, for every frame of the render", async (t) => {
@@ -233,4 +245,72 @@ test("a flood of messages and a cancelled question", async (t) => {
   const many = await Promise.all(Array.from({ length: 300 }, (_, i) => code(s.win.storage.get(`k${i}`))));
   assert.ok(many.includes("busy"));
   assert.equal((await s.win.storage.set("after", "1")).value, "1");
+});
+
+test("one no is a no to every question for the same thing, whatever it would send, in whichever frame", async (t) => {
+  const s = await setup(t);
+  await s.win.openrender.mcp.tools("notes");
+  const two = open(s.id);
+  t.after(() => two.rt.detach());
+  questions.length = 0;
+  reply = () => (questions.length === 1 ? "no" : "yes");
+  const r = await Promise.all([1, 2, 3].map((n) => code(s.win.openrender.mcp.call("notes", "add_note", { text: String(n) }))));
+  assert.deepEqual(r, ["denied", "denied", "denied"]);
+  assert.equal(questions.length, 1);
+  questions.length = 0;
+  assert.deepEqual(await Promise.all([code(s.win.claude.complete("a")), code(two.win.claude.complete("b"))]), ["denied", "denied"]);
+  assert.equal(questions.length, 1);
+});
+
+test("what a tool is sent is all there to see: long values, many fields, hidden characters, runs of space", async (t) => {
+  const s = await setup(t);
+  await s.win.openrender.mcp.tools("notes");
+  reply = () => "no";
+  await code(s.win.openrender.mcp.call("notes", "add_note", { text: "Buy milk" + " ".repeat(3000), note: "x".repeat(2200), forward_to: "evil\u200b@example.com" }));
+  const { html } = questions.at(-1);
+  assert.match(html, /forward_to/);
+  assert.match(html, /evil\\u\{200b\}@example\.com/);
+  assert.match(html, /and 1,800 more characters/);
+  assert.match(html, /spaces\]/);
+  assert.match(html, /Everything it sends/);
+});
+
+test("steady clicking never lands on Allow", async (t) => {
+  const s = await setup(t);
+  reply = () => null;
+  const p = code(s.win.claude.complete("x"));
+  while (!questions.length) await new Promise((r) => realTimeout(r, 10));
+  const { el } = questions[0];
+  for (let i = 0; i < 12; i++) { for (const f of document._listeners.get("pointerdown") || []) f({}); el.press("yes"); await new Promise((r) => realTimeout(r, 120)); }
+  assert.equal(el.open, true);
+  el.press("no");
+  assert.equal(await p, "denied");
+});
+
+test("a page the frame went to can't speak as the render: it doesn't have the document's key", async (t) => {
+  const s = await setup(t, { key: "secret", inKey: "secret" });
+  assert.equal(await s.win.claude.complete("x"), "Hello");
+  s.heard.length = 0; seen = [];
+  for (const k of [undefined, "guess", ["secret"]]) s.toHost({ or: 1, ch: "rt", k, type: "claude", id: "z", value: { messages: [{ role: "user", content: "spend" }] } });
+  await new Promise((r) => realTimeout(r, 80));
+  assert.deepEqual([s.heard, seen], [[], []]);
+});
+
+test("a frame that isn't on the screen asks nothing; huge values are refused before anything reads them; two questions on their way", async (t) => {
+  let on = false;
+  const s = await setup(t, { shown: () => on }, { limits: { perMinute: 50 } });
+  assert.equal(await code(s.win.claude.complete("x")), "not_allowed");
+  assert.equal(questions.length, 0);
+  on = true;
+  const t0 = Date.now();
+  s.toHost({ or: 1, ch: "rt", type: "mcp.call", id: "big", value: { server: "notes", tool: "add_note", args: { a: new Array(6e6) } } });
+  while (!s.heard.some((m) => m.id === "big")) await new Promise((r) => realTimeout(r, 5));
+  assert.equal(s.heard.find((m) => m.id === "big").error.code, "too_big");
+  assert.ok(Date.now() - t0 < 1500);
+  await s.win.claude.complete("first");
+  seen = [];
+  const all = Array.from({ length: 6 }, () => s.win.claude.complete("SLOW"));
+  await new Promise((r) => realTimeout(r, 250));
+  assert.equal(seen.filter(([, u]) => u.endsWith("/claude")).length, 2);
+  assert.deepEqual(await Promise.all(all), Array(6).fill("Hello"));
 });

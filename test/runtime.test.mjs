@@ -147,7 +147,7 @@ test("a question: what gets through to Claude and what doesn't", () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]).toString("base64"), pdf = Buffer.from("%PDF-1.7").toString("base64");
   const img = (media_type, data) => ({ type: "image", source: { type: "base64", media_type, data } });
   const q = (content, more) => buildQuestion({ messages: [{ role: "user", content }], ...more });
-  assert.deepEqual(q([{ type: "text", text: "a", cache_control: {}, extra: 1 }]).content, [{ type: "text", text: "a" }]);
+  assert.deepEqual(q([{ type: "text", text: "a", cache_control: {}, extra: 1 }]).content, [{ type: "text", text: "Text:\na" }]);
   assert.equal(q([img("image/png", png), { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf } }]).content.length, 2);
   for (const c of [[img("image/jpeg", png)], [img("image/svg+xml", png)], [{ type: "image", source: { type: "url", url: "http://127.0.0.1/" } }], [{ type: "tool_result", content: "x" }], [{ type: "document", source: { type: "file", file_id: "f" } }], "", [], 5]) assert.throws(() => q(c), undefined, JSON.stringify(c));
   assert.throws(() => q("x".repeat(200_001)), /too long/);
@@ -155,7 +155,7 @@ test("a question: what gets through to Claude and what doesn't", () => {
   assert.throws(() => buildQuestion({ messages: [{ role: "assistant", content: "x" }] }));
   assert.throws(() => q("a", { schema: { type: "array" } }));
   assert.throws(() => q("a", { schema: { type: "object", d: "x".repeat(17_000) } }), /too long/);
-  assert.match(JSON.stringify(buildQuestion({ messages: [{ role: "user", content: "one" }, { role: "assistant", content: "two" }, { role: "user", content: "three" }] }).content), /User:.*one.*Assistant:.*two.*User:.*three/);
+  assert.match(JSON.stringify(buildQuestion({ messages: [{ role: "user", content: "one" }, { role: "assistant", content: "two" }, { role: "user", content: "three" }] }).content), /user said.*one.*assistant said.*two.*user said.*three/);
   assert.equal(buildQuestion({ prompt: "x", model: "claude-opus-5-5" }).model, "sonnet");
   assert.equal(buildQuestion({ prompt: "x", model: "claude-3-haiku" }).model, "haiku");
   assert.deepEqual(Object.keys(cleanEnv({ HOME: "/h", ANTHROPIC_API_KEY: "k", FOO: "1" })), ["HOME"]);
@@ -240,7 +240,7 @@ test("taking a permission back stops what is running; a copy, the trash and a fi
   assert.equal((await s.ask(copy.id, "x")).code, "ask_claude");
   assert.ok(!fs.existsSync(path.join(s.dataDir, "artifacts", id, ".runtime", "permissions.json")));
   const { trashId } = await (await s.req("DELETE", `/api/artifacts/${id}`)).json();
-  assert.deepEqual(fs.readdirSync(path.join(s.dataDir, "runtime")), []);
+  assert.deepEqual(fs.readdirSync(path.join(s.dataDir, "runtime", "allowed")), []);
   await s.req("POST", `/api/trash/${trashId}/restore`);
   assert.equal((await s.ask(id, "x")).code, "ask_claude");
 });
@@ -282,7 +282,7 @@ test("storage: a copy takes the shared part only; clearing; 100 MB for both scop
   let st = 200, n = 0;
   while (st === 200 && n < 30) { st = (await put(`f${n}`, five, n % 2 ? "shared" : "personal")).status; n++; }
   assert.equal(st, 413);
-  assert.equal(n, 21);
+  assert.equal(n, 20);
   assert.equal((await put("mine", "still fits")).status, 200);
   const ev = await collectEvents(s.url, (l) => l.some((e) => e.type === "runtime" && e.change === "storage"));
   assert.equal((await answer(await s.rt(id, "DELETE", "/storage?scope=personal"))).cleared > 1, true);
