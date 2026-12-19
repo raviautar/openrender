@@ -815,3 +815,17 @@ test("a comment on a row of a design system says where it sits", async () => {
   const list = (await call("GET", `/api/comments?id=${id}&as=agent`)).list;
   assert.deepEqual(list[0].anchor, { system: "Commented", section: "colors", name: "harbor", what: "Color", theme: "dark" });
 });
+
+test("a list of the author's right under the generated one stays theirs", () => {
+  const sys = { title: "T", components: [], fonts: [], sections: [{ path: "voice.md", title: "Voice" }], assets: [{ name: "L", files: ["x"] }] };
+  const made = withGenerated("Mine.", sys);
+  assert.equal(authorPart(made), "Mine.");
+  assert.equal(authorPart(`${made}- my own point\n- and one more\n`), "Mine.\n\n- my own point\n- and one more");
+  assert.equal(authorPart(made.replace(/(- Read a thing's card.*\n)/, "$1- use it well\n")), "Mine.\n\n- use it well");
+});
+
+test("a look given by name only is the one of ours with that name", async () => {
+  const { lookCss, LOOKS } = await import("../viewer/dash-looks.js");
+  assert.equal(lookCss({ system: { name: "iris" } }), lookCss(LOOKS.find((l) => l.system.name === "Iris")));
+  assert.equal(lookCss({ system: { name: "Nobody's" } }), lookCss(null));
+});

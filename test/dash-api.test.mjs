@@ -59,8 +59,7 @@ test("writes are all or none; update merges at every depth; __delete__ removes a
   assert.equal((await api("GET", `/api/artifacts/${id}`)).data.title, "Sales", "dash/meta's title is the artifact's title");
 
   await write([{ op: "update", path: "dash/look", data: { tweaks: { corners: 12, font: { __delete__: true } } } }]);
-  const { light, dark, ...look } = (await api("GET", `/api/artifacts/${id}/dash`)).data.look;
-  assert.deepEqual([light, dark].map((p) => p.charts.length), [8, 8], "a look by its name has its colours in it");
+  const look = (await api("GET", `/api/artifacts/${id}/dash`)).data.look;
   assert.deepEqual(look, { system: { name: "Iris" }, tweaks: { corners: 12 } });
   await write([{ op: "set", path: "dash/look", data: { system: { name: "Sky" } } }]);
   assert.deepEqual((await api("GET", `/api/artifacts/${id}/dash`)).data.look, { system: { name: "Sky" } });
@@ -101,6 +100,21 @@ test("a live source saved over by hand keeps the earlier one for Restore; filter
   assert.equal(ds.updated.by, "You");
   assert.equal(ds.earlier.length, 1);
   assert.match(ds.earlier[0].source.url, /\/a\?/);
+});
+
+test("an add sent twice with one mark is one row, also when the row was changed in between", async () => {
+  const add = (more) => api("POST", `/api/artifacts/${id}/dash/rows`, { op: "add", path: "twice", data: { n: 1 }, once: "a1b2c3d4e5f60718", ...more });
+  const a = await add();
+  await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "update", path: a.data.path, data: { done: true } });
+  const b = await add(), c = await add({ once: "a1b2c3d4e5f60719" }), d = await add({ once: "../../x" });
+  assert.deepEqual([a, b, c, d].map((r) => r.status), [200, 200, 200, 200]);
+  assert.equal(b.data.id, a.data.id);
+  assert.equal(b.data.path, a.data.path);
+  assert.ok(b.data.seq >= a.data.seq);
+  assert.equal(new Set([a, b, c, d].map((r) => r.data.id)).size, 3);
+  assert.equal((await add({ path: "../.." })).status, 400);
+  const dir = path.join(S.dataDir, "artifacts", id, "project", "rows", "data", "twice");
+  assert.equal(fs.readdirSync(dir).length, 3);
 });
 
 test("saved rows: add to a collection, set a document, each viewer's own under users/me, others' refused", async () => {

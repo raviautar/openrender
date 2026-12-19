@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { startServer } from "./helpers.mjs";
+import { thin } from "../lib/version-mark.mjs";
 
 let S;
 const call = async (method, p, body) => {
@@ -71,4 +72,53 @@ for (const [type, k] of Object.entries(KINDS)) test(`${type}: a version ends a m
   const vs = await versions();
   assert.equal(vs.length, n + 1);
   assert.equal(k.words(await call("GET", `${b}/versions/${vs[1].id}`)), "the first words");
+});
+
+test("a history that is full keeps how it began, the last hour whole, and thins what is in between", () => {
+  const MIN = 60000, t0 = Date.parse("2026-12-01T08:00:00Z"), me = { name: "You", kind: "person" }, bot = { name: "Writer", kind: "agent" };
+  const index = [], add = (m, more = {}) => { index.push({ id: `v${m}`, at: new Date(t0 + m * MIN).toISOString(), author: me, authors: [me], ...more }); return thin(index, 300, t0 + m * MIN); };
+  const age = (v, m) => m - Number(v.id.slice(1));
+  // eight hours of steady work a day, for five days; a restore on the second, an agent on the third
+  let m = 0;
+  for (let day = 0; day < 5; day++) for (let k = 0; k < 480; k++) {
+    m = day * 1440 + k;
+    add(m, m === 1440 + 100 ? { restoredFrom: "v9" } : m >= 2880 + 60 && m < 2880 + 70 ? { author: bot, authors: [bot], agentSeq: m } : {});
+    assert.ok(index.length <= 300);
+  }
+  const has = (n) => index.some((v) => v.id === `v${n}`);
+  assert.ok(has(0), "how it began");
+  for (let k = 0; k < 60; k++) assert.ok(has(m - k), `${k} minutes ago`);
+  for (const n of [1440 + 99, 1440 + 100, 2880 + 59]) assert.ok(has(n), `before and after a restore, before an agent: ${n}`);
+  // within a day's work the next one kept is never further than a tenth of how long ago it is
+  for (let i = 1; i < index.length; i++) { const gap = age(index[i - 1], m) - age(index[i], m); if (gap < 900) assert.ok(gap <= Math.max(1, age(index[i - 1], m) / 10), `${index[i - 1].id} to ${index[i].id}`); }
+  // what an agent wrote in one taken out is named in the next, and the number of its last write is kept
+  assert.equal(Math.max(...index.map((v) => v.agentSeq || 0)), 2880 + 69);
+  const two = [{ id: "a", at: new Date(t0).toISOString(), author: me }, { id: "b", at: new Date(t0 + MIN).toISOString(), author: bot, saved: { t1: ["x", "y"] } }, { id: "c", at: new Date(t0 + 2 * MIN).toISOString(), author: me, saved: { t1: ["y", "z"] } }];
+  const weeks = structuredClone(two);
+  thin(weeks, 2, t0 + 9e9);
+  assert.deepEqual(weeks[1].saved.t1, ["y", "z"], "not for weeks: the list of versions stays small");
+  assert.deepEqual(thin(two, 2, t0 + 2 * 3600000).map((v) => v.id), ["b"]);
+  assert.deepEqual(two[1].authors, [bot, me]);
+  assert.deepEqual(two[1].saved.t1, ["x", "y", "y", "z"]);
+});
+
+for (const [type, k] of Object.entries(KINDS)) test(`${type}: one write more than fits takes out one in between, with its file, and not the oldest`, async () => {
+  const { id } = await call("POST", "/api/artifacts", { type, title: "T" });
+  const b = `/api/artifacts/${id}/${k.sub}`, max = type === "doc" ? 500 : 300;
+  await k.write(b, "one");
+  const dir = path.join(S.dataDir, "artifacts", id, k.history), f = path.join(dir, "index.json"), real = JSON.parse(fs.readFileSync(f, "utf8"));
+  // the first version's text, again and again, a version every two minutes
+  const older = Array.from({ length: max - 1 }, (_, i) => { const at = new Date(Date.now() - (max - i) * 120000).toISOString(); return { ...real.at(-1), id: `old${i}`, at, startedAt: at, authors: [real.at(-1).author] }; });
+  const now = new Date(Date.now() - 61000).toISOString(), files = fs.readdirSync(dir).filter((x) => /^v.*\.json$/.test(x));
+  const text = files.length ? fs.readFileSync(path.join(dir, files[0]), "utf8") : "{}";
+  for (const v of older) fs.writeFileSync(path.join(dir, `${v.id}.json`), text);
+  fs.writeFileSync(f, JSON.stringify([...older, { ...real.at(-1), at: now, startedAt: now }]));
+  await k.write(b, "two");
+  const left = JSON.parse(fs.readFileSync(f, "utf8"));
+  assert.equal(left.length, max);
+  assert.equal(left[0].id, "old0");
+  assert.ok(fs.existsSync(path.join(dir, "old0.json")));
+  const gone = older.filter((v) => !left.some((x) => x.id === v.id));
+  assert.equal(gone.length, 1);
+  assert.ok(!fs.existsSync(path.join(dir, `${gone[0].id}.json`)));
 });

@@ -27,7 +27,7 @@ test("a look by its name is that look, and one nobody has is refused", async () 
   await write("set", "dash/look", { system: { name: "sky" } });
   assert.deepEqual(resolveLook(await look()).light.charts, LOOKS.find((l) => l.system.name === "Sky").light.charts);
   await write("update", "dash/look", { system: { name: "Harbor" }, tweaks: { chartColors: "Ocean", corners: 4 } });
-  assert.equal((await look()).light.ground, LOOKS[0].light.ground);
+  assert.equal(resolveLook(await look()).light.ground, LOOKS[0].light.ground);
   assert.equal((await look()).tweaks.chartColors, "Ocean");
   await write("update", "dash/look", { system: { name: "Default look" } });
   assert.equal(resolveLook(await look()).light.ground, DEFAULT_LOOK.light.ground);

@@ -17,7 +17,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const { createClient, isAuthRetryableFetchError } = createRequire(path.join(REPO, "site", "package.json"))("@supabase/supabase-js");
 const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
 const { newToken, personForToken, createMcp } = await import(path.join(REPO, "site", "lib", "supabase", "agent.mjs"));
-const { claimsSoon } = await import(path.join(REPO, "site", "lib", "supabase", "claims.mjs"));
+const { calmAuth, claimsSoon } = await import(path.join(REPO, "site", "lib", "supabase", "claims.mjs"));
 const { createSync } = await import(path.join(REPO, "viewer", "doc-sync.js"));
 const { createHistory } = await import(path.join(REPO, "viewer", "doc-history.js"));
 const { parseDoc, serializeDoc } = await import(path.join(REPO, "viewer", "doc-md.js"));
@@ -248,6 +248,45 @@ test("a session that can't be refreshed because nobody answers is no answer soon
   assert.equal((await claimsSoon(client)).data.claims.sub, user.id);
 });
 
+test("too many refreshes from the site's address is no answer either: the session is kept", async (t) => {
+  const { createServer } = await import("node:http");
+  let status = 429, asked = 0;
+  const auth = createServer((q, r) => { q.resume(); asked++; r.writeHead(status, { "content-type": "application/json" }); r.end(JSON.stringify({ code: "over_request_rate_limit", error_code: "over_request_rate_limit", msg: "Request rate limit reached" })); });
+  await new Promise((r) => auth.listen(0, "127.0.0.1", r));
+  t.after(() => auth.close());
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url"), old = Math.floor(Date.now() / 1000) - 60;
+  const session = JSON.stringify({ access_token: `${b64({ alg: "ES256", kid: "k", typ: "JWT" })}.${b64({ sub: "x", exp: old })}.c2ln`, refresh_token: "r", expires_at: old, expires_in: 3600, token_type: "bearer", user: { id: "x" } });
+  const ask = async () => { asked = 0; const kept = { at: session }, calm = calmAuth(); const c = createClient(`http://127.0.0.1:${auth.address().port}`, S.ANON_KEY, { global: { fetch: calm.fetch }, auth: { autoRefreshToken: false, persistSession: true, storageKey: "at", storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { if (!calm.limited) delete kept[k]; } } } }); return { error: (await claimsSoon(c, 8000)).error, kept }; };
+  const r = await ask();
+  assert.ok(isAuthRetryableFetchError(r.error), String(r.error));
+  assert.ok(r.kept.at);
+  assert.equal(asked, 1, "and Auth is asked once, not more often the more it says no");
+  status = 400;
+  assert.ok(!(await ask()).kept.at, "a session that is over is still over");
+});
+
 test("the page is told whose account answers", async () => {
   assert.deepEqual(ok(await ask(one, "GET", "/api/info"), "info").user, { id: user.id, email: user.email });
+});
+
+test("docs and sheets over two instances: a suggestion sent twice is one, and a sheet's versions are all there", async () => {
+  const d = await one.create(client, user, { kind: "doc", title: "Plan" }), doc = `/api/artifacts/${d.id}/doc`, tab = `${doc}/tabs/t1`;
+  const t = ok(await ask(one, "GET", tab), "tab");
+  ok(await ask(one, "PUT", tab, { markdown: "One line.\n", base: t.hash }), "typed");
+  const sg = { cid: "s-0123456789ab", tab: "t1", kind: "text", text: " More.", quote: "", before: "One line.", after: "" };
+  const a = await ask(one, "POST", `${doc}/suggestions`, sg), b = await ask(two, "POST", `${doc}/suggestions`, sg);
+  ok(a, "suggested"); ok(b, "sent again elsewhere");
+  assert.equal(b.data.id, a.data.id);
+  assert.equal(ok(await ask(two, "GET", `${doc}/suggestions`), "list").items.length, 1);
+  ok(await ask(two, "POST", `${doc}/suggestions/${a.data.id}/accept`, {}), "accepted");
+  assert.match(ok(await ask(one, "GET", tab), "tab after").markdown, /One line\. ?More\./);
+
+  const s = await one.create(client, user, { kind: "sheet", title: "Sums" }), sheet = `/api/artifacts/${s.id}/sheet`;
+  const put = (host, v) => ask(host, "POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[v]] }] });
+  ok(await put(one, "mine"), "cell");
+  ok(await ask(two, "POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["the agent's"]] }], as: "agent", name: "Writer" }), "an agent, elsewhere");
+  const list = ok(await ask(one, "GET", `${sheet}/versions`), "versions"), old = (list.versions || list).at(-1);
+  ok(await ask(two, "POST", `${sheet}/versions/${old.id}/restore`, {}), "restored elsewhere");
+  const after = ok(await ask(one, "GET", `${sheet}/versions`), "versions after");
+  assert.equal((after.versions || after).length, (list.versions || list).length + 1);
 });

@@ -66,7 +66,7 @@ export const FONTS = dict({
 export const TEXT_SIZES = [12, 13, 14, 15, 16, 18];
 export const FONT_LINK = "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap";
 
-// A look an agent names ({system: {name: "Sky"}}) with its colours in it, since a look without them shows the default.
+// A look an agent names ({system: {name: "Sky"}}): resolveLook knows its colours, so those of the look before it go.
 // given: what was written; value: what it makes of the document. A name or a tweak nobody has is said, not kept:
 // -> {value} or {problem}.
 const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -86,7 +86,7 @@ export function namedLook(value, given = value) {
   if (typeof want !== "string" || given.light || given.dark || value.system?.designSystem) return { value };
   const w = want.trim().toLowerCase(), look = LOOKS.find((l) => l.system.name.toLowerCase() === w);
   const { light, dark, fonts, corners, fontFaces, note, ...rest } = value;
-  if (look) return { value: { ...rest, system: { name: look.system.name }, light: look.light, dark: look.dark } };
+  if (look) return { value: { ...rest, system: { name: look.system.name } } };
   if (w === "default look" || w === "default") return { value: { ...rest, system: { name: DEFAULT_LOOK.system.name } } };
   return { problem: `there is no look ${JSON.stringify(want)}: it is ${names.join(", ")} or Default look, {system: {designSystem: "<id>"}} for a design system's, or one of your own with light and dark, each {ground, card, text, muted, border, good, warning, bad, charts: [8 colours]}` };
 }
@@ -98,7 +98,8 @@ export function lookName(look) { return look?.system?.name || (look?.light ? "Cu
 // rules; a Font or Corners tweak still wins over them.
 const STACK = /^[^;{}<>\\]{1,400}$/;
 export function resolveLook(look) {
-  const base = look && look.light && look.dark ? look : DEFAULT_LOOK;
+  // one given by its name only is one of ours
+  const base = look && look.light && look.dark ? look : LOOKS.find((l) => !look?.light && !look?.dark && l.system.name.toLowerCase() === String(look?.system?.name || "").toLowerCase()) || DEFAULT_LOOK;
   const fill = (p, d) => ({ ...d, ...p, charts: Array.isArray(p?.charts) && p.charts.length ? [...p.charts, ...d.charts].slice(0, 8) : d.charts });
   const light = fill(base.light, DEFAULT_LOOK.light), dark = fill(base.dark, DEFAULT_LOOK.dark);
   const t = (look && look.tweaks) || {};

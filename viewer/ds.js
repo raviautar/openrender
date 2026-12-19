@@ -24,6 +24,8 @@ import { artAsCode } from "./doc-art.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { typedHref } from "./links.js";
+import { draftStore, keepTyping } from "./comment-drafts.js";
+import { jsonFrom } from "./save-wait.js";
 import { detailsItems, handoffItem } from "./details.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -34,14 +36,9 @@ const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
 async function req(method, url, body, type, { leaving = false } = {}) {
-  const raw = type && body != null;
-  const sent = body == null ? undefined : raw ? body : JSON.stringify(body);
+  const sent = body == null ? undefined : type ? body : JSON.stringify(body);
   // A page being left: the browser finishes a small request without it.
-  const res = await fetch(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: sent, ...(leaving && sent?.length < 20000 ? { keepalive: true } : {}) });
-  let data = null;
-  try { data = await res.json(); } catch {}
-  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
-  return data;
+  return jsonFrom(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: sent, ...(leaving && sent?.length < 20000 ? { keepalive: true } : {}) });
 }
 
 // Icons of our own for the nav and the rows.
@@ -565,6 +562,10 @@ export async function startDs(A, ctx = {}) {
   cardEl.hidden = true;
   document.body.append(cardEl);
   let cardFor = null;
+  // what was typed in a card and isn't posted yet: back in the box when the card opens there again
+  const drafts = draftStore(A.id).map("ds:");
+  const partKey = (a) => `new ${JSON.stringify([a.ds, a.name, a.theme])}`;
+  const keepCard = () => keepTyping(cardEl.querySelector("textarea"), drafts, cardFor.new ? partKey(cardFor.new) : cardFor.thread);
   function placeCard(anchorEl) {
     cardEl.style.visibility = "hidden"; cardEl.hidden = false;
     const r = anchorEl?.getBoundingClientRect() || { left: innerWidth / 2 - 160, bottom: 120, top: 120 };
@@ -578,6 +579,7 @@ export async function startDs(A, ctx = {}) {
     cardFor = { new: anchor, el };
     cardEl.innerHTML = `<div class="mc-quote">${esc(quoteOf(anchor))}</div><div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
+    keepCard();
     placeCard(el);
     cardEl.querySelector("textarea").focus();
   }
@@ -597,6 +599,7 @@ export async function startDs(A, ctx = {}) {
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+    keepCard();
     placeCard(cardFor.el && document.contains(cardFor.el) ? cardFor.el : null);
   }
   function closeCard() { cardEl.hidden = true; cardFor = null; }
@@ -606,19 +609,22 @@ export async function startDs(A, ctx = {}) {
     if (!b) return;
     const k = b.dataset.k;
     try {
+      if (k === "cancel" && cardFor?.new) drafts.delete(partKey(cardFor.new));
       if (k === "cancel" || k === "close") { closeCard(); return; }
       if (k === "post") {
-        const text = cardEl.querySelector("textarea").value.trim();
+        const text = cardEl.querySelector("textarea").value.trim(), was = cardFor;
         if (!text) return;
-        const t = await threads.create({ text, anchor: cardFor.new, page: cardFor.new.ds });
-        cardFor = { thread: t.id, el: cardFor.el };
+        const t = await threads.create({ text, anchor: was.new, page: was.new.ds });
+        if (drafts.get(partKey(was.new))?.trim() === text) drafts.delete(partKey(was.new));
+        if (cardFor !== was) return;     // closed, or another one opened meanwhile
+        cardFor = { thread: t.id, el: was.el };
         renderCard();
         return;
       }
       const t = threads.thread(cardFor.thread);
-      if (k === "reply") { const text = cardEl.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
+      if (k === "reply") { const text = cardEl.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); if (drafts.get(t.id)?.trim() === text) drafts.delete(t.id); if (cardFor?.thread === t.id) renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
-      if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); }
+      if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); drafts.delete(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
   });
   let pinTimer = null;
@@ -731,7 +737,11 @@ export async function startDs(A, ctx = {}) {
     bar.innerHTML = `<span>Viewing the version of ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span><button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
     bar.querySelector(".ds-back").addEventListener("click", () => { closeVersion(); loadHistory(); });
     bar.querySelector(".ds-restore")?.addEventListener("click", async () => {
-      try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. The system before is kept as a version too."); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
+      try { await saves.turn(() => req("POST", `${base}/versions/${enc(v.id)}/restore`, {})); closeVersion(); await refresh(); toast("Restored. The system before is kept as a version too."); loadHistory(); } catch (e) {
+        if (e.status) { toast(e.message, { error: true }); return; }
+        toast("OpenRender didn't answer, so this may have been restored or not. The history says which.", { error: true, ms: 8000 });
+        closeVersion(); await refresh(); loadHistory();
+      }
     });
     render();
   }

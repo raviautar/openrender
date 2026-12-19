@@ -5,7 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { claimsSoon } from "./claims.mjs";
+import { calmAuth, claimsSoon } from "./claims.mjs";
 import { NO_ANSWER } from "./no-answer.mjs";
 import { AUTH_COOKIE, isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { FILE_PASS, PASS_BLOB, PASS_HOURS, PASS_PATH, makePass, readPass } from "./file-pass.mjs";
@@ -20,10 +20,13 @@ const isSession = (name: string) => name === AUTH_COOKIE || name.startsWith(`${A
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
   if (!isConfigured()) return response;
+  const calm = calmAuth();
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {
+    global: { fetch: calm.fetch },
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list, headers) => {
+        if (calm.limited) return;
         for (const { name, value } of list) request.cookies.set(name, value);
         response = NextResponse.next({ request });
         for (const { name, value, options } of list) response.cookies.set(name, value, options);
@@ -39,7 +42,7 @@ export async function updateSession(request: NextRequest) {
   // says so now instead of asking again. A public page is drawn as for a visitor.
   if (!signedIn && isAuthRetryableFetchError(error)) {
     const headers = { "retry-after": "5", "cache-control": "no-store" };
-    if (p.startsWith("/api/")) return NextResponse.json({ error: NO_ANSWER }, { status: 503, headers });
+    if (p.startsWith("/api/")) return NextResponse.json({ error: NO_ANSWER, again: true }, { status: 503, headers });
     if (OWN.test(p) || SIGNED_IN.some((re) => re.test(p))) {
       return new NextResponse("OpenRender can't reach its sign-in just now. Your renders are safe. Reload in a moment.", { status: 503, headers: { ...headers, "content-type": "text/plain; charset=utf-8" } });
     }
