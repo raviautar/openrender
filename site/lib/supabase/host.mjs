@@ -12,7 +12,7 @@
 // A folder the app made (a new artifact, a duplicate, a turn-into) becomes a new row.
 //
 // Not here (yet): live events across machines (/api/events answers at once and the page reads again every few
-// seconds) and exports that need a browser.
+// seconds), folders and the archive (no columns for them: refused, not dropped), and exports that need a browser.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -63,24 +63,19 @@ export function isText(buf) {
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }
 
-// The words a person wrote in a render's text files: a file's text, or a JSON file's string values (not its keys, ids,
-// colours, kinds or dates); old versions left out. For search.
-const SEARCH_ROWS = 40;
-const NOT_WORDS = /^(id|v|type|kind|shape|ink|color|colour|fill|stroke|font\w*|src|href|url|style|align|.*Id|.*At|.*Ids)$/;
-function wordsOf(files) {
-  const out = [];
-  const walk = (v, key) => {
-    if (typeof v === "string") { if (!NOT_WORDS.test(key)) out.push(v); }
-    else if (Array.isArray(v)) for (const x of v) walk(x, key);
-    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
-  };
-  for (const [rel, text] of Object.entries(files || {})) {
-    if (typeof text !== "string" || rel.startsWith(".versions/")) continue;
-    if (!rel.endsWith(".json")) { out.push(rel.endsWith(".html") ? text.replace(/<[^>]*>/g, " ") : text); continue; }
-    try { walk(JSON.parse(text), ""); } catch { out.push(text); }
-  }
-  return out.join("\n");
-}
+// Search (the words themselves are lib/search.mjs's, as on the laptop): how much of the database one search reads.
+const SEARCH_ROWS = 100;               // renders read for one search, newest first; ones read before don't count
+const SEARCH_BATCH = 20;
+const SEARCH_MS = 8000;                // and how long it may go on reading
+const SEARCH_KEPT = 24 * 1024 * 1024;  // characters of read renders kept in this instance, so typing on reads nothing again
+const NO_FOLDERS = "Folders and the archive aren't on the hosted site yet.";
+
+// A row's text files the way lib/search.mjs reads a render's folder: no old versions, and no binary files (they're in
+// the bucket, not the row).
+const rowFiles = (files) => ({
+  list: () => Object.keys(files).filter((rel) => !rel.split("/").some((part) => part.startsWith("."))),
+  read: (rel, max = Infinity) => (Object.hasOwn(files, rel) && typeof files[rel] === "string" && files[rel].length <= max ? files[rel] : null),
+});
 
 // Every file under dir as rel -> bytes, skipping the store's half-written temp files.
 export function readFolder(dir) {
@@ -226,6 +221,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
+  const loadStore = () => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href);
+  let searchMod = null;
+  const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
 
@@ -526,19 +524,125 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
-  // Your live renders whose text holds the words (every file a render keeps as text: a doc's tabs, a design's notes,
-  // a sheet's cells), for Your renders' search beyond names. Row level security keeps it to your own.
-  async function search(supabase, q) {
-    const words = String(q || "").slice(0, 100).trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 5);
-    if (!words.length) return [];
-    // The database narrows it down on the raw files (names, keys and all), newest first; then only the words a person
-    // wrote count, so "art" or "title" doesn't find every render by its artifact.json.
-    let query = supabase.from("renders").select("id, files:content->files").is("deleted_at", null);
-    for (const w of words) query = query.ilike("content->>files", `%${w.replace(/[\\%_*]/g, (c) => c === "*" ? "" : "\\" + c)}%`);
-    const { data, error } = await query.order("updated_at", { ascending: false }).limit(SEARCH_ROWS);
+  // ---------- search: the laptop's GET /api/search, over the rows. Row level security keeps it to the person's own.
+
+  const kept = new Map();     // "<user>/<render>" -> {stamp, passages, size}: renders already read, oldest use first
+  let keptSize = 0;
+  const unkeep = (key) => { const e = kept.get(key); if (e) { kept.delete(key); keptSize -= e.size; } };
+  function keep(key, e) {
+    unkeep(key);
+    kept.set(key, e);
+    keptSize += e.size;
+    for (const old of kept.keys()) { if (keptSize <= SEARCH_KEPT || old === key) break; unkeep(old); }
+  }
+
+  // A word as the database can look for it in a row's raw files: its longest run of letters and digits (the rest may
+  // be written another way there: &amp;, \", **), so never a wildcard of the person's own. A letter typed with an
+  // accent matches any one character, since the word may be there without it. null: nothing to look for.
+  function narrowing(word, fold) {
+    const run = (word.normalize("NFC").match(/[\p{L}\p{N}]+/gu) || []).sort((a, b) => b.length - a.length)[0];
+    return run ? [...run].map((c) => (fold(c) === c.toLowerCase() ? c : "_")).join("") : null;
+  }
+
+  // Your live renders that hold every word typed, in the title, the type's name or anywhere inside:
+  // {q, total, results: [{id, type, title, updatedAt, openedAt, pinned, url, titleMarks, hits, more}]}, the best match
+  // first, then the newest. Titles and types are matched here, from a short read of every row; the database narrows
+  // down which rows can hold the other words, and only those are read.
+  // What it can miss: a word typed without the accent it has inside a render (cafe for café; titles are fine), words a
+  // raw file holds in pieces (half of one in bold), a formula's result that is text, files in the bucket, and, for
+  // words that very many renders hold, renders past the newest SEARCH_ROWS: unread says how many those are.
+  async function search(supabase, q, { types = null, limit = 50, user = null } = {}) {
+    const { wordsOf, fold, passagesOf, commentPassages, searchPassages } = await loadSearch();
+    q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
+    const want = wordsOf(q);
+    if (!want.length) return { q, total: 0, results: [] };
+    const typed = q.split(" ");
+    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w, fold)]));
+    const live = (cols) => {
+      const query = supabase.from("renders").select(cols).is("deleted_at", null);
+      return types?.length ? query.in("kind", types) : query;
+    };
+    const { data: rows, error } = await live("id, rev, kind, title, pinned, updated_at, opened_at").order("updated_at", { ascending: false });
     if (error) throw new HostError(502, error.message);
-    const want = words.map((w) => w.toLowerCase());
-    return data.filter((r) => { const t = wordsOf(r.files).toLowerCase(); return want.every((w) => t.includes(w)); }).map((r) => r.id);
+
+    // What each render must hold inside: the words that aren't in its title or type. A sheet shows its numbers as
+    // formats and formulas make them, so a number is never looked for in its raw cells.
+    const as = (r) => ({ id: r.id, type: r.kind, title: r.title || "" });
+    const groups = new Map();
+    for (const r of rows) {
+      const need = want.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), [], w)).map((w) => pattern.get(w));
+      const key = need.join(" ");
+      if (!groups.has(key)) groups.set(key, { need, ids: [] });
+      groups.get(key).ids.push(r.id);
+    }
+    const may = new Set();       // renders to read
+    await Promise.all([...groups.values()].sort((a, b) => b.ids.length - a.ids.length).map(async ({ need, ids }, i) => {
+      if (need.length && i < 8) {
+        let query = live("id");
+        if (ids.length <= 100) query = query.in("id", ids);
+        for (const p of need) query = query.ilike("content->>files", `%${p}%`);
+        const { data, error } = await query;
+        if (error) throw new HostError(502, error.message);
+        const held = new Set(data.map((r) => r.id));
+        ids = ids.filter((id) => held.has(id));
+      }
+      for (const id of ids) may.add(id);
+    }));
+
+    const keyOf = (r) => `${user?.id || ""}/${r.id}`;
+    const stampOf = (r) => `${r.rev} ${r.updated_at}`;
+    const known = new Map();     // id -> its passages, for this search
+    const due = [];
+    for (const r of rows) {
+      if (!may.has(r.id)) continue;
+      const e = kept.get(keyOf(r));
+      if (e?.stamp === stampOf(r)) { known.set(r.id, e.passages); keep(keyOf(r), e); }
+      else due.push(r);
+    }
+    const until = Date.now() + SEARCH_MS;
+    let done = 0;
+    while (done < Math.min(due.length, SEARCH_ROWS) && Date.now() < until) {
+      const batch = due.slice(done, Math.min(done + SEARCH_BATCH, SEARCH_ROWS));
+      done += batch.length;
+      const { data, error } = await supabase.from("renders").select("id, files:content->files").is("deleted_at", null).in("id", batch.map((r) => r.id));
+      if (error) throw new HostError(502, error.message);
+      for (const got of data) {
+        const r = batch.find((x) => x.id === got.id);
+        let passages = [];
+        try { passages = passagesOf(as(r), rowFiles(got.files || {})); } catch (e) { console.error(`renders: search ${r.id}`, e.message); }
+        passages = passages.concat(commentPassages(got.files?.["comments.json"]));
+        known.set(r.id, passages);
+        if (user) keep(keyOf(r), { stamp: stampOf(r), passages, size: passages.reduce((n, p) => n + p.text.length, 0) });
+        await new Promise((next) => setImmediate(next));   // other requests get a turn
+      }
+    }
+
+    const found = [];
+    for (const r of rows) {
+      const hit = searchPassages(as(r), known.get(r.id) || [], q);
+      if (hit) found.push({ r, hit });
+    }
+    found.sort((a, b) => b.hit.rank - a.hit.rank);          // rows are newest first, and sort keeps that
+    return {
+      q, total: found.length,
+      ...(due.length > done ? { unread: due.length - done } : {}),
+      results: found.slice(0, Math.max(1, limit)).map(({ r, hit: { rank, ...hit } }) => ({
+        ...as(r), updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, ...hit,
+      })),
+    };
+  }
+
+  // A copy's page names what it was made from. The app only knows the renders this instance holds, so the original is
+  // looked up: its title and address as they are now, and no address once it's gone.
+  async function withOriginal(supabase, r) {
+    let a;
+    try { a = JSON.parse(r.body.toString()); } catch { return r; }
+    const from = a.basedOn?.id || a.origin?.duplicatedFrom;
+    if (typeof from !== "string" || !ID_RE.test(from)) return r;
+    const { data, error } = await supabase.from("renders").select("id, title").eq("id", from).is("deleted_at", null).maybeSingle();
+    if (error || (!data && !a.basedOn)) return r;
+    const basedOn = data ? { id: from, title: data.title || a.basedOn?.title || "", url: `/a/${encodeURIComponent(from)}` } : { ...a.basedOn, url: null };
+    return jsonOut(200, { ...a, basedOn });
   }
 
   // The trash, last deleted first: what can still come back, and the day it goes for good.
@@ -789,6 +893,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
         try { const j = JSON.parse(r.body.toString()); return jsonOut(200, { ...j, export: !!offersExport, browser: !!offersExport, local: false, hosted: true, home: "/renders" }); } catch { return r; }
       }
+      if (p === "/api/search") {
+        if (method !== "GET" && method !== "HEAD") return jsonOut(405, { error: "use GET" });
+        const { TYPE_ALIASES } = await loadStore();
+        const types = (u.searchParams.get("type") || "").split(",").map((t) => t.trim()).filter(Boolean).map((t) => TYPE_ALIASES[t] || t);
+        const limit = Math.min(200, Number(u.searchParams.get("limit")) || 50);
+        return jsonOut(200, await search(supabase, u.searchParams.get("q"), { types, limit, user }));
+      }
+      if (/^\/api\/folders(\/|$)/.test(p)) return jsonOut(404, { error: NO_FOLDERS });
       if (p === "/api/artifacts") {
         if (method === "GET") return jsonOut(200, await list(supabase, user));
         if (method === "POST") {
@@ -805,6 +917,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (p.startsWith("/api/") && !m[2] && method === "DELETE") {
           await trash(supabase, user, people.get(user.id), id);
           return jsonOut(200, { ok: true, id });
+        }
+        // Said, not dropped: an agent that files a render away must know it wasn't.
+        if (p.startsWith("/api/") && !m[2] && method === "PATCH") {
+          let b = null;
+          try { b = JSON.parse(body?.toString() || "null"); } catch {}
+          if (b && typeof b === "object" && ("folder" in b || "archived" in b)) return jsonOut(400, { error: NO_FOLDERS });
         }
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
@@ -832,6 +950,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         const r = await forRender(supabase, user, id, method, pathAndQuery, h, body);
         if (p.startsWith("/api/") && m[2] === "/storage" && r.status === 200) return withSkipped(r, people.get(user.id)?.loaded.get(id));
+        if (p.startsWith("/api/") && !m[2] && method === "GET" && r.status === 200) return await withOriginal(supabase, r);
         return r;
       }
       if (p === "/api/comments") {
@@ -872,12 +991,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const p of people.values()) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); }
     if (anon) await anon.close?.();
     people.clear();
+    kept.clear();
+    keptSize = 0;
   }
 
   // A deleted account: drop the person's app and the copy of their renders in the temp dir.
   async function forget(userId) {
     const p = people.get(userId);
     people.delete(userId);
+    for (const key of [...kept.keys()]) if (key.startsWith(`${userId}/`)) unkeep(key);
     for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
     if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }

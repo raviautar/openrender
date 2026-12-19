@@ -2,11 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CountUp } from "../count-up";
+import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
+import {
+  CHANGED, FRESH, SORTS, VIEWS, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  type Changed, type Choice, type Sort, type View,
+} from "./filter.mjs";
+import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import "./list.css";
 
-export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; card?: Card | null };
+export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: Card | null };
 
 // A render without a title of its own goes by its kind and when it was made ("Doc, 17 Dec 17:34").
 // Times are the person's own local time, the same as the name New design gives ("Design, 17 Dec 16:52"). They're
@@ -32,20 +38,14 @@ function keepInSight(el: HTMLElement) {
 }
 
 function name(r: Render, local = true) {
-  if (r.title?.trim() && !/^Untitled( \w+)?$/.test(r.title.trim())) return r.title;
-  const kind = KIND_LABEL[r.type] || "Render";
-  return local ? `${kind}, ${stamp(r.createdAt || r.updatedAt)}` : kind;
+  if (titled(r)) return r.title;
+  return local ? `${kindLabel(r.type)}, ${stamp(r.createdAt || r.updatedAt)}` : kindLabel(r.type);
 }
 
-const KIND_LABEL: Record<string, string> = {
-  design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
-};
-// The kinds in one order everywhere (the laptop's home uses it too), whatever order the renders came in.
-const KIND_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard", "design-system"];
-const byKind = (a: string, b: string) => (KIND_ORDER.indexOf(a) + 1 || 99) - (KIND_ORDER.indexOf(b) + 1 || 99);
-
-const SORTS = { recent: "Last changed", name: "Name", oldest: "Oldest first" } as const;
-type Sort = keyof typeof SORTS;
+// Words with the found ones marked: plain text pieces, so nothing in a render is ever read as markup here.
+function Marked({ text, marks }: { text: string; marks: [number, number][] }) {
+  return segments(text, marks).map((p, i) => (p.match ? <mark key={i}>{p.text}</mark> : p.text));
+}
 
 // A small mark per kind for the phone list, where the big pictures don't fit.
 const ICON: Record<string, React.ReactNode> = {
@@ -58,6 +58,8 @@ const ICON: Record<string, React.ReactNode> = {
   "design-system": <svg viewBox="0 0 20 20"><circle cx="7" cy="7" r="3" /><circle cx="13" cy="7" r="3" /><circle cx="10" cy="13" r="3" /></svg>,
 };
 
+const PIN = "M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z";
+
 function when(iso: string, now: number) {
   const d = new Date(iso);
   const s = (now - d.getTime()) / 1000;
@@ -68,69 +70,93 @@ function when(iso: string, now: number) {
   return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }
 
-// The list: pinned renders first (pin one from its own page), find by name or text, filter by kind, delete at once
-// with Undo (it goes to the trash for 30 days).
+const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
+const VIEW_ICON: Record<View, React.ReactNode> = {
+  grid: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" /><rect x="9" y="9" width="4.5" height="4.5" rx="1" /></svg>,
+  list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
+};
+const CHOICE_KEY = "or-renders-choice";
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), unread: 0, failed: false };
+
+// The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
+// Deleting is done at once, with Undo (it goes to the trash for 30 days).
 export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
   const [items, setItems] = useState(initial);
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
-  const [kind, setKind] = useState("all");
-  const [sort, setSortState] = useState<Sort>("recent");
-  // The order picked last time, on this browser (read once in the browser, so the first paint matches the server's).
+  // The filters, the order and the view picked last time, on this browser (read once in the browser, so the first paint
+  // matches the server's).
+  const [choice, setChoice] = useState<Choice>(FRESH);
+  const [clock, setClock] = useState(now);   // "today" and "last 7 days" count from when the filter was picked
+  const [wide, setWide] = useState(false);   // where the list is a grid of cards unless told otherwise (wide.css)
   useEffect(() => {
-    try { const s = localStorage.getItem("or-renders-sort"); if (s && Object.hasOwn(SORTS, s)) setSortState(s as Sort); } catch {}
+    try { setChoice(readChoice(localStorage.getItem(CHOICE_KEY), localStorage.getItem("or-renders-sort"))); } catch {}
+    setClock(Date.now());
+    const mq = matchMedia("(min-width: 1100px)"), see = () => setWide(mq.matches);
+    see();
+    mq.addEventListener("change", see);
+    return () => mq.removeEventListener("change", see);
   }, []);
-  const setSort = (s: Sort) => { setSortState(s); try { localStorage.setItem("or-renders-sort", s); } catch {} };
-  // Renders whose text holds the search words (asked of the server a moment after typing stops), for the query they
-  // answer, so an old answer never shows under new words.
-  const [inside, setInside] = useState<{ q: string; ids: Set<string> }>({ q: "", ids: new Set() });
+  const pick = (part: Partial<Choice>) => {
+    const next = { ...choice, ...part };
+    setChoice(next);
+    setClock(Date.now());
+    try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch {}
+  };
+  const clearFilters = () => pick({ types: [], pinned: false, changed: "any" });
+
+  // On a phone everything but the search waits behind one button.
+  const [opts, setOpts] = useState(false);
+  const tools = useRef<HTMLDivElement>(null);
+  const optsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const term = q.trim();
-    if (term.length < 3) return;
+    if (!opts) return;
+    const away = (e: PointerEvent) => { if (!tools.current?.contains(e.target as Node)) setOpts(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOpts(false); optsButton.current?.focus(); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [opts]);
+
+  // What the server found for the search words, in names and inside renders, asked a moment after typing stops.
+  const [answer, setAnswer] = useState(NOTHING_FOUND);
+  const term = q.trim().replace(/\s+/g, " ");
+  useEffect(() => {
+    if (term.length < 2) return;
     const ctl = new AbortController();
     const t = setTimeout(() => {
-      fetch(`/api/renders?q=${encodeURIComponent(term)}`, { signal: ctl.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => setInside({ q: term, ids: new Set(j && Array.isArray(j.ids) ? j.ids : []) }))
-        .catch((e) => { if (e?.name !== "AbortError") setInside({ q: term, ids: new Set() }); });
+      fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
+        .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))))
+        .then((j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), unread: j.unread || 0, failed: false }))
+        .catch((e) => { if (e?.name !== "AbortError") setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
-  }, [q]);
+  }, [term]);
+  // While a word is being finished, the answer for its beginning stays (what holds "roadmap" holds "road"), so the list
+  // doesn't empty and fill again with every letter. Under other words an old answer never shows.
+  const answered = term.length > 1 && answer.q === term;
+  const found = term.length > 1 && answer.q && term.startsWith(answer.q) ? answer : NOTHING_FOUND;
+
   const [renaming, setRenamingState] = useState<string | null>(null);
   const renamingNow = useRef<string | null>(null);   // Enter and the blur that follows it save once
   const setRenaming = (id: string | null) => { renamingNow.current = id; setRenamingState(id); };
-  // Right after a delete the next card slides under the pointer: its Delete stays hidden a moment, so a second
-  // click (a double-click, an impatient one) can't take that one too.
-  const [settling, setSettling] = useState(false);
-  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [toast, setToast] = useState<{ r: Render; at: number; error?: string; busy?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const [toast, setToast] = useState<{ r: Render; at: number; error?: string; note?: string; busy?: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
 
   const count = (k: string) => items.filter((r) => r.type === k).length;
-  const kinds = useMemo(() => [...new Set(items.map((r) => r.type))].sort(byKind), [items]);
-  const shown = useMemo(() => {
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const k = kinds.includes(kind) ? kind : "all";   // a kind that's no longer there shows everything
-    const deep = inside.q === q.trim() ? inside.ids : null;
-    const found = items.filter((r) => (k === "all" || r.type === k)
-      && (words.every((w) => `${r.title} ${r.summary || ""} ${KIND_LABEL[r.type] || r.type}`.toLowerCase().includes(w)) || !!deep?.has(r.id)));
-    const t = (r: Render) => new Date(r.updatedAt).getTime() || 0;
-    const made = (r: Render) => new Date(r.createdAt || r.updatedAt).getTime() || 0;
-    // By name: titled ones A to Z, then the untitled ones ("Doc, 17 Dec 17:34") oldest first, as their names read.
-    const titled = (r: Render) => name(r, false) === r.title;
-    const sorted = sort === "name" ? [...found].sort((a, b) => (Number(!titled(a)) - Number(!titled(b)))
-        || (titled(a) ? a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) : made(a) - made(b)))
-      : sort === "oldest" ? [...found].sort((a, b) => made(a) - made(b))
-      : [...found].sort((a, b) => t(b) - t(a));
-    return [...sorted.filter((r) => r.pinned), ...sorted.filter((r) => !r.pinned)];
-  }, [items, q, kind, kinds, sort, local, inside]);
+  const kinds = useMemo(() => kindsOf(items), [items]);
+  const shown = useMemo(() => sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort), [items, choice, term, found, clock]);
+  const on = filtersOn(choice, kinds), types = typesOn(choice, kinds);
+  const menuFor = menu && shown.find((r) => r.id === menu.id);
+  const view: View = choice.view || (wide ? "grid" : "list");
 
   const flash = (t: typeof toast) => {
     if (timer.current) clearTimeout(timer.current);
     setToast(t);
-    timer.current = setTimeout(() => setToast(null), t?.error ? 6000 : 10000);
+    timer.current = setTimeout(() => setToast(null), t?.error ? 6000 : t?.note ? 4000 : 10000);
   };
   // The toast stays while the pointer or focus is on it, and gives a few more seconds after.
   const hold = () => { if (timer.current) clearTimeout(timer.current); };
@@ -144,11 +170,10 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function remove(r: Render, e: React.FormEvent) {
-    e.preventDefault();
-    setSettling(true);
-    if (settle.current) clearTimeout(settle.current);
-    settle.current = setTimeout(() => setSettling(false), 900);
+  async function remove(r: Render) {
+    const i = shown.findIndex((x) => x.id === r.id);
+    const next = shown[i + 1] || shown[i - 1];
+    if (next) backTo(next.id);   // the card that takes its place, for someone on the keyboard
     const at = items.findIndex((x) => x.id === r.id);
     setItems((list) => list.filter((x) => x.id !== r.id));
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
@@ -160,18 +185,59 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     flash({ r, at });
   }
 
-  // Rename from the list: the name becomes a field; Enter or leaving it saves, Escape keeps the old name.
-  // Keyboard users carry on from the card's Rename button once the field closes.
-  const backToRename = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-rename="${CSS.escape(id)}"]`)?.focus());
+  // Back to a card's ··· button, once what its menu started is done.
+  const backTo = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-menu="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
 
+  const patch = (id: string, body: object) => fetch(`/api/artifacts/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  async function refresh() {
+    const fresh = await fetch("/api/renders").then((x) => x.ok ? x.json() : null).catch(() => null);
+    if (Array.isArray(fresh)) setItems(fresh); else location.reload();
+  }
+
+  async function setPinned(r: Render, pinned: boolean) {
+    const put = (p: boolean) => setItems((list) => list.map((x) => (x.id === r.id ? { ...x, pinned: p } : x)));
+    put(pinned);
+    backTo(r.id);
+    if ((await patch(r.id, { pinned }))?.ok) return;
+    put(!pinned);
+    flash({ r, at: 0, error: `Couldn't ${pinned ? "pin" : "unpin"} that one just now. Try again?` });
+  }
+
+  async function duplicate(r: Render) {
+    backTo(r.id);
+    hold();
+    setToast({ r, at: 0, note: `Copying ${name(r)}…` });   // a big one takes a moment
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(r.id)}/duplicate`, { method: "POST" }).catch(() => null);
+    const made = res?.ok ? await res.json().catch(() => null) : null;
+    if (!made) { flash({ r, at: 0, error: "Couldn't copy that one just now. Try again?" }); return; }
+    await refresh();
+    flash({ r, at: 0, note: `Made ${made.title || "a copy"}` });
+  }
+
+  async function copyLink(r: Render) {
+    backTo(r.id);
+    try { await navigator.clipboard.writeText(location.origin + url(r)); flash({ r, at: 0, note: "Link copied. It only opens for you, for now." }); }
+    catch { flash({ r, at: 0, error: "Couldn't copy the link. Open the render and copy its address instead." }); }
+  }
+
+  const menuItems = (r: Render): MenuItem[] => [
+    { label: "Open", href: url(r) },
+    { label: "Rename", run: () => setRenaming(r.id) },
+    { label: "Duplicate", run: () => duplicate(r) },
+    { label: r.pinned ? "Unpin" : "Pin", run: () => setPinned(r, !r.pinned) },
+    { label: "Copy link", run: () => copyLink(r) },
+    { label: "Delete", danger: true, run: () => remove(r) },
+  ];
+
+  // Rename from the list: the name becomes a field; Enter or leaving it saves, Escape keeps the old name.
   async function rename(r: Render, title: string) {
     if (renamingNow.current !== r.id) return;
     setRenaming(null);
-    backToRename(r.id);
+    backTo(r.id);
     const t = title.replace(/\s+/g, " ").trim();
     if (!t || t === r.title) return;
     setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: t } : x)));
-    const res = await fetch(`/api/artifacts/${encodeURIComponent(r.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: t.slice(0, 200) }) }).catch(() => null);
+    const res = await patch(r.id, { title: t.slice(0, 200) });
     if (!res?.ok) {
       setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: r.title } : x)));
       flash({ r, at: 0, error: "Couldn't rename that one just now. Try again?" });
@@ -189,8 +255,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     if (!res?.ok) { flash({ r, at, error: "Couldn't fish it back out just now. Give it a sec and try again." }); return; }
     // One deleted from its own page isn't in this list: the list comes again, with it.
     if (at < 0) {
-      const fresh = await fetch("/api/renders").then((x) => x.ok ? x.json() : null).catch(() => null);
-      if (Array.isArray(fresh)) setItems(fresh); else location.reload();
+      await refresh();
       done();
       return;
     }
@@ -206,25 +271,52 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <div><strong><CountUp value={count("design")} /></strong><span>{count("design") === 1 ? "Design" : "Designs"}</span></div>
         <div><strong><CountUp value={count("doc")} /></strong><span>{count("doc") === 1 ? "Doc" : "Docs"}</span></div>
       </div>}
-      {/* Nothing to find or filter until there are renders; kinds to pick from once there are two. */}
-      {items.length > 0 && <div className="app-tools">
+      {/* Nothing to find or filter until there are renders; kinds to pick from once there are two. One row on a phone:
+          the search, and a button for the rest. */}
+      {items.length > 0 && <div className="app-tools" ref={tools}>
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-          <input type="search" placeholder="Find a render…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a render" />
+          <input type="search" placeholder="Search your renders…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
         </label>
-        <label className="app-sort">
-          <span>Sort</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort renders">
-            {(Object.keys(SORTS) as Sort[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}
-          </select>
-        </label>
-        {kinds.length > 1 && <div className="app-filter" role="group" aria-label="Show">
-          {["all", ...kinds].map((k) => (
-            <button key={k} type="button" className="app-chip" aria-pressed={(kinds.includes(kind) ? kind : "all") === k} onClick={() => setKind(k)}>
-              {k === "all" ? "All" : KIND_LABEL[k] || k}
+        <button type="button" ref={optsButton} className="app-opts-btn" aria-expanded={opts} aria-controls="app-opts" aria-label={on ? `Filter and sort, ${on} on` : "Filter and sort"} onClick={() => setOpts(!opts)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M5.5 10h9M8 14h4" /></svg>
+          {on > 0 && <span className="app-opts-on">{on}</span>}
+        </button>
+        {opts && <div className="app-scrim" onClick={() => setOpts(false)} />}
+        <div id="app-opts" className={`app-opts${opts ? " app-opts-open" : ""}`}>
+          <div className="app-filter" role="group" aria-label="Show">
+            {kinds.length > 1 && ["all", ...kinds].map((k) => (
+              <button key={k} type="button" className="app-chip" aria-pressed={k === "all" ? !types.length : types.includes(k)} onClick={() => pick({ types: k === "all" ? [] : toggleType(types, k) })}>
+                {k === "all" ? "All" : kindLabel(k)}
+              </button>
+            ))}
+            <button type="button" className="app-chip app-chip-pin" aria-pressed={choice.pinned} onClick={() => pick({ pinned: !choice.pinned })}>
+              <svg className="app-pin" viewBox="0 0 16 16" aria-hidden="true"><path d={PIN} /></svg>Pinned
             </button>
-          ))}
-        </div>}
+          </div>
+          <label className="app-sort">
+            <span>Changed</span>
+            <select value={choice.changed} onChange={(e) => pick({ changed: e.target.value as Changed })}>
+              {(Object.keys(CHANGED) as Changed[]).map((k) => <option key={k} value={k}>{CHANGED[k]}</option>)}
+            </select>
+          </label>
+          <label className="app-sort">
+            <span>Sort</span>
+            <select value={choice.sort} onChange={(e) => pick({ sort: e.target.value as Sort })}>
+              {(Object.keys(SORTS) as Sort[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}
+            </select>
+          </label>
+          <div className="app-sort">
+            <span aria-hidden="true">View</span>
+            <div className="app-view" role="group" aria-label="View">
+              {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" aria-label={VIEWS[v]} title={VIEWS[v]} aria-pressed={view === v} onClick={() => pick({ view: v })}>{VIEW_ICON[v]}</button>)}
+            </div>
+          </div>
+          <div className="app-opts-foot">
+            {on > 0 && <button type="button" className="app-chip" onClick={clearFilters}>Clear filters</button>}
+            <button type="button" className="app-chip app-opts-done" onClick={() => { setOpts(false); optsButton.current?.focus(); }}>{shown.length ? `Show ${shown.length} ${shown.length === 1 ? "render" : "renders"}` : "Close"}</button>
+          </div>
+        </div>
       </div>}
       {shown.length === 0 ? (
         <div className="app-empty">
@@ -232,22 +324,28 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
           <p className="app-empty-title">{items.length ? "Nothing here, oddly" : "A blank slate!"}</p>
           <p className="app-empty-help">{!items.length ? "Start a design or a doc up top, or ask your agent to whip something up."
-            : kind !== "all" && kinds.includes(kind) ? `No ${(KIND_LABEL[kind] || kind).toLowerCase()} matches. Try other words, or show every kind.`
-            : q.trim().length < 3 ? "Keep typing: from three letters, search looks inside renders too."
-            : inside.q !== q.trim() ? "Nothing by that name. Looking inside renders…" : "Nothing by that name or inside one. Try other words."}</p>
-          {items.length > 0 && <button type="button" className="app-chip" onClick={() => { setQ(""); setKind("all"); }}>Show all renders</button>}
+            : term.length > 1 && !answered ? "Nothing by that name. Looking inside renders…"
+            : on ? `${term ? "Nothing with those words among what you picked" : "Nothing matches what you picked"}: ${inWords(choice, kinds)}.`
+            : term.length < 2 ? "Keep typing: from two letters, search looks inside renders too."
+            : found.failed ? "Nothing by that name, and we couldn't look inside renders just now. Try again in a moment."
+            : "Nothing by that name or inside one. Try other words."}</p>
+          {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Show all renders"}</button>}
         </div>
       ) : (
-        <ul className={`app-list app-cards${settling ? " app-settling" : ""}`}>
-          {shown.map((r) => { const prev = CardPreview({ type: r.type, card: r.card ?? null }); return (
+        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}`}>
+          {shown.map((r) => {
+            const prev = CardPreview({ type: r.type, card: r.card ?? null });
+            const hit = found.hits.get(r.id);
+            const opened = choice.sort === "opened" && r.openedAt;
+            return (
             <li key={r.id} className="app-row">
-              <a href={`/a/${encodeURIComponent(r.id)}`} className="app-open">
+              <a href={url(r)} className="app-open">
                 {/* The render's own picture (as the laptop's home draws it), else its kind's. */}
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
                   : <span className="app-thumb" data-kind={r.type} aria-hidden="true"><i /><i /><i /></span>}
                 <span className="app-ico" data-kind={r.type} aria-hidden="true">{ICON[r.type] || ICON.doc}</span>
-                <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d="M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z" /></svg>}{KIND_LABEL[r.type] || r.type}</span>
+                <span className="app-kind">{r.pinned && <svg className="app-pin" viewBox="0 0 16 16" role="img" aria-label="Pinned"><title>Pinned</title><path d={PIN} /></svg>}{kindLabel(r.type)}</span>
                 <span className="app-name">
                   {renaming === r.id
                     ? <input className="app-title app-rename" defaultValue={r.title} aria-label="Name" maxLength={200} autoFocus
@@ -255,30 +353,44 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
-                          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backToRename(r.id); }
+                          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backTo(r.id); }
                         }}
                         onBlur={(e) => { if (document.hasFocus()) rename(r, e.currentTarget.value); }} />   /* a switch to another window isn't leaving */
-                    : <span className="app-title" title={name(r, local)}>{name(r, local)}</span>}
-                  {r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
+                    : <span className="app-title" title={name(r, local)}>{hit?.title === r.title && titled(r) ? <Marked text={r.title} marks={hit.titleMarks} /> : name(r, local)}</span>}
+                  {!hit?.hits.length && r.summary && r.summary.trim().toLowerCase() !== (r.title || "").trim().toLowerCase()   // a doc's first line is often its title
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
-                <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>
+                {opened
+                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>opened {when(opened, clock)}</time>
+                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>}
               </a>
-              <button type="button" className="app-link app-ren" aria-label={`Rename ${name(r, local)}`} data-rename={r.id} onClick={() => setRenaming(r.id)}><span className="app-ren-word">Rename</span><svg className="app-ren-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z" /><path d="M9 4.5l2.5 2.5" /></svg></button>
-              <form action={`/api/renders/${encodeURIComponent(r.id)}/delete`} method="post" className="app-del" onSubmit={(e) => remove(r, e)}>
-                <button type="submit" className="app-link" aria-label={`Delete ${name(r, local)}`}><span className="app-del-word">Delete</span><svg className="app-del-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg></button>
-              </form>
+              <button type="button" className="app-dots" data-menu={r.id} aria-label={`More for ${name(r, local)}`} aria-haspopup="menu" aria-expanded={menu?.id === r.id}
+                onClick={(e) => setMenu(menu?.id === r.id ? null : { id: r.id, anchor: e.currentTarget })}
+                onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setMenu({ id: r.id, anchor: e.currentTarget }); } }}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+              </button>
+              {/* Where the words are inside it; each one opens the render there. */}
+              {!!hit?.hits.length && <ul className="app-hits">
+                {hit.hits.slice(0, 3).map((h, i) => (
+                  <li key={i}><a href={h.url} className="app-hit" data-kind={h.kind}>
+                    {hitLabel(h) && <span className="app-hit-where">{hitLabel(h)}</span>}
+                    <span className="app-hit-text"><Marked text={h.text} marks={h.marks} /></span>
+                  </a></li>
+                ))}
+              </ul>}
             </li>
           ); })}
         </ul>
       )}
+      {answered && found.unread > 0 && <p className="app-trash-foot">Lots of renders could hold that, so search read the newest ones. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} looked into: one more word narrows it down.</p>}
+      {menuFor && menu && <CardMenu key={menu.id} anchor={menu.anchor} label={name(menuFor, local)} items={menuItems(menuFor)} onClose={() => setMenu(null)} />}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there {TRASH_DAYS} days.</p>}
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
-            <span>{toast.error || (toast.busy ? <>Bringing back <strong>{name(toast.r)}</strong>…</> : <>Moved <strong>{name(toast.r)}</strong> to the <a href="/trash">Trash</a>.</>)}</span>
-            {!toast.error && !toast.busy && <button type="button" onClick={undo}>Undo</button>}
+            <span>{toast.error || toast.note || (toast.busy ? <>Bringing back <strong>{name(toast.r)}</strong>…</> : <>Moved <strong>{name(toast.r)}</strong> to the <a href="/trash">Trash</a>.</>)}</span>
+            {!toast.error && !toast.note && !toast.busy && <button type="button" onClick={undo}>Undo</button>}
           </div>
         )}
       </div>
