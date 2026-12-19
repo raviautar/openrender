@@ -127,6 +127,22 @@ test("an empty new comment just goes on a click away", () => {
   assert.equal(draftPin(), null);
 });
 
+test("a new comment's pin hangs below its point where it would stand on an artboard's name, as a posted one's does", () => {
+  const label = document.createElement("div");
+  label.className = "board-label";
+  label.getBoundingClientRect = () => ({ left: 90, right: 300, top: 180, bottom: 200 });
+  document.body.append(label);
+  C.setMode(true);
+  for (const [y, below] of [[205, true], [400, false]]) {
+    fire(stage, "pointerdown", { clientX: 100, clientY: y });
+    fire(stage, "pointerup", { clientX: 100, clientY: y });
+    assert.equal(draftPin().classList.contains("below"), below, `at ${y}`);
+    fire(document.body, "keydown", { key: "Escape" });
+  }
+  label.remove();
+  C.setMode(false);
+});
+
 test("an open thread closes on a click away, and a reply typed in it comes back", () => {
   const pin = document.querySelector('.pin[data-thread="t1"]');
   assert.ok(pin, "the thread's pin is drawn");
