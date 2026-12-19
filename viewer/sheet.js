@@ -93,6 +93,11 @@ export async function startSheet(A, ctx) {
   // iOS zooms the page into a field under 16px. ui.js turns that off in Safari; in other apps' browsers, which would
   // lose pinch zoom with it, the fields a sheet types in are 16px instead.
   if (/iPhone|iPod/.test(navigator.userAgent) && !/maximum-scale/.test($('meta[name="viewport"]')?.content || "")) document.body.classList.add("sx-bigtype");
+  // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
+  // moved: the last write whose moved rows and columns our steps back and forward have followed; ready: the page is drawn.
+  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, moved: 0 };
+  const U = { undo: [], redo: [] };
+  let savingTimer = null;
   const notice = saveNotice(toast, () => Q);
   const Q = createSaveQueue({
     url: `${base}/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`, together: true, again: [409],
@@ -112,10 +117,7 @@ export async function startSheet(A, ctx) {
   for (const b of back.waiting) try { applySheetOps(G.model, b.ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
   if (back.saved) toast("Saved what was left from your last visit.");
   if (back.refused.length) toast(`Some changes from your last visit couldn't be saved: ${back.refused[0]}`, { error: true, ms: 8000 });
-  // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
-  // moved: the last write whose moved rows and columns our steps back and forward have followed.
-  const SY = { reading: false, seq: first.seq || 0, run: first.run || null, stale: null, retry: null, moved: first.seq || 0 };
-  const U = { undo: [], redo: [] };
+  Object.assign(SY, { seq: first.seq || 0, run: first.run || null, moved: first.seq || 0 });
 
   const h0 = new URLSearchParams(location.hash.slice(1));
   let startSid = h0.get("sheet");
@@ -340,7 +342,8 @@ export async function startSheet(A, ctx) {
     for (const e of [...U.undo, ...U.redo]) if (batches.includes(e.batch)) e.seq = !r.repeated ? r.seq : e.batch.meta.run === r.run ? e.batch.meta.after : -1;
     if (r.repeated) { SY.seq = r.seq; SY.stale = { all: true }; }
     else if (!r.unchanged) {
-      if (r.seq !== Math.max(SY.seq, SY.stale?.seq || 0) + 1) SY.stale = { all: true };   // writes we have not heard of
+      // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.
+      if (r.seq !== SY.seq + 1) SY.stale = { all: true };
       SY.seq = Math.max(SY.seq, r.seq);
     }
     if (!Q.size) refetch();
@@ -353,7 +356,6 @@ export async function startSheet(A, ctx) {
     SY.stale = { all: true };
     if (!Q.size) refetch();
   }
-  let savingTimer = null;
   function setSaving(state) {
     clearTimeout(savingTimer);
     savingEl.classList.toggle("waiting", state === "waiting");
@@ -374,6 +376,7 @@ export async function startSheet(A, ctx) {
   // One read at a time; what changes meanwhile, or can't be read now, is read after.
   async function refetch(force = false) {
     if (force) SY.stale = { all: true };
+    if (!SY.ready) return;
     if (SY.reading) return SY.reading;
     SY.reading = readStale();
     try { await SY.reading; } finally { SY.reading = null; }
@@ -1636,6 +1639,9 @@ export async function startSheet(A, ctx) {
   const cm = /^#comment-(.+)$/.exec(location.hash);
   ctx.threads.load().then(() => { side.threadsLoaded(); if (cm) side.openThread(cm[1]); });
   if (!A.readOnly) focusSink();
+  // What an earlier visit left may have gone in while the sheet was read and drawn.
+  SY.ready = true;
+  if (SY.stale && !Q.size) refetch();
 
   return {
     onChange,
