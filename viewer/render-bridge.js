@@ -11,13 +11,21 @@
 //   await storage.list(prefix?, shared?)                    {keys, prefix?, shared}
 //   storage.onChange(fn)                                    fn({shared}) when another page or an agent changed it
 //   await openrender.pickFiles({accept, multiple})          the files the person picks, as File objects
+//   await openrender.files.add(file, {shared, name, onProgress(sent, total), signal})
+//                                                           one File or Blob, kept with the render: its entry
+//   await openrender.files.list(shared | {shared, ask})     {files, shared, access: "yes" | "ask" | "no", kept, used, room}
+//   await openrender.files.get(id, {signal})                the File
+//   await openrender.files.preview(id)                      an address for <img>, kept per file and let go with it, or null
+//   await openrender.files.save(id)                         {saved}: the person is asked, then it's on their computer
+//   await openrender.files.delete(id)                       {id, deleted}
+//   openrender.files.onChange(fn)                           fn({shared}) when another page or an agent changed them
 //   await openrender.mcp.servers()                          [{name, allowed}]
 //   await openrender.mcp.tools(server)                      [{name, title, description, inputSchema, readOnly, allowed}]
 //   await openrender.mcp.call(server, tool, args)           {content, structuredContent?, isError}
 //   fetch("https://api.anthropic.com/v1/messages", ...)     answered by claude.complete, so artifacts made for it run
 //
 // Every one of them throws an Error with a plain message and a code: denied, missing, signed_out, usage, rate, busy,
-// too_big, timeout, cancelled, changed, read_only, not_here, not_allowed, no_key, full, failed.
+// too_big, empty, timeout, cancelled, changed, read_only, not_here, not_allowed, no_key, no_file, full, disk, failed.
 
 (function () {
   "use strict";
@@ -26,7 +34,7 @@
   const key = (window.__OPENRENDER_RENDER && window.__OPENRENDER_RENDER.key) || (window.__DASH && window.__DASH.key) || undefined;
   const HOST_MS = 10000;
   const waiting = new Map();         // id -> {resolve, reject, onChunk}
-  const changeFns = new Set();
+  const changeFns = { storage: new Set(), files: new Set() };
   let n = 0, up = false;
   const held = [];
 
@@ -44,7 +52,7 @@
     const m = e.data;
     if (!m || typeof m !== "object" || m.or !== 1 || m.ch !== "rt") return;
     if (m.type === "host") { if (!up) { up = true; for (const x of held.splice(0)) raw(x); } return; }
-    if (m.type === "event" && m.name === "storage") { for (const f of [...changeFns]) { try { f({ shared: !!m.shared }); } catch (err) { setTimeout(() => { throw err; }); } } return; }
+    if (m.type === "event" && Object.hasOwn(changeFns, m.name)) { for (const f of [...changeFns[m.name]]) { try { f({ shared: !!m.shared }); } catch (err) { setTimeout(() => { throw err; }); } } return; }
     const w = waiting.get(m.id);
     if (!w) return;
     if (m.type === "chunk") { if (w.onChunk) { try { w.onChunk(String(m.value)); } catch (err) { setTimeout(() => { throw err; }); } } return; }
@@ -59,12 +67,12 @@
     const o = opts || {};
     return new Promise((resolve, reject) => {
       if (!host) return reject(problem("not_here", "This works only when the render is open in OpenRender."));
-      if (o.signal && o.signal.aborted) return reject(problem("cancelled", "The question was cancelled."));
+      if (o.signal && o.signal.aborted) return reject(problem("cancelled", o.stopped || "The question was cancelled."));
       const id = `r${++n}`;
       const w = { resolve, reject, onChunk: o.onChunk };
       waiting.set(id, w);
       if (o.signal) {
-        const stop = () => { if (waiting.delete(id)) { post({ type: "cancel", id }); reject(problem("cancelled", "The question was cancelled.")); } };
+        const stop = () => { if (waiting.delete(id)) { post({ type: "cancel", id }); reject(problem("cancelled", o.stopped || "The question was cancelled.")); } };
         o.signal.addEventListener("abort", stop);
         w.off = () => o.signal.removeEventListener("abort", stop);
       }
@@ -73,7 +81,7 @@
         if (up || !waiting.delete(id)) return;
         const i = held.findIndex((x) => x.id === id);
         if (i >= 0) held.splice(i, 1);
-        reject(problem("not_here", "This render can't ask Claude, save data or use tools in this view."));
+        reject(problem("not_here", "This render can't ask Claude, save data, keep files or use tools in this view."));
       }, HOST_MS);
     });
   }
@@ -154,7 +162,7 @@
     set: (key, value, all) => ask("storage.set", { key: String(key), value, shared: shared(all) }),
     delete: (key, all) => ask("storage.delete", { key: String(key), shared: shared(all) }),
     list: (prefix, all) => (typeof prefix === "boolean" ? ask("storage.list", { prefix: "", shared: prefix }) : ask("storage.list", { prefix: prefix == null ? "" : String(prefix), shared: shared(all) })),
-    onChange: (fn) => { changeFns.add(fn); return () => changeFns.delete(fn); },
+    onChange: (fn) => { changeFns.storage.add(fn); return () => changeFns.storage.delete(fn); },
   };
 
   // ---------- files the person picks: the browser's own picker, which needs a click or a tap
@@ -174,6 +182,43 @@
       input.click();
     });
   }
+
+  // ---------- files kept with the render: the page sends them, so one goes on when this frame is swapped
+
+  const pictures = new Map();        // id -> {url, shared}: a promise of the address of its preview
+  function letGo(id) {
+    const p = pictures.get(id);
+    if (pictures.delete(id)) p.url.then((u) => { if (u) URL.revokeObjectURL(u); }, () => {});
+  }
+  const files = {
+    add: async (file, options) => {
+      const o = options === true ? { shared: true } : options || {};
+      if (Array.isArray(file) || (file && typeof file === "object" && !(file instanceof Blob) && typeof file.length === "number")) throw problem("bad_request", "files.add takes one file. Add them in a loop, so each can say how it went.");
+      if (!(file instanceof Blob)) throw problem("bad_request", "files.add takes a File or a Blob, as pickFiles gives them.");
+      const onChunk = typeof o.onProgress === "function" ? (t) => o.onProgress(Number(t), file.size) : null;
+      return ask("files.add", { file, name: String(o.name || file.name || "file"), shared: shared(o.shared) }, { signal: o.signal, onChunk, stopped: "Adding the file was cancelled." });
+    },
+    list: async (options) => {
+      const o = options === true ? { shared: true } : options || {};
+      const r = await ask("files.list", { shared: shared(o.shared), ask: o.ask === true });
+      // Gone somewhere else: its picture too.
+      if (r.access === "yes") { const there = new Set(r.files.map((f) => f.id)); for (const [id, p] of pictures) if (p.shared.has(r.shared) && !there.has(id)) letGo(id); for (const id of there) pictures.get(id)?.shared.add(r.shared); }
+      return r;
+    },
+    get: (id, o) => ask("files.get", { id }, { signal: o && o.signal, stopped: "It was cancelled." }),
+    preview: (id) => {
+      if (!pictures.has(id)) {
+        const p = { shared: new Set(), url: ask("files.preview", { id }).then((b) => (b instanceof Blob ? URL.createObjectURL(b) : null)) };
+        pictures.set(id, p);
+        const none = () => { if (pictures.get(id) === p) pictures.delete(id); };
+        p.url.then((u) => { if (!u) none(); }, none);
+      }
+      return pictures.get(id).url;
+    },
+    save: (id) => ask("files.save", { id }),
+    delete: async (id) => { const r = await ask("files.delete", { id }); letGo(id); return r; },
+    onChange: (fn) => { changeFns.files.add(fn); return () => changeFns.files.delete(fn); },
+  };
 
   const mcp = {
     servers: () => ask("mcp.servers", {}),
@@ -233,5 +278,5 @@
 
   window.claude = Object.assign(window.claude || {}, { complete });
   window.storage = storage;
-  window.openrender = Object.assign(window.openrender || {}, { pickFiles, mcp, storage, claude: { complete } });
+  window.openrender = Object.assign(window.openrender || {}, { pickFiles, files, mcp, storage, claude: { complete } });
 })();

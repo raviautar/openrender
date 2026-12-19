@@ -11,32 +11,25 @@
 //        web: its frame may reach other sites (a dashboard's), which the question to the person says;
 //        trial: OpenRender's own browser runs it with nobody there: "saved" reads what is saved, "empty" starts with nothing;
 //        what it saves stays in this page, and the rest is refused at once
+//        save: (File) -> whether the person said yes and has it: what files.save runs; without one it answers no
 //        oneLoad: the frame is written once, so a second load means it went somewhere else and gets nothing more
 //   rt.detach();                                                              the frame was reloaded or the page closes
 //   openRuntimePermissions({id, title})                                       what this render may do, with a way back
 
-import { esc, icon, store, toast as uiToast } from "./ui.js";
+import { esc, icon, toast as uiToast } from "./ui.js";
+import { attachFiles } from "./render-files.js";
+import { CLIENT, HIDDEN, Refusal, call, callJson, clean, keptCount, many, runtimeInfo, sizeWords } from "./render-call.js";
 
 const enc = encodeURIComponent;
 const MAX_OPEN = 64;                 // requests one frame may have open
 const MAX_QUESTIONS = 3;             // questions to the person waiting in line
 const WAIT_MS = 700;                 // before Allow can be pressed, so a click meant for the render can't land on it
-const CLIENT = Math.random().toString(36).slice(2, 12);
-
-class Refusal extends Error {
-  constructor(code, message) { super(message); this.code = code; }
-}
+const MAX_FILE_CALLS = 8000;         // calls about kept files one frame may have open: they wait in lanes of their own (render-files.js)
 
 const no = new Set();                // what the person said no to, until the page is loaded again
 let line = Promise.resolve(), inLine = 0;
 
-// Words that aren't ours. A name (a title, an agent, a server, a tool) loses quote marks, line breaks and every character
-// that hides or reorders text, and is drawn set apart (.oa-theirs), so it can't finish our sentence for us.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\u2028\u2029\u115f\u1160\u3164\uffa0\u2800\u034f\ufe00-\ufe0f]/u;
-const clean = (v, n = 80) => {
-  const t = String(v ?? "").replace(new RegExp(HIDDEN, "gu"), " ").replace(/["“”„‟«»‹›‘’'`]/g, "").replace(/\s+/g, " ").trim();
-  return t.length > n ? `${t.slice(0, n)}…` : t;
-};
+// Words that aren't ours (render-call.js, clean) are drawn set apart (.oa-theirs), so they can't finish our sentence for us.
 const theirs = (v, n) => `<bdi class="oa-theirs">${esc(clean(v, n) || "no name")}</bdi>`;
 // What is sent or described, as it is: hidden characters written out, long runs of space counted, nothing cut silently.
 function plainly(v, max = Infinity) {
@@ -75,25 +68,6 @@ export function fits(v, { nodes = 100_000, chars = 30_000_000, depth = 60 } = {}
   return true;
 }
 
-async function call(id, method, path, body, signal) {
-  const headers = {};
-  if (body !== undefined) headers["content-type"] = "application/json";
-  const v = store("oa-visitor");
-  if (v) headers["x-openrender-visitor"] = v;
-  let res;
-  try { res = await fetch(`/api/artifacts/${enc(id)}/runtime${path}`, { method, headers, signal, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }); } catch (e) {
-    throw e?.name === "AbortError" ? new Refusal("cancelled", "It was cancelled.") : new Refusal("failed", "OpenRender isn't answering. Is it still running?");
-  }
-  if (!res.ok) {
-    let j = null;
-    try { j = await res.json(); } catch {}
-    if (res.status === 404 && !j?.code) throw new Refusal("not_here", "This works only in OpenRender on your own computer.");
-    throw new Refusal(j?.code || "failed", (j?.code && j.error) || "That didn't work.");
-  }
-  return res;
-}
-const callJson = async (...a) => (await call(...a)).json();
-
 // ---------- the question to the person
 
 // What a yes hands over can leave with the code: said in every question, as it is for this kind of render.
@@ -109,6 +83,10 @@ function questionHtml(title, q, args, web) {
   if (q.what === "server") return {
     title: `Let ${name} use the tools of ${server}?`,
     body: `<p>The render will see which tools there are, and you're asked before each one is used the first time.</p><p class="oa-ask-by">It starts this program on your computer:</p><pre class="oa-ask-code" tabindex="0">${esc(plainly(q.command))}</pre><p class="oa-ask-by">${by}</p>${leaves(web)}`,
+  };
+  if (q.what === "files") return {
+    title: `Let ${name} keep files?`,
+    body: `<p>It can keep the files you give it, read them again and delete them: up to 20 MB each and 1 GB in all, in its folder on this computer. Files it shares can be seen by everyone who opens it.${q.kept?.files ? ` It already keeps ${many(q.kept.files, "file")} (${sizeWords(q.kept.bytes)}).` : ""}</p><p class="oa-ask-by">${by} If somebody else changes it, you're asked again.</p>${leaves(web)}`,
   };
   const says = q.description ? `<p class="oa-ask-by">In its own words:</p><blockquote class="oa-ask-says" tabindex="0">${esc(plainly(q.description))}</blockquote>` : "";
   return {
@@ -220,8 +198,9 @@ function trialStorage(saved) {
 
 // ---------- one frame
 
-export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, web = false, oneLoad = false, trial = null, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
+export function attachRuntime(iframe, { id, hash, readOnly = false, version = null, only = null, title = null, web = false, oneLoad = false, trial = null, save = null, key: secret = null, shown = () => !iframe.classList?.contains("next") } = {}) {
   const gone = new AbortController();
+  let fileCalls = 0;
   const open = new Map();            // request id -> AbortController
   const asking = new Map();          // what -> the question already on its way
   const live = !readOnly && !version;
@@ -254,6 +233,12 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     asking.set(same, p);
     return p;
   }
+  const files = attachFiles({
+    id, running, live, trial, save,
+    permit: () => permit("files"),
+    refused: () => no.has(JSON.stringify([id, "files", "", ""])) || framed,
+    tell: (shared) => send({ type: "event", name: "files", shared }),
+  });
   const NEEDS = { ask_claude: "claude", ask_server: "server", ask_tool: "tool" };
   // Runs fn, and once more after each yes it turns out to need.
   async function withPermission(fn, extra = {}) {
@@ -315,7 +300,8 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     },
   };
   if (trial) Object.assign(handlers, trialStorage(trial === "saved" ? { ...handlers } : null));
-  const WRITES = new Set(["claude", "storage.set", "storage.delete", "mcp.servers", "mcp.tools", "mcp.call"]);
+  Object.assign(handlers, files.handlers);
+  const WRITES = new Set(["claude", "files.add", "files.get", "files.preview", "files.save", "files.delete", "storage.set", "storage.delete", "mcp.servers", "mcp.tools", "mcp.call"]);
 
   async function onMessage(e) {
     if (e.source !== iframe.contentWindow || gone.signal.aborted) return;
@@ -328,23 +314,31 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     if (m.type === "cancel") { open.get(rid)?.abort(); return; }
     if (typeof m.type !== "string" || !Object.hasOwn(handlers, m.type) || open.has(rid)) return;
     const fail = (code, message) => send({ type: "answer", id: rid, ok: false, error: { code, message } });
-    if (!has(m.type.split(".")[0])) return fail("not_here", "This kind of render can't do that.");
-    if (trial && !m.type.startsWith("storage.")) return fail("not_here", "OpenRender is running this by itself to look at it, with nobody there to allow Claude or a tool.");
+    const ofFiles = m.type.startsWith("files.");
+    if (!has(m.type.split(".")[0])) return fail("not_here", ofFiles && web ? 'A dashboard can\'t keep files. Its rows are saved with claude.use("db").' : "This kind of render can't do that.");
+    if (trial && !ofFiles && !m.type.startsWith("storage.")) return fail("not_here", "OpenRender is running this by itself to look at it, with nobody there to allow Claude or a tool.");
     if (!live && WRITES.has(m.type)) return fail("read_only", "This is an older or read-only view, so it can't do that.");
-    if (open.size >= MAX_OPEN) return fail("busy", "This render is doing too much at once.");
-    if (!fits(m.value)) return fail("too_big", "That's too much to send at once.");
+    if (ofFiles ? fileCalls >= MAX_FILE_CALLS : open.size - fileCalls >= MAX_OPEN) return fail("busy", "This render is doing too much at once.");
+    // A file to keep comes beside its name and scope, and what it is, is checked where it is used (render-files.js).
+    let value = m.value, file;
+    if (m.type === "files.add" && value && typeof value === "object") { file = value.file; value = { name: value.name, shared: value.shared }; }
+    if (!fits(value)) return fail("too_big", "That's too much to send at once.");
     const c = new AbortController();
     const stop = () => c.abort();
-    gone.signal.addEventListener("abort", stop);
+    // An upload is the page's: it goes on when the frame is gone.
+    if (m.type !== "files.add") gone.signal.addEventListener("abort", stop);
     open.set(rid, c);
+    if (ofFiles) fileCalls++;
     try {
-      const v = m.value && typeof m.value === "object" ? m.value : {};
-      const value = await handlers[m.type](v, c.signal, (text) => { if (!c.signal.aborted) send({ type: "chunk", id: rid, value: text }); });
-      send({ type: "answer", id: rid, ok: true, value });
+      const v = value && typeof value === "object" ? value : {};
+      if (file !== undefined) v.file = file;
+      const got = await handlers[m.type](v, c.signal, (text) => { if (!c.signal.aborted) send({ type: "chunk", id: rid, value: text }); });
+      send({ type: "answer", id: rid, ok: true, value: got });
     } catch (err) {
       fail(err instanceof Refusal ? err.code : "failed", err instanceof Refusal ? err.message : "That didn't work.");
     } finally {
       open.delete(rid);
+      if (ofFiles) fileCalls--;
       gone.signal.removeEventListener("abort", stop);
     }
   }
@@ -354,8 +348,8 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
     if (gone.signal.aborted) return;
     removeEventListener("message", onMessage);
     iframe.removeEventListener("load", onLoad);
+    files.detach();
     gone.abort();
-    open.clear();
   }
   addEventListener("message", onMessage);
   iframe.addEventListener("load", onLoad);
@@ -363,16 +357,16 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
 
   return {
     detach,
-    // The page passes on the server's events, so a change made elsewhere reaches storage.onChange.
+    // The page passes on the server's events, so a change made elsewhere reaches storage.onChange and files.onChange.
     onEvent(evt) {
-      if (evt?.type === "runtime" && evt.id === id && evt.change === "storage" && evt.client !== CLIENT) for (const s of evt.scope === "all" ? [false, true] : [evt.scope === "shared"]) send({ type: "event", name: "storage", shared: s });
+      if (evt?.type !== "runtime" || evt.id !== id) return;
+      if (has("files")) files.onEvent(evt);
+      if (evt.change === "storage" && evt.client !== CLIENT) for (const s of evt.scope === "all" ? [false, true] : [evt.scope === "shared"]) send({ type: "event", name: "storage", shared: s });
     },
   };
 }
 
 // ---------- Details: what this render may do
-
-export const runtimeInfo = (id) => callJson(id, "GET", "").catch((e) => ({ error: e.code === "not_here" ? e.message : "This didn't load. Close it and try again." }));
 
 export async function openRuntimePermissions({ id, title = "" }) {
   const d = document.createElement("dialog");
@@ -380,8 +374,12 @@ export async function openRuntimePermissions({ id, title = "" }) {
   d.setAttribute("aria-labelledby", "oa-perm-title");
   const draw = (r) => {
     const rows = [];
-    const nothing = !r?.error ? `Nothing yet. ${esc(clean(title, 80)) || "It"} asks you the first time it wants Claude or a tool.` : esc(r.error);
+    const nothing = !r?.error ? `Nothing yet. ${esc(clean(title, 80)) || "It"} asks you the first time it wants Claude, a tool or to keep files.` : esc(r.error);
     if (r?.claude) rows.push(["Ask Claude", "", { what: "claude" }]);
+    if (r?.files?.allowed) {
+      const n = keptCount(r.files);
+      rows.push(["Keep files", n ? `${many(n, "file")}, which ${n === 1 ? "stays" : "stay"} when you take this back` : "none yet", { what: "files" }]);
+    }
     for (const s of r?.servers || []) {
       rows.push([`Use ${clean(s.name, 60)}`, s.tools.length ? "" : "no tool allowed yet", { what: "server", server: s.name }]);
       for (const t of s.tools) rows.push([clean(t, 80), `tool of ${clean(s.name, 60)}`, { what: "tool", server: s.name, tool: t }]);

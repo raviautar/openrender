@@ -1,0 +1,363 @@
+// The files a render keeps, on the page: window.openrender.files in the frame (viewer/render-bridge.js), the page's side
+// (viewer/render-host.js, viewer/render-files.js), the previews it makes (viewer/file-preview.js), the question, and the
+// list in Details (viewer/files-panel.js). The server is the stand-in of files-page-kit.mjs.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { page, press, FakeServer, useServer, openFrame, until, wait, code, words, plain, pic, drawn, MB } from "./files-page-kit.mjs";
+
+let n = 0;
+async function setup(t, opts = {}, state = {}) {
+  const s = useServer(Object.assign(new FakeServer(`r${++n}`), state));
+  const f = await openFrame(s.id, opts);
+  t.after(() => f.rt.detach());
+  return { s, ...f };
+}
+const text = (name, body = name) => new File([body], name, { type: "text/plain" });
+
+// ---------- the calls
+
+test("add, list, get, preview, save and delete: what each answers", async (t) => {
+  const saved = [];
+  const { s, files, urls } = await setup(t, { save: async (f) => { saved.push(f); return true; } });
+  const sent = [];
+  const a = await plain(files.add(pic(), { onProgress: (now, total) => sent.push([now, total]) }));
+  assert.deepEqual({ ...a, id: 0, at: 0 }, { id: 0, name: "lunch.jpg", type: "image/jpeg", size: pic().size, at: 0, shared: false, by: "you", canDelete: true, picture: true });
+  assert.deepEqual(sent.at(-1), [pic().size, pic().size]);
+  const b = await files.add(new Blob(["a,b"]), { shared: true, name: "prices.csv" });
+  assert.deepEqual([b.name, b.shared], ["prices.csv", true]);
+  const mine = await plain(files.list()), all = await plain(files.list({ shared: true }));
+  assert.deepEqual([mine.files.map((f) => f.name), mine.shared, mine.access, mine.kept], [["lunch.jpg"], false, "yes", 1]);
+  assert.deepEqual([mine.used, mine.room], [s.bytes(), 1e9 - s.bytes()]);
+  assert.deepEqual(all.files.map((f) => f.name), ["prices.csv"]);
+  assert.deepEqual((await files.list(true)).files.map((f) => f.name), ["prices.csv"], "true means shared, as with storage");
+  const back = await files.get(b.id);
+  assert.ok(back instanceof File);
+  assert.deepEqual([back.name, back.type, await back.text()], ["prices.csv", "text/csv", "a,b"]);
+  const url = await files.preview(a.id);
+  assert.match(url, /^blob:/);
+  assert.equal(await files.preview(a.id), url, "one address for each file");
+  assert.equal(await files.preview(b.id), null);
+  assert.deepEqual(await plain(files.save(b.id)), { saved: true });
+  assert.equal(saved[0].name, "prices.csv");
+  assert.deepEqual(await plain(files.delete(a.id)), { id: a.id, deleted: true });
+  assert.equal(urls.size, 0, "its picture is let go");
+  assert.deepEqual(await plain(files.delete(a.id)), { id: a.id, deleted: false });
+  assert.equal(await code(files.get(a.id)), "no_file");
+  assert.equal(await files.preview(a.id), null);
+});
+
+test("a list of files, or something that isn't a file, is refused in words", async (t) => {
+  const { s, files, toHost, heard } = await setup(t);
+  assert.match(await words(files.add([text("a"), text("b")])), /one file/);
+  for (const x of ["text", null, {}, { size: 3, type: "", arrayBuffer() {}, name: "x" }]) assert.equal(await code(files.add(x)), "bad_request");
+  // Past the bridge: the page looks again.
+  for (const [i, file] of [{ size: 3, type: "text/plain", name: "x" }, "x", null, [new Blob(["x"])]].entries()) toHost({ or: 1, ch: "rt", type: "files.add", id: `q${i}`, value: { file, name: "x" } });
+  await until(() => heard.filter((m) => m.type === "answer" && /^q/.test(m.id)).length === 4);
+  assert.ok(heard.filter((m) => /^q/.test(m.id)).every((m) => m.ok === false && m.error.code === "bad_request"));
+  assert.deepEqual(s.seen("POST", /files/), []);
+});
+
+test("another window's messages, odd ids and a path in an id reach no route", async (t) => {
+  const { s, toHost, heard, files } = await setup(t);
+  toHost({ or: 1, ch: "rt", type: "files.list", id: "z", value: {} }, { postMessage() { throw new Error("answered a stranger"); } });
+  for (const id of ["../../other/runtime/files/f000000000000001", "f1", "", "F00000000000000A", null, {}]) {
+    assert.equal(await code(files.get(id)), "no_file");
+    assert.equal(await files.preview(id), null);
+    assert.equal((await files.delete(id)).deleted, false);
+  }
+  await wait(20);
+  assert.deepEqual(s.log, []);
+  assert.ok(!heard.some((m) => m.id === "z"));
+});
+
+test("too big or empty is said before anything is sent, with the size rounded up", async (t) => {
+  const { s, files } = await setup(t);
+  const big = new File([new Uint8Array(20 * MB + 1)], "photo.mov");
+  assert.equal(await words(files.add(big)), "photo.mov is 20.1 MB. A file can be at most 20 MB.");
+  assert.equal(await code(files.add(big)), "too_big");
+  assert.equal(await words(files.add(new File([], "notes.txt"))), "notes.txt is empty.");
+  assert.deepEqual(s.log, []);
+});
+
+test("cancel: in words, the upload is stopped, one that waits is never sent", async (t) => {
+  let free;
+  const { s, files } = await setup(t, {}, { hold: new Promise((r) => { free = r; }) });
+  const c = new AbortController(), late = new AbortController();
+  const first = files.add(text("a"), { signal: c.signal }), second = files.add(text("b")), third = files.add(text("c"), { signal: late.signal });
+  await until(() => s.seen("POST", /files/).length === 2);
+  late.abort(); c.abort();
+  assert.equal(await words(first), "Adding the file was cancelled.");
+  assert.equal(await code(third), "cancelled");
+  await until(() => s.aborted === 1);
+  free();
+  await second;
+  await wait(10);
+  assert.deepEqual([...s.files.values()].map((f) => f.entry.name).includes("c"), false);
+});
+
+test("onChange: what somebody else did, and a change of what is allowed; never this page's own", async (t) => {
+  const { s, files, rt } = await setup(t);
+  const told = [];
+  const off = files.onChange((e) => told.push(e.shared));
+  await files.add(text("a"));
+  const client = new URL(s.seen("POST", /files/)[0][1], "http://x").searchParams.get("client");
+  assert.ok(client);
+  const ev = (more) => rt.onEvent({ type: "runtime", id: s.id, change: "files", ...more });
+  ev({ scope: "personal", client });
+  ev({ scope: "shared" });
+  ev({ scope: "personal", client: "other" });
+  rt.onEvent({ type: "runtime", id: "another", change: "files", scope: "shared" });
+  await wait(20);
+  assert.deepEqual(told, [true, false]);
+  told.length = 0;
+  s.allowed = false;
+  rt.onEvent({ type: "runtime", id: s.id, change: "permissions" });
+  await until(() => told.length === 2);
+  off();
+  ev({ scope: "shared" });
+  await wait(20);
+  assert.equal(told.length, 2);
+});
+
+// ---------- many at once
+
+test("100 dropped files and 200 previews at once: all there, two uploads and three small calls at a time", async (t) => {
+  const { s, files, win } = await setup(t, {}, { slow: 1 });
+  const all = await Promise.all(Array.from({ length: 100 }, (_, i) => files.add(text(`f${i}`), { shared: true })));
+  assert.equal(new Set(all.map((f) => f.id)).size, 100);
+  assert.equal(s.most, 2);
+  for (let i = 0; i < 200; i++) s.put(`p${i}.jpg`, { type: "image/jpeg", preview: new Blob([`small ${i}`]) });
+  const { files: pics } = await files.list();
+  const urls = await Promise.all(pics.map((f) => files.preview(f.id)));
+  assert.equal(new Set(urls).size, 200);
+  assert.ok(s.mostSmall <= 3, `${s.mostSmall} at a time`);
+  // Files waiting take no place of the other calls.
+  const more = Array.from({ length: 80 }, (_, i) => files.add(text(`g${i}`)));
+  assert.equal((await win.storage.set("a", "1")).value, "1");
+  await Promise.all(more);
+});
+
+test("a server that is busy is tried again", async (t) => {
+  const { s, files } = await setup(t, {}, { busy: 2 });
+  assert.equal((await files.add(text("a"))).name, "a");
+  assert.equal(s.seen("POST", /files\?/).length, 3);
+});
+
+// ---------- a new frame, a changed render, a page left
+
+test("uploads go on when the frame is swapped after an edit, and the new frame hears of them", async (t) => {
+  let free;
+  const { s, files, rt } = await setup(t, {}, { hold: new Promise((r) => { free = r; }) });
+  for (const x of ["a", "b", "c"]) files.add(text(x)).catch(() => {});
+  await until(() => s.seen("POST", /files/).length === 2);
+  s.hash = "h2";                       // the same agent wrote: what was allowed still holds
+  rt.detach();
+  await wait(20);
+  const next = await openFrame(s.id, { hash: "h2" });
+  t.after(() => next.rt.detach());
+  const told = [];
+  next.files.onChange((e) => told.push(e.shared));
+  free();
+  await until(() => s.files.size === 3);
+  await until(() => told.length === 3);
+  assert.deepEqual(page.toasts(), []);
+});
+
+test("what couldn't finish because somebody else changed the render is said once", async (t) => {
+  let free;
+  const { s, files, rt } = await setup(t, {}, { hold: new Promise((r) => { free = r; }) });
+  for (const x of ["a", "b", "c"]) files.add(text(x)).catch(() => {});
+  await until(() => s.seen("POST", /files/).length === 2);
+  Object.assign(s, { hash: "h2", allowed: false });
+  rt.detach();
+  const next = await openFrame(s.id, { hash: "h2" });
+  t.after(() => next.rt.detach());
+  free();
+  await until(() => page.toasts().length);
+  assert.deepEqual(page.toasts(), ["3 files weren't kept, because the render changed. Add them again."]);
+  assert.equal(page.dialogs.length, 0, "no question for code that is gone");
+  assert.equal(s.files.size, 0);
+});
+
+test("taken back while files go up: each says so, and nobody is asked about the ones in line", async (t) => {
+  let free;
+  const { s, files } = await setup(t, {}, { hold: new Promise((r) => { free = r; }) });
+  const all = ["a", "b", "c", "d"].map((x) => code(files.add(text(x))));
+  await until(() => s.seen("POST", /files/).length === 2);
+  s.allowed = false;
+  free();
+  assert.deepEqual(await Promise.all(all), Array(4).fill("not_allowed"));
+  assert.equal(page.dialogs.length, 0);
+  s.hold = null;
+  assert.equal((await files.add(text("e"))).name, "e");
+  assert.equal(page.dialogs.length, 1, "a new one asks");
+});
+
+test("the browser asks before the page is left while files go up, and not after", async (t) => {
+  let free;
+  const { s, files } = await setup(t, {}, { hold: new Promise((r) => { free = r; }) });
+  const left = () => { let held = false; page.fire("beforeunload", { preventDefault() { held = true; } }); return held; };
+  assert.equal(left(), false);
+  const p = files.add(text("a"));
+  await until(() => s.seen("POST", /files/).length);
+  assert.equal(left(), true);
+  free();
+  await p;
+  assert.equal(left(), false);
+});
+
+// ---------- the question
+
+test("a list never asks by itself; add and list({ask: true}) ask once, in words that say what it may do", async (t) => {
+  const { s, files } = await setup(t, { title: "My <img src=x> “app”\u202e" }, { allowed: false });
+  s.put("old.txt", { size: 48 * MB });
+  const l = await plain(files.list());
+  assert.deepEqual([l.files, l.access, l.kept], [[], "ask", 1]);
+  assert.equal(page.dialogs.length, 0);
+  for (const p of [files.get, files.preview, files.save, files.delete]) {
+    const e = await p([...s.files.keys()][0]).catch((x) => x);
+    assert.equal(e.code, "not_allowed");
+    assert.equal(e.message, "The person hasn't let this render keep files. Ask with files.list({ask: true}) from a click.");
+  }
+  assert.equal(page.dialogs.length, 0);
+  const all = await Promise.all(["a", "b", "c"].map((x) => files.add(text(x))));
+  assert.equal(all.length, 3);
+  assert.equal(page.dialogs.length, 1, "one question for all three");
+  const [d] = page.dialogs, says = d.textContent.replace(/\s+/g, " ");
+  assert.match(says, /^Let My <img src=x> app keep files\?/);
+  assert.match(says, /keep the files you give it, read them again and delete them/);
+  assert.match(says, /20 MB each and 1 GB in all/);
+  assert.match(says, /everyone who opens it/);
+  assert.match(says, /It already keeps 1 file \(48 MB\)\./);
+  assert.match(says, /calls itself Claude\..*If somebody else changes it, you're asked again/);
+  assert.equal(d.querySelector("img"), null);
+  assert.equal((await files.list()).files.length, 4);
+});
+
+test("a no holds until a reload: add says denied, list says no, and neither asks again", async (t) => {
+  const { s, files } = await setup(t, {}, { allowed: false });
+  s.put("old.txt");
+  page.reply = () => "no";
+  const l = await plain(files.list({ ask: true }));
+  assert.deepEqual([l.access, l.files, l.kept], ["no", [], 1]);
+  assert.equal(await code(files.add(text("a"))), "denied");
+  assert.equal((await files.list({ ask: true })).access, "no");
+  assert.equal((await files.list()).access, "no");
+  assert.equal(page.dialogs.length, 1);
+});
+
+test("list({ask: true}) answers the files after a yes", async (t) => {
+  const { s, files } = await setup(t, {}, { allowed: false });
+  s.put("old.txt", { shared: true });
+  const l = await files.list({ ask: true, shared: true });
+  assert.deepEqual([l.access, l.files.length], ["yes", 1]);
+});
+
+test("a visitor before the owner allowed it: no question, and who has to allow it", async (t) => {
+  const { s, files } = await setup(t, {}, { allowed: false, visitor: true });
+  assert.equal((await files.list({ ask: true })).access, "no");
+  assert.equal(await words(files.add(text("a"))), "The owner hasn't let this render keep files yet.");
+  assert.equal(await code(files.add(text("a"))), "not_here");
+  assert.equal(s.asks, 0);
+});
+
+// ---------- where there are no files
+
+test("an older or read-only view: access is no, and nothing is written", async (t) => {
+  const { s } = await setup(t);
+  const id = s.put("a.txt");
+  for (const opts of [{ version: "v1", hash: "old" }, { readOnly: true }]) {
+    const f = await openFrame(s.id, opts);
+    t.after(() => f.rt.detach());
+    const l = await plain(f.files.list({ ask: true }));
+    assert.deepEqual([l.access, l.files, l.kept], ["no", [], 1]);
+    for (const p of [f.files.add(text("x")), f.files.delete(id), f.files.get(id), f.files.save(id), f.files.preview(id)]) assert.equal(await code(p), "read_only");
+  }
+  assert.equal(s.files.size, 1);
+});
+
+test("a dashboard gets a clear no for every call, and no question", async (t) => {
+  const { s, files } = await setup(t, { only: ["claude"], web: true });
+  for (const p of [files.list(), files.list({ ask: true }), files.add(text("a")), files.get("f000000000000001")]) {
+    const e = await p.catch((x) => x);
+    assert.deepEqual([e.code, e.message], ["not_here", 'A dashboard can\'t keep files. Its rows are saved with claude.use("db").']);
+  }
+  assert.deepEqual([s.log, page.dialogs], [[], []]);
+});
+
+test("OpenRender running it by itself: what it adds and deletes stays in that page", async (t) => {
+  const { s } = await setup(t);
+  const kept = s.put("kept.jpg", { type: "image/jpeg", text: "PIC 900x600" });
+  const f = await openFrame(s.id, { trial: "saved" });
+  t.after(() => f.rt.detach());
+  assert.deepEqual((await f.files.list()).files.map((x) => x.name), ["kept.jpg"]);
+  const a = await plain(f.files.add(pic("new.jpg")));
+  assert.deepEqual([a.name, a.picture, a.canDelete, a.by], ["new.jpg", true, true, "you"]);
+  assert.deepEqual((await f.files.list()).files.map((x) => x.name), ["new.jpg", "kept.jpg"]);
+  assert.deepEqual((await f.files.list({ shared: true })).files.length, 0);
+  assert.equal(await (await f.files.get(a.id)).text(), await pic("new.jpg").text());
+  assert.match(await f.files.preview(kept), /^blob:/);
+  assert.match(await f.files.preview(a.id), /^blob:/);
+  assert.equal((await f.files.delete(kept)).deleted, true);
+  assert.deepEqual((await f.files.list()).files.map((x) => x.name), ["new.jpg"]);
+  assert.equal(await code(f.files.get(kept)), "no_file");
+  assert.equal((await f.files.save(a.id)).saved, false);
+  assert.equal(await code(f.files.add(new File([], "x"))), "empty");
+  const bare = await openFrame(s.id, { trial: "empty" });
+  t.after(() => bare.rt.detach());
+  assert.deepEqual([(await bare.files.list()).files, (await bare.files.list()).access], [[], "yes"]);
+  assert.equal(await code(bare.files.get(kept)), "no_file");
+  assert.ok(s.log.every(([m]) => m === "GET"), "nothing is written");
+  assert.equal(s.files.size, 1);
+  // Not allowed: the run sees what a person would.
+  s.allowed = false;
+  const closed = await openFrame(s.id, { trial: "saved" });
+  t.after(() => closed.rt.detach());
+  assert.deepEqual([(await closed.files.list()).access, (await closed.files.list()).kept], ["ask", 1]);
+  assert.equal(page.dialogs.length, 0);
+});
+
+// ---------- previews
+
+test("a preview is made once, right after an add or when first asked, and kept on the server", async (t) => {
+  const { s, files } = await setup(t);
+  const a = await files.add(pic());
+  await until(() => s.files.get(a.id).preview);
+  assert.equal(await s.files.get(a.id).preview.text(), "small 320x240");
+  assert.deepEqual(s.seen("GET", /files\/f/), [], "nothing is read back to make it");
+  const old = s.put("old.jpg", { type: "image/jpeg", text: "PIC 100x50" });
+  assert.match(await files.preview(old), /^blob:/);
+  await until(() => s.files.get(old).preview);
+  assert.equal(await s.files.get(old).preview.text(), "small 100x50", "never bigger than it is");
+  // One that can't be read here (a HEIC in Chrome): null, and not read again and again.
+  const heic = s.put("x.heic", { type: "image/heic", text: "????" });
+  await files.list();
+  assert.deepEqual([await files.preview(heic), await files.preview(heic)], [null, null]);
+  assert.equal(s.seen("GET", new RegExp(`${heic}\\?`)).length, 1);
+});
+
+test("a picture of somebody else's without a preview is null: it isn't read whole to make one", async (t) => {
+  const { s, files } = await setup(t);
+  const id = s.put("theirs.jpg", { type: "image/jpeg", text: "PIC 100x50", shared: true, by: "visitor", canDelete: false });
+  assert.equal(await files.preview(id), null);
+  assert.deepEqual(s.seen("GET", new RegExp(`${id}\\?`)), []);
+  assert.deepEqual(s.seen("PUT", /./), []);
+  assert.equal(await code(files.delete(id)), "not_allowed");
+});
+
+test("previewOf: 320 px, null for an SVG, for what isn't a picture and for one too big to draw", async () => {
+  const { previewOf } = await import("../viewer/file-preview.js");
+  assert.equal(await (await previewOf(pic("a", 1000, 4000))).text(), "small 80x320");
+  assert.equal((await previewOf(pic())).type, "image/jpeg");
+  drawn.length = 0;
+  assert.equal(await previewOf(new Blob(["PIC 10x10"], { type: "image/svg+xml" })), null);
+  const png = new Uint8Array(40);
+  png.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  new DataView(png.buffer).setUint32(16, 20000); new DataView(png.buffer).setUint32(20, 20000);
+  assert.equal(await previewOf(new Blob([png])), null);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x40, 0, 0x40, 0, 3, 1, 0x11, 0]);
+  assert.equal(await previewOf(new Blob([jpeg])), null);
+  assert.equal(drawn.length, 0, "never drawn");
+  assert.equal(await previewOf(new Blob(["not a picture"])), null);
+});
