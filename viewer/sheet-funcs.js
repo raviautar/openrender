@@ -7,6 +7,7 @@
 //   X.here {sheet, r, c}
 
 import { formatValue, parseInput, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+import { calendarOrder } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -632,7 +633,7 @@ export function pivotCompute(a, X) {
     const seen = new Map();
     for (const i of idx) { const v = f.data[i] ?? null; const k = pkey(v); if (!seen.has(k)) seen.set(k, v); }
     const blank = (v) => v == null || v === "";
-    const list = [...seen.values()].filter((v) => !blank(v)).sort(compareValues);
+    const named = [...seen.values()].filter((v) => !blank(v)), list = named.sort(calendarOrder(named, X.locale) || compareValues);
     if (String(f.order || "").toLowerCase() === "desc") list.reverse();
     return [...list, ...[...seen.values()].filter(blank)];
   };

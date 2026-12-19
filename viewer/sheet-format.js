@@ -363,6 +363,27 @@ export function changeDecimals(fmt, by, value) {
   }).join(";");
 }
 
+// Names of months, or of days of the week, all of them: -> a compare that puts them in the year's or the week's order,
+// else null. In English and in the sheet's own language, short or in full.
+const calendars = new Map();
+function calendar(locale) {
+  if (calendars.has(locale)) return calendars.get(locale);
+  const lists = [new Map(), new Map()], key = (s) => s.toLowerCase().replace(/\.$/, "");
+  for (const l of ["en-US", locale]) for (const style of ["short", "long"]) try {
+    const name = (what, t) => key(new Intl.DateTimeFormat(l, { [what]: style, timeZone: "UTC" }).format(t));
+    for (let m = 0; m < 12; m++) lists[0].set(name("month", Date.UTC(2026, m, 15)), m);
+    for (let d = 0; d < 7; d++) lists[1].set(name("weekday", Date.UTC(2026, 0, 4 + d)), locale === "en-US" ? d : (d + 6) % 7);      // 4 January 2026 is a Sunday
+  } catch {}
+  lists[0].set("sept", 8);
+  calendars.set(locale, lists);
+  return lists;
+}
+export function calendarOrder(labels, locale = "en-US") {
+  const at = (list, v) => (typeof v === "string" ? list.get(v.trim().toLowerCase().replace(/\.$/, "")) : undefined);
+  const list = labels.length > 1 ? calendar(locale).find((x) => labels.every((v) => at(x, v) != null)) : null;
+  return list ? (a, b) => at(list, a) - at(list, b) : null;
+}
+
 // ---------- what a typed value means
 
 const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
