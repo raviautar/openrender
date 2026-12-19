@@ -34,3 +34,30 @@ const html = (md) => docHtml(parseDoc(md));
 test("a highlight in a file has the highlight's colour, not the colour words take", () => {
   assert.match(html("[x]{bg=yellow} [y]{color=yellow}\n"), /background:#fff3b0">x<[\s\S]*color:#a17c00">y</);
 });
+
+test("words from the right stand from the right, in HTML, PDF and Word", () => {
+  assert.deepEqual([[{ text: "هذا" }], [{ text: "12% زهו" }], [{ text: "Plan هذا" }], [{ text: "12" }], []].map(isRtl), [true, true, false, false, false]);
+  const md = "# عنوان\n\nهذا تقرير (EMEA).\n\n- أولا\n\n> اقتباس\n\n| اسم | قيمة |\n| --- | --- |\n| a | 1 |\n\nPlain.\n";
+  const h = html(md);
+  for (const re of [/<h1 id="[^"]*" dir="rtl">/, /<p dir="rtl">هذا/, /<ul dir="rtl">\s*<li dir="rtl">/, /<blockquote dir="rtl">/, /<table dir="rtl">/, /<p>Plain/]) assert.match(h, re);
+  const w = part(docx("T", parseDoc(md)), "word/document.xml");
+  assert.match(w, /<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr><w:rtl\/><\/w:rPr><w:t[^>]*>هذا/);
+  assert.match(w, /<w:tblPr><w:bidiVisual\/>/);
+  assert.match(w, /<w:p><w:r><w:t[^>]*>Plain/);
+});
+
+test("a word no column can hold breaks, the others don't", () => {
+  const h = html(`| A | B |\n| --- | --- |\n| ${"x".repeat(60)} | short |\n`);
+  assert.match(h, /<td class="long">x/);
+  assert.match(h, /<td>short/);
+});
+
+test("PDF: a long word doesn't make the whole doc smaller, or go past the paper", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "doc", title: "Long" }), pdf = `/api/artifacts/${a.id}/doc/export?format=pdf`;
+  const scaleOf = (b) => { for (const m of b.toString("latin1").matchAll(/stream\r?\n/g)) { try { const s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"), k = /^\s*([\d.]+) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm/.exec(s); if (k) return Number(k[1]); } catch {} } return null; };
+  await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "Short.\n" });
+  const was = scaleOf(await bytes(pdf));
+  assert.ok(was > 0);
+  await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `Short. https://example.com/${"abcdefghij".repeat(20)}\n\n| A | B |\n| --- | --- |\n| ${"x".repeat(200)} | b |\n` });
+  assert.equal(scaleOf(await bytes(pdf)), was);
+});
