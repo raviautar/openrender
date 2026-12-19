@@ -192,7 +192,7 @@
     scheduled = true;
     setTimeout(flush, 0);
   }
-  let scheduled = false, again = false;
+  let scheduled = false, again = false, paged = false;
 
   function depsHit(deps, ids) {
     for (const d of deps) {
@@ -243,7 +243,7 @@
 
   function flush() {
     scheduled = false;
-    if (!started) return;
+    if (!started || paged) return;
     flushing = true;
     again = false;
     try {
@@ -1368,6 +1368,8 @@
   // Paper, laid out here: the page prints as one tall frame, which a browser cuts wherever a sheet of paper ends, through a
   // line of words or a row. So what would be cut moves to the next page, with the heading over it.
   //   tall: how high a page is, in the frame's pixels. undo: what to put back afterwards.
+  //   paged: laid out, and nothing is drawn again until it is printed: a frame made as tall as its pages is a resize, and the
+  //   redraw that brings took the page breaks out of every table a script draws.
   const undo = [], unhidden = [];
   let printFoot = null;
   function styled(el, prop, value) {
@@ -1472,6 +1474,7 @@
     const t0 = Date.now();
     const wait = () => { if (busy() && Date.now() - t0 < 20000) { setTimeout(wait, 120); return; } setTimeout(() => {
       let height = 0;
+      paged = true;
       try { flatten(); if (tall > 0) height = toPages(tall); } catch (e) { console.warn("The pages couldn't be laid out:", e); }
       post({ t: "printready", height: Math.floor(height || document.documentElement.scrollHeight) });
     }, 150); };
@@ -1483,6 +1486,8 @@
     for (const s of unhidden.splice(0)) s.setAttribute("hidden", "");
     printFoot?.remove(); printFoot = null;
     try { window.dispatchEvent(new Event("afterprint")); } catch {}
+    paged = false;
+    rerunAll();
   }
   function embed(part) {
     const el = part ? document.getElementById(part) : null;
