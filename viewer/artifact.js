@@ -535,8 +535,8 @@ function viewItems() {
   const wb = A.type === "whiteboard";
   const out = [
     { el: row },
-    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
-    { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    { label: wb ? "Fit the board" : "Fit artboards", hint: K("⇧1"), onSelect: () => v.fit() },
+    { label: "100%", hint: K("⌘0"), onSelect: () => v.zoomTo(1) },
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
   if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });

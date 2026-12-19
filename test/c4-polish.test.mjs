@@ -11,6 +11,10 @@ test("whiteboards match designs: Cmd+0 is 100%, Shift+1 fits", () => {
   assert.match(wb, /\["Fit the board", "⇧1"\], \["Zoom to 100%", "⌘0", "⇧0"\]/);
   assert.match(read("whiteboard.js"), /e\.code === "Digit0"\)\) \{ e\.preventDefault\(\); zoomTo\(1\); return; \}/);
   assert.match(read("whiteboard.js"), /100% <kbd>⌘0<\/kbd>/);
+  // The menus' hints say the same keys, on both kinds.
+  assert.match(read("artifact.html"), /Fit artboards <kbd>⇧1<\/kbd>[^]*100% <kbd>⌘0<\/kbd>/);
+  assert.match(read("artifact.js"), /"Fit the board" : "Fit artboards", hint: K\("⇧1"\)/);
+  assert.match(read("artifact.js"), /label: "100%", hint: K\("⌘0"\)/);
 });
 
 test("a slide's <aside> is speaker notes: lifted out of the html an agent writes, and hidden on the slide", async () => {
