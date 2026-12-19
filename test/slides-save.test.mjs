@@ -503,6 +503,29 @@ test("an agent rewrote the slide while your words could not reach the server: yo
   done(p);
 });
 
+test("someone deletes the slide you are typing on: the words are on a new slide, and undo of an edit on a deleted slide makes none", async () => {
+  const p = await deck();
+  const gone = (slide) => fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.remove", slide }] }) });
+  const f = await p.type([0], "My long sentence");
+  await gone("a");                  // the page hasn't heard
+  p.in(() => f.blur());
+  await until(() => p.toasts().some((t) => /was deleted meanwhile\. Your words are on a new slide/.test(t)));
+  assert.equal(p.slides.length, 3);
+  assert.match(await p.file(p.slides.find((s) => !["b", "c"].includes(s.id)).file), /My long sentence/);
+  assert.ok(!p.toasts().some((t) => /try again/i.test(t)), p.toasts().join());
+  // Undo of words on a slide that is gone by now.
+  p.in(() => p.deck.commentHost().go("b"));
+  const g = await p.type([0], "On b");
+  p.in(() => g.blur());
+  await onServer(p, "slide-b.html", /On b/);
+  await gone("b");
+  p.undo();
+  await until(() => p.toasts().some((t) => /That slide was deleted/.test(t)));
+  await sleep(200);
+  assert.equal((await (await fetch(`${S.url}/api/artifacts/${p.id}/deck`)).json()).deck.slides.length, 2);
+  done(p);
+});
+
 test("a delete whose answer is lost is done once, and can be undone with its words", async () => {
   const p = await deck([{ op: "slide.add", id: "a", html: "<p>Real words</p>" }, { op: "slide.add", id: "b", layout: "title" }]);
   let n = 0;

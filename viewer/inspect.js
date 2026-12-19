@@ -116,8 +116,8 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // ---------- the board as layers: the file's elements, matched with the live board's
 
-  async function fetchText(file) {
-    if (D.boardText) return D.boardText(file);   // a deck's: words the server doesn't have yet are in it (slides.js)
+  async function fetchText(file, how) {
+    if (D.boardText) return D.boardText(file, how);   // a deck's: words the server doesn't have yet are in it (slides.js)
     const res = await fetch(D.boardUrl(file), { cache: "no-store" });
     await checkFile(res, `could not read ${file}`);
     return res.text();
@@ -795,7 +795,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       let e = at.sent;
       if (!e) {
         let text;
-        try { text = await fetchText(file); } catch (err) {
+        try { text = await fetchText(file, { undoing: !!at.why }); } catch (err) {
           if (later(err.status, err.message)) return { later: err.status ? err.message : null };
           return no(err.message, err.status !== 404);
         }
@@ -817,7 +817,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       let res = null, j = null;
       try {
         // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
-        res = D.writeBoard ? await D.writeBoard(file, e.next, B.textHash(e.text)) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+        res = D.writeBoard ? await D.writeBoard(file, e.next, B.textHash(e.text), { undoing: !!at.why }) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ ops: [{ op: "board.html", file, html: e.next, base: B.textHash(e.text) }], batch: e.id, client: D.CLIENT }),
         });

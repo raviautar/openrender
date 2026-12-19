@@ -128,8 +128,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     let say = null, need = true;
     const j = await run(async () => {
       const s = slides()[indexOf(ref)];
-      if (!s) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
-      const now = await textOf(s.file, { fresh: true });
+      // Gone, also when this page hasn't heard of it yet.
+      const now = s ? await textOf(s.file, { fresh: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
+      if (now == null) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
       if (now === html) { need = false; return null; }
       const f = S.frames.get(s.file);
       if (f) loadFrame(f);
@@ -261,8 +262,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from. When the
     // server can't be reached, hangs or breaks, the queue keeps it and the page goes on as if it were written.
-    // keepalive: the page is going, and these are the words being typed.
-    async writeBoard(file, html, base, { keepalive = false } = {}) {
+    // keepalive: the page is going, and these are the words being typed. undoing: nothing to keep when the slide is gone.
+    async writeBoard(file, html, base, { keepalive = false, undoing = false } = {}) {
       const ok = (j) => ({ ok: true, status: 200, json: async () => j });
       const from = S.known.has(file) && B.textHash(S.known.get(file)) === base ? S.known.get(file) : null;
       if (keepalive) {
@@ -276,16 +277,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const j = keepalive ? LATE : await answerTo(b);
       if (j === LATE && !b.meta.refused) { goesOn(b); return ok({}); }
       if (j && j !== LATE) { wrote(file, html, j); return ok(j); }
+      // Someone deleted the slide meanwhile: the words go on a new one.
+      if (!undoing && /^no slide /.test(b.meta.refused.message)) { lose(b.ops, from); return ok({}); }
       return { ok: false, status: b.meta.refused.status, json: async () => ({ error: b.meta.refused.message }) };
     },
     // The text a change is made on: as the server has it, or, when it can't say, as this page last knew it. A write
     // made from an old one is refused (its base), never put over someone's change.
-    async boardText(file) {
+    async boardText(file, { undoing = false } = {}) {
       const b = onTheWay.get(file);
       if (b) return b.meta.html;
       if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
       try { return await textOf(file, { fresh: true, ms: S.known.has(file) ? READ_AGAIN_MS : READ_MS }); } catch (e) {
-        if ((e.status >= 400 && e.status < 500) || !S.known.has(file)) throw e;
+        if (e.status === 404 && undoing) e.message = "That slide was deleted.";
+        if ((e.status >= 400 && e.status < 500 && (undoing || e.status !== 404)) || !S.known.has(file)) throw e;
         return S.known.get(file);
       }
     },
