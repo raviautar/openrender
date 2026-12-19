@@ -1126,6 +1126,8 @@ export function initDocSide(ctx) {
     ctx.onPanelClosed?.();
     renderMargin();
   }
+  // A phone's list covers the doc, so it steps aside for what is picked in it.
+  const aside = () => { if (innerWidth <= 640) closePanel(); };
   function renderPanel() {
     if (!S.panel || S.panel.kind !== "comments") return;
     const p = S.panel.el;
@@ -1180,10 +1182,12 @@ export function initDocSide(ctx) {
         if (t.resolved) {
           // A resolved comment's words, if they are still there, are selected so they can be seen.
           const at = locateSpan(E.blocks, t.anchor);
+          if (at) aside();
           if (at) E.selectText(at.bi, at.start, at.end, at.bi2);
           else toast("Its words are no longer in the doc");
           return;
         }
+        aside();
         activate("thread", t.id, true);
       };
       it.addEventListener("click", open);
@@ -1197,7 +1201,7 @@ export function initDocSide(ctx) {
       const sgGone = s.tab === ctx.tab() && !places.some((x) => x.kind === "sg" && x.id === s.id && (x.bid || x.ghost));
       it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
         <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
-      it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); activate("sg", s.id, true); });
+      it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); aside(); activate("sg", s.id, true); });
       box.append(it);
     }
     p.querySelector(".dp-close").addEventListener("click", closePanel);

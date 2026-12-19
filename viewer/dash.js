@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, menuButton, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, toast, openMenu, menuButton, touchOnly, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -1481,7 +1481,7 @@ export async function startDash(A, ctx = {}) {
     const list = dashThreads().filter((t) => (p.filter === "resolved" ? t.resolved : p.filter === "all" ? true : !t.resolved));
     p.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : "No comments yet. Click a figure, a chart or any part of the page, then the comment button in the small bar."}</p>`}</div>`;
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : `No comments yet. ${touchOnly() ? "Tap" : "Click"} a figure, a chart or any part of the page, then the comment button in the small bar.`}</p>`}</div>`;
     const box = p.el.querySelector(".dp-list");
     for (const t of list) {
       const it = document.createElement("button");
@@ -1489,7 +1489,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
-      it.addEventListener("click", () => openThread(t.id));
+      it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);

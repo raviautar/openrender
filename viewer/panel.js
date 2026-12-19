@@ -10,7 +10,7 @@
 //   what shows with nothing selected, textStyle(info): [options, value, onChange] for the Text style field}
 // hooks: {onPanel(which), duplicate(), ask(text), exportBoard(file)}
 
-import { icon, esc, toast, placeUnder } from "./ui.js";
+import { icon, esc, toast, placeUnder, touchOnly } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
@@ -198,7 +198,7 @@ export function initPanel(host, hooks = {}) {
       else {
         const p = document.createElement("div");
         p.className = "sp-empty";
-        p.innerHTML = design ? "<p>Nothing selected</p><p class=\"faint\">Double-click any element in a board to edit it here.</p>" : "<p>Nothing selected</p><p class=\"faint\">Click an item on the whiteboard, or a layer above.</p>";
+        p.innerHTML = design ? `<p>Nothing selected</p><p class="faint">${touchOnly() ? "Double-tap" : "Double-click"} any element in a board to edit it here.</p>` : `<p>Nothing selected</p><p class="faint">${touchOnly() ? "Tap" : "Click"} an item on the whiteboard, or a layer above.</p>`;
         body.append(p);
       }
     }
@@ -333,7 +333,7 @@ export function initPanel(host, hooks = {}) {
     );
     const p = document.createElement("p");
     p.className = "sp-hint";
-    p.textContent = "Double-click inside the board to select one of its elements.";
+    p.textContent = `${touchOnly() ? "Double-tap" : "Double-click"} inside the board to select one of its elements.`;
     s.append(p);
     if (hooks.exportBoard) {
       const ex = section(body, "Export");
@@ -599,7 +599,7 @@ export function initPanel(host, hooks = {}) {
     if (!design || !inside.active) {
       const p = document.createElement("div");
       p.className = "sp-empty";
-      p.innerHTML = "<p>No element selected</p><p class=\"faint\">Double-click an element in a board to see its code.</p>";
+      p.innerHTML = `<p>No element selected</p><p class="faint">${touchOnly() ? "Double-tap" : "Double-click"} an element in a board to see its code.</p>`;
       body.append(p);
       return;
     }
