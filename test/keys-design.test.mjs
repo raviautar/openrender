@@ -198,13 +198,13 @@ const contexts = () => {
   const sel = (...keys) => () => { none(); page.in(() => page.D.E.select(keys)); };
   const element = (run) => async () => { none(); await page.in(() => inside().select(page.D ? "A.dc.html" : page.cur.file, run)); await until(() => inside().active, "an element"); };
   return page.D ? { nothing: none, artboard: sel("b:A.dc.html"), note: sel("n:n1"), notes: sel("n:n1", "n:n2"), element: element([0, 1]), words: element([0, 0]), "the pen held": () => { none(); page.press("p", { code: "KeyP" }); } }
-    : { nothing: none, "the last slide": () => { none(); page.press("End"); }, element: element([0, 1]), words: element([0, 0]) };
+    : { nothing: () => { localStorage.setItem("oa-slide-clip", JSON.stringify({ html: "<p>Copied</p>", notes: "" })); none(); }, "the last slide": () => { none(); page.press("End"); }, element: element([0, 1]), words: element([0, 0]) };
 };
 const PAGE = ["find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "toolbar ⌥⌘."];      // round every page: keys.test.mjs
 
 for (const [kind, open, silentOnes] of [
   ["design", design, ["paste ⌘V", "paste ⇧⌘V"]],                                                                      // (⌘V waits for the paste event)
-  ["slides", deck, ["paste ⌘V", ...Array.from({ length: 9 }, (_, i) => `presentGo 1–9 (Digit${i + 1})`)]],          // (the numbers are the show's: present.test.mjs)
+  ["slides", deck, [...Array.from({ length: 9 }, (_, i) => `presentGo 1–9 (Digit${i + 1})`)]],          // (the numbers are the show's: present.test.mjs)
 ]) test(`${kind}: every key of the shortcut list does something, and no other key does`, async () => {
   await open();
   const view = () => $("#world").style.getPropertyValue("transform") || $("#world").getAttribute("style") || JSON.stringify($("#world").style);
