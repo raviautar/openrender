@@ -427,3 +427,41 @@ test("saved rows: all of them up to what a source gives, then the newest; a row 
   await b.rows({ op: "delete", path: `notes/${all.rows.find((r) => r.n === "newest").id}` });
   assert.equal((await b.run("notes")).rows.length, 1001);
 });
+
+test("a person's own saved rows are still theirs after they change their name, whatever the two names; an agent's aren't", async () => {
+  const dir = fs.mkdtempSync(path.join(S.dataDir, "rows-")), kept = [];
+  const { openDash } = await import("../lib/dash.mjs");
+  const person = { name: "Ann Lee", kind: "person" };
+  const store = { get: () => ({ id: "x", type: "data", title: "T" }), rootOf: () => dir, noteWrite() {}, touch() {}, keepFile: (id, rel) => kept.push([rel, fs.readFileSync(path.join(dir, rel), "utf8")]) };
+  const dash = openDash({ store, user: person });
+  dash.write("x", [{ op: "set", path: "datasets/mine", data: { title: "Mine", source: { kind: "store", path: "users/me/notes" } } }]);
+  const save = (doc, text, who) => dash.rowWrite("x", { path: `users/me/notes/${doc}`, data: { text } }, who);
+  const rows = async () => (await dash.run("x", "mine")).rows.map((r) => `${r.id} ${r.text}`);
+  save("a", "first");
+  save("b", "second");
+  save("z", "an agent's", { name: "Writer", kind: "agent" });
+  person.name = "Robin";
+  assert.deepEqual(await rows(), ["a first", "b second"]);
+  save("c", "third");
+  person.name = "Ann Lee";
+  assert.deepEqual(await rows(), ["a first", "b second", "c third"]);
+  // one row saved under both names: today's shows, and the other is kept
+  fs.writeFileSync(path.join(dir, "project/rows/data/users/robin/notes/c.json"), '{"text": "third"}');
+  fs.mkdirSync(path.join(dir, "project/rows/data/users/ann-lee/notes"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "project/rows/data/users/ann-lee/notes/c.json"), '{"text": "third, again"}');
+  assert.deepEqual(await rows(), ["a first", "b second", "c third, again"]);
+  save("d", "fourth");
+  assert.deepEqual(await rows(), ["a first", "b second", "c third, again", "d fourth"]);
+  assert.deepEqual(kept, [["project/rows/data/users/robin/notes/c.json", '{"text": "third"}']]);
+});
+
+test("a spreadsheet file is refused as an upload, with what to do instead", async () => {
+  const b = await board();
+  const up = (name, buf) => api("POST", `/api/artifacts/${b.id}/dash/upload?name=${name}`, buf, "application/octet-stream");
+  for (const [name, head] of [["book.xlsx", "504b0304"], ["old.xls", "d0cf11e0a1b11ae1"]]) {
+    const r = await up(name, Buffer.concat([Buffer.from(head, "hex"), Buffer.alloc(60, 7)]));
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /is a spreadsheet file.*CSV.*"kind": "sheet"/);
+  }
+  assert.equal((await up("a.csv", "PK,n\n1,2\n")).status, 201);
+});
