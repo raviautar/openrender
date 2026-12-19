@@ -6,6 +6,7 @@
 
 import { parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { fillOver, sourceGrew } from "./sheet-ops.js";
+import { saidOf } from "./sheet-read.js";
 import { icon, toast, openMenu, confirmDialog, promptDialog, relTime } from "./ui.js";
 
 const FILES = ".csv,.tsv,.txt,.json,text/csv,application/json";
@@ -78,8 +79,8 @@ export function createSources(X, { redraw }) {
       const out = X.apply([{ ...op, ...(at ? { at: addr(at.r, at.c) } : {}), sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}) }], { refused: "Nothing changed: " });
       if (!out) return null;
       if (sid === G.sid) redraw();
-      const n = got.values.length - 1;
-      toast(`${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} from ${op.url || x?.url ? nameOf({ kind: "url", url: op.url || x.url }) : op.name || x?.name}${got.truncated ? ", the first 50,000" : ""}${got.message ? `. ${got.message}` : ""}`, got.message ? { ms: 8000 } : {});
+      const n = got.values.length - 1, message = [got.message, saidOf(out.results[0].said)].filter(Boolean).join(". ");
+      toast(`${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} from ${op.url || x?.url ? nameOf({ kind: "url", url: op.url || x.url }) : op.name || x?.name}${got.truncated ? ", the first 50,000" : ""}${message ? `. ${message}` : ""}`, message ? { ms: 15000 } : {});
       return out.results[0];
     }
   }

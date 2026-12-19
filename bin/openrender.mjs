@@ -783,7 +783,7 @@ async function main(argv) {
         if (file) Object.assign(body, readSource(file, CliError));
       } else Object.assign(body, /^https?:/i.test(args[1]) ? { url: args[1] } : readSource(args[1], CliError));
       const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/sources${to}`, body);
-      return show(r, `${id}\t${r.range}\t${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more)" : ""}\t${r.source}`);
+      return show(r, `${id}\t${r.range}\t${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more)" : ""}\t${r.source}${r.note ? `\n${r.note}` : ""}`);
     }
 
     case "sheet-functions": {

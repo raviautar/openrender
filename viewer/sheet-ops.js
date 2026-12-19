@@ -98,6 +98,7 @@
 
 import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-format.js";
+import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns } from "./sheet-fit.js";
@@ -427,6 +428,10 @@ function cellFromValue(old, val, { raw, locale }) {
   if (c.type === "dropdown" || c.type === "person") { c.v = val; return c; }
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
+  return withRead(c, p);
+}
+// What a text was read as, in a cell that is there.
+function withRead(c, p) {
   c.v = p.v;
   // the cell keeps its format, but $9.50 in $#,##0 has cents, and 25:30 in a cell for a clock's time is no 01:30
   if (p.fmt && (!c.fmt || c.fmt === "General" || finer(c.fmt, p.fmt) || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
@@ -1561,13 +1566,13 @@ const OPS = {
     const s = sheetOf(model, op.sheet), p = addrOf(op.at), id = idOr(op.id, "i"), list = model.sheets[s.id].sources || [];
     if (list.some((x) => x.id === id)) fail(`there is a source ${id} already`);
     if (list.length >= 50) fail("a sheet has at most 50 ranges that fill from somewhere");
-    fillOp(model, s, op, { id, range: addr(p.r, p.c), ...originOf(op, {}) }, R);
-    return { sheet: s.id, id, range: model.sheets[s.id].sources.at(-1).range };
+    const said = fillOp(model, s, op, { id, range: addr(p.r, p.c), ...originOf(op, {}) }, R);
+    return { sheet: s.id, id, range: model.sheets[s.id].sources.at(-1).range, ...(said.length ? { said } : {}) };
   },
   "source.fill"(model, op, R) {
     const { s, x } = sourceOp(model, op);
-    fillOp(model, s, op, { ...x, ...originOf(op, x) }, R, x);
-    return { sheet: s.id, id: x.id, range: model.sheets[s.id].sources.find((y) => y.id === x.id).range };
+    const said = fillOp(model, s, op, { ...x, ...originOf(op, x) }, R, x);
+    return { sheet: s.id, id: x.id, range: model.sheets[s.id].sources.find((y) => y.id === x.id).range, ...(said.length ? { said } : {}) };
   },
   "source.update"(model, op, R) {
     const { s, S, x } = sourceOp(model, op), next = { ...x, ...originOf(op, x) };
@@ -2109,11 +2114,12 @@ function fillOp(model, s, op, x, R, was = null) {
   for (const y of S.sources || []) if (y.id !== x.id) { const h = parseRange(y.range); if (h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1) fail(`it would run into ${y.range}, which fills from ${y.url || y.name}`); }
   const merge = (S.merges || []).find((m) => { const h = parseRange(m); return h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; });
   if (merge) fail(`the merged cells ${merge} are in the way; unmerge them first`);
+  const read = op.raw ? null : readColumns(values.slice(1), model.book.locale), is = (r, c) => (read && r > to.r1 ? read.rows[r - to.r1 - 1][c - to.c1] : null);
   forRange(to, (r, c, a) => {
-    const val = values[r - to.r1][c - to.c1] ?? null, old = S.cells[a];
+    const val = values[r - to.r1][c - to.c1] ?? null, old = S.cells[a], known = is(r, c);
     if (val !== null && typeof val === "object") fail("a value is a number, text, true/false or null");
     // a column's name is text, and what comes from elsewhere is never a formula of this sheet
-    const nc = typeof val === "string" && val && (op.raw || r === to.r1 || /^['=]/.test(val)) ? asText(old, val) : cellFromValue(old, val, { locale: model.book.locale });
+    const nc = typeof val === "string" && val && (op.raw || r === to.r1 || /^['=]/.test(val) || (known && typeof known === "object" && typeof known.v === "string")) ? asText(old, val) : known && typeof known === "object" && !keepsText(old) ? withRead(bareCell(old), known) : cellFromValue(old, val, { locale: model.book.locale });
     if (JSON.stringify(nc) !== JSON.stringify(old)) setCell(model, s.id, a, nc, R);
   });
   if (was) forRange(g, (r, c, a) => { const old = S.cells[a]; if (inRange(to, r, c) || !hasContent(old)) return; const { v, f, ...rest } = old; setCell(model, s.id, a, rest, R); });
@@ -2121,7 +2127,10 @@ function fillOp(model, s, op, x, R, was = null) {
   const range = rangeText(to), next = { ...x, range, at: op.time ? new Date(op.time).toISOString() : new Date().toISOString(), rows: values.length - 1, cols: to.c2 - to.c1 + 1 };
   if (was) for (const t of S.tables) if (t.range === was.range && to.r2 > to.r1 && !S.tables.some((y) => { const h = y !== t && parseRange(y.range); return h && h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; })) t.range = range;
   S.sources = was ? S.sources.map((y) => (y.id === x.id ? next : y)) : [...(S.sources || []), next];
+  return read?.said || [];
 }
+const keepsText = (c) => !!c && (c.fmt === "@" || ["checkbox", "dropdown", "person"].includes(c.type));
+const bareCell = (c) => { const { f, ...rest } = c || {}; return rest; };
 
 function viewOp(model, op) {
   const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.views || [], k = String(op.view ?? "").toLowerCase();

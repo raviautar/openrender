@@ -565,7 +565,7 @@ export function createSide(X) {
         await X.refetch();
         const target = r.sheet || r.sheets?.[0]?.id;
         if (target && G.model.sheets[target]) X.switchSheet(target);
-        toast(fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`);
+        toast(`${fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`, r.note ? { ms: 15000 } : {});
       } catch (e) { busy.remove(); toast(`Not imported: ${e.message}`, { error: true }); }
     });
     input.click();
