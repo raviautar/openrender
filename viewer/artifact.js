@@ -60,7 +60,7 @@ for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(e
 // An export is light, whatever the computer that takes it prefers.
 if (EXPORTING) { document.body.classList.add("exporting"); document.documentElement.dataset.theme = "light"; }
 
-start().catch((e) => showGone("Could not open this render", e.message));
+start().catch((e) => showGone("Could not open this render", e.message)).finally(() => document.body.classList.remove("opening"));
 
 async function start() {
   try {
