@@ -36,7 +36,7 @@ export const DS_TOOLS = [
   {
     name: "upload_design_system_asset",
     description: "Put a font (fonts/<file>; it joins tokens.json) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
-    inputSchema: obj({ id, path: str("E.g. assets/Logos/mark.svg."), from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's family, when its file name doesn't say it.") }, ["id", "path"]),
+    inputSchema: obj({ id, path: str("E.g. assets/Logos/mark.svg."), from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's family, when its file name doesn't say it."), base: str("Only to replace a file that is there: its base, from read_design_system_file or the refusal.") }, ["id", "path"]),
   },
   {
     name: "use_design_system",
@@ -78,6 +78,11 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
     return a;
   }
 
+  // A file's bytes as they are now, or null when there is none.
+  const now = async (aid, p) => { try { return await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true }); } catch (e) { if (e.status === 404) return null; throw e; } };
+  const bytesOf = (b) => Buffer.from(String(b).replace(/^data:[^,]*;base64,/, ""), "base64");
+  const there = (p, h) => `${p} is there already, and the user may have put it there (base ${h})`;
+
   const handlers = {
     async get_design_system({ id: aid }) {
       const a = await dsOf(aid);
@@ -110,6 +115,13 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
         if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
         for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
       }
+      // A font or a picture replaced or removed with no base: the same, by its bytes.
+      const blind = Object.keys(files).filter((p) => bases[rel(p)] == null && !TEXT_EXT.test(rel(p)));
+      for (const p of blind) {
+        const old = await now(aid, rel(p)).catch(() => null);      // a path that can't be: the write says why
+        if (old?.length && !(files[p]?.base64 != null && old.equals(bytesOf(files[p].base64)))) throw new ToolError(`Nothing was written: ${there(rel(p), contentHash(old))}. Give it another path, or, if the user asked for it to be replaced or removed, call write_design_system again with bases: {${JSON.stringify(rel(p))}: "${contentHash(old)}"}. None of the files were written.`);
+        if (old) bases[rel(p)] = contentHash(old);
+      }
       let r;
       try { r = await client.call("POST", `${base(aid)}/files`, { files, bases, ...(note ? { note } : {}), client: "mcp", ...as() }); } catch (e) {
         if (isStale(e)) throw new ToolError(`${staleText(/^(.*?) changed since/.exec(e.message)[1], how, "write_design_system", "None of the files were written.")}`);
@@ -131,14 +143,25 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
       return out.join("\n");
     },
-    async upload_design_system_asset({ id: aid, path, base64, from, family }) {
+    async upload_design_system_asset({ id: aid, path, base64, from: file, family, base: given }) {
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
-      if (from == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
-      if (from == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
-      const buf = from != null ? localFile(from, { hosted: platform === "hosted", ToolError }) : Buffer.from(base64.replace(/^data:[^,]*;base64,/, ""), "base64");
-      const q = new URLSearchParams({ path: path.replace(/^project\//, ""), client: "mcp", as: "agent", name: agent() || "Agent", ...(family ? { family } : {}) });
-      const r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" });
+      if (file == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
+      if (file == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
+      const buf = file != null ? localFile(file, { hosted: platform === "hosted", ToolError }) : bytesOf(base64), p = path.replace(/^\.\//, "").replace(/^project\//, "");
+      let from = given ?? seen.get(aid, `project/${p}`);
+      if (from == null) {
+        const old = await now(aid, p);
+        if (old?.length && !old.equals(buf)) throw new ToolError(`Nothing was written: ${there(p, contentHash(old))}. To keep both, give another path. If the user asked for this one to be replaced, call upload_design_system_asset again with base: "${contentHash(old)}".`);
+        from = contentHash(old);
+      }
+      const q = new URLSearchParams({ path: p, client: "mcp", as: "agent", name: agent() || "Agent", base: from, ...(family ? { family } : {}) });
+      let r;
+      try { r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" }); } catch (e) {
+        if (isStale(e)) throw new ToolError(staleText(p, "Look at it with read_design_system_file, ask the user which one to keep", "upload_design_system_asset"));
+        throw e;
+      }
+      if (r.hashes?.[p]) seen.wrote(aid, `project/${p}`, r.hashes[p]);
       const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];
       if (r.wrote.includes("tokens.json")) lines.push("Added to tokens.json type.fonts; name its family in type.families and the styles that use it.");
       if (r.drops?.length) { lines.push(`${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:`); for (const d of r.drops) lines.push(`- ${dropLine(d)}`); }

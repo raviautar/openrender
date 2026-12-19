@@ -102,6 +102,7 @@ export function createSaveQueue({
       const j = await res.json().catch(() => null);
       if (res.ok && j) return { answer: j };
       const message = j?.error || `${res.status} ${res.statusText || ""}`.trim(), later = !!j?.again || [...LATER, ...again].includes(res.status);
+      if (res.status === 404 && j?.forGood) return { refused: "this render was deleted for good", status: 404 };
       // In the trash, or another person is signed in now: it may be there again later.
       if (res.status === 404 && (j?.gone || /^no artifact /.test(message))) return { failed: "this render can't be opened right now, it may be in the trash", said: true, later: true };
       if (res.ok || res.status >= 500 || later) return { failed: message, said: !!j?.error, later };

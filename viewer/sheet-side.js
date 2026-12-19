@@ -2,7 +2,7 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { icon, esc, openMenu, closeMenu, toast, confirmDialog } from "./ui.js";
+import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
@@ -318,10 +318,14 @@ export function createSide(X) {
     const rect = grid.canvas.getBoundingClientRect();
     let x = rect.left + b.x + b.w + 8, y = rect.top + b.y;
     if (x + card.offsetWidth > innerWidth - 12) x = rect.left + b.x - card.offsetWidth - 8;
-    y = Math.max(rect.top + 26, Math.min(y, innerHeight - card.offsetHeight - 60));
+    x = Math.max(8, x);
+    // above the tabs, or above a phone's keyboard
+    const end = shownBottom(), bottom = end < innerHeight - 60 ? end - 8 : innerHeight - 60;
+    y = Math.max(8, Math.min(Math.max(rect.top + 26, y), bottom - card.offsetHeight));
     card.style.visibility = "";
     card.style.left = x + "px"; card.style.top = y + "px";
   }
+  for (const t of ["resize", "scroll"]) window.visualViewport?.addEventListener(t, placeCard);      // a keyboard that comes or goes
   const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
   function renderCard() {
     if (!cardFor) return;
@@ -508,7 +512,7 @@ export function createSide(X) {
     try { list = await X.req("GET", `${X.base}/history?sheet=${enc(G.sid)}&cell=${enc(a)}`); } catch (e) { toast(e.message, { error: true }); return; }
     const b = grid.cellBox(r, c), rect = grid.canvas.getBoundingClientRect();
     const items = list.length ? list.slice(0, 20).map((h) => ({
-      label: h.empty ? "(empty)" : (h.text || "(empty)") + (h.formula ? `   ${h.formula}` : ""), desc: `${day(h.at)} · ${h.author?.name || ""}${h.author?.kind === "agent" ? " (agent)" : ""}`,
+      label: h.empty ? "(empty)" : (h.text || "(empty)") + (h.formula ? `   ${h.formula}` : ""), desc: `${day(h.at)} · ${shown(h.author)?.name || ""}${h.author?.kind === "agent" ? " (agent)" : ""}`,
       onSelect: () => {},
     })) : [{ label: "No history for this cell yet", disabled: true }];
     openMenu(null, [{ head: `History of ${a}` }, ...items], { x: rect.left + b.x + b.w + 6, y: rect.top + b.y });

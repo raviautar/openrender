@@ -27,6 +27,7 @@ export function whenText(iso, n = new Date()) {
   if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
 }
+const whenIn = (iso) => whenText(iso).replace(/^(Today|Yesterday)/, (d) => d.toLowerCase());      // inside a sentence
 const authorsOf = (v) => (v.authors?.length ? v.authors : v.author ? [v.author] : []);
 const whoText = (v) => authorsOf(v).map(shown).map((a) => (a.name || "someone") + (a.kind === "agent" ? " (agent)" : "")).join(", ") || "someone";
 const COLORS = ["#3d6df2", "#7b61ff", "#d0405a", "#0e8a6a", "#c26a12", "#1d8fcf", "#a03fb5"];
@@ -97,11 +98,11 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     closeVersion(false);
     const view = document.createElement("div");
     view.className = "vh-view";
-    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what">Viewing the version of ${esc(whenText(v.at))} by ${esc(whoText(v))}</span><span class="grow"></span>
+    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what">Viewing the version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}</span><span class="grow"></span>
       <button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore">Restore this version</button>`}</div>`;
     const frame = document.createElement("iframe");
     frame.className = "vh-frame";
-    frame.title = `The version of ${whenText(v.at)}`;
+    frame.title = `The version from ${whenIn(v.at)}`;
     frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${where() || ""}`;
     view.append(frame);
     // The keys go to the version shown (it scrolls), not to the design under it.

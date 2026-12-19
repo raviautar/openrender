@@ -5,7 +5,7 @@
 // (playFit); Fill gives it the whole area. Either way the bottom toolbar keeps only Ask agent. Play ▾ on the canvas lists the prototypes (boards marked
 // is_interactive) and the static artboards.
 
-import { icon, esc, openMenu } from "./ui.js";
+import { icon, esc, decoded, openMenu } from "./ui.js";
 import { K, singleKeys } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
@@ -16,9 +16,7 @@ const MODE_KEY = "oa-play-fit";
 export function playTarget(hash, boards) {
   const m = /^#play-(.+)$/.exec(hash || "");
   if (!m) return null;
-  let name = m[1];
-  try { name = decodeURIComponent(name); } catch {}
-  return boardNamed(name, boards);
+  return boardNamed(decoded(m[1]), boards);
 }
 // A board by its file, its file without .dc.html, or its title (links may use any of them).
 export function boardNamed(name, boards) {
@@ -160,6 +158,7 @@ export function initPlay(D) {
     const was = P.file;
     P.file = file;
     P.page = D.pageOf(b);      // where back goes, also once the board is gone (an agent deleted it)
+    if (!was) { P.came = document.activeElement; stageEl.tabIndex = -1; }
     document.body.classList.add("play-open");
     document.body.classList.toggle("play-fill", P.fill);
     stageEl.hidden = false;
@@ -178,6 +177,8 @@ export function initPlay(D) {
       holder.replaceChildren(frame);
       P.frame = frame;
     }
+    // The keyboard is in the screen shown, and back where it was once that closes.
+    if (!was) stageEl.focus?.({ preventScroll: true });
     layout();
   }
 
@@ -223,6 +224,8 @@ export function initPlay(D) {
     left.hidden = right.hidden = true;
     document.body.classList.remove("play-open", "play-fill", "play-changing");
     if (document.fullscreenElement === stageEl) document.exitFullscreen?.().catch?.(() => {});
+    if (P.came?.isConnected && P.came !== document.body) P.came.focus?.({ preventScroll: true });
+    P.came = null;
   }
 
   // ← : back to the canvas, on the board's page.
@@ -258,9 +261,7 @@ export function initPlay(D) {
   // A link inside the played board: the board it names, here.
   function navigate(source, href) {
     if (!P.frame || source !== P.frame.contentWindow) return false;
-    let h = href;
-    try { h = decodeURIComponent(h); } catch {}
-    const target = boardNear(h, P.file);
+    const target = boardNear(decoded(href), P.file);
     if (target) open(target);
     return true;
   }

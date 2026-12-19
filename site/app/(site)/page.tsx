@@ -206,7 +206,7 @@ export default function Home() {
           <div className="grid grid-4">
             {[
               ["7", "kinds of render, from designs to design systems"],
-              ["89", "functions in the sheet formula engine"],
+              ["98", "functions in the sheet formula engine"],
               ["0", "npm packages in the local core"],
               ["2 wks", "from first commit to all seven types"],
             ].map(([v, l], n) => (

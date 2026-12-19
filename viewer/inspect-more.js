@@ -16,6 +16,15 @@ const TABLEY = new Set(["td", "th", "tr", "table", "tbody", "thead", "tfoot"]);
 const CLIP = "oa-element-clip", PROPS = "oa-element-props";
 const RO = "Read-only. Duplicate to edit.";
 
+// The left or top that lines a box (r) up in its parent's content. p: the parent's box, padding [t, r, b, l] and border
+// [top, left]; from: the corner its left and top count from, which is another box's when the parent isn't positioned.
+export function alignedAt(which, r, p, from) {
+  const x0 = p.rect.x + p.border[1] + p.padding[3], y0 = p.rect.y + p.border[0] + p.padding[0];
+  const w = p.rect.w - p.padding[1] - p.padding[3] - p.border[1] * 2, h = p.rect.h - p.padding[0] - p.padding[2] - p.border[0] * 2;
+  const left = { left: x0, center: x0 + (w - r.w) / 2, right: x0 + w - r.w }[which], top = { top: y0, middle: y0 + (h - r.h) / 2, bottom: y0 + h - r.h }[which];
+  return left != null ? { left: Math.round(left - from.x) + "px" } : { top: Math.round(top - from.y) + "px" };
+}
+
 export function initInspectMore(X) {
   const { D, I, marks } = X;
   const M = { table: null, srcOf: new Map(), sib: null, guides: [], line: null, ghost: null, menuAt: null, drag: null };
@@ -161,7 +170,7 @@ export function initInspectMore(X) {
 
   // A table where the board was clicked with the Table tool: in the element under the pointer that holds others,
   // as its last element, or at the click when that one places its elements by position.
-  async function addTable(file, w) {
+  async function addTable(file, w, width = null) {
     if (X.readOnly) { toast(RO); return; }
     const b = D.canvas.boards[file];
     if (!b || !(await X.frameReady(file))) { toast("That board did not load"); return; }
@@ -172,7 +181,7 @@ export function initInspectMore(X) {
     if (!parent) { toast("A script made that part of the board: ask your agent to change it"); return; }
     const at = drop.abs ? { left: x - drop.rect.x, top: y - drop.rect.y } : null;
     await X.commitEdits(file, (text) => {
-      const r = T.insertAt(text, parent, T.tableHtml({ at }));
+      const r = T.insertAt(text, parent, T.tableHtml({ at, width }));
       return { edits: r.edits, select: r.select.concat(0, 0, 0) };
     }, "New table", { edit: true });
   }
@@ -771,13 +780,7 @@ export function initInspectMore(X) {
     const parentFlex = /flex/.test(I.info.parent?.display || "");
     const row = parentFlex && !/column/.test(I.info.parent?.dir || "");
     if (absolute() && M.sib) {
-      const p = M.sib.parent, r = I.info.rect;
-      const inner = { w: p.rect.w - p.padding[1] - p.padding[3] - p.border[1] * 2, h: p.rect.h - p.padding[0] - p.padding[2] - p.border[0] * 2 };
-      // left and top count from the parent's padding edge: the edges and middle of its content are past its padding
-      const x0 = p.padding[3], y0 = p.padding[0];
-      const pos = { left: { left: x0 + "px" }, center: { left: Math.round(x0 + (inner.w - r.w) / 2) + "px" }, right: { left: Math.round(x0 + inner.w - r.w) + "px" },
-        top: { top: y0 + "px" }, middle: { top: Math.round(y0 + (inner.h - r.h) / 2) + "px" }, bottom: { top: Math.round(y0 + inner.h - r.h) + "px" } }[which];
-      X.commit({ style: pos }, "Align");
+      X.commit({ style: alignedAt(which, I.info.rect, M.sib.parent, M.sib.from) }, "Align");
       return;
     }
     const patch = {

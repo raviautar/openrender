@@ -7,7 +7,7 @@
 // agent's operations arrive on the event stream. Editing on a slide is the design editor's (inspect.js and
 // inspect-more.js): the slide is a board to it, and its writes go as slide.html. Presenting is present.js.
 
-import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom } from "./ui.js";
+import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
@@ -16,6 +16,7 @@ import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfC
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
+import { cutTo } from "./comment-area.js";
 import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
@@ -128,8 +129,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     let say = null, need = true;
     const j = await run(async () => {
       const s = slides()[indexOf(ref)];
-      if (!s) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
-      const now = await textOf(s.file, { fresh: true });
+      // Gone, also when this page hasn't heard of it yet.
+      const now = s ? await textOf(s.file, { fresh: true }).catch((e) => { if (e.status === 404) return null; throw e; }) : null;
+      if (now == null) { say = "The slide you wrote on was deleted meanwhile. Your words are on a new slide."; return [{ op: "slide.add", html }]; }
       if (now === html) { need = false; return null; }
       const f = S.frames.get(s.file);
       if (f) loadFrame(f);
@@ -261,8 +263,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from. When the
     // server can't be reached, hangs or breaks, the queue keeps it and the page goes on as if it were written.
-    // keepalive: the page is going, and these are the words being typed.
-    async writeBoard(file, html, base, { keepalive = false } = {}) {
+    // keepalive: the page is going, and these are the words being typed. undoing: nothing to keep when the slide is gone.
+    async writeBoard(file, html, base, { keepalive = false, undoing = false } = {}) {
       const ok = (j) => ({ ok: true, status: 200, json: async () => j });
       const from = S.known.has(file) && B.textHash(S.known.get(file)) === base ? S.known.get(file) : null;
       if (keepalive) {
@@ -276,16 +278,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const j = keepalive ? LATE : await answerTo(b);
       if (j === LATE && !b.meta.refused) { goesOn(b); return ok({}); }
       if (j && j !== LATE) { wrote(file, html, j); return ok(j); }
+      // Someone deleted the slide meanwhile: the words go on a new one.
+      if (!undoing && /^no slide /.test(b.meta.refused.message)) { lose(b.ops, from); return ok({}); }
       return { ok: false, status: b.meta.refused.status, json: async () => ({ error: b.meta.refused.message }) };
     },
     // The text a change is made on: as the server has it, or, when it can't say, as this page last knew it. A write
     // made from an old one is refused (its base), never put over someone's change.
-    async boardText(file) {
+    async boardText(file, { undoing = false } = {}) {
       const b = onTheWay.get(file);
       if (b) return b.meta.html;
       if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
       try { return await textOf(file, { fresh: true, ms: S.known.has(file) ? READ_AGAIN_MS : READ_MS }); } catch (e) {
-        if ((e.status >= 400 && e.status < 500) || !S.known.has(file)) throw e;
+        if (e.status === 404 && undoing) e.message = "That slide was deleted.";
+        if ((e.status >= 400 && e.status < 500 && (undoing || e.status !== 404)) || !S.known.has(file)) throw e;
         return S.known.get(file);
       }
     },
@@ -911,7 +916,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (focus) stage.focus({ preventScroll: true });
   }
   function fromHash() {
-    const m = /^#slide-(.+)$/.exec(decodeURIComponent(location.hash || ""));
+    const m = /^#slide-(.+)$/.exec(decoded(location.hash || ""));
     if (!m) return;
     const i = indexOf(m[1]);
     if (i >= 0 && i !== S.cur) go(i);
@@ -1044,7 +1049,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         if (back) go(indexOf(back.slide.id));
       } else {
         const ok = await e[verb]();
-        if (ok !== false && ok !== null) S[to].push(e);
+        if (ok === "kept") S[from].push(e); else if (ok !== false && ok !== null) S[to].push(e);
       }
       fire("undid");
     });
@@ -1602,8 +1607,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
       notes: pref("oa-present-notes", "off") === "on",
-      onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); },
+      onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
     });
+  }
+  // A show of slides nobody wrote on yet is blank: said once it is over.
+  async function sayBlank() {
+    const shown = slides().filter((s) => !s.skip), texts = await Promise.all(shown.map((s) => textOf(s.file).catch(() => null)));
+    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("Nobody has written on these slides yet. Their grey placeholder words don't show while presenting.", { ms: 9000 });
   }
 
   // ---------- thumbnails from the server
@@ -1699,7 +1709,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       try { S.deck = applyDeckOps(S.deck, b.ops).deck; } catch {}
       for (const o of htmlOps(b.ops)) { Object.assign(b.meta, { file: slides()[indexOf(o.slide ?? o.file)]?.file, html: o.html }); if (b.meta.file) goesOn(b); }
     }
-    const m = /^#slide-(.+)$/.exec(decodeURIComponent(location.hash || ""));
+    const m = /^#slide-(.+)$/.exec(decoded(location.hash || ""));
     const i = m ? indexOf(m[1]) : -1;
     if (i >= 0) S.cur = i;
     if (back.saved) toast("Saved what was left from your last visit.");
@@ -1754,6 +1764,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const info = await ask("info", { path });
       return info ? describeSlideEl(info) : null;
     },
+    // A comment's area is on the slide shown: what of the rectangle lies beside it doesn't count (comment-area.js).
+    areas: () => (current() && S.view === "one" ? [{ board: curFile(), box: { x: 0, y: 0, w: S.w, h: S.h } }] : []),
+    cutArea: (r) => (current() && S.view === "one" ? cutTo(r, { x: 0, y: 0, w: S.w, h: S.h }) : null),
+    describeArea: (file, area) => inside.inArea?.(file, area) ?? Promise.resolve(null),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => S.presenting,

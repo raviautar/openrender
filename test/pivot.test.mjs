@@ -40,6 +40,21 @@ function withPivot(f) {
   return { m, e: createEngine(m) };
 }
 
+test("months and days of the week come in the order of the year and the week, text of any other kind by letter", () => {
+  const order = (labels, locale, x = {}) => {
+    const m = { book: { ...emptyBook(), locale }, sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["k", "n"], ...labels.map((l) => [l, 1])] }]);
+    applySheetOps(m, [{ op: "pivot.add", from: `Sheet1!A1:B${labels.length + 1}`, rows: [{ field: "k", ...x }], values: [{ field: "n", by: "sum" }], id: "p" }]);
+    return grid(createEngine(m), "p").slice(2).map((r) => r[0].replace("*", ""));
+  };
+  assert.deepEqual(order(["Mar", "Jan", "Feb", "Jan"], "en-US"), ["Jan", "Feb", "Mar"]);
+  assert.deepEqual(order(["April", "JUNE", "may"], "en-US", { order: "desc" }), ["JUNE", "may", "April"]);
+  assert.deepEqual(order(["mrt", "feb", "okt", "jan"], "nl-NL"), ["jan", "feb", "mrt", "okt"]);
+  assert.deepEqual(order(["Wed", "Sun", "Mon"], "en-US"), ["Sun", "Mon", "Wed"]);
+  assert.deepEqual(order(["zondag", "woensdag", "maandag"], "nl-NL"), ["maandag", "woensdag", "zondag"]);
+  assert.deepEqual(order(["Mar", "Jan", "Amsterdam"], "en-US"), ["Amsterdam", "Jan", "Mar"]);
+});
+
 test("a pivot as Claude's sheets write it: header, a bold Total row first, then one row per value in order", () => {
   const { e } = withPivot('=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6)');
   assert.deepEqual(grid(e, "p"), [

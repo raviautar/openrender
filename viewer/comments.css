@@ -9,6 +9,7 @@
 #comments-btn[aria-pressed="true"] svg path { fill: var(--accent); stroke: var(--accent); }
 #chat-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 #chat-btn[aria-pressed="true"]::after { display: none; }
+#chat-btn.has-new::before { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
 #stage.commenting, #stage.commenting *, #code-stage.commenting, #code-stage.commenting *, .mo-view.commenting, .mo-view.commenting * {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 21V11a8 8 0 1 1 8 8H3z' fill='%233d6df2' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") 3 21, crosshair !important;
@@ -148,6 +149,7 @@ body.chat-open .c-panel { right: 370px; }
 .chat-head .title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
 .chat-log { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; user-select: text; }
 .chat-empty { margin: auto 8px; color: var(--muted); font-size: 13px; text-align: center; }
+.chat-empty.waits { margin: 10px 8px; font-size: 12.5px; }
 .chat-msg { display: flex; flex-direction: column; max-width: 92%; }
 .chat-msg.person { align-self: flex-end; align-items: flex-end; }
 .chat-msg .bubble {

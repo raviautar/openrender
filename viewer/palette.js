@@ -83,7 +83,7 @@ export function open(ctx = {}) {
   const make = async (type, kind) => {
     if (making) return;
     making = true;
-    try { location.href = (await (ctx.create || ((t, k) => (k ? fetch("/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: t, kind: k }) }).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error((await r.json()).error)))) : api.create(t))))(type, kind)).url; }
+    try { location.href = (await (ctx.create || ((t, k) => api.create(t, null, k)))(type, kind)).url; }
     catch (e) { making = false; toast(e.message, { error: true }); }
   };
   const news = newRows(make);

@@ -7,7 +7,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import {
   parseTokens, compileCss, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -204,7 +204,7 @@ export async function startDs(A, ctx = {}) {
 
   // a popover or the picker belongs to the place it opened from: scrolling the column closes it
   scroller.addEventListener("scroll", () => { if (pop && !pop.contains(document.activeElement)) leavePop(); if (picker && !picker.el.contains(document.activeElement)) closePicker(); bar?.remove(); bar = null; }, { passive: true });
-  addEventListener("hashchange", () => { const h = decodeURIComponent(location.hash.slice(1)); if (h && !h.startsWith("comment-") && h !== current) go(h === "typography" ? "type" : h, { smooth: false }); });
+  addEventListener("hashchange", () => { const h = decoded(location.hash.slice(1)); if (h && !h.startsWith("comment-") && h !== current) go(h === "typography" ? "type" : h, { smooth: false }); });
 
   // ---------- search: tokens, styles, components and assets by name and usage
 
@@ -1365,6 +1365,7 @@ export async function startDs(A, ctx = {}) {
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Hide header for session", icon: "eyeOff", onSelect: () => hideHeader(true) },
+      ...(H.fullItem ? [H.fullItem] : []),
       { label: "Refresh", icon: "refresh", onSelect: () => refresh().then(() => toast("Refreshed")) },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         header: { hidden: () => document.body.classList.contains("ds-noheader"), set: (on) => hideHeader(on) },
@@ -1418,7 +1419,7 @@ export async function startDs(A, ctx = {}) {
   // ---------- start
 
   render();
-  const h = decodeURIComponent(location.hash.slice(1));
+  const h = decoded(location.hash.slice(1));
   const cm = /^comment-(.+)$/.exec(h);
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
   else if (h) requestAnimationFrame(() => go(h === "type" || h === "typography" ? "type" : h, { smooth: false }));

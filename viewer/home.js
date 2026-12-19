@@ -9,8 +9,11 @@ import {
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
 import { importItems, dropToImport } from "./design-files.js";
 import { systemItem } from "./ds-choose.js";
+import { groupsOf, togetherUrl } from "./together.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
+import { saveName, withName } from "./names.js";
+import { stickerSvg } from "./stickers.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -25,12 +28,13 @@ const TRASH = location.pathname === "/trash";
 const asker = createAsker(140);
 function placeOf() {
   const q = new URLSearchParams(location.search);
-  return TRASH ? {} : q.has("archive") ? { archive: true } : q.get("folder") ? { folder: q.get("folder") } : {};
+  return TRASH ? {} : q.has("archive") ? { archive: true } : q.get("together") ? { together: q.get("together") } : q.get("folder") ? { folder: q.get("folder") } : {};
 }
 const S = {
   items: [], loaded: false, trash: [], folders: [],
   query: "", found: null,   // the server's answer for the words typed, null while it's on its way
-  place: placeOf(),         // {folder: id} | {archive: true} | {}
+  place: placeOf(),         // {folder: id} | {archive: true} | {together: session} | {}
+  groups: new Map(),        // session -> how many it made, for two or more
   show: readShow(store("oa-home-show")),
   view: store("oa-view") === "list" ? "list" : "grid",
   renaming: null,          // id being renamed
@@ -65,11 +69,14 @@ function scheduleRefresh() {
   refreshTimer = setTimeout(refresh, 120);
 }
 
+const renderAt = (id) => `/api/artifacts/${encodeURIComponent(id)}`, folderAt = (id) => `/api/folders/${encodeURIComponent(id)}`;
+
 async function refresh() {
   try {
     const [items, trash, folders] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash), req("GET", "/api/folders").catch(() => S.folders)]);
-    S.items = items;
-    S.folders = folders;
+    S.items = items.map((a) => withName(renderAt(a.id), a));
+    S.groups = groupsOf(S.items);
+    S.folders = folders.map((f) => withName(folderAt(f.id), f));
     S.trash = trash;
     S.loaded = true;
   } catch (e) {
@@ -136,16 +143,16 @@ function renderPlace() {
   if (TRASH) return;
   const f = S.place.folder ? folderOf(S.place.folder) : null;
   const gone = S.place.folder && !f;
-  const name = f ? f.name : gone ? "No such folder" : S.place.archive ? "Archive" : "Renders";
+  const name = f ? f.name : gone ? "No such folder" : S.place.archive ? "Archive" : S.place.together ? "Made together" : "Renders";
   $("#heading").textContent = name;
   document.title = `${name} · OpenRender`;
   $("#folder-more").hidden = !f;
-  $(".make").hidden = !!(S.place.folder || S.place.archive);
+  $(".make").hidden = !!(S.place.folder || S.place.archive || S.place.together);
   const inside = f ? S.folders.filter((x) => x.parent === f.id) : [];
-  const up = f ? `<a href="${f.parent ? folderUrl(f.parent) : "/"}" data-place>${icon("back", 14)}${esc(f.parent ? folderOf(f.parent)?.name || "Renders" : "Renders")}</a>` : "";
-  $("#folder-row").hidden = !f;
+  const up = f ? `<a href="${f.parent ? folderUrl(f.parent) : "/"}" data-place>${icon("back", 14)}${esc(f.parent ? folderOf(f.parent)?.name || "Renders" : "Renders")}</a>` : S.place.together ? `<a href="/" data-place>${icon("back", 14)}Renders</a>` : "";
+  $("#folder-row").hidden = !f && !S.place.together;
   $("#folder-row").innerHTML = up + inside.map((x) => `<a href="${folderUrl(x.id)}" data-place data-folder="${esc(x.id)}">${icon("folder", 14)}${esc(x.name)}</a>`).join("");
-  for (const [id, on] of [["#side-home", !S.place.folder && !S.place.archive], ["#side-archive", !!S.place.archive]]) {
+  for (const [id, on] of [["#side-home", !S.place.folder && !S.place.archive && !S.place.together], ["#side-archive", !!S.place.archive]]) {
     $(id).classList.toggle("active", on);
     if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
   }
@@ -229,6 +236,7 @@ function emptyText() {
   if (TRASH) return `<span class="big">${icon("trash", 28)}</span><h3>The trash is empty</h3><p>When you delete a render, it waits here until you delete it for good.</p>`;
   if (isFiltered(S.show)) return `<h3>Nothing here matches the filter</h3><p>${esc(describe(S.show, (t) => TYPES[t]?.label || t))}: none${S.place.folder ? " in this folder" : S.place.archive ? " in the archive" : ""}.</p>`;
   if (S.place.archive) return `<span class="big">${icon("archive", 28)}</span><h3>The archive is empty</h3><p>Archive a render from its menu to take it off the home page and keep it. Search still finds it.</p>`;
+  if (S.place.together) return `<h3>Nothing here any more</h3><p>What this session made was deleted. It may still be in the <a href="/trash">Trash</a>.</p>`;
   if (S.place.folder && !folderOf(S.place.folder)) return `<h3>This folder is gone</h3><p>Its renders weren't deleted: they're under <a href="/" data-place>Renders</a>.</p>`;
   if (S.place.folder) return `<span class="big">${icon("folder", 28)}</span><h3>Nothing in this folder yet</h3><p>${DRAGS ? "Drag a render onto it in the sidebar, or pick Move to folder in a render's menu." : "Pick Move to folder in a render's menu."}</p>`;
   return `<span class="big">${icon("logo", 28)}</span><h3>Nothing here yet</h3>
@@ -243,7 +251,8 @@ function whenOf(a) {
 }
 
 function flags(a) {
-  return (a.pinned ? `<span class="pinned" title="Pinned">${icon("pin", 14)}</span>` : "")
+  const n = S.place.together ? 0 : S.groups.get(a.session) || 0;
+  return (n ? `<span title="Made together with ${n - 1} other${n === 2 ? "" : "s"}: in the menu">${icon("layers", 14)}</span>` : "") + (a.pinned ? `<span class="pinned" title="Pinned">${icon("pin", 14)}</span>` : "")
     + (a.readOnly ? `<span title="Read-only: a pulled canvas. Duplicate it to edit.">${icon("lock", 14)}</span>` : "");
 }
 
@@ -345,6 +354,11 @@ async function restore(a) {
   } catch (e) { toast(e.message, { error: true }); }
 }
 
+// Edits a page of it kept in this browser (save-queue.js) have nowhere to go now.
+function dropUnsaved(id) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(`oa-unsaved:${id}:`)) localStorage.removeItem(k); } catch {}
+}
+
 async function purge(a) {
   const ok = await confirmDialog({
     title: `Delete “${a.title}” for good?`,
@@ -354,6 +368,7 @@ async function purge(a) {
   if (!ok) return;
   try {
     await api.purge(a.trashId);
+    if (!S.items.some((x) => x.id === a.id)) dropUnsaved(a.id);
     toast(`Deleted “${a.title}” for good`);
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
@@ -409,6 +424,10 @@ function thumb(a) {
       parts.push(b.kind === "oval"
         ? `<ellipse cx="${b.x + b.w / 2}" cy="${b.y + b.h / 2}" rx="${b.w / 2}" ry="${b.h / 2}" fill="${fill}"/>`
         : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`);
+    } else if (b.kind === "sticker") {
+      parts.push(stickerSvg(b.name, "").replace("<svg ", `<svg x="${Number(b.x)}" y="${Number(b.y)}" width="${Number(b.w)}" height="${Number(b.h)}" `));
+    } else if (b.kind === "line" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
+      parts.push(`<path d="${b.d}" fill="none" stroke="var(--canvas-arrow)" stroke-width="0.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "arrow" || b.kind === "line") {
       parts.push(`<line x1="${b.x}" y1="${b.y}" x2="${b.x2}" y2="${b.y2}" stroke="var(--canvas-arrow)" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
@@ -542,6 +561,7 @@ function itemMenu(a, anchor, x, y) {
   items.push({ label: a.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: () => duplicate(a) });
   items.push({ label: a.pinned ? "Unpin" : "Pin", icon: a.pinned ? "unpin" : "pin", onSelect: () => setPinned(a, !a.pinned) });
   items.push({ label: "Copy link", icon: "link", onSelect: () => copyLink(a) });
+  if (S.groups.has(a.session) && !S.place.together) items.push({ label: "Made together", icon: "layers", hint: `${S.groups.get(a.session)} renders`, onSelect: () => goPlace(togetherUrl(a.session)) });
   items.push("-", { label: "Move to folder", icon: "folder", onSelect: () => moveDialog(a) });
   items.push({ label: a.archivedAt ? "Take out of the archive" : "Archive", icon: "archive", onSelect: () => setArchived(a, !a.archivedAt) });
   if (!a.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(a) });
@@ -597,6 +617,14 @@ async function newFolder({ parent = null, renders } = {}) {
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
+async function renameFolder(f, name) {
+  const had = f.name, saving = saveName(folderAt(f.id), { name });
+  f.name = name;
+  render();
+  try { await saving; } catch (e) { f.name = had; toast(e.message, { error: true }); }
+  await refresh();
+}
+
 async function changeFolder(f, patch, said) {
   try { const r = await req("PATCH", `/api/folders/${encodeURIComponent(f.id)}`, patch); if (said) toast(said(r)); await refresh(); } catch (e) { toast(e.message, { error: true }); }
 }
@@ -625,7 +653,7 @@ async function removeFolder(f) {
 
 function folderMenu(f, anchor, x, y) {
   openMenu(anchor, [
-    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) changeFolder(f, { name }); } },
+    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) renameFolder(f, name); } },
     { label: "New folder inside", icon: "folderPlus", onSelect: () => newFolder({ parent: f.id }) },
     { label: "Move to folder", icon: "folder", onSelect: () => pickFolder({ title: `Move “${f.name}”`, now: f.parent, top: "Renders (no folder)", not: under(S.folders, f.id), onPick: (id) => changeFolder(f, { parent: id }, () => `Moved ${f.name}`) }) },
     "-",
@@ -748,11 +776,14 @@ function startRename(id) {
     if (done) return;
     done = true;
     const v = input.value.trim();
-    if (save && v && v !== a.title) {
-      try { await api.patch(id, { title: v }); a.title = v; } catch (e) { toast(e.message, { error: true }); }
-    }
     S.renaming = null;
     S.dirty = false;
+    if (save && v && v !== a.title) {
+      const had = a.title, saving = saveName(renderAt(id), { title: v });
+      a.title = v;
+      render();
+      try { await saving; } catch (e) { a.title = had; toast(e.message, { error: true }); }
+    }
     await refresh();
   };
   input.addEventListener("keydown", (e) => {

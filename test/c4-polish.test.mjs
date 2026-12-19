@@ -11,6 +11,10 @@ test("whiteboards match designs: Cmd+0 is 100%, Shift+1 fits", () => {
   assert.match(wb, /"Fit the board", "⇧1"\], \["zoom100", "Zoom to 100%", "⌘0", "⇧0"\]/);
   assert.match(read("whiteboard.js"), /is\.has\("zoom100"\)\) \{ e\.preventDefault\(\); zoomTo\(1\);/);
   assert.match(read("whiteboard.js"), /100% <kbd>⌘0<\/kbd>/);
+  // The menus' hints say the same keys, on both kinds.
+  assert.match(read("artifact.html"), /Fit artboards <kbd>⇧1<\/kbd>[^]*100% <kbd>⌘0<\/kbd>/);
+  assert.match(read("artifact.js"), /"Fit the board" : "Fit artboards", hint: K\("⇧1"\)/);
+  assert.match(read("artifact.js"), /label: "100%", hint: K\("⌘0"\)/);
 });
 
 test("a slide's <aside> is speaker notes: lifted out of the html an agent writes, and hidden on the slide", async () => {
@@ -45,4 +49,16 @@ test("a dashboard's card has a dark picture for a dark home", () => {
   assert.match(read("thumb.html"), /\\\?embed=1\(&theme=dark\)\?\$/);
   assert.match(read("dash.js"), /if \(bare\) return new URLSearchParams\(location\.search\)\.get\("theme"\) === "dark"/);
   assert.match(read("home.js"), /t\.urlDark && homeDark\(\) \? t\.urlDark : t\.url/);
+});
+
+test("the panel says artboard, as the tools do, and Layers on a whiteboard, where it holds nothing else", () => {
+  const js = read("panel.js");
+  assert.match(js, /section\(body, "Artboard"\)/);
+  assert.doesNotMatch(js, /element in a board|inside the board/);
+  assert.match(js, /if \(!design\) \{ el\.setAttribute\("aria-label", "Layers"\)/);
+});
+
+test("an empty second page says what to do, as the first one does", () => {
+  assert.match(read("design.js"), /Nothing on this page yet\.<\/p>\$\{draw\}/);
+  assert.match(read("whiteboard.js"), /Nothing on this page yet\.<\/p>\$\{S\.readOnly \? "" : "<p>Add a sticky note/);
 });

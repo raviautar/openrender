@@ -69,10 +69,10 @@ const boardFields = {
 const noteFields = {
   page: str("A page id; the first when left out."),
   x: num("Left edge, or where an arrow or line starts."), y: px,
-  text: str("sticky, title. In a sticky, lines starting with \"• \" are bullets."),
+  text: str("sticky, title; rect, oval: a label in the middle. In a sticky, lines starting with \"• \" are bullets."),
   w: num("sticky (240), rect, oval, image."), h: num("rect, oval, image."),
   src: str("image: assets/<name>, put there with write_file."), alt: str("image: what it shows."),
-  size: num("Text size: sticky 16, title 75."), maxW: num("title: where it wraps."),
+  size: num("Text size: sticky 16, title 75, label 20."), maxW: num("title: where it wraps."),
   fill: str(`sticky: ${STICKY_FILLS.join(", ")}. rect, oval: those or a CSS colour.`),
   x2: num("arrow, line: the end; an arrow's head is here."), y2: px,
   from: str("arrow, line: what the start sticks to and follows: \"n:<note id>\" or \"b:<board file>\"."), to: str("The same for the end."),
@@ -83,7 +83,7 @@ const noteFields = {
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. To find one by what it says: search_artifacts.",
+    description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. madeIn is the same for what one agent session made. To find one by what it says: search_artifacts.",
     inputSchema: obj({
       type: str("design, whiteboard, doc, slides, sheet, data (a dashboard), design-system, code or motion (an animation)."),
       folder: str("A folder's id or name."),
@@ -178,7 +178,7 @@ export const TOOLS = [
   {
     name: "remove_board",
     description: "Remove a board from a design, its file too.",
-    inputSchema: obj({ id, name: { type: "string" } }, ["id", "name"]),
+    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal because the board changed, when the user still wants it gone: the base read_file prints.") }, ["id", "name"]),
   },
   {
     name: "add_note",
@@ -479,7 +479,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const k of ["from", "to"]) if (args[k] != null) n[k] = String(args[k]);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "rect" || kind === "oval") {
-      set("w", args.w); set("h", args.h); set("fill", args.fill);
+      set("w", args.w); set("h", args.h); set("fill", args.fill); set("text", args.text); set("size", args.size);
       if (args.color != null) css().stroke = String(args.color);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "image") {
@@ -520,7 +520,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
-        ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
+        ...(a.session ? { madeIn: a.session } : {}), ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },
@@ -767,9 +767,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async remove_board(args) {
       const file = boardFile(args.name);
-      const { c, a } = await loadCanvas(args.id);
+      const { c, dir, a } = await loadCanvas(args.id);
       if (!c.boards[file]) throw new ToolError(`no board ${file}`);
-      await ops(a.id, [{ op: "board.remove", file }]);
+      const base = args.base ?? seen.get(a.id, dir + file);
+      try { await ops(a.id, [{ op: "board.remove", file, ...(base != null ? { base } : {}) }]); } catch (e) {
+        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. Read it with read_file, ask whether it can still go, then call remove_board with the base that read prints.`);
+        throw e;
+      }
       return `Removed ${file}.`;
     },
 
