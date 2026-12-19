@@ -102,7 +102,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
     for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of d.series) { const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
   } else for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const sc = niceScale(lo, hi, Math.max(2, Math.round((horizontal ? w : h) / 70)));
-  const labW = horizontal ? Math.min(110, 12 + Math.max(...d.labels.map((l) => String(l).length)) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
+  const labW = horizontal ? Math.min(110, 12 + d.labels.reduce((n, l) => Math.max(n, String(l).length), 0) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
   const L = 10 + labW, R = w - 16, T = top + 6, B = h - legH - (horizontal ? 22 : 24);
   if (R - L < 20 || B - T < 20) { out.push("</svg>"); return out.join(""); }
   const valPos = horizontal ? (v) => L + ((v - sc.min) / (sc.max - sc.min)) * (R - L) : (v) => B - ((v - sc.min) / (sc.max - sc.min)) * (B - T);

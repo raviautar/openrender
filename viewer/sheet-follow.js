@@ -19,7 +19,7 @@
 // for one that was still on its way can come in with the old page's name on it.
 
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder } from "./sheet-ops.js";
+import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
 export class Lost extends Error {}      // the edit can't be placed; its message says why, for the person
@@ -177,7 +177,7 @@ export function never(refused, batches, book) {
     let at = 0;
     for (const p of b.parts || [{ id: b.id, n: b.ops.length }]) {
       let ops = b.ops.slice(at, (at += p.n));
-      try { const r = followOps(ops, moves, book); ops = r.ops; moves = r.moves; gone.push(...r.gone); } catch (e) {
+      try { const r = followOps(ops, moves, book); ops = r.ops; moves = r.moves; for (const a of r.gone) gone.push(a); } catch (e) {
         if (!(e instanceof Lost)) throw e;
         ops = [{ op: "lost", why: e.message, ops }];
       }
@@ -283,7 +283,7 @@ function followOp(op, { m, names, idOf, gone }) {
     case "cells.set": {
       const p = parseAddr(String(op.at));
       if (!p || !Array.isArray(op.values)) return [op];
-      const size = rows ? op.values.length : Math.max(0, ...op.values.map((r) => r.length));
+      const size = rows ? op.values.length : widthOf(op.values);
       const groups = [];
       for (let i = 0; i < size; i++) {
         const to = index(p[k] + i);

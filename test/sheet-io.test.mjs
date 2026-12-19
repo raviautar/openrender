@@ -10,6 +10,8 @@ import { createEngine } from "../viewer/sheet-engine.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { sniff, parseDelimited, toDelimited } from "../viewer/sheet-io.js";
 import { isDateFormat, formatValue } from "../viewer/sheet-format.js";
+import { followOps } from "../viewer/sheet-follow.js";
+import { chartSvg as drawChart } from "../viewer/chart-draw.js";
 import { startServer } from "./helpers.mjs";
 
 function sample() {
@@ -124,6 +126,15 @@ test("CSV import fills an empty sheet; export gives the shown values back", asyn
   assert.deepEqual(info.sheets.map((s) => s.name), ["Sheet1", "more"]);
 });
 
+test("a CSV with more rows than a call takes arguments comes in, and one with too many cells is refused in words", async () => {
+  const a = (await j("POST", "/api/artifacts", { type: "sheet", title: "Long" })).data, N = 130000;
+  const up = (csv) => j("POST", `/api/artifacts/${a.id}/sheet/import?format=csv&sheet=s1&name=long.csv`, csv, "text/csv");
+  const imp = await up("n\n" + "1\n".repeat(N));
+  assert.deepEqual([imp.status, imp.data.rows, imp.data.cols], [200, N + 1, 1], JSON.stringify(imp.data));
+  const many = await up("1\n".repeat(500001));
+  assert.deepEqual([many.status, many.data.error], [413, "at most 500,000 cells"]);
+});
+
 test("xlsx export and import through the API: a fresh book takes the file's sheets", async () => {
   const a = (await j("POST", "/api/artifacts", { type: "sheet", title: "Source" })).data;
   await j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [
@@ -182,4 +193,13 @@ test("words in a number's format without quotes are words, not a date", () => {
     assert.equal(formatValue(1234.5, f).text, shown);
   }
   for (const f of ["yyyy-mm-dd hh:mm:ss.000", "mm:ss.0", "ss.00", "[h]:mm", "d", "h:mm AM/PM"]) assert.equal(isDateFormat(f), true, f);
+});
+
+// Last, and without the server: it would hang up on a process this busy.
+test("a block that long, on its way while someone else put in a row or a column, and a chart of it", () => {
+  const N = 130000, values = Array.from({ length: N }, () => [1]), book = { sheets: [{ id: "s1", name: "Sheet1" }] };
+  for (const axis of ["rows", "cols"]) assert.equal(followOps([{ op: "cells.set", sheet: "s1", at: "B2", values }], [{ sheet: "s1", axis, at: 0, count: 1 }], book).ops.length, 1);
+  assert.equal(followOps([{ op: "cells.set", sheet: "s1", at: "B2", values }], [{ sheet: "s1", axis: "cols", at: 1, count: -1 }], book).gone.length, N);
+  const labels = values.map(() => "x");
+  assert.match(drawChart({ type: "bar" }, { labels, series: [{ name: "n", values: labels.map(() => 1) }] }, { w: 400, h: 200 }), /^<svg/);
 });

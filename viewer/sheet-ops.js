@@ -194,6 +194,8 @@ export const usedOf = (sheet) => {
 export const tableAt = (sheet, r, c) => (sheet.tables || []).find((t) => { const g = parseRange(t.range); return g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2; }) || null;
 export const mergeAt = (sheet, r, c) => { for (const m of sheet.merges || []) { const g = parseRange(m); if (g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) return g; } return null; };
 const rid = (p) => p + Math.random().toString(36).slice(2, 9);
+// The longest row of a block; there can be more rows than a call takes arguments.
+export const widthOf = (rows) => rows.reduce((n, r) => Math.max(n, r.length), 0);
 const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected);
 const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 
@@ -767,8 +769,7 @@ export function carrySort(move, op) {
   if (i >= n) return { ops: [op], moves: [move] };
   if (count > 0) {
     if (i <= 0) return { ops: [{ ...op, at: op.at + count }], moves: [move] };
-    const order = op.order.map((to) => (to >= i ? to + count : to));
-    order.splice(i, 0, ...Array.from({ length: count }, (_, k) => i + k));
+    const there = op.order.map((to) => (to >= i ? to + count : to)), order = [...there.slice(0, i), ...Array.from({ length: count }, (_, k) => i + k), ...there.slice(i)];
     return { ops: [{ ...op, order }], moves: [move] };
   }
   if (i - count <= 0) return { ops: [{ ...op, at: op.at + count }], moves: [move] };
@@ -833,7 +834,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const p = addrOf(op.at);
     if (!Array.isArray(op.values) || !op.values.every(Array.isArray)) fail("values is a list of rows, e.g. [[\"Day\", \"Run km\"], [\"Mon\", 5]]");
-    if (op.values.length * Math.max(0, ...op.values.map((r) => r.length)) > 500000) fail("at most 500,000 cells at once");
+    if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
     const S = model.sheets[s.id];
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = p.r + i, c = p.c + j;
@@ -843,7 +844,7 @@ const OPS = {
       const nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
-    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, ...op.values.map((r) => r.length)) - 1 }) };
+    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }) };
   },
 
   "cells.put"(model, op, R) {

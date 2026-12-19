@@ -15,7 +15,7 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, pa
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
@@ -1584,7 +1584,7 @@ export async function startSheet(A, ctx) {
       rows = parseTsv(t);
     }
     if (!rows.length) return;
-    const w = Math.max(...rows.map((r) => r.length));
+    const w = widthOf(rows);
     const to = { r1: at.r, c1: at.c, r2: at.r + rows.length - 1, c2: at.c + w - 1 };
     if (!(await guard([to]))) return;
     const vals = rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null ? "" : r[j])).map((x) => (x === "" ? null : x)));
