@@ -164,7 +164,7 @@ export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboa
 export const MENU_ORDER = [...TILE_ORDER, "design-system"];
 
 export function typeMark(type, size = 22, iconSize = 14) {
-  return `<span class="type-mark" data-type="${type}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
+  return `<span class="type-mark" data-type="${esc(type)}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
 }
 
 export function esc(s) {

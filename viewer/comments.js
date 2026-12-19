@@ -575,10 +575,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const editing = C.pop?.editing === m.id;
     const actions = head
       ? `<button type="button" class="icon-btn c-resolve" aria-pressed="${!!t.resolved}" aria-label="${t.resolved ? "Reopen" : "Resolve"}" data-tip="${t.resolved ? "Reopen" : "Resolve"}">${icon("check", 15)}</button>
-         <button type="button" class="icon-btn c-more" data-m="${m.id}" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button>
+         <button type="button" class="icon-btn c-more" data-m="${esc(m.id)}" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button>
          <button type="button" class="icon-btn c-close" aria-label="Close">${icon("x", 15)}</button>`
-      : `<button type="button" class="icon-btn c-more small" data-m="${m.id}" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>`;
-    return `<div class="c-msg${agent ? " agent" : ""}" data-m="${m.id}">
+      : `<button type="button" class="icon-btn c-more small" data-m="${esc(m.id)}" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>`;
+    return `<div class="c-msg${agent ? " agent" : ""}" data-m="${esc(m.id)}">
       <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
         <span class="name">${esc(m.author?.name || "Someone")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}
         <span class="time" title="${esc(new Date(m.at).toLocaleString())}">${esc(shortTime(m.at))}${m.editedAt ? " · edited" : ""}</span>
@@ -749,7 +749,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       for (const t of ts) {
         const m = t.messages[0];
         const replies = t.messages.length - 1;
-        html += `<div class="c-item${C.open === t.id ? " open" : ""}" data-thread="${t.id}" role="button" tabindex="0">
+        html += `<div class="c-item${C.open === t.id ? " open" : ""}" data-thread="${esc(t.id)}" role="button" tabindex="0">
           <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${face(m.author)}</span>
           <span class="name">${esc(shown(m.author)?.name || "")}</span><span class="time">${esc(shortTime(m.at))}</span><span class="where">· ${esc(anchorLabel(t))}</span></div>
           <div class="c-text">${esc(m.text)}</div>

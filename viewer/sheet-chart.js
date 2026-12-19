@@ -108,6 +108,9 @@ export const withUnit = (n, unit = "") => unit === "%" ? short(n * 100) + "%" : 
 
 // The chart as SVG text, w by h.
 export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
+  // What goes into the SVG as it is (the page puts it in with innerHTML) is a number or escaped.
+  w = Number(w) > 0 ? Number(w) : 400; h = Number(h) > 0 ? Number(h) : 240;
+  [ink, muted, line, bg] = [ink, muted, line, bg].map(esc);
   const type = chart.type || "bar";
   const num = (n) => withUnit(n, d.unit);
   const sv = (s, n) => withUnit(n, s?.unit ?? d.unit); // a tip: its own series' unit
