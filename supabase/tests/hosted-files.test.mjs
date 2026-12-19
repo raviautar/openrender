@@ -158,7 +158,7 @@ test("HTML and SVG with scripts from a .zip run in a box of their own, with nobo
   assert.ok(!page.body.toString().includes("<script>alert(1)</script>"));
 });
 
-test("a board copied into another design keeps the picture it names, on an instance that never opened the first", { todo: "the host loads the render that holds a picture only for /_blob/, not for /a/<id>/files/assets/<hash>" }, async () => {
+test("a board copied into another design keeps the picture it names, on an instance that never opened the first", async () => {
   const [from, to] = [ok(await ask(one, ann, "POST", "/api/artifacts", { type: "design", title: "From" }), "from"), ok(await ask(one, ann, "POST", "/api/artifacts", { type: "design", title: "To" }), "to")];
   const bytes = Buffer.concat([PNG, crypto.randomBytes(8)]), name = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32);
   ok(await ask(one, ann, "PUT", `/api/artifacts/${from.id}/files/assets/${name}.png`, bytes), "picture");
