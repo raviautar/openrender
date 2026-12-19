@@ -17,7 +17,11 @@
 - Comments, suggestions and the timer can't be written or deleted as files any more (that lost every comment for good), and a canvas, deck or sheet file is only taken when it is one. A file replaced or deleted by its path is kept for 30 days: `openrender kept <id>` lists them and puts one back.
 - A change to a design, a deck or a design system lands whole or not at all, and is on the disk before it counts as saved.
 - `openrender doc-write` and `put` no longer write an empty file when nothing came in on stdin, and say so when a word could be a tab or a file.
-
+- Docs, Undo: ⌘Z takes back only your own change. It used to put the whole doc back as it was, so it wiped what an agent or another tab had written since. Each tab has its own Undo.
+- Docs save themselves again after a failed save, and words you typed offline or just before closing are there when you open the doc again. When you and an agent change the same paragraph, both stay.
+- Suggesting covers everything: every command goes in as a suggestion or says it can't, and suggestions next to each other can be accepted in any order.
+- Markdown from elsewhere keeps its shape in a doc: pictures in the middle of a line, nested lists, code and tables in quotes, front matter, HTML and reference links come back as they were.
+- Dashboards: Save on a draft keeps what was written to the dashboard meanwhile and asks when both changed; a replaced draft can be brought back.
 - Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
 - Designs, smaller things: toasts sit above the bottom tool bar instead of over its tools; the zoom menu's names and keys match the shortcuts (⌘+, ⌘−, Fit artboards ⇧1) and it has Zoom to selection; Move to page has New page; deleting the page you're on opens the one that took its place, not the first; Play on canvas shows only for boards that do something when clicked; Resolve all asks first when there's more than one comment.
 - Version history on a design says what changed in each version, under who made it: "2 boards moved · 1 note added, on Home", "page \"Power test\" added", "1 board edited".

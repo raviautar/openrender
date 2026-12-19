@@ -392,7 +392,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     if (have && have.rev === head.rev && fs.existsSync(dir)) {
       // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS.
-      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !rel.startsWith(".versions/")));
+      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !ASIDE.test(rel)));
       if (again.length) {
         const skipped = new Map(have.skipped);
         for (const [rel] of again) skipped.delete(rel);
