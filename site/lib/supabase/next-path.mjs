@@ -15,6 +15,9 @@ export function safeNext(v, fallback) {
   try {
     var u = new URL(s, "http://x.invalid");
     if (u.origin !== "http://x.invalid" || u.pathname.slice(0, 2) === "//") return back;
+    // A render's page, never one of its files: those are someone's own HTML, and an address can come from a stranger.
+    var parts = decodeURIComponent(u.pathname).split("/").filter(Boolean);
+    if ((parts[0] === "a" && parts.length > 2) || parts[0] === "api" || parts[0] === "_blob") return back;
   } catch (e) {
     return back;
   }
