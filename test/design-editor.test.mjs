@@ -161,3 +161,47 @@ test("a finger held on the selected note opens its menu, and the lift doesn't st
   assert.equal(doc.querySelectorAll(".menu").length, 1, "the menu stays");
   assert.deepEqual(D.commits, []);
 });
+
+const { drawNote, inkOn } = await import("../viewer/notes.js");
+const { closeMenu } = await import("../viewer/ui.js");
+
+test("a shape takes a label: Enter or a double-click writes it, emptied it is a shape again, and it goes dark or white by the fill", () => {
+  closeMenu();
+  const { S, D, E } = design();
+  E.select(["n:s2"]);
+  key("Enter");
+  const field = () => globalThis.document.querySelector("textarea.note-edit");
+  assert.ok(field().className.includes("is-label"));
+  field().value = "Step one";
+  E.finishTyping();
+  assert.equal(S.data.notes.s2.text, "Step one");
+  assert.equal(drawNote("s2", S.data.notes.s2).textContent, "Step one");
+  fire(stage, "dblclick", { clientX: 350, clientY: 50 });
+  field().value = "";
+  E.finishTyping();
+  assert.equal("text" in S.data.notes.s2, false);
+  assert.ok(S.data.notes.s2, "the shape stays");
+  assert.deepEqual([undefined, "#1b2a4a", "#fff", "blue", "transparent"].map((fill) => drawNote("x", { kind: "rect", x: 0, y: 0, w: 9, h: 9, text: "A", fill }).style.color),
+    ["var(--note-ink)", "#ffffff", "var(--note-ink)", "var(--note-ink)", "var(--canvas-title)"]);
+  assert.equal(drawNote("x", { kind: "oval", x: 0, y: 0, w: 9, h: 9, text: "A", fill: "#1b2a4a", ink: "#f5b800" }).style.color, "#f5b800");
+  assert.equal(inkOn("rebeccapurple"), "var(--note-ink)");
+  assert.equal(D.commits.length, 2);
+});
+
+test("a shape's fill can be any colour, dark ones and white a click away, and its border has a colour too", () => {
+  const { S, E } = design();
+  const press = (el) => el.dispatchEvent({ type: "click", bubbles: true, target: el, preventDefault() {}, stopPropagation() {} });
+  const $ = (s) => globalThis.document.querySelector(s);
+  E.select(["n:s2"]);
+  press($('#float-bar [data-b="shapefill"]'));
+  press($('.pop [data-c="#111827"]'));
+  assert.equal(S.data.notes.s2.fill, "#111827");
+  press($('#float-bar [data-b="shapefill"]'));
+  const hex = $(".pop .hex");
+  hex.value = "8a1c3f";
+  hex.dispatchEvent({ type: "keydown", key: "Enter", target: hex, stopPropagation() {}, preventDefault() {} });
+  assert.equal(S.data.notes.s2.fill, "#8a1c3f");
+  press($('#float-bar [data-b="border"]'));
+  press($('.pop [data-c="#e5484d"]'));
+  assert.deepEqual(S.data.notes.s2.css, { stroke: "#e5484d", "stroke-width": "2" });
+});

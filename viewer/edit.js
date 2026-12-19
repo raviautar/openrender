@@ -11,13 +11,14 @@
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
-import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
+import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
 import { singleKeys } from "./keys.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
 import { claimClipboard, initPictures } from "./pictures.js";
+import { colorPicker } from "./inspect.js";
 
 
 const $ = (s) => document.querySelector(s);
@@ -872,7 +873,7 @@ export function initEdit(D) {
     if (hit?.key && keyType(hit.key) === "note") {
       const id = keyName(hit.key), n = S.data.notes[id];
       const kind = kindOf(n);
-      if ((kind === "sticky" || kind === "title1") && !D.readOnly) startEdit({ id, note: n });
+      if ((kind === "sticky" || kind === "title1" || isBox(n)) && !D.readOnly) startEdit({ id, note: n });
       return;
     }
     // Double-click inside a board selects the element under the pointer (inspect.js); on its edge it opens it.
@@ -906,14 +907,24 @@ export function initEdit(D) {
     finishEdit();
     const kind = kindOf(note);
     const ta = document.createElement("textarea");
-    ta.className = "note-edit " + (kind === "sticky" ? "is-sticky" : "is-text");
-    ta.setAttribute("aria-label", kind === "sticky" ? "Sticky note text" : "Text");
+    const label = isBox(note);       // the words in the middle of a shape
+    ta.className = "note-edit " + (kind === "sticky" ? "is-sticky" : label ? "is-label" : "is-text");
+    ta.setAttribute("aria-label", kind === "sticky" ? "Sticky note text" : label ? "Label" : "Text");
     ta.rows = 1;
-    Object.assign(ta.style, textStyle(note), { left: note.x + "px", top: note.y + "px" });
+    Object.assign(ta.style, label ? boxStyle(note) : {}, textStyle(note), { left: note.x + "px", top: note.y + "px" });
+    if (label) Object.assign(ta.style, { width: note.w + "px", height: note.h + "px" });
     if (kind === "sticky") ta.style.width = (note.w ?? 240) + "px";
     else if (note.maxW) ta.style.maxWidth = note.maxW + "px";
     ta.value = note.text || "";
     world.append(ta);
+    const middle = () => {
+      if (!label) return;
+      ta.style.height = ta.style.paddingTop = "0px";
+      const lines = ta.scrollHeight - LABEL_PAD || 0;      // (its own padding below counts)
+      ta.style.height = note.h + "px";
+      ta.style.paddingTop = Math.max(LABEL_PAD, ((ta.clientHeight || note.h) - lines) / 2) + "px";
+    };
+    middle();
     if (id) D.hideNote(id);
     E.editing = { id, note, isNew, ta, kind };
     if (id) E.sel = new Set(["n:" + id]);
@@ -943,6 +954,7 @@ export function initEdit(D) {
       }
     });
     ta.addEventListener("input", () => {
+      middle();
       // "- " or "* " at the start of a line in a sticky becomes a bullet.
       if (kind !== "sticky") return;
       const pos = ta.selectionStart, start = ta.value.lastIndexOf("\n", pos - 1) + 1;
@@ -980,6 +992,8 @@ export function initEdit(D) {
               toast("It was deleted while you typed, so your words are in a new one");
             }
           }
+        } else if (!text.trim() && isBox(now)) {
+          D.commit([{ op: "note.update", id: ed.id, set: { text: null } }], { label: "Edit text" });
         } else if (!text.trim()) {
           if (now.locked) toast("Locked: unlock it to delete it");
           else if ((now.text || "") !== was) toast("It was changed while you typed, so it stays");
@@ -1033,22 +1047,24 @@ export function initEdit(D) {
     } else {
       const k = keys[0], n = items[0];
       if (keyType(k) === "board") return;
-      const kind = kindOf(n);
-      if (kind === "sticky" || kind === "title1") {
-        const sizes = kind === "sticky" ? STICKY_SIZES : TEXT_SIZES;
-        const size = Number(n.size) || (kind === "sticky" ? 20 : 75);
+      const kind = kindOf(n), worded = isBox(n) && !!n.text;
+      if (kind === "sticky" || kind === "title1" || worded) {
+        const title = kind === "title1", sizes = title ? TEXT_SIZES : STICKY_SIZES;
+        const size = Number(n.size) || (title ? 75 : 20);
         const named = sizes.find((s) => s[1] === size);
-        const bold = kind === "sticky" ? !!n.bold : n.bold !== false;
+        const bold = title ? n.bold !== false : !!n.bold;
         parts.push(
           `<button type="button" class="text-btn size-btn" data-b="size" aria-haspopup="menu" aria-label="Text size">${named ? `<span>${named[0]}</span>` : ""}<span class="num">${size}</span>${icon("down", 12)}</button>`,
           `<button type="button" class="icon-btn" data-b="bold" aria-pressed="${bold}" aria-label="Bold" data-tip="Bold">${icon("bold", 16)}</button>`,
           `<button type="button" class="icon-btn" data-b="italic" aria-pressed="${!!n.italic}" aria-label="Italic" data-tip="Italic">${icon("italic", 16)}</button>`,
-          `<button type="button" class="icon-btn" data-b="ink" aria-haspopup="menu" aria-label="Text colour" data-tip="Text colour"><span class="ink-a" style="--ink:${esc(n.color || "currentColor")}">A</span></button>`,
+          `<button type="button" class="icon-btn" data-b="ink" aria-haspopup="menu" aria-label="Text colour" data-tip="Text colour"><span class="ink-a" style="--ink:${esc((worded ? n.ink : n.color) || "currentColor")}">A</span></button>`,
         );
         if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${FILL[n.fill] || FILL.yellow}"></span></button>`);
-        parts.push('<span class="sep"></span>', lockBtn);
-        parts.push(`<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
-      } else if (kind === "image") {
+        parts.push('<span class="sep"></span>');
+        if (!worded) parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
+      }
+      if (kind === "sticky" || kind === "title1") { /* all there */ }
+      else if (kind === "image") {
         parts.push(`<button type="button" class="text-btn" data-b="picture">${icon("image", 16)}<span>Replace picture</span></button>`,
           '<span class="sep"></span>', lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
       } else if (kind === "rect" || kind === "oval") {
@@ -1144,11 +1160,11 @@ export function initEdit(D) {
         });
         break;
       }
-      case "bold": setNotes({ bold: kind === "sticky" ? (n.bold ? null : true) : n.bold === false }); break;
+      case "bold": setNotes({ bold: kind === "title1" ? n.bold === false : n.bold ? null : true }); break;
       case "italic": setNotes({ italic: n.italic ? null : true }); break;
       case "size": {
-        const sizes = kind === "sticky" ? STICKY_SIZES : TEXT_SIZES;
-        const size = Number(n.size) || (kind === "sticky" ? 20 : 75);
+        const sizes = kind === "title1" ? TEXT_SIZES : STICKY_SIZES;
+        const size = Number(n.size) || (kind === "title1" ? 75 : 20);
         pop(anchor, (el) => {
           el.classList.add("list");
           for (const [name, v] of sizes) el.append(popItem(`${name}<span class="num">${v}</span>`, v === size, () => setNotes({ size: v }, "Text size")));
@@ -1165,14 +1181,22 @@ export function initEdit(D) {
         });
         break;
       }
-      case "ink": swatchPop(anchor, INKS, n.color || "", (v) => setNotes({ color: v || null }, "Text colour")); break;
+      case "ink": if (isBox(n)) colourPop(anchor, n.ink, (v) => setNotes({ ink: v }, "Text colour")); else swatchPop(anchor, INKS, n.color || "", (v) => setNotes({ color: v || null }, "Text colour")); break;
       case "fill": swatchPop(anchor, FILL_NAMES.map((f) => [cap(f), f]), n.fill || "yellow", (v) => setNotes({ fill: v === "yellow" ? null : v }, "Colour"), (v) => FILL[v]); break;
-      case "shapefill": swatchPop(anchor, SHAPE_FILLS, n.fill ?? null, (v) => setNotes({ fill: v, color: null }, "Fill"), (v) => (v == null ? "var(--shape-fill)" : FILL[v] || v)); break;
+      case "shapefill": {
+        const set = (v) => setNotes({ fill: v, color: null }, "Fill"), fill = n.fill ?? n.color ?? null;
+        colourPop(anchor, FILL[fill] || fill, (v) => set(v || "transparent"), { none: true, soft: [SHAPE_FILLS, fill, set] });
+        break;
+      }
       case "border": {
         const sw = parseFloat((n.css || {})["stroke-width"]) || 0;
         pop(anchor, (el) => {
           el.classList.add("list");
           for (const [name, v] of BORDERS) el.append(popItem(name, (sw === 0 && v === 0) || (v && Math.abs(sw - v) < 1.5), () => cssSet({ "stroke-width": v ? String(v) : null, ...(v ? {} : { stroke: null }) })));
+          const colours = document.createElement("div");
+          colours.className = "pop-colours";
+          colorPicker(colours, (n.css || {}).stroke, (v) => isColour(v, () => { closePop(); cssSet({ stroke: v, "stroke-width": String(sw || 2) }); }));
+          el.append(colours);
         });
         break;
       }
@@ -1239,6 +1263,29 @@ export function initEdit(D) {
         b.addEventListener("click", () => { closePop(); onSelect(v); });
         el.append(b);
       }
+    });
+  }
+  const isColour = (v, then) => { if (v && globalThis.CSS?.supports && !CSS.supports("color", v)) toast("That isn't a colour. Try #1b2a4a.", { error: true }); else then(); };
+  // The colours an element of an artboard has (inspect.js), any other by its hex, and over them the canvas's own soft ones.
+  function colourPop(anchor, current, onSelect, { none = false, soft = null } = {}) {
+    pop(anchor, (el) => {
+      colorPicker(el, current, (v) => isColour(v, () => { closePop(); onSelect(v); }), { none });
+      if (!soft) return;
+      const [list, now, set] = soft, row = document.createElement("div");
+      row.className = "sw-grid soft";
+      for (const [name, v] of list.filter(([, c]) => c !== "transparent" && c !== "#ffffff")) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "sw";
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(v === now));
+        b.setAttribute("aria-label", name);
+        b.title = name;
+        b.style.background = v == null ? "var(--shape-fill)" : FILL[v] || v;
+        b.addEventListener("click", () => { closePop(); set(v); });
+        row.append(b);
+      }
+      el.insertBefore(row, el.firstChild);
     });
   }
   document.addEventListener("pointerdown", (e) => {
@@ -1738,8 +1785,8 @@ export function initEdit(D) {
       // Text shortcuts on a selected sticky or text: bold, italic, bigger and smaller.
       const one = E.sel.size === 1 ? [...E.sel][0] : null;
       const note = one && keyType(one) === "note" ? itemOf(one) : null;
-      if (note && !D.readOnly && !e.altKey && ["sticky", "title1"].includes(kindOf(note))) {
-        const sticky = kindOf(note) === "sticky";
+      if (note && !D.readOnly && !e.altKey && (["sticky", "title1"].includes(kindOf(note)) || (isBox(note) && note.text))) {
+        const sticky = kindOf(note) !== "title1";
         if (k === "b" && !e.shiftKey) { e.preventDefault(); setNotes({ bold: sticky ? (note.bold ? null : true) : note.bold === false }, "Bold"); return; }
         if (k === "i" && !e.shiftKey) { e.preventDefault(); setNotes({ italic: note.italic ? null : true }, "Italic"); return; }
         if (e.shiftKey && (e.code === "Period" || e.code === "Comma")) {
@@ -1840,7 +1887,7 @@ export function initEdit(D) {
     if (key === "Enter" && E.sel.size === 1 && !D.readOnly) {
       const k = [...E.sel][0];
       const kind = keyType(k) === "note" ? kindOf(itemOf(k)) : null;
-      if (kind === "sticky" || kind === "title1") { e.preventDefault(); startEdit({ id: keyName(k), note: S.data.notes[keyName(k)] }); }
+      if (kind === "sticky" || kind === "title1" || kind === "rect" || kind === "oval") { e.preventDefault(); startEdit({ id: keyName(k), note: S.data.notes[keyName(k)] }); }
       return;
     }
     if (!singleKeys()) return;

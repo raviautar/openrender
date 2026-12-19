@@ -65,12 +65,12 @@ const noteFields = {
   page: str("The page id. Defaults to the first page."),
   x: num("Left edge (or the start point of an arrow or line), in canvas pixels."),
   y: num("Top edge (or the start point of an arrow or line)."),
-  text: str("sticky and title: the text. In a sticky, lines starting with \"• \" become a bulleted list."),
+  text: str("sticky and title: the text; rect, oval: a label in its middle. In a sticky, lines starting with \"• \" become a bulleted list."),
   w: num("sticky: width (240 by default). rect, oval, image: width."),
   h: num("rect, oval, image: height."),
   src: str("image: a picture file of this artifact, \"assets/<name>.png\" (write_file puts it there)."),
   alt: str("image: what it shows, for a person who can't see it."),
-  size: num("sticky: text size (16 by default). title: text size (75 by default)."),
+  size: num("sticky: text size (16 by default). title: text size (75 by default). rect, oval: the label's size (20 by default)."),
   maxW: num("title: the widest it may get before it wraps."),
   fill: str(`sticky: one of ${STICKY_FILLS.join(", ")} (yellow by default). rect, oval: one of those names or a CSS colour (light gray by default).`),
   x2: num("arrow, line: the end point's x (an arrow's head is here)."),
@@ -392,7 +392,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const k of ["from", "to"]) if (args[k] != null) n[k] = String(args[k]);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "rect" || kind === "oval") {
-      set("w", args.w); set("h", args.h); set("fill", args.fill);
+      set("w", args.w); set("h", args.h); set("fill", args.fill); set("text", args.text); set("size", args.size);
       if (args.color != null) css().stroke = String(args.color);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "image") {
