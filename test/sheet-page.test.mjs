@@ -81,3 +81,55 @@ test("a copy of a tab that an agent changed just before shows what was saved", a
   await shows(() => [shown("'Sheet1 copy'!B1"), shown("Sheet1!B1")], ["agent", "agent"]);
   await done();
 });
+
+test("what is typed, and undone, on rows an agent sorted meanwhile stays with its row", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["b"], ["c"], ["a"]] }]);
+  const one = await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A" }] }]);
+  type("B3", "for a");
+  await until(async () => (await p.cells()).B1 === "for a");
+  one.hear();
+  await shows(() => [shown("A1"), shown("B1"), shown("B3")], ["a", "for a", ""]);
+  type("C2", "for b");
+  await until(async () => (await p.cells()).C2 === "for b");
+  await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A", desc: true }] }, { op: "rows.insert", at: 1 }]);
+  await p.page.refresh();
+  p.page.history.undo();
+  await until(async () => !(await p.cells()).C3);
+  p.page.history.undo();
+  await until(async () => !(await p.cells()).B4);
+  assert.deepEqual(await p.cells(), { A2: "c", A3: "b", A4: "a" });
+  await done();
+});
+
+test("an edit too big for the server to take in: it is said, and what was typed after it is beside the row it was typed for", async () => {
+  const before = async (a, post) => {
+    const at = `/api/artifacts/${a.id}/sheet`, d = await (await fetch(at)).json();
+    const on = { seq: d.seq, run: d.run, by: ["old"] };
+    localStorage.setItem(`oa-unsaved:${a.id}:old`, JSON.stringify({ at: 1, batches: [{ id: "big-00001", on, ops: [{ op: "rows.insert", sheet: "s1", at: 1, count: 2 }] }, { id: "big-00002", on, ops: [{ op: "cells.set", sheet: "s1", at: "B4", values: [["for b"]] }] }] }));
+    net.gate = (url, o, go) => (isPost(o) && /rows\.insert/.test(o.body) ? new Response(JSON.stringify({ error: "A request can be at most 20 MB." }), { status: 413 }) : go());
+  };
+  net.gate = null;
+  p = await openSheet([{ op: "cells.set", at: "A1", values: [["a"], ["b"], ["c"]] }], { before });
+  await until(async () => Object.values(await p.cells()).includes("for b"));
+  assert.deepEqual(await p.cells(), { A1: "a", A2: "b", A3: "c", B2: "for b" });
+  await until(() => document.querySelectorAll(".toast").some((t) => /Not saved.*at most 20 MB/.test(t.textContent)));
+  await shows(() => [shown("A2"), shown("B2")], ["b", "for b"]);
+  await done();
+});
+
+test("Turn into, with a cell still open: what is typed in it is saved first", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["a"]] }]);
+  type("B1", "x");
+  await until(async () => (await p.cells()).B1 === "x");
+  $(".sx-name").value = "B2";
+  const key = (el, k) => el._listeners.get("keydown").forEach((fn) => fn({ key: k, target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} }));
+  key($(".sx-name"), "Enter");
+  key($(".sx-sink"), "o");
+  $(".sx-editor textarea").value = "open";
+  let before = null;
+  p.page.moreMenu(document.body, { turnItems: (o) => { before = o.before; return []; } });
+  assert.equal(await before(), true);
+  assert.equal((await p.cells()).B2, "open");
+  net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
+  await done();
+});

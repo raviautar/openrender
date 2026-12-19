@@ -25,7 +25,7 @@ import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { contentHash } from "../lib/base.mjs";
-import { BLANK_BOARD } from "../viewer/canvas-ops.js";
+import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
 
 export class ToolError extends Error {}
@@ -311,12 +311,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (e instanceof ToolError) throw e;
       throw new ToolError(`${index} in ${aid} is not valid JSON: ${e.message}`);
     }
-    c.pages = Array.isArray(c.pages) ? c.pages : [];
-    c.boards = c.boards && typeof c.boards === "object" ? c.boards : {};
-    c.order = Array.isArray(c.order) ? c.order : [];
-    c.notes = c.notes && typeof c.notes === "object" ? c.notes : {};
-    c.noteOrder = Array.isArray(c.noteOrder) ? c.noteOrder : [];
-    if (!c.pages.length) c.pages.push({ id: "p1", name: "Page 1" });
+    c = normalize(c);
     const dir = index.includes("/") ? index.slice(0, index.lastIndexOf("/") + 1) : "";
     return { a, c, dir, index, raw };
   }

@@ -33,6 +33,8 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { checkFile, isLater } from "./save-wait.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
+import { createDesignSave } from "./design-save.js";
+import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
 
 const $ = (s) => document.querySelector(s);
@@ -60,8 +62,7 @@ const S = {
   shown: null,                  // what is drawn: data, or data plus an edit in progress (a drag)
   previewOps: null,
   rev: null, ackSeq: 0,
-  pending: [],                  // edit batches not yet answered by the server, oldest first
-  sending: false,
+  pending: [],                  // edit batches not yet answered by the server, oldest first (design-save.js)
   waiting: new Set(),           // board files written by an unanswered batch: not loaded until it lands
   undo: [], redo: [],
   pageId: null,
@@ -89,6 +90,7 @@ const fire = (name, ...args) => { for (const fn of listeners[name] || []) { try 
 
 let E = null;                   // the editor
 let P = null;                   // play mode (play.js)
+let save = null;                // edits on their way (design-save.js)
 
 // ---------- start
 
@@ -103,10 +105,26 @@ export async function startDesign(artifact) {
   $("#play-btn").hidden = false;
   // A version shown read-only: its boards live, no pictures (those are of the boards as they are now).
   if (EXPORTING || SHOWN_VERSION) S.thumbsAvailable = false;
+  let back = null;
+  if (!S.readOnly && !EXPORTING && !SHOWN_VERSION) {
+    const notice = saveNotice(toast, () => save.Q);
+    save = createDesignSave({
+      S, id: S.a.id, client: CLIENT, toast, commit, dropped: (meta) => { dropBatch(meta); fire("undo"); }, onState: notice,
+      reload: async () => { if (S.data) await reloadData(); },
+      read: async (file) => (await boardHtmls([file]))[file] ?? null,
+      saved(files) { keepHistory(); for (const f of files) { const it = S.items.get(f); if (it) reloadFrame(it); } if (S.data) scheduleLive(); },
+    });
+    Object.defineProperty(S, "pending", { get: () => save.Q.pending, configurable: true });
+    Object.assign(api, { writeBoard: save.writeBoard, boardText: save.boardText });
+    back = await save.start();
+    if (back.saved || back.refused.length) takePrefetch("canvas")?.catch(() => {});      // read before those were in
+  }
   await Promise.all([loadData(), loadBackgrounds()]);
   E = initEdit(api);
   api.inside = initInspect(api, { readOnly: S.readOnly });
   api.E = E;
+  // After the editor's own (inspect.js): the words being typed in an artboard are in the queue by then.
+  if (save) bindSaveQueue(save.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
   if (!S.readOnly && !EXPORTING) restoreHistory().catch(() => {});
   bindUi();
   P = initPlay(api);
@@ -114,6 +132,7 @@ export async function startDesign(artifact) {
   window.addEventListener("hashchange", () => fromHash(false));
   if (!EXPORTING && !SHOWN_VERSION) restoreViews();
   fromHash(true);
+  if (back) save.say(back);
 }
 
 async function fetchCanvas() {
@@ -739,8 +758,8 @@ async function reloadData() {
 function rebuildData() {
   let d = S.server;
   for (const batch of S.pending) {
-    // What of it can't land is gone from the server's copy too: the rest shows, and send() saves it.
-    const left = batch.undoing ? batch.ops : withoutGone(d, batch.ops);
+    // What of it can't land is gone from the server's copy too: the rest shows, and is saved.
+    const left = batch.meta.undoing ? batch.ops : withoutGone(d, batch.ops);
     if (left.length) try { d = applyEdits(d, left, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
   }
   S.data = d;
@@ -771,10 +790,10 @@ function afterData() {
 // moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
 const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
 export async function refreshIfChanged() {
-  if (S.pending.length || S.sending || S.previewOps || typing()) return;
+  if (S.pending.length || S.previewOps || typing()) return;
   let j;
   try { j = await fetchCanvas(); } catch { return; }
-  if (j.rev === S.rev || S.pending.length || S.sending || typing()) return;
+  if (j.rev === S.rev || S.pending.length || typing()) return;
   return refresh();
 }
 
@@ -809,9 +828,9 @@ function commit(ops, { record = true, html = {}, label, merge = null, step = nul
     return false;
   }
   S.data = out.canvas;
-  const batch = { ops, files: [...out.files.write.keys()], sent: false, entry: step, undoing: !!step, kept: out.kept };
+  const batch = { files: [...out.files.write.keys()], entry: step, undoing: !!step, kept: out.kept };
   for (const f of batch.files) S.waiting.add(f);
-  S.pending.push(batch);
+  save.Q.add(ops, batch);
   if (record) {
     const last = S.undo.at(-1), now = performance.now();
     // Capped well under applyOps' limit, so the whole run can be undone in one go.
@@ -833,7 +852,6 @@ function commit(ops, { record = true, html = {}, label, merge = null, step = nul
   }
   S.previewOps = null;
   afterData();
-  send();
   return out;
 }
 
@@ -849,95 +867,6 @@ function dropBatch(batch) {
   S.undo = S.undo.filter((x) => x !== e);
   S.redo = S.redo.filter((x) => x !== e);
 }
-
-// The same id goes along each time, so one that went through before its answer was lost is not done twice (lib/batches.mjs).
-const postOps = (batch) => {
-  const body = JSON.stringify({ ops: batch.ops, batch: (batch.id ||= "b" + randomId(16)), base: S.rev, client: CLIENT });
-  return fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
-    method: "POST", headers: { "content-type": "application/json" }, body,
-    keepalive: body.length < 30000,      // it goes on when the page closes (a browser allows 64 KB of these at once)
-  });
-};
-// No answer, or a broken server: the batch stays, and is sent again after 1 s, then up to every 15 s, at once when the
-// browser is back online or the person comes back to the tab. A render that isn't there may be one of an account that
-// isn't the one signed in now. A server that keeps failing on it (a 500 of its own) is asked a few times only.
-const LATER = [401, 408, 425, 429, 502, 503, 504], MAX_BROKEN = 5;
-let wake = null, waitToast = null;
-function waitABit(batch, why) {
-  waitToast?.remove();
-  waitToast = toast(why ? `Not saved yet: ${why}. Your changes are kept here and tried again.` : "OpenRender can't be reached. Your changes are kept here and saved when it's back.",
-    { error: true, ms: 2 ** 31 - 1, action: /signed out/i.test(why || "") ? null : { label: "Try now", onClick: () => wake?.() } });
-  return new Promise((r) => { const t = setTimeout(r, Math.min(15000, 1000 * 2 ** (batch.tries - 1))); wake = () => { clearTimeout(t); r(); }; });
-}
-function waitOver(saved) {
-  if (!waitToast) return;
-  waitToast.remove();
-  waitToast = null;
-  if (saved) toast("Saved. Your changes are all in.");
-}
-
-async function send() {
-  if (S.sending) return;
-  S.sending = true;
-  try {
-    for (;;) {
-      const batch = S.pending.find((b) => !b.sent);
-      if (!batch) break;
-      batch.sent = true;
-      let res = null, j = null;
-      try { res = await postOps(batch); j = await res.json().catch(() => null); } catch { /* no answer */ }
-      if (!res || LATER.includes(res.status) || (!res.ok && j?.again) || (res.status === 404 && /^no artifact /.test(j?.error || "")) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
-        batch.tries = (batch.tries || 0) + 1;
-        batch.sent = false;
-        await waitABit(batch, res?.status === 404 ? "this render can't be opened right now" : j?.error);
-        continue;
-      }
-      if (res.status === 400 && !batch.undoing && !batch.again) {
-        batch.again = true;
-        await reloadData();
-        const left = withoutGone(S.server, batch.ops);
-        if (left.length && left.length < batch.ops.length) {
-          batch.ops = left;
-          batch.sent = false;
-          toast("Part of that was deleted meanwhile; the rest is saved");
-          continue;
-        }
-      }
-      S.pending.splice(S.pending.indexOf(batch), 1);
-      for (const f of batch.files) S.waiting.delete(f);
-      if (res.ok) {
-        S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
-        S.rev = j.rev;
-        keepHistory();
-        if (j.repeated) await reloadData();      // it went through before, and others may have gone on since
-        else try { S.server = applyEdits(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
-        // The server left something as it is that this page took for its own: an agent wrote it a moment before.
-        if (batch.undoing && (j.kept || []).some((k) => !batch.kept.includes(k))) { toast(KEPT); await reloadData(); }
-        for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
-        scheduleLive();
-      } else {
-        const why = (j?.error || "the server said no").replace(/^op \d+ \([^)]*\): /, "");
-        toast(batch.undoing ? `Couldn't undo or redo that: ${why}` : `Not saved: ${why}`, { error: true });
-        dropBatch(batch);
-        fire("undo");
-        await reloadData();
-      }
-      if (!S.pending.length) waitOver(res.ok);
-    }
-  } finally {
-    S.sending = false;
-  }
-}
-addEventListener("online", () => wake?.());
-addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake?.(); });
-// Closed while edits wait for the server: the browser asks first.
-addEventListener("beforeunload", (e) => { if (S.pending.some((b) => b.tries)) e.preventDefault(); });
-// The words being typed are written, and what has not gone yet goes, in requests that outlive the page.
-addEventListener("pagehide", () => {
-  if (!S.a || S.readOnly) return;
-  E?.finishTyping();
-  for (const b of S.pending) if (!b.sent) { b.tries ||= 1; postOps(b).catch(() => {}); }
-});
 
 // Only what the step itself did is taken back: what an agent or another tab changed since stays (canvas-undo.js).
 const KEPT = "What was changed since stays as it is";

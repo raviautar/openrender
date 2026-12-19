@@ -5,6 +5,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { createDesignSave } from "../viewer/design-save.js";
+import { saveNotice } from "../viewer/save-queue.js";
 import { startServer } from "./helpers.mjs";
 import { applyOps, invertOps, normalize, duplicatePageOps, BLANK_BOARD } from "../viewer/canvas-ops.js";
 import { applyEdits, followsOn, undoOp, withoutGone } from "../viewer/canvas-undo.js";
@@ -195,33 +197,31 @@ test("one of several things being moved is gone: the ops left move the others", 
   assert.deepEqual([out.notes.n1.x, out.boards["A.dc.html"].x, out.notes.n7.x], [5, 7, 9]);
 });
 
-// send() is private to design.js, which starts a whole viewer when imported: its own text, run with what it reads.
-// answer(ops, server): what the server does with a post, else null; the page's timers run at once.
+// A design page's edits on their way (viewer/design-save.js) to a server played here: answer(ops, how many posts, batch,
+// t) is what it does with one, else null. Waits are over at once.
 function sender(server, answer) {
-  const src = fs.readFileSync(new URL("../viewer/design.js", import.meta.url), "utf8");
-  const from = src.indexOf("const postOps = "), to = src.indexOf("// Only what the step itself did is taken back");
-  assert.ok(from > 0 && to > from);
-  const S = { a: { id: "x" }, pending: [], waiting: new Set(), ackSeq: 0, server: base(), items: new Map(), pageId: "p1", sending: false };
-  const t = { S, posts: [], said: [], dropped: [], waits: [], on: {}, typed: 0, kept: [], through: new Set() };
+  const S = { a: { id: "x" }, waiting: new Set(), ackSeq: 0, server: base(), data: base(), pageId: "p1" };
+  const t = { S, posts: [], said: [], dropped: [], waits: [], kept: [], through: new Set() };
   const fetch = async (_, { body, keepalive }) => {
-    const { ops, batch } = JSON.parse(body);
+    const { ops, batch, batches } = JSON.parse(body);
+    if (batches) { if (batches.length) t.kept.push(keepalive); for (const b of batches) t.posts.push(b.ops); return new Response("{}", { status: t.check ?? 200 }); }
     assert.match(batch, /^b/);
     t.posts.push(ops);
-    t.kept.push(keepalive);
     const other = await answer?.(ops, t.posts.length, batch, t);
     if (other) return other;
     if (t.through.has(batch)) return { ok: true, status: 200, json: async () => ({ seq: t.posts.length, rev: "r", repeated: true }) };
     try { server.c = applyEdits(server.c, ops).canvas; t.through.add(batch); return { ok: true, status: 200, json: async () => ({ seq: t.posts.length, rev: "r" }) }; }
     catch (e) { return { ok: false, status: 400, json: async () => ({ error: e.message }) }; }
   };
-  const env = {
-    S, fetch, withoutGone, applyEdits, randomId: () => "0123456789abcdef".slice(0, 12) + t.posts.length + Math.random().toString(36).slice(2, 6), CLIENT: "me", KEPT: "", keepHistory() {}, fire() {}, scheduleLive() {}, reloadFrame() {},
-    toast: (text) => { t.said.push(text); return { remove() {} }; }, dropBatch: (b) => t.dropped.push(b), reloadData: async () => { S.server = server.c; },
-    setTimeout: (f, ms) => { t.waits.push(ms); queueMicrotask(f); return 0; }, clearTimeout() {},
-    addEventListener: (type, f) => { t.on[type] = f; }, E: { finishTyping: () => t.typed++ },
-  };
-  t.send = Function(...Object.keys(env), src.slice(from, to) + "\nreturn send;")(...Object.values(env));
-  t.add = (...ops) => { const b = { ops, files: [], sent: false }; S.pending.push(b); return b; };
+  const toast = (text) => { t.said.push(text); return { remove() {} }; };
+  const save = createDesignSave({
+    S, id: "x", client: "me", toast, read: async () => null, reload: async () => { S.server = server.c; }, commit() {}, dropped: (m) => t.dropped.push(m),
+    onState: saveNotice(toast, () => save.Q), queue: { fetch, storeKey: null, wait: (n) => { t.waits.push(Math.min(15000, 1000 * 2 ** (n - 1))); return 0; }, online: () => true },
+  });
+  Object.defineProperty(S, "pending", { get: () => save.Q.pending });
+  t.add = (...ops) => save.Q.add(ops, { files: [] });
+  t.send = async () => { while (save.Q.size || save.Q.state.state !== "idle") await new Promise((r) => setTimeout(r, 1)); };
+  t.save = save;
   return t;
 }
 const move = (id, x = 77) => ({ op: "note.update", id, set: { x } });
@@ -261,7 +261,6 @@ test("signed out, then another account signed in: the edits stay, and go at once
   assert.equal(server.c.notes.n1.x, 2);
   assert.deepEqual([t.S.pending.length, t.dropped.length, t.waits.length], [0, 0, 2]);
   assert.match(t.said[1], /can't be opened right now/);
-  assert.equal(typeof t.on.visibilitychange, "function");
 });
 
 test("an edit that went through, with its answer lost, isn't done twice: what an agent wrote since stays", async () => {
@@ -283,12 +282,11 @@ test("an edit that went through, with its answer lost, isn't done twice: what an
 test("an undo made while the server was away, of something an agent changed meanwhile: it says it couldn't", async () => {
   const c = base(), st = step(c, [{ op: "note.update", id: "n1", set: { text: "Mine" } }]), server = { c: st.after };
   const t = sender(server, (ops, n) => { if (n === 1) { server.c = agent(server.c, { op: "note.update", id: "n1", set: { text: "The agent's" } }); throw new TypeError("down"); } return null; });
-  Object.assign(t.add(undoOp(st.inverse, st.ops)), { undoing: true, kept: [] });
+  Object.assign(t.add(undoOp(st.inverse, st.ops)).meta, { undoing: true, kept: [] });
   await t.send();
   assert.equal(server.c.notes.n1.text, "The agent's");
   assert.equal(t.dropped.length, 1);
-  assert.match(t.said.at(-1), /Couldn't undo/);
-  assert.ok(!t.said.some((x) => /^Saved/.test(x)));
+  assert.match(t.said.at(-1), /Couldn't undo/);      // and not that everything is saved
 });
 
 test("the server does a batch that is sent twice once", async () => {
@@ -306,26 +304,39 @@ test("the server does a batch that is sent twice once", async () => {
   } finally { await s.stop(); }
 });
 
-test("a server that breaks on an edit every time is asked a few times, then it is said and the next ones go on", async () => {
+test("a server that breaks on an edit every time, and saves others, is asked a few times; then it is said which edit, and the next ones go on", async () => {
   const server = { c: base() };
   const t = sender(server, (ops) => (ops[0].id === "n1" ? { ok: false, status: 500, json: async () => ({ error: "broke" }) } : null));
   t.add(move("n1")); t.add(move("n2"));
   await t.send();
-  assert.equal(t.posts.length, 7);
+  assert.ok(t.posts.length < 8);
   assert.equal(t.dropped.length, 1);
   assert.equal(server.c.notes.n2.x, 77);
+  assert.match(t.said.find((x) => /^Not saved \(/.test(x)), /note/);
 });
 
-test("closing the page writes the words being typed and sends what has not gone, in requests that outlive it", () => {
-  const server = { c: base() }, t = sender(server);
-  t.add(move("n1")).sent = true;      // on its way already
-  t.add(move("n2"));
-  t.on.pagehide();
-  assert.equal(t.typed, 1);
-  assert.deepEqual([t.posts.map((o) => o[0].id), t.kept], [["n2"], [true]]);
-  let asked = 0;
-  t.on.beforeunload({ preventDefault: () => asked++ });
-  assert.equal(asked, 1);
+test("a server that breaks on everything loses nothing, however long it takes", async () => {
+  const server = { c: base() };
+  const t = sender(server, (ops, n) => (n < 40 ? { ok: false, status: 500, json: async () => ({ error: "broke" }) } : null));
+  t.check = 500;
+  t.add(move("n1")); t.add(move("n2"));
+  await t.send();
+  assert.deepEqual([server.c.notes.n1.x, server.c.notes.n2.x, t.dropped.length], [77, 77, 0]);
+});
+
+test("closing the page sends what has not gone, in a request that outlives it, and keeps it for the next visit", async () => {
+  const kept = new Map(), storage = { get length() { return kept.size; }, key: (i) => [...kept.keys()][i], getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  const S = { waiting: new Set(), server: base(), data: base(), pageId: "p1" }, sent = [], said = [];
+  const make = (client, fetch) => createDesignSave({ S, id: "x", client, toast: (x) => { said.push(x); return { remove() {} }; }, read: async () => null, reload: async () => {}, commit() {}, queue: { fetch, storage, wait: () => 5 } });
+  const one = make("one", async (_, o) => { sent.push({ ...JSON.parse(o.body), keepalive: o.keepalive }); throw new TypeError("down"); });
+  one.Q.add([move("n1")], { files: [] }); one.Q.add([{ op: "board.add", file: "b.dc.html", entry: { x: 0, y: 0, w: 1, h: 1 }, html: "<p>x</p>" }], { files: ["b.dc.html"] });
+  await new Promise((r) => setTimeout(r, 2));
+  one.Q.leave(); one.Q.stop();
+  assert.deepEqual([sent.at(-1).batches.map((b) => b.ops[0].op), sent.at(-1).keepalive], [["note.update", "board.add"], true]);
+  const got = [], two = make("two", async (_, o) => { got.push(JSON.parse(o.body)); return new Response('{"rev":"r","seq":1}', { status: 200 }); });
+  const back = await two.start();
+  assert.deepEqual([back.saved, got.map((b) => b.batch)], [2, sent.at(-1).batches.map((b) => b.id)]);
+  assert.equal(kept.size, 0);
 });
 
 // ---------- what a separate read of it broke

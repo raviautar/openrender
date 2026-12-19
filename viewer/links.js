@@ -12,12 +12,14 @@
 
 const OK = new Set(["http", "https", "mailto", "tel"]);
 const SCRIPT = new Set(["javascript", "vbscript", "livescript"]);
+import { own } from "./own.js";
+
 const NAMED = { colon: ":", tab: "\t", newline: "\n", lpar: "(", sol: "/", amp: "&" };
 
 // The browser drops control characters and spaces before an address, and tabs and line breaks anywhere in it.
 const bare = (v) => v.replace(/^[\u0000-\u0020\s]+/, "").replace(/[\t\n\r]/g, "");
 const unEntity = (v) => v.replace(/&#x0*([0-9a-f]{1,6});?|&#0*(\d{1,7});?|&([a-z]+);/gi, (all, hex, dec, name) => {
-  if (name) return NAMED[name.toLowerCase()] ?? all;
+  if (name) return own(NAMED, name.toLowerCase()) ?? all;
   const n = hex ? parseInt(hex, 16) : parseInt(dec, 10);
   return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
 });

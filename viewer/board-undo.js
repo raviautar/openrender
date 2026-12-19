@@ -15,6 +15,7 @@
 
 import { subtreeIds, tidyPages } from "./canvas-ops.js";
 import { renameRefs, mapItemWords } from "./page-refs.js";
+import { dict, own } from "./own.js";
 
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -62,14 +63,14 @@ function diff(was, now, a, z) {
     const x = was[id], y = now[id];
     if (!y) { out.back[id] = clone(x); out.place[id] = { was: spot(a, ia.get(id)) }; continue; }
     const w = {}, n = {};
-    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(x[k], y[k])) { w[k] = clone(x[k]) ?? null; n[k] = clone(y[k]) ?? null; }
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(own(x, k), own(y, k))) { w[k] = clone(own(x, k)) ?? null; n[k] = clone(own(y, k)) ?? null; }
     if (filled(w)) out.set[id] = { was: w, now: n };
   }
   for (const id of movedIds(a, z)) out.place[id] = { was: spot(a, ia.get(id)), now: spot(z, iz.get(id)) };
   for (const k of Object.keys(out)) if (!filled(out[k])) delete out[k];
   return filled(out) ? out : null;
 }
-const pageMap = (b) => Object.fromEntries(b.pages.map((p) => [p.id, p]));
+const pageMap = (b) => dict(Object.fromEntries(b.pages.map((p) => [p.id, p])));
 
 export function undoOf(was, now) {
   const items = diff(was.items, now.items, stack(was), stack(now));

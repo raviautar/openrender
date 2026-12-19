@@ -1,7 +1,7 @@
 // OpenRender canvas operations: edits to a design's canvas.json as a list of small operations. The server
 // applies them to the latest canvas.json (lib/store.mjs), and the browser applies the same ones to what it shows
 // right away and keeps their inverses for undo. So a person and an agent editing at once never overwrite each
-// other: each sends what it changed, not the whole file. Plain JavaScript, no imports, runs in Node and browsers.
+// other: each sends what it changed, not the whole file. Plain JavaScript, runs in Node and browsers.
 //
 //   note.add     {id?, note, at?}          a note; an id is made when none is given; at = place in noteOrder
 //   note.update  {id, set}                 shallow merge; a null value removes the key
@@ -23,6 +23,8 @@
 // Boards and notes with the same `group` (any text) are selected and moved together; ungrouping removes it.
 // A locked board or note (locked: true) can't be moved, resized or removed: an update that touches its place
 // or size is refused unless it only sets `locked`.
+
+import { dict, badKey } from "./own.js";
 
 export class OpError extends Error {}
 
@@ -99,7 +101,6 @@ export const siblingIndex = (pages, id) => siblingsOf(pages, id).findIndex((q) =
 export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen", "image"];   // a sticky has no kind
 export const BOARD_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.dc\.html$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MOVE_KEYS = ["x", "y", "w", "h", "x2", "y2", "d", "maxW", "page"];
 const NUM_KEYS = ["x", "y", "w", "h", "x2", "y2", "size", "maxW", "radius"];
 const MAX_OPS = 2000;
@@ -125,6 +126,12 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
+// A canvas as it was read, its boards and notes looked up by their names alone (own.js).
+export function byName(c) {
+  for (const k of ["boards", "notes"]) if (isObj(c?.[k])) dict(c[k]);
+  return c;
+}
+
 // pages, boards, order, notes and noteOrder, there and of the right shape.
 export function normalize(c) {
   if (!isObj(c)) c = {};
@@ -134,7 +141,7 @@ export function normalize(c) {
   if (!isObj(c.notes)) c.notes = {};
   if (!Array.isArray(c.noteOrder)) c.noteOrder = [];
   if (!c.pages.length) c.pages.push({ id: "p1", name: "Page 1" });
-  return c;
+  return byName(c);
 }
 
 const firstPage = (c) => c.pages[0]?.id;
@@ -146,7 +153,7 @@ function fail(i, op, msg) {
 
 function checkKeys(i, op, obj, what) {
   for (const k of Object.keys(obj)) {
-    if (BAD_KEYS.has(k)) fail(i, op, `${what} can't have a key named ${k}`);
+    if (badKey(k)) fail(i, op, `${what} can't have a key named ${k}`);
   }
 }
 
@@ -491,7 +498,7 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
 
 export function prevValues(item, set) {
   const prev = {};
-  for (const k of Object.keys(set || {})) prev[k] = k in item ? clone(item[k]) : null;
+  for (const k of Object.keys(set || {})) prev[k] = Object.hasOwn(item, k) ? clone(item[k]) : null;
   return prev;
 }
 

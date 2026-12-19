@@ -4,7 +4,8 @@
 // browser meanwhile is kept, and the whole batch lands or none of it does.
 
 import crypto from "node:crypto";
-import { KINDS, SHAPES, SIDES, FILLS, INKS, ordered, pageOfItem, pageTree } from "../viewer/board-ops.js";
+import { KINDS, SHAPES, SIDES, FILLS, INKS, ordered, pageOfItem, pageTree, normalize } from "../viewer/board-ops.js";
+import { dict } from "../viewer/own.js";
 import { describeRefs, storeRefs, mapItemWords, cleanName, DELETED } from "../viewer/page-refs.js";
 import { boxOf, defaultSize, freeSpot, arrange, flow, sectionAt } from "../viewer/board-geom.js";
 
@@ -28,7 +29,7 @@ const end = {
   anyOf: [{ type: "string" }, { type: "object" }],
 };
 
-const itemFields = {
+const itemFields = dict({
   ref: str("Your own name for this item in this call, so connectors and section can point at it before it has an id."),
   kind: { type: "string", enum: KINDS, description: "sticky, text, shape, section, connector, stroke, sticker, image, table, video or pagecard (a card that opens a page: give target)." },
   target: str("A pagecard: the id of the page it opens. It shows a small picture of that page, its name and its parent."),
@@ -67,7 +68,7 @@ const itemFields = {
   tool: { type: "string", enum: ["pen", "marker", "highlighter"], description: "A stroke's pen." },
   width: num("A stroke's or connector's line width."),
   locked: { type: "boolean" },
-};
+});
 
 export const BOARD_TOOLS = [
   {
@@ -118,7 +119,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     if (a.type !== "whiteboard") throw new ToolError(`${aid} is a ${a.type}; this tool works on whiteboards`);
     if (write && a.readOnly) throw new ToolError(`${aid} is read-only; duplicate_artifact makes an editable copy`);
     const r = await client.call("GET", `/api/artifacts/${enc(aid)}/board`);
-    return { a, b: r.board };
+    return { a, b: normalize(r.board) };
   }
   const send = (aid, ops) => client.call("POST", `/api/artifacts/${enc(aid)}/board/ops`, { ops, client: "mcp", as: "agent", name: agent() || "Agent" });
 

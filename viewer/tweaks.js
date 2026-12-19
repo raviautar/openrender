@@ -110,3 +110,43 @@ export function cssOf(tweaks, values = {}) {
   }
   return { vars, attrs };
 }
+
+// What the person turns the tweaks to, on its way to the server: a moment after the last turn, the newest of each, again
+// while the server can't be reached, and at once when the page goes. say(message): told once while it can't be saved.
+export function tweakSaver({ url, client, say, wait = 250, again = 3000, patience = 20000 }) {
+  let next = null, going = null, timer = null, told = false;
+  const over = (a, b) => (!a || b.reset ? b : { ...a, values: { ...a.values, ...b.values } });
+  const put = (body, more = {}) => fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, client }), ...(typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(patience) } : {}), ...more });
+  async function send() {
+    clearTimeout(timer);
+    if (going || !next) return;
+    going = next;
+    next = null;
+    let left = null, why = "";
+    try {
+      const res = await put(going), j = await res.json().catch(() => null);
+      if (res.ok) told = false;
+      else if (res.status < 500) say(`Not saved: ${j?.error || res.statusText}`);
+      else { left = going; why = j?.error || res.statusText; }
+    } catch { left = going; why = "OpenRender can't be reached"; }
+    going = null;
+    if (left) {
+      next = next ? over(left, next) : left;
+      if (!told) { told = true; say(`Not saved yet: ${why}. Trying again.`); }
+    }
+    if (next) timer = setTimeout(send, left ? again : wait);
+  }
+  function save(body) {
+    body = { ...(body.reset ? { reset: true } : {}), values: body.values || {} };
+    next = next ? over(next, body) : body;
+    if (going) return;
+    clearTimeout(timer);
+    timer = setTimeout(send, body.reset ? 0 : wait);
+  }
+  function leave() {
+    const body = going && next ? over(going, next) : going || next;
+    clearTimeout(timer);
+    if (body) put(body, { keepalive: true }).catch(() => {});
+  }
+  return { save, leave };
+}

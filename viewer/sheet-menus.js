@@ -1030,7 +1030,7 @@ export function createMenus(X) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       { label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() },
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
-      ...(H.turnItems?.({ before: () => X.settled?.() }) || []),
+      ...(H.turnItems?.({ before: async () => { if (G.editing && !X.commitEdit()) return false; return X.settled(); } }) || []),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
         // Copy link and Open chat sit here, as in a doc's, a dashboard's and a design system's ···
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(A.id)}`).then(() => toast("Link copied")) },

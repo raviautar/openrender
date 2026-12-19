@@ -79,7 +79,7 @@ test("dropped on an artboard it goes inside it, beside them onto the design; eac
       assert.equal(D.selected.length, 2);
       const next = applyOps(canvas, ops).canvas;
       assert.deepEqual(Object.values(next.notes).map((n) => [n.kind, n.w, n.h, n.y]), [["image", 600, 300, 150], ["image", 600, 300, 150]]);
-      assert.deepEqual(applyOps(next, invertOps(canvas, ops)).canvas.notes, {});
+      assert.deepEqual({ ...applyOps(next, invertOps(canvas, ops)).canvas.notes }, {});
 
       globalThis.broken = true;
       await pics.add([file("notes.txt", Buffer.from("hello"))], { x: 700, y: 300 });

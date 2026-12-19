@@ -15,6 +15,7 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
+import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
@@ -346,7 +347,7 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- data: the frame asks, the server runs the source
 
-  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = n in f.vals ? f.vals[n] : f.docs.params?.[n] ?? null; return o; };
+  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = Object.hasOwn(f.vals, n) ? f.vals[n] : own(f.docs.params, n) ?? null; return o; };
   const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
@@ -626,6 +627,11 @@ export async function startDash(A, ctx = {}) {
     pencilBusy++;
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
+  }
+  // Are the words written with the pencil saved? Waits for them, 5 s at most.
+  async function pencilSaved() {
+    await Promise.race([pencilQ, new Promise((r) => setTimeout(r, 5000))]);
+    return !pencilBusy && !S.unsaved;
   }
   async function putWords(f, edits) {
     // with the ones that couldn't be saved before
@@ -1021,7 +1027,7 @@ export async function startDash(A, ctx = {}) {
     if (names.length) {
       lines.push(`<div class="dx-gh sub">Filters</div>`);
       for (const n of names) {
-        const v = n in S.setVals ? S.setVals[n] : S.docs.params?.[n];
+        const v = Object.hasOwn(S.setVals, n) ? S.setVals[n] : own(S.docs.params, n);
         const rule = src.rules?.[n];
         lines.push(`<div class="dx-kv"><span>${esc(n)}</span><code>${esc(JSON.stringify(v ?? null))}</code>${rule ? `<em>${esc(ruleText(rule))}</em>` : `<em class="dx-muted">no rule</em>`}</div>`);
       }
@@ -1543,7 +1549,7 @@ export async function startDash(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
-      ...(Hh.turnItems?.({ info: Hh.info, params: () => S.setVals }) || []),
+      ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [

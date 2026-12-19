@@ -136,3 +136,17 @@ test("turn into: only what can be made, in words that say what can", async () =>
   assert.throws(() => T.turnInto(empty, "doc"), (e) => e.status === 400 && /no slides/.test(e.message));
   assert.throws(() => T.turnInto("nope", "doc"), (e) => e.status === 404);
 });
+
+test("the same request again gives the same render, at the same moment or later, and a new one once the deck was changed", async () => {
+  const ask = (mid, to = "doc") => call("POST", `/api/artifacts/${deckId}/turn-into`, { to, ...(mid ? { mid } : {}) });
+  const [a, b] = await Promise.all([ask("turn-00001"), ask("turn-00001")]);
+  assert.equal(a.id, b.id);
+  assert.equal((await ask("turn-00001")).id, a.id);
+  assert.notEqual((await ask("turn-00002")).id, a.id);
+  assert.notEqual((await ask()).id, (await ask()).id);
+  await new Promise((r) => setTimeout(r, 5));
+  await call("POST", `/api/artifacts/${deckId}/deck/ops`, { ops: [{ op: "slide.update", slide: "s1", notes: "New words" }] });
+  const c = await ask("turn-00001");
+  assert.notEqual(c.id, a.id);
+  assert.match(srv.app.docs.readTab(c.id, srv.app.docs.info(c.id).tabs[0].id).markdown, /New words/);
+});

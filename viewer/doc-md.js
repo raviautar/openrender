@@ -32,6 +32,8 @@
 // raw is the block's own Markdown as it was read; it is written back as it was while the block is unchanged, so an
 // agent's text keeps its shape. serializeDoc(parseDoc(serializeDoc(x))) === serializeDoc(x).
 
+import { dict } from "./own.js";
+
 export const ATOM = "\uFFFC";
 export const TEXT_TYPES = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "bullet", "number", "check", "toggle", "quote", "callout", "footnote"];
 export const LIST_TYPES = ["bullet", "number", "check"];
@@ -1468,12 +1470,12 @@ export function prettyDate(v) {
 }
 
 // Named colours of the text bar, and any CSS colour as it is.
-export const COLORS = {
+export const COLORS = dict({
   gray: "#6b7280", red: "#c0392b", orange: "#c2620a", yellow: "#a17c00", green: "#1e8a4c", blue: "#2a5bd7", purple: "#7a3fd1", pink: "#c03a83",
-};
-export const HIGHLIGHTS = {
+});
+export const HIGHLIGHTS = dict({
   gray: "#e9ebef", red: "#fde2e1", orange: "#fde9d4", yellow: "#fff3b0", green: "#dcf3e4", blue: "#dfe9ff", purple: "#ece2fd", pink: "#fbe0ef",
-};
+});
 export function cssColor(c, bg = false) {
   const v = String(c || "");
   const named = (bg ? HIGHLIGHTS : COLORS)[v] || (bg ? COLORS : HIGHLIGHTS)[v] && (bg ? HIGHLIGHTS[v] : COLORS[v]);

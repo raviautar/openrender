@@ -76,7 +76,7 @@ async function open(id, { storage = memoryStorage(), session = memoryStorage(), 
 const sticky = (text = "", x = 0) => ({ kind: "sticky", page: "p1", x, y: 0, w: 180, h: 180, text });
 const add = (id, text, x) => [{ op: "item.add", id, item: sticky(text, x) }];
 const set = (id, s) => [{ op: "item.update", id, set: s }];
-async function agrees(page, id) { await page.saved(); const b = await board(id); assert.deepEqual(page.S.data.items, b.items); assert.deepEqual(page.S.data.order, b.order); assert.deepEqual(page.S.server, page.S.data); return b; }
+async function agrees(page, id) { await page.saved(); const b = await board(id); assert.deepEqual({ ...page.S.data.items }, b.items); assert.deepEqual(page.S.data.order, b.order); assert.deepEqual(page.S.server, page.S.data); return b; }
 
 test("a sticky made and written while the server is away stays on the board, can be undone, and is saved when it is back", async () => {
   net.mode = "pass";

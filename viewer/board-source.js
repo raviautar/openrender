@@ -26,6 +26,7 @@
 //   outerOf(text, path) -> the element's text, as the file has it
 
 import { safeHref, runsScript } from "./links.js";
+import { own } from "./own.js";
 
 export class ChangeError extends Error {}
 
@@ -172,7 +173,7 @@ export function decode(v) {
       const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
     }
-    return ENT[e.toLowerCase()] ?? m;
+    return own(ENT, e.toLowerCase()) ?? m;
   });
 }
 const escText = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
@@ -652,4 +653,16 @@ export function boardWords(text) {
   };
   walk(bodyOf(root), []);
   return out;
+}
+
+// Two changes made from the same text, in different places, as one; null when they touch.
+export function bothChanges(from, a, b) {
+  const part = (t) => {
+    let i = 0, j = 0;
+    while (i < from.length && i < t.length && from[i] === t[i]) i++;
+    while (j < from.length - i && j < t.length - i && from[from.length - 1 - j] === t[t.length - 1 - j]) j++;
+    return { at: i, end: from.length - j, put: t.slice(i, t.length - j) };
+  };
+  const [x, y] = [part(a), part(b)].sort((p, q) => p.at - q.at || p.end - q.end);
+  return x.end < y.at ? from.slice(0, x.at) + x.put + from.slice(x.end, y.at) + y.put + from.slice(y.end) : null;
 }

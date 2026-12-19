@@ -1,35 +1,50 @@
-// OpenRender: edits on their way to the server, kept until it has them. The sheet, whiteboard and deck pages share it.
+// OpenRender: edits on their way to the server, kept until it has them. The design, sheet, whiteboard and deck pages share it.
 //
-// An edit is a batch {id, ops}, sent in order. When the server can't be reached, hangs or breaks (no answer, a 5xx),
-// the batch stays at the head of the queue and is sent again: after 1 s, then up to every 15 s, at once when the
-// browser is back online or the page is looked at again. Only a plain no (a 4xx) takes it off the queue. The same id
-// goes along each time, so a batch the server did apply before its answer was lost is not applied twice
+// An edit is a batch {id, ops}, sent in order, several in one request where the page lets them (together). When the
+// server can't be reached, hangs or breaks (no answer, a 5xx), the request stays at the head of the queue and is sent
+// again: after 1 s, then up to every 15 s, at once when the browser is back online or the page is looked at again. The
+// same id goes along each time, so one the server did apply before its answer was lost is not applied twice
 // (lib/batches.mjs).
 //
-// Leaving the page: leave() sends what is left in a request that outlives it, and keeps a copy in this browser's
-// storage; recover() on the next visit sends what never arrived.
+// What takes a batch off the queue: it is saved; the server says no (a 4xx); or it fails time after time while the
+// server does save other things (check()), so it is the edit that is at fault and not the server. The person is told
+// of the last two, and what comes after it goes on.
 //
-//   const q = createSaveQueue({url, client, storeKey, onSaved(answer, batches), onRefused(message, batches), onState(state)});
+// Leaving the page: leave() sends what is left in a request that outlives it, and keeps a copy in this browser's
+// storage; recover() on the next visit sends what never arrived. While the server can't be reached the copy is kept too,
+// so a browser that crashes loses nothing.
+//
+//   const q = createSaveQueue({url, client, storeKey, onSaved(answer, batches), onRefused(message, batches, {gaveUp, status}), onState(state)});
 //   q.add(ops, meta) -> batch {id, ops, meta, done: a promise of the answer, or null when refused}
-//   state: {state: "idle" | "saving" | "waiting", offline?, message?}
+//   state: {state: "idle" | "saving" | "waiting", offline?, message?, unkept?: true when this browser can't keep a copy,
+//          refused?: with idle, how many were refused since it was idle last}
 
 const MAX_TOGETHER = 200;            // batches in one request, where the page lets them go together
+const MAX_BYTES = 1024 * 1024;       // and how big it gets
 const KEEPALIVE_BYTES = 60 * 1024;   // a browser lets a request outlive its page up to 64 KB
 const FOREVER = 2 ** 31 - 1;         // the longest a timer runs
+const LATER = [401, 408, 425, 429];  // signed out, too slow, too many at once: the edit itself is fine
+// How often an edit may fail while the server saves other things, before it is given up: an answer that says what went
+// wrong is the server failing on this edit; a proxy's error or no answer can be a bad connection.
+const FAILS_SAID = 3, FAILS_UNSAID = 8;
 // A request of several batches, refused: each by itself.
-export function partsOf({ ops, parts }) { let i = 0; return parts.map((p) => ({ id: p.id, ops: ops.slice(i, (i += p.n)) })); }
+export function partsOf({ ops, parts, on }) { let i = 0; return parts.map((p) => ({ id: p.id, ops: ops.slice(i, (i += p.n)), ...(on ? { on } : {}) })); }
 const newId = () => "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+const safely = async (fn, ...a) => { try { await fn(...a); } catch (e) { console.error(e); } };
 
 export function createSaveQueue({
   url, client, storeKey = null, together = false, body = () => ({}),
+  on = () => null,           // what an edit made now is made on (viewer/sheet-follow.js); goes along with it
+  amend = async () => null,  // (message, batch): a batch the server said no to, as ops it may take, or null
   onSaved = () => {}, onRefused = () => {}, onState = () => {},
   fetch: send = (...a) => globalThis.fetch(...a), storage = null, online = () => globalThis.navigator?.onLine !== false,
+  openNow = openPages,       // what the pages open now keep: theirs, not left by anyone
   again = [],                // more statuses that mean "later", not "no" (409: the file is being written)
-  timeout = (bytes, tries) => (20000 + bytes / 20) * (1 + tries), wait = (tries) => Math.min(15000, 1000 * 2 ** (tries - 1)),
+  timeout = (bytes, tries) => (20000 + bytes / 20) * (1 + Math.min(tries, 5)), wait = (tries) => Math.min(15000, 1000 * 2 ** (tries - 1)),
 }) {
-  const queue = [];          // batches not yet saved; the first head.length of them are the request under way
-  let head = null;           // {id, batches}: what goes next, the same each time it is tried
-  let busy = false, tries = 0, timer = null, kept = false, stopped = false, typing = null;
+  const queue = [];          // batches not yet saved, oldest first. b.unit: the request it went out with, or goes next
+  let busy = null;           // the try under way: {since, ctl}
+  let tries = 0, fails = 0, refused = 0, timer = null, kept = false, unkept = false, stopped = false, typing = null, at = 0, keepTimer = null;
   let state = { state: "idle" };
   const store = () => { try { return storage || globalThis.localStorage || null; } catch { return null; } };
   const slot = storeKey && `${storeKey}:${client}`;
@@ -37,7 +52,7 @@ export function createSaveQueue({
   function setState(s) {
     const was = state;
     state = s;
-    if (was.state !== s.state || was.message !== s.message || was.offline !== s.offline) onState(s, was);
+    if (was.state !== s.state || was.message !== s.message || was.offline !== s.offline || was.unkept !== s.unkept) safely(onState, s, was);
   }
 
   function batch(id, ops, meta, more) {
@@ -46,166 +61,263 @@ export function createSaveQueue({
     return b;
   }
   function add(ops, meta = {}, id = newId()) {
-    const b = batch(id, ops, meta);
+    const made = on();
+    const b = batch(id, ops, meta, { bytes: JSON.stringify(ops).length, ...(made ? { on: made } : {}) });
     queue.push(b);
     if (state.state === "idle") setState({ state: "saving" });
+    else if (state.state === "waiting") keepSoon();
     queueMicrotask(flush);
     return b;
   }
 
-  function takeHead() {
-    if (head) return head;
-    if (!queue.length) return null;
-    let n = 1;
-    while (together && !queue[0].alone && n < queue.length && n < MAX_TOGETHER && !queue[n].alone) n++;
-    const batches = queue.slice(0, n);
-    head = { id: batches.length === 1 ? batches[0].id : newId(), batches };
-    return head;
-  }
+  // ---------- requests: a unit is the batches that go in one, {id, batches, sent}. Once sent it stays as it is: the
+  // server knows its id, and could not tell it had a batch that comes again in another one.
 
-  // One try -> {answer} | {refused: message} | {failed: message}
-  async function attempt(h) {
-    const text = JSON.stringify({ ops: h.batches.flatMap((b) => b.ops), batch: h.id, client, ...body() });
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), Math.min(FOREVER, timeout(text.length, tries)));
+  const same = (a, b) => JSON.stringify(a.on ?? null) === JSON.stringify(b.on ?? null);
+  function group() {
+    const out = [];
+    for (let i = 0; i < queue.length;) {
+      const b = queue[i];
+      if (b.unit?.sent) { out.push(b.unit); i += b.unit.batches.length; continue; }
+      let n = 1, bytes = b.bytes || 0;
+      if (together && !b.alone) while (n < MAX_TOGETHER && i + n < queue.length && !queue[i + n].unit?.sent && !queue[i + n].alone && same(b, queue[i + n]) && (bytes += queue[i + n].bytes || 0) < MAX_BYTES) n++;
+      const batches = queue.slice(i, i + n), was = b.unit;
+      const unit = was && was.batches.length === n ? was : { id: n === 1 ? b.id : newId(), batches, sent: false };
+      for (const x of batches) x.unit = unit;
+      out.push(unit);
+      i += n;
+    }
+    return out;
+  }
+  const unitOf = ({ id, batches }) => ({
+    id, ops: batches.length === 1 ? batches[0].ops : batches.flatMap((b) => b.ops), ...(batches[0].on ? { on: batches[0].on } : {}),
+    ...(batches.length > 1 ? { parts: batches.map((b) => ({ id: b.id, n: b.ops.length })) } : batches[0].parts ? { parts: batches[0].parts } : {}),
+  });
+
+  // One request -> {answer} | {refused: message} | {failed: message, said?: the server's own words, later?: not the edit's doing}
+  async function ask(text, ms, ctl = new AbortController()) {
+    const t = setTimeout(() => ctl.abort(), Math.min(FOREVER, ms));
     try {
       const res = await send(url, { method: "POST", headers: { "content-type": "application/json" }, body: text, signal: ctl.signal });
       const j = await res.json().catch(() => null);
       if (res.ok && j) return { answer: j };
-      const message = j?.error || `${res.status} ${res.statusText || ""}`.trim();
-      // Signed out, too many at once, a slow request, others saving at that moment (again): the edit itself is fine, so it waits.
-      if (res.ok || res.status >= 500 || j?.again || [401, 408, 425, 429, ...again].includes(res.status)) return { failed: message, said: !!j?.error };
-      // Not there: it may be a render of an account that isn't the one signed in now.
-      if (res.status === 404 && /^no artifact /.test(message)) return { failed: "this render can't be opened right now", said: true };
-      return { refused: message };
+      const message = j?.error || `${res.status} ${res.statusText || ""}`.trim(), later = !!j?.again || [...LATER, ...again].includes(res.status);
+      // In the trash, or another person is signed in now: it may be there again later.
+      if (res.status === 404 && (j?.gone || /^no artifact /.test(message))) return { failed: "this render can't be opened right now, it may be in the trash", said: true, later: true };
+      if (res.ok || res.status >= 500 || later) return { failed: message, said: !!j?.error, later };
+      return { refused: message, status: res.status };
     } catch (e) {
       return { failed: e?.name === "AbortError" ? "it did not answer in time" : e?.message || "no connection" };
     } finally { clearTimeout(t); }
   }
+  // left: a copy of it is kept, which may come again much later.
+  function attempt(u, { left = kept, ctl } = {}) {
+    const { id, ops, on: made, parts } = u;
+    const text = JSON.stringify({ ops, batch: id, client, ...(parts ? { joined: true } : {}), ...(made ? { on: made } : {}), ...(left ? { left: true } : {}), ...body() });
+    return ask(text, timeout(text.length, tries), ctl);
+  }
+  // Does the server save anything now? It writes as it would for an edit, and changes nothing.
+  const check = async () => !!(await ask(JSON.stringify({ batches: [], client }), timeout(0, 0))).answer;
 
   async function flush() {
     if (busy || stopped) return;
-    const h = takeHead();
-    if (!h) { setState({ state: "idle" }); return; }
+    const [u] = group();
+    if (!u) { setState({ state: "idle", refused }); refused = 0; return; }
     clearTimeout(timer);
     timer = null;
-    busy = true;
-    const r = await attempt(h);
-    busy = false;
+    const me = busy = { since: performance.now(), ctl: new AbortController(), soon: false };
+    let r;
+    try {
+      if (!u.sent && (kept || keepTimer)) write();      // the copy knows it by the id it goes by
+      u.sent = true;
+      r = await attempt(unitOf(u), { ctl: me.ctl });
+      if (r.failed != null && !r.later && tries >= 2 && online()) {
+        fails = await check() ? fails + 1 : 0;
+        if (fails >= (r.said ? FAILS_SAID : FAILS_UNSAID)) r = { refused: r.said ? r.failed : `the server can't take it in (${r.failed})`, gaveUp: true };
+      }
+    } catch (e) { console.error(e); r = { failed: e.message }; }
+    if (r.failed != null || stopped) busy = null;
+    if (stopped) return;
     if (r.failed != null) {
       tries++;
-      setState({ state: "waiting", offline: !online(), message: r.said ? r.failed : null });
-      timer = setTimeout(flush, wait(tries));
+      write();
+      setState({ state: "waiting", offline: !online(), message: r.said ? r.failed : null, unkept });
+      timer = setTimeout(flush, me.soon ? 0 : wait(tries));
       return;
     }
-    tries = 0;
-    head = null;
-    if (r.refused != null && h.batches.length > 1) {
+    tries = fails = 0;
+    const [b] = u.batches;
+    // Still the one under way while it is amended: an edit made meanwhile would send it again as it was.
+    let ops = null;
+    if (r.refused != null && u.batches.length === 1 && !b.parts) await safely(async () => { ops = await amend(r.refused, b); });
+    busy = null;
+    if (stopped) return;
+    if (r.refused != null && u.batches.length > 1) {
       // One of them is at fault: each goes by itself, so the others are saved.
-      for (const b of h.batches) b.alone = true;
-    } else if (r.refused != null && h.batches[0].parts) {
-      const was = h.batches[0], list = partsOf(was).map((p) => batch(p.id, p.ops, was.meta, { alone: true }));
+      for (const x of u.batches) { x.unit = null; x.alone = true; }
+    } else if (r.refused != null && b.parts) {
+      const list = partsOf(b).map((p) => batch(p.id, p.ops, b.meta, { alone: true, ...(p.on ? { on: p.on } : {}) }));
       queue.splice(0, 1, ...list);
-      Promise.all(list.map((b) => b.done)).then((all) => was.settle(all.find(Boolean) || null));
+      Promise.all(list.map((x) => x.done)).then((all) => b.settle(all.find(Boolean) || null));
     } else {
-      queue.splice(0, h.batches.length);
-      if (kept) write();
-      for (const b of h.batches) b.settle(r.answer || null);
-      if (r.refused != null) await onRefused(r.refused, h.batches); else await onSaved(r.answer, h.batches);
+      if (ops) {
+        Object.assign(b, { ops, id: newId(), unit: null, bytes: JSON.stringify(ops).length });
+        if (kept) write();
+      } else {
+        queue.splice(0, u.batches.length);
+        if (kept) write();
+        for (const x of u.batches) x.settle(r.answer || null);
+        if (r.refused != null) refused++;
+        if (r.refused != null) await safely(onRefused, r.refused, u.batches, { gaveUp: !!r.gaveUp, status: r.status || 500 }); else await safely(onSaved, r.answer, u.batches);
+      }
     }
     if (queue.length) setState({ state: "saving" });
     flush();
   }
-  // Try now, not when the timer says.
-  function kick() { if (queue.length && !busy) { tries = Math.min(tries, 1); flush(); } }
-
-  // What is not saved yet, as requests {id, ops}: the one under way keeps its id, and says which batches it joins (parts:
-  // [{id, n: how many of the ops}]), for when it is refused.
-  const unit = (b) => ({ id: b.id, ops: b.ops, ...(b.parts ? { parts: b.parts } : {}) });
-  function units() {
-    const n = head ? head.batches.length : 0;
-    return [...(n > 1 ? [{ id: head.id, ops: head.batches.flatMap((b) => b.ops), parts: head.batches.map((b) => ({ id: b.id, n: b.ops.length })) }] : []), ...queue.slice(n > 1 ? n : 0).map(unit)];
+  // Try now, not when the timer says. A try that has had no answer for a while is given up for a new one. asked: the
+  // person did, so they hear it when it fails again.
+  function kick({ asked = false } = {}) {
+    if (!queue.length) return;
+    if (asked) setState({ state: "saving" });
+    if (busy) { if (performance.now() - busy.since > 5000) { busy.soon = true; busy.ctl.abort(); } return; }
+    tries = Math.min(tries, 1);
+    flush();
   }
-  // Sent or kept under its own id, a batch goes by that id from then on: joined with others under a new one, the server
-  // could not tell that it had it already.
-  const ownIds = () => { for (const b of queue) b.alone = true; };
+
+  // ---------- the copy in this browser
+
   // draft: ops for what is being typed right now, so they are not lost with a page that is closed while it's away.
   // It stays in what is kept until the next keep, also when the batches before it are saved meanwhile.
   function keep(draft = null) {
-    typing = draft?.length ? { id: newId(), ops: draft } : null;
+    const made = draft?.length ? on() : null;
+    typing = draft?.length ? { id: newId(), ops: draft, ...(made ? { on: made } : {}) } : null;
     write();
   }
+  // Waits until all of it is saved, ms at most -> is it?
+  async function settled(ms = 5000) {
+    let t;
+    if (queue.length) { kick(); await Promise.race([Promise.all(queue.map((b) => b.done)), new Promise((r) => { t = setTimeout(r, ms); })]); clearTimeout(t); }
+    return !queue.length;
+  }
+  const keepSoon = () => { if (slot && !keepTimer) keepTimer = setTimeout(write, 300); };
   function write() {
-    if (!slot) return;
-    const list = [...units(), ...(typing ? [typing] : [])];
-    ownIds();
-    try {
-      if (list.length) { store()?.setItem(slot, JSON.stringify({ at: Date.now(), batches: list })); kept = true; }
-      else { store()?.removeItem(slot); kept = false; }
-    } catch { /* storage full or not allowed: the queue lives as long as the page */ }
+    clearTimeout(keepTimer);
+    keepTimer = null;
+    if (!slot) { unkept = queue.length > 0; return; }
+    const units = group(), list = [...units.map(unitOf), ...(typing ? [typing] : [])];
+    // With no way to ask (openPages) another tab can't tell this page is open, and may send what it finds here.
+    if (!globalThis.navigator?.locks && !globalThis.BroadcastChannel) for (const u of units) u.sent = true;
+    at = Math.max(Date.now(), at + 1);
+    kept = false;
+    // As many as fit, from the oldest on: what comes after one that is missing might be about it.
+    for (let n = list.length; n > 0 && !kept; n = n > 1 ? Math.ceil(n / 2) : 0) {
+      try { store().setItem(slot, JSON.stringify({ at, batches: list.slice(0, n) })); kept = true; unkept = n < list.length; } catch { unkept = true; }
+    }
+    if (!kept) { if (!list.length) unkept = false; try { store()?.removeItem(slot); } catch {} }
   }
   function leave() {
-    const list = units();
+    clearTimeout(keepTimer);
+    const units = group();
     keep();
+    const list = [];
+    let bytes = 200;
+    for (const u of units) {
+      const x = unitOf(u), n = JSON.stringify(x).length + 1;
+      if ((bytes += n) > KEEPALIVE_BYTES) break;
+      list.push(x);
+      u.sent = true;
+    }
     if (!list.length) return;
-    ownIds();
-    const text = JSON.stringify({ batches: list, client, ...body() });
-    if (text.length > KEEPALIVE_BYTES) return;
-    try { Promise.resolve(send(url, { method: "POST", headers: { "content-type": "application/json" }, body: text, keepalive: true })).catch(() => {}); } catch {}
+    try { Promise.resolve(send(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ batches: list, client, ...body() }), keepalive: true })).catch(() => {}); } catch {}
   }
   // Would closing the page now lose the sending of something (it is kept in this browser all the same)?
-  const atRisk = () => queue.length > 0 && (state.state === "waiting" || JSON.stringify(units()).length > KEEPALIVE_BYTES);
+  const atRisk = () => queue.length > 0 && (state.state === "waiting" || queue.reduce((n, b) => n + (b.bytes || 0), 0) > KEEPALIVE_BYTES - 2000);
 
-  // What an earlier visit could not send -> {saved, refused: [message], waiting: [batch]}. The waiting ones are in the
-  // queue again (the server can't be reached now either), for the page to show on top of what it read.
+  // What an earlier visit could not send -> {saved, refused: [message], refusedOps: [ops], answers, waiting: [batch]}. The
+  // waiting ones are in the queue again (the server can't be reached now either), for the page to show on top of what it read.
   async function recover() {
-    const out = { saved: 0, refused: [], waiting: [] };
+    const out = { saved: 0, refused: [], refusedOps: [], answers: [], waiting: [] };
     const st = store();
     if (!st || !storeKey) return out;
-    const keys = [];
-    for (let i = 0; i < st.length; i++) if (st.key(i)?.startsWith(storeKey + ":")) keys.push(st.key(i));
-    // Nothing kept: nothing to wait for. (The browser that takes a board's picture never gets an answer about the pages
-    // open, and its picture came out with no items on it.)
-    if (!keys.length) return out;
-    const found = [], open = await openPages();
-    for (const k of keys) {
-      if (open.has(k)) continue;
-      try { const v = JSON.parse(st.getItem(k)); if (Array.isArray(v?.batches)) found.push({ k, ...v }); } catch {}
-    }
+    const found = [], names = [];
+    try {
+      for (let i = 0; i < st.length; i++) { const k = st.key(i); if (k?.startsWith(storeKey + ":") && k !== slot) names.push(k); }
+      // Nothing kept: nothing to wait for. (The browser that takes a board's picture never gets an answer about the pages open.)
+      const open = names.length ? await openNow() : null;
+      for (const k of names) {
+        if (open.has(k)) continue;
+        try { const v = JSON.parse(st.getItem(k)); if (Array.isArray(v?.batches)) found.push({ k, at: Number(v.at) || 0, batches: v.batches.filter((b) => b && Array.isArray(b.ops)) }); } catch {}
+      }
+    } catch { return out; }
+    // What is kept from now on comes after it, whatever the clock says.
     found.sort((a, b) => a.at - b.at);
+    at = found.at(-1)?.at || 0;
+    // A page that took these over and was closed right then left them twice: what it made of them is the newer.
+    const seen = new Set();
+    for (const f of found.slice().reverse()) { f.batches = f.batches.filter((b) => !seen.has(b.id)); for (const b of f.batches) seen.add(b.id); }
+    // Too big to take in: the server never heard of it, and the page has to put right what comes after it (onRefused).
     for (const f of found) {
       const list = [...f.batches];
       while (list.length) {
         const u = list.shift();
-        const r = out.waiting.length ? { failed: "" } : await attempt({ id: u.id, batches: [u] });
-        if (r.answer) { if (!r.answer.repeated) out.saved++; }
-        else if (r.refused != null) { if (u.parts) list.unshift(...partsOf(u)); else out.refused.push(r.refused); }
-        else { const b = batch(u.id, u.ops, { recovered: true }, { alone: true, ...(u.parts ? { parts: u.parts } : {}) }); queue.push(b); out.waiting.push(b); }
+        const r = out.waiting.length ? { failed: "" } : await attempt(u, { left: true });
+        if (r.answer) { if (!r.answer.repeated) { out.saved++; out.answers.push(r.answer); } }
+        else if (r.refused != null && r.status !== 413) { if (u.parts) list.unshift(...partsOf(u)); else { out.refused.push(r.refused); out.refusedOps.push(u.ops); } }
+        else { const b = batch(u.id, u.ops, { recovered: true }, { alone: true, bytes: JSON.stringify(u.ops).length, ...(u.on ? { on: u.on } : {}), ...(u.parts ? { parts: u.parts } : {}) }); queue.push(b); out.waiting.push(b); }
       }
-      try { st.removeItem(f.k); } catch {}
     }
-    if (out.waiting.length) { keep(); tries = 1; setState({ state: "waiting", offline: !online(), message: null }); timer = setTimeout(flush, wait(1)); }
+    if (out.waiting.length) write();
+    for (const f of found) try { st.removeItem(f.k); } catch {}
+    if (out.waiting.length) {
+      if (unkept) write();        // there is room now
+      tries = 1;
+      setState({ state: "waiting", offline: !online(), message: null, unkept });
+      timer = setTimeout(flush, wait(1));
+    }
     return out;
   }
 
   return {
-    slot, add, kick, leave, keep, recover, atRisk, flush,
+    slot, add, kick, settled, leave, keep, recover, atRisk, flush,
     get size() { return queue.length; }, get state() { return state; },
     get pending() { return queue; },
-    stop() { stopped = true; clearTimeout(timer); },
+    stop() { stopped = true; clearTimeout(timer); clearTimeout(keepTimer); },
   };
 }
 
 // The pages open now, by what they keep: each holds a lock of that name while it is open, so what it keeps is its own.
+// Where there are no locks (an old browser, a page not over https) each one open is asked, and answers.
+const ASKING = "oa-open-pages";
 async function openPages() {
-  try { return new Set((await navigator.locks.query()).held.map((l) => l.name)); } catch { return new Set(); }
+  try { if (navigator.locks) return new Set((await navigator.locks.query()).held.map((l) => l.name)); } catch { return new Set(); }
+  const out = new Set();
+  try {
+    const ch = new BroadcastChannel(ASKING);
+    ch.onmessage = (e) => { if (typeof e.data?.open === "string") out.add(e.data.open); };
+    ch.postMessage({ who: true });
+    await new Promise((r) => setTimeout(r, 200));
+    ch.close();
+  } catch {}
+  return out;
+}
+function sayOpen(slot) {
+  try {
+    const ch = new BroadcastChannel(ASKING);
+    ch.onmessage = (e) => { if (e.data?.who) ch.postMessage({ open: slot }); };
+    ch.unref?.();
+    return () => ch.close();
+  } catch { return null; }
 }
 
 // The queue on a page: sent again when the browser is back online or the page is looked at, kept when the page goes.
 // before(): puts what is still being typed in the queue. draft(): the same as ops, with the typing left open, or null.
 export function bindSaveQueue(q, { before = () => {}, draft = () => null } = {}) {
   let release = null;
-  const hold = () => { if (!release && q.slot) try { navigator.locks?.request(q.slot, () => new Promise((r) => { release = r; })).catch(() => {}); } catch {} };
+  const hold = () => {
+    if (release || !q.slot) return;
+    if (!navigator.locks) { release = sayOpen(q.slot); return; }
+    try { navigator.locks.request(q.slot, () => new Promise((r) => { release = r; })).catch(() => {}); } catch {}
+  };
   hold();
   addEventListener("online", () => q.kick());
   addEventListener("pageshow", (e) => { if (e.persisted) { hold(); q.keep(); q.kick(); } });
@@ -220,15 +332,18 @@ export function bindSaveQueue(q, { before = () => {}, draft = () => null } = {})
 // Says in a toast that edits wait, until they are saved. toast: ui.js's.
 export function saveNotice(toast, q) {
   let t = null;
-  const say = (s) => (s.message ? `Not saved yet: ${s.message}. Your changes are kept here and tried again.`
-    : s.offline ? "You're offline. Your changes are kept here and saved when you're back."
-      : "OpenRender can't be reached. Your changes are kept here and saved when it's back.");
+  const say = (s) => {
+    const stay = s.unkept ? " This browser can't keep a copy, so leave this page open." : "";
+    return (s.message ? `Not saved yet: ${s.message}. Your changes are kept here and tried again.`
+      : s.offline ? "You're offline. Your changes are kept here and saved when you're back."
+        : "OpenRender can't be reached. Your changes are kept here and saved when it's back.") + stay;
+  };
   return (s, was) => {
     if (s.state === "waiting") {
       t?.remove();
-      t = toast(say(s), { error: true, ms: FOREVER, action: /signed out/i.test(s.message || "") ? null : { label: "Try now", onClick: () => { t = null; q().kick(); } } });
+      t = toast(say(s), { error: true, ms: FOREVER, action: /signed out/i.test(s.message || "") ? null : { label: "Try now", onClick: () => { t = null; q().kick({ asked: true }); } } });
     } else if (s.state === "idle") {
-      if (t || was?.state === "waiting") toast("Saved. Your changes are all in.");
+      if ((t || was?.state === "waiting") && !s.refused) toast("Saved. Your changes are all in.");
       t?.remove();
       t = null;
     }

@@ -4,6 +4,7 @@
 
 import { makeSeen } from "./seen.mjs";
 import { isStarterPage, replaces } from "../lib/dash-files.mjs";
+import { own } from "../viewer/own.js";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -130,7 +131,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
         for (const [k, x] of drafts) out.push(`- drafts/${k}: ${x.head?.format || x.head?.kind} by ${x.head?.by?.name || "someone"}${x.head?.from ? `, a remix of versions/${x.head.from}` : ""}; ${x.files?.["index.html"] ? `page written (${Object.keys(x.files).map((f) => `drafts/${k}/files/${f}`).join(", ")})` : "no page yet"}${Object.keys(x.datasets || {}).length ? `; its own sources: ${Object.keys(x.datasets).join(", ")}` : ""}${x.params ? "; its own filter defaults" : ""}`, ...behind(k, x.behind));
       }
       if (draft) {
-        const x = d.drafts?.[draft];
+        const x = own(d.drafts, draft);
         if (!x) out.push("", `No draft ${draft}: it was saved, discarded or replaced. Tell the person; they can pick a format in Properties again.`);
         else {
           out.push("", `--- drafts/${draft} (${x.head?.format || x.head?.kind}) ---`, `head: ${JSON.stringify({ ...x.head, base: undefined, merged: undefined })}`);

@@ -204,6 +204,18 @@ test("a pulled canvas takes comments in the overlay folder and stays untouched",
   assert.equal((await ok("GET", `/api/artifacts/${dup.id}/comments`)).threads.length, 0);
 });
 
+test("an item of a whiteboard that was moved and then deleted: its pin stays where it last was", async () => {
+  const b = await ok("POST", "/api/artifacts", { type: "whiteboard", title: "Moved" });
+  const ops = (list) => ok("POST", `/api/artifacts/${b.id}/board/ops`, { ops: list });
+  await ops([{ op: "item.add", id: "st", item: { kind: "sticky", x: 40, y: 40, w: 180, h: 180, text: "Ship" } }]);
+  const t = await ok("POST", `/api/artifacts/${b.id}/comments`, { text: "When?", anchor: { item: "st", x: 10, y: 20, cx: 50, cy: 60 }, page: "p1" });
+  await ops([{ op: "item.update", id: "st", set: { x: 900, y: 700 } }]);
+  const r = await ops([{ op: "item.remove", id: "st" }]);
+  assert.equal("gone" in r, false);
+  const now = (await ok("GET", `/api/artifacts/${b.id}/comments`)).threads.find((x) => x.id === t.id);
+  assert.deepEqual([now.anchor.cx, now.anchor.cy], [910, 720]);
+});
+
 test("a whiteboard takes comments too", async () => {
   const wb = await ok("POST", "/api/artifacts", { type: "whiteboard" });
   const t = await ok("POST", `/api/artifacts/${wb.id}/comments`, { text: "Here", anchor: { x: 120, y: 80 } });

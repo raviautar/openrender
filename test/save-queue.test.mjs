@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { createApp } from "../lib/http.mjs";
 import { openBatches } from "../lib/batches.mjs";
-import { createSaveQueue, saveNotice } from "../viewer/save-queue.js";
+import { createSaveQueue, bindSaveQueue, saveNotice } from "../viewer/save-queue.js";
 import { ROOT, tempDirs, startServer, collectEvents } from "./helpers.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -120,7 +120,7 @@ test("a batch applied before the server stopped is known after it starts again",
     await s.down(); await s.up();
     const again = await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 1 }], batch: "batch-0001" });
     assert.equal(again.body.repeated, true);
-    assert.notEqual(again.body.run, first.body.run);
+    assert.deepEqual([again.body.run, again.body.seq], [first.body.run, first.body.seq]);      // it counts on where it was
     assert.deepEqual(await filled(at), ["A2"]);
   } finally { await s.stop(); }
 });
@@ -140,6 +140,35 @@ test("an edit the server says no to goes; the ones sent with it are saved", asyn
     assert.equal(await bad.done, null);
     assert.deepEqual(await filled(at), ["A1", "A2"]);
   } finally { await s.stop(); }
+});
+
+test("an edit made while a refused one is put right does not send the refused one again as it was", async () => {
+  const sent = [], lost = [];
+  let go;
+  const q = createSaveQueue({
+    url: "/ops", client: "me", together: true, storage: null, ...FAST, onRefused: (m, b) => lost.push(b[0].ops),
+    amend: async (m, b) => { await new Promise((r) => { go = r; }); return b.ops.filter((o) => o !== "gone"); },
+    fetch: async (u, o) => { const b = JSON.parse(o.body), ops = b.batches ? b.batches.flatMap((x) => x.ops) : b.ops; sent.push(ops); return new Response(JSON.stringify(ops.includes("gone") ? { error: "no such note" } : {}), { status: ops.includes("gone") ? 400 : 200 }); },
+  });
+  q.add(["a", "gone", "b"]);
+  await until(() => go);
+  q.add(["c"]);
+  await sleep(50);
+  assert.equal(sent.length, 1);
+  go();
+  await until(() => !q.size);
+  assert.deepEqual([sent.slice(1).flat(), lost], [["a", "b", "c"], []]);
+});
+
+test("waiting until all is saved says whether it is", async () => {
+  let up = false;
+  const q = createSaveQueue({ url: "/ops", client: "me", storage: null, ...FAST, fetch: async () => { if (!up) throw new TypeError("fetch failed"); return new Response("{}"); } });
+  assert.equal(await q.settled(), true);
+  q.add(["a"]);
+  assert.equal(await q.settled(60), false);
+  up = true;
+  assert.equal(await q.settled(), true);
+  assert.equal(q.size, 0);
 });
 
 test("a page that closes sends what it has left and keeps a copy; the next visit sends what never arrived, once", async () => {
@@ -162,7 +191,7 @@ test("a page that closes sends what it has left and keeps a copy; the next visit
     assert.equal(storage.length, 1);
     p.mode = "pass";
     const back = await make("two").recover();
-    assert.deepEqual(back, { saved: 0, refused: [], waiting: [] });
+    assert.deepEqual([back.saved, back.refused, back.waiting], [0, [], []]);
     assert.equal(storage.length, 0);
     assert.deepEqual(await filled(at), ["A1", "A2"]);
     // Closed offline: the next visit has them, and still keeps them while the server can't be reached.
@@ -220,7 +249,7 @@ test("others hear of a write once, with the server's run, and read which rows mo
     const mine = (await heard).filter((e) => e.type === "changed");
     assert.equal(mine.length, 2);
     const now = await get(at);
-    assert.deepEqual(now.moves, [{ seq: 1, client: "x", sheet: "s1", axis: "rows", at: 1, count: 1 }]);
+    assert.deepEqual(now.moves, [{ seq: 1, client: "x", batch: "batch-0003", sheet: "s1", axis: "rows", at: 1, count: 1 }]);
     assert.equal(mine[0].run, now.run);
   } finally { await s.stop(); }
 });
@@ -272,7 +301,7 @@ test("edits a visit left, whose answers were lost, are not joined under a new id
     a.leave();                                  // they get there, and the page never hears
     a.stop();
     const b = s.open("two");
-    assert.equal((await b.recover()).waiting.length, 3);
+    assert.equal((await b.recover()).waiting.length, 2);      // the two that went together come together
     b.add([4]);
     s.state.lose = false;
     b.kick();
@@ -332,7 +361,7 @@ test("what a closing page sent is known as applied after hundreds of other edits
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-batches-"));
   try {
     let n = 0;
-    const once = (b, id, left) => b.once("a", id, () => { n++; return {}; }, () => ({}), left);
+    const once = (b, id, left) => b.once("a", id, () => { n++; return {}; }, () => ({}), { left });
     const b = openBatches({ rootOf: () => dir });
     once(b, "batch-left", true);
     once(b, "batch-sent", false); once(b, "batch-sent", true);      // its answer was lost: the closing page sent it again
@@ -423,4 +452,27 @@ test("an edit of a render the account signed in now can't see waits for the othe
   await until(() => !q.size);
   assert.deepEqual(done, ["saved"]);
   assert.match(states.find((s) => s.state === "waiting").message, /can't be opened right now/);
+});
+
+test("edits that wait go at once when the person comes back to the tab, and are kept when they leave it", async () => {
+  const heard = {}, was = { add: globalThis.addEventListener, doc: globalThis.document };
+  globalThis.addEventListener = (t, fn) => { heard[t] = fn; };
+  globalThis.document = { visibilityState: "visible", addEventListener: globalThis.addEventListener };
+  const storage = memoryStorage(), sent = [];
+  let signedIn = false;
+  const q = createSaveQueue({ url: "/x", client: "c", storeKey: "k", storage, wait: () => 1e6, fetch: async (u, o) => { sent.push(JSON.parse(o.body)); return new Response(JSON.stringify(signedIn ? {} : { error: "You're signed out" }), { status: signedIn ? 200 : 401 }); } });
+  try {
+    bindSaveQueue(q, { draft: () => [{ op: "typing" }] });
+    q.add([{ op: "one" }]);
+    await until(() => q.state.state === "waiting");
+    document.visibilityState = "hidden";
+    heard.visibilitychange();
+    assert.match(storage.getItem(q.slot), /"one"[\s\S]*"typing"/);
+    signedIn = true;
+    document.visibilityState = "visible";
+    heard.visibilitychange();
+    await until(() => !q.size);
+    assert.equal(sent.length, 2);
+    assert.equal(storage.length, 0);
+  } finally { q.stop(); globalThis.addEventListener = was.add; globalThis.document = was.doc; }
 });

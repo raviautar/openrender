@@ -184,7 +184,7 @@ test("a font's name that needs quotes gets them; a style's weight is one number;
     },
     radius: { tokens: [{ name: "r", value: -2 }] }, spacing: { tokens: [{ name: "pull", value: -2 }] },
   });
-  assert.deepEqual(m.type.families, { sans: "\"Source Sans 3\", sans-serif", own: "Inter,sans-serif", end: "Inter, serif" });
+  assert.deepEqual({ ...m.type.families }, { sans: "\"Source Sans 3\", sans-serif", own: "Inter,sans-serif", end: "Inter, serif" });
   assert.match(reasons(m, "type", "half")[0], /in quotes as a whole/);
   assert.match(compileCss(m), /--font-sans: "Source Sans 3", sans-serif;/);
   assert.match(reasons(m, "type", "body").join(" | "), /lineHeight: less than zero.*fontWeight: a style's weight is one number/);

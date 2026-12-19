@@ -2,6 +2,7 @@
 // (lib/design-files.mjs makes them), and importing a file from the New menus, Cmd+K and by dropping it (lib/deck-in.mjs reads PowerPoint).
 
 import { icon, esc, toast } from "./ui.js";
+import { idOf, forget } from "./asked-once.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
 export function leftOut(res) {
@@ -73,15 +74,19 @@ export async function importFile(file, { folder } = {}) {
   if (!file || busy) return;
   if (!canImport(file)) { toast(/\.(ppt|key|odp)$/i.test(file.name) ? "Save it as a PowerPoint file (.pptx) first, then import that" : "Only a PowerPoint file (.pptx) or a design's .zip can be imported", { error: true, ms: 6000 }); return; }
   busy = true;
+  // One whose answer never came keeps its id in this tab, so the same file imported again is there once.
+  const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
+  let status = 0;
   const note = toast(`Importing ${file.name}…`, { ms: 300000 });
   try {
-    const res = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    const res = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    status = res.status;
     const r = await res.json().catch(() => null);
+    if (res.ok ? r : res.status < 500) forget(key);
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : res.statusText));
-    if (folder) await fetch(`/api/artifacts/${r.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ folder }) }).catch(() => {});
     note.remove();
     if (r.skipped.length) report(r); else location.href = r.url;
-  } catch (e) { note.remove(); toast(`Not imported: ${e.message}`, { error: true, ms: 8000 }); }
+  } catch (e) { note.remove(); toast(status ? `Not imported: ${e.message}` : "OpenRender didn't answer. The file may have been imported all the same: import it again to open it, it isn't made twice.", { error: true, ms: 10000 }); }
   busy = false;
 }
 

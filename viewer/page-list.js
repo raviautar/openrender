@@ -201,6 +201,8 @@ export function initPageList(host) {
     rename(id);
   }
 
+  let finishName = null;        // the name being typed, if there is one: called, it is saved as it stands
+  let typedName = null;         // the op it would be, for the queue's copy while the server is away
   function rename(id) {
     if (ul.hidden) toggle(true);
     const li = ul.querySelector(`li[data-page="${CSS.escape(id)}"]`);
@@ -219,6 +221,7 @@ export function initPageList(host) {
     const finish = (save) => {
       if (done) return;
       done = true;
+      finishName = typedName = null;
       const v = input.value.replace(/\s+/g, " ").trim();
       input.remove();
       if (save && v && v !== page.name) host.commit([{ op: "page.update", id, set: { name: v } }], { label: "Rename page" });
@@ -230,6 +233,11 @@ export function initPageList(host) {
       if (e.key === "Escape") { e.preventDefault(); finish(false); }
     });
     input.addEventListener("blur", () => finish(true));
+    finishName = () => finish(true);
+    typedName = () => {
+      const v = input.value.replace(/\s+/g, " ").trim();
+      return v && v !== page.name ? [{ op: "page.update", id, set: { name: v } }] : [];
+    };
     input.addEventListener("click", (e) => e.stopPropagation());
     // A phone's keyboard makes the list shorter (artifact.css): the name being typed stays in it.
     const vv = window.visualViewport;
@@ -322,5 +330,5 @@ export function initPageList(host) {
     }
   }
 
-  return { render, toggle, rename, addPage, unfold: (id) => { if (folded.delete(id)) saveFolds(); } };
+  return { render, toggle, rename, addPage, finishTyping: () => finishName?.(), typedOps: () => typedName?.() || [], unfold: (id) => { if (folded.delete(id)) saveFolds(); } };
 }

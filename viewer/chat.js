@@ -4,11 +4,13 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
+import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 
 export function initChat(threads, { onPanel = () => {} } = {}) {
   const btn = document.querySelector("#chat-btn");
   let panel = null;
+  const drafts = draftStore(threads.state.id);      // a message not sent yet stays, with the panel closed or the page
 
   function open(prefill = "") {
     if (!panel) build();
@@ -56,11 +58,13 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
         await threads.create({ kind: "chat", text });
         await sb.composed();
         ta.value = leftOver(sent, ta.value);      // words typed while it was sending stay
+        drafts.set("chat", ta.value);
         grow(ta);
       } catch (e) { toast(e.message, { error: true }); } finally { busy = false; sb.busy(false); sb.sync(); }
     };
     const sb = sendBox(ta, send, post);
-    ta.addEventListener("input", () => grow(ta));
+    ta.value = drafts.get("chat") || "";
+    ta.addEventListener("input", () => { grow(ta); drafts.set("chat", ta.value); });
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (sendsOnEnter(e)) { e.preventDefault(); post(); }
