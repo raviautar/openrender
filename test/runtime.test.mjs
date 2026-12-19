@@ -118,7 +118,7 @@ test("Claude: plain errors, none with a path in it", async (t) => {
 });
 
 test("Claude: a timeout, and a page that goes away, stop the process", async (t) => {
-  const s = await setup(t, { claudeMs: 1500 }), id = await s.make();
+  const s = await setup(t, { claudeMs: 5000 }), id = await s.make();
   await s.allow(id, { what: "claude" });
   assert.equal((await s.ask(id, "HANG")).code, "timeout");
   await until(() => !alive(s.log()[0].pid));
@@ -127,7 +127,7 @@ test("Claude: a timeout, and a page that goes away, stop the process", async (t)
   await until(() => s.log().length === 2);
   c.abort();
   assert.equal(await p, "gone");
-  await until(() => !alive(s.log()[1].pid), 1200);
+  await until(() => !alive(s.log()[1].pid), 4000);      // sooner than the timeout
 });
 
 test("Claude: so many a minute, so many at once, the rest wait their turn", async (t) => {

@@ -248,7 +248,7 @@ test("a hostile MCP server fails its own calls, not this server", async (t) => {
 });
 
 test("a slow list of tools stops with the page, and asking has a limit", async (t) => {
-  const s = await setup(t, { servers: { h: { command: process.execPath, args: [path.join(FIX, "mcp-hostile.mjs"), "slow-list"] } }, limits: { callsAtOnce: 1, callsPerMinute: 6 } });
+  const s = await setup(t, { servers: { h: { command: process.execPath, args: [path.join(FIX, "mcp-hostile.mjs"), "slow-list"] } }, limits: { callsAtOnce: 1, callsPerMinute: 60 } });
   await s.allow({ what: "server", server: "h" });
   const hash = await s.hash();
   const c = new AbortController();
@@ -256,11 +256,14 @@ test("a slow list of tools stops with the page, and asking has a limit", async (
   await wait(400);
   c.abort();
   assert.equal(await gone, "gone");
-  await wait(100);
-  const again = await s.req("POST", `${s.base}/runtime/call`, { hash, server: "h", tool: "x" });
-  assert.notEqual(again.json.code, "busy", "its place is free again");
+  let again;
+  for (const end = Date.now() + 8000; Date.now() < end; await wait(150)) {
+    again = await s.req("POST", `${s.base}/runtime/call`, { hash, server: "h", tool: "x" });
+    if (again.json.code !== "busy") break;
+  }
+  assert.ok(!["busy", "rate"].includes(again.json.code), `its place is free again: ${again.text}`);
   let last;
-  for (let i = 0; i < 8; i++) last = await s.req("POST", `${s.base}/runtime/ask`, { what: "claude", hash });
+  for (let i = 0; i < 62; i++) last = await s.req("POST", `${s.base}/runtime/ask`, { what: "claude", hash });
   assert.equal(last.json.code, "rate");
 });
 
@@ -270,8 +273,10 @@ test("the server stopping, or falling over, takes its questions and their folder
   fs.copyFileSync(path.join(FIX, "fake-claude.mjs"), path.join(dir, "claude.mjs"));
   fs.chmodSync(path.join(dir, "claude.mjs"), 0o755);
   fs.mkdirSync(path.join(dir, "tmp"));
-  const code = `import { askClaude, buildQuestion } from ${JSON.stringify(path.join(ROOT, "lib", "runtime-claude.mjs"))};
-    askClaude(buildQuestion({ prompt: "HANG" })).catch(() => {}); setTimeout(() => { throw new Error("fell over"); }, 900);`;
+  // It falls over once the question's process runs, however slow the computer is.
+  const code = `import fs from "node:fs"; import { askClaude, buildQuestion } from ${JSON.stringify(path.join(ROOT, "lib", "runtime-claude.mjs"))};
+    askClaude(buildQuestion({ prompt: "HANG" })).catch(() => {}); const end = Date.now() + 20000;
+    setInterval(() => { if (fs.existsSync(${JSON.stringify(path.join(dir, "log.jsonl"))}) || Date.now() > end) throw new Error("fell over"); }, 50);`;
   const p = spawn(process.execPath, ["--input-type=module", "-e", code], { env: { ...process.env, TMPDIR: path.join(dir, "tmp"), OPENRENDER_CLAUDE: path.join(dir, "claude.mjs") }, stdio: "ignore" });
   assert.notEqual(await new Promise((r) => p.on("close", r)), 0);
   const { pid } = JSON.parse(fs.readFileSync(path.join(dir, "log.jsonl"), "utf8").trim());
