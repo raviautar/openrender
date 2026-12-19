@@ -15,7 +15,7 @@ import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./d
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, sizeOf, untouched } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { singleKeys, K } from "./keys.js";
-import { openPlayer, composing, canFullScreen } from "./present.js";
+import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 
@@ -161,7 +161,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     ...(canFullScreen() ? [{ label: "Full screen", icon: "fullscreen", hint: K("⌘↵"), onSelect: () => present({ mode: "full" }) }] : []),
     { label: "This window", icon: "play", onSelect: () => present({ mode: "window" }) },
     // The presenter view: this slide, the next, the notes and the time, in a window of its own that drives the slides.
-    { label: "Presenter view", icon: "monitor", hint: "Notes, next slide", onSelect: () => present({ mode: "presenter" }) },
+    ...(canPresenterView() ? [{ label: "Presenter view", icon: "monitor", hint: "Notes, next slide", onSelect: () => present({ mode: "presenter" }) }] : []),
     { label: "From the beginning", icon: "reset", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
     "-",
     // Notes printed under the slide for the audience too (a rehearsal on one screen).

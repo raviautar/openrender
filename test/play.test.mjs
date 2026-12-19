@@ -396,3 +396,16 @@ test("a first tap where the faded pill's buttons are brings the pill back and do
   await until(() => w.count() === "2 / 5");
   p.close();
 });
+
+test("the presenter window is offered on a computer and a tablet, not on a phone", () => {
+  show({ media: (q) => /hover: none/.test(q) });
+  globalThis.screen = { width: 390, height: 844 };
+  assert.equal(P.canPresenterView(), false);
+  globalThis.screen = { width: 844, height: 390 };
+  assert.equal(P.canPresenterView(), false);
+  globalThis.screen = { width: 820, height: 1180 };
+  assert.equal(P.canPresenterView(), true);
+  show();
+  globalThis.screen = { width: 1440, height: 500 };
+  assert.equal(P.canPresenterView(), true);
+});

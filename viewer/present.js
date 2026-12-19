@@ -109,6 +109,9 @@ export function onSwipe(el, on) {
 // An iPhone has no full screen for a page.
 export const canFullScreen = () => typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
 
+// The presenter window needs a screen beside the one the room sees: a phone opens it as a tab over the slides.
+export const canPresenterView = () => !(matchMedia("(hover: none) and (pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600);
+
 // The slides shown when presenting: not the skipped ones.
 const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 
@@ -373,7 +376,8 @@ export async function startPresenter() {
   // deck in a wide window): then as tall as the room it has, centred.
   const fitFrame = (b, f) => {
     const p = b.parentElement;
-    const room = b.dataset.k === "cur" ? p.getBoundingClientRect().bottom - b.getBoundingClientRect().top : Infinity;
+    // One column (a narrow window): the page scrolls, so the width alone counts.
+    const room = b.dataset.k === "cur" && !matchMedia("(max-width: 720px)").matches ? p.getBoundingClientRect().bottom - b.getBoundingClientRect().top : Infinity;
     const z = Math.max(0.05, Math.min(p.clientWidth / w, room / h));
     f.style.transform = `scale(${z})`;
     b.style.width = w * z + "px";

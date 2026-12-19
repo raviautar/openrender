@@ -261,7 +261,7 @@ body.notes-off #slide-notes { display: none; }
 
 /* ---------- the presenter window */
 
-body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8eaf0; font: 14px/1.45 var(--sans); overflow: hidden; }
+body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0f14; color: #e8eaf0; font: 14px/1.45 var(--sans); overflow: hidden; }
 #presenter { display: flex; flex-direction: column; height: 100%; }
 .pr-bar { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid #23262f; }
 .pr-bar .grow { flex: 1; }
@@ -283,6 +283,15 @@ body.presenter-page { margin: 0; height: 100vh; background: #0d0f14; color: #e8e
 .pr-notes { flex: 1; overflow: auto; padding: 12px 14px; border-radius: 8px; background: #171a22; font-size: 19px; line-height: 1.55; }
 .pr-notes .faint { color: #7d8394; }
 .pr-gone { padding: 40px; }
+/* A narrow window or a phone: one column that scrolls, the buttons in a row of their own. */
+@media (max-width: 720px) {
+  .pr-bar { flex-wrap: wrap; height: auto; padding: 10px 12px; }
+  .pr-bar .grow { flex: none; width: 100%; }
+  .pr-btn { flex: 1; justify-content: center; height: 44px; }
+  .pr-main { display: block; overflow: auto; padding: 12px; }
+  .pr-side { margin-top: 14px; }
+  .pr-notes { flex: none; overflow: visible; }
+}
 
 /* A phone: the slide thumbnails run in a row under the slide (tap one to go there; the current one shows its
    actions button, since a phone has no hover or right-click), and the speaker notes take less room. */
