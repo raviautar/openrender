@@ -242,3 +242,17 @@ test("a picture of an artboard is the same on a computer in dark mode", chrome, 
   // (And one this low is taken at all: Chrome waits for good on a window under about 120 pixels.)
   assert.deepEqual([p.w, p.h], [120, 120]);
 });
+
+test("the picture that goes with a link shows no comment and no suggestion", chrome, async () => {
+  const words = "We offer two million for the harbour.\n\nThe second part follows in May.\n", made = [];
+  for (const talk of [false, true]) {
+    const a = await api("POST", "/api/artifacts", { type: "doc", title: "Offer" });
+    await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: words });
+    if (talk) {
+      await api("POST", `/api/artifacts/${a.id}/comments`, { anchor: { tab: "t1", quote: "two million", before: "", after: "" }, page: "t1", text: "We would go to three" });
+      await api("POST", `/api/artifacts/${a.id}/doc/tabs/t1/edits`, { suggest: true, as: "agent", name: "Agent", edits: [{ find: "in May", replace: "in June" }] });
+    }
+    made.push(await bytes(`/a/${a.id}/picture.jpg`));
+  }
+  assert.ok(made[0].length > 5000 && made[0].equals(made[1]), "the same picture with them and without");
+});

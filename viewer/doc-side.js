@@ -5,7 +5,7 @@
 //       onPanel(which), showVersion}
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog, glide } from "./ui.js";
-import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
@@ -106,6 +106,7 @@ export function initDocSide(ctx) {
   // ---------- loading suggestions
 
   async function loadSuggestions() {
+    if (PLAIN) return;
     takeKept();
     try {
       const r = await req("GET", `${base}/suggestions`);
