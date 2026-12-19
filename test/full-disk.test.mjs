@@ -70,6 +70,9 @@ test("a write the full disk refuses isn't in all the same: a doc's words, a tab,
   assert.ok(await allOrNone(w, doc, () => w.api("POST", `${at}/tabs/t1/edits`, { as: "agent", name: "Bot", edits: [{ find: "more", replace: "more, by Bot" }] })) > 1);
   assert.ok(await allOrNone(w, doc, () => w.api("DELETE", `${at}/tabs/t2`)) > 1);
   assert.ok(await allOrNone(w, doc, () => w.api("POST", `${at}/tabs`, { title: "Three" })) > 1);
+  const page = await w.make("code", { kind: "html" }), kept = `/api/artifacts/${page}/runtime/storage`;      // what a page saves for its reader
+  await w.ok("PUT", kept, { key: "a", value: "was" });
+  assert.ok(await allOrNone(w, page, () => w.api("PUT", kept, { key: "a", value: "is" })) >= 1);
   const ds = await w.make("design-system");
   await w.ok("POST", `/api/artifacts/${ds}/ds/files`, { files: { "voice.md": "Plain." } });
   assert.ok(await allOrNone(w, ds, () => w.api("POST", `/api/artifacts/${ds}/ds/files`, { files: { "voice.md": "Plainer.", "tokens.json": "{\"color\": {\"ink\": \"#111\"}}" } })) > 1);
