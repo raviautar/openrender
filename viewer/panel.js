@@ -599,7 +599,7 @@ export function initPanel(host, hooks = {}) {
     if (!design || !inside.active) {
       const p = document.createElement("div");
       p.className = "sp-empty";
-      p.innerHTML = "<p>No element selected</p><p class=\"faint\">Double-click an element in a board to see its code.</p>";
+      p.innerHTML = `<p>No element selected</p><p class="faint">Double-click an element ${slides ? "on the slide" : "in a board"} to see its code.</p>`;
       body.append(p);
       return;
     }
