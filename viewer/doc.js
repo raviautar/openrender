@@ -19,6 +19,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
+import { leftOut, sentence } from "./design-files.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 import { saveName, withName } from "./names.js";
@@ -547,6 +548,14 @@ export async function startDoc(A, ctx) {
     document.removeEventListener("keydown", escOutline, true);
   }
   outlineBtn.addEventListener("click", openOutline);
+  // Full screen (full-screen.js) takes the bar the button is in away: it stands by itself on the page then.
+  const outlineBar = outlineBtn.parentNode;
+  addEventListener("resize", () => {
+    const full = document.body.classList.contains("oa-full");
+    if (full === (outlineBtn.parentNode === document.body)) return;
+    closeOutline();
+    if (full) document.body.append(outlineBtn); else outlineBar.prepend(outlineBtn);
+  });
 
   // (Suggesting is about the words: adding, naming and deleting a tab change the doc for everyone, so they wait for
   // Editing. The title is the render's name, not the doc's words, and can always be changed.)
@@ -938,6 +947,8 @@ export async function startDoc(A, ctx) {
       a.href = url; a.download = m ? decodeURIComponent(m[1]) : `document.${f}`; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
+      const left = leftOut(res);
+      if (left.length) toast(`Not in the file: ${left.map(sentence).join(" ")}`, { ms: 9000 });
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
 

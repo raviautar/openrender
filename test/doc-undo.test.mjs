@@ -3,6 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { parseDoc, serializeDoc, plainOf, blockKey, hashText } from "../viewer/doc-md.js";
 import { merge3, mergeText, revert, cloneBlock } from "../viewer/doc-merge.js";
 
@@ -743,6 +744,19 @@ test("page: one Outline button; Escape closes its list, also from inside it, but
   assert.equal(btn.getAttribute("aria-expanded"), "false");
   esc(d.root);
   fire(btn, "click"); assert.ok(card(), "and it opens again");
+});
+
+test("page: in full screen, where the bars go, the Outline button stays by itself, and goes back after", async () => {
+  await openPage(server({ t1: "# Head\n\nOne.\n", t2: "Two.\n" }));
+  const btn = document.querySelector("#doc-outline-btn"), bar = document.querySelector(".subbar .left"), card = () => document.querySelector(".outline-card");
+  const full = (on) => { document.body.classList.toggle("oa-full", on); for (const fn of heard.get("resize") || []) fn({ type: "resize" }); };
+  assert.ok(bar.contains(btn));
+  full(true);
+  assert.ok(btn.parentNode === document.body, "out of the bar that goes");
+  fire(btn, "click"); assert.ok(card().querySelector('[data-tab="t2"]'), "the tabs can still be picked");
+  full(false);
+  assert.ok(!card() && bar.contains(btn) && bar.firstElementChild === btn);
+  assert.match(readFileSync(new URL("../viewer/doc.css", import.meta.url), "utf8"), /body\.oa-full > #doc-outline-btn \{[^}]*position: fixed/);
 });
 
 test("page: words a save never got through for are there when the page is opened again", async () => {
