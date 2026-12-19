@@ -2,6 +2,7 @@
 // an answer comes.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { HW, HH } from "../viewer/sheet-grid.js";
 import { openSheet, $, net, type, shown, sleep, until, fire } from "./sheet-page.mjs";
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
@@ -66,6 +67,25 @@ test("a change to a second tab shows, also when the first one's read was late en
   await sleep(100);
   two.hear();
   await shows(() => [shown("Sheet1!B1"), shown("Two!B1")], ["one", "two"]);
+  await done();
+});
+
+test("a finger's tap near the fill handle opens the selected cell, as anywhere else on it; a drag from there fills", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["7"]] }]);
+  const sc = $(".sg-scroll"), finger = (x, y, t) => ({ pointerType: "touch", pointerId: 1, button: 0, clientX: x, clientY: y, offsetX: x, offsetY: y, timeStamp: t, target: sc, preventDefault() {}, stopPropagation() {} });
+  sc.scrollLeft = sc.scrollTop = 0;
+  const at = finger(HW + 88, HH + 16, 100);
+  shown("A1");
+  assert.ok($(".sx-editor").hidden);
+  sc.dispatchEvent({ type: "pointerdown", ...at });
+  fire("pointerup", finger(HW + 88, HH + 16, 180));
+  assert.ok(!$(".sx-editor").hidden, "the cell opens");
+  $(".sx-editor textarea")._listeners.get("keydown").forEach((fn) => fn({ key: "Escape", target: $(".sx-editor textarea"), preventDefault() {}, stopPropagation() {} }));
+  sc.dispatchEvent({ type: "pointerdown", ...at });
+  sc.dispatchEvent({ type: "pointermove", ...finger(HW + 88, HH + 60, 160) });
+  fire("pointerup", finger(HW + 88, HH + 60, 220));
+  await until(async () => (await p.cells()).A2 != null);
+  assert.ok($(".sx-editor").hidden);
   await done();
 });
 
