@@ -127,7 +127,7 @@ test("undo: theirs stays wherever it landed, and redo puts mine back beside it",
     "a block gone": ["# Plan\n\nSecond line here, and mine.\n\n- one\n- two\n", ["Plan", "Second line here.", "one", "two"]],
     "my block moved": ["# Plan\n\nFirst.\n\n- one\n- two\n\nSecond line here, and mine.\n", ["Plan", "First.", "one", "two", "Second line here."]],
     "the same block, other words": ["# Plan\n\nFirst.\n\nThe second line here, and mine. Theirs too.\n\n- one\n- two\n", ["Plan", "First.", "The second line here. Theirs too.", "one", "two"]],
-    "the same block, in the middle of my words": ["# Plan\n\nFirst.\n\nSecond line here, and NOT mine.\n\n- one\n- two\n", ["Plan", "First.", "Second line here NOT .", "one", "two"]],
+    "the same block, in the middle of my words": ["# Plan\n\nFirst.\n\nSecond line here, and NOT mine.\n\n- one\n- two\n", ["Plan", "First.", "Second line here NOT.", "one", "two"]],
   };
   for (const [name, [md, want]] of Object.entries(cases)) {
     const now = come(after, md), r = revert(before, after, now);
@@ -350,4 +350,357 @@ test("editor: a long doc's 200 steps keep one copy of what didn't change", () =>
   assert.equal(n, 200);
   assert.equal(lines(d)[49], "now 49");
   assert.equal(lines(d)[50], "Paragraph 50.");
+});
+
+// ---------- the whole page (viewer/doc.js) and a server
+
+const heard = new Map();
+globalThis.addEventListener = (t, fn) => { if (!heard.has(t)) heard.set(t, []); heard.get(t).push(fn); };
+globalThis.scrollTo ??= () => {};
+const hear = (t, e = {}) => { for (const fn of heard.get(t) || []) fn({ type: t, preventDefault() { this.stopped = true; }, ...e }); };
+
+// The doc API as lib/docs.mjs answers it, in memory. net(call) may wait or throw first; every write is told to the page.
+function server(tabs) {
+  const text = new Map(Object.entries(tabs)), title = new Map(Object.keys(tabs).map((t) => [t, t.toUpperCase()]));
+  const S = {
+    text, title, calls: [], page: null, net: null, suggestions: [], versions: new Map(), kept: new Map(),
+    tell: (tab, client) => S.page?.onChange(`doc/${tab}.md`, { tab, hash: hashText(text.get(tab)), client, version: "v" }),
+    // An agent writes a tab.
+    agent(tab, fn) { text.set(tab, fn(text.get(tab))); return S.tell(tab); },
+    drop(tab) { text.delete(tab); return S.page?.onChange("doc.json", {}); },
+  };
+  const answer = (status, data) => ({ ok: status < 400, status, statusText: "", json: async () => data });
+  globalThis.fetch = async (url, o = {}) => {
+    const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : null, at = url.replace("/api/artifacts/x/doc", "");
+    const call = { method, at, body, tab: /^\/tabs\/([^/]+)$/.exec(at)?.[1] };
+    S.calls.push(call);
+    await S.net?.(call);
+    if (at === "") return answer(200, { tabs: [...text.keys()].map((id) => ({ id, title: title.get(id), headings: [] })), fonts: null });
+    if (at === "/tabs") { const id = "n" + S.calls.length; text.set(id, ""); title.set(id, body.title || "Tab"); return answer(200, { tab: id, title: title.get(id) }); }
+    if (at.startsWith("/suggestions")) {
+      const id = /^\/suggestions\/([^/]+)\/accept$/.exec(at)?.[1];
+      if (!id) return answer(200, { items: S.suggestions });
+      const s = S.suggestions.find((x) => x.id === id);
+      S.suggestions = S.suggestions.filter((x) => x !== s);
+      text.set(s.tab, text.get(s.tab).replace(s.quote, s.text));
+      S.tell(s.tab);
+      return answer(200, { accepted: id, hash: hashText(text.get(s.tab)) });
+    }
+    if (at === "/versions") return answer(200, [...S.versions.keys()].map((id) => ({ id, at: "2026-01-01T00:00:00Z", author: { name: "Me", kind: "person" } })));
+    if (at === "/assets") return answer(200, []);
+    if (at.startsWith("/versions/")) {
+      const id = at.split("/")[2], md = S.versions.get(id);
+      if (!at.endsWith("/restore")) return answer(200, { id, tabs: [...text.keys()].map((t) => ({ id: t, title: t })), md, previous: null });
+      for (const [t, v] of Object.entries(md)) { text.set(t, v); S.tell(t); }
+      return answer(200, { restored: id });
+    }
+    if (call.tab) {
+      if (method === "DELETE") { text.delete(call.tab); S.page?.onChange("doc.json", {}); return answer(200, {}); }
+      if (!text.has(call.tab)) return answer(404, { error: "no tab" });
+      const now = text.get(call.tab);
+      if (method === "GET") return answer(200, { tab: call.tab, markdown: now, hash: hashText(now) });
+      if (body.base !== hashText(now)) return answer(409, { error: "changed", markdown: now, hash: hashText(now) });
+      text.set(call.tab, body.markdown);
+      S.tell(call.tab, body.client);
+      const r = answer(200, { hash: hashText(body.markdown) });
+      if (call.lost) throw new TypeError("Failed to fetch");
+      return r;
+    }
+    return answer(200, {});
+  };
+  return S;
+}
+
+let pages = 0;
+async function openPage(S, { hash = "#tab=t1" } = {}) {
+  openDoc("x\n", { reload: true });          // (its stage and listeners go: the page below is the real one)
+  document._listeners.clear(); heard.clear();
+  document.body.innerHTML = `<div class="topbar"><div class="title-wrap"></div><div class="spacer"></div><button id="more-btn"></button></div>
+    <div class="subbar"><div class="left"></div><div class="right"><span id="comments-split"><button id="comments-btn"></button><button id="comments-more"></button></span></div></div><div id="toolbar"></div>`;
+  document.visibilityState = "visible";
+  location.hash = hash;
+  const { startDoc } = await import("../viewer/doc.js");
+  const threads = { state: { user: { name: "Me" }, threads: [] }, comments: () => [], thread: () => null, load: async () => {}, subscribe() {}, moveAnchor: async () => {} };
+  const page = await startDoc({ id: "x", title: "Doc " + pages++ }, { threads, onPanel() {}, chat: () => null, info: {} });
+  S.page = page;
+  const E = page.E, root = E.root;
+  const at = (i, n) => { root.focus(); E.setSel({ bid: E.blocks[i].id, off: n }); };
+  const d = {
+    page, E, root, S,
+    // Typed at the end of line i (or after n characters).
+    write(i, text, n = plainOf(E.blocks[i]).length) { at(i, n); press(d, text); },
+    key: (key, o = {}) => fire(root, "keydown", { key, code: "", ...o }),
+    lines: () => E.blocks.map(plainOf),
+    open: (tab) => page.side.state && fire(document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`), "click"),
+    toasts: () => document.querySelectorAll(".toast").map((t) => t.textContent).join(" | "),
+    unload() { const e = { stopped: false, preventDefault() { this.stopped = true; } }; for (const fn of heard.get("beforeunload") || []) fn(e); return e.stopped; },
+  };
+  page.setOutlineShown(true);
+  return d;
+}
+const until = async (fn, what = String(fn)) => { for (let i = 0; i < 400; i++) { if (await fn()) return; await tick(10); } assert.fail("never: " + what); };
+const offline = () => { throw new TypeError("Failed to fetch"); };
+const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
+
+test("page: typing unsaved, an agent's write arrives, Cmd+Z, the autosave: the agent's words are still on the server and mine are gone", async () => {
+  const S = server({ t1: "# Plan\n\nMy line.\n\nLast.\n" }), d = await openPage(S);
+  d.write(1, " typed");
+  await S.agent("t1", () => "# Plan\n\nMy line. Agent here.\n\nAgent line.\n\nLast.\n");
+  assert.deepEqual(d.lines(), ["Plan", "My line. Agent here. typed", "Agent line.", "Last."]);
+  await until(() => /typed/.test(S.text.get("t1")));
+  zed(d);
+  await until(() => !/typed/.test(S.text.get("t1")));
+  assert.equal(S.text.get("t1"), "# Plan\n\nMy line. Agent here.\n\nAgent line.\n\nLast.\n");
+  zed(d, true);
+  await until(() => /typed/.test(S.text.get("t1")));
+  assert.match(S.text.get("t1"), /My line\. Agent here\. typed\n\nAgent line\./);
+});
+
+test("page: the same when the agent's write is met by a refused save (409)", async () => {
+  const S = server({ t1: "One.\n\nTwo.\n" }), d = await openPage(S);
+  d.write(0, " mine");
+  S.text.set("t1", "One.\n\nTwo, agent.\n\nThree.\n");          // no event came
+  await until(() => /mine/.test(S.text.get("t1")));
+  assert.equal(S.text.get("t1"), "One. mine\n\nTwo, agent.\n\nThree.\n");
+  zed(d);
+  await until(() => !/mine/.test(S.text.get("t1")));
+  assert.equal(S.text.get("t1"), "One.\n\nTwo, agent.\n\nThree.\n");
+});
+
+test("page: each tab has its own Undo after switching away and back, over what an agent wrote in it meanwhile", async () => {
+  const S = server({ t1: "First tab.\n", t2: "Second tab.\n" }), d = await openPage(S);
+  d.write(0, " mine");
+  d.open("t2");
+  await until(() => d.page.currentTab() === "t2");
+  assert.match(S.text.get("t1"), /mine/, "saved on the way out");
+  assert.equal(d.E.canUndo, false, "nothing to undo here yet");
+  d.write(0, " too");
+  await S.agent("t1", (md) => "Agent.\n\n" + md);
+  d.open("t1");
+  await until(() => d.page.currentTab() === "t1");
+  assert.deepEqual(d.lines(), ["Agent.", "First tab. mine"]);
+  zed(d);
+  assert.deepEqual(d.lines(), ["Agent.", "First tab."]);
+  zed(d);
+  assert.deepEqual(d.lines(), ["Agent.", "First tab."]);
+  d.open("t2");
+  await until(() => d.page.currentTab() === "t2");
+  zed(d);
+  assert.deepEqual(d.lines(), ["Second tab."]);
+  await until(() => S.text.get("t1") === "Agent.\n\nFirst tab.\n" && S.text.get("t2") === "Second tab.\n");
+});
+
+test("page: a save that fails is tried again by itself, said once, and the page warns before it closes", async () => {
+  const S = server({ t1: "One.\n" }), d = await openPage(S);
+  S.net = (c) => { if (c.method === "PUT") offline(); };
+  d.write(0, " mine");
+  await until(() => S.calls.filter((c) => c.method === "PUT").length >= 1);
+  await tick(20);
+  const puts = () => S.calls.filter((c) => c.method === "PUT").length;
+  assert.equal(d.unload(), true);
+  await tick(20);          // (the page tries once more as it closes; it stayed)
+  const n = puts();
+  S.net = null;
+  await until(() => puts() > n, "another try with nothing typed");
+  await until(() => /mine/.test(S.text.get("t1")));
+  assert.equal(document.querySelectorAll(".toast").filter((t) => /Not saved/.test(t.textContent)).length, 1);
+  assert.equal(d.unload(), false);
+});
+
+test("page: back online, the words go at once", async () => {
+  const S = server({ t1: "One.\n" }), d = await openPage(S);
+  S.net = offline;
+  d.write(0, " mine");
+  await until(() => S.calls.filter((c) => c.method === "PUT").length >= 1);
+  S.net = null;
+  hear("online");
+  await tick(100);
+  assert.equal(S.text.get("t1"), "One. mine\n");
+});
+
+test("page: a tab left while its save fails keeps its words, and they are saved later, also over an agent's write (409)", async () => {
+  const S = server({ t1: "First.\n", t2: "Second.\n" }), d = await openPage(S);
+  S.net = (c) => { if (c.method === "PUT" && c.tab === "t1") offline(); };
+  d.write(0, " mine");
+  d.open("t2");
+  await until(() => d.page.currentTab() === "t2");
+  assert.deepEqual(d.lines(), ["Second."]);
+  assert.equal(d.unload(), true, "still unsaved, on a tab not shown");
+  d.open("t1");
+  await until(() => d.page.currentTab() === "t1");
+  assert.deepEqual(d.lines(), ["First. mine"]);
+  d.open("t2");
+  await until(() => d.page.currentTab() === "t2");
+  S.text.set("t1", "Agent.\n\nFirst.\n");
+  S.net = null;
+  hear("online");
+  await until(() => S.text.get("t1") === "Agent.\n\nFirst. mine\n");
+  assert.equal(S.text.get("t2"), "Second.\n");
+  assert.deepEqual(d.lines(), ["Second."]);
+});
+
+test("page: words typed while another tab is being fetched, or while a save is under way, are saved to their own tab", async () => {
+  const S = server({ t1: "First.\n", t2: "Second.\n" }), d = await openPage(S);
+  const g = gate();
+  S.net = (c) => (c.method === "GET" && c.tab === "t2" ? g.p : null);
+  d.open("t2");
+  await until(() => S.calls.some((c) => c.tab === "t2"));
+  d.write(0, " late");
+  g.open();
+  await until(() => d.page.currentTab() === "t2");
+  await until(() => S.text.get("t1") === "First. late\n");
+  assert.equal(S.text.get("t2"), "Second.\n");
+  const p = gate();
+  S.net = (c) => (c.method === "PUT" ? p.p : null);
+  d.write(0, " one");
+  const saving = S.calls.length;
+  await until(() => S.calls.slice(saving).some((c) => c.method === "PUT"));
+  d.write(0, " two");
+  d.open("t1");
+  await tick(30);
+  p.open(); S.net = null;
+  await until(() => d.page.currentTab() === "t1");
+  assert.equal(S.text.get("t2"), "Second. one two\n");
+});
+
+test("page: a save that went through but whose answer never came isn't merged with itself", async () => {
+  const S = server({ t1: "One.\n" }), d = await openPage(S);
+  S.net = (c) => { if (c.method === "PUT" && !S.once) { S.once = true; c.lost = true; } };
+  d.write(0, " first");
+  await until(() => /first/.test(S.text.get("t1")));
+  d.write(0, " second");
+  await S.agent("t1", (md) => md + "\nAgent.\n");
+  await until(() => /second/.test(S.text.get("t1")));
+  assert.equal(S.text.get("t1"), "One. first second\n\nAgent.\n");
+});
+
+test("page: a tab an agent deletes while it is written in goes on as a new tab with every word, and its Undo; with nothing unsaved it is just gone", async () => {
+  const S = server({ t1: "First.\n", t2: "Second.\n", t3: "Third.\n" }), d = await openPage(S);
+  d.write(0, " mine");
+  await S.drop("t1");
+  await until(() => [...S.text.values()].includes("First. mine\n"));
+  const id = d.page.currentTab();
+  assert.deepEqual([S.text.get(id), S.title.get(id), S.text.has("t1")], ["First. mine\n", "T1", false]);
+  zed(d);
+  await until(() => S.text.get(id) === "First.\n");
+  await S.drop(id);
+  await until(() => d.page.currentTab() === "t2");
+  assert.deepEqual([...S.text.keys()], ["t2", "t3"], "nothing unsaved: it is just gone");
+});
+
+test("page: an agent's write waits until the letters being composed are done", async () => {
+  const S = server({ t1: "One.\n\nTwo.\n" }), d = await openPage(S);
+  d.write(0, " a");
+  fire(d.root, "compositionstart", { data: "" });
+  const el = d.E.els.get(d.E.blocks[0].id);
+  await S.agent("t1", () => "One, agent.\n\nTwo.\n\nThree.\n");
+  await tick(700);
+  assert.ok(d.E.els.get(d.E.blocks[0].id) === el, "the line isn't drawn again");
+  assert.deepEqual(d.lines(), ["One. a", "Two."]);
+  const s = getSelection();
+  s.anchorNode.data += "\u00e9"; s.setBaseAndExtent(s.anchorNode, s.anchorNode.data.length, s.anchorNode, s.anchorNode.data.length);
+  fire(d.root, "compositionend", { data: "\u00e9" });
+  await until(() => d.lines().length === 3);
+  assert.deepEqual(d.lines(), ["One, agent. a\u00e9", "Two.", "Three."]);
+  await until(() => S.text.get("t1") === "One, agent. a\u00e9\n\nTwo.\n\nThree.\n");
+});
+
+test("page: words a save never got through for are there when the page is opened again", async () => {
+  const S = server({ t1: "One.\n\nTwo.\n" }), d = await openPage(S);
+  S.net = (c) => { if (c.method === "PUT") offline(); };
+  d.write(0, " mine");
+  await until(() => S.calls.some((c) => c.method === "PUT"));
+  await tick(20);
+  S.text.set("t1", "One.\n\nTwo, agent.\n");
+  S.net = null;
+  const S2 = server(Object.fromEntries(S.text)), again = await openPage(S2);
+  assert.deepEqual(again.lines(), ["One. mine", "Two, agent."]);
+  await until(() => S2.text.get("t1") === "One. mine\n\nTwo, agent.\n");
+  const third = await openPage(server(Object.fromEntries(S2.text)));
+  assert.deepEqual(third.lines(), ["One. mine", "Two, agent."]);
+  assert.equal(third.E.canUndo, false);
+});
+
+// ---------- the saves alone (viewer/doc-sync.js)
+
+const { createSync } = await import("../viewer/doc-sync.js");
+const { createHistory } = await import("../viewer/doc-history.js");
+// An editor with no page: the words are set from outside.
+function plainEditor() {
+  const E = {
+    blocks: [], hist: createHistory(), composing: false, markdown: () => serializeDoc(E.blocks),
+    setBlocks(list, { history = null } = {}) { E.blocks = withIds(list); E.hist = history || createHistory(); },
+    leave() { E.hist.leave(E.hist.capture(E.blocks)); return { blocks: E.blocks, history: E.hist }; },
+    replaceKeepingCaret(list) { E.blocks = withIds(list); },
+  };
+  return E;
+}
+function files(o) {
+  const F = { text: new Map(Object.entries(o)), puts: [] };
+  const none = () => Object.assign(new Error("no tab"), { status: 404 });
+  F.get = async (tab) => { if (!F.text.has(tab)) throw none(); return { tab, markdown: F.text.get(tab), hash: hashText(F.text.get(tab)) }; };
+  F.put = async (tab, md, base) => {
+    F.puts.push([tab, md]);
+    if (F.down) throw new TypeError("Failed to fetch");
+    if (!F.text.has(tab)) throw none();
+    const now = F.text.get(tab);
+    if (base !== hashText(now)) throw Object.assign(new Error("changed"), { status: 409, data: { markdown: now, hash: hashText(now) } });
+    F.text.set(tab, md);
+    return { hash: hashText(md) };
+  };
+  return F;
+}
+
+test("saves: a tab the person deletes takes its unsaved words along; not deleted after all, they are saved", async () => {
+  const F = files({ t1: "One.\n", t2: "Two.\n" }), E = plainEditor(), sync = createSync({ E, withIds, get: F.get, put: F.put });
+  await sync.open("t1");
+  E.blocks = change(E.blocks, 0, say("One, unsaved."));
+  assert.equal(sync.dirty, true);
+  sync.deleting("t1");
+  assert.equal(sync.dirty, false);
+  await sync.save();
+  assert.equal(F.puts.length, 0);
+  sync.deleting("t1", false);
+  await sync.save();
+  assert.equal(F.text.get("t1"), "One, unsaved.\n");
+  sync.deleting("t1");
+  F.text.delete("t1");
+  let made = 0;
+  await sync.keepTabs(["t2"], async () => { made++; return "t9"; });
+  await sync.open("t2");
+  assert.deepEqual([made, sync.tab, sync.dirty], [0, "t2", false]);
+});
+
+test("saves: no server at all: tabs already opened still open, a new one says so and leaves the page where it was", async () => {
+  const F = files({ t1: "One.\n", t2: "Two.\n", t3: "Three.\n" }), E = plainEditor();
+  const said = [], get = (tab) => { if (F.down) throw new TypeError("Failed to fetch"); return F.get(tab); };
+  const sync = createSync({ E, withIds, get: async (t) => get(t), put: F.put, failed: (e) => said.push(e.message) });
+  await sync.open("t1"); await sync.open("t2");
+  F.down = true;
+  E.blocks = change(E.blocks, 0, say("Two, mine."));
+  await assert.rejects(sync.open("t3"));
+  assert.deepEqual([sync.tab, E.markdown()], ["t2", "Two, mine.\n"]);
+  await sync.open("t1");
+  assert.deepEqual([sync.tab, E.markdown(), sync.dirty], ["t1", "One.\n", true]);
+  await sync.save();
+  assert.equal(said.length, 1);
+  F.down = false;
+  F.text.set("t2", "Agent.\n\nTwo.\n");
+  assert.equal(await sync.save(), true);
+  assert.equal(F.text.get("t2"), "Agent.\n\nTwo, mine.\n");
+});
+
+test("saves: 60 tabs opened keep the last 20 and every one with unsaved words", async () => {
+  const F = files(Object.fromEntries(Array.from({ length: 60 }, (_, i) => ["t" + i, `Tab ${i}.\n`]))), E = plainEditor(), got = [];
+  const sync = createSync({ E, withIds, get: async (t) => { got.push(t); return F.get(t); }, put: F.put });
+  F.down = true;
+  for (let i = 0; i < 60; i++) { await sync.open("t" + i); if (i === 3) E.blocks = change(E.blocks, 0, say("Tab 3, unsaved.")); }
+  const id = E.blocks[0].id;
+  await sync.open("t45"); await sync.open("t59");
+  assert.equal(E.blocks[0].id, id, "a tab kept is the same blocks");
+  await sync.open("t3");
+  assert.equal(E.markdown(), "Tab 3, unsaved.\n");
+  F.down = false;
+  await sync.save();
+  assert.equal(F.text.get("t3"), "Tab 3, unsaved.\n");
 });

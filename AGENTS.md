@@ -30,5 +30,5 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and 
 - `npm test` runs the whole suite. No npm packages, Node 20 or later.
 - The server binds 127.0.0.1 only. Links use `OPENRENDER_PUBLIC_URL` when it's set. Every route is behind `lib/gate.mjs`: a new route that a board's sandboxed frame must load has to be a `file` there, and everything else is `private` by default.
 - `server.mjs` and `lib/` are the server: the store, the HTTP API and one module per type (`docs`, `sheets`, `dash`, `ds`, `versions`, the exports). `mcp/` is the MCP server with one tools file per type, `bin/openrender.mjs` the CLI, `viewer/` the pages, `skills/` what agents read, `test/` the tests.
-- The ops, formats and engines in `viewer/` (`*-ops.js`, `sheet-*.js`, `doc-md.js`, `doc-edits.js`, `ds-compile.js`, `board-geom.js`, `page-refs.js`, `slide-layouts.js`) run in Node and in the browser alike. Change them in one place and test them in Node.
+- The ops, formats and engines in `viewer/` (`*-ops.js`, `sheet-*.js`, `doc-md.js`, `doc-edits.js`, `doc-merge.js`, `doc-history.js`, `doc-sync.js`, `ds-compile.js`, `board-geom.js`, `page-refs.js`, `slide-layouts.js`) run in Node and in the browser alike. Change them in one place and test them in Node.
 - `docs/PARITY.md` tracks what's built against Claude Artifacts.
