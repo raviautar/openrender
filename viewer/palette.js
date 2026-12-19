@@ -106,7 +106,8 @@ export function open(ctx = {}) {
     if (S.at < 0) S.at = first;
     list.innerHTML = S.rows.map(rowHtml).join("");
     const none = S.q.trim() && !S.rows.some((r) => r.kind === "render");
-    say.textContent = !none ? "" : S.found?.failed ? "Couldn't search just now. Try again." : S.found ? `Nothing holds “${S.q.trim()}”.` : "Searching…";
+    say.textContent = !none ? "" : S.found?.failed ? "Couldn't search just now. Try again." : !S.found ? "Searching…"
+      : S.found.unread ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing holds “${S.q.trim()}”.`;
     point(false);
   }
   function point(scroll = true) {

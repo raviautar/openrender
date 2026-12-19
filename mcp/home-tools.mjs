@@ -58,9 +58,11 @@ export function makeHomeTools({ client, link, ToolError }) {
       const types = (Array.isArray(type) ? type : type ? [type] : []).join(",");
       const q = new URLSearchParams({ q: query, limit: String(Math.max(1, Math.min(100, Number(limit) || 20))), ...(types ? { type: types } : {}), ...(folder ? { folder } : {}) });
       const r = await client.call("GET", `/api/search?${q}`);
+      const unread = r.unread ? `${r.unread} older artifact${r.unread === 1 ? " that may hold it wasn't" : "s that may hold it weren't"} looked into: search again with one more word.` : "";
+      if (!r.total && unread) return `Nothing found yet for ${JSON.stringify(query)}. ${unread}`;
       if (!r.total) return `Nothing holds ${JSON.stringify(query)}. Try fewer or other words, or list_artifacts.`;
       return pretty({
-        total: r.total,
+        total: r.total, ...(unread ? { notAll: unread } : {}),
         results: r.results.map((a) => ({
           id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
           hits: a.hits.map((h) => ({ kind: h.kind, ...(h.where ? { where: h.where } : {}), text: boldHit(h), url: link(h.url) })),

@@ -234,11 +234,11 @@ async function main(argv) {
       const r = await call("GET", `/api/search?${new URLSearchParams({ q: args.join(" "), limit: limit || "20", ...(type ? { type } : {}), ...(folder ? { folder } : {}) })}`);
       const { boldHit } = await import("../mcp/home-tools.mjs");
       const bold = process.stdout.isTTY ? ["\x1b[1m", "\x1b[22m"] : ["**", "**"];
-      return show(r, r.total ? r.results.map((a) => [
+      return show(r, (r.total ? r.results.map((a) => [
         `${a.id}\t${a.type}\t${a.title}${a.archivedAt ? " (archived)" : ""}`,
         ...a.hits.map((h) => `    ${[h.kind === "text" ? "" : h.kind, h.where].filter(Boolean).join(" · ")}${h.kind !== "text" || h.where ? ": " : ""}${boldHit(h, ...bold)}\n      ${LINK}${h.url}`),
         ...(a.more ? [`    ${a.more} more`] : []),
-      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found");
+      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found") + (r.unread ? `\n${r.unread} older ones weren't looked into; one more word narrows it down` : ""));
     }
 
     case "folders": {

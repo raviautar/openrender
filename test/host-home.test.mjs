@@ -259,6 +259,47 @@ test("hosted search: past the renders one search reads, names still count and th
   assert.ok(!("unread" in again));
 });
 
+test("hosted search: Korean and Japanese words reach the old renders too", async (t) => {
+  const { db, person } = setup(t), ann = person("ann");
+  await ann.doc("Seed", "# Seed\n\nplain words");
+  const seed = db.rows[0];
+  for (let i = 0; i < 130; i++) db.rows.push({ ...structuredClone(seed), id: `copy${i}`, title: `Copy ${i}`, updated_at: new Date(Date.parse("2026-11-01T00:00:00Z") + i * 1000).toISOString() });
+  const old = await ann.doc("Old", "# Old\n\n다음 회의 안건, がんばって");
+  db.rows.find((r) => r.id === old).updated_at = "2026-01-01T00:00:00Z";
+  for (const q of ["회의", "がんば"]) { const r = await ann.find(q); assert.deepEqual(ids(r), [old], q); assert.ok(!("unread" in r)); }
+});
+
+test("hosted search: one letter reads no render, and two searches at once share a read", async (t) => {
+  const { db, person } = setup(t), ann = person("ann");
+  await ann.doc("Zebra", "# Zebra\n\nzoo opening");
+  const reads = () => db.calls.filter((c) => c.cols === "id, files:content->files").length;
+  assert.equal((await ann.find("z")).total, 1, "its name");
+  assert.equal((await ann.find("g")).total, 0);
+  assert.equal(reads(), 0);
+  const both = await Promise.all([ann.find("zoo"), ann.find("opening")]);
+  assert.deepEqual(both.map((r) => r.total), [1, 1]);
+  assert.equal(reads(), 1);
+});
+
+test("hosted: a pin is kept and isn't an edit, also for another machine", async (t) => {
+  const { db, person, newHost } = setup(t), ann = person("ann");
+  const id = await ann.doc("Plan", "# Plan\n\nText");
+  const row = db.rows[0], was = (row.updated_at = "2026-01-01T00:00:00.000Z");
+  const other = newHost();
+  assert.equal((await ann.call("GET", `/api/artifacts/${id}`, null, other)).body.pinned, false);
+  assert.equal((await ann.call("PATCH", `/api/artifacts/${id}`, { pinned: true })).status, 200);
+  assert.equal(row.pinned, true);
+  assert.equal(row.updated_at, was);
+  assert.equal((await ann.call("GET", `/api/artifacts/${id}`, null, other)).body.pinned, true);
+  assert.equal((await ann.call("PATCH", `/api/artifacts/${id}`, { pinned: false }, other)).status, 200);
+  assert.equal(row.pinned, false);
+  assert.equal(row.updated_at, was);
+  assert.equal((await ann.call("PATCH", `/api/artifacts/${id}`, { title: "New" })).status, 200);
+  assert.equal(row.title, "New");
+  assert.equal(row.pinned, false);
+  assert.notEqual(row.updated_at, was, "a new name is an edit");
+});
+
 // ---------- what isn't hosted, and what a copy is based on
 
 test("hosted: folders and the archive are refused in plain words, and nothing is kept", async (t) => {
@@ -271,6 +312,7 @@ test("hosted: folders and the archive are refused in plain words, and nothing is
   }
   assert.equal(db.rows[0].rev, rev);
   assert.equal(db.rows[0].title, "Plan");
+  for (const more of ["&folder=Clients", "&archived=1"]) assert.deepEqual(await ann.call("GET", `/api/search?q=text${more}`), { status: 400, body: said });
   for (const [m, p] of [["GET", "/api/folders"], ["POST", "/api/folders"], ["PATCH", "/api/folders/f1"]]) assert.deepEqual(await ann.call(m, p), { status: 404, body: said });
   assert.equal((await ann.call("PATCH", `/api/artifacts/${id}`, { title: "New", pinned: true })).status, 200);
   assert.equal(db.rows[0].title, "New");

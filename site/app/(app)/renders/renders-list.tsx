@@ -76,7 +76,7 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), unread: 0, failed: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, failed: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
@@ -128,7 +128,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const t = setTimeout(() => {
       fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
         .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))))
-        .then((j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), unread: j.unread || 0, failed: false }))
+        .then((j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, failed: false }))
         .catch((e) => { if (e?.name !== "AbortError") setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
@@ -382,6 +382,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           ); })}
         </ul>
       )}
+      {answered && found.total > found.hits.size && <p className="app-trash-foot">The best {found.hits.size} of {found.total} are here. One more word narrows it down.</p>}
       {answered && found.unread > 0 && <p className="app-trash-foot">Lots of renders could hold that, so search read the newest ones. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} looked into: one more word narrows it down.</p>}
       {menuFor && menu && <CardMenu key={menu.id} anchor={menu.anchor} label={name(menuFor, local)} items={menuItems(menuFor)} onClose={() => setMenu(null)} />}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}

@@ -65,9 +65,14 @@ export function isText(buf) {
 
 // Search (the words themselves are lib/search.mjs's, as on the laptop): how much of the database one search reads.
 const SEARCH_ROWS = 100;               // renders read for one search, newest first; ones read before don't count
-const SEARCH_BATCH = 20;
+const SEARCH_BATCH = 10;
 const SEARCH_MS = 8000;                // and how long it may go on reading
-const SEARCH_KEPT = 24 * 1024 * 1024;  // characters of read renders kept in this instance, so typing on reads nothing again
+const SEARCH_KEPT = 64 * 1024 * 1024;  // bytes of read renders kept in this instance, so typing on reads nothing again
+// About what a render's passages weigh in memory: each text and its folded copy, and where each piece and cell is.
+const weigh = (passages) => passages.reduce((n, p) => n + 300 + 4 * p.text.length + 120 * (p.cells?.length || 0), 500);
+// One letter is in nearly every render, so on its own it looks in names only. One Chinese, Japanese or Korean
+// character is a word.
+const ONE_LETTER = /^(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}]$/u;
 const NO_FOLDERS = "Folders and the archive aren't on the hosted site yet.";
 
 // A row's text files the way lib/search.mjs reads a render's folder: no old versions, and no binary files (they're in
@@ -419,7 +424,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
-    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), skipped, blobs: content.blobs || {}, retryAt: Date.now() + RETRY_MS });
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), meta: metaKey(dir), skipped, blobs: content.blobs || {}, retryAt: Date.now() + RETRY_MS });
   }
 
   function snapshot(dir) {
@@ -456,12 +461,36 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return false;
   };
 
+  // artifact.json without what the row has columns for and no edit changes: the same before and after a pin.
+  function metaKey(dir) {
+    try {
+      const { pinned, openedAt, ...rest } = JSON.parse(fs.readFileSync(path.join(dir, "artifact.json"), "utf8"));
+      return JSON.stringify(rest);
+    } catch { return null; }
+  }
+  // Only pinned or opened since it was loaded: columns of the row, so its content stays out of the save and the
+  // database doesn't count it as an edit (updated_at).
+  function onlyPinned(have, snap, dir) {
+    if (!have.meta || have.snap.size !== snap.size) return false;
+    for (const [rel, h] of snap) if (rel !== "artifact.json" && have.snap.get(rel) !== h) return false;
+    return metaKey(dir) === have.meta;
+  }
+
   // Writes what the request changed back to the row. false: the row moved on meanwhile (nothing written).
   async function flush(supabase, user, p, id) {
     const have = p.loaded.get(id);
     const dir = path.join(p.dataDir, "artifacts", id);
     if (!have || !fs.existsSync(dir)) return true;
-    if (!changed(have.snap, snapshot(dir))) return true;
+    const now = snapshot(dir);
+    if (!changed(have.snap, now)) return true;
+    if (onlyPinned(have, now, dir)) {
+      const m = JSON.parse(fs.readFileSync(path.join(dir, "artifact.json"), "utf8"));
+      const { data, error } = await supabase.from("renders").update({ rev: have.rev + 1, pinned: !!m.pinned, ...(m.openedAt ? { opened_at: m.openedAt } : {}) }).eq("id", id).eq("rev", have.rev).select("rev");
+      if (error) throw new HostError(502, `could not save the render: ${error.message}`);
+      if (!data?.length) return false;
+      p.loaded.set(id, { ...have, rev: have.rev + 1, snap: now });
+      return true;
+    }
     const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap, have.blobs);
     // Files this instance never fetched (versions it had no need of, one that did not come down) are still the render's: they stay in the row and the bucket.
     const skipped = new Map();
@@ -484,7 +513,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const { error: left } = await supabase.storage.from(BUCKET).remove([...new Set(gone)]);
       if (left) console.error("renders: old files stayed", left.message);   // gone with the render (purge reads the folder)
     }
-    p.loaded.set(id, { rev: have.rev + 1, snap, skipped, blobs: content.blobs, retryAt: have.retryAt });
+    p.loaded.set(id, { rev: have.rev + 1, snap, meta: metaKey(dir), skipped, blobs: content.blobs, retryAt: have.retryAt });
     await saveCard(supabase, p, id);
     return true;
   }
@@ -504,7 +533,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         .insert({ id, kind, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
       if (error) { fs.rmSync(dir, { recursive: true, force: true }); throw new HostError(502, `could not save the new render: ${error.message}`); }
-      p.loaded.set(id, { rev: data.rev, snap, skipped: new Map(), blobs: content.blobs, retryAt: 0 });
+      p.loaded.set(id, { rev: data.rev, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, retryAt: 0 });
       await saveCard(supabase, p, id);
       made.push(id);
     }
@@ -528,6 +557,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   const kept = new Map();     // "<user>/<render>" -> {stamp, passages, size}: renders already read, oldest use first
   let keptSize = 0;
+  const reading = new Map();  // the same key and stamp -> a read on its way, so two searches at once share it
   const unkeep = (key) => { const e = kept.get(key); if (e) { kept.delete(key); keptSize -= e.size; } };
   function keep(key, e) {
     unkeep(key);
@@ -538,10 +568,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A word as the database can look for it in a row's raw files: its longest run of letters and digits (the rest may
   // be written another way there: &amp;, \", **), so never a wildcard of the person's own. A letter typed with an
-  // accent matches any one character, since the word may be there without it. null: nothing to look for.
-  function narrowing(word, fold) {
+  // accent matches any one character, since the word may be there without it (a Korean or Japanese letter has none, and
+  // stays). null: nothing to look for.
+  function narrowing(word) {
     const run = (word.normalize("NFC").match(/[\p{L}\p{N}]+/gu) || []).sort((a, b) => b.length - a.length)[0];
-    return run ? [...run].map((c) => (fold(c) === c.toLowerCase() ? c : "_")).join("") : null;
+    return run ? [...run].map((c) => (/[\u0300-\u036f]/.test(c.normalize("NFD")) ? "_" : c)).join("") : null;
   }
 
   // Your live renders that hold every word typed, in the title, the type's name or anywhere inside:
@@ -557,7 +588,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const want = wordsOf(q);
     if (!want.length) return { q, total: 0, results: [] };
     const typed = q.split(" ");
-    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w, fold)]));
+    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w)]));
     const live = (cols) => {
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
       return types?.length ? query.in("kind", types) : query;
@@ -569,7 +600,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // formats and formulas make them, so a number is never looked for in its raw cells.
     const as = (r) => ({ id: r.id, type: r.kind, title: r.title || "" });
     const groups = new Map();
-    for (const r of rows) {
+    for (const r of want.every((w) => ONE_LETTER.test(w)) ? [] : rows) {
       const need = want.filter((w) => pattern.get(w) && !(r.kind === "sheet" && /\p{N}/u.test(w)) && !searchPassages(as(r), [], w)).map((w) => pattern.get(w));
       const key = need.join(" ");
       if (!groups.has(key)) groups.set(key, { need, ids: [] });
@@ -604,17 +635,29 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     while (done < Math.min(due.length, SEARCH_ROWS) && Date.now() < until) {
       const batch = due.slice(done, Math.min(done + SEARCH_BATCH, SEARCH_ROWS));
       done += batch.length;
-      const { data, error } = await supabase.from("renders").select("id, files:content->files").is("deleted_at", null).in("id", batch.map((r) => r.id));
+      const tag = (r) => `${keyOf(r)} ${stampOf(r)}`;
+      const mine = batch.filter((r) => !user || !reading.has(tag(r)));
+      const got = mine.length ? read(mine) : Promise.resolve(new Map());
+      if (user) for (const r of mine) reading.set(tag(r), got);
+      try {
+        const from = await Promise.all(batch.map((r) => (mine.includes(r) ? got : reading.get(tag(r)))));
+        batch.forEach((r, i) => known.set(r.id, from[i].get(r.id) || []));
+      } finally { if (user) for (const r of mine) reading.delete(tag(r)); }
+    }
+    async function read(some) {
+      const { data, error } = await supabase.from("renders").select("id, files:content->files").is("deleted_at", null).in("id", some.map((r) => r.id));
       if (error) throw new HostError(502, error.message);
+      const out = new Map();
       for (const got of data) {
-        const r = batch.find((x) => x.id === got.id);
+        const r = some.find((x) => x.id === got.id);
         let passages = [];
         try { passages = passagesOf(as(r), rowFiles(got.files || {})); } catch (e) { console.error(`renders: search ${r.id}`, e.message); }
         passages = passages.concat(commentPassages(got.files?.["comments.json"]));
-        known.set(r.id, passages);
-        if (user) keep(keyOf(r), { stamp: stampOf(r), passages, size: passages.reduce((n, p) => n + p.text.length, 0) });
+        out.set(r.id, passages);
+        if (user) keep(keyOf(r), { stamp: stampOf(r), passages, size: weigh(passages) });
         await new Promise((next) => setImmediate(next));   // other requests get a turn
       }
+      return out;
     }
 
     const found = [];
@@ -895,6 +938,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       if (p === "/api/search") {
         if (method !== "GET" && method !== "HEAD") return jsonOut(405, { error: "use GET" });
+        if (u.searchParams.has("folder") || u.searchParams.has("archived")) return jsonOut(400, { error: NO_FOLDERS });
         const { TYPE_ALIASES } = await loadStore();
         const types = (u.searchParams.get("type") || "").split(",").map((t) => t.trim()).filter(Boolean).map((t) => TYPE_ALIASES[t] || t);
         const limit = Math.min(200, Number(u.searchParams.get("limit")) || 50);
