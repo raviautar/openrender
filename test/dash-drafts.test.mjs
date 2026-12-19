@@ -420,3 +420,49 @@ test("rows saved when the person's name was their whole address are still theirs
     assert.ok(fs.existsSync(path.join(dir, "project", "rows", "data", "users", "agent-writer", "notes", "y.json")));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---------- the agent's tools
+
+test("edit_dashboard: a new page at once, an unread or changed one only after reading it, a draft behind the dashboard by saying what it merged", async () => {
+  const env = { OPENRENDER_URL: S.url, OPENRENDER_DATA: S.dataDir };
+  const C = mcp(env), D = mcp(env);
+  const start = async (c) => { await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "Writer", version: "1" } }); c.notify("notifications/initialized"); };
+  const put = (c, bid, p, text, more = {}) => c.call("edit_dashboard", { id: bid, writes: [file(p, text, more)] });
+  try {
+    await start(C); await start(D);
+    const fresh = (await api("POST", "/api/artifacts", { type: "data", title: "New" })).data.id;
+    const one = await put(C, fresh, "files/index.html", "<h1>1</h1>");
+    assert.equal(one.isError, false, one.text);
+    assert.equal((await put(C, fresh, "files/index.html", "<h1>2</h1>")).isError, false, "its own last write is what it read");
+
+    const b = await board("Tools");
+    const unread = await put(C, b.id, "files/index.html", "<h1>Agent</h1>");
+    assert.equal(unread.isError, true);
+    assert.match(unread.text, /Nothing was written: files\/index\.html is there already and you haven't read it.*get_dashboard/);
+    await C.call("get_dashboard", { id: b.id, files: false });
+    assert.equal((await put(C, b.id, "files/index.html", "<h1>Agent</h1>")).isError, true, "listing files isn't reading them");
+    const got = await C.call("get_dashboard", { id: b.id });
+    const base = (await b.get()).bases["files/index.html"];
+    assert.match(got.text, new RegExp(`Bases, .*files/index\\.html ${base}`));
+    await b.write([file("files/index.html", "<h1>By hand</h1>")]);
+    const stale = await put(C, b.id, "files/index.html", "<h1>Agent</h1>");
+    assert.equal(stale.isError, true);
+    assert.match(stale.text, /changed since it was read/);
+    assert.equal((await b.get()).files["index.html"], "<h1>By hand</h1>");
+    // a connection that remembers nothing gives the base itself
+    assert.equal((await put(D, b.id, "files/index.html", "<h1>Agent</h1>", { base: (await b.get()).bases["files/index.html"] })).isError, false);
+    const other = await put(C, b.id, "files/extra.js", "//");
+    assert.equal(other.isError, false, "a file that isn't there needs no reading");
+
+    const d = await b.draft();
+    await b.write([file("files/index.html", "<h1>By hand, later</h1>")]);
+    const draft = await C.call("get_dashboard", { id: b.id, draft: d });
+    const h = /files\/index\.html changed on the dashboard after this draft began.*merged: "([0-9a-f]+)"/.exec(draft.text)?.[1];
+    assert.ok(h, draft.text);
+    assert.equal((await b.post(`drafts/${d}/save`)).status, 409);
+    const m = await put(C, b.id, `drafts/${d}/files/index.html`, "<h1>Draft, with the later words</h1>", { merged: h });
+    assert.equal(m.isError, false, m.text);
+    assert.equal((await b.post(`drafts/${d}/save`)).status, 200);
+    assert.equal((await b.get()).files["index.html"], "<h1>Draft, with the later words</h1>");
+  } finally { await C.end(); await D.end(); }
+});
