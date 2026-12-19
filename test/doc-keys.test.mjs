@@ -120,3 +120,19 @@ test("a date from the menu is the day where the writer is, and stands free of th
     }
   } finally { if (zone == null) delete process.env.TZ; else process.env.TZ = zone; }
 });
+
+test("the bar of a selection longer than the screen stays on the screen, above the tool bar", () => {
+  const d = openDoc("One two three\n\nFour five six\n"), box = (top, bottom) => ({ left: 20, top, right: 370, bottom, width: 350, height: bottom - top, x: 20, y: top });
+  const P = Object.getPrototypeOf(document.createRange()), was = P.getBoundingClientRect, high = globalThis.innerHeight;
+  const at = (top, bottom) => { P.getBoundingClientRect = () => box(top, bottom); d.select(0, 0, 1, 4); d.bars.showBar(d.E.getSel()); return parseInt(d.bars.bar.style.top, 10); };
+  try {
+    globalThis.innerHeight = 700;
+    d.bars.dock.getBoundingClientRect = () => box(630, 690);
+    Object.defineProperty(d.bars.bar, "offsetHeight", { value: 40 });
+    assert.equal(at(-300, 1400), 582);
+    assert.equal(at(300, 340), 250, "over words on the screen");
+    assert.equal(at(50, 90), 100, "under them at the top");
+    d.bars.dock.getClientRects = () => [];
+    assert.equal(at(-300, 1400), 652, "with the tool bar away, at the bottom");
+  } finally { P.getBoundingClientRect = was; globalThis.innerHeight = high; }
+});

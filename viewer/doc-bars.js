@@ -347,8 +347,10 @@ export function initDocBars(ctx) {
     const x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8));
     let y = r.top - h - 10;
     if (y < 90) y = r.bottom + 10;
+    // (Words longer than the screen: the bar is over them, above the tool bar at the bottom.)
+    const floor = Math.min(shownBottom(), dock.getClientRects().length ? dock.getBoundingClientRect().top : Infinity);
     bar.style.left = x + "px";
-    bar.style.top = y + "px";
+    bar.style.top = Math.max(90, Math.min(y, floor - h - 8)) + "px";
   }
   function hideBar() { if (barHidden) return; bar.hidden = true; barHidden = true; }
 
