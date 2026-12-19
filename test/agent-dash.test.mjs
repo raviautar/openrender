@@ -36,6 +36,17 @@ test("a look by its name is that look, and one nobody has is refused", async () 
   await refused("edit_dashboard", { id, writes: [{ op: "update", path: "dash/look", data: { tweaks: { shadow: 1, pageColor: "Purple" } } }] }, /tweaks has no shadow/, /pageColor is Default, White/);
 });
 
+test("a look from before looks were checked comes back with an undo, as it was", async () => {
+  const old = { system: { name: "House" }, fonts: { body: "Georgia" } };
+  await fetch(`${S.url}/api/artifacts/${id}/dash/write`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ writes: [{ op: "set", path: "dash/look", data: old }] }) });
+  const was = await look();
+  assert.equal(was.system.name, "House");
+  const { bases } = await (await fetch(`${S.url}/api/artifacts/${id}/dash`)).json();
+  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "dash/look", data: { system: { name: "Sky" } }, base: bases["dash/look"] }] });
+  await ok("undo_change", { id, writes: 1 });
+  assert.deepEqual(await look(), was);
+});
+
 test("a draft is started and written in one call, and the page stays as it is", async () => {
   await write("set", "files/index.html", { text: "<h1>Page</h1>" });
   const r = await ok("edit_dashboard", { id, new_draft: { kind: "scrollyteller" }, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>Story</h1>" } }] });
