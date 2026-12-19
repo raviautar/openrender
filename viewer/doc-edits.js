@@ -334,9 +334,16 @@ export function anchorIn(blocks, bi, start, end) {
 // A comment's anchor over the words from (bi, start) to (bi2, end). In one block it is anchorIn. Over several blocks it
 // is all the words as quote (blocks joined by a line break), the first block's words as head with the words before
 // them, and the last block's words as to {quote, after, hint, blockText}, so each end holds through edits around it.
+// A space at a line's very end or start (what Return in the middle of a sentence leaves) isn't in the saved doc: the
+// anchor ends at the words, or they wouldn't be found after a reload.
 export function anchorSpan(blocks, bi, start, bi2, end) {
+  const p = (k) => plainOf(blocks[k]), has = (k, a, b) => isText(blocks[k]) && p(k).slice(a, b).trim();
+  while (bi < bi2 && !has(bi, start)) { bi++; start = 0; }
+  while (bi2 > bi && !has(bi2, 0, end)) { bi2--; end = p(bi2).length; }
+  if (has(bi2, bi2 === bi ? start : 0, end) && end >= p(bi2).length) end = p(bi2).trimEnd().length;
+  if (has(bi, start, bi2 === bi ? end : undefined) && start < p(bi).length - p(bi).trimStart().length) start = p(bi).length - p(bi).trimStart().length;
   if (bi2 === bi) return anchorIn(blocks, bi, start, end);
-  const first = anchorIn(blocks, bi, start, plainOf(blocks[bi]).length), last = anchorIn(blocks, bi2, 0, end);
+  const first = anchorIn(blocks, bi, start, p(bi).trimEnd().length), last = anchorIn(blocks, bi2, p(bi2).length - p(bi2).trimStart().length, end);
   const mid = blocks.slice(bi + 1, bi2).filter(isText).map((b) => plainOf(b));
   return {
     quote: [first.quote, ...mid, last.quote].join("\n"), before: first.before, after: last.after, hint: bi, blockText: first.blockText,
@@ -408,6 +415,71 @@ export function locate(blocks, an) {
   // An insertion with context needs some of it to match.
   if (!quote && (before || after) && best.score < Math.min(4, before.length + after.length)) return null;
   return best;
+}
+
+// ---------- a comment's words through edits, while the page is open
+
+// Where a comment sits, to find it again after the next edit: its lines by id with their words, the line above each, and
+// every line there is (so a line a Return made can be told from one that was there).
+export function spotOf(blocks, { bi, start, bi2, end }) {
+  const above = (k) => (k > 0 ? { id: blocks[k - 1].id, text: plainOf(blocks[k - 1]) } : null);
+  return {
+    bid: blocks[bi].id, bid2: blocks[bi2].id, start, end, t1: plainOf(blocks[bi]), t2: plainOf(blocks[bi2]),
+    up1: above(bi), up2: above(bi2), ids: new Set(blocks.map((b) => b.id)),
+  };
+}
+
+// What became of a line: {at(x, isEnd): where an offset in its old words is now, as {bi, off}; kept(x0, x1): how many of
+// those letters are still there; moved}, or null when the line is gone.
+function lineNow(blocks, id, was, up, ids) {
+  const bi = blocks.findIndex((b) => b.id === id);
+  if (bi < 0) {
+    // Joined to the end of the line above it (Backspace at its start, or Undo after a Return split them).
+    const k = up ? blocks.findIndex((b) => b.id === up.id) : -1, now = k >= 0 ? plainOf(blocks[k]) : "", from = now.length - was.length;
+    if (k < 0 || !was || from < up.text.length || !now.startsWith(up.text) || !now.endsWith(was)) return null;
+    return { at: (x) => ({ bi: k, off: from + x }), kept: (x0, x1) => x1 - x0, moved: true };
+  }
+  const now = plainOf(blocks[bi]);
+  if (now === was) return { at: (x) => ({ bi, off: x }), kept: (x0, x1) => x1 - x0, moved: false };
+  if (was.startsWith(now)) {
+    // A Return inside it: its first words stay, the rest are a line that wasn't there before (words selected when Return
+    // was pressed went).
+    const k = blocks.findIndex((b, i) => i > bi && !ids.has(b.id)), rest = k > 0 ? plainOf(blocks[k]) : "", cut = now.length, from = was.length - rest.length;
+    if (rest && from >= cut && was.endsWith(rest)) {
+      const inn = (x0, x1, a, b) => Math.max(0, Math.min(x1, b) - Math.max(x0, a));
+      return {
+        at: (x, isEnd) => (x < cut || (isEnd && x <= from) ? { bi, off: Math.min(x, cut) } : { bi: k, off: Math.max(0, x - from) }),
+        kept: (x0, x1) => inn(x0, x1, 0, cut) + inn(x0, x1, from, was.length), moved: true,
+      };
+    }
+  }
+  const p = prefixMatch(was, now), s = Math.min(suffixMatch(was.slice(p), now.slice(p)), was.length - p, now.length - p), d = now.length - was.length;
+  return {
+    // Before the change it stays, after it moves along, inside it goes to its edge. Words typed right before a comment's
+    // start or right after its end stay outside it.
+    at: (x, isEnd) => ({ bi, off: !isEnd && x === p && p + s === was.length ? x + d : x <= p ? x : x >= was.length - s ? x + d : isEnd ? now.length - s : p }),
+    kept: (x0, x1) => Math.max(0, Math.min(x1, p) - x0) + Math.max(0, x1 - Math.max(x0, was.length - s)), moved: true,
+  };
+}
+
+// Where a comment's words are after an edit: {bi, start, bi2, end, moved}. It goes along while most of its words are still
+// there (orig: how many it had at first); words rewritten or deleted let it go: null.
+export function carrySpot(spot, blocks, orig = 0) {
+  const one = spot.bid === spot.bid2;
+  const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.ids), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.ids);
+  if (!A || !B) return null;
+  if (!A.moved && !B.moved) { const a = A.at(spot.start), b = B.at(spot.end); return a.bi <= b.bi ? { bi: a.bi, start: a.off, bi2: b.bi, end: b.off } : null; }
+  const span = one ? spot.end - spot.start : spot.t1.length - spot.start + spot.end;
+  const left = one ? A.kept(spot.start, spot.end) : A.kept(spot.start, spot.t1.length) + B.kept(0, spot.end);
+  if (left < Math.min(span, Math.max(4, Math.ceil(span / 2)))) return null;
+  const a = A.at(spot.start, false), b = B.at(spot.end, true), len = (k) => plainOf(blocks[k]).length;
+  let { bi, off: start } = a, { bi: bi2, off: end } = b;
+  // An edge left at the very end of the first line or the very start of the last moves to the words beside it.
+  while (bi < bi2 && (start >= len(bi) || !isText(blocks[bi]))) { bi++; start = 0; }
+  while (bi2 > bi && (end <= 0 || !isText(blocks[bi2]))) { bi2--; end = len(bi2); }
+  const now = bi === bi2 ? end - start : bi < bi2 ? len(bi) - start + end : 0;
+  if (now <= 0 || now < Math.min(orig, Math.max(4, Math.ceil(orig / 3)))) return null;
+  return { bi, start, bi2, end, moved: true };
 }
 
 // ---------- suggestions

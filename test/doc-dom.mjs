@@ -85,7 +85,7 @@ def(Elem, {
   before(c) { this.parentNode.insertBefore(c, this); },
   insertAdjacentHTML(where, html) { const d = document.createElement("div"); d.innerHTML = html; const first = this.childNodes[0] || null; for (const c of [...d.childNodes]) where === "afterbegin" ? this.insertBefore(c, first) : where === "afterend" ? this.after(c) : this.appendChild(c); },
   outerHTML: { get: Object.getOwnPropertyDescriptor(Elem, "outerHTML").get, set(v) { const d = document.createElement("div"); d.innerHTML = v; this.replaceWith(d.childNodes[0]); } },
-  focus() { const was = document.activeElement; active = this; if (was !== this) { was.dispatchEvent({ type: "blur", bubbles: false }); this.dispatchEvent({ type: "focus", bubbles: false }); } },
+  focus() { if (!document.contains(this)) return; const was = document.activeElement; active = this; if (was !== this) { was.dispatchEvent({ type: "blur", bubbles: false }); this.dispatchEvent({ type: "focus", bubbles: false }); } },
   blur() { if (active === this) { active = null; this.dispatchEvent({ type: "blur", bubbles: false }); } },
   click() { fire(this, "click"); },
   selectionStart: { get() { return this._s ?? this.value.length; }, set(v) { this._s = v; } },
