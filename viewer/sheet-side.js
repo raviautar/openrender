@@ -251,13 +251,13 @@ export function createSide(X) {
   tbtns.addEventListener("pointerdown", (e) => e.stopPropagation());
 
   // a click on a table's header filter mark opens that column's filter
-  function cellClicked(r, c) {
+  function cellClicked(r, c, h = null) {
     const S = G.sheet();
     for (const t of S.tables || []) {
       const g = parseRange(t.range);
       if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2) continue;
       const b = grid.cellBox(r, c);
-      if (lastHover && lastHover.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return; }
+      if ((h || lastHover)?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return; }
     }
     const th = threadAt(r, c);
     if (th) openThread(th.id);

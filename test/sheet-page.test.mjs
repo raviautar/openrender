@@ -172,3 +172,39 @@ test("on a phone the empty list of comments takes one on the cell that is picked
   } finally { globalThis.matchMedia = mm; }
   await done();
 });
+
+test("on a phone a cell low on the screen goes up before its keyboard comes", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  const mm = globalThis.matchMedia, sc = $(".sg-scroll"), high = innerHeight;
+  const edit = () => { $(".sx-name").value = "A20"; for (const f of $(".sx-name")._listeners.get("keydown")) f({ key: "Enter", target: $(".sx-name"), preventDefault() {}, stopPropagation() {} }); type("A20", "n"); };
+  sc.scrollTop = sc.scrollLeft = 0;
+  try {
+    globalThis.innerHeight = 300;
+    edit(); const before = sc.scrollTop;
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    edit();
+    assert.ok(sc.scrollTop > before, `${before} -> ${sc.scrollTop}`);
+  } finally { globalThis.matchMedia = mm; globalThis.innerHeight = high; }
+  await done();
+});
+
+test("a finger picks a cell when it lifts, also low on a scrolled sheet; a swipe leaves the selection", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["7"]] }]);
+  const sc = $(".sg-scroll"), name = () => $(".sx-name").value;
+  // offsetY is told from the sheet's whole height, which is what the finger is on
+  const finger = (type, x, y, t) => sc.dispatchEvent({ type, pointerType: "touch", pointerId: 1, button: 0, clientX: x, clientY: y, offsetX: x, offsetY: y + 4000, timeStamp: t, preventDefault() {} });
+  sc.scrollLeft = sc.scrollTop = 0;
+  shown("A1");
+  finger("pointerdown", HW + 130, HH + 60, 100);
+  finger("pointercancel", HW + 130, HH + 40, 160);
+  finger("pointerup", HW + 130, HH + 60, 200);
+  assert.equal(name(), "A1");
+  finger("pointerdown", HW + 130, HH + 60, 1100);
+  finger("pointerup", HW + 130, HH + 60, 1160);
+  assert.match(name(), /^B[2-9]$/);
+  assert.ok($(".sx-editor").hidden);
+  finger("pointerdown", HW + 130, HH + 60, 2100);
+  finger("pointerup", HW + 130, HH + 60, 2160);
+  assert.ok(!$(".sx-editor").hidden, "a second tap opens it");
+  await done();
+});

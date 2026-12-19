@@ -9,7 +9,7 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
@@ -655,6 +655,12 @@ export async function startSheet(A, ctx) {
   sugg.hidden = true;
   document.body.append(sugg);
 
+  // A phone's keyboard covers the lower half: a cell down there goes up first, so the bars and the formula stay on the
+  // screen, where the phone would push the whole page up.
+  function aboveKeyboard(r, c) {
+    const b = grid.cellBox(r, c), under = grid.canvas.getBoundingClientRect().top + b.y + b.h - innerHeight * 0.45;
+    if (under > 0) { sc.scrollTop += Math.min(under, Math.max(0, b.y - 60)); grid.layout(); }
+  }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
@@ -666,6 +672,7 @@ export async function startSheet(A, ctx) {
     edText.value = start;
     inputEl.value = start;
     ed.hidden = false;
+    if (touchOnly()) aboveKeyboard(r, c);
     placeEditor();
     const target = from === "bar" ? inputEl : edText;
     target.focus();
@@ -1105,7 +1112,8 @@ export async function startSheet(A, ctx) {
     closeMenu();
     const h = grid.hit(e.clientX, e.clientY, e.pointerType === "touch");
     // the scroll bars
-    if (e.offsetX > sc.clientWidth || e.offsetY > sc.clientHeight) return;
+    const at = sc.getBoundingClientRect();
+    if (e.clientX - at.left > sc.clientWidth || e.clientY - at.top > sc.clientHeight) return;
     e.preventDefault();
     const E = G.editing;
     if (E && E.formula && (h.area === "cell") && pointable()) { startPoint(h, e); return; }
@@ -1133,21 +1141,27 @@ export async function startSheet(A, ctx) {
       focusSink();
       return;
     }
-    // a cell: its checkbox, its dropdown chip
-    // A finger tapping the cell that's already the one selected edits it (a phone's double tap is slow, and zooms):
-    // on the finger's lift, so a swipe that starts there still scrolls.
-    const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
-    if (e.pointerType === "touch" && !e.shiftKey && !add && one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly) {
+    // A finger picks its cell when it lifts: one that moves scrolls, and the selection stays where it was.
+    if (e.pointerType === "touch" && !e.shiftKey && !add) {
       const x0 = e.clientX, y0 = e.clientY, t0 = e.timeStamp, done = new AbortController();
       sc.addEventListener("pointercancel", () => done.abort(), { once: true, signal: done.signal });   // a swipe
       sc.addEventListener("contextmenu", () => done.abort(), { once: true, signal: done.signal });     // a long press
       sc.addEventListener("pointerup", (u) => {
         done.abort();
-        // A long press is the cell's menu (Android), not an edit.
-        if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing || G.sel.r !== h.r || G.sel.c !== h.c) return;
-        tapCell(h.r, h.c);
+        // A long press is the cell's menu (Android), not a tap.
+        if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing) return;
+        // Tapping the one cell that's selected opens it (a phone's double tap is slow, and zooms).
+        const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
+        if (one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly && X.cell(h.r, h.c)?.type !== "checkbox") tapCell(h.r, h.c);
+        else pressCell(h, e);
       }, { once: true, signal: done.signal });
+      return;
     }
+    pressCell(h, e);
+  });
+  // A cell pressed: its checkbox, its dropdown chip, or it's selected.
+  function pressCell(h, e) {
+    const add = e.metaKey || e.ctrlKey;
     const now = Date.now();
     const dbl = now - lastClick.t < 400 && lastClick.r === h.r && lastClick.c === h.c;
     lastClick = { t: now, r: h.r, c: h.c };
@@ -1164,10 +1178,10 @@ export async function startSheet(A, ctx) {
       return;
     }
     if (e.pointerType === "touch") tapTip(h, e);
-    side.cellClicked(h.r, h.c);
+    side.cellClicked(h.r, h.c, h);
     if (!e.shiftKey && !add) pivot.clicked(h.r, h.c);
     drag = e.pointerType === "touch" ? null : { kind: "cells", add };   // a finger moving scrolls; it doesn't stretch the selection
-  });
+  }
   // A finger's tap on a cell: one that isn't selected is selected, the selected one opens.
   function tapCell(r, c) {
     if (G.sel.r !== r || G.sel.c !== c) { setSel(r, c); focusSink(); return; }
