@@ -51,6 +51,19 @@ test("a comment and a reply sent again after their answer was lost are there onc
   assert.equal([...kept.keys()].some((k) => /unanswered/.test(k)), false);
 });
 
+test("the same short reply as one whose answer was lost, after someone went on in the thread, is a new one", async () => {
+  const T = createThreads(id);
+  net = "ok";
+  const t = await T.create({ text: "Is this right?", anchor: { x: 1, y: 1 }, page: null });
+  net = "lost";
+  await assert.rejects(T.reply(t.id, "Yes"));
+  net = "ok";
+  await realFetch(`${S.url}/api/artifacts/${id}/comments/${t.id}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Ready to ship?", as: "agent", name: "A" }) }).then(async (r) => assert.ok(r.ok, await r.text()));
+  await T.load();
+  await T.reply(t.id, "Yes");
+  assert.deepEqual((await there()).find((x) => x.id === t.id).messages.map((m) => m.text), ["Is this right?", "Yes", "Ready to ship?", "Yes"]);
+});
+
 test("a chat message not sent yet is in the box again after Escape and on the next visit", async () => {
   const open = async () => { const c = initChat(createThreads(id)); c.open(); return c; };
   const box = () => document.querySelector("#chat-panel textarea");

@@ -51,6 +51,7 @@ export function createThreads(artifactId) {
           setMe(T.user);
           T.threads = j.threads || [];
           T.loaded = true;
+          wentOn();
         } catch {}
       } while (again);
       loading = null;
@@ -74,8 +75,17 @@ export function createThreads(artifactId) {
   // A message that may have got there although no answer came keeps its id, so the same words sent once more are there
   // once (lib/comments.mjs). Kept in this browser: the page may be read again in between.
   const KEY = `oa-unanswered:${artifactId}`;
-  let sure = {};
+  let sure = {};               // what was sent, as text -> the id it went with
   try { sure = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+  // It is there, and the talk went on after it: the same words now are new ones.
+  function wentOn() {
+    const was = Object.keys(sure).length, chats = api.chats();
+    for (const [words, mid] of Object.entries(sure)) {
+      const t = T.threads.find((x) => x.messages.some((m) => m.id === mid));
+      if (t && (t.resolved || t.messages.at(-1).id !== mid || (t.kind === "chat" && chats.some((c) => c !== t && c.createdAt > t.createdAt)))) delete sure[words];
+    }
+    if (Object.keys(sure).length !== was) keep();
+  }
   const keep = () => { try { if (Object.keys(sure).length) localStorage.setItem(KEY, JSON.stringify(sure)); else localStorage.removeItem(KEY); } catch {} };
   async function post(url, body) {
     const words = JSON.stringify([url, body]), mid = Object.hasOwn(sure, words) ? sure[words] : newId();
