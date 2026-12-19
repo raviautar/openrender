@@ -75,6 +75,8 @@ export function createSaveQueue({
       const message = j?.error || `${res.status} ${res.statusText || ""}`.trim();
       // Signed out, too many at once, a slow request, others saving at that moment (again): the edit itself is fine, so it waits.
       if (res.ok || res.status >= 500 || j?.again || [401, 408, 425, 429, ...again].includes(res.status)) return { failed: message, said: !!j?.error };
+      // Not there: it may be a render of an account that isn't the one signed in now.
+      if (res.status === 404 && /^no artifact /.test(message)) return { failed: "this render can't be opened right now", said: true };
       return { refused: message };
     } catch (e) {
       return { failed: e?.name === "AbortError" ? "it did not answer in time" : e?.message || "no connection" };

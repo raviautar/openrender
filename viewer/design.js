@@ -30,6 +30,7 @@ import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
 import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
+import { checkFile, isLater } from "./save-wait.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
@@ -858,7 +859,8 @@ const postOps = (batch) => {
   });
 };
 // No answer, or a broken server: the batch stays, and is sent again after 1 s, then up to every 15 s, at once when the
-// browser is back online. A server that keeps failing on it (a 500 of its own) is asked a few times only.
+// browser is back online or the person comes back to the tab. A render that isn't there may be one of an account that
+// isn't the one signed in now. A server that keeps failing on it (a 500 of its own) is asked a few times only.
 const LATER = [401, 408, 425, 429, 502, 503, 504], MAX_BROKEN = 5;
 let wake = null, waitToast = null;
 function waitABit(batch, why) {
@@ -884,10 +886,10 @@ async function send() {
       batch.sent = true;
       let res = null, j = null;
       try { res = await postOps(batch); j = await res.json().catch(() => null); } catch { /* no answer */ }
-      if (!res || LATER.includes(res.status) || (!res.ok && j?.again) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
+      if (!res || LATER.includes(res.status) || (!res.ok && j?.again) || (res.status === 404 && /^no artifact /.test(j?.error || "")) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
         batch.tries = (batch.tries || 0) + 1;
         batch.sent = false;
-        await waitABit(batch, j?.error);
+        await waitABit(batch, res?.status === 404 ? "this render can't be opened right now" : j?.error);
         continue;
       }
       if (res.status === 400 && !batch.undoing && !batch.again) {
@@ -927,6 +929,7 @@ async function send() {
   }
 }
 addEventListener("online", () => wake?.());
+addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake?.(); });
 // Closed while edits wait for the server: the browser asks first.
 addEventListener("beforeunload", (e) => { if (S.pending.some((b) => b.tries)) e.preventDefault(); });
 // The words being typed are written, and what has not gone yet goes, in requests that outlive the page.
@@ -1489,7 +1492,8 @@ async function boardHtmls(files) {
   await Promise.all(files.map(async (f) => {
     let r;
     try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
-    if (r.ok) out[f] = await r.text(); else if (r.status !== 404) throw new Error(`an artboard could not be read (${r.status})`);
+    try { await checkFile(r, "an artboard could not be read"); } catch (e) { if (e.status === 404 && !isLater(e.status, e.message)) return; throw e; }
+    out[f] = await r.text();
   }));
   return out;
 }
