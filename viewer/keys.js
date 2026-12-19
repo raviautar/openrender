@@ -80,8 +80,8 @@ const SLIDES = [
     ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const SHEET = [
-  ["Move around", [["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"],
-    ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"],
+  ["Move around", [["move", "One cell along", "Arrows"], ["extend", "Select more cells", "⇧Arrows"], ["jump", "To the edge of the cells filled in", "⌘Arrows"], ["jumpExtend", "Select to that edge", "⇧⌘Arrows"],
+    ["cellNext", "Cell to the right", "⇥"], ["cellPrev", "Cell to the left", "⇧⇥"], ["cellUp", "Cell above", "⇧↵"], ["rowStart", "Start of the row", "Home"], ["rowEnd", "End of the row", "End"], ["sheetStart", "First cell", "⌘Home"], ["sheetEnd", "Last cell filled in", "⌘End"],
     ["pageDown", "A screen down", "Page Down"], ["pageUp", "A screen up", "Page Up"], ["row", "Select the row", "⇧Space"], ["column", "Select the column", "⌃Space"],
     ["all", "Select all", "⌘A"]]],
   ["Cells", [["edit", "Edit the cell", "↵", "F2"], ["clear", "Empty the cells", "⌫"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"],
@@ -106,7 +106,7 @@ const DOC = [
   ["Blocks", [["plain", "Normal text", "⌥⌘0"], ["heading", "Heading 1 to 6", "⌥⌘1–6"], ["fold", "Fold or open the section", "⌥⌘↵"], ["numbers", "Numbered list", "⇧⌘7"],
     ["bullets", "Bulleted list", "⇧⌘8"], ["checks", "Checklist", "⇧⌘9"], ["tick", "Tick the item, or open the toggle", "⌘↵"], ["quote", "Quote", "⇧⌘B"], ["code", "Code block", "⌥⌘C"],
     ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["]]],
-  ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["editArt", "Change the chart or diagram", "↵"],
+  ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["editArt", "Change the chart or diagram", "↵", "F2"],
     ["deleteArt", "Delete the chart or diagram", "⌫"]]],
   ["Comments", [["comment", "Comment on what is selected", "⌥⌘M"], ["post", "Post the comment", "↵"], ["postLine", "New line in a comment", "⇧↵"]]],
 ];
@@ -114,14 +114,14 @@ const DOC = [
 const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS]]];
 const CODE = [
   ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
-  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"]]],
+  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
 ];
 const TABLES = { design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
 
 // Read-only: only the keys that look, move the view or copy out; the rest would only say "Read-only".
 const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help",
   "select", "hand", "nextSlide", "prevSlide", "first", "last", "ask", "copyProps", "print", "cancel", "leave", "nextPage", "prevPage",
-  "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "pageDown", "pageUp", "row", "column"]);
+  "move", "extend", "jump", "cellNext", "cellPrev", "cellUp", "rowStart", "rowEnd", "jumpExtend", "sheetStart", "sheetEnd", "pageDown", "pageUp", "row", "column"]);
 export function keyList(kind, { readOnly = false } = {}) {
   if (kind === "doc" && readOnly) return DOC_READ;
   const table = TABLES[kind] || SYSTEM;

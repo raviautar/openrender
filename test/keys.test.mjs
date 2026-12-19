@@ -1,0 +1,93 @@
+// The shortcut lists (viewer/keys.js): they read as the keys they mean, say one thing per row, keep off what belongs to the
+// browser and to ⌘K, and the keys every type shares come from them too. Each list against its own page: keys-*.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { makeWindow } from "./fake-dom.mjs";
+const { document } = makeWindow();
+const kept = new Map();
+Object.assign(globalThis, { document, addEventListener() {}, localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) } });
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node" } });
+const { keyList, readKey, pressed, setSingleKeys, openShortcuts } = await import("../viewer/keys.js");
+const { isPaletteKey } = await import("../viewer/palette-key.js");
+const { everyPress, press, pressesOf, nameOf, rowsOf, isListed } = await import("./key-presses.mjs");
+const KINDS = ["design", "whiteboard", "slides", "sheet", "data", "design-system", "doc", "code"];
+const read = (f) => fs.readFileSync(new URL(`../viewer/${f}`, import.meta.url), "utf8");
+
+test("every key in every list can be pressed, and one id has one row", () => {
+  for (const kind of KINDS) {
+    const rows = rowsOf(kind);
+    for (const { id, name, keys } of rows) {
+      assert.ok(id && name && keys.length, `${kind} ${id}`);
+      for (const t of keys) assert.ok(/ Tab$/.test(t) || pressesOf(t).length, `${kind}: ${t}`);
+    }
+    const ids = rows.map((r) => r.id);
+    assert.equal(new Set(ids).size, ids.length, `${kind}: ${ids.filter((x, i) => ids.indexOf(x) !== i)}`);
+  }
+});
+
+test("nothing takes a key Chrome or Safari keeps for itself", () => {
+  const browser = ["n", "t", "w", "q"].flatMap((k) => [press(k, { meta: true }), press(k, { meta: true, shift: true })])
+    .concat(press("l", { meta: true }), press("r", { meta: true, shift: true }), press("h", { meta: true }), press("m", { meta: true }), press(",", { meta: true }), press("Tab", { ctrl: true }), press("Tab", { ctrl: true, shift: true }),
+      press("ArrowLeft", { meta: true, alt: true }), press("ArrowRight", { meta: true, alt: true }), press("[", { meta: true, shift: true }), press("]", { meta: true, shift: true }), press("i", { meta: true, alt: true }));
+  for (const kind of KINDS) for (const p of browser) assert.equal(isListed(kind, p), false, `${kind}: ${nameOf(p)} is ${[...pressed(kind, p)]}`);
+});
+
+test("⌘K is the search's everywhere, and only Link's while writing a doc", () => {
+  for (const kind of KINDS) for (const p of everyPress()) {
+    const is = pressed(kind, p);
+    if (kind === "doc" && p.code === "KeyK" && !p.shiftKey) continue;
+    assert.equal(is.has("search"), isPaletteKey({ ...p, defaultPrevented: false }, true), `${kind}: ${nameOf(p)}`);
+    if (is.has("search")) assert.equal(is.size, 1, `${kind}: ${nameOf(p)} is also ${[...is]}`);
+  }
+});
+
+test("the keys round every page ask the list: find, the list itself, the bottom toolbar, comments", () => {
+  const artifact = read("artifact.js"), details = read("details.js"), comments = read("comments.js");
+  assert.match(artifact, /pressed\(A\.type, e\)\.has\("find"\)/);
+  assert.match(artifact, /pressed\(A\.type, e\)\.has\("help"\)/);
+  assert.match(details, /pressed\(type, e\)\.has\("toolbar"\)/);
+  assert.match(comments, /pressed\(host\.kind \|\| "design", e\)\.has\("comment"\)/);
+  for (const kind of KINDS) for (const id of ["find", "help", "search"]) assert.ok(rowsOf(kind).some((r) => r.id === id), `${kind} lists ${id}`);
+  for (const kind of ["design", "whiteboard", "slides", "code"]) assert.ok(rowsOf(kind).some((r) => r.id === "comment"), kind);
+  // Every id a page asks for is in its list, and the ones a dashboard, a design system and code list are asked for.
+  const asks = (f) => [...read(f).matchAll(/\bis\.has\("(\w+)"\)|, e\)\.has\("(\w+)"\)/g)].map((m) => m[1] || m[2]);
+  const OF = { design: ["design.js", "edit.js"], whiteboard: ["whiteboard.js", "wb-edit.js"], slides: ["slides.js"], data: ["dash.js"] };
+  for (const [kind, files] of Object.entries(OF)) {
+    const ids = new Set(rowsOf(kind).map((r) => r.id));
+    for (const f of files) for (const id of asks(f)) assert.ok(ids.has(id), `${f} asks for ${id}, which the ${kind} list doesn't have`);
+  }
+  const dash = new Set(asks("dash.js"));
+  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar"].includes(id), `dash.js never asks for ${id}`);
+});
+
+test("with single keys turned off no letter, digit or sign by itself does anything; the others still do", () => {
+  setSingleKeys(false);
+  for (const kind of KINDS) for (const p of everyPress()) {
+    if (p.metaKey || p.ctrlKey || p.altKey || p.key.length !== 1 || p.key === " ") continue;
+    assert.equal(isListed(kind, p), false, `${kind}: ${nameOf(p)}`);
+  }
+  for (const p of [press("Tab"), press("F6"), press("z", { meta: true }), press("ArrowLeft"), press("a", { alt: true })]) assert.ok(isListed("design", p), nameOf(p));
+  setSingleKeys(true);
+  assert.ok(isListed("design", press("v")));
+});
+
+test("read-only lists only what looks, moves or copies out", () => {
+  for (const kind of KINDS) {
+    const ids = new Set(keyList(kind, { readOnly: true }).flatMap(([, rows]) => rows.map(([id]) => id)));
+    for (const id of ["delete", "cut", "paste", "undo", "redo", "duplicate", "nudge", "order", "group", "lock", "sticky", "text"]) if (kind !== "code") assert.ok(!ids.has(id), `${kind}: ${id}`);
+    assert.ok(ids.size, kind);
+  }
+});
+
+test("the dialog shows the type's own list, and the switch only where there are single keys", () => {
+  const make = document.createElement.bind(document);
+  document.createElement = (t) => { const e = make(t); if (t === "dialog") { e.showModal = () => e.setAttribute("open", ""); e.close = () => e.remove(); } return e; };
+  for (const kind of KINDS) {
+    const d = openShortcuts(kind), rows = rowsOf(kind);
+    assert.equal(d.querySelectorAll(".krow").length, rows.length, kind);
+    assert.equal(!!d.querySelector(".kswitch"), rows.some((r) => r.keys.some((t) => readKey(t).single)), kind);
+    assert.equal(d.getAttribute("aria-labelledby"), "keys-title");
+    d.close();
+  }
+});

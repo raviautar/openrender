@@ -1374,7 +1374,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // ---------- keys
 
   // By keyboard (keyboard.js): the slide is one thing on the stage; Return goes into it.
-  const KB = initKeyboard({
+  const KB = D.keyboard = initKeyboard({
     kind: "slides", stage, strip: inStrip,
     off: () => S.presenting || document.body.classList.contains("vh-viewing"),
     typing: () => !!inside.state.editing || !!S.entering,

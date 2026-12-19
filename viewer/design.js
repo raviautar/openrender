@@ -1229,7 +1229,7 @@ function keyboard() {
   const I = api.inside, w = E.walk;
   const inOr = (inner, outer) => (...a) => (I.active ? inner : outer)(...a);
   api.leftBoard = (file) => { if (S.shown.boards[file]) E.select(["b:" + file]); };
-  KB = initKeyboard({
+  KB = api.keyboard = initKeyboard({
     kind: "design", stage,
     off: () => !!P?.file || E.dragging() || document.body.classList.contains("vh-viewing"),
     typing: () => I.state.editing || E.typing(),

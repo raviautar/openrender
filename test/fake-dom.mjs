@@ -265,7 +265,7 @@ class Doc0 extends Node0 {
   querySelectorAll(s) { return [this.documentElement, ...this.documentElement.querySelectorAll(s)].filter((e) => e.matches(s)); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
   addEventListener(t, fn, o) { if (!this._listeners.has(t)) this._listeners.set(t, []); const l = this._listeners.get(t); if (o === true || o?.capture) { fn._first = true; l.splice(l.filter((f) => f._first).length, 0, fn); } else l.push(fn); }
-  removeEventListener() {}
+  removeEventListener(t, fn) { const l = this._listeners.get(t); if (l) this._listeners.set(t, l.filter((x) => x !== fn)); }
   execCommand() { return false; }
   _relisted(target) { for (const o of this._observers || []) if (o.list && o.root.contains(target)) o.queue({ type: "childList", target }); }
   _mutated(target, name, oldValue) {

@@ -1628,7 +1628,7 @@ export function initBoardEdit(D) {
     if (is.has("copyLink")) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
     if (is.has("lock")) { e.preventDefault(); toggleLock(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;      // (⌘V: the paste event follows, with pictures from the system or our own clip)
-    if (key === "Escape" && is.has("up")) {
+    if (key === "Escape" && (E.act || is.has("up"))) {
       if (E.act) { cancelAct(); return; }
       if (E.ghost) { cancelGhost(); return; }
       if (E.connectFrom) { E.connectFrom = null; stage.classList.remove("connecting"); return; }

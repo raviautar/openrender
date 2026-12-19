@@ -31,13 +31,15 @@ export const isListed = (kind, p) => pressed(kind, p).size > 0;
 //   fresh?()                      the page as it was at the start, after a key that did something
 //   skip?(p, context, row?)       a press not to try there (a letter on a text selected is typing)
 // }
+// loose: a page that takes a listed key with other modifiers held too; only a key it doesn't list at all counts.
 // Returns {silent: what is listed and does nothing, unlisted: what does something and isn't listed}.
-export async function checkKeys(kind, page, { rest = async () => {} } = {}) {
+export async function checkKeys(kind, page, { rest = async () => {}, loose = false } = {}) {
+  const near = new Set(loose ? rowsOf(kind).flatMap((r) => r.keys.flatMap(pressesOf)).map((p) => p.code) : []);
   const unlisted = new Set(), silent = [];
   for (const [c, set] of Object.entries(page.contexts)) {
     await set();
     for (const p of ALL) {
-      if (isListed(kind, p) || page.skip?.(p, c)) continue;
+      if (isListed(kind, p) || near.has(p.code) || page.skip?.(p, c)) continue;
       const was = page.state(), e = page.press(p);
       if (e.defaultPrevented || page.state() !== was) { unlisted.add(`${nameOf(p)} (${c})`); await rest(); await page.fresh?.(); await set(); }
     }

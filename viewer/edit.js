@@ -1713,7 +1713,7 @@ export function initEdit(D) {
     // Typing on a selected text of a board: the words go in it, the first key replacing them. On a drawn shape the
     // letters stay the tools' keys (R, T, P ...); Enter or a double-click labels it.
     // [ and ] stay the element's front and back keys (no one starts a text with a bracket).
-    if (D.inside?.typable && !D.inside.shape && !E.editing && !D.readOnly && !mod(e) && !e.altKey && key.length === 1 && key !== "[" && key !== "]") {
+    if (D.inside?.typable && !D.inside.shape && !E.editing && !D.readOnly && !e.metaKey && !e.ctrlKey && !e.altKey && key.length === 1 && key !== "[" && key !== "]") {
       e.preventDefault();
       D.inside.editText(key, performance.timeOrigin + e.timeStamp);
       return;
@@ -1775,7 +1775,7 @@ export function initEdit(D) {
     // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: line up what is selected.
     const line = ["Left", "Center", "Right", "Top", "Middle", "Bottom"].find((w) => is.has("align" + w));
     if (line) { if (!D.readOnly && E.sel.size) take(() => alignSel(line.toLowerCase())); return; }
-    if (key === "Escape") {
+    if (key === "Escape" && (E.act || is.has("up"))) {
       if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} a.cancel?.(); renderOverlay(); return; }
       if (D.playing()) { D.stopPlay(); return; }
       if (E.pop) { closePop(); return; }

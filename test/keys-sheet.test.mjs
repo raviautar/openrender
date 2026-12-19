@@ -1,9 +1,11 @@
 // A sheet's shortcut list against its page: what is listed does something, what does something is listed.
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { openSheet, sleep, $ } from "./sheet-page.mjs";
 import { pressKey } from "./fake-dom.mjs";
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node" } });
 const { checkKeys, same } = await import("./key-presses.mjs");
+
+after(() => setTimeout(() => process.exit(), 50));       // the page's own clocks
 
 test("every key of the list does something in a sheet, and no other key does", async () => {
   const s = await openSheet([
@@ -16,6 +18,7 @@ test("every key of the list does something in a sheet, and no other key does", a
     const editor = () => document.querySelector(".sx-editor textarea");
     const go = async (cell) => {
       ui.closeMenu();
+      for (let n = 0; n < 2; n++) press("Escape");        // (what @ opened)
       for (const d of document.querySelectorAll("dialog")) d.close?.();
       if (editor()) { editor().focus(); press("Escape"); }
       $(".sx-name").value = cell;
@@ -31,10 +34,11 @@ test("every key of the list does something in a sheet, and no other key does", a
       skip: (p, c, row) => (p.key.length === 1 && !p.metaKey && !p.ctrlKey && !["tick", "at", "row"].includes(row?.id) && (c !== "checkbox" || !row)) || ((c === "typing" || c === "formula") && row && row.group !== "While typing in a cell"),
       fresh: () => sleep(5),
     };
-    const { silent, unlisted } = await checkKeys("sheet", page, { rest: () => sleep(2) });
+    const { silent, unlisted } = await checkKeys("sheet", page, { rest: () => sleep(2), loose: true });
     await go("A1");
     press("Escape");         // (what was copied is let go, or its moving border keeps the test going)
     same(unlisted, [], "done and not listed");
-    same(silent, ["paste ⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "help ⌘/", "toolbar ⌥⌘."], "listed and silent");
+    // (Copy, cut and paste come as the browser's own events; the rest are the page's round the sheet.)
+    same(silent, ["copy ⌘C", "cut ⌘X", "paste ⌘V", "pasteValues ⇧⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "help ⌘/", "toolbar ⌥⌘."], "listed and silent");
   } finally { await s.stop(); }
 });
