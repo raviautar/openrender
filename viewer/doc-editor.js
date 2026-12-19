@@ -1870,7 +1870,8 @@ export function createEditor(root, opts = {}) {
         return { bid: b.id, off: mapOffset(before.get(p.bid + p.cell), cellText(b, [r, c]) || "", p.off), cell: [r, c] };
       }
       const from = before.get(p.bid), to = plainOf(b);
-      return from === to ? p : { bid: b.id, off: mapOffset(from, to, p.off) };
+      // (ins, insOff: its place among words only suggested, which nobody else writes in.)
+      return from === to ? p : { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
     };
     const a = move(sel.a), f = move(sel.f);
     if (!a || !f) { if (!shown) E.lastSel = null; } else if (shown) setSel(a, f); else E.lastSel = { a, f };

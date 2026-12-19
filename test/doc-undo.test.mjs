@@ -363,7 +363,7 @@ const hear = (t, e = {}) => { for (const fn of heard.get(t) || []) fn({ type: t,
 function server(tabs) {
   const text = new Map(Object.entries(tabs)), title = new Map(Object.keys(tabs).map((t) => [t, t.toUpperCase()]));
   const S = {
-    text, title, calls: [], page: null, net: null, suggestions: [], versions: new Map(), kept: new Map(),
+    text, title, calls: [], page: null, net: null, suggestions: [], versions: new Map(), kept: new Map(), saved: new Map(),
     tell: (tab, client) => S.page?.onChange(`doc/${tab}.md`, { tab, hash: hashText(text.get(tab)), client, version: "v" }),
     // An agent writes a tab.
     agent(tab, fn) { text.set(tab, fn(text.get(tab))); return S.tell(tab); },
@@ -372,7 +372,7 @@ function server(tabs) {
   const answer = (status, data) => ({ ok: status < 400, status, statusText: "", json: async () => data });
   globalThis.fetch = async (url, o = {}) => {
     const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : null, at = url.replace("/api/artifacts/x/doc", "");
-    const call = { method, at, body, tab: /^\/tabs\/([^/]+)$/.exec(at)?.[1] };
+    const call = { method, at, body, tab: /^\/tabs\/([^/?]+)(?:\?.*)?$/.exec(at)?.[1] };
     S.calls.push(call);
     await S.net?.(call);
     if (at === "") return answer(200, { tabs: [...text.keys()].map((id) => ({ id, title: title.get(id), headings: [] })), fonts: null });
@@ -394,13 +394,16 @@ function server(tabs) {
       for (const [t, v] of Object.entries(md)) { text.set(t, v); S.tell(t); }
       return answer(200, { restored: id });
     }
+    const had = (tab, base, sent) => { const l = S.saved.get(tab) || [], k = Math.max(-1, ...(sent || []).map((h) => l.lastIndexOf(h))); return k > l.lastIndexOf(base) ? l[k] : null; };
     if (call.tab) {
       if (method === "DELETE") { text.delete(call.tab); S.page?.onChange("doc.json", {}); return answer(200, {}); }
       if (!text.has(call.tab)) return answer(404, { error: "no tab" });
       const now = text.get(call.tab);
-      if (method === "GET") return answer(200, { tab: call.tab, markdown: now, hash: hashText(now) });
-      if (body.base !== hashText(now)) return answer(409, { error: "changed", markdown: now, hash: hashText(now) });
+      const q = new URLSearchParams(at.split("?")[1] || "");
+      if (method === "GET") return answer(200, { tab: call.tab, markdown: now, hash: hashText(now), had: had(call.tab, q.get("base"), q.get("sent")?.split(",")) });
+      if (body.base !== hashText(now)) return answer(409, { error: "changed", markdown: now, hash: hashText(now), had: had(call.tab, body.base, body.sent) });
       text.set(call.tab, body.markdown);
+      S.saved.set(call.tab, [...(S.saved.get(call.tab) || []), hashText(body.markdown)]);
       S.tell(call.tab, body.client);
       const r = answer(200, { hash: hashText(body.markdown) });
       if (call.lost) throw new TypeError("Failed to fetch");

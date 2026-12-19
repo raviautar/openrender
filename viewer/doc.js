@@ -259,8 +259,9 @@ export async function startDoc(A, ctx) {
   const draftKey = (tab) => `oa-doc-draft-${A.id}-${tab}`;
   sync = createSync({
     E, withIds,
-    get: (tab) => req("GET", `${base}/tabs/${enc(tab)}`, null, { wait: 30000 }),
-    put: (tab, markdown, hash) => req("PUT", `${base}/tabs/${enc(tab)}`, { markdown, base: hash, client: CLIENT }, { wait: 30000 }),
+    get: (tab, { base: from, sent = [] } = {}) => req("GET", `${base}/tabs/${enc(tab)}${sent.length ? `?base=${enc(from)}&sent=${sent.map(enc).join(",")}` : ""}`, null, { wait: 30000 }),
+    // exact: this tab by its id, never another that has it for a title.
+    put: (tab, markdown, hash, sent = []) => req("PUT", `${base}/tabs/${enc(tab)}`, { markdown, base: hash, client: CLIENT, exact: true, ...(sent.length ? { sent } : {}) }, { wait: 30000 }),
     status: (t) => setSaved(t),
     failed: (e) => toast(`Not saved: ${e.message}. Your words stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
     gone: () => { reloadInfo(); },

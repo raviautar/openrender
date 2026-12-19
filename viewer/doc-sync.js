@@ -8,7 +8,8 @@
 import { parseDoc, serializeDoc, hashText, plainOf } from "./doc-md.js";
 import { merge3 } from "./doc-merge.js";
 
-// A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, lost: a text sent with no answer}, and
+// A tab: {tab, baseMd: the editor's text when it last was the server's, baseHash, sent: the texts sent with no word that
+// they were saved, which the server is asked about (had) before anything is merged}, and
 // while another is shown {blocks, history, text}.
 export function createSync({
   E, withIds, get, put, status = () => {}, failed = () => {}, merged = () => {}, gone = () => {},
@@ -68,19 +69,20 @@ export function createSync({
       const md = textOf(s);
       if (md === s.baseMd) return null;
       try {
-        const r = await put(s.tab, md, s.baseHash);
-        s.baseMd = md; s.baseHash = r.hash; s.lost = null;
+        const r = await put(s.tab, md, s.baseHash, s.sent.map(hashText));
+        s.baseMd = md; s.baseHash = r.hash; s.sent = [];
         draft(s, null);
         return null;
       } catch (e) {
         if (e.status === 409 && e.data?.markdown != null) {
           // Letters being composed would break off: it goes on once they are done (composed).
           if (s === cur && E.composing) { waiting ||= {}; held = true; return null; }
-          bring(s, e.data.markdown, e.data.hash);
+          bring(s, e.data.markdown, e.data.hash, { had: e.data.had });
           continue;
         }
-        if (!e.status) s.lost = md;          // no answer: it may have been saved all the same
-        draft(s, { md, baseMd: s.baseMd, baseHash: s.baseHash });
+        // It may have been saved all the same. The first sent is the likeliest, then the last ones.
+        if (!s.sent.includes(md)) { s.sent.push(md); if (s.sent.length > 4) s.sent.splice(1, 1); }
+        draft(s, { md, baseMd: s.baseMd, baseHash: s.baseHash, sent: s.sent.filter((t) => t !== md) });
         if (e.status === 404) gone(s.tab);
         return e;
       }
@@ -89,15 +91,16 @@ export function createSync({
   }
 
   // Their text onto ours: blocks only we changed stay ours, blocks only they changed become theirs, a block both
-  // changed gets both sides' words. own: the person made it themselves, elsewhere on the page.
-  function bring(s, md, hash, own = false) {
+  // changed gets both sides' words. own: the person made it themselves, elsewhere on the page. had: the hash of the
+  // newest text of s.sent that did get saved; theirs starts from there.
+  function bring(s, md, hash, { own = false, had = null } = {}) {
     const mine = textOf(s) !== s.baseMd;
-    // My own last save, whose answer never came: nothing new. With more of theirs on it, it is where theirs starts.
-    if (s.lost != null) {
-      const has = new Set(md.split("\n")), was = new Set(s.baseMd.split("\n")), added = s.lost.split("\n").filter((l) => !was.has(l));
-      if (hashText(s.lost) === hash || (added.length && added.every((l) => has.has(l)))) s.baseMd = asSaved(s.lost);
-      s.lost = null;
-      if (s.baseMd === asSaved(md)) { s.baseHash = hash; return; }
+    // My own save, whose answer never came: nothing new.
+    if (s.sent.length) {
+      const got = s.sent.find((t) => hashText(t) === hash) ?? s.sent.find((t) => hashText(t) === had);
+      if (got != null) s.baseMd = asSaved(got);
+      s.sent = [];
+      if (got != null && s.baseMd === asSaved(md)) { s.baseHash = hash; return; }
     }
     const { blocks, conflicts } = merge3(parseDoc(s.baseMd), s === cur ? E.blocks : s.blocks, parseDoc(md));
     if (s === cur) E.replaceKeepingCaret(blocks, { own });
@@ -113,6 +116,9 @@ export function createSync({
   }
 
   // ---------- the tab on screen
+
+  // A tab's text, and whether a save of x ({sent, baseHash}) with no answer got there.
+  const look = (tab, x) => get(tab, x?.sent?.length ? { base: x.baseHash, sent: x.sent.map(hashText) } : {});
 
   function leave() {
     const s = cur;
@@ -131,11 +137,13 @@ export function createSync({
     return turn(async () => {
       await saveAll();
       let r;
-      try { r = pre?.tab === tid ? pre : await get(tid); } catch (e) {
+      const d = cur?.tab === tid || left.has(tid) ? null : drafts.get(tid), sent = d && [...(d.sent || []), d.md];
+      const x = cur?.tab === tid ? cur : left.get(tid) || (d && { sent, baseHash: d.baseHash });
+      try { r = pre?.tab === tid && !x?.sent.length ? pre : await look(tid, x); } catch (e) {
         if (e.status || !left.has(tid)) throw e;
         r = { tab: tid };          // no server: the tab as this page has it
       }
-      if (cur?.tab === r.tab) { if (r.hash !== cur.baseHash) bring(cur, r.markdown, r.hash); return r; }
+      if (cur?.tab === r.tab) { if (r.hash !== cur.baseHash) bring(cur, r.markdown, r.hash, r); return r; }
       if (cur) leave();          // with the words typed while the other was fetched
       const s = left.get(r.tab);
       if (s) {
@@ -143,17 +151,16 @@ export function createSync({
         cur = s;
         E.setBlocks(s.blocks, { history: s.history });
         s.blocks = s.history = s.text = null;
-        if (r.markdown != null && r.hash !== s.baseHash) bring(s, r.markdown, r.hash);
+        if (r.markdown != null && r.hash !== s.baseHash) bring(s, r.markdown, r.hash, r);
       } else {
-        const d = drafts.get(r.tab);
-        cur = { tab: r.tab, baseHash: r.hash, lost: null };
+        cur = { tab: r.tab, baseHash: r.hash, sent: [] };
         E.setBlocks(parseDoc(d ? d.baseMd : r.markdown));
         cur.baseMd = E.markdown();
         if (d) {
           // Words a save never got through for, before the page was closed.
           E.replaceKeepingCaret(merge3(parseDoc(d.baseMd), E.blocks, parseDoc(d.md)).blocks, { own: true });
-          cur.baseHash = d.baseHash; cur.lost = d.md;
-          if (r.hash !== d.baseHash) bring(cur, r.markdown, r.hash);
+          cur.baseHash = d.baseHash; cur.sent = sent;
+          if (r.hash !== d.baseHash) bring(cur, r.markdown, r.hash, r);
           draft(cur, unsaved(cur) ? d : null);
         }
       }
@@ -167,10 +174,10 @@ export function createSync({
       if (cur?.tab !== tab) return;
       if (E.composing) { waiting = { own }; return; }
       let r;
-      try { r = await get(tab); } catch { return; }          // the next save finds out
+      try { r = await look(tab, cur); } catch { return; }          // the next save finds out
       if (cur?.tab !== tab || r.hash === cur.baseHash) return;
       if (E.composing) { waiting = { own }; return; }
-      bring(cur, r.markdown, r.hash, !!own?.(r.hash));
+      bring(cur, r.markdown, r.hash, { own: !!own?.(r.hash), had: r.had });
       if (unsaved(cur)) schedule(); else if (!error) status("");
     });
   }
@@ -195,8 +202,8 @@ export function createSync({
           const was = s.tab, tab = await make(was);
           if (!tab) continue;
           drafts.set(was, null);
-          if (left.delete(was)) left.set(tab, s);
-          Object.assign(s, { tab, baseMd: "", baseHash: hashText(""), lost: null });
+          if (left.get(was) === s) { left.delete(was); left.set(tab, s); }
+          Object.assign(s, { tab, baseMd: "", baseHash: hashText(""), sent: [] });
           schedule();
         }
       });
