@@ -208,13 +208,13 @@ export const TOOLS = [
   },
   {
     name: "rename_page",
-    description: "Rename a page of a design or a whiteboard, or a doc's tab (page: its id).",
+    description: "Rename a page of a design or a whiteboard, or a doc's tab.",
     inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" } }, ["id", "page", "name"]),
   },
   {
     name: "remove_page",
-    description: "Remove a page from a design or a whiteboard, or a doc's tab (page: its id). Only when the user asks, or for one you made yourself.",
-    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." }, base: str("A doc's tab: the base get_doc gave with it; your last read's when left out.") }, ["id", "page"]),
+    description: "Remove a page from a design or a whiteboard, or a doc's tab. Only when the user asks, or for one you made yourself.",
+    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." }, base: str("A tab's, from get_doc; your last read's when left out.") }, ["id", "page"]),
   },
   {
     name: "get_tweaks",

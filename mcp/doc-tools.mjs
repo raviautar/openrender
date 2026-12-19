@@ -38,7 +38,7 @@ export const DOC_TOOLS = [
   {
     name: "get_doc",
     description: "A doc's tab as Markdown, with the list of tabs and the base write_doc takes. Read it before you change it: the user writes in it too. The format is GitHub's Markdown plus callouts (> [!note] text), toggles (<details>), [[toc]], <!-- pagebreak -->, dates (@2026-12-10), dropdowns ([[select: A | *B]]), pictures (assets/x.png), ```chart and ```mermaid blocks (keep their id line: comments find them by it) and {align=center} at a block's end; the docs skill has it all.",
-    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user, with their replies." }, version: str("An earlier one, from list_versions, to read without bringing it back.") }, ["id"]),
+    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." }, version: str("An earlier one, from list_versions.") }, ["id"]),
   },
   {
     name: "write_doc",
@@ -57,13 +57,13 @@ export const DOC_TOOLS = [
   },
   {
     name: "answer_suggestion",
-    description: "Reply to a suggestion in a doc, or change or take back one you made. Only the user accepts or rejects one, on its card.",
-    inputSchema: obj({ id, suggestion: str("Its id, from get_doc with suggestions: true."), reply: { type: "string" }, edit: { type: "object", description: "One edit, as in suggest_doc, that yours is from now on." }, withdrawn: { type: "boolean", description: "true takes yours back; false brings it back." } }, ["id", "suggestion"]),
+    description: "Reply to a suggestion in a doc, or change or take back your own. Only the user accepts or rejects one, on its card.",
+    inputSchema: obj({ id, suggestion: str("Its id, from get_doc."), reply: { type: "string" }, edit: { type: "object", description: "One edit as in edit_doc, in place of yours." }, withdrawn: { type: "boolean", description: "true takes yours back; false brings it back." } }, ["id", "suggestion"]),
   },
   {
     name: "set_doc_page",
     description: "A doc's page, for the whole doc: wide (room for wide tables, charts and diagrams; print and PDF follow) and fonts. Leave out what stays.",
-    inputSchema: obj({ id, wide: { type: "boolean", description: "false: the usual column." }, fonts: { type: "object", description: "serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana; another font shows only where it is installed.", properties: { headings: { type: "string" }, body: { type: "string" } }, additionalProperties: false } }, ["id"]),
+    inputSchema: obj({ id, wide: { type: "boolean", description: "false: the usual column." }, fonts: { type: "object", description: "serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana.", properties: { headings: { type: "string" }, body: { type: "string" } }, additionalProperties: false } }, ["id"]),
   },
   {
     name: "export_doc",
