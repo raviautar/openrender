@@ -1,7 +1,7 @@
 // A doc as plain text: what it says, readable in any editor and in a message, with nothing of Markdown's marks. And a
 // doc's links for outside OpenRender. No DOM.
 
-import { readText, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
+import { readText, plainOf, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
 import { readArt, diagramKind } from "./doc-art.js";
 
 const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
@@ -84,4 +84,38 @@ export function outwardLinks(blocks, origin = "") {
     return r;
   });
   return blocks.map((b) => (b.inl ? { ...b, inl: fix(b.inl) } : b.rows ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b));
+}
+
+// Blocks for a Markdown file read outside OpenRender: a date and a choice are their words, the contents list goes, and so
+// do colours, alignment and other settings no Markdown has (bare, for serializeDoc). down: how many levels lower the
+// headings go. A block with none of these is the same object, so its text stays as it was written.
+export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
+  const words = (list) => (list || []).map(({ color, bg, font, size, ...r }) => {
+    if (r.atom !== "date" && r.atom !== "select") return r;
+    const { atom, value, options, selected, ...marks } = r;
+    return { ...marks, text: atom === "date" ? prettyDate(value) : options[selected] ?? "" };
+  }).filter((r) => r.atom || r.text);
+  const out = [], said = (b) => JSON.stringify([b.type, b.inl, b.rows]);
+  for (const b of blocks) {
+    if (b.type === "toc") continue;
+    const x = { ...outwardLinks([b], origin)[0] };
+    if (x.inl) x.inl = words(x.inl);
+    if (x.rows) x.rows = x.rows.map((r) => r.map(words));
+    if (down && /^h[1-6]$/.test(x.type)) x.type = "h" + Math.min(6, Number(x.type[1]) + down);
+    const set = b.attrs?.align || b.attrs?.spacing || b.type === "callout" && !/^>\s*\[![A-Z]+\]\s*$/m.test(b.raw || "")
+      || b.type === "table" && (b.header === false || b.borders !== "all" || b.width) || b.indent && /\bindent=/.test(b.raw ?? "indent=");
+    out.push(set || said(x) !== said(b) ? { ...x, attrs: {}, raw: null, dirty: true, bare: true } : b);
+  }
+  return out;
+}
+
+// A doc's tabs as one Markdown file: its title, then each tab under its name with its own headings below that. A first
+// heading that says the title or the name again is left out. tabs: [{title, blocks}].
+export function markdownTabs(title, tabs, origin = "") {
+  const one = (s) => String(s).replace(/\s+/g, " ").trim(), head = (type, text) => ({ type, inl: [{ text: one(text) }], indent: 0, attrs: {} });
+  return [head("h1", title), ...tabs.flatMap((t) => {
+    const first = t.blocks[0], again = first?.type === "h1" && [one(title), one(t.title)].includes(one(plainOf(first)));
+    const rest = again ? t.blocks.slice(1) : t.blocks, top = Math.min(...rest.map((b) => Number(/^h([1-6])$/.exec(b.type)?.[1] || 9)));
+    return [head("h2", t.title), ...plainMarkdown(rest, { origin, down: Math.max(0, 3 - top) })];
+  })];
 }

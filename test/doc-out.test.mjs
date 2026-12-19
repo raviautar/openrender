@@ -63,6 +63,54 @@ test("Markdown out is the file as it was, so it comes back as the same blocks", 
   assert.deepEqual(parseDoc(md).map((b) => b.type), ["h1", "p", "chart", "bullet", "bullet", "diagram", "h6"]);
 });
 
+test("Markdown out reads as plain Markdown anywhere: dates and choices are words, the contents list and settings are gone; the doc keeps them", async () => {
+  const own = `[[toc]]
+
+Due @2026-12-10, [red]{color=#c0392b} and [[select: A | *B]]. {align=center}
+
+> [!tip] Careful
+
+| A | B |
+| --- | --- |
+| 1 | @2026-12-10 |
+{borders=rows width=full}
+
+- one {spacing=1.5}
+
+Set in. {indent=1}
+
+*  odd   spacing
+`;
+  const { base } = await newDoc("Plan", own);
+  assert.equal((await out(base, "md")).body.toString(), `# Plan
+
+Due Dec 10, 2026, red and B.
+
+> [!TIP]
+> Careful
+
+| A | B |
+| --- | --- |
+| 1 | Dec 10, 2026 |
+
+- one
+
+Set in.
+
+*  odd   spacing
+`);
+  assert.equal((await j("GET", `${base}/tabs/t1`)).v.markdown, own);
+});
+
+test("every tab as one Markdown file: the title, then each tab under its name, its headings below that", async () => {
+  const { base } = await newDoc("Plan", "# Plan\n\nIntro.\n\n## Goals\n\nMore.\n");
+  await j("POST", `${base}/tabs`, { title: "Notes" });
+  await j("PUT", `${base}/tabs/t2`, { markdown: "# Monday\n\n## Who\n\nAll.\n" });
+  await j("PUT", `${base}/tabs/t1`, { markdown: "# Plan\n\nIntro.\n\n## Goals\n\nMore.\n\n```\n# code\n```\n" });
+  const name = (await j("GET", base)).v.tabs[0].title;
+  assert.equal((await out(base, "md")).body.toString(), `# Plan\n\n## ${name}\n\nIntro.\n\n### Goals\n\nMore.\n\n\`\`\`\n# code\n\`\`\`\n\n## Notes\n\n### Monday\n\n#### Who\n\nAll.\n`);
+});
+
 test("without a browser: HTML has the chart inline and the diagram's code; Word has both in words, nothing lost", async () => {
   const { base } = await newDoc("Plan", MD);
   const html = (await out(base, "html")).body.toString();

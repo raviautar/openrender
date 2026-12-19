@@ -1228,7 +1228,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
 }
 
 function writeBlock(b, { rel, number, lead }) {
-  const tail = (extra) => attrTail(b, extra);
+  // (bare: for a reader that knows only plain Markdown, so no settings: plainMarkdown in doc-text.js.)
+  const tail = (extra) => (b.bare ? "" : attrTail(b, extra));
   switch (b.type) {
     case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
       // A heading is one line in Markdown: a line break in it is kept as <br>.
@@ -1253,7 +1254,7 @@ function writeBlock(b, { rel, number, lead }) {
       const words = guardEnd(guardStart(guarded(b.inl, { gaps: true })));
       let t = unguard(words) + (words ? tail(rel > 0 ? { indent: rel } : {}) : "");
       // (A list or code in a callout starts on the line after its kind.)
-      if (b.type === "callout") t = `[!${b.kind || "note"}]${words && (b.own || words[0] === MD_A) ? "\n" : " "}${t}`;
+      if (b.type === "callout") t = `[!${b.bare ? (b.kind || "note").toUpperCase() : b.kind || "note"}]${words && (b.own || b.bare || words[0] === MD_A) ? "\n" : " "}${t}`;
       return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
     }
     case "code": case "chart": case "diagram": {
@@ -1287,10 +1288,10 @@ function writeBlock(b, { rel, number, lead }) {
       const al = Array.from({ length: w }, (_, k) => ({ center: ":---:", right: "---:", left: ":---" }[b.aligns?.[k]] || "---"));
       const out = [line(b.rows[0] || []), `| ${al.join(" | ")} |`, ...b.rows.slice(1).map(line)];
       const a = attrText({ header: b.header === false ? "off" : null, borders: b.borders && b.borders !== "all" ? b.borders : null, width: b.width === "full" ? "full" : null }, TABLE_ATTRS);
-      if (a) out.push(`{${a}}`);
+      if (a && !b.bare) out.push(`{${a}}`);
       return out.join("\n");
     }
-    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
+    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 && !b.bare ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
     default: return "";
   }
 }

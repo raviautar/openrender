@@ -112,7 +112,7 @@ Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindm
 ## Page and files
 
 - `set_doc_page {id, wide: true}` when wide tables, charts or diagrams need the room; print and PDF follow.
-- `export_doc {id, tab?}` gives the doc as plain text. For files: `openrender doc-export <id> --format md|txt|html|docx|pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones.
+- `export_doc {id, tab?}` gives the doc as plain text. For files: `openrender doc-export <id> --format md|txt|html|docx|pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones. The Markdown file is for other readers: dates and dropdowns are words in it, and `[[toc]]`, colours and `{...}` settings are left out. To read a doc with its marks, use `get_doc`.
 
 ## Suggestions
 
