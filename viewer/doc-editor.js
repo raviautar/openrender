@@ -13,7 +13,7 @@ import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
   headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun,
 } from "./doc-md.js";
-import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
+import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
 import { createHistory } from "./doc-history.js";
 import { withoutPending } from "./doc-pending.js";
@@ -910,7 +910,8 @@ export function createEditor(root, opts = {}) {
     return true;
   }
 
-  function insertTextAt(sel, text) {
+  // runs: the text with its style, when that isn't what typing at the place gives it.
+  function insertTextAt(sel, text, runs = text) {
     const b = byId(sel.a.bid);
     if (sel.a.cell) {
       const [r, c] = sel.a.cell;
@@ -920,7 +921,7 @@ export function createEditor(root, opts = {}) {
     }
     if (b.type === "code") { b.text = (b.text || "").slice(0, sel.a.off) + text + (b.text || "").slice(sel.a.off); dirty(b); draw(b); caret(b.id, sel.a.off + text.length); return; }
     if (!isText(b)) return;
-    b.inl = spliceRuns(b.inl, sel.a.off, sel.a.bid === sel.f.bid ? sel.f.off : sel.a.off, text);
+    b.inl = spliceRuns(b.inl, sel.a.off, sel.a.bid === sel.f.bid ? sel.f.off : sel.a.off, runs);
     dirty(b); draw(b); caret(b.id, sel.a.off + text.length);
   }
 
@@ -1065,9 +1066,12 @@ export function createEditor(root, opts = {}) {
         if (says && !text) return;
         // Typing over a selection is one step with the words typed after it: one Undo brings the selected words back.
         remember(!says);
+        // In the style of the first of those words (their link only from inside it).
+        const over = byId(cut.a.bid), runs = says && multi && isText(over) ? textOver(over.inl, cut.a.off, textOf(over).length, text) : text;
+        if (runs[0]?.link && !marksAt(over.inl, cut.a.off).link) delete runs[0].link;
         deleteSelection(cut);
         const s2 = getSel();
-        if (says) { if (s2) insertTextAt(s2, text); }
+        if (says) { if (s2) insertTextAt(s2, text, runs); }
         else if (t === "insertParagraph" && s2) enter(s2);
         changed();
       }

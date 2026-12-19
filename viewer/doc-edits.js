@@ -8,7 +8,7 @@
 //   locate      where quoted words are now: comments and suggestions keep the tab, the words and a little text
 //               before and after, so they survive edits around them
 
-import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, ATOM, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, artName, artAsCode } from "./doc-art.js";
 import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
@@ -46,19 +46,52 @@ export function sliceRuns(runs, a, b = Infinity) {
   return normRuns(rs.slice(i, j));
 }
 
-// Replace [a, b) with ins (runs, or text that takes the marks of the character before a, else after).
+// Text put in place of [a, b), as runs: it takes the style of the first character it replaces (a link too), and with
+// nothing replaced that of the character before a, else after.
+export function textOver(runs, a, b, text) {
+  const ch = (i) => sliceRuns(runs, i, i + 1)[0], first = a < b ? ch(a) : null;
+  // (In the middle of words kept as they were written, a formula say, the new ones are too.)
+  const md = first?.md && (a && ch(a - 1)?.md || ch(b)?.md) ? { md: true } : {};
+  return text ? [{ ...(first && !first.atom ? { ...runMarks(first), ...md } : marksAt(runs, a)), text }] : [];
+}
+
+// The runs of the link that character at is in, as [first, last], when they all go to the same place.
+function linkAt(runs, at, link) {
+  let pos = 0;
+  for (let k = 0; k < runs.length; k++) {
+    const n = runLen(runs[k]);
+    if (pos <= at && at < pos + n && runs[k].link === link) {
+      let z = k;
+      while (k > 0 && runs[k - 1].link === link) k--;
+      while (runs[z + 1]?.link === link) z++;
+      return [k, z];
+    }
+    pos += n;
+  }
+  return null;
+}
+
+// Replace [a, b) with ins: runs, or text (textOver). A link whose words are its address (https://old.com/docs) follows
+// them when text changes them, while they still are a whole address.
 export function spliceRuns(runs, a, b, ins = []) {
   const rs = (runs || []).map((r) => ({ ...r }));
   const len = plainRuns(rs).length;
   a = Math.max(0, Math.min(a, len)); b = Math.max(a, Math.min(b, len));
+  let own = null;
   if (typeof ins === "string") {
-    const m = marksAt(rs, a, a === b);
-    ins = ins ? [{ ...m, text: ins }] : [];
+    const link = ins && sliceRuns(rs, a, a + 1)[0]?.link, g = link && linkAt(rs, a, link);
+    if (g && urlHref(plainRuns(rs.slice(g[0], g[1] + 1))) === link) own = link;
+    ins = textOver(rs, a, b, ins);
   }
   const i = splitAt(rs, a);
   const j = splitAt(rs, b);
   rs.splice(i, j - i, ...ins.map((r) => ({ ...r })));
-  return normRuns(rs);
+  const out = normRuns(rs), g = own && linkAt(out, a, own);
+  if (g) {
+    const now = plainRuns(out.slice(g[0], g[1] + 1));
+    if (bareUrl(now) === now) for (const r of out.slice(g[0], g[1] + 1)) r.link = urlHref(now);
+  }
+  return out;
 }
 
 // The marks typing at off picks up: those of the character before it (a link only from inside the link).

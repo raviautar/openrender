@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDoc, fire, tick } from "./doc-dom.mjs";
 import { acceptInto, placeOf, suggestSpan } from "../viewer/doc-edits.js";
-import { parseDoc, plainOf } from "../viewer/doc-md.js";
+import { parseDoc, serializeDoc, plainOf } from "../viewer/doc-md.js";
 
 const suggesting = (md) => openDoc(md, { suggest: true });
 // What the first line reads once every suggestion is accepted, and the doc must still be as it was.
@@ -505,4 +505,30 @@ test("a suggestion made offline isn't lost: it is sent once the server is back, 
     await d.side.flushSuggestions();
     assert.equal(got.length, 1, "and only once");
   } finally { globalThis.fetch = was; }
+});
+
+test("accepting a suggestion over styled words keeps their style, and over an address its link goes where it says", () => {
+  const take = (md, from, to, text) => {
+    const d = suggesting(md);
+    d.select(0, from, 0, to); d.type(text);
+    const blocks = parseDoc(md);
+    for (const s of d.S.items) acceptInto(blocks, s);
+    return serializeDoc(blocks).trim();
+  };
+  assert.equal(take("Some *slanted* word\n", 5, 12, "leaning"), "Some _leaning_ word");
+  assert.equal(take("Some **bold** word\n", 5, 9, "strong"), "Some **strong** word");
+  assert.equal(take("**bold** word\n", 0, 4, "strong"), "**strong** word");
+  assert.equal(take("See [the docs](https://a.b/c) now\n", 4, 12, "our guide"), "See [our guide](https://a.b/c) now");
+  assert.equal(take("**bold** word\n", 5, 9, "text"), "**bold** text", "plain after bold stays plain");
+  assert.equal(take("See https://old.com/docs now\n", 12, 15, "new"), "See https://new.com/docs now");
+  assert.equal(take("See https://old.com/docs now\n", 4, 24, "https://new.com"), "See https://new.com now");
+  assert.equal(take("Some *slanted* word\n", 12, 12, "er"), "Some _slanteder_ word", "words only added go on in the style before them");
+});
+test("typing over words in two paragraphs takes the style of the first of them", () => {
+  const d = openDoc("Some *slanted* word\n\nNext one\n");
+  d.select(0, 5, 1, 4); d.input("insertText", "X");
+  assert.equal(d.md(), "Some _X_ one\n");
+  const e = openDoc("See [docs](https://a.b)\n\nNext one\n");
+  e.select(0, 4, 1, 4); e.input("insertText", "X");
+  assert.equal(e.md(), "See X one\n", "a link only from inside it");
 });
