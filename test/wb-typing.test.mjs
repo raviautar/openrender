@@ -1,5 +1,5 @@
-// Words being typed on a whiteboard: they go with a page that closes or is put away, and what an agent writes or
-// deletes meanwhile doesn't cost anyone their words.
+// Words being typed on a whiteboard: they go with a page that closes or is put away, an Enter that ends a composed word
+// doesn't end the typing, and what an agent writes or deletes meanwhile doesn't cost anyone their words.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openBoard, net, theirs, fire, key, tell, at, shown, until, sleep, toasts, document, stage } from "./wb-page.mjs";
@@ -69,6 +69,41 @@ test("a mention in the words stays a mention, also while the typing goes on", as
   key("Escape", {}, t);
   await saved();
   assert.equal(net.board.items.st.text, "see @[Plan](page:p2) soon");
+});
+
+test("the Enter and Escape of a word being composed don't end the typing, pick a page or a tool", async () => {
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const [x, y] of [[320, 5], [10, 390], [620, 50]]) {
+      dbl(x, y);
+      const t = open();
+      for (const k of ["Enter", "Escape", "Tab"]) key(k, ime, t);
+      assert.equal(open(), t, "still typing");
+      key("Escape", {}, t);
+      assert.equal(open(), undefined);
+    }
+    key("s", ime);
+    assert.equal(stage.dataset.tool, "select");
+  }
+});
+
+test("in the @ menu too: the Enter that ends a composed word picks no page, the next one does", async () => {
+  dbl(20, 20);
+  const t = open();
+  t.textContent = "see @Pla";
+  net.sel = { anchorNode: t.firstChild, anchorOffset: 8 };
+  t.firstChild.splitText = function (i) { const n = document.createTextNode(this.data.slice(i)); this.data = this.data.slice(0, i); this.parentNode.insertBefore(n, this.nextSibling); return n; };
+  fire(t, "input");
+  assert.ok(document.querySelector(".wb-at"));
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) key("Enter", ime, t);
+  assert.equal(t.querySelectorAll("[data-md]").length, 0);
+  assert.equal(open(), t);
+  t.dispatchEvent = () => {};
+  key("Enter", {}, t);
+  assert.equal(t.querySelectorAll("[data-md]").length, 1);
+  net.sel = null;
+  key("Escape", {}, t);
+  await saved();
+  assert.match(net.board.items.st.text, /^see @?\[Plan\]\(page:p2\)$/);
 });
 
 test("the agent wrote in the sticky while it was open: leaving it unchanged leaves theirs; typing in it wins", async () => {

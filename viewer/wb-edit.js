@@ -16,7 +16,7 @@ import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from 
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
-import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
+import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 
@@ -960,6 +960,7 @@ export function initBoardEdit(D) {
     target.addEventListener("keydown", (ev) => { if (at?.keydown(ev)) ev.stopPropagation(); });
     target.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
+      if (composing(ev)) return;
       if (ev.key === "Escape") { ev.preventDefault(); finishEdit(); return; }
       if (ev.key === "Enter" && (mod(ev) || (single && !ev.shiftKey && it.kind !== "text"))) { ev.preventDefault(); finishEdit(); return; }
       if (ev.key === "Enter" && it.kind === "text" && !ev.shiftKey) { ev.preventDefault(); finishEdit(); }
@@ -1287,7 +1288,7 @@ export function initBoardEdit(D) {
     const input = row.querySelector("input");
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
-     
+      if (composing(e)) return;
       if (e.key === "Enter") { const v = Math.round(Number(input.value)); if (v >= min && v <= max) { closePop(); onSet(v); } }
       if (e.key === "Escape") closePop();
     });
@@ -1601,7 +1602,7 @@ export function initBoardEdit(D) {
   // ---------- keys
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen()) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || composing(e)) return;
     const key = e.key;
     if (key === " " && !mod(e)) {
       e.preventDefault();
@@ -1789,7 +1790,7 @@ export function initBoardEdit(D) {
       input.addEventListener("input", fill);
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
-       
+        if (composing(e)) return;
         if (e.key === "Escape") closeTrays(false);
         if (e.key === "Enter") grid.querySelector(".wb-st")?.click();
       });

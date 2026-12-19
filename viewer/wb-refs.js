@@ -53,6 +53,10 @@ export function readRich(el) {
   return words.replace(/(\]\(page:[A-Za-z0-9_.-]+\))[ \u00a0]$/, "$1");
 }
 
+// A key that is part of a word being composed (Japanese, Chinese, Korean) is the keyboard's: its Enter ends the word,
+// not the typing. Safari sends that Enter after the composition ended, as key code 229.
+export const composing = (e) => e.isComposing || e.keyCode === 229;
+
 // The "@" popover on an element being typed in. opts: {pages() -> [{id, name, parentName}], onCard(pageId)}.
 // Returns {keydown(e) -> true when it took the key, close()}.
 export function atMenu(el, opts) {
@@ -166,7 +170,7 @@ export function atMenu(el, opts) {
   return {
     get open() { return !!pop; },
     keydown(e) {
-      if (!pop) return false;
+      if (!pop || composing(e)) return false;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         if (list.length) idx = (idx + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length;
         draw();

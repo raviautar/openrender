@@ -15,6 +15,7 @@ import { initPageList } from "./page-list.js";
 import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
+import { composing } from "./wb-refs.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
@@ -486,8 +487,8 @@ function bindUi() {
     E?.scrolled?.();
   }, { passive: false });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { togglePages(false); toggleZoomMenu(false); }
-    if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
+    if (e.key === "Escape" && !composing(e)) { togglePages(false); toggleZoomMenu(false); }
+    if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog") || composing(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); zoomTo(1); return; }     // 100%, as on designs
     if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }

@@ -8,7 +8,7 @@ import { icon, toast, openMenu } from "./ui.js";
 import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX } from "./board-ops.js";
 import { fillOf } from "./wb-draw.js";
 import { safeHref, webHref, typedHref } from "./links.js";
-import { fillRich, readRich, atMenu, pagesForAt, hasRefs } from "./wb-refs.js";
+import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const FILL_NAMES = Object.keys(FILLS);
@@ -153,6 +153,7 @@ export function initBoardMore(X) {
     s.addRange(range);
     td.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
+      if (composing(ev)) return;
       if (ev.key === "Escape") { ev.preventDefault(); finishCell(true, false); return; }
       if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); move(0, 1); return; }
       if (ev.key === "Tab") { ev.preventDefault(); move(ev.shiftKey ? -1 : 1, 0, true); }
@@ -285,7 +286,7 @@ export function initBoardMore(X) {
             X.setAll({ link: v || null }, v ? "Link" : "Remove link", ["sticky", "shape", "text"]);
             closePop();
           };
-          input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") closePop(); });
+          input.addEventListener("keydown", (e) => { e.stopPropagation(); if (composing(e)) return; if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") closePop(); });
           el.addEventListener("click", (e) => {
             const l = e.target.closest("[data-l]")?.dataset.l;
             if (l === "save") save();
