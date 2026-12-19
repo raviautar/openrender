@@ -5,7 +5,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { takeDoc, makeAsk } from "../lib/take-back.mjs";
-import { parseDoc } from "../viewer/doc-md.js";
+import { parseDoc, serializeDoc } from "../viewer/doc-md.js";
+import { readChart, setArt, isArt } from "../viewer/doc-art.js";
 
 const fetch = globalThis.fetch;          // the real one: the page's stand-in has its own
 const { openDoc } = await import("./doc-dom.mjs");
@@ -43,6 +44,33 @@ test("a diagram: the agent's line goes, mine stays; a chart in the place of a pl
   assert.deepEqual(back(was, now, md(flow("X --> A", "A --> B", "B --> C"))), { text: md(flow("X --> A", "A --> B")), asks: 0 });
   const held = md("## Numbers", "[[pending: Chart: signups by month]]", "End."), filled = held.replace("[[pending: Chart: signups by month]]", chart());
   assert.deepEqual(back(held, filled, filled.replace("End.", "End, mine.")), { text: held.replace("End.", "End, mine."), asks: 0 });
+});
+
+test("random edits of two charts by an agent and then by a person: taking the agent's back loses nothing of the person's", () => {
+  let seed = 11, n = 0;
+  const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % k; };
+  const one = (text, who, mine) => {
+    const bs = parseDoc(text), arts = bs.filter(isArt), b = arts[rnd(arts.length)], what = rnd(5), w = `${who}${++n}x`, num = `${who === "me" ? 7 : 9}${100000 + n}`;
+    if (!b || !what) { bs.splice(rnd(bs.length + 1), 0, { type: "p", inl: [{ text: `${w} words here` }], indent: 0, attrs: {} }); mine.push(w); return serializeDoc(bs); }
+    const rows = readChart(b.text).rows.map((r) => [...r]), r = 1 + rnd(rows.length - 1);
+    if (what === 1) { b.text = setArt(b, { title: w }); mine.push(w); }
+    else if (what === 2) { rows.splice(r, 0, [w, num]); b.text = setArt(b, { rows }); mine.push(w, num); }
+    else if (what === 3 && who === "agent" && rows.length > 2) { rows.splice(r, 1); b.text = setArt(b, { rows }); }
+    else { rows[r][1] = num; b.text = setArt(b, { rows }); mine.push(num); }
+    Object.assign(b, { raw: null, dirty: true });
+    return serializeDoc(bs);
+  };
+  for (let t = 0; t < 400; t++) {
+    const was = md("Intro.", chart(), "Middle.", chart({ id: "c2", title: "Costs", jan: 3, feb: 4 }));
+    let now = was, cur;
+    for (let i = rnd(3); i >= 0; i--) now = one(now, "agent", []);
+    cur = now;
+    const mine = [];
+    for (let i = rnd(3); i >= 0; i--) cur = one(cur, "me", mine);
+    const out = back(was, now, cur, "keep").text;
+    assert.deepEqual(mine.filter((w) => cur.includes(w) && !out.includes(w)), [], `${now}\n----\n${cur}\n----\n${out}`);
+    assert.equal(serializeDoc(parseDoc(out)), out);
+  }
 });
 
 let S;
