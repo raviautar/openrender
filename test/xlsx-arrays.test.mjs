@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { FUNCS } from "../viewer/sheet-funcs.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
@@ -277,4 +277,55 @@ test("a name for a formula goes out with addresses that stay where they are", ()
   assert.equal(of("Total"), "SUM(Sheet1!$B$2:$B$5)+'My data'!$C$3");
   assert.equal(of("Cols"), "SUM(Sheet1!$B:$C)");
   assert.match(of("Plus"), /Sheet1!\$A\$1/);
+});
+
+// ---------- filters in a file
+
+// A1:B5 is Name, Amount with 1, 2, 3, 4; hidden: rows with hidden="1"; B7 and B8 count with SUBTOTAL(9) and (3)
+const filtered = (columns, hidden, { names = ["x", "y", "x", ""], part = false } = {}) => {
+  const row = (r, cells) => `<row r="${r}"${hidden.includes(r) ? ' hidden="1"' : ""}>${cells}</row>`, text = (a, v) => (v ? `<c r="${a}" t="inlineStr"><is><t>${v}</t></is></c>` : "");
+  const rows = row(1, text("A1", "Name") + text("B1", "Amount")) + names.map((n, i) => row(i + 2, text(`A${i + 2}`, n) + `<c r="B${i + 2}"><v>${i + 1}</v></c>`)).join("") + row(7, '<c r="B7"><f>SUBTOTAL(9,B2:B5)</f><v>0</v></c>') + row(8, '<c r="B8"><f>SUBTOTAL(3,B2:B5)</f><v>0</v></c>');
+  const filter = `<autoFilter ref="A1:B5">${columns}</autoFilter>`, main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', T = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
+  const m = readXlsx(foreign({ Sheet1: `<worksheet ${main}><sheetData>${rows}</sheetData>${part ? "" : filter}</worksheet>` }, part ? { parts: {
+    "xl/worksheets/_rels/sheet1.xml.rels": `<Relationships><Relationship Id="r1" Type="${T}" Target="../tables/table1.xml"/></Relationships>`,
+    "xl/tables/table1.xml": `<table ${main} id="1" name="Sales" displayName="Sales" ref="A1:B5">${filter}<tableColumns count="2"><tableColumn id="1" name="Name"/><tableColumn id="2" name="Amount"/></tableColumns></table>`,
+  } } : {}));
+  const e = createEngine(m), S = m.sheets.s1;
+  return { m, S, sums: [e.value("s1", 6, 1), e.value("s1", 7, 1)], filters: S.tables[0]?.filters, rows: Object.entries(S.rows).filter(([, v]) => v.hidden).map(([k, v]) => [Number(k), v.hidden]) };
+};
+const X1 = '<filterColumn colId="0"><filters><filter val="x"/></filters></filterColumn>';
+
+test("a filter in an Excel file is the table's here, so SUBTOTAL leaves out the rows it hides", () => {
+  for (const part of [false, true]) {
+    const r = filtered(X1, [3, 5], { part });
+    assert.deepEqual([r.sums, r.filters, r.rows], [[4, 2], { 0: { values: ["x"] } }, []]);
+  }
+  // without a criterion the rows are hidden by hand, and count
+  const hand = filtered('<filterColumn colId="0" hiddenButton="1"/>', [3, 5]);
+  assert.deepEqual([hand.sums, hand.filters, hand.rows], [[10, 4], undefined, [[3, true], [5, true]]]);
+});
+
+test("every kind of filter in an Excel file hides here what it hides there", () => {
+  const col = (c, x) => `<filterColumn colId="${c}">${x}</filterColumn>`, custom = (list, and = "") => `<customFilters${and}>${list.map(([op, val]) => `<customFilter${op ? ` operator="${op}"` : ""} val="${val}"/>`).join("")}</customFilters>`;
+  for (const [x, hidden, sum, filters] of [
+    [col(0, '<filters blank="1"><filter val="y"/></filters>'), [2, 4], 6, { 0: { values: ["", "y"] } }],
+    [col(1, custom([["greaterThan", 2]])), [2, 3], 7, { 1: { op: "gt", value: 2 } }],
+    [col(1, custom([["greaterThanOrEqual", 2], ["lessThanOrEqual", 3]], ' and="1"')), [2, 5], 5, { 1: { op: "between", value: 2, value2: 3 } }],
+    [col(0, custom([["", "*x*"]])), [3, 5], 4, { 0: { op: "contains", value: "x" } }],
+    [col(0, custom([["notEqual", " "]])), [5], 6, { 0: { op: "notEmpty" } }],
+    [X1 + col(1, custom([["lessThan", 3]])), [3, 4, 5], 1, { 0: { values: ["x"] }, 1: { op: "lt", value: 3 } }],
+    // these we have no words for: the values that show
+    [col(1, '<top10 val="2"/>'), [2, 3], 7, { 1: { values: ["3", "4"] } }],
+    [col(1, custom([["lessThan", 2], ["greaterThan", 3]])), [3, 4], 5, { 1: { values: ["1", "4"] } }],
+    [col(0, '<filters><dateGroupItem year="2026" dateTimeGrouping="year"/></filters>'), [3], 8, { 0: { values: ["x", ""] } }],
+  ]) {
+    const r = filtered(x, hidden);
+    assert.deepEqual([r.sums[0], r.filters, r.rows], [sum, filters, []], x);
+  }
+  // by colour, with a name both shown and hidden: no list of values says it, so the rows stay as a filter's
+  const r = filtered(col(0, '<colorFilter dxfId="0"/>'), [2, 5]);
+  assert.deepEqual([r.sums, r.filters, r.rows], [[5, 2], undefined, [[2, "filter"], [5, "filter"]]]);
+  assert.deepEqual(normalizeSheet(JSON.parse(JSON.stringify(r.S))).rows[2], { hidden: "filter" });
+  applySheetOps(r.m, [{ op: "filter.clear", table: r.S.tables[0].id }]);
+  assert.deepEqual(r.S.rows, {});
 });

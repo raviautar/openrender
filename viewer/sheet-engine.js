@@ -372,10 +372,11 @@ export function createEngine(model, opts = {}) {
     hidden(sid, r) {
       let set = hides.get(sid);
       if (!set) { hides.set(sid, (set = new Set())); const is = filterHides(sid); hides.set(sid, (set = is)); }
-      if (set.has(r)) return 1;
+      const own = model.sheets?.[sid]?.rows?.[r + 1]?.hidden;       // "filter": by one of an Excel file we have no words for
+      if (set.has(r) || own === "filter") return 1;
       let shut = folds.get(sid);
       if (!shut) folds.set(sid, (shut = foldedLines(model.sheets?.[sid], "rows")));
-      return model.sheets?.[sid]?.rows?.[r + 1]?.hidden || shut.has(r) ? 2 : 0;
+      return own || shut.has(r) ? 2 : 0;
     },
     rand,
     call,

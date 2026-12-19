@@ -2,7 +2,7 @@
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
-//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
+//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
 //                              groups: [group], views: [view], sources: [source]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
@@ -1635,6 +1635,7 @@ const OPS = {
     R.meta(s.id);
     if (op.col != null) { const c = colOf(op.col, "col"); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
     else { delete t.filters; delete t.query; }
+    for (let r = g.r1; r <= g.r2; r++) if (model.sheets[s.id].rows?.[r + 1]?.hidden === "filter") { const { hidden, ...o } = model.sheets[s.id].rows[r + 1]; if (Object.keys(o).length) model.sheets[s.id].rows[r + 1] = o; else delete model.sheets[s.id].rows[r + 1]; }
   },
 
   "chart.add"(model, op, R) {
