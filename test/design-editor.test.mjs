@@ -221,3 +221,18 @@ test("a press beside the words being typed ends the typing and is a click like a
     assert.deepEqual(E.selection(), touch ? ["n:s1"] : ["n:s2"]);
   }
 });
+
+test("a click with the artboard tool makes one of the size the last one made by hand has, a phone's at first; a table is as wide as it was dragged", () => {
+  const { S, D, E } = design();
+  closeMenu();
+  const made = () => { key("a"); down(900, 300); up(900, 300); return S.data.boards[E.selection()[0].slice(2)]; };
+  assert.deepEqual([made().w, S.data.boards[E.selection()[0].slice(2)].h], [390, 844]);
+  D.commit([{ op: "board.update", file: E.selection()[0].slice(2), set: { w: 1280, h: 800 } }]);
+  const b = made();
+  assert.deepEqual([b.w, b.h], [1280, 800]);
+  const tables = [];
+  D.inside = { exit() {}, takeKey: () => false, addTable: (...a) => tables.push(a) };
+  key("T", { shiftKey: true }); down(620, 20); move(780, 90); up(780, 90);
+  key("T", { shiftKey: true }); down(620, 20); up(620, 20);
+  assert.deepEqual(tables.map(([file, , wide]) => [file, wide]), [["a.dc.html", 160], ["a.dc.html", null]]);
+});

@@ -170,7 +170,7 @@ export function initInspectMore(X) {
 
   // A table where the board was clicked with the Table tool: in the element under the pointer that holds others,
   // as its last element, or at the click when that one places its elements by position.
-  async function addTable(file, w) {
+  async function addTable(file, w, width = null) {
     if (X.readOnly) { toast(RO); return; }
     const b = D.canvas.boards[file];
     if (!b || !(await X.frameReady(file))) { toast("That board did not load"); return; }
@@ -181,7 +181,7 @@ export function initInspectMore(X) {
     if (!parent) { toast("A script made that part of the board: ask your agent to change it"); return; }
     const at = drop.abs ? { left: x - drop.rect.x, top: y - drop.rect.y } : null;
     await X.commitEdits(file, (text) => {
-      const r = T.insertAt(text, parent, T.tableHtml({ at }));
+      const r = T.insertAt(text, parent, T.tableHtml({ at, width }));
       return { edits: r.edits, select: r.select.concat(0, 0, 0) };
     }, "New table", { edit: true });
   }
