@@ -34,7 +34,7 @@ export function foldedItems(doc = document, history = null) {
     if (app && sel.includes("comments")) continue;
     const b = [...doc.querySelectorAll(sel)].find((x) => !x.hidden && !x.closest("[hidden]"));
     if (!b) continue;
-    if (!label) { if (b.menuItems) out.push(...b.menuItems()); continue; }
+    if (!label) { if (b.menuItems) out.push(...b.menuItems().map((r) => (r.checked === false ? { ...r, checked: undefined } : r))); continue; }      // no room kept for a tick that isn't there
     out.push({ label, icon, onSelect: () => b.click() });
   }
   return out;
