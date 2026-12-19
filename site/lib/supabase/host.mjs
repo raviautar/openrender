@@ -556,6 +556,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       up.push([blobPath(user.id, id, rel, info), buf, rel]);
     };
     for (const [rel, seen] of snap) {
+      if (!safePath(rel) && rel.startsWith(".kept/")) continue;      // a copy of a deleted file, its name longer than the file's
       if (!safePath(rel)) throw new HostError(400, `Nothing was saved: the name ${rel.slice(0, 80)}${rel.length > 80 ? "…" : ""} is too long or has signs a file's name can't have here`);
       if (prevSnap?.get(rel) === seen && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], hash: seen }; continue; }
       const buf = fs.readFileSync(path.join(dir, rel)), h = sha(buf);
@@ -573,7 +574,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (error) { next = up.length; throw new HostError(502, `could not store ${rel}: ${error.message}`); }
       }
     };
-    try { await Promise.all(Array.from({ length: Math.min(UPLOAD_PARALLEL, up.length) }, worker)); } catch (e) { await unpacked(supabase, made); throw e; }
+    // what is still on its way lands before it is taken away again
+    const no = (await Promise.allSettled(Array.from({ length: Math.min(UPLOAD_PARALLEL, up.length) }, worker))).find((r) => r.status === "rejected");
+    if (no) { await unpacked(supabase, made); throw no.reason; }
     let meta = {};
     try { meta = JSON.parse(files["artifact.json"] || "{}") || {}; } catch {}
     return { content: { files, blobs }, meta, snap, twins, made };
@@ -1034,59 +1037,68 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // is here (lib/http.mjs). The render that holds each is loaded; only ever this person's. What is asked for while one
   // search runs goes into the next, all in one query, so a page with many broken pictures waits for two searches and not
   // for one after another; and a name nobody had a moment ago isn't searched again.
-  const finding = new WeakMap();       // person -> {missed: id -> when, asked: ids for the next search, next: it, last: the one before}
+  // Only the search waits its turn: each name then waits for its own render, so a busy or broken one holds up or fails
+  // no other's picture.
+  const finding = new WeakMap();       // person -> {missed: id -> when, going: id -> its answer, asked: [id, answer] for the next search, next, last}
   function loadNamed(supabase, user, p, names) {
-    if (!finding.has(p)) finding.set(p, { missed: new Map(), asked: new Set(), next: null, last: Promise.resolve() });
-    const F = finding.get(p), gone = (n) => Date.now() - (F.missed.get(n) || 0) < RETRY_MS;
-    const ask = names.filter((n) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(n) && !gone(n));
-    if (!ask.length) return Promise.resolve();
-    for (const n of ask) F.asked.add(n);
-    if (!F.next) {
-      const turn = F.last.then(() => pause(20)).then(async () => {     // a page's pictures come within a moment of each other
-        const all = [...F.asked].filter((n) => !gone(n));
-        F.asked.clear(); F.next = null;
-        for (let i = 0; i < all.length; i += NAMES_AT_ONCE) {
-          const left = await searchNamed(supabase, user, p, all.slice(i, i + NAMES_AT_ONCE));
-          if (F.missed.size > 5000) F.missed.clear();
-          for (const n of left) F.missed.set(n, Date.now());
-        }
+    if (!finding.has(p)) finding.set(p, { missed: new Map(), going: new Map(), asked: [], next: null, last: Promise.resolve() });
+    const F = finding.get(p);
+    return Promise.all(names.map((n) => {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(n) || Date.now() - (F.missed.get(n) || 0) < RETRY_MS) return null;
+      if (F.going.has(n)) return F.going.get(n);
+      const answer = new Promise((found, failed) => F.asked.push([n, found, failed])).finally(() => F.going.delete(n));
+      F.going.set(n, answer);
+      F.next ||= F.last = F.last.then(() => pause(20)).then(async () => {     // a page's pictures come within a moment of each other
+        const all = F.asked;
+        F.asked = []; F.next = null;
+        for (let k = 0; k < all.length; k += NAMES_AT_ONCE) await searchNamed(supabase, user, p, F, all.slice(k, k + NAMES_AT_ONCE));
       });
-      F.next = turn;
-      F.last = turn.catch(() => {});
-    }
-    return F.next;
+      return answer;
+    }));
   }
-  // Answers the ones nobody has. Pictures are in the bucket, named in blobs; a small SVG is one of the row's text files.
-  async function searchNamed(supabase, user, p, names) {
-    const missing = (list) => { const at = p.app.store.sharedBlobs(); return list.filter((n) => !(HASH.test(n) ? at(n) : p.app.store.findBlob(n))); };
-    const short = (n) => (HASH.test(n) ? n.slice(0, 16) : n.replace(/\./g, "\\."));       // enough of a hash, so the address stays short
-    let left = missing(names);
-    for (const where of ["blobs", "files"]) {
-      for (let before = Infinity; left.length && left.length < before;) {
-        before = left.length;
-        const max = where === "blobs" ? 200 : Math.min(30, 3 * left.length);
-        // As the name of a file in the row, not just a word in a board that shows it.
-        const named = `"(assets|project/blobs)/(${left.map(short).join("|")})[^"/\\\\]*":`;
-        const { data, error } = await supabase.from("renders").select(where === "blobs" ? "id, blobs:content->blobs" : "id")
-          .eq("owner_id", user.id).is("deleted_at", null).filter(`content->>${where}`, "match", named).order("updated_at", { ascending: false }).limit(max);
-        if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
-        if (where === "files") {
-          for (const r of data) { if (!left.length) break; await loadAlso(supabase, user, p, r.id); left = missing(left); }
-        } else {
-          // each from the render changed last that has it, or the next one when it didn't come down from there
-          const held = new Map();
-          for (const r of data) for (const rel of Object.keys(r.blobs || {})) if (/^(assets|project\/blobs)\/[^/]+$/.test(rel)) { const n = path.basename(rel).replace(/\.[^.]+$/, ""); held.set(n, [...(held.get(n) || []), r.id]); }
-          for (let k = 0; k < 3 && left.length; k++) {
-            const ids = [...new Set(left.map((n) => held.get(n)?.[k]).filter(Boolean))];
-            if (!ids.length) break;
-            await Promise.all(Array.from({ length: 4 }, async () => { while (ids.length) await loadAlso(supabase, user, p, ids.shift()); }));
-            left = missing(left);
-          }
+  // Which renders hold them, then each name's loaded until it is here. Pictures are in the bucket, named in blobs; a small
+  // SVG is one of the row's text files.
+  async function searchNamed(supabase, user, p, F, asked) {
+    const held = new Map(asked.map(([n]) => [n, []]));
+    try {
+      const short = (n) => (HASH.test(n) ? n.slice(0, 16) : n.replace(/\./g, "\\."));       // enough of a hash, so the address stays short
+      for (const where of ["blobs", "files"]) {
+        for (let before = Infinity; ;) {
+          const left = [...held].filter(([, ids]) => !ids.length).map(([n]) => n), max = where === "blobs" ? 200 : Math.min(30, 3 * left.length);
+          if (!left.length || left.length >= before) break;
+          before = left.length;
+          // As the name of a file in the row, not just a word in a board that shows it.
+          const named = `"(assets|project/blobs)/(${left.map(short).join("|")})[^"/\\\\]*":`;
+          const { data, error } = await supabase.from("renders").select(where === "blobs" ? "id, blobs:content->blobs" : "id")
+            .eq("owner_id", user.id).is("deleted_at", null).filter(`content->>${where}`, "match", named).order("updated_at", { ascending: false }).limit(max);
+          if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
+          if (where === "files") { for (const n of left) held.get(n).push(...data.map((r) => r.id)); break; }   // in one of these
+          // the render changed last that has it, or the next one when it doesn't come down from there
+          for (const r of data) for (const rel of Object.keys(r.blobs || {})) if (/^(assets|project\/blobs)\/[^/]+$/.test(rel)) { const ids = held.get(path.basename(rel).replace(/\.[^.]+$/, "")); if (ids && ids.length < 3) ids.push(r.id); }
+          if (data.length < max) break;
         }
-        if (data.length < max) break;
       }
-    }
-    return left;
+    } catch (e) { for (const [, , failed] of asked) failed(e); return; }
+    const loads = new Map(), waiting = [];
+    let free = 4;
+    const load = (id) => {
+      if (!loads.has(id)) loads.set(id, (async () => {
+        if (!free) await new Promise((go) => waiting.push(go)); else free--;
+        try { await loadAlso(supabase, user, p, id); } finally { const go = waiting.shift(); if (go) go(); else free++; }
+      })());
+      return loads.get(id);
+    };
+    const here = (n) => !!(HASH.test(n) ? p.app.store.sharedBlob(n) : p.app.store.findBlob(n));
+    if (F.missed.size > 5000) F.missed.clear();
+    for (const [n, found, failed] of asked) (async () => {
+      let no = null;
+      for (const id of held.get(n)) {
+        try { await load(id); } catch (e) { no = e; continue; }
+        if (here(n)) return;
+      }
+      if (no) throw no;
+      F.missed.set(n, Date.now());
+    })().then(found, failed);
   }
 
   // Before a request that shows pictures a design doesn't hold itself: one of them, or all, for an export or thumbnails,
@@ -1116,15 +1128,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
     // The renders this one reads are loaded before its turn, not in it: two that name each other would wait for each
-    // other for good. One it turns out to name only then sends it back for that.
-    const seen = new Set();
+    // other for good. One it turns out to name only then, or one that is
+    // being read again when the turn comes, sends it back for that.
+    const seen = new Map();       // a render it names -> whether it was there
     for (let k = 0; ; k++) {
       const r = await inTurn(supabase, user, p, id, method, url, headers, body, p.loaded.has(id) ? alsoFor(p, id, url, body) : [], seen, k < 4);
       if (r) return r;
     }
   }
   async function inTurn(supabase, user, p, id, method, url, headers, body, also, seen, goBack) {
-    for (const x of also) { seen.add(x); await loadAlso(supabase, user, p, x); }
+    for (const x of also) { await loadAlso(supabase, user, p, x); seen.set(x, p.loaded.has(x)); }
     return serial(`${user.id}/${id}`, async () => {
       for (let attempt = 0; ; attempt++) {
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
@@ -1133,7 +1146,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const full = !reads || READS_ASIDE.test(url);
         const row = await ensureLoaded(supabase, user, p, id, { full });
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
-        if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x))) return null;
+        if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
         const r = await runApp(p.app, method, url, headers, body);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.

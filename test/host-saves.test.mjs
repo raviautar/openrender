@@ -347,3 +347,65 @@ test("an old version's list or one of its files doesn't come down: nothing of th
   good(await a.call("POST", `${at}/versions/${v3}/restore`, {}, w.newHost()), "restored");
   for (const n of ["A", "B"]) assert.match(row().files[`project/${n}.dc.html`], new RegExp(`${n} round 3`));
 });
+
+test("a dashboard asked for its rows while its sheet is read again gets them, not none", async (t) => {
+  const w = hosted(t), a = w.person("ann"), s = await a.make("sheet"), d = await a.make("data");
+  const vals = (k) => Array.from({ length: 800 }, (_, i) => Array.from({ length: 12 }, (_, j) => `${k} row ${i} col ${j} ${"words ".repeat(9)}`));
+  for (let b = 0; b < 3; b++) good(await a.call("POST", `/api/artifacts/${s}/sheet/ops`, { ops: [{ op: "cells.set", at: `A${1 + b * 800}`, values: vals(b) }] }), "cells");
+  good(await a.call("POST", `/api/artifacts/${d}/dash/write`, { writes: [{ op: "set", path: "datasets/x", data: { title: "X", source: { kind: "sheet", artifact: s, range: "A1:C5" } } }] }), "source");
+  const two = w.newHost(), rows = () => a.call("POST", `/api/artifacts/${d}/dash/source/x`, {}, two);
+  assert.equal(good(await rows(), "alone").rows.length, 4);
+  w.db.H.wait = (i) => sleep(i.op === "update" && i.values.content?.files["project/dash/meta.json"] ? 900 : i.op === "download" ? 700 : 2);
+  const busy = a.call("POST", `/api/artifacts/${d}/dash/write`, { writes: [{ op: "set", path: "data/notes/n1", data: { t: 1 } }] }, two);
+  await sleep(250);
+  const waits = rows();
+  await sleep(100);
+  good(await a.call("POST", `/api/artifacts/${s}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["edited"]] }] }), "edited on the other instance");
+  const next = a.call("GET", `/api/artifacts/${s}/sheet`, null, two);
+  assert.equal(good(await waits, "the one that waited").rows.length, 4);
+  await busy; await next;
+});
+
+test("pictures from other designs: one whose design is broken or busy fails or waits by itself", async (t) => {
+  const w = hosted(t), a = w.person("ann"), [x, y, page] = [await a.make("design", "X"), await a.make("design", "Y"), await a.make("design", "Page")];
+  const hex = () => crypto.randomBytes(16).toString("hex"), [inX, inY] = [hex(), hex()], at = (n) => `/a/${page}/files/assets/${n}.png`;
+  for (const [d, n] of [[x, inX], [y, inY]]) good(await a.call("PUT", `/api/artifacts/${d}/files/assets/${n}.png`, crypto.randomBytes(500)), "picture");
+  const two = w.newHost();
+  for (const d of [x, page]) good(await a.call("GET", `/api/artifacts/${d}`, null, two), "open");
+  const late = hex();
+  w.db.H.wait = (i) => (i.op === "upload" && i.size === 3333 ? sleep(1500) : null);
+  const busy = a.call("PUT", `/api/artifacts/${x}/files/assets/new.png`, crypto.randomBytes(3333), two);
+  await sleep(80);
+  good(await a.call("PUT", `/api/artifacts/${x}/files/assets/${late}.png`, crypto.randomBytes(500)), "one more");
+  const order = [], slow = a.call("GET", at(late), null, two).then((r) => { order.push("in X"); return r; });
+  await sleep(100);
+  assert.equal((await a.call("GET", at(inY), null, two).then((r) => { order.push("in Y"); return r; })).status, 200);
+  assert.equal((await slow).status, 200);
+  assert.deepEqual(order, ["in Y", "in X"]);
+  await busy;
+  w.db.H.wait = async () => {};
+
+  good(await a.call("PUT", `/api/artifacts/${x}/files/project/Big.dc.html`, Buffer.from(`<html>${"x".repeat(1100000)}</html>`)), "a big board");
+  w.db.H.before = (i) => (i.op === "download" && i.p.includes(`/${x}/`) && !i.p.endsWith(".png") ? "gone" : null);
+  const three = w.newHost(), got = await Promise.all([inX, inY].map((n) => a.call("GET", at(n), null, three)));
+  assert.deepEqual(got.map((r) => r.status), [503, 200]);
+  w.db.H.before = null;
+  assert.equal((await a.call("GET", at(inX), null, three)).status, 200, "not taken for one nobody has");
+});
+
+test("a file with a name nearly too long can be replaced and deleted, and an upload that fails takes the others' files with it", async (t) => {
+  const w = hosted(t), a = w.person("ann"), id = await a.make("design"), seg = "f".repeat(120), u = `/api/artifacts/${id}/files/assets/${seg}/${seg}/${seg}/pic.png`;
+  good(await a.call("PUT", u, crypto.randomBytes(50)), "put");
+  good(await a.call("PUT", u, crypto.randomBytes(51)), "replaced");
+  good(await a.call("DELETE", u), "deleted");
+  const two = w.newHost({ hashedFiles: true });
+  good(await a.call("GET", `/api/artifacts/${id}`, null, two), "open");
+  const before = w.db.files.size;
+  let n = 0, m = 0;
+  w.db.H.wait = (i) => (i.op === "upload" ? sleep(20 + 60 * n++) : null);
+  w.db.H.before = (i) => (i.op === "upload" && !m++ ? "cut" : null);
+  const r = await a.call("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [1, 2, 3].map((k) => ({ op: "board.add", file: `B${k}.dc.html`, entry: { x: k * 500, y: 0, w: 400, h: 800 }, html: `<html>${k}${"x".repeat(1100000)}</html>` })) }, two);
+  assert.equal(r.status, 502);
+  await sleep(300);
+  assert.equal(w.db.files.size, before);
+});

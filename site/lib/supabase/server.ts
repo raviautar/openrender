@@ -5,18 +5,19 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
-import { authFetch, claimsSoon } from "./claims.mjs";
+import { calmAuth, claimsSoon } from "./claims.mjs";
 import { nameAndPhoto } from "./person";
 
 export type SiteUser = { id: string; email: string | null; name: string; avatar: string | null };
 
 export async function createClient() {
-  const jar = await cookies();
+  const jar = await cookies(), calm = calmAuth();
   return createServerClient(supabaseUrl(), supabaseAnonKey(), {
-    global: { fetch: authFetch },
+    global: { fetch: calm.fetch },
     cookies: {
       getAll: () => jar.getAll(),
       setAll: (list) => {
+        if (calm.limited) return;
         // A server component can't set cookies; the proxy keeps the session fresh there.
         try { for (const { name, value, options } of list) jar.set(name, value, options); } catch {}
       },

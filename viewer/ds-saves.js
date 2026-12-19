@@ -35,7 +35,8 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
   let edits = [], tokens = {}, broken = null; // tokens: the copy's tokens.json with the edits made on it
   let lost = null;                            // a tokens.json sent with no answer: {text, edits}
   const words = new Map();                    // path -> {base: the text these words started from, get, note, clear, sent}
-                                              // sent: texts nobody answered for, [{text, mine: the words in it}]
+                                              // sent: the last text saved and those nobody answered for, [{text, mine: the
+                                              // words in it}]; one list for what is typed on while a save is under way
   let checks = false;                         // the server checks bases
   let saving = null, again = false, tries = 0, error = "", said = 0, byItself = false, leaving = false;
 
@@ -135,8 +136,8 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
     const r = await send(() => {
       mine = mineOf(w);
       const there = copy.get(path) != null, theirs = trim(wordsIn(path, copy.get(path)));
-      // one nobody answered for was saved all the same: those are the person's own words, not somebody else's
-      const own = there && w.sent?.findLast((s) => s.text === theirs);
+      // one of them is there: those are the person's own words, not somebody else's
+      const own = there && w.sent.findLast((s) => s.text === theirs);
       if (own) w.base = own.mine;
       let text = mine;
       both = false;
@@ -148,9 +149,9 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
       if (there ? text === theirs : !text && w.clear) return {};
       sent = { text, mine };
       return { files: { [path]: !text && w.clear ? null : text + "\n" }, on: [path] };
-    }).catch((e) => { if (!e.status && sent) w.sent = [...(w.sent || []), sent].slice(-20); throw e; });
+    }).catch((e) => { if (!e.status && sent) { w.sent.push(sent); w.sent.splice(0, w.sent.length - 20); } throw e; });
     w.base = mine;
-    delete w.sent;
+    if (sent) w.sent.splice(0, w.sent.length, sent);
     if (w.note && words.get(path) === w && !unsaved(path)) words.delete(path);
     if (both) merged(path);
     return r;
@@ -173,7 +174,7 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
       return tokens;
     },
     // An editor shows a file's words; get() is its text. With words that aren't saved yet (mine), it goes on with them.
-    open(path, get) { const w = words.get(path); if (unsaved(path)) w.get = get; else words.set(path, { base: trim(get()), get }); },
+    open(path, get) { const w = words.get(path); if (unsaved(path)) w.get = get; else words.set(path, { base: trim(get()), get, sent: [] }); },
     mine: (path) => (unsaved(path) ? mineOf(words.get(path)) : null),
     typed() { later("words", delay.words); },
     // The file says something else by now than the editor that shows it, which has nothing to save.
@@ -181,7 +182,7 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
     // A note's whole text, written over base. True once it is saved; else it is kept and tried again.
     async put(path, base, text, { clear = false } = {}) {
       const w = words.get(path);
-      words.set(path, { base: unsaved(path) ? w.base : trim(base), get: () => text, note: true, clear, sent: w?.sent });
+      words.set(path, { base: unsaved(path) ? w.base : trim(base), get: () => text, note: true, clear, sent: w?.sent || [] });
       await save();
       return !unsaved(path);
     },

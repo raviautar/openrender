@@ -17,7 +17,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const { createClient, isAuthRetryableFetchError } = createRequire(path.join(REPO, "site", "package.json"))("@supabase/supabase-js");
 const { createHost, BUCKET } = await import(path.join(REPO, "site", "lib", "supabase", "host.mjs"));
 const { newToken, personForToken, createMcp } = await import(path.join(REPO, "site", "lib", "supabase", "agent.mjs"));
-const { authFetch, claimsSoon } = await import(path.join(REPO, "site", "lib", "supabase", "claims.mjs"));
+const { calmAuth, claimsSoon } = await import(path.join(REPO, "site", "lib", "supabase", "claims.mjs"));
 const { createSync } = await import(path.join(REPO, "viewer", "doc-sync.js"));
 const { createHistory } = await import(path.join(REPO, "viewer", "doc-history.js"));
 const { parseDoc, serializeDoc } = await import(path.join(REPO, "viewer", "doc-md.js"));
@@ -250,16 +250,17 @@ test("a session that can't be refreshed because nobody answers is no answer soon
 
 test("too many refreshes from the site's address is no answer either: the session is kept", async (t) => {
   const { createServer } = await import("node:http");
-  let status = 429;
-  const auth = createServer((q, r) => { q.resume(); r.writeHead(status, { "content-type": "application/json" }); r.end(JSON.stringify({ code: "over_request_rate_limit", error_code: "over_request_rate_limit", msg: "Request rate limit reached" })); });
+  let status = 429, asked = 0;
+  const auth = createServer((q, r) => { q.resume(); asked++; r.writeHead(status, { "content-type": "application/json" }); r.end(JSON.stringify({ code: "over_request_rate_limit", error_code: "over_request_rate_limit", msg: "Request rate limit reached" })); });
   await new Promise((r) => auth.listen(0, "127.0.0.1", r));
   t.after(() => auth.close());
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url"), old = Math.floor(Date.now() / 1000) - 60;
   const session = JSON.stringify({ access_token: `${b64({ alg: "ES256", kid: "k", typ: "JWT" })}.${b64({ sub: "x", exp: old })}.c2ln`, refresh_token: "r", expires_at: old, expires_in: 3600, token_type: "bearer", user: { id: "x" } });
-  const ask = async () => { const kept = { at: session }; const c = createClient(`http://127.0.0.1:${auth.address().port}`, S.ANON_KEY, { global: { fetch: authFetch }, auth: { autoRefreshToken: false, persistSession: true, storageKey: "at", storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { delete kept[k]; } } } }); return { error: (await claimsSoon(c, 1500)).error, kept }; };
+  const ask = async () => { asked = 0; const kept = { at: session }, calm = calmAuth(); const c = createClient(`http://127.0.0.1:${auth.address().port}`, S.ANON_KEY, { global: { fetch: calm.fetch }, auth: { autoRefreshToken: false, persistSession: true, storageKey: "at", storage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { if (!calm.limited) delete kept[k]; } } } }); return { error: (await claimsSoon(c, 8000)).error, kept }; };
   const r = await ask();
   assert.ok(isAuthRetryableFetchError(r.error), String(r.error));
   assert.ok(r.kept.at);
+  assert.equal(asked, 1, "and Auth is asked once, not more often the more it says no");
   status = 400;
   assert.ok(!(await ask()).kept.at, "a session that is over is still over");
 });

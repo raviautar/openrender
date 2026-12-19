@@ -72,8 +72,8 @@ const sysLook = (look) => { const id = look?.system?.designSystem; const l = id 
 // The frame's whole document: the look, the libraries, what the page needs to start, and the page.
 // The same to draw with: on the hosted site a frame can't read a font from its address (it is nobody there), so the page
 // reads it and the look holds it. Never saved: what is saved comes from sysLook.
-const FONTS_IN = new Map();    // a look's font rules -> the same with the fonts in them
-const drawLook = (look) => { const l = sysLook(look), f = FONTS_IN.get(l?.fontFaces); return f == null ? l : { ...l, fontFaces: f }; };
+const FONTS_IN = new Map();    // a look's font rules -> {rules: the same with the fonts in them, all: none is missing}
+const drawLook = (look) => { const l = sysLook(look), f = FONTS_IN.get(l?.fontFaces); return f ? { ...l, fontFaces: f.rules } : l; };
 const readFont = async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; };
 async function dataUrl(blob) {
   const b = new Uint8Array(await blob.arrayBuffer());
@@ -161,12 +161,12 @@ export async function startDash(A, ctx = {}) {
   }
   async function fontsIn(id) {
     const look = SYS_LOOKS.get(id), rules = look?.fontFaces;
-    if (!ctx.hosted?.() || !rules || FONTS_IN.has(rules)) return;
+    if (!ctx.hosted?.() || !rules || FONTS_IN.get(rules)?.all) return;
     // A font that doesn't load now is asked for the next time the system is read.
     let all = true;
     const got = await withFonts(look, async (url) => { const d = await readFont(url).catch(() => null); all &&= !!d; return d; });
-    if (all) FONTS_IN.set(rules, got.fontFaces);
-    if (all && S.docs.look?.system?.designSystem === id) sendLook();
+    FONTS_IN.set(rules, { rules: got.fontFaces, all });
+    if (S.docs.look?.system?.designSystem === id) sendLook();
   }
   await followSystem(false);
   const H = new URLSearchParams(location.search);

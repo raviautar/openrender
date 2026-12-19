@@ -53,6 +53,7 @@ export function fakeDb() {
       lt: (c, v) => where((r) => get(r, c) < v), gt: (c, v) => where((r) => get(r, c) != null && get(r, c) > v),
       not: (c, how, v) => { assert.equal(how, "is"); return where((r) => (get(r, c) ?? null) !== v); },
       ilike: (c, p) => where((r) => like(get(r, c), p)),
+      filter: (c, how, p) => { assert.equal(how, "match"); return where((r) => new RegExp(p).test(get(r, c) ?? "")); },
       order(c, { ascending }) { order = [c, ascending ? 1 : -1]; return q; },
       limit(n) { max = n; return q; },
       single() { one = "must"; return q; },

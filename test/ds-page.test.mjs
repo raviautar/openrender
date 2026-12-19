@@ -417,6 +417,25 @@ test("words saved without an answer, then typed on or changed, are there once", 
   }
 });
 
+test("words typed on while a save is under way are there once, whether its answer comes or not", async () => {
+  for (const fault of ["lost", null]) {
+    const p = await open({ "components/Button/README.md": "Intro words.\n", "components/Button/preview.html": "<b>hi</b>" }, { checks: true });
+    p.act("note", '[data-key="comp:Button"]');
+    p.click(p.$(".ds-pop [data-edit]"));
+    let n = 0;
+    p.net.fault = (m) => (m === "POST" && !n++ ? fault : null);
+    p.net.delay = 60;
+    p.$(".ds-pop textarea").value = "Intro words, first version by Ann.";
+    p.click(p.$(".ds-pop [data-save]"));
+    await until(() => n === 1, "the first on its way");
+    p.$(".ds-pop textarea").value = "Intro words, second version by Ann, longer.";
+    for (const fn of p.document._listeners.get("pointerdown")) fn(p.ev("pointerdown", { target: p.document.body }));
+    await until(() => /second/.test(p.read("components/Button/README.md")), "the second");
+    await sleep(200);
+    assert.equal(p.read("components/Button/README.md"), "Intro words, second version by Ann, longer.\n", String(fault));
+  }
+});
+
 test("leaving the page with something unsaved sends it and asks; with nothing unsaved it doesn't", async () => {
   const p = await open({ "README.md": "Be calm.\n" });
   assert.equal(p.window("beforeunload").defaultPrevented, false);

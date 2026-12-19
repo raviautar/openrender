@@ -5,16 +5,24 @@
 
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 
-// How these clients ask. Everybody's refresh comes from the site's own servers, so Supabase Auth's limit for one address
-// counts them together, and the client takes "too many" (429) for the end of the session. It is no answer either: the
-// person stays signed in and the next request asks again.
-export async function authFetch(url, opts) {
-  const r = await fetch(url, opts);
-  return r.status === 429 && /\/auth\/v1\/token\b/.test(String(url?.url || url)) ? new Response("{}", { status: 503, headers: { "content-type": "application/json" } }) : r;
+// How a request's client asks, and whether its cookies may change. Everybody's refresh comes from the site's own
+// servers, so Supabase Auth's limit for one address counts them together, and the client takes "too many" (429) for the
+// end of the session and drops it. It says nothing about the session: while limited, what the client wants to write into
+// the cookies is left out (claimsSoon says it as no answer), and the next request asks again.
+export function calmAuth() {
+  const calm = { limited: false, fetch: async (url, opts) => {
+    const r = await fetch(url, opts);
+    if (r.status === 429 && /\/auth\/v1\/token\?.*grant_type=refresh_token/.test(String(url?.url || url))) calm.limited = true;
+    return r;
+  } };
+  return calm;
 }
 
 export async function claimsSoon(supabase, wait = 8000) {
   let timer;
   const late = new Promise((done) => { timer = setTimeout(() => done({ data: null, error: new AuthRetryableFetchError("no answer from Supabase Auth", 0) }), wait); });
-  try { return await Promise.race([supabase.auth.getClaims(), late]); } finally { clearTimeout(timer); }
+  try {
+    const r = await Promise.race([supabase.auth.getClaims(), late]);
+    return r.error?.status === 429 ? { data: null, error: new AuthRetryableFetchError(r.error.message, 429) } : r;
+  } finally { clearTimeout(timer); }
 }

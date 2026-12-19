@@ -94,7 +94,10 @@ test("a history that is full keeps how it began, the last hour whole, and thins 
   // what an agent wrote in one taken out is named in the next, and the number of its last write is kept
   assert.equal(Math.max(...index.map((v) => v.agentSeq || 0)), 2880 + 69);
   const two = [{ id: "a", at: new Date(t0).toISOString(), author: me }, { id: "b", at: new Date(t0 + MIN).toISOString(), author: bot, saved: { t1: ["x", "y"] } }, { id: "c", at: new Date(t0 + 2 * MIN).toISOString(), author: me, saved: { t1: ["y", "z"] } }];
-  assert.deepEqual(thin(two, 2, t0 + 9e9).map((v) => v.id), ["b"]);
+  const weeks = structuredClone(two);
+  thin(weeks, 2, t0 + 9e9);
+  assert.deepEqual(weeks[1].saved.t1, ["y", "z"], "not for weeks: the list of versions stays small");
+  assert.deepEqual(thin(two, 2, t0 + 2 * 3600000).map((v) => v.id), ["b"]);
   assert.deepEqual(two[1].authors, [bot, me]);
   assert.deepEqual(two[1].saved.t1, ["x", "y", "y", "z"]);
 });
