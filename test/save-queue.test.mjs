@@ -343,3 +343,19 @@ test("what a closing page sent is known as applied after hundreds of other edits
     assert.equal(n, 502);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("words still being typed on a page that was put away stay kept when the edits before them are saved", async () => {
+  const storage = memoryStorage(), s = queueOn(storage, { down: true });
+  try {
+    const a = s.open("one");
+    a.add([1]);
+    await sleep(5);
+    a.keep(["typing"]);
+    s.state.down = false;
+    a.kick();
+    await until(() => !a.size);
+    a.stop();                                   // the phone closes the page without a word
+    await s.open("two").recover();
+    assert.deepEqual(s.state.done, [1, "typing"]);
+  } finally { s.stop(); }
+});
