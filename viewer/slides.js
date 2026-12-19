@@ -15,7 +15,7 @@ import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./d
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, sizeOf, untouched } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { singleKeys, K } from "./keys.js";
-import { openPlayer } from "./present.js";
+import { openPlayer, composing } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 
@@ -332,7 +332,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
           commit({ style: { [k]: v || null } }, k === "font-family" ? "Font" : k === "font-weight" ? "Weight" : k === "font-size" ? "Text size" : k === "line-height" ? "Line height" : "Letter spacing");
         };
         for (const s of body.querySelectorAll("select")) s.addEventListener("change", () => set(s.dataset.k, s.value));
-        for (const i of body.querySelectorAll("input")) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") set(i.dataset.k, i.value.trim()); });
+        for (const i of body.querySelectorAll("input")) i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !composing(e)) set(i.dataset.k, i.value.trim()); });
       }
     };
     pop.innerHTML = `<div class="st-tabs" role="tablist"></div><div class="st-body"></div>`;
@@ -536,7 +536,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     pop.style.top = Math.max(8, Math.min(shownBottom() - pop.offsetHeight - 8, r.bottom + 6)) + "px";
     const close = () => { pop.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc_, true); };
     const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
-    const esc_ = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const esc_ = (e) => { if (e.key === "Escape" && !composing(e)) { e.stopPropagation(); close(); } };
     document.addEventListener("pointerdown", away, true);
     document.addEventListener("keydown", esc_, true);
     pop.addEventListener("click", (e) => { const b = e.target.closest("[data-layout]"); if (b) { close(); onPick(b.dataset.layout); } });
@@ -830,6 +830,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const inp = e.target.closest(".sec-name, .grid-notes");
     if (!inp) return;
     e.stopPropagation();
+    if (composing(e)) return;
     if (e.key === "Enter" && inp.matches(".sec-name")) inp.blur();
     if (e.key === "Escape") inp.blur();
   });
@@ -1302,7 +1303,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code, metaKey: m.meta, ctrlKey: m.ctrl, shiftKey: m.shift, altKey: m.alt, bubbles: true }));
   }
   document.addEventListener("keydown", (e) => {
-    if (S.presenting) return;
+    if (S.presenting || composing(e)) return;
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen()) return;
     if (document.querySelector("#find-bar:not([hidden]) input") === document.activeElement) return;
     const mod = e.metaKey || e.ctrlKey;

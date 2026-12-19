@@ -465,3 +465,20 @@ test("a deck that can't be read stays as it is, and is read again", async () => 
   assert.equal(p.order, "a b c");
   done(p);
 });
+
+test("keys of a word being composed are the keyboard's: a section's name is not ended, no shortcut runs", async () => {
+  const p = await deck();
+  p.in(() => p.deck.viewItems().find((x) => x.label === "Grid").onSelect());
+  const name = p.$(".sec-name");
+  p.write(name, "ほん");
+  p.in(() => name.dispatchEvent({ type: "keydown", bubbles: true, key: "Enter", isComposing: true, preventDefault() {}, stopPropagation() {} }));
+  p.in(() => name.dispatchEvent({ type: "keydown", bubbles: true, key: "Enter", keyCode: 229, preventDefault() {}, stopPropagation() {} }));
+  assert.equal(p.document.activeElement, name);
+  p.in(() => name.dispatchEvent({ type: "keydown", bubbles: true, key: "Enter", keyCode: 13, preventDefault() {}, stopPropagation() {} }));
+  assert.notEqual(p.document.activeElement, name);
+  p.key("ArrowDown", { isComposing: true });
+  assert.equal(p.cur.id, "a");
+  p.key("ArrowDown");
+  assert.equal(p.cur.id, "b");
+  done(p);
+});

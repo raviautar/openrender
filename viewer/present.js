@@ -10,6 +10,8 @@ import { icon, esc } from "./ui.js";
 
 const enc = encodeURIComponent;
 const MS = 520;
+// Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word and nothing else.
+export const composing = (e) => !!e.isComposing || e.keyCode === 229;
 
 // A slide's frame, loaded ?present (placeholders hidden), and a promise that it is drawn.
 function slideFrame(id, file, w, h, v = 0) {
@@ -202,7 +204,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   });
 
   function onKey(e) {
-    if (closed) return;
+    if (closed || composing(e)) return;
     const k = e.key;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
@@ -322,6 +324,7 @@ export async function startPresenter() {
     if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { chan.postMessage({ type: "end" }); window.close(); }
   });
   addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(at + 1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); go(at - 1); }
     else if (e.key === "Home") go(0); else if (e.key === "End") go(list.length - 1);
