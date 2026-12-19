@@ -5,6 +5,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const BUCKET: string;
 export const KINDS: string[];
 export const TRASH_DAYS: number;
+export function filesUnder(storage: ReturnType<SupabaseClient["storage"]["from"]>, prefix: string): Promise<string[]>;
+export function blobPaths(userId: string, id: string, blobs: Record<string, unknown> | null | undefined): string[];
+export function purgeRow(supabase: SupabaseClient, ownerId: string, id: string, opts?: { trashedOnly?: boolean; before?: string | null }): Promise<boolean>;
+export function purgeExpired(supabase: SupabaseClient, ownerId?: string | null, opts?: { limit?: number; until?: number }): Promise<string[]>;
 export class HostError extends Error { status: number; constructor(status: number, message: string); }
 export function safePath(rel: string): string | null;
 export function readFolder(dir: string): Map<string, Buffer>;
