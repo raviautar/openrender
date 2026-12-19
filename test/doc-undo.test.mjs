@@ -709,6 +709,22 @@ test("page: while suggesting, tabs, the page's width and earlier versions wait f
   assert.match(localStorage.getItem(`oa-doc-title-${S.id}`) || "", /New name/, "on its way to be saved");
 });
 
+test("page: one Outline button; Escape closes its list, also from inside it, but first a tab's menu or name", async () => {
+  const d = await openPage(server({ t1: "# Head\n\nOne.\n", t2: "Two.\n" })), btn = document.querySelector("#doc-outline-btn"), card = () => document.querySelector(".outline-card");
+  assert.equal(document.querySelectorAll("button").filter((b) => b.getAttribute("aria-label") === "Outline").length, 1);
+  const esc = (el) => fire(el, "keydown", { key: "Escape" });
+  d.root.focus();
+  fire(btn, "click"); assert.ok(card()); assert.equal(btn.getAttribute("aria-expanded"), "true");
+  esc(d.root); assert.ok(!card()); assert.ok(document.activeElement === d.root, "the writing goes on where it was");
+  fire(btn, "click"); card().querySelector(".ol-name").focus();
+  fire(card().querySelector(".ol-more"), "click"); assert.ok(document.querySelector(".menu"));
+  esc(document.activeElement); assert.ok(card() && !document.querySelector(".menu"));
+  esc(document.activeElement); assert.ok(!card()); assert.ok(document.activeElement === btn);
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+  esc(d.root);
+  fire(btn, "click"); assert.ok(card(), "and it opens again");
+});
+
 test("page: words a save never got through for are there when the page is opened again", async () => {
   const S = server({ t1: "One.\n\nTwo.\n" }), d = await openPage(S);
   S.net = (c) => { if (c.method === "PUT") offline(); };

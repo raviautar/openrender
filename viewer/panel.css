@@ -203,7 +203,7 @@ body.exporting .topbar, body.exporting .subbar, body.exporting .toolbar, body.ex
 body.exporting #overlay, body.exporting .stage-empty, body.exporting .toasts { display: none !important; }
 body.exporting #stage { inset: 0; }
 body.picture { --top-h: 0px; --sub-h: 0px; --bars-h: 0px; --sx-tabs-h: 0px; }
-body.picture :is(.topbar, .subbar, .toolbar, #zoom, #overlay, .stage-empty, .toasts, .al-sign, .al-card, .sx-tabs, .sx-dock, .sx-strip, .sg-over, .doc-dock, .doc-outline-mark, .doc-outline-pinned, .ds-ask) { display: none !important; }
+body.picture :is(.topbar, .subbar, .toolbar, #zoom, #overlay, .stage-empty, .toasts, .al-sign, .al-card, .sx-tabs, .sx-dock, .sx-strip, .sg-over, .doc-dock, .doc-outline-pinned, .ds-ask) { display: none !important; }
 
 /* ---------- inside a board: handles that size, a table's buttons, layout and snapping guides */
 

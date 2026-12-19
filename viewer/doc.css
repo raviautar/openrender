@@ -452,12 +452,6 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 
 /* ---------- outline */
 
-.doc-outline-mark {
-  position: fixed; left: 10px; top: 50%; z-index: 15; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none;
-  color: var(--faint); display: grid; place-items: center;
-}
-.doc-outline-mark:hover { background: var(--hover); color: var(--ink); }
-body.doc-outline-on .doc-outline-mark { display: none; }
 .outline-card { width: 280px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
 .ol-tab { display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: 7px; padding-right: 2px; }
 .ol-tab:hover { background: var(--hover); }
@@ -567,7 +561,6 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-outline-pinned { display: none; }
   .doc-margin { grid-column: 2; grid-row: 2; }
   .mcard { position: relative; left: 0; transform: none !important; margin-bottom: 10px; max-width: none; width: auto; }
-  .doc-outline-mark { display: none; }
   /* No margin beside the words: a comment opens from its highlighted words or the comments panel, and the one being
      read or written is a sheet at the bottom of the screen, not a card after the end of the doc. */
   .doc-margin .mcard { display: none; }
@@ -605,7 +598,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-version-bar > div:first-child { flex: 1 0 100%; }
 }
 @media print {
-  .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
+  .topbar, .subbar, .doc-dock, .doc-margin, .doc-handle { display: none !important; }
   #doc-stage { position: static; overflow: visible; }
   .tbl-wrap { overflow: visible; -webkit-mask-image: none !important; mask-image: none !important; }
   #find-bar, .doc-panel, .toasts, .doc-version-bar, .doc-outline-pinned, .doc-card, .menu, .doc-textbar, .doc-drop, .tbl-add { display: none !important; }

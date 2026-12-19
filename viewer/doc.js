@@ -7,7 +7,7 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide } from "./ui.js";
+import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen } from "./ui.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -55,7 +55,6 @@ export async function startDoc(A, ctx) {
   const stage = document.createElement("main");
   stage.id = "doc-stage";
   stage.innerHTML = `
-    <button type="button" class="doc-outline-mark" aria-label="Outline">${DI.toc}</button>
     <nav class="doc-outline-pinned" aria-label="Outline" hidden></nav>
     <div class="doc-wrap">
       <div class="doc-page">
@@ -427,7 +426,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- the outline: tabs and their headings
 
-  const outlineBtn = $("#doc-outline-btn"), mark = stage.querySelector(".doc-outline-mark"), pinned = stage.querySelector(".doc-outline-pinned");
+  const outlineBtn = $("#doc-outline-btn"), pinned = stage.querySelector(".doc-outline-pinned");
   let outlineCard = null, outlineTimer = null, expanded = new Set();
   const outlineSoon = (ms = 250) => { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, ms); };
   let showOnPage = false;
@@ -517,26 +516,37 @@ export async function startDoc(A, ctx) {
     try { localStorage.setItem("oa-doc-outline", v ? "1" : ""); } catch {}
     renderOutline();
   }
-  function openOutline(anchor, hover = false) {
-    if (outlineCard) { if (!hover) closeOutline(); return; }
+  function openOutline() {
+    if (outlineCard) { closeOutline(); return; }
     outlineCard = document.createElement("div");
     outlineCard.className = "doc-card outline-card";
     outlineCard.innerHTML = outlineHtml(true);
     document.body.append(outlineCard);
+    outlineBtn.setAttribute("aria-expanded", "true");
     markCurrent();
     wireOutline(outlineCard);
-    const r = anchor.getBoundingClientRect();
+    const r = outlineBtn.getBoundingClientRect();
     outlineCard.style.left = Math.max(8, r.left) + "px";
-    outlineCard.style.top = (anchor === mark ? Math.max(90, r.top - 40) : r.bottom + 6) + "px";
-    if (anchor === mark) outlineCard.style.left = (r.right + 8) + "px";
+    outlineCard.style.top = r.bottom + 6 + "px";
+    document.addEventListener("keydown", escOutline, true);
     setTimeout(() => document.addEventListener("pointerdown", outsideOutline, true));
-    if (hover) outlineCard.addEventListener("mouseleave", () => setTimeout(() => { if (outlineCard && !outlineCard.matches(":hover") && !mark.matches(":hover") && !outlineCard.contains(document.activeElement)) closeOutline(); }, 250));
   }
   function outsideOutline(e) { if (outlineCard && !outlineCard.contains(e.target) && e.target !== outlineBtn && !outlineBtn.contains(e.target) && !e.target.closest(".menu")) closeOutline(); }
-  function closeOutline() { outlineCard?.remove(); outlineCard = null; document.removeEventListener("pointerdown", outsideOutline, true); }
-  outlineBtn.addEventListener("click", () => openOutline(outlineBtn));
-  mark.addEventListener("mouseenter", () => openOutline(mark, true));
-  mark.addEventListener("click", () => openOutline(mark));
+  // (Escape in a tab's name ends the renaming, and with a tab's menu open it closes that.)
+  function escOutline(e) {
+    if (!outlineCard || e.key !== "Escape" || menuOpen() || e.target.closest?.(".ol-input, dialog")) return;
+    e.preventDefault(); e.stopPropagation();
+    const inIt = outlineCard.contains(document.activeElement);
+    closeOutline();
+    if (inIt) outlineBtn.focus();
+  }
+  function closeOutline() {
+    outlineCard?.remove(); outlineCard = null;
+    outlineBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outsideOutline, true);
+    document.removeEventListener("keydown", escOutline, true);
+  }
+  outlineBtn.addEventListener("click", openOutline);
 
   // (Suggesting is about the words: adding, naming and deleting a tab change the doc for everyone, so they wait for
   // Editing. The title is the render's name, not the doc's words, and can always be changed.)
@@ -557,7 +567,7 @@ export async function startDoc(A, ctx) {
     const holder = (outlineCard || pinned).querySelector(`.ol-tab[data-tab="${CSS.escape(tid)}"] .ol-name`);
     const t = D.info.tabs.find((x) => x.id === tid);
     if (!holder) {
-      openOutline(outlineBtn);
+      openOutline();
       return setTimeout(() => renameTab(tid), 30);
     }
     const input = document.createElement("input");
