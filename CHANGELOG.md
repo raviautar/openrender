@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- For agents in code: `check_code` watches a render for 3 seconds (`wait` for longer), so an error just after it loaded counts, and says why when it couldn't run it. `look_at` shows a tall render in parts. In OpenRender's own browser `window.storage` answers with what is saved and keeps nothing.
 - Turn into loses less. A whiteboard's tables, page cards and videos that have arrows to them come along, and votes on text, tables and pictures are told. Slides into a design keep their speaker notes, as a sticky under each board, and a skipped slide says so. Slides into a doc keep the lines of code. A doc's footnotes are whole in the notes, a chart inside a toggle is drawn, and a picture inside a line is named. A dashboard made from a sheet goes on working when its tab is renamed.
 - Undo of an agent's change in a doc: a tab you added meanwhile raises no question, and Put back works after you made a new tab. In code you have made another language since, the agent's line goes back where the code is now. Tweaks go back on an open design too, also when an older version is restored.
 - A copy of a dashboard no longer carries what each reader saved for themselves, and search shows nobody's. A copy keeps its cover and starts no timer. Search reads web pages with big pictures in them.

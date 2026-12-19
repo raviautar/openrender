@@ -72,7 +72,7 @@ Every call throws an `Error` with a plain `message` to show and a `code`:
 | `rate`, `busy` | Too many calls. Wait; don't loop. |
 | `changed` | The code changed under an open page. A reload fixes it. |
 | `no_key` | Nothing is saved there yet. |
-| `not_here`, `read_only` | An older version, a preview or another kind of render. |
+| `not_here`, `read_only` | An older version, another kind of render, or OpenRender running it by itself (`check_code`, `look_at`), where `storage` works but keeps nothing. |
 
 ## What the person allowed ends when
 

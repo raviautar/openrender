@@ -128,7 +128,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender code-edit <id> [file|-] [--base h]   replace exact text, all or none, from JSON: [{"find": "old", "replace": "new"}]
                                            ("all": true replaces every place it is)
   openrender code-diff <id> [--from v] [--to v]   what changed between two versions (the last change when left out)
-  openrender code-check <id> [--wait s]    how it ran on the open page: no errors, or the errors with their lines
+  openrender code-check <id> [--wait s]    how it runs, watched for s seconds (3): no errors, or the errors with their lines
                                            (waits up to s seconds, 10 when left out)
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
@@ -925,7 +925,7 @@ async function main(argv) {
     }
 
     case "code-check": {
-      const wait = option(args, "--wait") ?? "10";
+      const wait = option(args, "--wait") ?? "3";
       need(args, 1, "openrender code-check <id> [--wait s]");
       if (!(Number(wait) >= 0)) throw new CliError("--wait is a number of seconds, 60 at most");
       const at = `/api/artifacts/${enc(args[0])}/code`;
@@ -933,7 +933,7 @@ async function main(argv) {
       if (c.kind === "code") return show({ runs: false }, "a code file is shown as text; there is nothing to run");
       const r = c.problem ? { ran: false, ok: false, errors: [c.problem] } : await call("GET", `${at}/report?wait=${enc(Math.min(60, Number(wait)))}`);
       const errors = (r.errors || []).map((e) => `  ${renderError(e)}`);
-      return show(r, [c.problem ? "it doesn't compile:" : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? "ran without errors" : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
+      return show(r, [c.problem ? "it doesn't compile:" : r.why ? `not run just now, because ${r.why}: try again` : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? `ran without errors${r.watched == null ? "" : ` (watched ${r.watched} s)`}` : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
     }
 
     case "doc": {
