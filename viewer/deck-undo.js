@@ -66,7 +66,7 @@ export function undoRemoved(d, s, html) {
 
 // One of the ops above on deck d -> its result. ctx: what deck-ops.js applies ops with; setFields and setDeck: its
 // own ways to change a slide's fields and the deck.
-export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, setFields, setDeck }) {
+export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, checkId, checkFile, setFields, setDeck }) {
   switch (op.op) {
     case "undo.slide": {
       const s = slideOf(d, op.slide), cur = fieldsOf(s), set = {};
@@ -91,6 +91,8 @@ export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, s
     case "undo.removed": {
       if (typeof op.html !== "string") throw new Error("its words are not known");
       const { id, ...fields } = op.slide || {};
+      checkId(id);
+      checkFile(fields.file);
       if (d.slides.some((s) => s.id === id)) throw new Error("the slide is back already");
       const file = used(fields.file) ? `slide-${id}-${makeId().slice(0, 4)}.html` : fields.file;
       const s = { id, file, notes: "" };

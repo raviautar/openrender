@@ -548,3 +548,19 @@ test("words of an earlier visit that an agent wrote over come back once, on one 
   assert.match(await q.file(q.slides[1].file), /One[\s\S]*Two/);
   done(q);
 });
+
+test("undo.removed writes only a slide's own file: no path, no other file, no bad id", async () => {
+  const { startServer } = await import("./helpers.mjs");
+  const s = await startServer({ watch: false });
+  try {
+    const post = (u, b) => fetch(s.url + u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    const a = await (await post("/api/artifacts", { type: "slides", title: "T" })).json();
+    for (const slide of [{ id: "x1", file: "../../evil.html" }, { id: "x1", file: "deck.json" }, { id: "x1", file: "theme.css" }, { id: "../x", file: "a.html" }, { id: "x1" }, null]) {
+      const r = await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "undo.removed", slide, html: "<p>x</p>" }] });
+      assert.equal(r.status, 400, JSON.stringify(slide));
+    }
+    const { default: fs } = await import("node:fs");
+    assert.deepEqual(fs.readdirSync(s.dataDir, { recursive: true }).filter((f) => /evil/.test(f)), []);
+    assert.equal((await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "undo.removed", slide: { id: "x1", file: "slide-x1.html" }, html: "<p>x</p>" }] })).status, 200);
+  } finally { await s.stop(); }
+});

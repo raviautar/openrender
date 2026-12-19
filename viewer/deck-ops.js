@@ -109,6 +109,10 @@ function notesOf(v) {
   return v;
 }
 
+// A slide's id and file as an op gives them: the file is written by that name.
+function checkId(id) { if (typeof id !== "string" || !ID.test(id)) throw new Error("a slide id is letters, digits, - and _ (up to 40)"); }
+function checkFile(file) { if (typeof file !== "string" || !SLIDE_FILE.test(file)) throw new Error("a slide file is a name ending in .html"); }
+
 function setFields(d, s, op) {
   if ("notes" in op) s.notes = notesOf(op.notes);
   if ("skip" in op) { if (op.skip) s.skip = true; else delete s.skip; }
@@ -174,11 +178,11 @@ function applyOne(d, op, ctx, undo) {
   switch (op.op) {
     case "slide.add": {
       let id = op.id != null ? String(op.id) : null;
-      if (id != null && !ID.test(id)) throw new Error("a slide id is letters, digits, - and _ (up to 40)");
+      if (id != null) checkId(id);
       if (id && d.slides.some((s) => s.id === id)) throw new Error(`there is a slide ${id} already`);
       if (!id) do id = makeId(); while (d.slides.some((s) => s.id === id));
       let file = op.file != null ? String(op.file) : `slide-${id}.html`;
-      if (!SLIDE_FILE.test(file) || file === "deck.json") throw new Error("a slide file is a name ending in .html");
+      checkFile(file);
       if (used(file)) { if (op.file != null) throw new Error(`there is a slide file ${file} already`); file = `slide-${id}-${makeId().slice(0, 4)}.html`; }
       let html;
       const layout = op.layout != null ? layoutOf(op.layout) : null;
@@ -281,7 +285,7 @@ function applyOne(d, op, ctx, undo) {
       return undo && Object.keys(back).length ? { undo: [{ op: "undo.deck", was: back, now }] } : null;
     }
     default: {
-      const r = applyUndoOp(d, op, { ...ctx, slideOf, setFields, setDeck: (dk, set) => setDeck(dk, set, ctx) });
+      const r = applyUndoOp(d, op, { ...ctx, slideOf, checkId, checkFile, setFields, setDeck: (dk, set) => setDeck(dk, set, ctx) });
       if (r) return r;
       throw new Error(`unknown op; the ops are ${DECK_OPS.join(", ")}`);
     }
