@@ -193,3 +193,55 @@ test("axes: ticks, tickFormat, tickSize and a band scale centred as d3 does (hal
   assert.equal(lt[0].getAttribute("transform"), "translate(0,25)");
   assert.equal(lt[0].querySelector("text").getAttribute("x"), "-6");
 });
+
+test("sort, least and greatest with blanks: the blanks go last, so a top 5 is the top 5", () => {
+  const rows = [5, 3, null, 9, undefined, 4, NaN, 2].map((v) => ({ v }));
+  const vs = (list) => plain(list.map((d) => d.v)).filter((v) => v != null);
+  assert.deepEqual(vs(d3.sort(rows, (d) => d.v)), [2, 3, 4, 5, 9]);
+  assert.deepEqual(plain(d3.sort(rows, (d) => -d.v).slice(0, 3).map((d) => d.v)), [9, 5, 4]);
+  assert.deepEqual(plain(d3.sort([5, 3, null, 9, 4, 2])), [2, 3, 4, 5, 9, null]);
+  assert.deepEqual(plain(d3.sort([5, 3, null, 9, 4, 2], d3.descending)), [9, 5, 4, 3, 2, null]);
+  assert.deepEqual(plain(d3.sort([{ a: 1, b: 2 }, { a: null, b: 0 }, { a: 1, b: 1 }], (d) => d.a, (d) => d.b).map((d) => d.b)), [1, 2, 0]);
+  assert.deepEqual(plain(d3.sort([{ v: 3 }, { v: 1 }], (d = {}) => d.v)), [{ v: 1 }, { v: 3 }]);
+  const blankFirst = [{ v: null }, { v: 4 }, { v: 9 }, { v: 1 }];
+  assert.equal(d3.least(blankFirst, (d) => d.v).v, 1);
+  assert.equal(d3.greatest(blankFirst, (d) => d.v).v, 9);
+  assert.equal(d3.greatest([{ v: null }], (d) => d.v), undefined);
+});
+
+test("a point scale takes padding, copies and draws an axis", () => {
+  const p = d3.scalePoint().domain(["Jan", "Feb"]).range([0, 100]).padding(0.5);
+  assert.deepEqual(["Jan", "Feb"].map(p), [25, 75]);
+  assert.equal(p.padding(), 0.5);
+  assert.deepEqual(["Jan", "Feb"].map(p.copy()), [25, 75]);
+  assert.equal(p.paddingInner, undefined);
+  const g = d3.select(dom.document.body).append("svg").append("g").call(d3.axisBottom(p));
+  assert.equal(g.selectAll(".tick").size(), 2);
+});
+
+test("log axis labels are short, also below zero; a histogram of equal values holds them all", () => {
+  const s = d3.scaleLog([1, 1e5], [0, 1]);
+  assert.deepEqual(plain(s.ticks(5).map(s.tickFormat(5)).filter(Boolean)), ["1", "10", "100", "1k", "10k", "100k"]);
+  assert.equal(s.tickFormat(10, ".1f")(10), "10.0");
+  const n = d3.scaleLog([-9, -2], [0, 1]).nice();
+  assert.deepEqual(plain(n.domain()), [-10, -1]);
+  assert.equal(n.ticks().length, 10);
+  for (const list of [[5, 5, 5], [0, 0, 0], [7, 7, null]]) assert.deepEqual(plain(d3.bin()(list).map((b) => [b.x0, b.x1, b.length])), [[list[0], list[0], list.filter((v) => v != null).length]]);
+  assert.equal(d3.quantileSorted(["10", "20", "30", "40"], 0.5), 25);
+  assert.equal(d3.quantileSorted([{ v: 1 }, { v: 3 }], 0.5, (d) => d.v), 2);
+});
+
+test("time: weeks, quarters and microseconds both ways; a date that can't be read never throws", () => {
+  const f = (spec, day) => d3.utcFormat(spec)(new Date(day));
+  assert.equal(f("%G-W%V", "2024-12-30"), "2025-W01");
+  assert.equal(f("%G-W%V", "2021-01-03"), "2020-W53");
+  assert.equal(f("%g %W %f", "2024-12-30"), "25 53 000000");
+  const p = (spec, text) => d3.utcParse(spec)(text)?.toISOString().slice(0, 10);
+  assert.equal(p("%G-W%V", "2024-W10"), "2024-03-04");
+  assert.equal(p("%G-W%V-%u", "2024-W10-7"), "2024-03-10");
+  assert.equal(p("%G-W%V", "2025-W01"), "2024-12-30");
+  assert.equal(p("%Y-%W", "2024-10"), "2024-03-04");
+  assert.equal(p("%Y-%U", "2024-10"), "2024-03-10");
+  assert.equal(p("%Y-Q%q", "2024-Q3"), "2024-07-01");
+  for (const spec of ["%b %d", "%A %-d %B", "%a %H:%M", "%G-W%V", "%x", "%j %U %W %q"]) assert.equal(typeof d3.timeFormat(spec)(new Date("nope")), "string");
+});

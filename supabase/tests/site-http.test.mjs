@@ -68,13 +68,19 @@ after(async () => {
 test("every answer carries the security headers", { skip }, async () => {
   const me = browser();
   await me.go(await link(address("h")));
-  for (const p of ["/", "/signin", "/local", "/renders", "/connect", "/nope", "/api/info", "/api/artifacts", "/viewer/ui.js", "/viewer/thumb.html", "/robots.txt", "/a/nope"]) {
+  for (const p of ["/", "/signin", "/local", "/renders", "/connect", "/nope", "/viewer/ui.js", "/viewer/thumb.html", "/robots.txt", "/a/nope"]) {
     const h = (await me.go(p)).headers;
     assert.equal(h.get("x-content-type-options"), "nosniff", p);
     assert.equal(h.get("referrer-policy"), "strict-origin-when-cross-origin", p);
     assert.equal(h.get("x-frame-options"), "SAMEORIGIN", p);
     assert.match(h.get("content-security-policy") || "", /frame-ancestors 'self'; base-uri 'self'; object-src 'none'/, p);
     assert.equal(/form-action/.test(h.get("content-security-policy")), p !== "/a/nope", p);
+  }
+  // The API sends files too, and a header of the site's here would replace the sandbox a file comes with.
+  for (const p of ["/api/info", "/api/artifacts"]) {
+    const h = (await me.go(p)).headers;
+    assert.equal(h.get("x-content-type-options"), "nosniff", p);
+    assert.equal(h.get("content-security-policy"), null, p);
   }
   // A board's own files load in frames without an origin, so nothing here may stop that.
   const made1 = JSON.parse((await me.go("/api/artifacts", { method: "POST", json: { type: "design" } })).text);

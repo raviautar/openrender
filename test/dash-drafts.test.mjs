@@ -17,8 +17,8 @@ import { spawn } from "node:child_process";
 import { startServer, ROOT, collectEvents } from "./helpers.mjs";
 import { openDash, viewerKey } from "../lib/dash.mjs";
 import { saveDraft, startDraft, docNames } from "../viewer/dash-drafts.js";
-import { savePencil, saveOn } from "../viewer/dash-saves.js";
-import { mergeWords, outerOf, pencilEdits } from "../viewer/dash-html.js";
+import { savePencil, saveOn, pageView, placeEdits } from "../viewer/dash-saves.js";
+import { mergeWords, outerOf, pencilEdits, preparePage } from "../viewer/dash-html.js";
 
 let S, id;
 const api = async (method, p, body) => {
@@ -494,6 +494,39 @@ test("the pencil: what is told apart, which of two alike elements, and words tha
   assert.throws(() => put("<p>Same words now</p><p>Same words now</p>", 2, "Same words, mine"), (e) => e.lost[0].now === null, "two alike and a paragraph gone: not guessed");
   assert.equal(put(page, 0, "only one = two, javascript: too"), page.replace("One two three", "only one = two, javascript: too"));
   assert.throws(() => put(page, 0, '<b onclick="x()">y</b>'), /not scripts/);
+});
+
+test("the pencil, placing edits: alike items in one batch, and an answer that never came", () => {
+  const list = `<ul>${"<li>same</li>".repeat(5)}</ul>`;
+  const view = pageView(list, preparePage(list).nodes);
+  const a = placeEdits(view, [{ n: 1, inner: "one, longer than it was" }, { n: 4, inner: "four" }]);
+  const t = pencilEdits(list, a.list).text;
+  assert.equal(t, "<ul><li>one, longer than it was</li><li>same</li><li>same</li><li>four</li><li>same</li></ul>");
+  assert.equal(a.view.now, t);
+  const b = placeEdits(a.view, [{ n: 3, inner: "three" }]);
+  assert.equal(pencilEdits(t, b.list).text, t.replace("<li>same</li><li>four", "<li>three</li><li>four"));
+  assert.equal(pencilEdits(t, a.list, list).text, t, "sent again, they are in once");
+  assert.equal(view.now, list, "not saved: the view before is as it was");
+});
+
+test("the pencil: what is inside an edited element stays: scripts, options, spaces that don't break, comments, links after a new bold word", () => {
+  const edit = (text, inner, n = 0) => pencilEdits(text, [{ n, old: outerOf(text, n), inner }]).text;
+  const card = '<div id="c">Revenue <b id="n">1</b><script>if (1 < 2 && 3 > 2) go();</script><style>a>b{color:red}</style></div>';
+  assert.equal(edit(card, 'Income <oa-el n="1">1</oa-el><oa-el n="2">if (1 &lt; 2 &amp;&amp; 3 &gt; 2) go();</oa-el><oa-el n="3">a&gt;b{}</oa-el>'), card.replace("Revenue", "Income"));
+  const label = '<label id="c">Region <select id="s"><option>All</option></select> here</label>';
+  assert.equal(edit(label, 'Area <oa-el n="1"><oa-el n="2">All</oa-el>EMEAAPAC</oa-el> here'), label.replace("Region", "Area"));
+  assert.equal(edit("<p>Ran 12&nbsp;km today</p>", "Walked 12 km today"), "<p>Walked 12&nbsp;km today</p>");
+  assert.equal(edit("<p>Ran 12\u00a0km</p>", "Ran 13\u00a0km\u00a0 now"), "<p>Ran 13\u00a0km  now</p>");
+  assert.equal(edit("<p>Plain words</p>", "Plain\u00a0 words"), "<p>Plain  words</p>");
+  assert.equal(edit("<p>Ran <!-- <script> keep --> far</p>", "Walked <!-- <script> keep --> far"), "<p>Walked <!-- <script> keep --> far</p>");
+  assert.equal(edit("<p>Ran far</p>", "Ran <!-- not from here --> far"), "<p>Ran  far</p>");
+  const links = '<p>See <a href="/one">one</a> and <a href="/two">two</a></p>';
+  let v = pageView(links, preparePage(links).nodes);
+  const one = placeEdits(v, [{ n: 0, inner: '<b>See</b> <oa-el n="1">one</oa-el> and <oa-el n="2">two</oa-el>' }]);
+  const t = pencilEdits(links, one.list).text;
+  assert.equal(t, links.replace("See", "<b>See</b>"));
+  const two = placeEdits(one.view, [{ n: 0, inner: '<b>Read</b> <oa-el n="1">one</oa-el> and <oa-el n="2">two</oa-el>' }]);
+  assert.equal(pencilEdits(t, two.list).text, links.replace("See", "<b>Read</b>"));
 });
 
 test("the look and a source saved from the page: only what the person changed is put on what the agent wrote since", async () => {

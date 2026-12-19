@@ -11,7 +11,11 @@ useBrowserHere();
 let mcp: ReturnType<typeof createMcp> | null = null;
 
 export async function POST(request: Request) {
-  const ctx = await personAndClient(request);
+  let ctx;
+  try { ctx = await personAndClient(request); } catch (e) {
+    if ((e as { status?: number })?.status !== 503) throw e;
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: (e as Error).message } }, { status: 503, headers: { "retry-after": "5" } });
+  }
   if (!ctx.user) {
     return Response.json(
       { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Add your OpenRender agent token: Authorization: Bearer ort_... (make one at /connect)" } },

@@ -413,3 +413,14 @@ test("an answer that says the edit can come again later keeps it", async () => {
   assert.equal(new Set(tries).size, 1);
   assert.equal(tries.length, 3);
 });
+
+test("an edit of a render the account signed in now can't see waits for the other account", async () => {
+  let tries = 0;
+  const done = [], states = [];
+  const q = createSaveQueue({ url: "/x", client: "me", onSaved: () => done.push("saved"), onRefused: () => done.push("refused"), onState: (s) => states.push(s), ...FAST,
+    fetch: async () => (++tries < 3 ? new Response(JSON.stringify({ error: "no artifact abc" }), { status: 404 }) : new Response("{}", { status: 200 })) });
+  q.add([{ op: "a" }]);
+  await until(() => !q.size);
+  assert.deepEqual(done, ["saved"]);
+  assert.match(states.find((s) => s.state === "waiting").message, /can't be opened right now/);
+});

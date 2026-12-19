@@ -2,7 +2,7 @@
 // made again on what is there now, and their words are never dropped without asking. A test runs it against the
 // server: post(path, body), read() and ask(...) come from the page.
 
-import { plain } from "./dash-html.js";
+import { plain, pencilEdits, PencilError, AROUND } from "./dash-html.js";
 
 // Writes built from the documents: build(docs) -> [{op, path, data}] makes the person's one change on whatever docs
 // hold. Each write says what it was built on, and is built again on a fresh read when that changed.
@@ -41,4 +41,50 @@ export async function savePencil({ post, ask, copy, page, edits }) {
     }
   }
   return { r: null, kept };
+}
+
+// What the person's page holds, as stored text. text and nodes: as it was drawn (preparePage's nodes, by number). now:
+// that text with their own saved edits in it. outers, nums: an edited element's text and the numbers in it now. moves:
+// [{at, by}], how much longer each edit made the page, at a place in text.
+export const pageView = (text, nodes) => ({ text, nodes, now: text, outers: new Map(), nums: new Map(), moves: [] });
+
+// The person's edits ([{n, inner}]) as savePencil takes them, each with where it stands in what the page holds, and the
+// view once they are saved: {list, view}. One after another, as the server puts them in.
+export function placeEdits(view, edits) {
+  const v = { ...view, outers: new Map(view.outers), nums: new Map(view.nums), moves: [...view.moves] };
+  const list = [];
+  for (const { n, inner } of edits) {
+    const node = v.nodes[n];
+    if (!node) continue;
+    const old = v.outers.get(n) ?? v.text.slice(node.start, node.end);
+    const at = v.moves.reduce((k, m) => (m.at < node.start ? k + m.by : k), node.start);
+    const e = { n, old, inner, at, around: [v.now.slice(Math.max(0, at - AROUND), at), v.now.slice(at + old.length, at + old.length + AROUND)], ...(v.nums.has(n) ? { nums: v.nums.get(n) } : {}) };
+    list.push(e);
+    try {
+      const r = pencilEdits(v.now, [e]), o = r.outers[0];
+      v.now = r.text;
+      v.outers.set(n, o.outer);
+      v.nums.set(n, o.nums);
+      v.moves.push({ at: node.start, by: o.outer.length - old.length });
+    } catch (err) { if (!(err instanceof PencilError)) throw err; }   // the server refuses it too, and says why
+  }
+  return { list, view: v };
+}
+
+// A source's new file, when it was opened for editing as was (the source then) with base. Somebody changed the source
+// meanwhile: the person says whether theirs goes over it. Resolves to the server's answer, or null: theirs waits.
+export async function saveFile({ post, read, ask, id, title, was, base, source }) {
+  for (;;) {
+    try { return await post("write", { writes: [{ op: "update", path: `datasets/${id}`, data: { ...(base === "none" ? { title } : {}), source }, ...(base ? { base } : {}) }] }); } catch (e) {
+      if (e.status !== 409 || !e.data?.changed) throw e;
+      const docs = await read(), now = docs.datasets?.[id];
+      base = docs.bases?.[`datasets/${id}`] ?? "none";
+      if (now && JSON.stringify(now.source) === JSON.stringify(was)) continue;
+      const ok = await ask(now
+        ? { title: "This file changed while you were editing it", body: `${now.updated?.by || "Someone"} put ${now.source?.name ? `“${now.source.name}”` : "another source"} in its place. Saving puts yours over it; History keeps the dashboard as it is now.`, confirm: "Save mine" }
+        : { title: "This source was removed while you were editing it", body: "Saving brings it back with your file.", confirm: "Save mine" });
+      if (!ok) return null;
+      was = now?.source;
+    }
+  }
 }

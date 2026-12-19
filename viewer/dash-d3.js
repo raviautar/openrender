@@ -46,13 +46,13 @@
   function count(values, f) { let n = 0; for (const v of acc(values, f)) { const x = num(v); if (x === x) n++; } return n; }
   function mean(values, f) { let s = 0, n = 0; for (const v of acc(values, f)) { const x = num(v); if (x === x) { s += x; n++; } } return n ? s / n : undefined; }
   function numbers(values, f) { return acc(values, f).map(num).filter((x) => x === x); }
-  function quantileSorted(s, p) {
-    const n = s.length;
-    if (!n) return undefined;
-    if (p <= 0 || n < 2) return s[0];
-    if (p >= 1) return s[n - 1];
+  function quantileSorted(s, p, f = (x) => +x) {
+    const n = s.length, at = (i) => +f(s[i], i, s);
+    if (!n || isNaN((p = +p))) return undefined;
+    if (p <= 0 || n < 2) return at(0);
+    if (p >= 1) return at(n - 1);
     const i = (n - 1) * p, i0 = Math.floor(i);
-    return s[i0] + (s[i0 + 1] - s[i0]) * (i - i0);
+    return at(i0) + (at(i0 + 1) - at(i0)) * (i - i0);
   }
   function quantile(values, p, f) { return quantileSorted(numbers(values, f).sort((a, b) => a - b), +p); }
   function median(values, f) { return quantile(values, 0.5, f); }
@@ -70,16 +70,20 @@
     for (let i = 0; i < len; i++) out[i] = start + i * step;
     return out;
   }
+  // Blanks (null, undefined, NaN) compare with nothing, so a sort puts them after everything else, whichever way it runs.
+  const blank = (v) => v == null || !(v >= v);
+  const blanksLast = (a, b) => blank(a) - blank(b) || (a < b ? -1 : a > b ? 1 : 0);
   function sortFn(values, ...F) {
-    const arr = Array.from(values);
-    if (!F.length) return arr.sort(ascending);
-    if (F.length === 1 && F[0].length !== 1) return arr.sort((a, b) => F[0](a, b));
-    return arr.sort((a, b) => { for (const f of F) { const c = ascending(f(a), f(b)); if (c) return c; } return 0; });
+    const arr = Array.from(values), [cmp = ascending] = F;
+    if (cmp === ascending) return arr.sort(blanksLast);
+    if (F.length === 1 && cmp.length === 2) return arr.sort((a, b) => { const c = cmp(a, b); return c || c === 0 ? c : (cmp(b, b) === 0) - (cmp(a, a) === 0); });
+    const keys = arr.map((v, i) => F.map((f) => f(v, i, arr)));
+    return arr.map((_, i) => i).sort((i, j) => { for (let k = 0; k < F.length; k++) { const c = blanksLast(keys[i][k], keys[j][k]); if (c) return c; } return 0; }).map((i) => arr[i]);
   }
   function least(values, cmp = ascending) {
     let m, mv, first = true;
     for (const v of values) {
-      if (cmp.length === 1) { const k = cmp(v); if (first ? k === k : ascending(k, mv) < 0) { m = v; mv = k; first = false; } }
+      if (cmp.length === 1) { const k = cmp(v); if (first ? !blank(k) : ascending(k, mv) < 0) { m = v; mv = k; first = false; } }
       else if (first ? cmp(v, v) === 0 : cmp(v, m) < 0) { m = v; first = false; }
     }
     return m;
@@ -87,7 +91,7 @@
   function greatest(values, cmp = ascending) {
     let m, mv, first = true;
     for (const v of values) {
-      if (cmp.length === 1) { const k = cmp(v); if (first ? k === k : ascending(k, mv) > 0) { m = v; mv = k; first = false; } }
+      if (cmp.length === 1) { const k = cmp(v); if (first ? !blank(k) : ascending(k, mv) > 0) { m = v; mv = k; first = false; } }
       else if (first ? cmp(v, v) === 0 : cmp(v, m) > 0) { m = v; first = false; }
     }
     return m;
@@ -185,7 +189,7 @@
         const n = +tz;
         if (x0 === undefined) return [];
         const step = tickIncrement(x0, x1, n);
-        if (domain === extent && step) {
+        if (domain === extent && step && isFinite(step)) {
           if (step > 0) { x0 = Math.floor(x0 / step) * step; x1 = Math.ceil(x1 / step) * step; }
           else { x0 = Math.ceil(x0 * step) / step; x1 = Math.floor(x1 * step) / step; }
         }
@@ -426,16 +430,21 @@
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const pad = (v, fill, width) => { const s = String(Math.abs(v)), sign = v < 0 ? "-" : ""; return sign + (s.length < width ? new Array(width - s.length + 1).join(fill) + s : s); };
+  // An ISO week belongs to the year its Thursday is in.
+  function isoWeek(d, utc) { const day = utc ? utcDay : timeDay, t = day.offset(day(d), 3 - ((utc ? d.getUTCDay() : d.getDay()) + 6) % 7); return { year: utc ? t.getUTCFullYear() : t.getFullYear(), week: 1 + Math.floor(dayOfYear(t, utc) / 7) }; }
   function dayOfYear(d, utc) { const y = utc ? utcYear(d) : timeYear(d); return (utc ? utcDay : timeDay).count(y, d); }
   function makeFormat(spec, utc) {
     const g = (d, k) => d[(utc ? "getUTC" : "get") + k]();
     const F = {
-      a: (d) => DAYS[g(d, "Day")].slice(0, 3), A: (d) => DAYS[g(d, "Day")], b: (d) => MONTHS[g(d, "Month")].slice(0, 3), B: (d) => MONTHS[g(d, "Month")],
+      // a date that can't be read has no names and NaN for its numbers; it never throws
+      a: (d) => (DAYS[g(d, "Day")] || "").slice(0, 3), A: (d) => DAYS[g(d, "Day")] || "", b: (d) => (MONTHS[g(d, "Month")] || "").slice(0, 3), B: (d) => MONTHS[g(d, "Month")] || "",
       d: (d, p) => pad(g(d, "Date"), p, 2), e: (d, p) => pad(g(d, "Date"), p, 2), H: (d, p) => pad(g(d, "Hours"), p, 2),
       I: (d, p) => pad(g(d, "Hours") % 12 || 12, p, 2), j: (d, p) => pad(1 + dayOfYear(d, utc), p, 3), L: (d, p) => pad(g(d, "Milliseconds"), p, 3),
       m: (d, p) => pad(g(d, "Month") + 1, p, 2), M: (d, p) => pad(g(d, "Minutes"), p, 2), p: (d) => (g(d, "Hours") >= 12 ? "PM" : "AM"),
       q: (d) => 1 + ~~(g(d, "Month") / 3), Q: (d) => +d, s: (d) => Math.floor(d / 1000), S: (d, p) => pad(g(d, "Seconds"), p, 2),
       u: (d) => g(d, "Day") || 7, U: (d, p) => pad((utc ? utcSunday : timeSunday).count((utc ? utcYear : timeYear)(d) - 1, d), p, 2),
+      W: (d, p) => pad((utc ? utcMonday : timeMonday).count((utc ? utcYear : timeYear)(d) - 1, d), p, 2), V: (d, p) => pad(isoWeek(d, utc).week, p, 2),
+      G: (d, p) => pad(isoWeek(d, utc).year % 10000, p, 4), g: (d, p) => pad(isoWeek(d, utc).year % 100, p, 2), f: (d, p) => pad(g(d, "Milliseconds"), p, 3) + "000",
       w: (d) => g(d, "Day"), y: (d, p) => pad(g(d, "FullYear") % 100, p, 2), Y: (d, p) => pad(g(d, "FullYear") % 10000, p, 4),
       Z: (d) => { if (utc) return "+0000"; let z = d.getTimezoneOffset(); const s = z > 0 ? "-" : "+"; z = Math.abs(z); return s + pad((z / 60) | 0, "0", 2) + pad(z % 60, "0", 2); },
       "%": () => "%",
@@ -464,7 +473,7 @@
   function makeParse(spec, utc) {
     return (text) => {
       const s = String(text);
-      const t = { y: 1900, m: 0, d: 1, H: 0, M: 0, S: 0, L: 0, p: null, Z: null };
+      const t = { y: 1900, m: 0, d: 1, H: 0, M: 0, S: 0, L: 0, p: null, Z: null, u: null, week: null };
       let j = 0;
       for (let i = 0; i < spec.length; i++) {
         let c = spec[i];
@@ -475,7 +484,7 @@
         const name = (list) => { const rest = s.slice(j).toLowerCase(); for (let k = 0; k < list.length; k++) for (const v of [list[k], list[k].slice(0, 3)]) if (rest.startsWith(v.toLowerCase())) { j += v.length; return k; } return null; };
         let v;
         switch (c) {
-          case "Y": v = numRe(4); if (v == null) return null; t.y = v; break;
+          case "Y": case "G": v = numRe(4); if (v == null) return null; t.y = v; break;
           case "y": v = numRe(2); if (v == null) return null; t.y = v + (v > 68 ? 1900 : 2000); break;
           case "m": v = numRe(2); if (v == null) return null; t.m = v - 1; break;
           case "d": case "e": v = numRe(2); if (v == null) return null; t.d = v; break;
@@ -483,6 +492,10 @@
           case "M": v = numRe(2); if (v == null) return null; t.M = v; break;
           case "S": v = numRe(2); if (v == null) return null; t.S = v; break;
           case "L": v = numRe(3); if (v == null) return null; t.L = v; break;
+          case "f": v = numRe(6); if (v == null) return null; t.L = Math.floor(v / 1000); break;
+          case "q": v = numRe(1); if (v == null) return null; t.m = (v - 1) * 3; break;
+          case "u": case "w": v = numRe(1); if (v == null) return null; t.u = v % 7; break;
+          case "U": case "V": case "W": v = numRe(2); if (v == null) return null; t.week = [c, v]; break;
           case "j": v = numRe(3); if (v == null) return null; t.m = 0; t.d = v; break;
           case "b": case "B": v = name(MONTHS); if (v == null) return null; t.m = v; break;
           case "a": case "A": v = name(DAYS); if (v == null) return null; break;
@@ -495,6 +508,12 @@
         }
       }
       if (j < s.length) return null;
+      if (t.week) {
+        // a week and its weekday (its first day when none is given) are a day of the year, counted from 1 January
+        const [c, n] = t.week, jan1 = new Date(Date.UTC(t.y, 0, 1)).getUTCDay(), u = t.u == null ? (c === "U" ? 0 : 1) : t.u;
+        t.m = 0;
+        t.d = c === "U" ? u + n * 7 - ((jan1 + 6) % 7) : c === "W" ? ((u + 6) % 7) + n * 7 - ((jan1 + 5) % 7) : ((u + 6) % 7) + n * 7 - 3 - ((jan1 + 2) % 7);
+      }
       if (t.p != null) { t.H = (t.H % 12) + (t.p ? 12 : 0); }
       if (t.Z != null || utc) { const ms = Date.UTC(t.y, t.m, t.d, t.H, t.M, t.S, t.L) - (t.Z || 0) * M; const d = new Date(ms); if (t.y >= 0 && t.y < 100) d.setUTCFullYear(t.y); return d; }
       const d = new Date(t.y, t.m, t.d, t.H, t.M, t.S, t.L);
@@ -746,7 +765,9 @@
     const neg = () => +scaleLogObj._raw()[0] < 0;
     const logs = (x) => (base === 10 ? Math.log10(x) : base === Math.E ? Math.log(x) : Math.log(x) / Math.log(base));
     const pows = (x) => (base === 10 ? (isFinite(x) ? +("1e" + x) : x < 0 ? 0 : x) : Math.pow(base, x));
-    const scaleLogObj = continuous((x) => (neg() ? -logs(-x) : logs(x)), (x) => (neg() ? -pows(-x) : pows(x)));
+    // a domain below zero is the mirror of the one above it
+    const to = (x) => (neg() ? -logs(-x) : logs(x)), from = (x) => (neg() ? -pows(-x) : pows(x));
+    const scaleLogObj = continuous(to, from);
     const s = scaleLogObj;
     s.base = (b) => (b === undefined ? base : ((base = +b), s));
     s.ticks = (count = 10) => {
@@ -754,28 +775,33 @@
       let u = +d[0], v = +d[d.length - 1];
       const r = v < u;
       if (r) [u, v] = [v, u];
-      let i = logs(u), j = logs(v), z = [];
+      let i = to(u), j = to(v), z = [];
       const n = +count;
       if (!(base % 1) && j - i < n) {
         i = Math.floor(i); j = Math.ceil(j);
-        if (u > 0) { for (; i <= j; ++i) for (let k = 1; k < base; ++k) { const t = i < 0 ? k / pows(-i) : k * pows(i); if (t < u) continue; if (t > v) break; z.push(t); } }
-        else for (; i <= j; ++i) for (let k = base - 1; k >= 1; --k) { const t = i > 0 ? k / pows(-i) : k * pows(i); if (t < u) continue; if (t > v) break; z.push(t); }
+        if (u > 0) { for (; i <= j; ++i) for (let k = 1; k < base; ++k) { const t = i < 0 ? k / from(-i) : k * from(i); if (t < u) continue; if (t > v) break; z.push(t); } }
+        else for (; i <= j; ++i) for (let k = base - 1; k >= 1; --k) { const t = i > 0 ? k / from(-i) : k * from(i); if (t < u) continue; if (t > v) break; z.push(t); }
         if (z.length * 2 < n) z = ticks(u, v, n);
-      } else z = ticks(i, j, Math.min(j - i, n)).map(pows);
+      } else z = ticks(i, j, Math.min(j - i, n)).map(from);
       return r ? z.reverse() : z;
     };
     s.tickFormat = (count = 10, specifier) => {
-      const f = typeof specifier === "function" ? specifier : format(specifier == null ? (base === 10 ? "s" : ",") : specifier);
+      let f = specifier;
+      if (typeof f !== "function") {
+        f = formatSpecifier(f == null ? (base === 10 ? "s" : ",") : f);
+        if (!(base % 1) && f.precision === undefined) f.trim = true;
+        f = format(f);
+      }
       if (count === Infinity) return f;
       const k = Math.max(1, (base * count) / s.ticks().length);
-      return (d) => { let i = d / pows(Math.round(logs(d))); if (i * base < base - 0.5) i *= base; return i <= k ? f(d) : ""; };
+      return (d) => { let i = d / from(Math.round(to(d))); if (i * base < base - 0.5) i *= base; return i <= k ? f(d) : ""; };
     };
     s.nice = () => {
       const d = s._raw().slice();
       let i0 = 0, i1 = d.length - 1;
       if (d[i1] < d[i0]) [i0, i1] = [i1, i0];
-      d[i0] = pows(Math.floor(logs(d[i0])));
-      d[i1] = pows(Math.ceil(logs(d[i1])));
+      d[i0] = from(Math.floor(to(d[i0])));
+      d[i1] = from(Math.ceil(to(d[i1])));
       return s._set(d);
     };
     s.copy = () => scaleLog()._load(s._state()).base(base);
@@ -885,16 +911,15 @@
     else rescale();
     return scale;
   }
-  function scalePoint(...a) {
-    const s = scaleBand(...a).paddingInner(1);
+  function pointish(s) {
     const copy = s.copy;
-    s.padding = (p) => (p === undefined ? s.paddingOuter() : s.paddingOuter(p));
+    s.padding = s.paddingOuter;
     delete s.paddingInner;
     delete s.paddingOuter;
-    s.copy = () => { const c = scalePoint(s.domain(), s.range()); c.padding(s.padding()); c.align(s.align()); return c; };
-    void copy;
+    s.copy = () => pointish(copy());
     return s;
   }
+  function scalePoint(...a) { return pointish(scaleBand(...a).paddingInner(1)); }
   function scaleSequential(...a) {
     let x0 = 0, x1 = 1, interpolator = (t) => t, clamp = false, unknown;
     function scale(x) {

@@ -18,6 +18,7 @@ import { singleKeys, K } from "./keys.js";
 import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
+import { checkFile } from "./save-wait.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -734,7 +735,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     let res = null, t;
     try {
       res = await fetch(fileUrl(file), { cache: "no-store", signal: AbortSignal.timeout?.(ms) });
-      if (res.ok) t = await res.text();
+      await checkFile(res, file);
+      t = await res.text();
     } catch { /* t stays undefined */ }
     if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status: res?.ok ? 0 : res?.status || 0 });
     if (n === S.reads) { S.texts.set(file, t); S.known.set(file, t); }

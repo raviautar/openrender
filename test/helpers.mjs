@@ -81,6 +81,6 @@ export async function collectEvents(url, until, ms = 3000) {
 export function ageLastVersion(dataDir, id, history, ms = 2 * 60 * 1000) {
   const file = path.join(dataDir, "artifacts", id, history, "index.json");
   const index = JSON.parse(fs.readFileSync(file, "utf8"));
-  index[index.length - 1].at = new Date(Date.now() - ms).toISOString();
+  index[index.length - 1].startedAt = index[index.length - 1].at = new Date(Date.now() - ms).toISOString();
   fs.writeFileSync(file, JSON.stringify(index));
 }

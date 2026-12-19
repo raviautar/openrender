@@ -16,6 +16,7 @@ export async function POST(request: Request) {
   const res = go(request, "/signin", { signedout: "1", next });
   res.headers.set("Clear-Site-Data", '"cache"');
   // The boards' file pass goes with the session.
-  res.headers.append("Set-Cookie", `${FILE_PASS}=; Path=/a/; Max-Age=0; HttpOnly; Secure; SameSite=None`);
+  // (/a/ is where an older one was set).
+  for (const at of ["/", "/a/"]) res.headers.append("Set-Cookie", `${FILE_PASS}=; Path=${at}; Max-Age=0; HttpOnly; Secure; SameSite=None`);
   return res;
 }

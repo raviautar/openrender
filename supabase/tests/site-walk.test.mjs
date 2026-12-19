@@ -115,7 +115,7 @@ async function opens(id) {
   return r;
 }
 
-const BOARD = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body><h1>Hello</h1><img src="assets/pic.png"></body></html>\n`;
+const BOARD = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script><style>@font-face{font-family:A;src:url(fonts/a.woff2)}</style></head><body><h1>Hello</h1><img src="assets/pic.png"></body></html>\n`;
 
 test("a design: boards, pictures, a design system's look, an edit, a comment, PNG and PDF, thumbnails", { skip }, async () => {
   const d = await make("design", "Walked design"), at = `/a/${d.id}/files/project`;
@@ -139,8 +139,13 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
 
   ok(await me.img(`${at}/assets/pic.png`), "a picture on the page");
   for (const [p, dest] of [["support.js", "script"], ["assets/pic.png", "image"], ["assets/mark.svg", "image"]]) ok(await me.inFrame(`${at}/${p}`, dest), `the board's ${p}`);
-  ok(await me.inFrame("/_blob/0123456789abcdef0123456789abcdef"), "an upload in the board");
-  ok(await me.inFrameCors(`${at}/fonts/a.woff2`), "the board's font");
+  const missing = [];   // what the board asked for and didn't get, all of it
+  const loads = async (r, what) => { if ((await r).status !== 200) missing.push(`${what}: ${(await r).status}`); };
+  await loads(me.inFrame("/_blob/0123456789abcdef0123456789abcdef"), "an upload");
+  // No cookie goes with a frame's font: its address brings a key, and without one it stays closed.
+  const fontIn = (r, base) => new URL(/url\("?([^")]+\.woff2[^")]*)/.exec(r.text)[1], new URL(base, SITE)).href;
+  await loads(me.inFrameCors(fontIn(board, `${at}/Home.dc.html`)), "its font");
+  assert.ok((await me.inFrameCors(`${at}/fonts/a.woff2`)).status >= 300, "a font without its key");
   // What a board must not get.
   for (const p of [`/api/artifacts/${d.id}/canvas`, `${at}/canvas.json`, "/api/artifacts"]) assert.ok((await me.inFrame(p, "empty")).status >= 300, `${p} in a frame`);
 
@@ -151,7 +156,10 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
   const shim = ok(await me.inFrame(`${at}/support.js`, "script"), "the shim").text;
   const href = /l\.href="([^"]+)"/.exec(shim)?.[1];
   assert.ok(href, "the shim names the system's tokens");
-  ok(await me.inFrame(href, "style"), `the system's ${href} in the board`);
+  ok(await me.page(`/api/artifacts/${sys.id}/ds/upload?path=fonts/Brand.woff2`, { method: "POST", body: Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(40, 7)]), headers: { "content-type": "application/octet-stream" } }), "its font");
+  const tokens = await me.inFrame(href, "style");
+  await loads(tokens, "the design system's tokens.css");
+  if (tokens.status === 200) await loads(me.inFrameCors(fontIn(tokens, href)), "the design system's font");
 
   // Edit its words, comment, and read it back.
   const now = ok(await me.page(`${at}/Home.dc.html`), "read").text;
@@ -164,7 +172,7 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
   assert.match(row.content.files["project/Home.dc.html"], /Edited here/, "the edit is in the row");
   assert.match(row.content.files["comments.json"], /Make it blue/);
 
-  if (!(await me.page("/api/info")).json.export) return;
+  if (!(await me.page("/api/info")).json.export) return assert.deepEqual(missing, []);
   const png = ok(await me.page(`/api/artifacts/${d.id}/export`, { json: { board: "Home.dc.html" } }), "PNG");
   assert.equal(png.headers["content-type"], "image/png");
   assert.equal(png.buf.subarray(1, 4).toString(), "PNG");
@@ -174,6 +182,7 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
   for (let i = 0; i < 30 && !thumbs["Home.dc.html"]; i++) { thumbs = ok(await me.page(`/api/artifacts/${d.id}/thumbs?page=p1`), "thumbs").json.thumbs; if (!thumbs["Home.dc.html"]) await new Promise((r) => setTimeout(r, 1000)); }
   const pic = ok(await me.img(thumbs["Home.dc.html"]), "a board picture");
   assert.equal(pic.headers["content-type"], "image/jpeg");
+  assert.deepEqual(missing, [], "everything the board asked for came");
 });
 
 test("slides: a slide in its frame, an edit, PDF and PNG", { skip }, async () => {
@@ -243,6 +252,57 @@ test("a design system: a preview in its frame with its own scripts, its zip", { 
   assert.equal(ok(await me.page(`/api/artifacts/${d.id}/ds/export?format=zip`), "zip").buf.subarray(0, 2).toString(), "PK");
 });
 
+test("home's search, filters, card menu; folders and the archive are refused in words", { skip }, async () => {
+  const word = `zebra${run}`, find = async (b, q, more = "") => ok(await b.page(`/api/search?limit=200&q=${encodeURIComponent(q)}${more}`), `search ${q}`).json;
+  const titled = await make("slides", `The ${word} deck`), inside = await make("doc", "Plain name");
+  const tab = `/api/artifacts/${inside.id}/doc/tabs/t1`;
+  ok(await me.page(tab, { method: "PUT", json: { markdown: `# Notes\n\nWe saw a ${word} & a "caf\u00e9" <b>50%_off\n`, base: (await me.page(tab)).json.hash } }), "type");
+  let r = await find(me, word);
+  assert.deepEqual(r.results.map((x) => x.id).sort(), [titled.id, inside.id].sort());
+  assert.equal(r.total, 2);
+  const t = r.results.find((x) => x.id === titled.id), i = r.results.find((x) => x.id === inside.id);
+  assert.ok(t.titleMarks.length && t.title.slice(...t.titleMarks[0]).toLowerCase() === word, JSON.stringify(t));
+  assert.ok(i.hits.length && i.hits[0].text.slice(...i.hits[0].marks[0]) === word, JSON.stringify(i));
+  ok(await me.open(i.hits[0].url), "a hit opens");
+  assert.deepEqual((await find(me, word, "&type=doc")).results.map((x) => x.id), [inside.id]);
+  assert.deepEqual((await find(me, word, "&type=doc,slides")).total, 2);
+  assert.equal((await me.page(`/api/search?q=${word}&type=nonsense`)).status, 400);
+  assert.equal((await find(me, `nothing${run}`)).total, 0);
+  for (const q of ["", " ", "%", "_", "*", "%%%", "50%_off", "\\", "'\"`", "(", "a,b.c", ")or(id.neq.x", "\u{1F600}", "\u0000", "<b>", "&", "caf\u00e9", "\uD55C", "x".repeat(5000)]) await find(me, q);
+  assert.equal((await me.page("/api/search?q=%E0%A4%A")).status < 500, true, "a broken address");
+  assert.equal((await find(me, `${word} caf\u00e9`)).total, 1, "with its accent");
+
+  const other = browser();
+  await signIn(other, `other-${run}@test.openrender.local`);
+  assert.equal((await find(other, word)).total, 0, "never another person's");
+  for (const p of [`/api/artifacts/${inside.id}`, `/a/${inside.id}/files/doc/t1.md`, `/a/${inside.id}`]) assert.equal((await other.page(p)).status, 404, p);
+  for (const [p, o] of [[`/api/artifacts/${inside.id}`, { method: "PATCH", json: { title: "Mine" } }], [`/api/artifacts/${inside.id}/duplicate`, { method: "POST" }]]) assert.equal((await other.page(p, o)).status, 404, p);
+  assert.equal((await browser().page(`/api/search?q=${word}`)).status, 401);
+
+  // What the list's filters read: type, pinned, when.
+  const listed = async () => ok(await me.page("/api/renders"), "the list").json;
+  const before = (await listed()).find((x) => x.id === inside.id);
+  ok(await me.page(`/api/artifacts/${inside.id}`, { method: "PATCH", json: { pinned: true } }), "pin");
+  const pinned = (await listed()).find((x) => x.id === inside.id);
+  assert.equal(pinned.pinned, true);
+  assert.equal(pinned.updatedAt, before.updatedAt, "a pin isn't an edit");
+  ok(await me.page(`/api/artifacts/${inside.id}`, { method: "PATCH", json: { title: "New name" } }), "rename");
+  assert.equal((await listed()).find((x) => x.id === inside.id).title, "New name");
+  const copy = ok(await me.page(`/api/artifacts/${inside.id}/duplicate`, { method: "POST" }), "make a copy").json;
+  assert.notEqual(copy.id, inside.id);
+  const its = ok(await me.page(`/api/artifacts/${copy.id}`), "the copy").json;
+  assert.equal(its.basedOn?.id, inside.id);
+  assert.match((await me.page(`/api/artifacts/${copy.id}/doc/tabs/t1`)).text, new RegExp(word));
+  await opens(copy.id);
+
+  for (const [p, o] of [["/api/folders", {}], ["/api/folders", { json: { name: "x" } }], [`/api/search?q=x&folder=a`, {}], [`/api/search?q=x&archived=1`, {}]]) {
+    const no = await me.page(p, o);
+    assert.ok([400, 404].includes(no.status), `${p} ${no.status}`);
+    assert.match(no.json.error, /aren't on the hosted site yet/);
+  }
+  for (const json of [{ folder: "x" }, { archived: true }]) assert.equal((await me.page(`/api/artifacts/${inside.id}`, { method: "PATCH", json })).status, 400);
+});
+
 test("home, the Trash and back, an agent over MCP, another site, signing out", { skip }, async () => {
   const d = await make("doc", "Walked away");
   assert.match(ok(await me.open("/renders"), "home").text, /Walked away/);
@@ -267,6 +327,15 @@ test("home, the Trash and back, an agent over MCP, another site, signing out", {
   assert.equal((await raw(`/api/artifacts/${d.id}/comments`, { method: "POST", body: '{"text":"no"}', headers: evil })).status, 403);
   assert.equal((await raw(`/api/artifacts/${d.id}`, { headers: evil })).status, 403);
 
+  // A board's frame has no session: what it loads doesn't end the pass, and signed out it gets a 401, not a sign-in page.
+  const had = me.jar.get("or_files")?.value;
+  assert.ok(had, "the pass for a board's files");
+  await me.inFrame("/_blob/0123456789abcdef0123456789abcdef");
+  await me.inFrame(`/a/${d.id}/files/assets/film.mp4`, "video");
+  assert.equal(me.jar.get("or_files")?.value, had);
+  assert.equal((await browser().page(`/a/${d.id}/files/doc/t1.md`)).status, 401);
+  assert.equal((await browser().inFrame(`/a/${d.id}/files/assets/x.mp4`)).status, 401);
+
   ok(await me.page(`/api/renders/${d.id}/delete`, { method: "POST", headers: { accept: "application/json" } }), "to the Trash");
   assert.equal((await me.page(`/api/artifacts/${d.id}`)).status, 404);
   assert.match((await me.open(`/a/${d.id}`)).text, /In the <em>Trash/);
@@ -279,4 +348,127 @@ test("home, the Trash and back, an agent over MCP, another site, signing out", {
   assert.equal(me.jar.size, 0, [...me.jar.keys()].join());
   assert.equal((await me.page("/api/artifacts")).status, 401);
   assert.match((await me.open(`/a/${d.id}`)).headers.location, /\/signin\?next=/);
+});
+
+// ---------- what a render holds never runs as the site
+
+const back = () => signIn(me, `walk-${run}@test.openrender.local`);   // the walk above ends signed out
+
+// Every way its files can be asked for, and how a browser asks: an answer that a browser would run carries the sandbox.
+const RUNNABLE = /^(text\/html|image\/svg|application\/xhtml|(text|application)\/([\w.+-]+\+)?xml|text\/xsl|multipart)/i;
+function harmless(r, how) {
+  if (r.status >= 300 && r.status !== 304) return;
+  const type = String(r.headers["content-type"] || ""), csp = String(r.headers["content-security-policy"] || "");
+  assert.equal(r.headers["x-content-type-options"], "nosniff", how);
+  if (r.status !== 304) assert.ok(type, `${how}: no type`);
+  if (RUNNABLE.test(type)) assert.match(csp, SANDBOXED, `${how}: ${type} with ${csp || "no policy"}`);
+  assert.equal(r.headers["set-cookie"]?.filter((c) => !/^or_files=/.test(c)).length || 0, 0, how);
+  assert.ok(![SITE, "*"].includes(r.headers["access-control-allow-origin"]), how);
+}
+
+test("HTML, SVG and scripts in any render, through every address, stay in the sandbox", { skip }, async () => {
+  await back();
+  const run = `<script>fetch("/api/artifacts").then((r) => r.json()).then((j) => { document.title = j.length; })</script>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>`, hash = crypto.randomBytes(16).toString("hex");
+  const evil = {
+    [`assets/${hash}.svg`]: svg, "assets/page.html": run, "assets/PAGE.HTML": run, "assets/page.htm": run, "assets/x.xhtml": `<html xmlns="http://www.w3.org/1999/xhtml">${run}</html>`,
+    "assets/x.xml": `<?xml version="1.0"?>${svg}`, "assets/x.js": "fetch('/api/artifacts')", "assets/x.mjs": "export default 1", "assets/noending": run, "assets/pic.png": run,
+    "project/page.html": run, "project/a/b.svg": svg, "project/assets/c.svg": svg, "project/components/x/preview.html": run,
+  };
+  const other = await make("design", "Copied into");
+  const follow = async (url) => { const r = await me.frame(url); return r.status === 308 ? me.frame(r.headers.location) : r; };   // the site drops a last slash
+  let runs = 0;
+  for (const type of ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"]) {
+    const d = await make(type, `Hostile ${type}`), took = [];
+    for (const [rel, body] of Object.entries(evil)) if ((await put(d.id, rel, body)).status < 300) took.push(rel);
+    if (type === "data") { const up = await me.page(`/api/artifacts/${d.id}/dash/upload?name=x.html`, { method: "POST", body: run, headers: { "content-type": "text/html" } }); if (up.status < 300) took.push(`_blob/${up.json.id || up.json.blob || up.json.hash}`); }
+    const versions = (await me.page(`/api/artifacts/${d.id}/versions`)).status < 300 ? (await me.page(`/api/artifacts/${d.id}/versions`)).json : [];
+    const v = (Array.isArray(versions) ? versions : versions.list || [])[0]?.id || "v1";
+    for (const rel of took) {
+      const name = path.posix.basename(rel), enc = rel.split("/").map(encodeURIComponent).join("/");
+      const at = rel.startsWith("_blob/") ? [`/a/${d.id}/${rel}`, `/${rel}`] : [
+        `/a/${d.id}/files/${enc}`, `/a/${d.id}/files/${enc}?frame`, `/a/${d.id}/files/${enc}?frame=1&theme=dark`, `/a/${d.id}/files//${enc}`, `/a/${d.id}/files/./${enc}`, `/a/${d.id}/files/${encodeURIComponent(rel)}`, `/a/${d.id}/files/${enc}/`,
+        `/a/${d.id}/v/${v}/files/${enc}`, `/api/artifacts/${d.id}/files/${enc}`, `/_blob/${name}`, `/_blob/${name.replace(/\.[^.]+$/, "")}`, `/_blob/${name.replace(/\.[^.]+$/, "")}/x.html`, `/a/${d.id}/_blob/${name.replace(/\.[^.]+$/, "")}`,
+        `/a/${other.id}/files/${enc}`, `/a/${other.id}/v/v1/files/${enc}`, `/thumbs/${name}`,
+      ];
+      for (const url of at) {
+        const first = await me.open(url);
+        for (const [how, r] of [["opened", first], ["framed", await me.frame(url)], ["in a frame", await me.inFrame(url, "iframe")]]) {
+          harmless(r, `${type} ${url} ${how}`);
+          if (r.status === 200 && RUNNABLE.test(r.headers["content-type"])) runs++;
+        }
+        if (first.status >= 400) continue;
+        const r = await me.open(url, { headers: { range: "bytes=0-20" } });
+        harmless(r, `${url} in part`);
+        if (r.headers.etag) { const same = await me.open(url, { headers: { "if-none-match": r.headers.etag } }); harmless(same, `${url} again`); assert.equal(same.headers["content-security-policy"], r.headers["content-security-policy"], `${url} unchanged`); }
+        harmless(await me.open(url, { method: "HEAD" }), `${url} HEAD`);
+      }
+    }
+    // The document a code render runs in, asked of a render that is none.
+    for (const url of [`/a/${d.id}/run/`, `/a/${d.id}/run/?card`, `/a/${d.id}/run/?h=x&v=${v}`]) { const r = await follow(url); harmless(r, url); assert.ok(r.status >= 400, `${url}: ${r.status}`); }
+  }
+  assert.ok(runs > 100, `the sandbox was seen ${runs} times`);
+});
+
+test("a code render can't be made on the site, whichever way it is asked for", { skip }, async () => {
+  await back();
+  const said = (r, how) => assert.ok(r.status >= 400 && r.status < 500, `${how}: ${r.status} ${r.text.slice(0, 200)}`);
+  for (const type of ["code", "html", "react", "svg", "mermaid"]) said(await me.page("/api/artifacts", { json: { type, title: "x", code: "<script>1</script>" } }), type);
+  const d = await make("design", "Turns into code"), before = ok(await me.page("/api/artifacts"), "list").json.length;
+  said(await me.page(`/api/artifacts/${d.id}/turn-into`, { json: { to: "code", type: "code" } }), "turn into");
+  said(await me.page(`/api/artifacts/${d.id}/code`, { method: "PUT", json: { code: "<script>1</script>", kind: "html" } }), "written as code");
+  await me.page(`/api/artifacts/${d.id}`, { method: "PATCH", json: { type: "code" } });
+  await put(d.id, "artifact.json", JSON.stringify({ type: "code" }));
+  const { zip } = await import("../../lib/zip.mjs");
+  const bring = (files) => me.page("/api/artifacts/import?title=x", { method: "POST", headers: { "content-type": "application/zip" }, body: zip(files) });
+  said(await bring([{ name: "openrender.json", data: '{"type":"code"}' }, { name: "project/index.html", data: "<script>1</script>" }]), "imported");
+  // Straight into the database, as anyone signed in can with their own session.
+  const { createClient } = createRequire(path.join(REPO, "site", "package.json"))("@supabase/supabase-js");
+  const S = (() => { const out = execFileSync("supabase", ["status", "-o", "json"], { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); return JSON.parse(out.slice(out.indexOf("{"))); })();
+  const email = `walk-${run}@test.openrender.local`, link = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  const c = createClient(S.API_URL, S.ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  assert.ifError((await c.auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: "email" })).error);
+  const content = { files: { "artifact.json": '{"type":"code","kind":"html"}', "index.html": "<script>1</script>", "project/index.html": "<script>1</script>", "code.json": '{"kind":"html"}' } };
+  assert.ok((await c.from("renders").insert({ id: `code${run}`, kind: "code", title: "x", content })).error, "the database knows no such kind");
+  assert.ok((await c.from("renders").update({ kind: "code" }).eq("id", d.id).select("id")).error, "nor does a render become one");
+  assert.ifError((await c.from("renders").insert({ id: `mask${run}`, kind: "design", title: "x", content })).error);
+  assert.equal(ok(await me.page(`/api/artifacts/mask${run}`), "its details").json.type, "design");
+  for (const url of [`/a/mask${run}/run`, `/a/mask${run}/run?card`]) assert.ok((await me.frame(url)).status >= 400, url);
+  for (const f of ["index.html", "project/index.html"]) { const r = await me.frame(`/a/mask${run}/files/${f}`); ok(r, f); assert.match(r.headers["content-security-policy"], SANDBOXED); }
+  assert.equal(ok(await me.page("/api/artifacts"), "list").json.filter((x) => x.type === "code").length, 0);
+  assert.equal(ok(await me.page("/api/artifacts"), "list").json.length, before + 1);
+});
+
+test("a render can't ask Claude, keep data, or use tools on the site; nor can anyone reach another person's", { skip }, async () => {
+  await back();
+  const you = browser();
+  await signIn(you, `walk2-${run}@test.openrender.local`);
+  const d = await make("data", "Asks"), rt = `/api/artifacts/${d.id}/runtime`;
+  ok(await me.page(`/api/artifacts/${d.id}/dash/write`, { json: { writes: [{ op: "set", path: "files/index.html", data: { text: "<p>hi</p><script>window.claude?.complete('hi')</script>" } }] } }), "a page with a script");
+  const hash = ok(await me.page(`/api/artifacts/${d.id}/dash`), "its code").json.code;
+  const calls = [
+    ["", {}], ["/ask", { json: { what: "claude", hash } }], ["/ask", { json: { what: "server", server: "files", hash } }], ["/allow", { json: { ask: "x" } }], ["/claude", { json: { hash, prompt: "hi" } }],
+    [`/servers?hash=${hash}`, {}], ["/tools", { json: { hash, server: "files" } }], ["/call", { json: { hash, server: "files", tool: "read", args: { path: "/etc/passwd" } } }],
+    ["/storage?scope=personal", {}], ["/storage?scope=shared&key=a", {}], ["/storage", { method: "PUT", json: { scope: "shared", key: "a", value: "b" } }], ["/storage", { method: "PUT", json: { scope: "personal", key: "a", value: "b" } }], ["/storage?scope=all", { method: "DELETE" }], ["/allow", { method: "DELETE" }],
+  ];
+  for (const [p, o] of calls) {
+    const how = `${o.method || (o.json ? "POST" : "GET")} ${p || "/"}`;
+    const mine = await me.page(rt + p, { ...o });
+    assert.equal(mine.status, 403, `${how}: ${mine.status} ${mine.text.slice(0, 200)}`);
+    assert.equal(mine.json.code, "not_here", how);
+    assert.equal((await you.page(rt + p, { ...o })).status, 404, `someone else's ${how}`);
+    assert.equal((await browser().page(rt + p, { ...o })).status, 401, `signed out ${how}`);
+    // From inside a board's frame: what its fetch carries is the file pass and no more.
+    const body = o.json ? JSON.stringify(o.json) : undefined, url = rt + p;
+    const cookie = [...me.jar].filter(([, c]) => c.none).map(([k, c]) => `${k}=${c.value}`).join("; ");
+    const framed = await raw(url, { method: o.method || (body ? "POST" : "GET"), body, headers: { cookie, origin: "null", "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", ...(body ? { "content-type": "application/json" } : {}) } });
+    assert.ok([401, 403].includes(framed.status), `framed ${how}: ${framed.status}`);
+    assert.notEqual(framed.headers["access-control-allow-origin"], "*");
+  }
+  // A file pass opens its own person's files only.
+  const pic = `/a/${d.id}/files/assets/s.svg`;
+  ok(await put(d.id, "assets/s.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>"), "a picture");
+  ok(await me.inFrame(pic), "mine in my frame");
+  assert.ok((await you.inFrame(pic)).status >= 400, "mine in somebody else's frame");
+  assert.ok((await you.inFrame(`/_blob/s`)).status >= 400);
 });

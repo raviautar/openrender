@@ -39,8 +39,10 @@ const FOUND = (() => {
 let A = null;            // the artifact
 // Where Home goes: "/" here, Your renders on the hosted site (its /api/info says so with home).
 let HOME = "/", HOSTED = false;
+let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 fetch("/api/info").then((r) => r.json()).then((i) => {
   HOSTED = !!i.hosted;
+  OPENED_AS = i.user?.id ? i.user : null;
   if (typeof i.home === "string" && i.home.startsWith("/")) HOME = i.home;
   for (const a of document.querySelectorAll("[data-home]")) a.setAttribute("href", HOME);
 }).catch(() => {});
@@ -624,11 +626,27 @@ async function remove() {
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
 
+let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
-  try { Object.assign(A, await api.get(id)); renderBar(); }
-  catch (e) {
-    // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same.
-    if (HOSTED && !deleting && $("#gone").hidden && /^no artifact /.test(e?.message || "")) showGone("This render was deleted", "It's in the Trash now, where you can restore it.", true);
+  try {
+    Object.assign(A, await api.get(id));
+    if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
+    renderBar();
+  } catch (e) {
+    // The hosted site has no live "deleted" event: the read it does every few seconds finding nothing says the same,
+    // unless another account was signed in meanwhile, which doesn't see this render.
+    if (!HOSTED || deleting || !($("#gone").hidden || otherAccount) || !/^no artifact /.test(e?.message || "")) return;
+    if (OPENED_AS) {
+      const now = await fetch("/api/info").then((r) => r.json()).then((i) => i.user, () => null);
+      if (!now?.id) return;                 // signed out, or no answer: the next read says
+      if (now.id !== OPENED_AS.id) {
+        if (!otherAccount) showGone("Another account is signed in", `This render is open as ${OPENED_AS.email || "someone else"}, and this browser is now signed in as ${now.email || "another account"}. Sign in ${OPENED_AS.email ? `as ${OPENED_AS.email}` : "with the first account"} again in another tab and it goes on here, with anything not saved yet.`);
+        otherAccount = true;
+        return;
+      }
+    }
+    otherAccount = false;
+    showGone("This render was deleted", "It's in the Trash now, where you can restore it.", true);
   }
 }
 

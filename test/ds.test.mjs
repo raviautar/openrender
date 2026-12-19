@@ -6,13 +6,13 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { startServer } from "./helpers.mjs";
+import { startServer, collectEvents } from "./helpers.mjs";
 import { unzip } from "../lib/zip.mjs";
 import {
   parseTokens, compileCss, checkColor, toRgb, contrast, contrastBadge, groundsOf, checkPath, parseMarker, componentsOf,
   assetsOf, sectionsOf, authorPart, withGenerated, tokensCard, componentCard, propsOf, manifestOf, lookFromSystem, colorIn,
 } from "../viewer/ds-compile.js";
-import { fontKind } from "../lib/ds.mjs";
+import { fontKind, fontFromName } from "../lib/ds.mjs";
 
 const reasons = (m, family, name) => m.drops.filter((d) => d.family === family && (name == null || d.name === name)).map((d) => d.reason);
 
@@ -160,6 +160,51 @@ test("caps: past them entries stay in the file, listed, not compiled", () => {
   assert.equal(bad.drops[0].family, "tokens.json");
 });
 
+// ---------- values a browser takes
+
+test("a colour comes out in a form a browser reads, or drops with why", () => {
+  for (const [v, css] of [
+    ["oklch(0.7, 0.1, 200)", "oklch(0.7 0.1 200)"], ["lab(50, 20, 30)", "lab(50 20 30)"], ["hsl(210, 50, 40)", "hsl(210 50% 40%)"], ["rgb(20%, 30, 40)", "rgb(20% 30 40)"],
+    ["rgb(31 95 168 0.5)", "rgb(31 95 168 / 0.5)"], ["color(srgb, 1, 0, 0)", "color(srgb 1 0 0)"],
+    // these are right as they are
+    ["rgba(0,0,0,.2)", "rgba(0,0,0,.2)"], ["hsl(210, 50%, 40%)", "hsl(210, 50%, 40%)"], ["rgb(31 95 168/50%)", "rgb(31 95 168/50%)"], ["oklch(0.7 0.1 0.5turn)", "oklch(0.7 0.1 0.5turn)"],
+  ]) {
+    assert.equal(checkColor(v).css, css);
+    assert.deepEqual(toRgb(css), toRgb(v), `${v} is the same colour as before`);
+  }
+  assert.match(checkColor("rgb(10deg 20 30)").reason, /10deg is an angle/);
+  assert.match(checkColor("oklch(0.7 0.1 20%)").reason, /a hue is a number or an angle/);
+});
+
+test("a font's name that needs quotes gets them; a style's weight is one number; sizes aren't below zero", () => {
+  const m = parseTokens({
+    type: {
+      families: { sans: "Source Sans 3, sans-serif", own: "Inter,sans-serif", end: "Inter, serif,", half: "\"A\" B, serif" },
+      groups: [{ name: "Text", family: "sans", styles: [{ name: "body", fontSize: 15, fontWeight: "300 800", lineHeight: "-4px" }, { name: "neg", fontSize: -4 }] }],
+    },
+    radius: { tokens: [{ name: "r", value: -2 }] }, spacing: { tokens: [{ name: "pull", value: -2 }] },
+  });
+  assert.deepEqual(m.type.families, { sans: "\"Source Sans 3\", sans-serif", own: "Inter,sans-serif", end: "Inter, serif" });
+  assert.match(reasons(m, "type", "half")[0], /in quotes as a whole/);
+  assert.match(compileCss(m), /--font-sans: "Source Sans 3", sans-serif;/);
+  assert.match(reasons(m, "type", "body").join(" | "), /lineHeight: less than zero.*fontWeight: a style's weight is one number/);
+  assert.match(compileCss(m), /\.body \{ font-family: var\(--font-sans\); font-size: 15px; \}/);
+  assert.match(reasons(m, "type", "neg")[0], /less than zero/);
+  assert.match(reasons(m, "radius", "r")[0], /less than zero/);
+  assert.deepEqual(m.spacing.map((t) => t.css), ["-2px"], "a space may pull");
+});
+
+test("a shadow a browser draws, or why not", () => {
+  const of = (value) => { const m = parseTokens({ shadow: { tokens: [{ name: "s", value }] } }); return m.shadow.tokens[0]?.values.light ?? reasons(m, "shadow", "s")[0]; };
+  for (const same of ["none", "0 1px 2px rgba(0,0,0,.12)", "inset 0 0 0 1px #ffffff1a", "0px 1px 2px 0px rgba(16, 24, 40, 0.05), 0 4px 8px rgb(0 0 0 / 10%)"]) assert.equal(of(same), same);
+  assert.equal(of("0 4 12 rgba(0,0,0,.2)"), "0 4px 12px rgba(0,0,0,.2)");
+  assert.equal(of("0 1px 2px oklch(0.7, 0.1, 200),"), "0 1px 2px oklch(0.7 0.1 200)");
+  for (const bad of ["inset", "4px", "0 1px 2px 3px 4px #000", "0 1px #000 2px"]) assert.match(of(bad), /two to four lengths/, bad);
+  assert.match(of("none none"), /not part of a shadow/);
+  assert.match(of("0 1px -2px #000"), /blur/);
+  assert.match(of("0 10% 2px #000"), /not %/);
+});
+
 // ---------- tokens.css
 
 test("tokens.css as compiled: first theme on :root, later themes override and re-declare aliases, scales, styles, faces", () => {
@@ -294,6 +339,18 @@ test("the README keeps the author's part and gets the generated sections; cards 
   assert.deepEqual(man.storage, { x: 1 }, "islands carried over");
 });
 
+test("the README's author text stays, before the generated part, under a rule of its own and after the generated part", () => {
+  const sys = { title: "H", namespace: "H", components: [], fonts: [{ family: "Sans", file: "fonts/s.woff2" }], sections: [], assets: [], hasBundleCss: false, hasBundle: false, libraries: [] };
+  const own = "# Harbor\n\nBe calm.\n\n---\n\n## Index of rules\n\n- Never shout.\n\n## Voice\n\nPlain.";
+  const md = withGenerated(own, sys);
+  assert.equal(authorPart(md), own);
+  assert.equal(withGenerated(md, sys), md);
+  assert.equal(authorPart(`${md}\n## More\n\nWords at the end.\n`), `${own}\n\n## More\n\nWords at the end.`);
+  assert.equal(authorPart(`${md}\n- A rule at the end.\n`), `${own}\n\n- A rule at the end.`);
+  assert.equal(authorPart(withGenerated("", sys)), "");
+  assert.equal(authorPart("Hi.\n\n---\n\n## Consuming this system (generated \u2014 do not edit)\n\nold\n\n## Voice\n\nPlain."), "Hi.\n\n## Voice\n\nPlain.");
+});
+
 test("a dashboard's look from a system", () => {
   const m = parseTokens({
     color: { themes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }], tokens: [
@@ -353,6 +410,13 @@ const TOKENS = {
 };
 const FONT = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(60)]);   // not a real font: the first bytes are enough
 
+// Makes the last version look older than a minute, so the next write starts another.
+function ageVersion(id) {
+  const f = path.join(S.dataDir, "artifacts", id, ".ds-history", "index.json");
+  const idx = JSON.parse(fs.readFileSync(f, "utf8"));
+  idx.at(-1).startedAt = idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  fs.writeFileSync(f, JSON.stringify(idx));
+}
 async function newSystem(title = "Harbor") {
   const a = await call("POST", "/api/artifacts", { type: "design-system", title });
   assert.equal(a.status, 201);
@@ -450,6 +514,108 @@ test("uploads: a font joins type.fonts, an asset its group; the index title rena
   assert.equal(t.title, "Again");
 });
 
+test("a new capital in a file's name keeps the file, whichever of the two is named first; so does going back", async () => {
+  const id = await newSystem("Capitals");
+  const A = { base64: Buffer.from("one").toString("base64") };
+  const at = async () => (await call("GET", `/api/artifacts/${id}/ds`)).files.map((f) => f.path).filter((p) => p.startsWith("assets/"));
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/logo.png": A } });
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/Logo.png": A, "assets/Logos/logo.png": null } });
+  assert.deepEqual(await at(), ["assets/Logos/Logo.png"]);
+  ageVersion(id);
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/Logo.png": null, "assets/Logos/LOGO.png": A } });
+  assert.deepEqual(await at(), ["assets/Logos/LOGO.png"]);
+  const vs = (await call("GET", `/api/artifacts/${id}/ds/versions`)).list;
+  await call("POST", `/api/artifacts/${id}/ds/versions/${vs.at(-1).id}/restore`, {});
+  assert.deepEqual(await at(), ["assets/Logos/Logo.png"]);
+});
+
+test("a slip in tokens.json or design-system.json on disk: the next save leaves the file as it is and says so", async () => {
+  const id = await newSystem("Slips");
+  const file = (p) => path.join(S.dataDir, "artifacts", id, "project", p);
+  const read = (p) => fs.readFileSync(file(p), "utf8");
+  const idx = { title: "Slips", namespace: "SL", groups: ["Logos"], assetGroups: { Logos: { tile: "l", order: ["a.svg"] } } };
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS, null, 2), "design-system.json": JSON.stringify(idx, null, 2) } });
+  const tokens = read("tokens.json").replace("],", "],,");
+  fs.writeFileSync(file("tokens.json"), tokens);
+  const up = await call("POST", `/api/artifacts/${id}/ds/upload?path=fonts/Brand.woff2`, FONT, { type: "application/octet-stream" });
+  assert.equal(up.status, 201);
+  assert.equal(read("tokens.json"), tokens);
+  assert.match(up.drops[0].reason, /tokens\.json is not JSON/);
+  assert.match(read("tokens.css"), /--harbor: #1f5fa8;/, "what was made from it stays");
+  assert.match(read("api/tokens.md"), /`harbor`/);
+  const index = read("design-system.json").replace("\"groups\"", "\"groups\",");
+  fs.writeFileSync(file("design-system.json"), index);
+  const w = await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "README.md": "Hi.\n" } });
+  assert.match(w.notes.join(), /design-system\.json is not a JSON object/);
+  await call("POST", `/api/artifacts/${id}/ds/upload?path=assets/Icons/a.svg`, Buffer.from("<svg/>"), { type: "application/octet-stream" });
+  await call("PATCH", `/api/artifacts/${id}`, { title: "Slipped" });
+  assert.equal(read("design-system.json"), index);
+  // put right, the next save lists things again
+  fs.writeFileSync(file("design-system.json"), JSON.stringify(idx));
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "README.md": "Hi again.\n" } });
+  const now = JSON.parse(read("design-system.json"));
+  assert.deepEqual(now.assetGroups, idx.assetGroups);
+  assert.ok(now.lastChange);
+});
+
+test("a README too long to show is kept whole on a save", async () => {
+  const id = await newSystem("Long");
+  const f = path.join(S.dataDir, "artifacts", id, "project", "README.md");
+  fs.writeFileSync(f, `# Long\n\n${"words ".repeat(110000)}end.\n`);
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
+  assert.match(fs.readFileSync(f, "utf8"), /^# Long\n\nwords [\s\S]*end\.\n\n---\n\n## Consuming/);
+});
+
+test("a font's family, weight and style from its file's name", () => {
+  for (const [name, family, weight, style = "normal"] of [
+    ["Inter-Thin", "Inter", "100"], ["Inter-ExtraLight", "Inter", "200"], ["Inter-Light", "Inter", "300"], ["Inter-Regular", "Inter", "400"], ["Inter-Medium", "Inter", "500"],
+    ["Inter-SemiBold", "Inter", "600"], ["Inter-DemiBoldItalic", "Inter", "600", "italic"], ["Inter-Bold", "Inter", "700"], ["Inter-ExtraBold", "Inter", "800"], ["Inter-Black", "Inter", "900"],
+    ["SourceSans3-Semi-Bold", "Source Sans 3", "600"], ["inter-700italic", "inter", "700", "italic"], ["Inter_18pt-Regular", "Inter", "400"],
+    ["Inter-Variable", "Inter", "100 900"], ["Inter[wght]", "Inter", "100 900"], ["Roboto-Italic-VariableFont_wdth,wght", "Roboto", "100 900", "italic"],
+    ["ArchivoBlack-Regular", "Archivo Black", "400"], ["Spotlight", "Spotlight", "400"], ["Bold", "Bold", "400"],
+  ]) assert.deepEqual(fontFromName(name), { family, weight, style }, name);
+});
+
+test("a font whose name holds a # is found; base64 with a data: address in front is the file, and other text is refused", async () => {
+  const id = await newSystem("Names");
+  const r = await call("POST", `/api/artifacts/${id}/ds/files`, { files: {
+    "fonts/No#1 50%.woff2": { base64: `data:font/woff2;base64,${FONT.toString("base64")}` },
+    "tokens.json": JSON.stringify({ type: { fonts: [{ family: "No 1", file: "fonts/No#1 50%.woff2" }] } }),
+  } });
+  assert.equal(r.status, 200, r.error);
+  const css = (await call("GET", `/api/artifacts/${id}/ds/tokens.css`, null, { raw: true })).buf.toString();
+  const got = await call("GET", /url\("([^"]+)"\)/.exec(css)[1], null, { raw: true });
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.buf, FONT);
+  const bad = await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/a.png": { base64: "https://example.invalid/a.png" } } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.error, /isn't base64/);
+});
+
+test("files changed straight on disk: what is generated follows, the person's own files aren't touched, and it ends there", async () => {
+  const s = await startServer({ browser: null });
+  try {
+    const api = async (method, p, body) => (await fetch(s.url + p, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const { id } = await api("POST", "/api/artifacts", { type: "design-system", title: "On disk" });
+    await api("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS), "README.md": "Calm." } });
+    const file = (p) => path.join(s.dataDir, "artifacts", id, "project", p);
+    const read = (p) => fs.readFileSync(file(p), "utf8");
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(1300);                       // past the moment a write counts as the server's own
+    const readme = "Calm, by hand.\n", tokens = JSON.stringify({ ...TOKENS, color: { tokens: [{ name: "harbor", value: "#ff0000" }] } });
+    const index = read("design-system.json");
+    const told = await collectEvents(s.url, () => false, 3000);
+    fs.writeFileSync(file("README.md"), readme);
+    fs.writeFileSync(file("tokens.json"), tokens);
+    for (let i = 0; i < 50 && !/#ff0000/.test(read("tokens.css")); i++) await wait(100);
+    assert.match(read("tokens.css"), /--harbor: #ff0000;/);
+    assert.match(read("api/tokens.md"), /`harbor` \| #ff0000/);
+    assert.deepEqual([read("README.md"), read("tokens.json"), read("design-system.json")], [readme, tokens, index]);
+    const made = (await told.events).filter((e) => e.id === id && e.paths?.includes("project/tokens.css"));
+    assert.equal(made.length, 1, "told once, and no round after it");
+  } finally { await s.stop(); }
+});
+
 test("the frame a preview runs in, the cover on the gallery card", async () => {
   const id = await newSystem("Framed");
   await call("POST", `/api/artifacts/${id}/ds/files`, { files: {
@@ -487,7 +653,7 @@ test("versions: one a minute, authors named, restore brings the files back", asy
   // make the version look older than a minute, so the next write starts another
   const hist = path.join(S.dataDir, "artifacts", id, ".ds-history", "index.json");
   const idx = JSON.parse(fs.readFileSync(hist, "utf8"));
-  idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  idx.at(-1).startedAt = idx.at(-1).at = new Date(Date.now() - 120000).toISOString();
   fs.writeFileSync(hist, JSON.stringify(idx));
   await call("POST", `/api/artifacts/${id}/ds/files`, { as: "agent", name: "Bot", files: { "README.md": "Second words.", "fonts/A.woff2": null } });
   await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "guides/x.md": "# X" } });
@@ -540,6 +706,38 @@ test("a design or a deck uses a system: its tokens.css first in every board; a d
   assert.equal(look.light.text, "#14202e");
   await call("PATCH", `/api/artifacts/${design}`, { designSystem: null });
   assert.doesNotMatch((await call("GET", `/a/${design}/files/project/support.js`, null, { raw: true })).buf.toString(), /ds\/tokens\.css/);
+});
+
+test("a copy keeps its design system, and its own name after an edit", async () => {
+  const sys = await newSystem("Shared");
+  for (const type of ["design", "slides"]) {
+    const a = (await call("POST", "/api/artifacts", { type })).id;
+    await call("PATCH", `/api/artifacts/${a}`, { designSystem: sys });
+    const c = await call("POST", `/api/artifacts/${a}/duplicate`, {});
+    assert.equal(c.designSystem, sys);
+    assert.equal((await call("GET", `/api/artifacts/${c.id}/system`)).designSystem, sys);
+  }
+  const copy = await call("POST", `/api/artifacts/${sys}/duplicate`, {});
+  await call("POST", `/api/artifacts/${copy.id}/ds/upload?path=assets/Logos/a.svg`, Buffer.from("<svg/>"), { type: "application/octet-stream" });
+  assert.equal((await call("GET", `/api/artifacts/${copy.id}`)).title, "Shared (copy)");
+  const dash = (await call("POST", "/api/artifacts", { type: "data", title: "Sales" })).id;
+  const dc = (await call("POST", `/api/artifacts/${dash}/duplicate`, {})).id;
+  assert.equal((await call("POST", `/api/artifacts/${dc}/dash/write`, { writes: [{ op: "update", path: "dash/meta", data: { lang: "de" } }] })).status, 200);
+  assert.equal((await call("GET", `/api/artifacts/${dc}`)).title, "Sales (copy)");
+});
+
+test("a deck keeps the system's own --accent, --soft and --ink, and takes the look's for the rest", async () => {
+  const vars = async (colors) => {
+    const sys = await newSystem("Own names");
+    await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { tokens: Object.entries(colors).map(([name, value]) => ({ name, value })) } }) } });
+    const deck = (await call("POST", "/api/artifacts", { type: "slides" })).id;
+    await call("PATCH", `/api/artifacts/${deck}`, { designSystem: sys });
+    return (await call("GET", `/api/artifacts/${deck}/system`)).vars;
+  };
+  const v = await vars({ foreground: "#111111", ink: "#7a1f1f", paper: "#ffe9c7", primary: "#2563eb", accent: "#ff5500", soft: "#ffd0d0", card: "#ffffff", line: "#00aa00" });
+  assert.deepEqual([v.ink, v.accent, v.soft, v.line, v["slide-bg"]], ["#7a1f1f", "#ff5500", "#ffd0d0", "#00aa00", "#ffe9c7"]);
+  // an accent that is a hover fill, nearly the ground itself, is not the colour of a deck's marks
+  assert.equal((await vars({ background: "#ffffff", foreground: "#09090b", primary: "#2563eb", accent: "#f4f4f5" })).accent, "#2563eb");
 });
 
 test("a design's or a deck's system as its open boards take it: /system, and tokens.css never cached", async () => {

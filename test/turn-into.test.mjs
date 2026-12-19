@@ -93,6 +93,26 @@ test("turn into design: an artboard per slide in rows at the deck's size, each a
   assert.equal(deckState(), before);
 });
 
+test("turn a deck on a design system into a design: the boards hold the colours and the font its slides show", async () => {
+  const sys = (await call("POST", "/api/artifacts", { type: "design-system", title: "Harbor" })).id;
+  await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify({
+    color: { tokens: [{ name: "ink", value: "#7a1f1f" }, { name: "paper", value: "#ffe9c7" }, { name: "brand", value: "#ff5500" }] },
+    type: { families: { sans: "\"Brand Sans\", sans-serif" } },
+  }) } });
+  const deck = (await call("POST", "/api/artifacts", { type: "slides", title: "Linked" })).id;
+  await call("POST", `/api/artifacts/${deck}/deck/ops`, { ops: [{ op: "slide.add", id: "s1", html: '<h1 class="t-display">Hi</h1>' }] });
+  await call("PATCH", `/api/artifacts/${deck}`, { designSystem: sys });
+  const { vars } = await call("GET", `/api/artifacts/${deck}/system`);
+  const r = await call("POST", `/api/artifacts/${deck}/turn-into`, { to: "design" });
+  assert.equal((await call("GET", `/api/artifacts/${r.id}/system`)).designSystem, sys);
+  const html = fs.readFileSync(path.join(srv.app.store.rootOf(r.id), "project", "Slide-1.dc.html"), "utf8");
+  const own = html.match(/:root \{[^}]*\}/g).at(-1);
+  for (const [k, v] of Object.entries({ ink: "#7a1f1f", "slide-bg": "#ffe9c7", accent: "#ff5500", font: "\"Brand Sans\", sans-serif" })) {
+    assert.equal(vars[k], v);
+    assert.ok(own.includes(`--${k}: ${v};`), `--${k} in ${own}`);
+  }
+});
+
 test("turn into: only a deck, only doc or design", async () => {
   const doc = (await call("POST", "/api/artifacts", { type: "doc" })).id;
   assert.throws(() => T.turnInto(doc, "design"), (e) => e.status === 400 && /only a deck of slides/.test(e.message));

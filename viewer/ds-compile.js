@@ -1,7 +1,7 @@
 // OpenRender design systems: the tokens.json grammar, tokens.css as compiled from it, the cards an agent reads
 // (api/*.md), manifest.json, the README's generated sections, the preview marker, which paths a system may hold,
 // colours (parsing, contrast, the picker's maths) and a dashboard's look made from a system. Shared by the page
-// (viewer/ds.js) and the server (lib/ds.mjs), so both read a system the same way. No dependencies.
+// (viewer/ds.js) and the server (lib/ds.mjs), so both read a system the same way. No packages.
 //
 // tokens.json: {name?, version?, color: {themes: [{id, name}], tokens: [{name, value, usage}]},
 //   type: {fonts: [{family, file, weight, style, features?, unicodeRange?}], families: {key: stack},
@@ -9,6 +9,8 @@
 //          opticalSize?, family?, sample?, usage?}]}]},
 //   spacing: {tokens: [...]}, radius: {tokens: [...]}, shadow: {note?, tokens: [...]}, <other>: {note?, tokens: [...]}}
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
+
+import { DEFAULT_LOOK } from "./dash-looks.js";
 
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 export const CAPS = { themes: 8, colors: 600, fonts: 4096, families: 12, groups: 12, styles: 80, other: 60, otherFamilies: 12, note: 400, usage: 1000, sample: 200 };
@@ -44,7 +46,12 @@ const FUNC = /^(rgba?|hsla?|oklch|oklab|lab|lch|color)\(\s*([^()]*)\)$/i;
 const ARG = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|deg|grad|rad|turn)?|none)$/i;
 const SPACES = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz", "xyz-d50", "xyz-d65"];
 
-// A colour value as the grammar takes it: {css} or {reason}.
+// The commas form browsers know from before, rgb(1, 2, 3) and hsl(210, 50%, 40%): numbers and percentages don't mix.
+const COMMAS = /^(?:rgba?\((?:[\d.+-]+\s*,\s*){2}[\d.+-]+|rgba?\((?:[\d.+-]+%\s*,\s*){2}[\d.+-]+%|hsla?\([\d.+-]+(?:deg|grad|rad|turn)?\s*,\s*[\d.+-]+%\s*,\s*[\d.+-]+%)\s*(?:,\s*[\d.+-]+%?\s*)?\)$/i;
+const HUE_AT = { hsl: 0, hsla: 0, lch: 2, oklch: 2 };
+
+// A colour value as the grammar takes it: {css} or {reason}. css is what a browser reads: oklch(0.7, 0.1, 200), whose
+// meaning is plain though no browser takes it, comes out as oklch(0.7 0.1 200).
 export function checkColor(v) {
   if (typeof v !== "string") return { reason: "a colour is text, like #1f5fa8" };
   const s = v.trim();
@@ -56,13 +63,21 @@ export function checkColor(v) {
   const m = FUNC.exec(s);
   if (!m) return { reason: /^[a-z]+$/i.test(s) ? `a named colour (${s}) is not allowed: use hex or rgb()` : `not a colour: ${s.slice(0, 40)}` };
   const fn = m[1].toLowerCase();
-  let parts = m[2].trim().split(/[\s,/]+/).filter(Boolean);
+  let parts = m[2].trim().split(/[\s,/]+/).filter(Boolean), space = "";
   if (fn === "color") {
+    space = `${(parts[0] || "").toLowerCase()} `;
     if (!SPACES.includes((parts[0] || "").toLowerCase())) return { reason: `color() takes a colour space (${SPACES.join(", ")})` };
     parts = parts.slice(1);
   }
   if (parts.length < 3 || parts.length > 4 || !parts.every((p) => ARG.test(p))) return { reason: `${fn}() takes three numbers and an alpha, plain numbers only` };
-  return { css: s.replace(/\s+/g, " ") };
+  const turned = parts.findIndex((p, i) => /[a-z]$/i.test(p) && !/^none$/i.test(p) && i !== HUE_AT[fn]);
+  if (turned >= 0) return { reason: `${parts[turned]} is an angle, and only a hue is one` };
+  if (/%$/.test(parts[HUE_AT[fn]] || "")) return { reason: "a hue is a number or an angle, not a percentage" };
+  if (COMMAS.test(s)) return { css: s.replace(/\s+/g, " ") };
+  const [a, b, c, alpha] = parts.map((p, i) => (/^hsl/.test(fn) && (i === 1 || i === 2) && !/%$|none/i.test(p) ? `${p}%` : p));
+  const css = `${m[1]}(${space}${a} ${b} ${c}${alpha != null ? ` / ${alpha}` : ""})`;
+  const same = (x) => x.toLowerCase().replace(/\s*\/\s*/g, "/").replace(/\(\s+|\s+(?=\))/g, (w) => w.trim()).replace(/\s+/g, " ");
+  return { css: same(css) === same(s) ? s.replace(/\s+/g, " ") : css };
 }
 
 const num = (p, scale = 1) => { if (/^none$/i.test(p)) return 0; const n = parseFloat(p); return /%$/.test(p) ? (n / 100) * scale : n; };
@@ -167,10 +182,15 @@ export function checkLength(v) {
   if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) return { css: `${parseFloat(s)}px`, n: parseFloat(s) };
   return { reason: `not a length: ${s.slice(0, 30)} (12px, 0.75rem, 1em, 50% or 0)` };
 }
+// A length that can't be below zero: a font's size, a line's height, a corner.
+function checkSize(v) {
+  const r = checkLength(v);
+  return r.css && parseFloat(r.css) < 0 ? { reason: `less than zero: ${r.css}` } : r;
+}
 function checkLineHeight(v) {
   const n = typeof v === "number" ? v : typeof v === "string" && /^(?:\d+\.?\d*|\.\d+)$/.test(v.trim()) ? parseFloat(v) : null;
   if (n != null) return n < 10 && n >= 0 ? { css: String(n) } : n >= 10 ? { css: `${n}px` } : { reason: "a line height is a length or a unitless number under 10 (1.4)" };
-  return checkLength(v);
+  return checkSize(v);
 }
 function checkWeight(v) {
   if (v === "normal") return { css: "400" };
@@ -183,6 +203,8 @@ function checkWeight(v) {
   }
   return { reason: "a weight is 1 to 1000, \"300 800\", normal or bold" };
 }
+// A style's weight is one number; only a font file holds a range of them.
+const checkStyleWeight = (v) => { const r = checkWeight(v); return / /.test(r.css || "") ? { reason: "a style's weight is one number; a range like \"300 800\" is for a font file" } : r; };
 function balanced(s) {
   let d = 0, q = null;
   for (const c of s) {
@@ -199,7 +221,16 @@ export function checkStack(v) {
   if (s.length > 200) return { reason: "a font stack is at most 200 characters" };
   if (/[;{}<>\\()]/.test(s)) return { reason: "a font stack has no ; { } < > \\ ( )" };
   if (!balanced(s)) return { reason: "a font stack's quotes don't balance" };
-  return { css: s };
+  // A name with a word that starts with a digit (Source Sans 3) or holds a sign is only a name in quotes.
+  const names = s.match(/(?:"[^"]*"|'[^']*'|[^,"'])+/g) || [];
+  const css = [];
+  for (const n of names.map((x) => x.trim()).filter(Boolean)) {
+    if (/^(?:"[^"]+"|'[^']+')$/.test(n)) css.push(n);
+    else if (/["']/.test(n)) return { reason: `a font's name is in quotes as a whole or not at all: ${n.slice(0, 40)}` };
+    else css.push(n.split(/\s+/).every((w) => /^-?[A-Za-z_\u0080-\uffff][\w\u0080-\uffff-]*$/.test(w)) ? n : `"${n}"`);
+  }
+  if (!css.length) return { reason: "a font stack names at least one font" };
+  return { css: css.length === s.split(",").length && css.every((n) => s.includes(n)) ? s : css.join(", ") };
 }
 // The first family of a stack, without quotes: "Source Serif 4".
 export const firstFamily = (stack) => String(stack || "").split(",")[0].trim().replace(/^["']|["']$/g, "");
@@ -209,14 +240,26 @@ function checkShadow(v) {
   if (s.length > 400) return { reason: "a shadow is at most 400 characters" };
   if (/var\(|url\(/i.test(s)) return { reason: "no var() or url() in a shadow" };
   if (!balanced(s) || /[;{}<>\\]/.test(s)) return { reason: "not a shadow" };
-  // every word: a length, a colour, inset or none
-  const words = s.replace(/\([^()]*\)/g, (x) => x.replace(/[\s,]+/g, "_")).split(/[\s,]+/).filter(Boolean);
-  for (const w of words) {
-    if (/^(inset|none)$/i.test(w) || checkLength(w).css) continue;
-    if (checkColor(w.replace(/_/g, " ")).css || checkColor(w.replace(/_/g, ",")).css) continue;
-    return { reason: `not part of a shadow: ${w.replace(/_/g, " ").slice(0, 30)}` };
+  if (/^none$/i.test(s)) return { css: s };
+  // each shadow: two to four lengths side by side (across, down, blur, spread), a colour and inset or not
+  const css = [];
+  for (const one of s.split(/,(?![^(]*\))/).map((x) => x.trim()).filter(Boolean)) {
+    const words = one.match(/[^\s()]+(?:\([^()]*\))?/g) || [];
+    const out = [], lens = [], at = [];
+    let colour = 0, inset = 0;
+    for (const [i, w] of words.entries()) {
+      if (/^inset$/i.test(w)) { inset++; if (i && i < words.length - 1) inset = 9; out.push(w); continue; }
+      const l = checkLength(w), c = l.css ? null : checkColor(w);
+      if (l.css) { lens.push(l); at.push(i); out.push(/[a-z%]$/i.test(w) || l.n === 0 ? w : l.css); } else if (c.css) { colour++; out.push(/^#/.test(w) ? w : c.css); } else return { reason: `not part of a shadow: ${w.slice(0, 30)}` };
+    }
+    if (lens.some((l) => /%$/.test(l.css))) return { reason: "a shadow's lengths are px, rem or em, not %" };
+    if (lens.length < 2 || lens.length > 4 || at.at(-1) - at[0] !== at.length - 1) return { reason: "a shadow is two to four lengths side by side, then its colour: 0 1px 2px rgba(0,0,0,.12)" };
+    if (colour > 1 || inset > 1) return { reason: "a shadow has one colour, and inset once at its start or end; a comma comes between two shadows" };
+    if (parseFloat(lens[2]?.css) < 0) return { reason: "a shadow's blur is not less than zero" };
+    css.push(out.join(" "));
   }
-  return { css: s };
+  if (!css.length) return { reason: "not a shadow" };
+  return { css: css.join(", ") };
 }
 function checkPlain(v) {
   const s = typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : null;
@@ -395,13 +438,13 @@ export function parseTokens(input) {
             if (!nm) { drop("type", st?.name, "a style's name is letters, digits, _ . -", { group: gname }); continue; }
             if (styleNames.has(nm)) { drop("type", nm, "a style with this name is already there", { group: gname }); continue; }
             if (styles >= CAPS.styles) { drop("type", nm, `past ${CAPS.styles} styles; kept in the file`, { group: gname, kept: true }); continue; }
-            const fs = checkLength(st.fontSize);
+            const fs = checkSize(st.fontSize);
             if (!fs.css) { drop("type", nm, `fontSize: ${fs.reason}; the style drops`, { group: gname }); continue; }
             styleNames.add(nm); styles++;
             const s = { name: nm, fontSize: fs.css, px: fs.n };
             const field = (k, fn, put = k) => { if (st[k] == null) return; const r = fn(st[k]); if (r.css != null) s[put] = r.css; else drop("type", nm, `${k}: ${r.reason}`, { group: gname, field: k }); };
             field("lineHeight", checkLineHeight);
-            field("fontWeight", checkWeight);
+            field("fontWeight", checkStyleWeight);
             field("letterSpacing", checkLength);
             if (st.fontStyle != null) { if (["normal", "italic"].includes(st.fontStyle)) s.fontStyle = st.fontStyle; else drop("type", nm, "fontStyle is normal or italic", { group: gname, field: "fontStyle" }); }
             if (st.opticalSize != null) { const n = typeof st.opticalSize === "number" ? st.opticalSize : parseFloat(st.opticalSize); if (Number.isFinite(n) && String(st.opticalSize).trim() === String(n)) s.opticalSize = n; else drop("type", nm, "opticalSize is a number", { group: gname, field: "opticalSize" }); }
@@ -432,7 +475,7 @@ export function parseTokens(input) {
       if (!name) { drop(key, tk?.name, "a name is letters, digits, _ . -"); continue; }
       if (used.has(name)) { drop(key, name, "this name is already used by another token"); continue; }
       if (out[key].length >= CAPS.other) { drop(key, name, `past ${CAPS.other} tokens; kept in the file`, { kept: true }); used.add(name); continue; }
-      const l = checkLength(tk.value);
+      const l = key === "radius" ? checkSize(tk.value) : checkLength(tk.value);
       if (!l.css) { drop(key, name, l.reason, { value: tk.value }); continue; }
       used.add(name);
       out[key].push({ name, value: tk.value, css: l.css, px: l.n, usage: clamp(tk.usage, CAPS.usage) || "" });
@@ -548,7 +591,7 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
   for (const f of model.type.fonts) {
     const ext = (f.file.split(".").pop() || "").toLowerCase();
     const fmt = FONT_FORMAT[ext];
-    const url = `${fontBase}${f.file}`.replace(/"/g, "%22");
+    const url = `${fontBase}${f.file.replace(/["#?%]/g, encodeURIComponent)}`;
     const d = [`font-family: "${f.family}"`, `src: url("${url}")${fmt ? ` format("${fmt}")` : ""}`];
     if (f.weight) d.push(`font-weight: ${f.weight}`);
     if (f.style) d.push(`font-style: ${f.style}`);
@@ -767,16 +810,27 @@ export function sectionsOf(files) {
 
 // ---------- the README: the author's part, and the two generated sections
 
-const GEN_HEAD = /^##\s+(Consuming this system|Index)\b|^##\s+.*do not edit\)\s*$/;
+// A generated section: its heading says so, "(generated, do not edit)", with any dash in place of the comma. Ours is
+// the heading and the list right under it; one from elsewhere runs to the next heading of its size. Everything else
+// is the author's, before and after alike: what stands after the generated part moves in front of it on a save.
+const GEN_HEAD = /^##\s.*\(generated\b.*\bdo not edit\)\s*$/i;
+const GEN_OURS = /\(generated, do not edit\)\s*$/;
 export function authorPart(md) {
   const lines = String(md || "").split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() !== "---") continue;
-    let j = i + 1;
-    while (j < lines.length && !lines[j].trim()) j++;
-    if (j < lines.length && GEN_HEAD.test(lines[j])) return lines.slice(0, i).join("\n").replace(/\s+$/, "");
+  const blank = (i) => i < lines.length && !lines[i].trim();
+  const parts = [[]];
+  for (let i = 0; i < lines.length;) {
+    let j = i;
+    if (lines[i].trim() === "---") { j++; while (blank(j)) j++; }
+    if (!(j < lines.length && GEN_HEAD.test(lines[j]))) { parts.at(-1).push(lines[i++]); continue; }
+    i = j + 1;
+    if (GEN_OURS.test(lines[j])) {
+      while (blank(i)) i++;
+      while (i < lines.length && /^- /.test(lines[i])) i++;
+    } else while (i < lines.length && !/^##?\s/.test(lines[i]) && lines[i].trim() !== "---") i++;
+    parts.push([]);
   }
-  return String(md || "").replace(/\s+$/, "");
+  return parts.map((x, i) => { const t = x.join("\n").replace(/\s+$/, ""); return i ? t.replace(/^\s*\n/, "") : t; }).filter((t) => t.trim()).join("\n\n");
 }
 
 export function generatedReadme(sys) {
@@ -890,48 +944,134 @@ export function manifestOf({ index = {}, components = [], namespace = null, libr
 }
 
 // ---------- a dashboard's look from a system: ground, card, text, muted, border, good, warning, bad, eight chart colours
+//
+// Colours are picked by name. A name is read as its words, in small letters, without the words that say nothing
+// (NOISE): --md-sys-color-on-surface-variant is on-surface-variant, fgColor-muted is fg-muted, canvas.default is
+// canvas. names: what shadcn, Material, Radix, Tailwind's kin and plain systems call the role, the surest first; a
+// number after one counts too (surface-100). grey: for a system that names only greys, their steps (Tailwind's 50 to
+// 950, Radix's 1 to 12), white and black. need: the contrast words in this colour must reach on the ground and on
+// the card; a name that falls short is passed over for the next.
 
-const ROLE = [
-  ["muted", /(muted|secondary|subtle|tertiary|placeholder|faint|weak)/i],
-  ["border", /(border|line|stroke|divider|outline|rule|hairline|separator)/i],
-  ["bad", /(bad|error|danger|negative|critical|destructive|alert)/i],
-  ["warning", /(warn|warning|caution|attention)/i],
-  ["good", /(good|success|positive|ok\b|valid|confirm)/i],
-  ["card", /(card|panel|raised|elevated|surface-?(2|200|raised)|popover|sheet)/i],
-  ["ground", /(ground|background|^bg|bg-|canvas|page|surface|base|paper)/i],
-  ["text", /(ink|text|^fg|foreground|content|body|on-surface)/i],
-];
-export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "" } = {}) {
+const ROLES = {
+  ground: {
+    names: ["background", "bg", "ground", "background-primary", "bg-primary", "bg-layout", "bg-base", "bg-canvas", "bg-page", "body-bg", "canvas", "page", "paper", "base", "surface", "surface-primary", "backdrop"],
+    grey: ["50", "1", "white", "950", "900", "black"],
+  },
+  card: {
+    names: ["card", "panel", "panel-solid", "background-paper", "bg-card", "bg-panel", "bg-container", "bg-elevated", "bg-surface", "surface-raised", "surface-elevated", "surface-container-low", "surface-container", "surface-card", "raised", "elevated", "layer", "surface", "base", "bg", "background", "popover", "sheet"],
+    grey: ["white", "2", "900", "800"],
+  },
+  text: {
+    names: ["foreground", "text", "fg", "ink", "on-surface", "on-background", "text-primary", "fg-primary", "foreground-primary", "ink-primary", "content-primary", "label-primary", "primary-text", "content", "base-content", "body-text", "text-body", "body", "copy", "text-strong", "text-high", "text-base"],
+    grey: ["900", "950", "12", "800", "black", "50", "100", "white"],
+    need: 4.5,
+  },
+  muted: {
+    names: ["muted-foreground", "text-muted", "fg-muted", "ink-muted", "foreground-muted", "content-muted", "on-surface-variant", "text-secondary", "fg-secondary", "ink-secondary", "foreground-secondary", "content-secondary", "label-secondary", "secondary-text", "text-subtle", "fg-subtle", "ink-subtle", "foreground-subtle", "text-low", "text-2", "ink-2", "fg-2", "text-soft", "ink-soft", "muted", "subtle", "text-tertiary", "fg-tertiary", "ink-faint", "text-faint", "text-weak", "faint", "weak", "placeholder"],
+    grey: ["500", "600", "11", "400"],
+    need: 3,
+  },
+  border: {
+    names: ["border", "line", "divider", "outline-variant", "border-subtle", "border-primary", "stroke", "separator", "hairline", "rule", "outline", "input"],
+    grey: ["200", "6", "300", "800", "700"],
+  },
+  // a mark's colour, seen beside words: 3 when the system has one that reaches it, else its own as it is
+  bad: { names: ["bad", "danger", "error", "destructive", "negative", "critical", "invalid", "failure", "alert"] },
+  warning: { names: ["warning", "warn", "caution", "attention"] },
+  good: { names: ["good", "success", "positive", "valid", "ok", "confirm", "confirmed"] },
+};
+const NOISE = new Set(["color", "colors", "colour", "colours", "clr", "md", "sys", "ref", "palette", "theme", "token", "tokens", "default", "main", "bs"]);
+const GREYS = new Set(["gray", "grey", "slate", "zinc", "neutral", "stone", "mauve", "sage", "olive", "sand"]);
+const set = (s) => new Set(s.split(" "));
+// What the words of a name say it is for, for names that are in no list: harbor-ink is text, danger-bg a ground.
+const WORDS = {
+  ground: set("background bg ground canvas page paper surface base backdrop container layer"),
+  card: set("card panel popover sheet raised elevated"),
+  text: set("ink text fg foreground content copy body label title heading headings headline"),
+  muted: set("muted secondary subtle tertiary placeholder faint weak soft dim variant disabled"),
+  border: set("border borders line lines stroke divider outline rule hairline separator input"),
+  state: set([...ROLES.bad.names, ...ROLES.warning.names, ...ROLES.good.names].filter((n) => n !== "alert").join(" ")),
+  brand: set("primary accent brand link info hover active focus ring chart"),
+  other: set("on inverse scrim shadow tint overlay"),
+};
+// The words a name in no list may say beside its role's own.
+const BESIDE = { ground: set(""), card: WORDS.ground, text: set(""), muted: WORDS.text, border: new Set([...WORDS.muted, ...WORDS.card]), bad: set("text fg ink brand") };
+BESIDE.warning = BESIDE.good = BESIDE.bad;
+
+const wordsOf = (name) => {
+  const all = String(name).replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Za-z])(\d)/g, "$1-$2").toLowerCase().split(/[-_.]+/).filter(Boolean);
+  const said = all.filter((w) => !NOISE.has(w));
+  return said.length ? said : all;
+};
+
+// A system's themes as light and dark: {light, dark}, dark null when it has none.
+export function appearancesOf(model) {
   const th = model.themes;
   const dark = th.find((t) => /dark|night|dim/i.test(t.id + " " + t.name)) || null;
-  const light = th.find((t) => t !== dark && /light|day/i.test(t.id + " " + t.name)) || th.find((t) => t !== dark) || th[0];
-  const pal = (theme) => {
-    const out = {};
-    const used = new Set();
-    for (const [role, re] of ROLE) {
-      if (out[role]) continue;
-      const cands = model.colors.filter((c) => re.test(c.name) && !used.has(c.name) && !/^on-/.test(c.name));
-      if (!cands.length) continue;
-      // grounds: the lightest in a light theme, the darkest in a dark one; cards next; text: the most contrast
-      let pick = cands[0];
-      const lum = (c) => { const r = colorIn(model, c.name, theme.id)?.rgb; return r ? luminance(r) : 0.5; };
-      const isDark = theme === dark;
-      if (role === "ground") pick = cands.reduce((a, b) => ((isDark ? lum(b) < lum(a) : lum(b) > lum(a)) ? b : a));
-      if (role === "text") pick = cands.reduce((a, b) => ((isDark ? lum(b) > lum(a) : lum(b) < lum(a)) ? b : a));
-      out[role] = colorIn(model, pick.name, theme.id)?.css;
-      used.add(pick.name);
+  return { dark, light: th.find((t) => t !== dark && /light|day/i.test(t.id + " " + t.name)) || th.find((t) => t !== dark) || th[0] };
+}
+
+export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "" } = {}) {
+  const { light, dark } = appearancesOf(model);
+  const pal = (theme, isDark) => {
+    const all = model.colors.map((c) => {
+      const v = colorIn(model, c.name, theme.id), w = wordsOf(c.name);
+      return v?.rgb ? { name: c.name, css: v.css, rgb: v.rgb, w, key: w.join("-"), grey: w.length === 2 && GREYS.has(w[0]) ? w[1] : w.length === 1 && /^(white|black)$/.test(w[0]) ? w[0] : null } : null;
+    }).filter(Boolean);
+    const isDarkRgb = (rgb) => luminance(rgb) < 0.18;
+    const base = (d) => (d ? DEFAULT_LOOK.dark : DEFAULT_LOOK.light);
+    const used = new Set(), got = {};
+    const onDark = () => (got.ground ? isDarkRgb(got.ground.rgb) : isDark);
+    const groundRgb = () => got.ground?.rgb || toRgb(base(isDark).ground);
+    // a see-through card as it looks on the ground
+    const solid = ({ r, g, b, a = 1 }, on = groundRgb()) => ({ r: r * a + on.r * (1 - a), g: g * a + on.g * (1 - a), b: b * a + on.b * (1 - a) });
+    // the least contrast of a colour on the ground and the card, the default look's where the system has none
+    const least = (rgb) => Math.min(contrast(rgb, groundRgb()), contrast(rgb, solid(got.card?.rgb || toRgb(base(onDark()).card))));
+    const fits = {
+      ground: (c) => isDarkRgb(c.rgb) === isDark,
+      card: (c) => isDarkRgb(solid(c.rgb)) === onDark(),
+      border: (c) => least(c.rgb) < 3,
+    };
+    for (const k of ["text", "muted", "bad", "warning", "good"]) fits[k] = (c) => least(c.rgb) >= (ROLES[k].need || 3);
+    const says = (c, role) => {
+      const own = WORDS[role] || new Set(ROLES[role].names);
+      return c.w.some((w) => own.has(w)) && (role !== "muted" || c.w.some((w) => WORDS.text.has(w)))
+        && c.w.every((w) => own.has(w) || BESIDE[role].has(w) || !Object.values(WORDS).some((ws) => ws.has(w)));
+    };
+    for (const role of ["ground", "card", "text", "muted", "border", "bad", "warning", "good"]) {
+      const { names, grey = [] } = ROLES[role];
+      const free = all.filter((c) => !used.has(c.name));
+      const named = names.flatMap((n) => [...free.filter((c) => c.key === n), ...free.filter((c) => c.key.startsWith(`${n}-`) && /^\d+$/.test(c.key.slice(n.length + 1)))]);
+      const cands = [...named, ...free.filter((c) => !c.grey && !named.includes(c) && says(c, role))];
+      // words in steps, ink-100 to ink-900: the strongest is the text
+      if (role === "text" && /\d$/.test(cands[0]?.key || "")) cands.sort((a, b) => least(b.rgb) - least(a.rgb));
+      // a ground and a border are what they are called; a card has to go with its ground, and words have to read
+      const strict = role === "card" || role === "text" || role === "muted";
+      const pick = (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
+        || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role]);
+      if (pick) { got[role] = pick; used.add(pick.name); }
     }
-    const neutral = (c) => { const r = colorIn(model, c.name, theme.id)?.rgb; if (!r) return true; const { s, v } = rgbToHsv(r); return s < 0.18 || v < 0.12; };
-    const accents = model.colors.filter((c) => !used.has(c.name) && !ROLE.some(([, re]) => re.test(c.name)) && !/^on-/.test(c.name) && !neutral(c));
+    const out = {};
+    for (const [role, c] of Object.entries(got)) out[role] = c.css;
+    // What the system doesn't name comes from the default look: on a ground of the other kind (a light one in the dark
+    // appearance) that is the look made for such a ground. Words that still don't read turn plain black or white.
+    if (onDark() !== isDark) for (const k of ["card", "text", "muted", "border", "good", "warning", "bad"]) out[k] ??= base(onDark())[k];
+    for (const k of ["text", "muted"]) {
+      if (least(toRgb(out[k] || base(isDark)[k])) >= ROLES[k].need) continue;
+      out[k] = ["#000000", "#ffffff"].sort((a, b) => least(toRgb(b)) - least(toRgb(a)))[0];
+    }
+    const neutral = ({ rgb }) => { const { s, v } = rgbToHsv(rgb); return s < 0.18 || v < 0.12; };
+    const roleWord = (w) => Object.entries(WORDS).some(([k, ws]) => k !== "brand" && ws.has(w));
+    const accents = all.filter((c) => !used.has(c.name) && !GREYS.has(c.w[0]) && !c.w.some(roleWord) && !neutral(c));
     accents.sort((a, b) => (/(brand|primary|accent)/i.test(b.name) ? 1 : 0) - (/(brand|primary|accent)/i.test(a.name) ? 1 : 0));
-    out.charts = [...new Set(accents.map((c) => colorIn(model, c.name, theme.id)?.css).filter(Boolean))].slice(0, 8);
-    for (const k of Object.keys(out)) if (out[k] == null) delete out[k];
+    out.charts = [...new Set(accents.map((c) => c.css))].slice(0, 8);
     return out;
   };
-  const L = pal(light), D = dark ? pal(dark) : { ...L };
+  // A system with one theme is shown with it in both appearances.
+  const L = pal(light, false), D = pal(dark || light, true);
   const fams = Object.values(model.type.families);
   const serif = fams.find((s) => /serif/i.test(s) && !/sans-serif/i.test(s)) || null;
-  const sans = fams.find((s) => !serif || s !== serif) || serif;
+  const sans = fams.find((s) => s !== serif && !/mono/i.test(s)) || fams.find((s) => s !== serif) || serif;
   const body = model.type.groups.flatMap((g) => g.styles).find((s) => /body|text|base|paragraph/i.test(s.name));
   const radius = model.radius.find((r) => /md|medium|card|default|base/i.test(r.name)) || model.radius[Math.floor(model.radius.length / 2)];
   const look = { system: { name, ...(id ? { designSystem: id } : {}) }, light: L, dark: D };

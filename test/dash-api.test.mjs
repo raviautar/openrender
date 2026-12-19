@@ -157,7 +157,7 @@ test("versions: one a minute with every author named; an older one read whole; r
   // make the newest look older than a minute so the next write starts a new version
   const idx = path.join(S.dataDir, "artifacts", id, ".dash-history", "index.json");
   const list = JSON.parse(fs.readFileSync(idx, "utf8"));
-  list.at(-1).at = new Date(Date.now() - 120000).toISOString();
+  list.at(-1).startedAt = list.at(-1).at = new Date(Date.now() - 120000).toISOString();
   fs.writeFileSync(idx, JSON.stringify(list));
   await write([{ op: "set", path: "dash/meta", data: { title: "Sales v2" } }], { as: "agent", name: "Test agent" });
   const vs = (await api("GET", `/api/artifacts/${id}/dash/versions`)).data;
@@ -253,4 +253,215 @@ test("Updated follows live changes: a write bumps the artifact, and the page's c
   assert.equal(noteChanged(A, { type: "comments", id: "x" }, new Date("2026-12-11T11:00:00Z")), false);
   assert.equal(noteChanged(A, { type: "changed", id: "x", path: "doc/t1.md" }, new Date("2026-12-11T10:01:00Z")), false, "never moves back");
   assert.equal(A.updatedAt, "2026-12-11T10:06:00.000Z");
+});
+
+// ---------- dashboards of their own, for what happens over minutes and versions
+
+const board = async (title = "T") => {
+  const bid = (await api("POST", "/api/artifacts", { type: "data", title })).data.id, b = `/api/artifacts/${bid}/dash`;
+  const history = path.join(S.dataDir, "artifacts", bid, ".dash-history", "index.json");
+  return {
+    id: bid, project: path.join(S.dataDir, "artifacts", bid, "project"),
+    write: (writes, extra = {}) => api("POST", `${b}/write`, { writes, ...extra }),
+    get: async () => (await api("GET", b)).data,
+    run: async (ds, body = {}) => (await api("POST", `${b}/source/${ds}`, body)).data,
+    rows: (body) => api("POST", `${b}/rows`, body),
+    versions: async () => (await api("GET", `${b}/versions`)).data,
+    version: async (v) => (await api("GET", `${b}/versions/${v}`)).data,
+    restore: (v) => api("POST", `${b}/versions/${v}/restore`, {}),
+    post: (p, body) => api("POST", `${b}/${p}`, body),
+    // the last version began, and was last written to, that many seconds earlier
+    age(began, wrote = began) {
+      const list = JSON.parse(fs.readFileSync(history, "utf8")), v = list.at(-1);
+      v.startedAt = new Date(Date.parse(v.startedAt) - began * 1000).toISOString();
+      v.at = new Date(Date.parse(v.at) - wrote * 1000).toISOString();
+      fs.writeFileSync(history, JSON.stringify(list));
+    },
+  };
+};
+const PAGE = (text) => ({ op: "set", path: "files/index.html", data: { text } });
+const AS = { as: "agent", name: "Test agent" };
+
+test("an earlier version and a draft run their sources with their own filter defaults", async () => {
+  const b = await board();
+  const sheet = (await api("POST", "/api/artifacts", { type: "sheet", title: "Figures" })).data.id;
+  await api("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["amount"], [100]] }, { op: "cells.set", at: "C1", values: [["amount"], [999]] }] });
+  const params = (col) => ({ op: "set", path: "dash/params", data: { col } });
+  await b.write([params("A"), { op: "set", path: "datasets/s", data: { title: "S", source: { kind: "sheet", artifact: sheet, range: "{{col}}1:{{col}}2" } } }, PAGE("<h1>a</h1>")]);
+  b.age(120);
+  await b.write([params("C")]);
+  const old = (await b.versions()).at(-1).id;
+  assert.deepEqual((await b.run("s")).rows, [{ amount: 999 }]);
+  assert.deepEqual((await b.run("s", { from: old })).rows, [{ amount: 100 }]);
+  assert.deepEqual((await b.run("s", { from: old, params: { col: "C" } })).rows, [{ amount: 999 }], "a filter the person set still wins");
+  const draft = (await b.post("drafts", { kind: "dashboard" })).data.id;
+  assert.deepEqual((await b.run("s", { from: `draft:${draft}` })).rows, [{ amount: 999 }], "a draft with no defaults of its own has the dashboard's");
+  await b.write([{ ...params("A"), path: `drafts/${draft}/dash/params` }], AS);
+  assert.deepEqual((await b.run("s", { from: `draft:${draft}` })).rows, [{ amount: 100 }]);
+});
+
+test("a document whose file is half written: nothing writes over it unseen, its version keeps what it held, and a restore brings that back", async () => {
+  const b = await board("Odd"), at = (p) => path.join(b.project, p);
+  const sales = { title: "Sales", source: { kind: "store", path: "sales" } };
+  await b.write([{ op: "set", path: "dash/params", data: { region: "EMEA", month: "2026-01" } }, { op: "set", path: "datasets/sales", data: sales }, { op: "set", path: "dash/meta", data: { title: "Odd", lang: "de" } }, PAGE("<h1>v1</h1>")]);
+  const v1 = (await b.versions())[0].id, whole = (await b.get()).datasets.sales;
+  b.age(120);
+  const cut = { "dash/params.json": '{"region": "EMEA", "mon', "datasets/sales.json": '{"title": "Sales", "sou', "dash/meta.json": '{"title": "Odd", "la' };
+  for (const [f, text] of Object.entries(cut)) fs.writeFileSync(at(f), text);
+  const same = () => { for (const [f, text] of Object.entries(cut)) assert.equal(fs.readFileSync(at(f), "utf8"), text, f); };
+  const d = await b.get();
+  assert.deepEqual(Object.keys(d.broken).sort(), ["dash/meta", "dash/params", "datasets/sales"]);
+  assert.match(d.broken["dash/params"].why, /isn't valid JSON/);
+  assert.equal(d.bases["dash/params"], undefined);
+  // one filter, a source's title, the dashboard's name: none of them empties the rest
+  for (const w of [{ op: "update", path: "dash/params", data: { region: "APAC" } }, { op: "set", path: "dash/params", data: { region: "APAC" }, base: "none" }, { op: "set", path: "dash/params", data: {} }, { op: "update", path: "datasets/sales", data: { title: "S" } }]) {
+    const r = await b.write([w, PAGE("<h1>no</h1>")]);
+    assert.equal(r.status, 409);
+    assert.match(r.data.error, /Nothing was written: .* is there but can't be read/);
+  }
+  assert.equal((await api("PATCH", `/api/artifacts/${b.id}`, { title: "New name" })).status, 200);
+  same();
+  const run = await b.run("sales");
+  assert.equal(run.status, "error");
+  assert.match(run.message, /datasets\/sales can't be read/);
+  // the page itself can still be written, and the version before holds the source as it was
+  assert.equal((await b.write([PAGE("<h1>v2</h1>")])).status, 200);
+  same();
+  const old = (await b.version(v1)).docs;
+  assert.deepEqual([old.datasets.sales, old.params], [whole, { region: "EMEA", month: "2026-01" }]);
+  assert.equal(old.broken["datasets/sales"].text, cut["datasets/sales.json"]);
+  // an agent that read it puts it right, and what the file held is kept
+  const r = await b.write([{ op: "set", path: "dash/params", data: { region: "APAC" }, base: d.broken["dash/params"].base }], AS);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(S.app.store.keptFiles(b.id).some((k) => k.path === "project/dash/params.json"));
+  assert.equal((await b.restore(v1)).status, 200);
+  const back = await b.get();
+  assert.deepEqual([back.datasets.sales, back.params, back.meta.lang, back.broken], [whole, { region: "EMEA", month: "2026-01" }, "de", {}]);
+});
+
+test("a half-written file of a draft or a saved row: Save, Discard and an update lose nothing of it", async () => {
+  const b = await board();
+  const id = (await b.post("drafts", { kind: "dashboard" })).data.id, f = path.join(b.project, "drafts", id, "datasets", "s.json");
+  await b.write([{ ...PAGE("<p>x</p>"), path: `drafts/${id}/files/index.html` }, { op: "set", path: `drafts/${id}/datasets/s`, data: { title: "S", source: { kind: "store", path: "s" } } }], AS);
+  fs.writeFileSync(f, '{"title": "S", "so');
+  const no = await b.post(`drafts/${id}/save`, {});
+  assert.equal(no.status, 409);
+  assert.match(no.data.error, /drafts\/\w+\/datasets\/s is there but can't be read/);
+  await b.post(`drafts/${id}/discard`, {});
+  assert.equal((await b.post(`drafts/${id}/restore`, {})).status, 200);
+  assert.equal(fs.readFileSync(f, "utf8"), '{"title": "S", "so');
+  await b.rows({ op: "set", path: "notes/x", data: { text: "long words" } });
+  const row = path.join(b.project, "rows", "data", "notes", "x.json");
+  fs.writeFileSync(row, '{"text": "long wor');
+  assert.equal((await b.rows({ op: "update", path: "notes/x", data: { done: true } })).status, 409);
+  assert.equal(fs.readFileSync(row, "utf8"), '{"text": "long wor');
+});
+
+test("restoring a version from before a rename brings its name back everywhere, and the next write renames nothing", async () => {
+  const b = await board("Old name"), title = async () => (await api("GET", `/api/artifacts/${b.id}`)).data.title;
+  await b.write([PAGE("<h1>a</h1>")]);
+  const first = (await b.versions())[0].id;
+  b.age(120);
+  await b.write([PAGE("<h1>b</h1>")]);
+  await api("PATCH", `/api/artifacts/${b.id}`, { title: "New name" });
+  const { events } = await collectEvents(S.url, (ev) => ev.some((e) => e.type === "renamed" && e.id === b.id), 3000);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await b.restore(first)).status, 200);
+  assert.deepEqual([await title(), (await b.get()).meta.title], ["Old name", "Old name"]);
+  assert.equal((await events).find((e) => e.type === "renamed" && e.id === b.id)?.title, "Old name");
+  await api("PATCH", `/api/artifacts/${b.id}`, { title: "Newest name" });
+  await b.write([{ op: "update", path: "dash/meta", data: { lang: "de" } }], AS);
+  assert.equal(await title(), "Newest name");
+});
+
+test("a look linked to a design system is checked, and keeps the system's colours for when the system is gone", async () => {
+  const system = async (ink) => {
+    const { id: sid } = (await api("POST", "/api/artifacts", { type: "design-system", title: "Harbour" })).data;
+    await api("POST", `/api/artifacts/${sid}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { themes: [{ id: "light" }], tokens: [{ name: "ink", value: ink }, { name: "paper", value: "#ffe9c7" }] }, radius: { tokens: [{ name: "radius-md", value: 12 }] } }) } });
+    return sid;
+  };
+  const sid = await system("#7a1f1f"), b = await board();
+  const set = (data) => b.write([{ op: "set", path: "dash/look", data }], AS);
+  const live = async () => (await api("GET", `/api/artifacts/${sid}/ds/look`)).data;
+  for (const no of ["nope", b.id, 7]) {
+    const r = await set({ system: { name: "X", designSystem: no } });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /there is no design system/);
+  }
+  assert.equal((await b.get()).look, null);
+  assert.equal((await set({ system: { name: "H", designSystem: sid }, tweaks: { textSize: 16 } })).status, 200);
+  const was = await live();
+  assert.equal(was.corners, 12);
+  assert.deepEqual((await b.get()).look, { ...was, tweaks: { textSize: 16 } });
+  // as the system is at the write, whatever the write says
+  await api("POST", `/api/artifacts/${sid}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { themes: [{ id: "light" }], tokens: [{ name: "ink", value: "#103050" }] } }) } });
+  await set({ ...was, light: { text: "#ffffff" } });
+  const now = await live();
+  assert.notDeepEqual(now, was);
+  assert.deepEqual((await b.get()).look, now);
+  // the system gone: a tweak still goes in, the colours stay, and a set that names only the link keeps them
+  await api("DELETE", `/api/artifacts/${sid}`);
+  assert.equal((await b.write([{ op: "update", path: "dash/look", data: { tweaks: { corners: 4 } } }])).status, 200);
+  assert.equal((await set({ system: now.system, tweaks: { corners: 4 } })).status, 200);
+  assert.deepEqual((await b.get()).look, { ...now, tweaks: { corners: 4 } });
+});
+
+test("saved rows: all of them up to what a source gives, then the newest; a row with an id field of its own is found by its real one", async () => {
+  const b = await board(), dir = path.join(b.project, "rows", "data", "notes");
+  await b.write([{ op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } }]);
+  fs.mkdirSync(dir, { recursive: true });
+  const then = Date.now() - 1e6;
+  for (let i = 0; i < 1000; i++) fs.writeFileSync(path.join(dir, `${(then + i).toString(36)}-aaaaaa.json`), JSON.stringify({ n: i }));
+  const added = (await b.rows({ op: "add", path: "notes", data: { n: "newest", id: "INV-1" } })).data.id;
+  await b.rows({ op: "set", path: "notes/target", data: { n: "named" } });
+  const all = await b.run("notes");
+  assert.equal(all.rows.length, 1002);
+  assert.equal(all.truncated, false);
+  assert.deepEqual(all.rows.find((r) => r.n === "newest"), { id: added, n: "newest", _id: "INV-1" });
+  assert.deepEqual(all.columns, ["id", "n", "_id"]);
+  // past the most a source gives: the oldest added go, and it says so
+  const { openDash } = await import("../lib/dash.mjs");
+  const few = await openDash({ store: S.app.store, maxRows: 3 }).run(b.id, "notes");
+  assert.deepEqual(few.rows.map((r) => r.n), [999, "newest", "named"]);
+  assert.equal(few.truncated, true);
+  await b.rows({ op: "delete", path: `notes/${all.rows.find((r) => r.n === "newest").id}` });
+  assert.equal((await b.run("notes")).rows.length, 1001);
+});
+
+test("a person's own saved rows are still theirs after they change their name, whatever the two names; an agent's aren't", async () => {
+  const dir = fs.mkdtempSync(path.join(S.dataDir, "rows-")), kept = [];
+  const { openDash } = await import("../lib/dash.mjs");
+  const person = { name: "Ann Lee", kind: "person" };
+  const store = { get: () => ({ id: "x", type: "data", title: "T" }), rootOf: () => dir, noteWrite() {}, touch() {}, keepFile: (id, rel) => kept.push([rel, fs.readFileSync(path.join(dir, rel), "utf8")]) };
+  const dash = openDash({ store, user: person });
+  dash.write("x", [{ op: "set", path: "datasets/mine", data: { title: "Mine", source: { kind: "store", path: "users/me/notes" } } }]);
+  const save = (doc, text, who) => dash.rowWrite("x", { path: `users/me/notes/${doc}`, data: { text } }, who);
+  const rows = async () => (await dash.run("x", "mine")).rows.map((r) => `${r.id} ${r.text}`);
+  save("a", "first");
+  save("b", "second");
+  save("z", "an agent's", { name: "Writer", kind: "agent" });
+  person.name = "Robin";
+  assert.deepEqual(await rows(), ["a first", "b second"]);
+  save("c", "third");
+  person.name = "Ann Lee";
+  assert.deepEqual(await rows(), ["a first", "b second", "c third"]);
+  // one row saved under both names: today's shows, and the other is kept
+  fs.writeFileSync(path.join(dir, "project/rows/data/users/robin/notes/c.json"), '{"text": "third"}');
+  fs.mkdirSync(path.join(dir, "project/rows/data/users/ann-lee/notes"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "project/rows/data/users/ann-lee/notes/c.json"), '{"text": "third, again"}');
+  assert.deepEqual(await rows(), ["a first", "b second", "c third, again"]);
+  save("d", "fourth");
+  assert.deepEqual(await rows(), ["a first", "b second", "c third, again", "d fourth"]);
+  assert.deepEqual(kept, [["project/rows/data/users/robin/notes/c.json", '{"text": "third"}']]);
+});
+
+test("a spreadsheet file is refused as an upload, with what to do instead", async () => {
+  const b = await board();
+  const up = (name, buf) => api("POST", `/api/artifacts/${b.id}/dash/upload?name=${name}`, buf, "application/octet-stream");
+  for (const [name, head] of [["book.xlsx", "504b0304"], ["old.xls", "d0cf11e0a1b11ae1"]]) {
+    const r = await up(name, Buffer.concat([Buffer.from(head, "hex"), Buffer.alloc(60, 7)]));
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /is a spreadsheet file.*CSV.*"kind": "sheet"/);
+  }
+  assert.equal((await up("a.csv", "PK,n\n1,2\n")).status, 201);
 });
