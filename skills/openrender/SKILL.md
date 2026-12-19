@@ -28,6 +28,7 @@ The user edits while you work, and other agents may too. Read again before each 
 - Every artifact keeps versions naming who made them, you too. `list_versions {id}` lists them; `restore_version {id, version}` brings one back as a new version, only when the user asks.
 - `rename_artifact`, `duplicate_artifact`; `delete_artifact` only when the user asks.
 - `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`.
+- A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill. It also covers reading, loading and clearing what a render saved.
 - When the user asks you to look at their comments or chat, work through them as the comments skill says.
 
 ## Good to know

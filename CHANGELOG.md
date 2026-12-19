@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Renders can do more from their own code, under the names Claude Artifacts uses: ask Claude (`window.claude.complete`, with streaming, answers in a schema, pictures and PDFs), keep data between visits (`window.storage`, personal and shared), take files you pick, and use MCP tools on your computer. You're asked the first time, per render, and asked again if somebody else changes its code. Details has What this render may do, and Storage shows and clears what it saved. Claude runs through Claude Code on your computer, with no tools and no files, on your own usage.
+- Dashboards can ask Claude too. For agents: `get_render_storage`, `set_render_storage`, `clear_render_storage`, the same in the CLI (`openrender storage`), and the render-runtime skill.
 - Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
 - Designs, smaller things: toasts sit above the bottom tool bar instead of over its tools; the zoom menu's names and keys match the shortcuts (⌘+, ⌘−, Fit artboards ⇧1) and it has Zoom to selection; Move to page has New page; deleting the page you're on opens the one that took its place, not the first; Play on canvas shows only for boards that do something when clicked; Resolve all asks first when there's more than one comment.
 - Version history on a design says what changed in each version, under who made it: "2 boards moved · 1 note added, on Home", "page \"Power test\" added", "1 board edited".

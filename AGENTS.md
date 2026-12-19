@@ -5,7 +5,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and 
 ## Read first
 
 - [skills/openrender/SKILL.md](skills/openrender/SKILL.md): the loop (make it, give the user the link, build, say what changed) and the tools.
-- Then the skill for the type at hand: [design](skills/design/SKILL.md), [whiteboard](skills/whiteboard/SKILL.md), [docs](skills/docs/SKILL.md), [slides](skills/slides/SKILL.md), [sheets](skills/sheets/SKILL.md), [data](skills/data/SKILL.md) (dashboards) or [design-system](skills/design-system/SKILL.md). Each one holds its type's file format and tools. [comments](skills/comments/SKILL.md) covers comments and chat.
+- Then the skill for the type at hand: [design](skills/design/SKILL.md), [whiteboard](skills/whiteboard/SKILL.md), [docs](skills/docs/SKILL.md), [slides](skills/slides/SKILL.md), [sheets](skills/sheets/SKILL.md), [data](skills/data/SKILL.md) (dashboards) or [design-system](skills/design-system/SKILL.md). Each one holds its type's file format and tools. [comments](skills/comments/SKILL.md) covers comments and chat, and [render-runtime](skills/render-runtime/SKILL.md) what a render's own code can do: ask Claude, keep data, take files, use MCP tools.
 
 ## Ways in
 
@@ -22,7 +22,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and 
 - Over HTTP, send `as: "agent"` and `name` with writes to designs, whiteboards and decks, so their versions name you.
 - Don't write `artifact.json`; rename and pin through the tools or the API.
 - Pulled canvases are read-only; `duplicate_artifact` makes a copy you can edit.
-- Delete, or restore a version, only when the user asks.
+- Delete, restore a version, or clear what a render saved, only when the user asks. Only the person allows a render Claude or a tool, on its page: never work around that question.
 - Comments and chat reach you only when the user asks you to read them (`list_comments`, or `openrender comments`). Answer each in its thread in a line or two, and resolve a thread once its change is made.
 
 ## Working on this repo
@@ -31,4 +31,5 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards and 
 - The server binds 127.0.0.1 only. Links use `OPENRENDER_PUBLIC_URL` when it's set.
 - `server.mjs` and `lib/` are the server: the store, the HTTP API and one module per type (`docs`, `sheets`, `dash`, `ds`, `versions`, the exports). `mcp/` is the MCP server with one tools file per type, `bin/openrender.mjs` the CLI, `viewer/` the pages, `skills/` what agents read, `test/` the tests.
 - The ops, formats and engines in `viewer/` (`*-ops.js`, `sheet-*.js`, `doc-md.js`, `doc-edits.js`, `ds-compile.js`, `board-geom.js`, `page-refs.js`, `slide-layouts.js`) run in Node and in the browser alike. Change them in one place and test them in Node.
+- Renders are untrusted code. `lib/runtime.mjs` (its header holds the rules) keeps what each may do; `viewer/render-bridge.js` runs inside the frame and `viewer/render-host.js` in the page. A change there needs a test in `test/runtime.test.mjs` or `test/render-bridge.test.mjs` that attacks it. Tests use `test/fixtures/fake-claude.mjs`, never the real `claude`.
 - `docs/PARITY.md` tracks what's built against Claude Artifacts.

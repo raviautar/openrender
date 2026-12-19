@@ -22,6 +22,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender url <id>                      its page URL
   openrender rename <id> <title>           a new title
   openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
+  openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
+  openrender storage-set <id> <key> [file|-] [--shared]   save text under a key, as the render's own code would
+  openrender storage-clear <id> personal|shared|all   delete what it saved (only when the user asks)
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
   openrender files <id>                    its files
@@ -225,6 +228,29 @@ async function main(argv) {
       need(args, 1, "openrender dup <id>");
       const a = await call("POST", `/api/artifacts/${enc(args[0])}/duplicate`);
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
+    }
+
+    case "storage": case "storage-set": case "storage-clear": {
+      const shared = args.includes("--shared");
+      const a = args.filter((x) => x !== "--shared");
+      const base = `/api/artifacts/${enc(a[0] || "")}/runtime/storage`;
+      const scope = shared ? "shared" : "personal";
+      if (cmd === "storage") {
+        need(a, 1, "openrender storage <id> [key] [--shared]");
+        if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); return show(r, r.value); }
+        const all = shared ? [await call("GET", `${base}?scope=shared`)] : [await call("GET", `${base}?scope=personal`), await call("GET", `${base}?scope=shared`)];
+        const rows = all.flatMap((l) => l.entries.map((e) => ({ scope: l.shared ? "shared" : "personal", ...e })));
+        return show(rows, rows.length ? rows.map((e) => `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`).join("\n") : "nothing saved");
+      }
+      if (cmd === "storage-set") {
+        need(a, 2, "openrender storage-set <id> <key> [file|-] [--shared]");
+        const value = fs.readFileSync(a[2] && a[2] !== "-" ? a[2] : 0, "utf8");
+        const r = await call("PUT", base, { scope, key: a[1], value });
+        return show(r, `${r.key}\tsaved`);
+      }
+      need(a, 2, "openrender storage-clear <id> personal|shared|all");
+      const r = await call("DELETE", `${base}?scope=${enc(a[1])}`);
+      return show(r, `cleared ${r.cleared}`);
     }
 
     case "rm": case "delete": {
