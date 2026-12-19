@@ -75,6 +75,20 @@ test("one Tab after another, faster than an artboard answers, loses none", async
   await until(() => inside().active && here() === "0.1.1", "all five, in turn");
 });
 
+test("a Delete right after a Tab takes what Tab goes to, not what was selected before it", async () => {
+  await design();
+  focusStage();
+  page.in(() => inside().select("A.dc.html", [0, 1, 0]));
+  await until(() => inside().active && here() === "0.1.0", "the button");
+  page.press("Tab");
+  page.press("Delete");
+  const file = async () => (await fetch(`${s.url}/api/artifacts/${page.id}/files/project/A.dc.html`, { headers: { connection: "close" } })).text();
+  let html = "";
+  for (let n = 0; n < 200 && !(html && !html.includes("Words")); n++) { await sleep(20); html = await file(); }
+  assert.match(html, /<button>Go<\/button>/);
+  assert.doesNotMatch(html, /Words/);
+});
+
 test("F6 goes round and back to where you were; Escape in a bar goes to the design; a bar is one stop, and its arrows move nothing", async () => {
   await design();
   focusStage();
@@ -189,7 +203,7 @@ const contexts = () => {
 const PAGE = ["find ⌘F", "search ⌘K", "search ⇧⌘K", "comment C", "comment ⌥⌘M", "help ⌘/", "toolbar ⌥⌘."];      // round every page: keys.test.mjs
 
 for (const [kind, open, silentOnes] of [
-  ["design", design, ["paste ⌘V"]],                                                                      // (⌘V waits for the paste event)
+  ["design", design, ["paste ⌘V", "paste ⇧⌘V"]],                                                                      // (⌘V waits for the paste event)
   ["slides", deck, ["paste ⌘V", ...Array.from({ length: 9 }, (_, i) => `presentGo 1–9 (Digit${i + 1})`)]],          // (the numbers are the show's: present.test.mjs)
 ]) test(`${kind}: every key of the shortcut list does something, and no other key does`, async () => {
   await open();

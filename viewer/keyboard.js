@@ -122,14 +122,16 @@ export function initKeyboard(host) {
   // ---------- along the things on the stage, one press after another
 
   const speaker = createSpeaker({ tell: host.tell, say, quiet: host.quiet });
-  let line = Promise.resolve(), waiting = 0;
+  let line = Promise.resolve(), waiting = 0, clicks = 0;
+  document.addEventListener("pointerdown", () => { clicks++; }, true);
   const inTurn = (fn) => {
     waiting++;
     line = line.then(() => (host.off() || host.typing() ? null : fn())).catch((e) => console.error(e)).finally(() => { waiting--; speaker.update(); });
     return line;
   };
   async function step(d) {
-    const l = await host.level();
+    const was = clicks, l = await host.level();
+    if (was !== clicks) return;       // someone clicked meanwhile: what they clicked stays
     if (!l?.items.length) { leave(d); return; }
     let to = l.at < 0 ? (d > 0 ? 0 : -1) : l.at + d;
     if (l.round) to = (to + l.items.length) % l.items.length;
@@ -137,6 +139,8 @@ export function initKeyboard(host) {
     if (to < 0 || to >= l.items.length) { leave(d); return; }
     await host.pick(l.items[to]);
   }
+
+  const again = new WeakSet();      // presses that waited their turn
 
   async function chosen(key) {
     const row = () => all(document, '[role="tree"] [role="treeitem"]').find((x) => x.dataset.key === key);
@@ -191,9 +195,20 @@ export function initKeyboard(host) {
       inTurn(async () => { if (await chosen(layer.dataset.key)) await (menu ? host.menu() : host.order(d)); });
       return;
     }
-    const onStage = ae === stage, nowhere = !ae || ae === document.body;
+    const onStage = ae === stage, nowhere = !ae || ae === document.body || (!!layer && !byKeys);      // (a clicked layer)
     if (!onStage && !nowhere && !strip) return;
     if (host.typing()) return;
+    // Right after a Tab that an artboard still has to answer: a Delete, an arrow or a letter is for what Tab goes to.
+    if (waiting && !again.has(e) && !e.metaKey && !e.ctrlKey && (/^(Delete|Backspace|Arrow)/.test(e.key) || (e.key.length === 1 && e.key !== " ")) && !is.has("order")) {
+      take();
+      const { key, code, shiftKey, altKey } = e;
+      line = line.then(() => {
+        const ev = new KeyboardEvent("keydown", { key, code, shiftKey, altKey, bubbles: true, cancelable: true });
+        again.add(ev);
+        (document.activeElement || document.body).dispatchEvent(ev);
+      }).catch((x) => console.error(x));
+      return;
+    }
     speaker.update();             // (what the page's own keys change of the selection: ⌘A, a nudge, Delete)
     if (is.has("menu") || e.key === "ContextMenu") { take(); menuKey = e.key === "ContextMenu"; inTurn(host.menu); return; }
     if (is.has("order")) { take(); inTurn(() => host.order(e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1)); return; }

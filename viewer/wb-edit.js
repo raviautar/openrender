@@ -1869,7 +1869,7 @@ export function initBoardEdit(D) {
     selection: () => [...E.sel],
     select: (ids) => setSel(ids),
     // For the keyboard (keyboard.js).
-    busy: () => !!E.act, typing: () => !!E.editing,
+    busy: () => !!E.act, typing: () => !!E.editing, offering: () => !!E.ghost,
     editWords(id) { const it = item(id); if (D.readOnly || !it || it.locked || !(TEXTY.has(it.kind) || it.kind === "section" || it.kind === "connector")) return false; startEdit(id); return true; },
     menuHere: (id, x, y) => openMenu(null, menuItems(id), { x, y, keys: true }),
   };

@@ -36,7 +36,7 @@ const DESIGN = [
   ["Move around", [...AREAS, ["next", "Next artboard or object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in, or edit the words", "↵"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"], ["nextBoard", "Next artboard", "N", "Page Down"],
     ["prevBoard", "Previous artboard", "⇧N", "Page Up"]]],
-  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
+  ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V", "⇧⌘V"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
     ...ALWAYS, COMMENT, ["copyLink", "Copy link", "⌥⌘L"], ["copyPng", "Copy as PNG", "⇧⌘C"], HELP]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["artboard", "Artboard", "A"], ["sticky", "Sticky note", "S"], ["pen", "Pen", "P"],
     ["rect", "Rectangle", "R"], ["oval", "Ellipse", "O"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"], ["table", "Table", "⇧T"]]],
@@ -161,7 +161,8 @@ export function isKey(k, e) {
   if (k.base === "+") return key === "+" || key === "=";
   if (k.base === "-") return key === "-" || key === "_" || key === "−";
   if (["?", "@", ":", "#"].includes(k.base)) return key === k.base;
-  if (k.base === "/") return key === "/" || (code === "Slash" && !e.shiftKey);
+  // (By its place only where the keyboard has no Latin signs: on a German or Nordic one that key is the minus.)
+  if (k.base === "/") return key === "/" || (code === "Slash" && !e.shiftKey && /[^\x00-\x7f]/.test(key));
   if (k.base === "\\" || k.base === "'") return !k.shift && key === k.base;
   if (/^\d/.test(k.base)) {
     // ⇧1 types another sign on every layout, and a French keyboard types its digits with Shift.

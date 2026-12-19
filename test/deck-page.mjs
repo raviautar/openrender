@@ -50,7 +50,12 @@ Object.assign(globalThis, {
   CSS: { escape: (s) => String(s), supports: () => true },
   innerWidth: 1200, innerHeight: 800, matchMedia: (q) => ({ matches: !!current?.media?.(q), addEventListener() {} }),
   requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (t) => clearTimeout(t), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),
-  KeyboardEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } },
+  KeyboardEvent: class {
+    constructor(type, o) { Object.assign(this, { code: "", shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, defaultPrevented: false }, o, { type }); }
+    preventDefault() { this.defaultPrevented = true; }
+    stopPropagation() { this._stopped ||= 1; }
+    stopImmediatePropagation() { this._stopped = 2; }
+  },
   window: globalThis,
 });
 

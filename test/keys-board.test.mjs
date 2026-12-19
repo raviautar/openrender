@@ -1,11 +1,13 @@
 // A whiteboard's shortcut list against its page: what is listed does something, what does something is listed; and the
 // board by keyboard alone (keyboard.js).
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { openBoard, document, sleep, until, shown, view, toasts } from "./wb-page.mjs";
+import { openBoard, document, sleep, until, shown, view, toasts, fire, at } from "./wb-page.mjs";
 import { pressKey } from "./fake-dom.mjs";
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node" } });
 const { checkKeys, same } = await import("./key-presses.mjs");
+
+after(() => setTimeout(() => process.exit(), 50));       // (a test that fails leaves the page waiting)
 
 const item = (x, y, o = {}) => ({ kind: "sticky", x, y, w: 100, h: 100, text: "", page: "p1", ...o });
 const board = await openBoard({
@@ -68,6 +70,24 @@ test("F6 goes round the page and back to the same tool; arrows go along the tool
   assert.equal(document.activeElement, at);
   press("Escape");
   assert.equal(document.activeElement, stage);
+});
+
+test("an arrow dropped on the empty board offers a box: Return makes it, and doesn't go into what it came from", async () => {
+  await pick("a");
+  const n = Object.keys(shown().items).length;
+  await until(() => document.querySelector(".wb-dot.d-bottom"));
+  fire(document.querySelector(".wb-dot.d-bottom"), "pointerdown", at(50, 100));
+  fire(stage, "pointermove", at(50, 250));
+  fire(stage, "pointerup", at(50, 250));
+  assert.ok(document.querySelector(".wb-ghost"), "the box on offer");
+  press("Enter");
+  await sleep(10);
+  assert.ok(!document.querySelector(".wb-ghost"), "the box on offer is gone");
+  assert.equal(Object.keys(shown().items).length, n + 2, "the box and its arrow");
+  assert.notEqual(or.selection.join(), "a");
+  for (let i = 0; i < 3; i++) press("Escape");
+  press("z", { code: "KeyZ", metaKey: true });
+  await until(() => Object.keys(shown().items).length === n);
 });
 
 test("the shortcut list is the board's: every key in it does something, and no other key does", async () => {

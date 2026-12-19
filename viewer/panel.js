@@ -68,6 +68,8 @@ export function initPanel(host, hooks = {}) {
     });
     el.querySelector(".sp-close").addEventListener("click", close);
     el.addEventListener("keydown", (e) => {
+      // A layer that was clicked has the focus, but its keys are the design's: an arrow moves it, Return goes into it.
+      if (e.target.closest(".sp-layers") && !document.body.classList.contains("by-keys")) return;
       if (e.key === "Escape" && !e.target.closest("input, textarea, select")) { e.preventDefault(); close(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tab = e.target.closest('[role="tab"]');
@@ -266,7 +268,7 @@ export function initPanel(host, hooks = {}) {
     const list = e.target.closest(".sp-layers"), rows = [...list.querySelectorAll(".layer[data-key]")];
     const at = rows.indexOf(e.target.closest(".layer[data-key]")), r = rows[at], deep = (x) => Number(x?.getAttribute("aria-level"));
     const goTo = (x) => { if (x) { rove(list, x); x.focus(); x.scrollIntoView({ block: "nearest" }); } return true; };
-    if (at < 0) return false;
+    if (at < 0) return /^(Arrow|Home|End|Enter| )/.test(e.key);      // (its rows are on their way: the key moves nothing behind the panel)
     const open = r.getAttribute("aria-expanded"), turn = () => { if (P.expanded.has(r.dataset.key)) P.expanded.delete(r.dataset.key); else P.expanded.add(r.dataset.key); render(); return true; };
     switch (e.key) {
       case "ArrowDown": return goTo(rows[at + 1]);

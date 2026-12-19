@@ -111,7 +111,7 @@ function keyboard() {
   KB = initKeyboard({
     kind: "whiteboard", stage, level, pick,
     off: () => E.busy() || document.body.classList.contains("vh-viewing"),
-    typing: () => E.typing(), holds: () => sel().length > 0,
+    typing: () => E.typing() || E.offering(), holds: () => sel().length > 0,
     into() {
       const ids = sel();
       if (!ids.length) { const u = level().items[0]; if (u) pick(u); return !!u; }

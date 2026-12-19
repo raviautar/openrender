@@ -296,7 +296,7 @@ export function initPageList(host) {
   // The keyboard: ↑ ↓ (Home, End) walk the rows, Enter or Space opens a page (or makes a new one), F2 renames, Shift+F10
   // opens the row's menu, Option+↑ ↓ moves the page. Escape closes the list and gives the keyboard back to the page
   // button; going on from it (Tab, F6) closes it too.
-  ul.addEventListener("focusout", (e) => { const to = e.relatedTarget; if (to && !ul.contains(to) && !to.closest?.(".menu, dialog") && !ul.querySelector("input")) toggle(false); });
+  ul.addEventListener("focusout", (e) => { const to = e.relatedTarget; if (to && !ul.contains(to) && !to.closest?.(".menu, dialog, #page-button") && !ul.querySelector("input")) toggle(false); });
   ul.addEventListener("contextmenu", (e) => { if (e.target.closest?.("li") && menuAt && Date.now() - menuAt < 600) { e.preventDefault(); e.stopPropagation(); } }, true);
   let menuAt = 0;
   ul.addEventListener("keydown", (e) => {

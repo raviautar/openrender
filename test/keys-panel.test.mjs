@@ -22,32 +22,36 @@ before(async () => {
   const { initPanel } = await import("../viewer/panel.js");
   panel = page.in(() => initPanel({ kind: "design", D: page.D }, {}));
   await page.in(() => page.click($("#panel-btn")));
+  page.document.body.classList.add("by-keys");       // (as after a Tab)
 });
 after(async () => { await s.stop(); setTimeout(() => process.exit(), 50); });
 const tree = () => $(".sp-layers");
+
+// (A frame that is slow to answer leaves the list without rows for a moment.)
+const walk = async (k) => { await until(row, "a row"); press(k); await sleep(5); await until(row, "a row"); };
 
 test("the layers are a tree: one stop for Tab, the arrows along and in and out, each with its level", async () => {
   assert.equal(tree().getAttribute("role"), "tree");
   assert.equal(tree().querySelectorAll('[tabindex="0"]').length, 1);
   page.in(() => tree().querySelector('[tabindex="0"]').focus());
   assert.equal(row(), "n:n1");
-  press("ArrowDown");
+  await walk("ArrowDown");
   assert.equal(row(), "b:A.dc.html");
-  press("ArrowRight");
+  await walk("ArrowRight");
   assert.equal(at().getAttribute("aria-expanded"), "true");
   assert.equal(row(), "b:A.dc.html", "opened, and the focus still on it");
   await until(() => tree().querySelector('[data-key="e:A.dc.html|0"]'), "its elements");
   assert.equal(row(), "b:A.dc.html", "also when its elements come");
-  press("ArrowRight");
+  await walk("ArrowRight");
   assert.equal(row(), "e:A.dc.html|0");
   assert.equal(at().getAttribute("aria-level"), "2");
-  press("ArrowRight"); press("ArrowRight");
+  await walk("ArrowRight"); await walk("ArrowRight");
   assert.equal(row(), "e:A.dc.html|0.0");
-  press("ArrowLeft");
+  await walk("ArrowLeft");
   assert.equal(row(), "e:A.dc.html|0");
-  press("Home");
+  await walk("Home");
   assert.equal(row(), "n:n1");
-  press("End");
+  await walk("End");
   assert.equal(row(), "e:A.dc.html|0.1");
 });
 
@@ -73,7 +77,7 @@ test("Shift+F10 on a layer selects it and opens its menu; Escape gives the focus
 });
 
 test("Option+arrow changes an element's order, and the focus goes with it", async () => {
-  press("End"); press("ArrowRight"); press("ArrowRight");
+  await walk("End"); await walk("ArrowRight"); await walk("ArrowRight");
   await until(() => row() === "e:A.dc.html|0.1.0", "the button's layer");
   press("ArrowDown", ALT);
   await until(async () => /Words.*Go/s.test((await fetch(`${s.url}/a/${page.D.id}/files/project/A.dc.html`).then((r) => r.text()))), "the new order on the server");
@@ -118,4 +122,26 @@ test("the page list: arrows, its menu by key, Option+arrow moves a page, and goi
   press("Escape");
   assert.equal(list.hidden, true);
   assert.equal(at(), $("#page-button"));
+});
+
+test("the page button closes its open list, also when the press on it takes the focus there first", async () => {
+  const list = $("#page-list"), button = $("#page-button");
+  page.in(() => button.click());
+  assert.equal(list.hidden, false);
+  page.in(() => { list.querySelector("li").dispatchEvent({ type: "focusout", bubbles: true, relatedTarget: button, target: list.querySelector("li") }); button.click(); });
+  assert.equal(list.hidden, true);
+});
+
+test("after a click on a layer the keys are the design's: an arrow moves it, Escape lets it go and leaves the panel open", async () => {
+  page.in(() => { if (!$("#sp-tab-properties")) $("#panel-btn").click(); page.click($("#sp-tab-properties")); page.D.E.select([]); });
+  await until(() => tree()?.querySelector('[data-key="n:n1"]'), "the panel, open again");
+  page.document.body.classList.remove("by-keys");
+  page.in(() => { const r = tree().querySelector('[data-key="n:n1"]'); r.focus(); r.click(); });
+  await until(() => page.D.E.selection().join() === "n:n1", "the note selected");
+  const x = page.D.canvas.notes.n1.x;
+  press("ArrowRight");
+  assert.notEqual(page.D.canvas.notes.n1.x, x);
+  assert.equal(row(), "n:n1", "the list wasn't walked");
+  press("Escape");
+  assert.ok($(".sp-layers"), "the panel is still there");
 });

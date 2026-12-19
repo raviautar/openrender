@@ -103,3 +103,10 @@ test("every dialog the page makes has a name for a screen reader", () => {
   }
   assert.deepEqual(nameless, []);
 });
+
+test("a German, Nordic or Spanish keyboard has its minus where an American one has the slash: ⌘− only zooms out", () => {
+  const minus = { key: "-", code: "Slash", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false };
+  for (const kind of KINDS) assert.ok(!pressed(kind, minus).has("help"), kind);
+  assert.deepEqual([...pressed("design", minus)], ["zoomOut"]);
+  assert.ok(pressed("design", { ...minus, key: "/" }).has("help"));
+});

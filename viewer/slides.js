@@ -1493,6 +1493,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // Space and Return on a slide in the strip or the grid: that slide. (Return on the one shown goes into it: keyboard.js.)
   for (const box_ of [strip, grid]) box_.addEventListener("keydown", (e) => {
     if ((e.key !== " " && e.key !== "Enter") || mods(e) || !e.target.matches?.(".thumb")) return;
+    if (e.key === " " && !document.body.classList.contains("by-keys")) return;      // (clicked: Space pans)
     e.preventDefault();
     e.stopPropagation();
     e.target.click();
