@@ -20,6 +20,7 @@ import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
+import { pressed } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1608,31 +1609,26 @@ export function initBoardEdit(D) {
 
   document.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen() || composing(e)) return;
-    const key = e.key;
-    if (key === " " && !mod(e)) {
+    const key = e.key, is = pressed("whiteboard", e);       // (the list people see: keys.js)
+    if (is.has("pan")) {
       e.preventDefault();
       if (!E.space) { E.space = true; stage.classList.add("space"); }
       return;
     }
-    if (mod(e)) {
-      const k = key.toLowerCase();
-      if (k === "z" || (k === "y" && !IS_MAC)) {
-        e.preventDefault();
-        if (E.act || E.editing) return;
-        if (k === "y" || e.shiftKey) D.redo(); else D.undo();
-        return;
-      }
-      if (k === "c") { e.preventDefault(); copy(); return; }
-      if (k === "v") return;            // the paste event follows: pictures from the system, or our own clip
-      if (k === "d") { e.preventDefault(); duplicate(); return; }
-      if (k === "a") { e.preventDefault(); setSel(D.idsOnPage()); return; }
-      if (k === "g") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
-      if (e.code === "KeyL" && e.altKey) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
-      if (k === "l" && e.shiftKey) { e.preventDefault(); toggleLock(); return; }
+    if (is.has("undo") || is.has("redo")) {
+      e.preventDefault();
+      if (E.act || E.editing) return;
+      if (is.has("redo")) D.redo(); else D.undo();
       return;
     }
-    if (e.altKey) return;
-    if (key === "Escape") {
+    if (is.has("copy")) { e.preventDefault(); copy(); return; }
+    if (is.has("duplicate")) { e.preventDefault(); duplicate(); return; }
+    if (is.has("all")) { e.preventDefault(); setSel(D.idsOnPage()); return; }
+    if (is.has("group") || is.has("ungroup")) { e.preventDefault(); if (is.has("ungroup")) ungroup(); else group(); return; }
+    if (is.has("copyLink")) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
+    if (is.has("lock")) { e.preventDefault(); toggleLock(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;      // (⌘V: the paste event follows, with pictures from the system or our own clip)
+    if (key === "Escape" && (E.act || is.has("up"))) {
       if (E.act) { cancelAct(); return; }
       if (E.ghost) { cancelGhost(); return; }
       if (E.connectFrom) { E.connectFrom = null; stage.classList.remove("connecting"); return; }
@@ -1643,7 +1639,7 @@ export function initBoardEdit(D) {
       return;
     }
     if (key === "Enter" && E.ghost) { e.preventDefault(); makeGhost(); return; }
-    if (key === "Delete" || key === "Backspace") { e.preventDefault(); del(); return; }
+    if (is.has("delete")) { e.preventDefault(); del(); return; }
     if (key.startsWith("Arrow") && E.sel.size) {
       e.preventDefault();
       if (D.readOnly) return;
@@ -1661,9 +1657,8 @@ export function initBoardEdit(D) {
       startEdit(one, { replace: key });
       return;
     }
-    const tools = { v: "select", h: "hand", t: "text", f: "section", "#": "section", s: "sticky", p: "draw", r: "shape", l: "connector" };
-    const t = tools[key.toLowerCase()] || tools[key];
-    if (t && (!e.shiftKey || key === "#")) setTool(t);
+    const t = ["select", "hand", "text", "section", "sticky", "draw", "shape", "connector"].find((x) => is.has(x));
+    if (t) setTool(t);
   });
   document.addEventListener("keyup", (e) => { if (e.key === " ") { E.space = false; stage.classList.remove("space"); } });
   window.addEventListener("blur", () => { E.space = false; stage.classList.remove("space"); });
@@ -1873,5 +1868,9 @@ export function initBoardEdit(D) {
     cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
     selection: () => [...E.sel],
     select: (ids) => setSel(ids),
+    // For the keyboard (keyboard.js).
+    busy: () => !!E.act, typing: () => !!E.editing, offering: () => !!E.ghost,
+    editWords(id) { const it = item(id); if (D.readOnly || !it || it.locked || !(TEXTY.has(it.kind) || it.kind === "section" || it.kind === "connector")) return false; startEdit(id); return true; },
+    menuHere: (id, x, y) => openMenu(null, menuItems(id), { x, y, keys: true }),
   };
 }

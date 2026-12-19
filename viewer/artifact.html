@@ -37,7 +37,7 @@
   <button type="button" class="text-btn" id="chat-btn" aria-pressed="false" data-tip="Chat with your agent about this artifact" data-tip-pos="left" hidden><span class="ic" data-icon="sparkle"></span>Chat</button>
 </header>
 
-<div class="subbar">
+<div class="subbar" role="region" aria-label="Page bar">
   <div class="left">
     <div class="pages" id="pages" hidden>
       <button type="button" class="text-btn" id="page-button" aria-haspopup="listbox" aria-expanded="false" aria-label="Pages">
@@ -65,7 +65,7 @@
 
 <div id="zoom" hidden>
   <button type="button" id="zoom-button" aria-haspopup="menu" aria-expanded="false" aria-label="Zoom"><span id="zoom-value">100%</span><span class="ic" data-icon="down" data-size="12"></span></button>
-  <div id="zoom-menu" role="menu" hidden>
+  <div id="zoom-menu" role="menu" aria-label="Zoom" hidden>
     <button type="button" data-zoom="in" role="menuitem">Zoom in <kbd>⌘+</kbd></button>
     <button type="button" data-zoom="out" role="menuitem">Zoom out <kbd>⌘−</kbd></button>
     <button type="button" data-zoom="fit" role="menuitem">Fit artboards <kbd>⇧1</kbd></button>

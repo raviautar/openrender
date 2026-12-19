@@ -17,6 +17,9 @@ import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
 import { composing } from "./wb-refs.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
+import { initKeyboard } from "./keyboard.js";
+import { pressed } from "./keys.js";
+import { inRows } from "./walk.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");
@@ -65,6 +68,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   await sync.start();
   S.shown = S.data;
   E = initBoardEdit(api);
+  keyboard();
   bindUi();
   // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
   if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
@@ -73,6 +77,65 @@ export async function startWhiteboard(artifact, { user } = {}) {
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   fromHash(true);
+}
+
+// By keyboard (keyboard.js): Tab goes along the items in reading order, a group as one; Return goes into a group or the words.
+let KB = null;
+function keyboard() {
+  const WORDS = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Connector", stroke: "Drawing", image: "Picture", video: "Video", table: "Table", sticker: "Sticker", pagecard: "Page card" };
+  const sel = () => E.selection(), groupOf = (id) => { const g = S.shown.items[id]?.group; return g ? idsOnPage().filter((k) => S.shown.items[k].group === g) : [id]; };
+  const around = (ids) => {
+    const bs = ids.map((id) => itemBox(id)).filter(Boolean);
+    if (!bs.length) return null;
+    const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
+    return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+  };
+  const rows = (sets) => inRows(sets.map((ids) => ({ ids, b: around(ids) })).filter((u) => u.b), (u) => u.b);
+  const oneIn = () => sel().length === 1 && groupOf(sel()[0]).length > 1;
+  function level() {
+    if (oneIn()) { const items = rows(groupOf(sel()[0]).map((id) => [id])); return { items, at: items.findIndex((u) => u.ids[0] === sel()[0]), round: true }; }
+    const seen = new Set(), sets = [];
+    for (const id of idsOnPage()) if (!seen.has(id)) { const g = groupOf(id); for (const k of g) seen.add(k); sets.push(g); }
+    const items = rows(sets);
+    return { items, at: items.findIndex((u) => u.ids.some((id) => sel().includes(id))) };
+  }
+  const nameOf = (id) => {
+    const it = S.shown.items[id], words = String(it.text || it.title || it.label || it.alt || "").replace(/\s+/g, " ").trim();
+    return `${WORDS[it.kind] || "Item"}${words ? ` “${words.length > 60 ? words.slice(0, 59) + "…" : words}”` : ""}`;
+  };
+  function pick(u) {
+    const p = api.toScreen(u.b.x, u.b.y), W = stage.clientWidth, H = stage.clientHeight;
+    if (p.x < 0 || p.y < 0 || p.x + u.b.w * S.z > W || p.y + u.b.h * S.z > H) showItem(u.ids[0]);
+    E.select(u.ids);
+  }
+  KB = initKeyboard({
+    kind: "whiteboard", stage, level, pick,
+    off: () => E.busy() || document.body.classList.contains("vh-viewing"),
+    typing: () => E.typing() || E.offering(), holds: () => sel().length > 0,
+    into() {
+      const ids = sel();
+      if (!ids.length) { const u = level().items[0]; if (u) pick(u); return !!u; }
+      if (ids.length > 1) { if (groupOf(ids[0]).length !== ids.length) return false; pick(rows(ids.map((id) => [id]))[0]); return true; }
+      return E.editWords(ids[0]);
+    },
+    up() { if (!sel().length) return false; E.select(oneIn() ? groupOf(sel()[0]) : []); return true; },
+    menu() {
+      const b = around(sel()), r = stage.getBoundingClientRect(), p = b ? api.toScreen(b.x + b.w / 2, b.y + b.h / 2) : { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+      const at = (v, max) => Math.max(8, Math.min(max - 8, v));
+      E.menuHere(sel()[0] || null, r.left + at(p.x, stage.clientWidth), r.top + at(p.y, stage.clientHeight));
+    },
+    order() {},
+    comment() { const id = sel()[0]; if (!id || !hooks.comment) return false; hooks.comment("i:" + id); return true; },
+    tell() {
+      const ids = sel();
+      if (!ids.length) return null;
+      const l = level(), group = ids.length > 1 && groupOf(ids[0]).length === ids.length;
+      return { key: ids.join(), box: around(ids), name: ids.length > 1 ? (group ? `Group of ${ids.length}` : `${ids.length} selected`) : nameOf(ids[0]),
+        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: ids.every((id) => S.shown.items[id].locked) ? "locked" : "" };
+    },
+    quiet: () => E.busy() || E.typing(),
+  });
+  on("render", KB.speaker.update);
 }
 
 async function fetchBoard() {
@@ -452,6 +515,7 @@ function toggleZoomMenu(open) {
   open = open ?? m.hidden;
   m.hidden = !open;
   $("#zoom-button").setAttribute("aria-expanded", String(open));
+  if (open && $("#zoom-button").matches(":focus-visible")) m.querySelector("button")?.focus();
 }
 
 function bindUi() {
@@ -490,17 +554,15 @@ function bindUi() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !composing(e)) { togglePages(false); toggleZoomMenu(false); }
     if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog") || composing(e)) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); zoomTo(1); return; }     // 100%, as on designs
-    if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
-    if (mod && !e.altKey && (e.key === "-" || e.key === "_")) { e.preventDefault(); zoomTo(S.z / 1.25); return; }
-    if (mod || e.altKey) return;
-    if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
-    else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
-    else if (e.key === "PageDown" || e.key === "PageUp") {
+    const is = pressed("whiteboard", e);
+    if (is.has("zoom100")) { e.preventDefault(); zoomTo(1); }
+    else if (is.has("zoomIn")) { e.preventDefault(); zoomTo(S.z * 1.25); }
+    else if (is.has("zoomOut")) { e.preventDefault(); zoomTo(S.z / 1.25); }
+    else if (is.has("fit")) { e.preventDefault(); fit(); }
+    else if (is.has("nextPage") || is.has("prevPage")) {
       const pages = S.shown.pages;
-      const i = pages.findIndex((p) => p.id === S.pageId) + (e.key === "PageDown" ? 1 : -1);
-      if (pages[i]) go(pages[i].id);
+      const i = pages.findIndex((p) => p.id === S.pageId) + (is.has("nextPage") ? 1 : -1);
+      if (pages[i]) { e.preventDefault(); go(pages[i].id); }
     }
   });
 }

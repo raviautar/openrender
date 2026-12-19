@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
 //       onPanel(which), showVersion}
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, glide } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
@@ -784,7 +784,7 @@ export function initDocSide(ctx) {
       if (!sheet || !words) return;
       const st = ctx.stage, top = st.getBoundingClientRect().top, w = words.getBoundingClientRect(), free = sheet.getBoundingClientRect().top - 12;
       if (w.bottom <= free && w.top >= top) return;
-      st.scrollBy({ top: w.top - top - 24, behavior: "smooth" });
+      st.scrollBy({ top: w.top - top - 24, behavior: glide() });
     });
   }
 
@@ -795,7 +795,7 @@ export function initDocSide(ctx) {
     if (kind) showAboveSheet(cid);
     if (scroll) {
       const target = kind === "thread" ? E.root.querySelector(`.dm.cm[data-thread="${CSS.escape(cid)}"]`) : E.root.querySelector(`[data-sg="${CSS.escape(cid)}"]`);
-      target?.scrollIntoView({ block: "center", behavior: "smooth" });
+      target?.scrollIntoView({ block: "center", behavior: glide() });
       setTimeout(placeCards, 350);
     }
   }

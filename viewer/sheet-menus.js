@@ -456,6 +456,7 @@ export function createMenus(X) {
   function editOptions(start, done) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-options";
+    d.setAttribute("aria-label", "Dropdown options");
     let opts = start.map((o) => (typeof o === "string" ? { label: o, color: CHIP.gray } : { ...o }));
     const render = () => {
       d.innerHTML = `<h2>Dropdown options</h2><div class="sx-presets">${Object.keys(PRESETS).map((k) => `<button type="button" class="chipbtn" data-p="${esc(k)}">${esc(k)}</button>`).join("")}</div>
@@ -817,6 +818,7 @@ export function createMenus(X) {
     const shown = new Set(f.values || values);
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-filter";
+    d.setAttribute("aria-label", "Filter");
     const title = (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
     d.innerHTML = `<h2>Filter by ${esc(title)}</h2>
       <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-t="values" aria-selected="${!f.op}">Values</button><button type="button" role="tab" data-t="cond" aria-selected="${!!f.op}">Condition</button></div>
@@ -864,6 +866,7 @@ export function createMenus(X) {
     let by = [{ col: Math.max(g.c1, Math.min(g.c2, G.sel.c)), desc: false }];
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-sort";
+    d.setAttribute("aria-label", "Custom sort");
     const render = () => {
       d.innerHTML = `<h2>Custom sort</h2><div class="sx-sortrows">${by.map((s, i) => `<div class="sx-srow" data-i="${i}"><span class="k">${i ? "Then by" : "Sort by"}</span><select class="c">${cols.map((c) => `<option value="${c}" ${c === s.col ? "selected" : ""}>${esc(name(c))}</option>`).join("")}</select><select class="o"><option value="a" ${!s.desc ? "selected" : ""}>Smallest first</option><option value="d" ${s.desc ? "selected" : ""}>Largest first</option></select>${i ? `<button type="button" class="icon-btn" data-del="${i}" aria-label="Remove">${icon("x", 14)}</button>` : ""}</div>`).join("")}</div>
         ${by.length < cols.length ? `<button type="button" class="text-btn sx-addsort">${icon("plus", 14)}Add another column</button>` : ""}
@@ -905,6 +908,7 @@ export function createMenus(X) {
     const g = X.clip(sel());
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-cf";
+    d.setAttribute("aria-label", label.replace("…", ""));
     let fill = PALETTE[4][2];
     d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.</p>
       <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : "Number"}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>

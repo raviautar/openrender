@@ -90,7 +90,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #page-list li .padd { margin-right: 0; }
 #page-list li:hover .pmore, #page-list li .pmore[aria-expanded="true"], #page-list li:hover .padd,
 #page-list li:focus-within .pmore, #page-list li:focus-within .padd { visibility: visible; }
-#page-list li:focus-visible { background: var(--hover); outline: none; box-shadow: inset 0 0 0 2px var(--accent-soft); }
+#page-list li:focus-visible { background: var(--hover); outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 #page-list li .pname { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 #page-list li .pfold {
   flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -6px 0 -4px; padding: 0; border: 0; border-radius: 4px;
@@ -111,7 +111,11 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   position: fixed; inset: var(--bars-h) 0 0 0; overflow: hidden; outline: none;
   background: var(--stage); cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
+/* Its ring is inside it and over what is on it, and shows for someone who got there with Tab or F6. */
 #stage:focus-visible { box-shadow: none; }
+.by-keys #stage:focus-visible::after {
+  content: ""; position: absolute; inset: 0; z-index: 30; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none;
+}
 #stage.hand { cursor: grab; }
 #stage.panning { cursor: grabbing; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
@@ -218,7 +222,7 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 .board-label.tight .icon { display: none; }
 .board-label:hover .more, .board-label.selected .more, .board-label .more[aria-expanded="true"] { visibility: visible; }
 .board-label .lock { display: flex; color: var(--faint); }
-.board-label:hover, .board-label.selected { color: var(--accent); }
+.board-label:hover, .board-label.selected { color: var(--accent-hover); }
 .board-label.playing .name::after { content: " · playing, Esc to stop"; color: var(--accent); }
 .label-input {
   flex: 1 1 auto; min-width: 60px; height: 20px; padding: 0 4px; margin-left: -4px; border: 1px solid var(--accent); border-radius: 4px;
@@ -278,7 +282,8 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
   display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px;
   background: none; text-align: left; color: var(--ink); white-space: nowrap;
 }
-.pop.list button:hover, .pop.list button:focus-visible { background: var(--hover); box-shadow: none; }
+.pop.list button:hover, .pop.list button:focus-visible { background: var(--hover); }
+.pop.list button:focus-visible, #zoom-menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .pop.list .check { width: 14px; display: grid; place-items: center; color: var(--accent); }
 .pop.list .label { flex: 1; display: flex; align-items: center; gap: 8px; }
 .pop.list .label .num { margin-left: auto; padding-left: 14px; }
@@ -342,7 +347,7 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 }
 #zoom-button:hover { color: var(--ink); }
 #zoom-menu {
-  position: absolute; right: 0; bottom: 40px; width: 190px; padding: 5px; background: var(--surface);
+  position: absolute; right: 0; bottom: 40px; width: 190px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow: auto; padding: 5px; background: var(--surface);
   border-radius: 11px; box-shadow: var(--shadow-menu);
 }
 #zoom-menu button {
