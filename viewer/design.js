@@ -124,7 +124,7 @@ export async function startDesign(artifact) {
   api.inside = initInspect(api, { readOnly: S.readOnly });
   api.E = E;
   // After the editor's own (inspect.js): the words being typed in an artboard are in the queue by then.
-  if (save) bindSaveQueue(save.Q, { before: () => E.finishTyping(), draft: () => E.typedOps() });
+  if (save) bindSaveQueue(save.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
   if (!S.readOnly && !EXPORTING) restoreHistory().catch(() => {});
   bindUi();
   P = initPlay(api);

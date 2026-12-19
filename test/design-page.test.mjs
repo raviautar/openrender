@@ -15,6 +15,7 @@ const html = (a, b = "two") => `<!doctype html><html><body><p>${a}</p><p>keep</p
 const doc = globalThis.document;
 after(() => setTimeout(() => process.exit(), 50));
 const El = doc.createElement("div").constructor;
+globalThis.CSS ||= { escape: (t) => t };
 globalThis.SVGElement ||= class {};
 const box = { getBoundingClientRect: () => ({ width: 10, height: 10 }), childElementCount: 0 };
 for (const [k, get] of Object.entries({ firstElementChild() { return this.children[0] ?? null; }, lastElementChild() { return this.children.at(-1) ?? null; }, lastChild() { return this.childNodes.at(-1) ?? box; }, childElementCount() { return this.children.length; } })) if (!(k in El.prototype)) Object.defineProperty(El.prototype, k, { get });
@@ -77,4 +78,16 @@ test("words written in an artboard while the server is away are put together wit
   assert.equal(beside[1].title, "Home (yours)");
   assert.equal(await file(beside[0]), html("my words", "the agent's"));
   assert.equal(await file("b.dc.html"), html("no, theirs", "the agent's"));
+});
+
+test("a page name half typed when the page is closed is saved", async () => {
+  const first = (await there()).pages[0];
+  doc.querySelector("#page-button").dispatchEvent({ type: "click", target: doc.querySelector("#page-button"), stopPropagation() {}, preventDefault() {} });
+  const span = doc.querySelector("#page-list li .pname");
+  for (const fn of span._listeners?.get("dblclick") || []) fn({ type: "dblclick", target: span, preventDefault() {}, stopPropagation() {} });
+  const input = doc.querySelector("#page-list input");
+  assert.ok(input, "the name can be typed over");
+  input.value = "Checkout";
+  fire("pagehide");
+  await until(async () => (await there()).pages.find((p) => p.id === first.id).name === "Checkout");
 });
