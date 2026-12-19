@@ -2298,25 +2298,32 @@ function uniqueName(model, name) {
 const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// The block of data around a cell: grown while a row or column next to it holds something.
-// The last row of a block's data, leaving out rows at the bottom that sum up (or average, count...) the rows above:
-// a row with a formula over a range of two or more of the rows above, in the block's columns. A running total
-// (=C2+B3) is data, not a total. Sorting keeps total rows at the bottom; charts leave them out.
+// The last row of a block's data, leaving out rows at the bottom that sum up (or average, count...) the rows above: a row
+// with a formula over two or more of the rows above in its own column, or over another column when the row has no number of
+// its own. Data are: a running total (=C2+B3), and a range that goes along with the rows, so that the cell right above
+// has the same one a row higher, or ending a row higher (the average of the months before this one).
+// Sorting keeps total rows at the bottom; charts leave them out.
 export function lastDataRow(sheet, g, r1 = g.r1) {
+  const at = (r, c) => sheet.cells?.[addr(r, c)];
+  const over = (r, c) => { const f = at(r, c)?.f; if (!f) return []; try { return refsIn(f).filter((x) => !x.sheet && x.range.r2 > x.range.r1 && x.range.r1 >= r1 && x.range.r2 < r && x.range.c1 <= g.c2 && x.range.c2 >= g.c1).map((x) => x.range); } catch { return []; } };
+  const word = (r, c) => /^[=\s]*([A-Z.]*)/i.exec(at(r, c)?.f || "")[1].toUpperCase();
+  const along = (a, r, c) => word(r, c) === word(r - 1, c) && over(r - 1, c).some((b) => b.c1 === a.c1 && b.c2 === a.c2 && b.r2 === a.r2 - 1 && (b.r1 === a.r1 || b.r1 === a.r1 - 1));
   let r2 = g.r2;
   while (r2 > r1) {
-    let sums = false;
+    let sums = false, beside = false, typed = false;
     for (let c = g.c1; c <= g.c2 && !sums; c++) {
-      const f = sheet.cells?.[addr(r2, c)]?.f;
-      if (!f) continue;
-      try { sums = refsIn(f).some((x) => !x.sheet && x.range.r2 > x.range.r1 && x.range.r1 >= r1 && x.range.r2 <= r2 - 1 && x.range.c1 <= g.c2 && x.range.c2 >= g.c1); } catch {}
+      if (typeof at(r2, c)?.v === "number" && !at(r2, c).f) typed = true;
+      const xs = over(r2, c).filter((a) => !along(a, r2, c));
+      if (xs.some((a) => a.c1 <= c && a.c2 >= c)) sums = true;
+      else if (xs.length) beside = true;
     }
-    if (!sums) break;
+    if (!sums && !(beside && !typed)) break;
     r2--;
   }
   return r2;
 }
 
+// The block of data around a cell: grown while a row or column next to it holds something.
 export function regionAround(sheet, r, c) {
   const has = (rr, cc) => hasContent(sheet.cells[addr(rr, cc)]);
   const g = { r1: r, c1: c, r2: r, c2: c };
