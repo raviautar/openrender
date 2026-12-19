@@ -1021,7 +1021,7 @@ export async function startDash(A, ctx = {}) {
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
     if (src.kind === "sqlite") lines.push(`<div class="dx-kv"><span>File</span><code>${esc(src.file)}</code></div>`, `<div class="dx-code"><pre><code>${esc(src.query)}</code></pre></div>`);
-    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(src.artifact)}</a></div>`, src.sheet ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><code>${esc(src.range)}</code></div>` : "");
+    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(src.artifact)}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><code>${esc(src.range)}</code></div>` : "");
     if (src.kind === "store") lines.push(`<div class="dx-kv"><span>Path</span><code>${esc(src.path)}</code></div>`);
     const names = blanksOf(src);
     if (names.length) {

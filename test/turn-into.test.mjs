@@ -76,8 +76,12 @@ test("turn into design: an artboard per slide in rows at the deck's size, each a
   assert.deepEqual(files, ["Slide-1.dc.html", "Slide-2.dc.html", "Slide-3.dc.html", "Slide-4.dc.html", "Slide-5.dc.html"]);
   const b = (n) => canvas.boards[`Slide-${n}.dc.html`];
   assert.deepEqual([b(1).w, b(1).h], [1920, 1080]);
-  assert.deepEqual([b(1).x, b(1).y, b(2).x, b(4).x, b(5).x, b(5).y], [0, 0, 2000, 6000, 0, 1200]);
-  assert.deepEqual(files.map((f) => canvas.boards[f].title), ["Slide 1: Training plan", "Slide 2: Key points", "Slide 3: Weekly load", "Slide 4: The route", "Slide 5: Spare slide"]);
+  assert.deepEqual([b(1).x, b(1).y, b(2).x, b(4).x, b(5).x], [0, 0, 2000, 6000, 0]);
+  // Their speaker notes are stickies under them, so the second row starts further down.
+  const notes = Object.values(canvas.notes);
+  assert.ok(notes.some((n) => /long run is on Sunday/.test(n.text)));
+  assert.ok(notes.every((n) => n.y > 1080 && (n.y >= b(5).y || n.y < b(5).y - 120)) && b(5).y > 1200);
+  assert.deepEqual(files.map((f) => canvas.boards[f].title), ["Slide 1: Training plan", "Slide 2: Key points", "Slide 3: Weekly load", "Slide 4: The route", "Slide 5 (skipped): Spare slide"]);
   const root = srv.app.store.rootOf(r.id);
   const read = (n) => fs.readFileSync(path.join(root, "project", `Slide-${n}.dc.html`), "utf8");
   const words = ["Twelve weeks to a marathon", "Easy swim on Monday", "<td>35</td>", "The route", "Not shown anywhere"];
