@@ -122,3 +122,9 @@ for (const [type, k] of Object.entries(KINDS)) test(`${type}: one write more tha
   assert.equal(gone.length, 1);
   assert.ok(!fs.existsSync(path.join(dir, `${gone[0].id}.json`)));
 });
+
+test("a full history whose clock was set back once isn't thinned there first", () => {
+  const t0 = Date.parse("2026-03-01T09:00:00Z"), me = { name: "You", kind: "person" };
+  const list = [0, 300, 10, 11, 12].map((m) => ({ id: `v${m}`, at: new Date(t0 + m * 60000).toISOString(), author: me }));
+  assert.deepEqual(thin(list, 4, t0 + 9e7).map((v) => v.id), ["v11"]);
+});
