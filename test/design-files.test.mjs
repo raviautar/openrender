@@ -16,6 +16,7 @@ import { pptx } from "../lib/pptx.mjs";
 import { scaled, slideSize, notesFor } from "../lib/design-pptx.mjs";
 import { pixels, writePng, cutOut } from "../lib/png.mjs";
 import { exportUrl, saveAs, downloaded } from "../mcp/file-tools.mjs";
+import { asImported, diskName } from "../lib/design-out.mjs";
 import { findBrowser } from "../lib/thumbs.mjs";
 
 async function startServer(opts = {}) {
@@ -114,6 +115,74 @@ test("a board can't pull another render's or the server's files into its export"
     const { data } = opened(r.buf.toString("utf8"));
     assert.equal(data.table.filter((e) => typeof e === "string").length, 0);
     assert.ok(r.left.length > 0);
+  } finally { await s.close(); }
+});
+
+test("an export follows no link out, takes no guessed name, and finds a copied board's picture by its hash", async () => {
+  const s = await startServer({ webFetch: web, browser: null });
+  try {
+    const other = (await s.call("POST", "/api/artifacts", { type: "design", title: "Other" })).body;
+    const put = (id, rel, body) => fetch(`${s.base}/api/artifacts/${id}/files/${rel}`, { method: "PUT", body });
+    const hash = crypto.createHash("sha256").update(PNG).digest("hex").slice(0, 32), secret = "ab".repeat(16);
+    await put(other.id, "assets/logo.png", PNG);
+    await put(other.id, `assets/${hash}.png`, PNG);
+    const d = (await s.call("POST", "/api/artifacts", { type: "design", title: "Mine" })).body;
+    await put(d.id, "assets/own.png", PNG);
+    fs.writeFileSync(path.join(s.dataDir, "outside.png"), "SECRET-OUTSIDE");
+    fs.symlinkSync(path.join(s.dataDir, "outside.png"), path.join(s.dataDir, "artifacts", d.id, "assets", `${secret}.png`));
+    const make = (file, inner) => ({ op: "board.add", file, entry: { x: 0, y: 0, w: 100, h: 100 }, html: board(inner) });
+    await s.call("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [make("Link.dc.html", `<img src="/_blob/${secret}"><img src="../assets/${secret}.png">`), make("Guess.dc.html", '<img src="/_blob/logo">'), make("Copied.dc.html", `<img src="../assets/${hash}.png">`), make("Own.dc.html", '<img src="/_blob/own">')] });
+    const r = await file(s, `/api/artifacts/${d.id}/export?format=html`), html = r.buf.toString("utf8"), { doc } = opened(html);
+    const b64 = Buffer.from("SECRET-OUTSIDE").toString("base64").slice(0, 16);
+    assert.ok(!html.includes(b64) && !html.includes("SECRET-OUTSIDE"));
+    const z = await file(s, `/api/artifacts/${d.id}/export?format=source`);
+    for (const f of readZip(z.buf)) assert.ok(!f.data.includes("SECRET-OUTSIDE"), f.name);
+    assert.ok(!doc("Guess.dc.html").includes("data:image/png"), "a guessed name finds nothing");
+    assert.ok(doc("Copied.dc.html").includes("data:image/png"), "a copied board keeps its picture");
+    assert.ok(doc("Own.dc.html").includes("data:image/png"), "its own, by name");
+  } finally { await s.close(); }
+});
+
+test("stylesheets that import each other end, and an @import keeps its layer, supports and media", async () => {
+  const s = await startServer({ webFetch: web, browser: null });
+  try {
+    const d = (await s.call("POST", "/api/artifacts", { type: "design", title: "x".repeat(119) + "😀 y" })).body;
+    const put = (rel, body) => fetch(`${s.base}/api/artifacts/${d.id}/files/${rel}`, { method: "PUT", body });
+    await put("project/a.css", '@import "b.css"; .a{color:red}');
+    await put("project/b.css", '@import "a.css"; .b{color:blue}');
+    await s.call("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { x: 0, y: 0, w: 100, h: 100 }, html: board("<p>hi</p>", "", '<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css">') }] });
+    const r = await file(s, `/api/artifacts/${d.id}/export?format=html`);
+    assert.equal(r.status, 200, r.buf.toString("utf8").slice(0, 200));
+    const doc = opened(r.buf.toString("utf8")).doc("A.dc.html");
+    assert.ok(doc.includes(".a{color:red}") && doc.includes(".b{color:blue}"));
+    assert.equal(r.name, "x".repeat(119) + "😀.html", "an emoji isn't cut in half");
+  } finally { await s.close(); }
+  assert.equal(asImported("S", ""), "S");
+  assert.equal(asImported("S", "print"), "@media print {\nS\n}");
+  assert.equal(asImported("S", "layer(base)"), "@layer base {\nS\n}");
+  assert.equal(asImported("S", "layer supports(not (display: grid)) screen and (min-width: 1px)"), "@layer  {\n@supports (not (display: grid)) {\n@media screen and (min-width: 1px) {\nS\n}\n}\n}");
+  assert.doesNotThrow(() => encodeURIComponent(diskName("\ud83d alone")));
+});
+
+test("an import leaves plain words alone, and one that fails takes its design system away again", async () => {
+  const s = await startServer({ browser: null });
+  try {
+    const mine = (await s.call("POST", "/api/artifacts", { type: "design", title: "Mine" })).body;
+    for (const n of ["logo", "1"]) await fetch(`${s.base}/api/artifacts/${mine.id}/files/assets/${n}.png`, { method: "PUT", body: PNG });
+    const canvas = { pages: [{ id: "p1", name: "P" }], boards: { "A.dc.html": { page: "p1", x: 1, y: 11, w: 100, h: 100 } }, notes: {} };
+    const html = board('<p class="logo">Our logo, 1 of 1</p><img src="../assets/logo.png">');
+    const send = async (more) => { const r = await fetch(`${s.base}/api/artifacts/import`, { method: "POST", body: zip([{ name: "project/canvas.json", data: JSON.stringify(canvas) }, { name: "project/A.dc.html", data: html }, ...more]) }); return { status: r.status, body: await r.json() }; };
+    const r = await send([{ name: "assets/logo.png", data: "other" }, { name: "assets/1.png", data: "other" }]);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await file(s, `/a/${r.body.id}/files/project/A.dc.html`)).buf.toString("utf8"), html);
+    assert.equal((await file(s, `/a/${r.body.id}/files/assets/logo.png`)).buf.toString("utf8"), "other");
+    const list = async () => (await s.call("GET", "/api/artifacts")).body;
+    const before = JSON.stringify(await list()).length;
+    // A file where a folder has to be: the writing fails after the design system was made.
+    const bad = await send([{ name: "openrender.json", data: JSON.stringify({ type: "design", designSystem: { id: "gone1", title: "Brand" } }) }, { name: "design-system.zip", data: zip([{ name: "README.md", data: "# Brand" }]) }, { name: "assets/x", data: "a" }, { name: "assets/x/y.png", data: "b" }]);
+    assert.equal(bad.status, 400);
+    assert.ok(!JSON.stringify(bad.body).includes(s.dataDir));
+    assert.equal(JSON.stringify(await list()).length, before, "nothing left behind");
   } finally { await s.close(); }
 });
 

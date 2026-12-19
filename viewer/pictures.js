@@ -191,7 +191,8 @@ export function initPictures(D, { boardAt, select }) {
     const box = b ? { x: r.left + p.x, y: r.top + p.y, w: b.w * D.z, h: b.h * D.z } : { x: r.left + 6, y: r.top + 6, w: r.width - 12, h: r.height - 12 };
     Object.assign(mark.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
   }
-  const onStage = (e) => D.stage.contains(e.target);
+  const old = () => document.body.classList.contains("vh-viewing");      // an old version over the design: hands off it
+  const onStage = (e) => !old() && D.stage.contains(e.target);
   document.addEventListener("dragover", (e) => {
     if (e.defaultPrevented || !holds(e)) return;
     e.preventDefault();                 // a file dropped beside the design must not replace the page
@@ -223,7 +224,7 @@ export function initPictures(D, { boardAt, select }) {
     return true;
   }
   document.addEventListener("paste", (e) => {
-    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || D.play?.file) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || D.play?.file || old()) return;
     paste(e);
   }, true);
 

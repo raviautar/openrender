@@ -17,7 +17,7 @@ import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
-import { claimClipboard } from "./pictures.js";
+import { claimClipboard, initPictures } from "./pictures.js";
 
 
 const $ = (s) => document.querySelector(s);
@@ -1931,7 +1931,7 @@ export function initEdit(D) {
       + '<span class="sep" aria-hidden="true"></span>'
       + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar);
-    if (D.pictures) bar.querySelector('[data-tool="sticky"]').after(D.pictures.button());
+    if (D.pictures) { const s = bar.querySelector('[data-tool="sticky"]'); s.parentNode.insertBefore(D.pictures.button(), s.nextSibling); }
     bar.hidden = false;
     bar.classList.add("design-tools");
     for (const b of bar.querySelectorAll("[data-tool]")) {
@@ -1983,7 +1983,7 @@ export function initEdit(D) {
     stage.classList.toggle("hand", t === "hand");
   }
 
-  D.pictures = D.exporting ? null : D.makePictures({ boardAt, select: setSel });
+  D.pictures = D.exporting ? null : initPictures(D, { boardAt, select: setSel });
   buildToolbar();
 
   return {

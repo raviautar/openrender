@@ -25,7 +25,6 @@ import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
-import { initPictures } from "./pictures.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
 import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
@@ -1665,7 +1664,6 @@ const api = {
   get id() { return S.a.id; },
   get boardDir() { return S.boardDir; },
   exporting: EXPORTING,
-  makePictures: (more) => initPictures(api, more),
   addPicture: () => api.pictures?.replaceSelected(),
 };
 export const editorApi = api;
