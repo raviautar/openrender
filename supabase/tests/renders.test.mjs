@@ -428,6 +428,61 @@ test("hosted: Your renders shows each render's card, worked out when it changes 
   await fresh.close();
 });
 
+test("hosted: a design's or a whiteboard's missing card comes from its boards' file alone, the same card; one that can't be read waits an hour and holds up no other", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h25a") });
+  const ctx = { supabase: A.client, user: A.user };
+  const design = await one.create(A.client, A.user, { kind: "design", title: "Picked" });
+  const ops = [
+    { op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title: "Home" }, html: "<h1>Home</h1>\n" },
+    { op: "board.add", file: "Two.dc.html", entry: { page: "p1", x: 500, y: 0, w: 640.4, h: 480.6, title: "Two" }, html: "<h1>Two</h1>\n" },
+    { op: "note.add", note: { text: "Hello", x: 0, y: 400, w: 200, h: 200 } },
+  ];
+  const drew = await one.handle(req("POST", `/api/artifacts/${design.id}/canvas/ops`, { ops }), ctx);
+  assert.equal(drew.status, 200, drew.body.toString());
+  const picked = await one.handle(req("PATCH", `/api/artifacts/${design.id}`, { thumbnail: "Two.dc.html" }), ctx);
+  assert.ok(picked.status < 300, picked.body.toString());
+  const board = await one.create(A.client, A.user, { kind: "whiteboard", title: "Wall" });
+  const items = [{ op: "item.add", id: "s1", item: { kind: "sticky", text: "One", x: 10, y: 10, w: 120, h: 120 } }, { op: "item.add", id: "s2", item: { kind: "sticky", text: "Two", x: 300, y: 40, w: 120, h: 120 } }];
+  const stuck = await one.handle(req("POST", `/api/artifacts/${board.id}/board/ops`, { ops: items }), ctx);
+  assert.equal(stuck.status, 200, stuck.body.toString());
+  const doc = await one.create(A.client, A.user, { kind: "doc", title: "Words" });
+  // The cards the person's app made on the writes are the ones to match.
+  const cardsNow = async () => Object.fromEntries((await A.client.from("renders").select("id, card").in("id", [design.id, board.id, doc.id])).data.map((r) => [r.id, r.card]));
+  const made = await cardsNow();
+  assert.equal(made[design.id]?.thumbnail?.board, "Two.dc.html", JSON.stringify(made[design.id]));
+  assert.ok(made[board.id]?.preview, JSON.stringify(made[board.id]));
+  await admin.from("renders").update({ card: null }).in("id", [design.id, board.id, doc.id]);
+  // A fresh instance: the design's and the whiteboard's rows are never read whole, and nothing is loaded for them.
+  const reads = [];
+  const watched = Object.create(A.client, { from: { value: (t) => new Proxy(A.client.from(t), { get: (q, k) => (k === "select" ? (c, ...a) => { reads.push(c); return q.select(c, ...a); } : typeof q[k] === "function" ? q[k].bind(q) : q[k]) }) } });
+  const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h25b") });
+  await fresh.list(watched, A.user);
+  const again = await cardsNow();
+  assert.deepEqual(again[design.id], made[design.id], "the design's card, its chosen board included");
+  assert.deepEqual(again[board.id], made[board.id], "the whiteboard's card");
+  assert.ok(again[doc.id]?.preview?.doc, "a doc's from its app, as before");
+  assert.equal(reads.filter((c) => /\bcontent\b(?!->)/.test(c)).length, 1, `only the doc's row is read whole: ${reads.join(" | ")}`);
+  // A card whose read fails: the others are made all the same, the list answers, and the next visit doesn't try it again.
+  await admin.from("renders").update({ card: null }).in("id", [design.id, board.id]);
+  let tries = 0;
+  const flaky = Object.create(A.client, { from: { value: (t) => new Proxy(A.client.from(t), { get: (q, k) => (k === "select" ? (c, ...a) => {
+    if (/content->files/.test(c)) { const b = q.select(c, ...a); return new Proxy(b, { get: (x, kk) => (kk === "eq" ? (col, v) => (v === design.id ? (tries++, { eq: () => ({ is: () => ({ maybeSingle: async () => ({ data: null, error: { message: "canceling statement due to statement timeout" } }) }) }) }) : x.eq(col, v)) : typeof x[kk] === "function" ? x[kk].bind(x) : x[kk]) }); }
+    return q.select(c, ...a);
+  } : typeof q[k] === "function" ? q[k].bind(q) : q[k]) }) } });
+  const third = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h25c") }), quiet = console.error, said = [];
+  console.error = (...a) => said.push(a.join(" "));
+  try {
+    const listed = await third.list(flaky, A.user);
+    assert.ok(listed.some((r) => r.id === design.id), "the list answers");
+    assert.deepEqual((await cardsNow())[board.id], made[board.id], "the other card is made");
+    await third.list(flaky, A.user);
+    assert.equal(tries, 1, "not tried again on the next visit");
+    assert.equal(said.filter((x) => /card/.test(x)).length, 1, said.join("\n"));
+  } finally { console.error = quiet; }
+  for (const id of [design.id, board.id, doc.id]) await one.purge(A.client, A.user, id);
+  for (const h of [one, fresh, third]) await h.close();
+});
+
 test("hosted, with a browser: a board exports as a PNG and a doc as a PDF", { skip: !browser && "no Chrome or Chromium here" }, async () => {
   const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h10"), browser });
   const ctx = { supabase: A.client, user: A.user };

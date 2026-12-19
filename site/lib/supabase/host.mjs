@@ -44,6 +44,10 @@ const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   
 const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
 const CARD_MAX = 60 * 1024;            // the database refuses a card past 64 KB
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
+const CARD_FILL = 8;                   // missing cards worked out on one visit, at most
+const CARD_AGAIN_MS = 60 * 60 * 1000;  // a card that couldn't be made is tried again after this
+// The file a card of these kinds is drawn from (lib/store.mjs preview).
+const INDEX_OF = { design: "project/canvas.json", whiteboard: "whiteboard.json" };
 const BATCHES = ".batches.json";       // which edits are in (lib/batches.mjs)
 const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -353,6 +357,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
   let searchMod = null;
+  let storeMod = null;
+  const loadStore = async () => (storeMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href));
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
   const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot });
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
@@ -944,23 +950,65 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
   }
 
-  // Cards not worked out yet (renders made before cards, or brought in by the import): a few at a time, within a few
-  // seconds, so the list never waits long; the rest come on a later visit.
+  // Cards not worked out yet (renders made before cards, or brought in by the import): one at a time, within a few
+  // seconds, so the list never waits long; the rest come on a later visit. A design's or a whiteboard's card is worked
+  // out from its one file that holds the boards (cardFromIndex): a big design's row is megabytes, and reading it whole,
+  // with all its pictures, for a card took the database past its time limit. One whose card couldn't be made is left
+  // alone for CARD_AGAIN_MS, so it doesn't hold up and fail every visit.
+  const cardFailed = new Map();       // "<user>/<render>" -> when to try again
   async function fillCards(supabase, user, rows) {
+    const now = Date.now();
+    for (const [k, at] of cardFailed) if (at < now) cardFailed.delete(k);
+    rows = rows.filter((r) => !cardFailed.has(`${user.id}/${r.id}`));
     if (!rows.length) return;
-    const p = await personOf(user);
-    const until = Date.now() + CARD_BUDGET_MS;
-    await Promise.all(rows.slice(0, 8).map((r) => serial(`${user.id}/${r.id}`, async () => {
+    const until = now + CARD_BUDGET_MS;
+    let p = null;
+    for (const r of rows.slice(0, CARD_FILL)) {
       if (Date.now() > until) return;
       try {
-        if (!(await ensureLoaded(supabase, user, p, r.id, { full: false }))) return;
-        const card = await cardOf(p, r.id);
-        if (!card) return;
+        let card = INDEX_OF[r.kind] ? await cardFromIndex(supabase, user, r) : undefined;
+        if (card === undefined) {
+          p ||= await personOf(user);
+          card = await serial(`${user.id}/${r.id}`, async () => ((await ensureLoaded(supabase, user, p, r.id, { full: false })) ? cardOf(p, r.id) : null));
+        }
+        if (!card) continue;
         r.card = card;
         const { error } = await supabase.from("renders").update({ card }).eq("id", r.id);
-        if (error) console.error("renders: card", error.message);
-      } catch (e) { console.error("renders: card", e.message); }
-    })));
+        if (error) throw new Error(error.message);
+      } catch (e) {
+        cardFailed.set(`${user.id}/${r.id}`, Date.now() + CARD_AGAIN_MS);
+        console.error(`renders: card of ${r.id}`, e.message);
+      }
+    }
+  }
+
+  // A design's or a whiteboard's card from artifact.json and the file with its boards, read on their own out of the row
+  // (the rest of a big design isn't moved): the preview lib/store.mjs draws, and the board chosen as its picture, as
+  // lib/http.mjs gives them in the list. undefined: not one of these (an older design that names another index file),
+  // and the app works it out.
+  async function cardFromIndex(supabase, user, r) {
+    const want = INDEX_OF[r.kind];
+    const { data, error } = await supabase.from("renders").select(`id, meta:content->files->>"artifact.json", index:content->files->>"${want}"`).eq("id", r.id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    if (error) throw new HostError(502, `could not read the render: ${error.message}`);
+    if (!data) return null;
+    let meta = {}, index = {};
+    try { meta = JSON.parse(data.meta || "{}") || {}; } catch {}
+    if (r.kind === "design" && typeof meta.index === "string" && meta.index !== want) return undefined;
+    try { index = JSON.parse(data.index || "{}") || {}; } catch {}
+    const { computePreview, boardAsCanvas } = await loadStore();
+    const card = { v: CARD_V, preview: r.kind === "design" ? computePreview(index) : computePreview(boardAsCanvas(index)), thumbnail: null };
+    const file = r.kind === "design" && typeof meta.thumbnail === "string" ? meta.thumbnail : null, b = file && index.boards?.[file];
+    if (b) card.thumbnail = { board: file, w: Math.round(b.w), h: Math.round(b.h), src: `/a/${encodeURIComponent(r.id)}/files/${("project/" + file).split("/").map(encodeURIComponent).join("/")}` };
+    return fitCard(card);
+  }
+  // A very busy drawing: every other mark until it fits, rather than no picture.
+  function fitCard(card) {
+    while (card.preview && jsonbSize(card) > CARD_MAX) {
+      const long = Object.entries(card.preview).filter(([, v]) => Array.isArray(v) && v.length > 1);
+      if (!long.length) { card.preview = null; break; }
+      card.preview = { ...card.preview, ...Object.fromEntries(long.map(([k, v]) => [k, v.filter((_, i) => i % 2 === 0)])) };
+    }
+    return card;
   }
 
   async function purgeOld(supabase, user) {
@@ -1047,13 +1095,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
-    // A very busy drawing: every other mark until it fits, rather than no picture.
-    while (card.preview && jsonbSize(card) > CARD_MAX) {
-      const long = Object.entries(card.preview).filter(([, v]) => Array.isArray(v) && v.length > 1);
-      if (!long.length) { card.preview = null; break; }
-      card.preview = { ...card.preview, ...Object.fromEntries(long.map(([k, v]) => [k, v.filter((_, i) => i % 2 === 0)])) };
-    }
-    return card;
+    return fitCard(card);
   }
 
   // Saves a render's card; a database without the column (migration 20261218170000) just has no cards.
