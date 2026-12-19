@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { startServer } from "./helpers.mjs";
+import { startServer, ageLastVersion } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { plainOf } from "../viewer/doc-md.js";
 
@@ -494,4 +494,15 @@ test("a comment or a reply on its way when the page goes is a draft again, unles
     page.side.state.draft = null;
     page.side.state.replies.delete(t0.id);
   }
+});
+
+test("the version list says what each version changed", async () => {
+  const D = await make("One.\n\nTwo.\n", "Notes.\n");
+  ageLastVersion(S.dataDir, D.id, "doc/.history");
+  await api("PUT", `${D.base}/tabs/t2`, { markdown: "Notes, more.\n\nNew.\n" });
+  ageLastVersion(S.dataDir, D.id, "doc/.history");
+  await api("POST", `${D.base}/tabs`, { title: "Later" });
+  const d = await open(D);
+  await d.page.openHistory();
+  assert.deepEqual(document.querySelectorAll(".dp-item.ver .ver-what").map((x) => x.textContent), ["tab “Later” added", "1 line changed · 1 line added, in Tab 2", "1 line added, in Tab 2", "First version"]);
 });
