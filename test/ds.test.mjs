@@ -160,6 +160,51 @@ test("caps: past them entries stay in the file, listed, not compiled", () => {
   assert.equal(bad.drops[0].family, "tokens.json");
 });
 
+// ---------- values a browser takes
+
+test("a colour comes out in a form a browser reads, or drops with why", () => {
+  for (const [v, css] of [
+    ["oklch(0.7, 0.1, 200)", "oklch(0.7 0.1 200)"], ["lab(50, 20, 30)", "lab(50 20 30)"], ["hsl(210, 50, 40)", "hsl(210 50% 40%)"], ["rgb(20%, 30, 40)", "rgb(20% 30 40)"],
+    ["rgb(31 95 168 0.5)", "rgb(31 95 168 / 0.5)"], ["color(srgb, 1, 0, 0)", "color(srgb 1 0 0)"],
+    // these are right as they are
+    ["rgba(0,0,0,.2)", "rgba(0,0,0,.2)"], ["hsl(210, 50%, 40%)", "hsl(210, 50%, 40%)"], ["rgb(31 95 168/50%)", "rgb(31 95 168/50%)"], ["oklch(0.7 0.1 0.5turn)", "oklch(0.7 0.1 0.5turn)"],
+  ]) {
+    assert.equal(checkColor(v).css, css);
+    assert.deepEqual(toRgb(css), toRgb(v), `${v} is the same colour as before`);
+  }
+  assert.match(checkColor("rgb(10deg 20 30)").reason, /10deg is an angle/);
+  assert.match(checkColor("oklch(0.7 0.1 20%)").reason, /a hue is a number or an angle/);
+});
+
+test("a font's name that needs quotes gets them; a style's weight is one number; sizes aren't below zero", () => {
+  const m = parseTokens({
+    type: {
+      families: { sans: "Source Sans 3, sans-serif", own: "Inter,sans-serif", end: "Inter, serif,", half: "\"A\" B, serif" },
+      groups: [{ name: "Text", family: "sans", styles: [{ name: "body", fontSize: 15, fontWeight: "300 800", lineHeight: "-4px" }, { name: "neg", fontSize: -4 }] }],
+    },
+    radius: { tokens: [{ name: "r", value: -2 }] }, spacing: { tokens: [{ name: "pull", value: -2 }] },
+  });
+  assert.deepEqual(m.type.families, { sans: "\"Source Sans 3\", sans-serif", own: "Inter,sans-serif", end: "Inter, serif" });
+  assert.match(reasons(m, "type", "half")[0], /in quotes as a whole/);
+  assert.match(compileCss(m), /--font-sans: "Source Sans 3", sans-serif;/);
+  assert.match(reasons(m, "type", "body").join(" | "), /lineHeight: less than zero.*fontWeight: a style's weight is one number/);
+  assert.match(compileCss(m), /\.body \{ font-family: var\(--font-sans\); font-size: 15px; \}/);
+  assert.match(reasons(m, "type", "neg")[0], /less than zero/);
+  assert.match(reasons(m, "radius", "r")[0], /less than zero/);
+  assert.deepEqual(m.spacing.map((t) => t.css), ["-2px"], "a space may pull");
+});
+
+test("a shadow a browser draws, or why not", () => {
+  const of = (value) => { const m = parseTokens({ shadow: { tokens: [{ name: "s", value }] } }); return m.shadow.tokens[0]?.values.light ?? reasons(m, "shadow", "s")[0]; };
+  for (const same of ["none", "0 1px 2px rgba(0,0,0,.12)", "inset 0 0 0 1px #ffffff1a", "0px 1px 2px 0px rgba(16, 24, 40, 0.05), 0 4px 8px rgb(0 0 0 / 10%)"]) assert.equal(of(same), same);
+  assert.equal(of("0 4 12 rgba(0,0,0,.2)"), "0 4px 12px rgba(0,0,0,.2)");
+  assert.equal(of("0 1px 2px oklch(0.7, 0.1, 200),"), "0 1px 2px oklch(0.7 0.1 200)");
+  for (const bad of ["inset", "4px", "0 1px 2px 3px 4px #000", "0 1px #000 2px"]) assert.match(of(bad), /two to four lengths/, bad);
+  assert.match(of("none none"), /not part of a shadow/);
+  assert.match(of("0 1px -2px #000"), /blur/);
+  assert.match(of("0 10% 2px #000"), /not %/);
+});
+
 // ---------- tokens.css
 
 test("tokens.css as compiled: first theme on :root, later themes override and re-declare aliases, scales, styles, faces", () => {

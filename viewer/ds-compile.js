@@ -44,7 +44,12 @@ const FUNC = /^(rgba?|hsla?|oklch|oklab|lab|lch|color)\(\s*([^()]*)\)$/i;
 const ARG = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|deg|grad|rad|turn)?|none)$/i;
 const SPACES = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz", "xyz-d50", "xyz-d65"];
 
-// A colour value as the grammar takes it: {css} or {reason}.
+// The commas form browsers know from before, rgb(1, 2, 3) and hsl(210, 50%, 40%): numbers and percentages don't mix.
+const COMMAS = /^(?:rgba?\((?:[\d.+-]+\s*,\s*){2}[\d.+-]+|rgba?\((?:[\d.+-]+%\s*,\s*){2}[\d.+-]+%|hsla?\([\d.+-]+(?:deg|grad|rad|turn)?\s*,\s*[\d.+-]+%\s*,\s*[\d.+-]+%)\s*(?:,\s*[\d.+-]+%?\s*)?\)$/i;
+const HUE_AT = { hsl: 0, hsla: 0, lch: 2, oklch: 2 };
+
+// A colour value as the grammar takes it: {css} or {reason}. css is what a browser reads: oklch(0.7, 0.1, 200), whose
+// meaning is plain though no browser takes it, comes out as oklch(0.7 0.1 200).
 export function checkColor(v) {
   if (typeof v !== "string") return { reason: "a colour is text, like #1f5fa8" };
   const s = v.trim();
@@ -56,13 +61,21 @@ export function checkColor(v) {
   const m = FUNC.exec(s);
   if (!m) return { reason: /^[a-z]+$/i.test(s) ? `a named colour (${s}) is not allowed: use hex or rgb()` : `not a colour: ${s.slice(0, 40)}` };
   const fn = m[1].toLowerCase();
-  let parts = m[2].trim().split(/[\s,/]+/).filter(Boolean);
+  let parts = m[2].trim().split(/[\s,/]+/).filter(Boolean), space = "";
   if (fn === "color") {
+    space = `${(parts[0] || "").toLowerCase()} `;
     if (!SPACES.includes((parts[0] || "").toLowerCase())) return { reason: `color() takes a colour space (${SPACES.join(", ")})` };
     parts = parts.slice(1);
   }
   if (parts.length < 3 || parts.length > 4 || !parts.every((p) => ARG.test(p))) return { reason: `${fn}() takes three numbers and an alpha, plain numbers only` };
-  return { css: s.replace(/\s+/g, " ") };
+  const turned = parts.findIndex((p, i) => /[a-z]$/i.test(p) && !/^none$/i.test(p) && i !== HUE_AT[fn]);
+  if (turned >= 0) return { reason: `${parts[turned]} is an angle, and only a hue is one` };
+  if (/%$/.test(parts[HUE_AT[fn]] || "")) return { reason: "a hue is a number or an angle, not a percentage" };
+  if (COMMAS.test(s)) return { css: s.replace(/\s+/g, " ") };
+  const [a, b, c, alpha] = parts.map((p, i) => (/^hsl/.test(fn) && (i === 1 || i === 2) && !/%$|none/i.test(p) ? `${p}%` : p));
+  const css = `${m[1]}(${space}${a} ${b} ${c}${alpha != null ? ` / ${alpha}` : ""})`;
+  const same = (x) => x.toLowerCase().replace(/\s*\/\s*/g, "/").replace(/\(\s+|\s+(?=\))/g, (w) => w.trim()).replace(/\s+/g, " ");
+  return { css: same(css) === same(s) ? s.replace(/\s+/g, " ") : css };
 }
 
 const num = (p, scale = 1) => { if (/^none$/i.test(p)) return 0; const n = parseFloat(p); return /%$/.test(p) ? (n / 100) * scale : n; };
@@ -167,10 +180,15 @@ export function checkLength(v) {
   if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) return { css: `${parseFloat(s)}px`, n: parseFloat(s) };
   return { reason: `not a length: ${s.slice(0, 30)} (12px, 0.75rem, 1em, 50% or 0)` };
 }
+// A length that can't be below zero: a font's size, a line's height, a corner.
+function checkSize(v) {
+  const r = checkLength(v);
+  return r.css && parseFloat(r.css) < 0 ? { reason: `less than zero: ${r.css}` } : r;
+}
 function checkLineHeight(v) {
   const n = typeof v === "number" ? v : typeof v === "string" && /^(?:\d+\.?\d*|\.\d+)$/.test(v.trim()) ? parseFloat(v) : null;
   if (n != null) return n < 10 && n >= 0 ? { css: String(n) } : n >= 10 ? { css: `${n}px` } : { reason: "a line height is a length or a unitless number under 10 (1.4)" };
-  return checkLength(v);
+  return checkSize(v);
 }
 function checkWeight(v) {
   if (v === "normal") return { css: "400" };
@@ -183,6 +201,8 @@ function checkWeight(v) {
   }
   return { reason: "a weight is 1 to 1000, \"300 800\", normal or bold" };
 }
+// A style's weight is one number; only a font file holds a range of them.
+const checkStyleWeight = (v) => { const r = checkWeight(v); return / /.test(r.css || "") ? { reason: "a style's weight is one number; a range like \"300 800\" is for a font file" } : r; };
 function balanced(s) {
   let d = 0, q = null;
   for (const c of s) {
@@ -199,7 +219,16 @@ export function checkStack(v) {
   if (s.length > 200) return { reason: "a font stack is at most 200 characters" };
   if (/[;{}<>\\()]/.test(s)) return { reason: "a font stack has no ; { } < > \\ ( )" };
   if (!balanced(s)) return { reason: "a font stack's quotes don't balance" };
-  return { css: s };
+  // A name with a word that starts with a digit (Source Sans 3) or holds a sign is only a name in quotes.
+  const names = s.match(/(?:"[^"]*"|'[^']*'|[^,"'])+/g) || [];
+  const css = [];
+  for (const n of names.map((x) => x.trim()).filter(Boolean)) {
+    if (/^(?:"[^"]+"|'[^']+')$/.test(n)) css.push(n);
+    else if (/["']/.test(n)) return { reason: `a font's name is in quotes as a whole or not at all: ${n.slice(0, 40)}` };
+    else css.push(n.split(/\s+/).every((w) => /^-?[A-Za-z_\u0080-\uffff][\w\u0080-\uffff-]*$/.test(w)) ? n : `"${n}"`);
+  }
+  if (!css.length) return { reason: "a font stack names at least one font" };
+  return { css: css.length === s.split(",").length && css.every((n) => s.includes(n)) ? s : css.join(", ") };
 }
 // The first family of a stack, without quotes: "Source Serif 4".
 export const firstFamily = (stack) => String(stack || "").split(",")[0].trim().replace(/^["']|["']$/g, "");
@@ -209,14 +238,26 @@ function checkShadow(v) {
   if (s.length > 400) return { reason: "a shadow is at most 400 characters" };
   if (/var\(|url\(/i.test(s)) return { reason: "no var() or url() in a shadow" };
   if (!balanced(s) || /[;{}<>\\]/.test(s)) return { reason: "not a shadow" };
-  // every word: a length, a colour, inset or none
-  const words = s.replace(/\([^()]*\)/g, (x) => x.replace(/[\s,]+/g, "_")).split(/[\s,]+/).filter(Boolean);
-  for (const w of words) {
-    if (/^(inset|none)$/i.test(w) || checkLength(w).css) continue;
-    if (checkColor(w.replace(/_/g, " ")).css || checkColor(w.replace(/_/g, ",")).css) continue;
-    return { reason: `not part of a shadow: ${w.replace(/_/g, " ").slice(0, 30)}` };
+  if (/^none$/i.test(s)) return { css: s };
+  // each shadow: two to four lengths side by side (across, down, blur, spread), a colour and inset or not
+  const css = [];
+  for (const one of s.split(/,(?![^(]*\))/).map((x) => x.trim()).filter(Boolean)) {
+    const words = one.match(/[^\s()]+(?:\([^()]*\))?/g) || [];
+    const out = [], lens = [], at = [];
+    let colour = 0, inset = 0;
+    for (const [i, w] of words.entries()) {
+      if (/^inset$/i.test(w)) { inset++; if (i && i < words.length - 1) inset = 9; out.push(w); continue; }
+      const l = checkLength(w), c = l.css ? null : checkColor(w);
+      if (l.css) { lens.push(l); at.push(i); out.push(/[a-z%]$/i.test(w) || l.n === 0 ? w : l.css); } else if (c.css) { colour++; out.push(/^#/.test(w) ? w : c.css); } else return { reason: `not part of a shadow: ${w.slice(0, 30)}` };
+    }
+    if (lens.some((l) => /%$/.test(l.css))) return { reason: "a shadow's lengths are px, rem or em, not %" };
+    if (lens.length < 2 || lens.length > 4 || at.at(-1) - at[0] !== at.length - 1) return { reason: "a shadow is two to four lengths side by side, then its colour: 0 1px 2px rgba(0,0,0,.12)" };
+    if (colour > 1 || inset > 1) return { reason: "a shadow has one colour, and inset once at its start or end; a comma comes between two shadows" };
+    if (parseFloat(lens[2]?.css) < 0) return { reason: "a shadow's blur is not less than zero" };
+    css.push(out.join(" "));
   }
-  return { css: s };
+  if (!css.length) return { reason: "not a shadow" };
+  return { css: css.join(", ") };
 }
 function checkPlain(v) {
   const s = typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : null;
@@ -395,13 +436,13 @@ export function parseTokens(input) {
             if (!nm) { drop("type", st?.name, "a style's name is letters, digits, _ . -", { group: gname }); continue; }
             if (styleNames.has(nm)) { drop("type", nm, "a style with this name is already there", { group: gname }); continue; }
             if (styles >= CAPS.styles) { drop("type", nm, `past ${CAPS.styles} styles; kept in the file`, { group: gname, kept: true }); continue; }
-            const fs = checkLength(st.fontSize);
+            const fs = checkSize(st.fontSize);
             if (!fs.css) { drop("type", nm, `fontSize: ${fs.reason}; the style drops`, { group: gname }); continue; }
             styleNames.add(nm); styles++;
             const s = { name: nm, fontSize: fs.css, px: fs.n };
             const field = (k, fn, put = k) => { if (st[k] == null) return; const r = fn(st[k]); if (r.css != null) s[put] = r.css; else drop("type", nm, `${k}: ${r.reason}`, { group: gname, field: k }); };
             field("lineHeight", checkLineHeight);
-            field("fontWeight", checkWeight);
+            field("fontWeight", checkStyleWeight);
             field("letterSpacing", checkLength);
             if (st.fontStyle != null) { if (["normal", "italic"].includes(st.fontStyle)) s.fontStyle = st.fontStyle; else drop("type", nm, "fontStyle is normal or italic", { group: gname, field: "fontStyle" }); }
             if (st.opticalSize != null) { const n = typeof st.opticalSize === "number" ? st.opticalSize : parseFloat(st.opticalSize); if (Number.isFinite(n) && String(st.opticalSize).trim() === String(n)) s.opticalSize = n; else drop("type", nm, "opticalSize is a number", { group: gname, field: "opticalSize" }); }
@@ -432,7 +473,7 @@ export function parseTokens(input) {
       if (!name) { drop(key, tk?.name, "a name is letters, digits, _ . -"); continue; }
       if (used.has(name)) { drop(key, name, "this name is already used by another token"); continue; }
       if (out[key].length >= CAPS.other) { drop(key, name, `past ${CAPS.other} tokens; kept in the file`, { kept: true }); used.add(name); continue; }
-      const l = checkLength(tk.value);
+      const l = key === "radius" ? checkSize(tk.value) : checkLength(tk.value);
       if (!l.css) { drop(key, name, l.reason, { value: tk.value }); continue; }
       used.add(name);
       out[key].push({ name, value: tk.value, css: l.css, px: l.n, usage: clamp(tk.usage, CAPS.usage) || "" });
