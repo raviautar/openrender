@@ -7,6 +7,7 @@
 import * as ui from "./ui.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { importItems } from "./design-files.js";
+import { systemItem } from "./ds-choose.js";
 
 const { api, icon, typeMark, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -55,7 +56,7 @@ export function rowsFor(q, { items = [], found = null, folders = [], here = null
 // The types that can be made, as rows; ui.newItems adds the kinds a type comes in, where there is one.
 function newRows(make) {
   const flat = (its) => its.flatMap((it) => (!it || it === "-" || it.head || it.disabled ? [] : it.items ? flat(it.items) : [{ kind: "new", label: it.label, iconHtml: it.iconHtml || (it.icon ? icon(it.icon, 16) : ""), run: it.onSelect }]));
-  if (typeof ui.newItems === "function") return flat([...ui.newItems(make), ...importItems()]);
+  if (typeof ui.newItems === "function") return flat([...ui.newItems(make), systemItem(), ...importItems()]);
   return MENU_ORDER.filter((t) => TYPES[t].creatable).map((t) => ({ kind: "new", label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`, run: () => make(t) }))
     .concat(importItems().map((it) => ({ kind: "new", label: it.label, iconHtml: it.iconHtml, run: it.onSelect })));
 }
@@ -96,7 +97,7 @@ export function open(ctx = {}) {
     }
     if (r.kind === "hit") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1">${hitHtml(r.h)}</a>`;
     if (r.kind === "go") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1"><span class="ic">${icon(r.icon, 16)}</span><span class="pal-title">${esc(r.label)}</span>${r.note ? `<span class="pal-note">${esc(r.note)}</span>` : ""}</a>`;
-    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">${esc(/^Import /.test(r.label) ? r.label : `New ${r.label.toLowerCase()}`)}</span></button>`;
+    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">${esc(/^(Import|With) /.test(r.label) ? r.label.replace(/^With /, "New with ") : `New ${r.label.toLowerCase()}`)}</span></button>`;
   };
 
   // keep: the row stays the one picked (an answer came in under it), else the first.

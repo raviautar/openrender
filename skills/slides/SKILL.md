@@ -60,7 +60,7 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 
 ## Using a design system
 
-`use_design_system {id, system}` makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
+`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
 
 ## Changing slides
 

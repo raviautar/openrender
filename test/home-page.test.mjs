@@ -258,6 +258,33 @@ test("a PowerPoint file dropped on the page is a deck, with what differs said fi
   $("dialog.palette").close();
 });
 
+test("New, With a design system: pick one and what to make; it can be the default from then on, and is marked so next time", async () => {
+  const sys = await call("POST", "/api/artifacts", { type: "design-system", title: "Harbor" });
+  const openIt = () => { click($("#tiles .tile.more")); click(button($(".menu"), "With a design system")); };
+  openIt();
+  await until(() => $("dialog.ds-choose"), "the dialog");
+  let d = $("dialog.ds-choose");
+  assert.match(d.querySelector(".dsc-list").textContent, /Harbor/);
+  assert.equal(d.querySelectorAll(".dsc-list .dsc-row").length, 1, "no None without a default");
+  const pick = (sel) => { const el = d.querySelector(sel); for (const o of d.querySelectorAll(`[name="${el.getAttribute("name")}"]`)) o.checked = o === el; el.dispatchEvent(ev("change", { target: el })); };
+  for (const el of d.querySelectorAll("input")) el.checked = el.hasAttribute("checked");      // the fake page leaves that to the browser
+  pick('[value="slides"]');
+  d.querySelector('[name="dsc-def"]').checked = true;
+  gone.length = 0;
+  click(button(d, "Make it"));
+  await until(() => gone.length, "its page");
+  const made = await call("GET", `/api/artifacts/${/\/a\/(\w+)/.exec(gone[0])[1]}`);
+  assert.deepEqual([made.type, made.designSystem], ["slides", sys.id]);
+  assert.equal((await call("GET", "/api/defaults")).designSystem.id, sys.id);
+  d.close();
+  openIt();
+  await until(() => $("dialog.ds-choose"), "the dialog again");
+  d = $("dialog.ds-choose");
+  assert.match(d.querySelector(".dsc-list").textContent, /Harbor\s*Default\s*None/);
+  d.close();
+  await call("PUT", "/api/defaults", { designSystem: null });
+});
+
 test("what shows, as plain rules", () => {
   const now = new Date(2026, 11, 19, 9, 0);
   const a = (o) => ({ id: "x", title: "T", type: "doc", updatedAt: now.toISOString(), ...o });

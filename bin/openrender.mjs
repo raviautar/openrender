@@ -95,6 +95,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender dash-upload <id> <file>       store a file a dataset can name; prints its url (/_blob/<hash>)
   openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
                                            skipped (--json for every file); with a path, that file under project/
+  openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
                                            "bases": {"README.md": "<the base ds <id> README.md printed>"}}
@@ -284,8 +285,8 @@ async function main(argv) {
     }
 
     case "new": {
-      const language = option(args, "--language");
-      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l]");
+      const language = option(args, "--language"), system = option(args, "--system");
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
       const [type, ...rest] = args;
       const body = { type };
       if (language != null) {
@@ -297,7 +298,9 @@ async function main(argv) {
         if (type === "code") body.kind = "code";
       }
       if (rest.length) body.title = rest.join(" ");
-      const a = await call("POST", "/api/artifacts", body);
+      if (system != null) body.designSystem = system === "none" ? null : system;
+      let a = await call("POST", "/api/artifacts", body);
+      if (body.designSystem && a.designSystem !== body.designSystem) a = await call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: body.designSystem });
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
     }
 
@@ -703,6 +706,11 @@ async function main(argv) {
       const a = await call("GET", `/api/artifacts/${enc(id)}`);
       const text = (await call("GET", `/api/artifacts/${enc(id)}/ds/summary`, null, { raw: true })).toString("utf8");
       return out(`${a.title} (${id}) · ${LINK}/a/${enc(id)}\n\n${text}`);
+    }
+
+    case "ds-default": {
+      const d = args.length ? await call("PUT", "/api/defaults", { designSystem: args[0] === "none" ? null : args[0] }) : await call("GET", "/api/defaults");
+      return show(d, d.designSystem ? `${d.designSystem.id}\t${d.designSystem.title}` : "none: new designs and decks start plain");
     }
 
     case "ds-write": {

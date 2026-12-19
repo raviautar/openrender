@@ -8,6 +8,7 @@ import {
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
 import { importItems, dropToImport } from "./design-files.js";
+import { systemItem } from "./ds-choose.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 
@@ -496,7 +497,13 @@ function renderTiles() {
 // What is imported while in a folder goes in it.
 function intoFolder() { return { folder: S.place.folder && folderOf(S.place.folder) ? S.place.folder : null }; }
 function newMenu(anchor, align = "left") {
-  openMenu(anchor, [...newItems(createAndOpen), "-", ...importItems(intoFolder)], { align });
+  openMenu(anchor, [...newItems(createAndOpen), "-", systemItem({ open: openMade }), "-", ...importItems(intoFolder)], { align });
+}
+
+// Made while in a folder, it goes in it.
+async function openMade(a) {
+  if (S.place.folder && folderOf(S.place.folder)) await api.patch(a.id, { folder: S.place.folder }).catch(() => {});
+  location.href = a.url;
 }
 
 let creating = false;
@@ -504,10 +511,7 @@ async function createAndOpen(type, kind) {
   if (creating) return;
   creating = true;
   try {
-    const a = await api.create(type, null, kind);
-    // Made while in a folder, it goes in it.
-    if (S.place.folder && folderOf(S.place.folder)) await api.patch(a.id, { folder: S.place.folder }).catch(() => {});
-    location.href = a.url;
+    await openMade(await api.create(type, null, kind));
   } catch (e) {
     toast(e.message, { error: true });
     creating = false;

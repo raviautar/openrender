@@ -3,8 +3,9 @@
 // Live from /api/events.
 
 import { importItems } from "./design-files.js";
+import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -423,6 +424,7 @@ function renderBar() {
   $("#more-btn").hidden = false;
   if (A.type === "doc") design?.renamed?.(A.title);
   renderBase();
+  renderSystem();
 }
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
@@ -436,7 +438,19 @@ function renderBase() {
   el.title = b.url ? "" : "The original was deleted";
 }
 
+// The design system it uses, by name, with a link to it; on a design system, the code it is synced from. A phone has both
+// under Details in the ··· menu (details.js).
+function renderSystem() {
+  const u = A.uses, s = A.synced;
+  let el = $("#uses-system");
+  if (!u && !s) { el?.remove(); return; }
+  if (!el) { el = document.createElement("span"); el.id = "uses-system"; el.className = "based-on"; ($("#based-on") || $(".title-wrap")).after(el); }
+  el.innerHTML = u ? `Uses <a href="${esc(u.url)}">${esc(u.title)}</a>` : `Synced from ${esc(s.name)}`;
+  el.title = u ? "The design system it uses" : `Brought in from the code folder ${s.name}${s.at ? `, last ${relTime(s.at) === "now" ? "just now" : `${relTime(s.at)} ago`}` : ""}. Edits made here stay when it is synced again; where the code changed the same thing, it asks first.`;
+}
+
 function bindBar() {
+  alsoNew(() => ["-", systemItem(), "-", ...importItems()]);
   bindPalette(() => ({ here: A.id }));
   $("[data-home]").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="jump-btn" aria-label="Search every render" aria-haspopup="dialog" data-tip="Search every render  ${K("⌘K")}">${icon("search", 16)}</button>`);
   $("#jump-btn").addEventListener("click", () => openPalette({ here: A.id }));
@@ -445,13 +459,15 @@ function bindBar() {
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
     $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
-    $("#new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget, ["-", ...importItems()]));
+    $("#new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   }
 }
 
 async function moreMenu(anchor) {
   if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code") && design?.moreMenu) {
+    const defaults = A.type === "design-system" && !A.readOnly ? await readDefaults() : null;
     return design.moreMenu(anchor, {
+      systemItems: defaults ? [defaultItem(A, defaults)] : [],
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
       agentChanges: live?.has ? () => live.openChanges() : null,
@@ -618,7 +634,7 @@ async function remove() {
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, await api.get(id));
+    Object.assign(A, { uses: undefined, synced: undefined }, await api.get(id));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
   } catch (e) {
@@ -658,6 +674,8 @@ async function pushSystem() {
   try { sy = await (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json(); } catch { return; }
   systemId = sy.designSystem || null;
   A.designSystem = systemId;
+  A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
+  renderSystem();
   const msg = { source: "oa-host", type: "ds", href: sy.href ? `${sy.href}?v=${Date.now()}` : null, ...(sy.vars ? { vars: sy.vars } : {}) };
   for (const f of document.querySelectorAll("iframe")) { try { f.contentWindow?.postMessage(msg, "*"); } catch {} }
   design?.systemChanged?.();
@@ -666,7 +684,7 @@ async function pushSystem() {
 function onEvent(evt) {
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
-    if (A.basedOn && evt.id === A.basedOn.id && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();
+    if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();
     if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/)/.test(x)))) systemSoon();
     design?.onOther?.(evt);
     return;
@@ -693,6 +711,8 @@ function onEvent(evt) {
       return;
     }
     noteChanged(A, evt);
+    // a dashboard's look names its system, a design system's index what it is synced from
+    if (/dash\/look|design-system\.json$/.test(evt.path || "")) { clearTimeout(metaTimer); metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100); }
     design?.onChange(evt.path, evt);
     versions?.changed();
   }
