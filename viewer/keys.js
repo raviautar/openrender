@@ -95,7 +95,7 @@ const SHEET = [
 ];
 const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
   ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"]];
-const DATA_LOOK = [COMMENT, ["sources", "Sources, and back", "S"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], ["post", "Post the comment you are writing", "⌘↵"], HELP];
+const DATA_LOOK = [COMMENT, ["sources", "Sources, and back", "S"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], ["post", "Post the comment you are writing", "⌘↵"], HELP_Q];
 const DATA_SHORT = ["In a Visual short", [["playShort", "Play or pause", "Space", "K"], ["chapter", "Next or previous chapter", "→", "←"]]];
 const DATA = [
   ["Move around", [...DATA_WALK, ["cancel", "Out again, or back to Select", "Esc"]]],

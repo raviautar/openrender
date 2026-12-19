@@ -338,6 +338,7 @@
     if (k.ctrl ? !e.ctrlKey || e.metaKey : k.mod ? (keys.mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) : e.metaKey || e.ctrlKey) return false;
     if (k.alt !== !!e.altKey) return false;
     if (k.base === "/") return key === "/" || (code === "Slash" && !e.shiftKey && foreign);
+    if (["?", "@", ":", "#"].includes(k.base)) return key === k.base;      // signs come with or without Shift
     if (k.shift !== !!e.shiftKey) return false;
     if (k.base === ".") return key === "." || code === "Period";
     if (/^[a-z]$/.test(k.keys[0])) return key.toLowerCase() === k.keys[0] || ((e.altKey || foreign) && code === `Key${k.keys[0].toUpperCase()}`);
