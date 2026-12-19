@@ -11,7 +11,7 @@ import { parseDoc, serializeDoc, headings, readText, plainOf, plainRuns, urlHref
 import { merge3, mapOffset, spliceRuns, sliceRuns } from "./doc-edits.js";
 import { createEditor } from "./doc-editor.js";
 import { initDocBars, DI } from "./doc-bars.js";
-import { initDocSide } from "./doc-side.js";
+import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -588,12 +588,10 @@ export async function startDoc(A, ctx) {
   cBtn.dataset.tip = "Comments";
   function syncCommentsBtn() { cBtn.setAttribute("aria-pressed", String(side.panelKind === "comments")); }
   // Words selected when the button is pressed are commented on (the press itself mustn't take the selection away).
-  let selAtPress = null;
   cBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  cBtn.addEventListener("pointerdown", () => { const s = E.getSel(); selAtPress = s && !s.collapsed ? s : null; });
+  const pressed = wordsAtPress(cBtn, () => { const s = E.getSel(); return s && !s.collapsed ? s : null; });
   cBtn.addEventListener("click", () => {
-    const sel = E.getSel() || selAtPress;
-    selAtPress = null;
+    const at = pressed(), sel = E.getSel() || at;
     if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } side.startComment(); return; }
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();

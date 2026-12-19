@@ -9,7 +9,7 @@ import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
-import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body) {
@@ -18,6 +18,17 @@ async function req(method, url, body) {
   try { data = await res.json(); } catch {}
   if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
   return data;
+}
+
+// The words selected when the Comment button is pressed, for its click: on a phone the press may take the selection away.
+// take() gives them once. A press dragged off the button and let go elsewhere is no click, and they're forgotten: a later
+// click (the keyboard's has no press) must not comment on them.
+export function wordsAtPress(btn, selected) {
+  let words = null;
+  btn.addEventListener("pointerdown", () => { words = selected(); });
+  document.addEventListener("pointerup", (e) => { if (words && !btn.contains(document.elementFromPoint?.(e.clientX, e.clientY) ?? e.target)) words = null; });
+  document.addEventListener("pointercancel", () => { words = null; });
+  return () => { const w = words; words = null; return w; };
 }
 
 export function initDocSide(ctx) {
@@ -49,8 +60,9 @@ export function initDocSide(ctx) {
     return out.filter((a) => a?.name && a.name !== "You");
   }
   const words = (v) => mentionHtml(esc(v), people);
-  // Where a new comment's words are now. While the page is open it stays by the paragraph it was started in (bid): the
-  // same words elsewhere (a second "step two") aren't it. After a reload (new block ids) its words are looked for.
+  // Where a new comment's words are now. While the page is open they are followed through edits like a posted comment's
+  // (carrySpot), so the same words elsewhere (a second "step two") aren't taken for them; words that went may be in a new
+  // line (cut and pasted). After a reload (new block ids) its words are looked for.
   function draftAt(blocks, d = S.draft) {
     const at = d ? locateSpan(blocks, d.anchor) : null;
     // (A Return that split its paragraph may have carried the words to the next line: that's still it.)
@@ -65,6 +77,16 @@ export function initDocSide(ctx) {
   }
   // A comment of yours being edited: {tid, mid, text}.
   S.editing = null;
+  const edits = store.map("edit:");
+  function syncEdit() {
+    const open = S.active?.kind === "thread" ? S.active.id : null;
+    if (S.editing && S.editing.tid !== open) {
+      if (edits.has(S.editing.tid)) toast("Edit kept. Open the comment again to finish it.");
+      S.editing = null;
+    }
+    const kept = open && !S.editing ? edits.get(open) : null;
+    if (kept && threads.thread(open)?.messages.some((m) => m.id === kept.mid)) S.editing = { tid: open, mid: kept.mid, text: kept.text };
+  }
 
   // ---------- loading suggestions
 
@@ -86,6 +108,7 @@ export function initDocSide(ctx) {
   // Where each comment sat at the last redraw: its blocks (by id) and their words then. An edit inside a comment's words
   // (a typo fixed, a word changed, a sentence added) carries the comment along, and its anchor is saved with the words
   // as they are now, so it is found again after a reload. Words gone entirely let it go.
+  // (spotOf and carrySpot in doc-edits.js follow it.)
   const lastAt = new Map(), moving = new Map();
   const common = (a, b) => {
     let p = 0;
@@ -273,6 +296,7 @@ export function initDocSide(ctx) {
       if (location.hash === `#comment-${S.active.id}`) history.replaceState(null, "", `#tab=${encodeURIComponent(ctx.tab())}`);
       S.active = null;
     }
+    syncEdit();
     margin.hidden = S.hideMargin && !S.draft && !S.active;
     const tab = ctx.tab();
     const want = [];
@@ -308,11 +332,14 @@ export function initDocSide(ctx) {
       if (el) {
         // A card being typed in keeps its field.
         const ta = document.activeElement?.tagName === "TEXTAREA" && el.contains(document.activeElement) ? document.activeElement : null;
-        if (ta && document.activeElement === ta) { const v = ta.value, s1 = ta.selectionStart; el.replaceWith(fresh); const nt = fresh.querySelector(ta.classList.contains("mc-edit") ? "textarea.mc-edit" : "textarea:not(.mc-edit)"); if (nt) { nt.value = v; nt.focus(); nt.setSelectionRange(s1, s1); grow(nt); } }
-        else el.replaceWith(fresh);
+        if (ta) { const v = ta.value, s1 = ta.selectionStart; el.replaceWith(fresh); const nt = fresh.querySelector(ta.classList.contains("mc-edit") ? "textarea.mc-edit" : "textarea:not(.mc-edit)"); if (nt) { nt.value = v; nt.focus(); nt.setSelectionRange(s1, s1); grow(nt); }
+          // An open list of people (mentions.js) belongs to its box: the old one's goes, the new one opens its own.
+          ta.dispatchEvent(new Event("blur"));
+          nt?.dispatchEvent(new Event("click"));
+        } else el.replaceWith(fresh);
       } else margin.append(fresh);
     }
-    for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) el.remove();
+    for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) { el.remove(); for (const ta of el.querySelectorAll("textarea")) ta.dispatchEvent(new Event("blur")); }
     document.body.classList.toggle("doc-margin-empty", !want.length);
     margin.dataset.tab = tab;
     placeCards();
@@ -429,7 +456,13 @@ export function initDocSide(ctx) {
     if (ed) {
       ed.value = S.editing.text;
       requestAnimationFrame(() => grow(ed));
-      ed.addEventListener("input", () => { grow(ed); if (S.editing) S.editing.text = ed.value; });
+      ed.addEventListener("input", () => { 
+        grow(ed);
+        if (!S.editing) return;
+        S.editing.text = ed.value;
+        const m = t.messages.find((x) => x.id === S.editing.mid);
+        if (ed.value.trim() === (m?.text || "").trim()) edits.delete(t.id); else edits.set(t.id, { mid: S.editing.mid, text: ed.value });
+      });
       mentionBox(ed, people);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
@@ -451,6 +484,7 @@ export function initDocSide(ctx) {
   function cancelEdit() {
     const tid = S.editing?.tid;
     S.editing = null;
+    if (tid) edits.delete(tid);
     refresh();
     margin.querySelector(`[data-key="thread:${CSS.escape(tid || "")}"] .mc-reply textarea`)?.focus({ preventScroll: true });
   }
@@ -461,6 +495,7 @@ export function initDocSide(ctx) {
     const m = threads.thread(e.tid)?.messages.find((x) => x.id === e.mid);
     if (!v) { toast("A comment needs words. Delete it from its ⋯ menu instead."); return; }
     S.editing = null;
+    edits.delete(e.tid);
     const backToReply = () => margin.querySelector(`[data-key="thread:${CSS.escape(e.tid)}"] .mc-reply textarea`)?.focus({ preventScroll: true });
     if (!m || v === m.text.trim()) { refresh(); backToReply(); return; }
     const was = { text: m.text, editedAt: m.editedAt };
@@ -468,7 +503,7 @@ export function initDocSide(ctx) {
     refresh();
     backToReply();
     try { await threads.edit(e.tid, e.mid, v); toast("Comment saved"); }
-    catch (er) { Object.assign(m, was); S.editing = { ...e }; refresh(); toast(er.message, { error: true }); }
+    catch (er) { Object.assign(m, was); edits.set(e.tid, { mid: e.mid, text: e.text }); refresh(); toast(er.message, { error: true }); }
   }
   async function deleteReply(t, m) {
     const ok = await confirmDialog({ title: "Delete this reply?", body: "It goes for good.", confirm: "Delete", danger: true });
