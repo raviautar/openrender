@@ -1,0 +1,109 @@
+// The live stream of a page when the Mac slept, the network changed or a proxy answered for a server that was starting
+// again: a stream that is dead but looks open is made anew, and the page reads what it missed (viewer/ui.js onEvents).
+import { test, mock } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { createHub } from "../lib/events.mjs";
+
+const on = {}, doc = { visibilityState: "visible", on: {} };
+const listen = (map) => (type, fn) => (map[type] ||= []).push(fn);
+const fire = (map, type, e = {}) => { for (const fn of map[type] || []) fn(e); };
+const made = [];
+class Stream {
+  constructor() { made.push(this); this.readyState = 0; this.l = {}; }
+  addEventListener(t, fn) { (this.l[t] ||= []).push(fn); }
+  close() { this.readyState = 2; this.closed = true; }
+  say(t, data = "1") { this.readyState = 1; if (t === "message") this.onmessage({ data }); else for (const fn of this.l[t] || []) fn({ data }); }
+  fail(state) { this.readyState = state; this.onerror(); }
+}
+Object.assign(globalThis, { EventSource: Stream, addEventListener: listen(on) });
+globalThis.document = { get visibilityState() { return doc.visibilityState; }, addEventListener: listen(doc.on), querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {}, style: { setProperty() {} } } };
+const { onEvents } = await import("../viewer/ui.js");
+
+function page(t) {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1e12 });
+  made.length = 0;
+  for (const m of [on, doc.on]) for (const k in m) delete m[k];
+  doc.visibilityState = "visible";
+  const got = { events: [], read: 0, there: [] };
+  const stop = onEvents((e) => got.events.push(e), () => got.read++, (x) => got.there.push(x));
+  t.after(() => { stop(); mock.timers.reset(); });
+  made[0].say("hello");
+  return got;
+}
+const pass = (s) => { for (let i = 0; i < s; i++) mock.timers.tick(1000); };
+
+test("a quiet stream that still says ping is left alone; one that stopped saying it is made anew, and the page reads again", (t) => {
+  const got = page(t);
+  for (let i = 0; i < 20; i++) { pass(25); made[0].say("ping"); }
+  assert.deepEqual([made.length, got.read], [1, 0]);
+  pass(90);       // the network went: no error, no close, nothing
+  assert.equal(made.length, 2);
+  assert.ok(made[0].closed);
+  made[1].say("hello");
+  assert.equal(got.read, 1);
+  made[1].say("message", "{\"type\":\"changed\"}");
+  assert.equal(got.events.length, 1);
+});
+
+test("one that never answers is asked for again, one whose server has no ping is left alone once it said hello", (t) => {
+  const got = page(t);
+  pass(600);
+  assert.equal(made.length, 1);
+  fire(on, "online");
+  assert.equal(made.length, 2);
+  pass(90);       // connecting into nowhere
+  assert.equal(made.length, 3);
+  made[2].say("hello");
+  assert.equal(got.read, 1);
+});
+
+for (const [how, jump] of [["forward", 6 * 3600000], ["back", -3600000]]) test(`the clock jumps by hours ${how} (the Mac slept): the first look after it makes the stream anew at once`, (t) => {
+  const got = page(t), clock = Date.now;
+  pass(25); made[0].say("ping");
+  Date.now = () => clock() + jump;
+  try { pass(10); } finally { Date.now = clock; }
+  assert.equal(made.length, 2);
+  made[1].say("hello");
+  assert.equal(got.read, 1);
+});
+
+test("a tab hidden for a moment as the Mac went to sleep hears again when it is shown", (t) => {
+  const got = page(t);
+  doc.visibilityState = "hidden"; fire(doc.on, "visibilitychange");
+  mock.timers.setTime(Date.now() + 3600000);       // its timers slept too
+  doc.visibilityState = "visible"; fire(doc.on, "visibilitychange");
+  assert.ok(made.length > 1);
+  made.at(-1).say("hello");
+  assert.equal(got.read, 1);
+});
+
+test("a proxy's error while the server starts again: the browser gives up on the stream, the page doesn't", (t) => {
+  const got = page(t);
+  made[0].fail(0);       // the browser's own try
+  made[0].fail(2);       // answered 502: it won't try again
+  assert.deepEqual(got.there, [true, false, false]);
+  pass(4);
+  assert.equal(made.length, 2);
+  made[1].fail(2);
+  pass(4);
+  made[2].say("hello");
+  assert.deepEqual([made.length, got.read, got.there.at(-1)], [3, 1, true]);
+});
+
+test("the server says ping where a page hears it, and lets go of a page that takes nothing in", async (t) => {
+  const hub = createHub({ pingMs: 20 }), server = http.createServer((req, res) => hub.connect(req, res));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { hub.close(); server.closeAllConnections(); server.close(); });
+  const ask = () => new Promise((r) => http.get({ port: server.address().port, agent: false }, r));
+  const awake = await ask(), asleep = await ask();
+  asleep.pause();
+  let said = "";
+  awake.on("data", (d) => { said = (said + d).slice(-200); });
+  asleep.on("error", () => {});
+  for (let i = 0; i < 200 && !said.includes("event: ping\ndata: 1\n\n"); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.match(said, /event: ping\ndata: 1\n\n/);
+  assert.equal(hub.size, 2);
+  for (let i = 0; i < 400 && hub.size > 1; i++) { hub.emit({ type: "changed", pad: "x".repeat(100000) }); await new Promise((r) => setTimeout(r, 2)); }
+  assert.equal(hub.size, 1);
+});

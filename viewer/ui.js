@@ -253,17 +253,33 @@ export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${
 // The stream holds one of the browser's few connections to this server (Chrome allows six per host), and every
 // open tab holds one. So a page lets go of it as soon as it is left (or about to be), and a tab hidden for a while
 // lets go too and reconnects, reading again, when it is shown: a click on a link never waits behind them.
-const HIDDEN_MS = 10000;
+//
+// A stream can be dead and look open: the computer slept, or went to another network. The server says ping every 25 s
+// (lib/events.mjs), so one that said it and then says nothing for QUIET_MS is made anew, as is one after a gap in the
+// page's own clock. And the browser gives up for good on one that was answered with an error (a proxy whose server is
+// being started again): that one is asked for again too.
+const HIDDEN_MS = 10000, LOOK_MS = 10000, QUIET_MS = 70000;
 // onState(there): the server doesn't answer, or does again.
 export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
-  let es = null, lost = false, stopped = false, hideTimer = null;
+  let es = null, lost = false, stopped = false, hideTimer = null, heard = 0, tells = true, looked = Date.now();
   const open = () => {
     if (es || stopped) return;
-    es = new EventSource("/api/events");
-    es.onmessage = (m) => { try { handler(JSON.parse(m.data)); } catch {} };
-    es.addEventListener("hello", () => { onState(true); if (lost) { lost = false; onReconnect(); } });
-    es.onerror = () => { lost = true; onState(false); };
+    const mine = es = new EventSource("/api/events");
+    heard = Date.now();
+    tells = true;         // until it says hello: one that never does is dead too
+    es.onmessage = (m) => { heard = Date.now(); try { handler(JSON.parse(m.data)); } catch {} };
+    es.addEventListener("ping", () => { heard = Date.now(); tells = true; });
+    es.addEventListener("hello", () => { heard = Date.now(); tells = false; onState(true); if (lost) { lost = false; onReconnect(); } });
+    es.onerror = () => { lost = true; onState(false); if (mine.readyState === 2) setTimeout(look, 3000); };
   };
+  const anew = () => { if (es) { shut(); open(); } };
+  const look = () => {
+    const t = Date.now(), gap = Math.abs(t - looked);
+    looked = t;
+    if (es && document.visibilityState !== "hidden" && (es.readyState === 2 || gap > 4 * LOOK_MS || (tells && t - heard > QUIET_MS))) anew();
+  };
+  const looking = setInterval(look, LOOK_MS);
+  addEventListener("online", anew);
   const shut = () => {
     if (!es) return;
     es.close();
@@ -282,10 +298,10 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
   document.addEventListener("visibilitychange", () => {
     clearTimeout(hideTimer);
     if (document.visibilityState === "hidden") hideTimer = setTimeout(shut, HIDDEN_MS);
-    else open();
+    else { look(); open(); }
   });
   open();
-  return () => { stopped = true; leaving(); };
+  return () => { stopped = true; clearInterval(looking); leaving(); };
 }
 
 // ---------- times
