@@ -413,7 +413,6 @@ function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}
     // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
     else if (c === ":" && !inLink && t.startsWith("//", k + 1) && urlStart(t, k - (/https$/i.test(t.slice(Math.max(0, k - 5), k)) ? 5 : 4), prev)) o += "\\:";
     else if (c === "." && !inLink && /^www$/i.test(t.slice(k - 3, k)) && urlStart(t, k - 3, prev)) o += "\\.";
-    else if (c === "|" && table) o += "\\|";
     else if (c === "\n") o += table ? "<br>" : "\\\n";
     else o += c;
   }
@@ -451,10 +450,8 @@ function serLinks(runs, opts) {
     if (r.link && !r.atom) {
       let j = i; while (j < runs.length && runs[j].link === r.link && !runs[j].atom) j++;
       const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; return y; });
-      // In a table a | in the address would split the cell: it's written %7C (the same address).
-      const link = opts?.table ? r.link.replace(/\|/g, "%7C") : r.link;
       // (A \ in an address is written \\: before the ) it would escape it.)
-      const lk = link.replace(/\\/g, "\\\\");
+      const lk = r.link.replace(/\\/g, "\\\\");
       const url = /[\s()<>]/.test(lk) ? `<${lk.replace(/>/g, "%3E")}>` : lk;
       // A link whose words are its own address is written as the bare address (read back the same).
       const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
@@ -688,19 +685,19 @@ function parseLines(lines, from, to, base, top) {
     }
     // A table: a row, then a separator row
     if (t.includes("|") && i + 1 < to && /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-")) {
-      const head = rowCells(t);
       const aligns = rowCells(lines[i + 1].trim()).map((c) => (/^:-+:$/.test(c) ? "center" : /^-+:$/.test(c) ? "right" : /^:-+$/.test(c) ? "left" : ""));
+      const head = rowCells(t, aligns.length);
       const n = Math.max(head.length, aligns.length);
       const rows = [head];
       i += 2;
-      while (i < to && !isBlank(lines[i]) && lines[i].includes("|") && !/^\s*\{/.test(lines[i])) rows.push(rowCells(lines[i++].trim()));
+      while (i < to && !isBlank(lines[i]) && lines[i].includes("|") && !/^\s*\{/.test(lines[i])) rows.push(rowCells(trimBlank(lines[i++]), n));
       let attrs = {};
       if (i < to && /^\s*\{[^}]*\}\s*$/.test(lines[i])) {
         const a = parseAttrs(lines[i].trim().slice(1, -1), TABLE_ATTRS);
         if (a) { attrs = a; i++; }
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
-      const cells = rows.map((r) => Array.from({ length: width }, (_, k) => parseInline((r[k] ?? "").trim())));
+      const cells = rows.map((r) => Array.from({ length: width }, (_, k) => parseInline(r[k] ?? "")));
       add({
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
@@ -759,23 +756,43 @@ function startsBlock(line) {
     || /^ {0,3}([-*_])( *\1){2,} *$/.test(line) || /^\s*\{(header|borders|width)=/.test(line);
 }
 
-function rowCells(t) {
+// Spaces and tabs at both ends, and only those: a no-break or an ideographic space is part of the words.
+const trimBlank = (s) => s.replace(/^[ \t]+|[ \t]+$/g, "");
+
+// The cells of a table row. \| is a | in a cell, whatever is around it (GitHub reads it the same), so cellText undoes it
+// exactly. A | inside inline code splits nothing either, as docs saved before wrote it, unless the row only has the
+// columns it should (n) when it does: | don`t | won`t | is two cells, not one with code in it.
+function rowCells(t, n = 0) {
   let s = t;
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
-  const out = [];
-  let cur = "";
-  let tick = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === "\\" && s[i + 1] === "|") { cur += "|"; i++; continue; }
-    if (c === "`") tick ^= 1;
-    if (c === "|" && !tick) { out.push(cur); cur = ""; continue; }
-    cur += c;
-  }
-  out.push(cur);
-  return out.map((c) => c.trim());
+  const split = (code) => {
+    const out = [];
+    let cur = "";
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "\\" && s[i + 1] === "|") { cur += "|"; i++; continue; }
+      if (c === "\\" && (s[i + 1] === "`" || (s[i + 1] === "\\" && s[i + 2] !== "|"))) { cur += c + s[++i]; continue; }
+      if (c === "`" && code) {
+        let k = i; while (s[k] === "`") k++;
+        const e = codeEnd(s, i, k - i), to = e < 0 ? k : e + (k - i);
+        cur += s.slice(i, to).replace(/\\\|/g, "|");
+        i = to - 1;
+        continue;
+      }
+      if (c === "|") { out.push(cur); cur = ""; continue; }
+      cur += c;
+    }
+    out.push(cur);
+    return out.map(trimBlank);
+  };
+  const cells = split(true);
+  if (!n || cells.length === n || !s.includes("`")) return cells;
+  const plain = split(false);
+  return plain.length === n ? plain : cells;
 }
+// A cell's Markdown as it stands in its row.
+const cellText = (md) => md.replace(/\|/g, "\\|");
 
 // ---------- blocks: serialize
 
@@ -849,7 +866,7 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
     case "footnote": return `[^${b.fid}]: ${inlineText(b.inl).replace(/\\\n/g, "\\\n  ")}`.replace(/ +$/, "");
     case "table": {
       const w = Math.max(1, ...b.rows.map((r) => r.length));
-      const cell = (r) => (r ? serializeInline(r, { table: true }) : "");
+      const cell = (r) => (r ? cellText(serializeInline(r, { table: true })) : "");
       const line = (row) => `| ${Array.from({ length: w }, (_, k) => cell(row[k])).join(" | ")} |`.replace(/ {2}\|/g, " |");
       const al = Array.from({ length: w }, (_, k) => ({ center: ":---:", right: "---:", left: ":---" }[b.aligns?.[k]] || "---"));
       const out = [line(b.rows[0] || []), `| ${al.join(" | ")} |`, ...b.rows.slice(1).map(line)];
