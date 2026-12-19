@@ -177,8 +177,9 @@ export async function startCode(A, ctx = {}) {
       } catch (e) {
         ok = false;
         S.dirty = true;
-        if (e.status === 409) await bringIn();
-        else { state("Not saved"); toast(`Not saved: ${e.message}`, { error: true }); S.timer = setTimeout(flush, 5000); }
+        let why = e;
+        if (e.status === 409) try { await bringIn(); why = null; } catch (e2) { why = e2; }
+        if (why) { state("Not saved"); toast(`Not saved: ${why.message}`, { error: true }); clearTimeout(S.timer); S.timer = setTimeout(flush, 5000); }
       }
     })();
     state();
