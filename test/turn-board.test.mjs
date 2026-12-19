@@ -31,7 +31,7 @@ before(async () => {
 });
 after(async () => { await srv?.stop(); });
 
-test("a whiteboard into a doc: sections as headings, votes counted, the flow drawn and in words, what's left at the end", () => {
+test("a whiteboard into a doc: sections as headings, votes counted, the flow a diagram, what's left at the end", () => {
   const r = T.turnInto(id, "doc");
   assert.equal(r.title, "Team offsite (doc)");
   const md = srv.app.docs.readTab(r.id, null).markdown;
@@ -42,13 +42,34 @@ test("a whiteboard into a doc: sections as headings, votes counted, the flow dra
   assert.match(md, /\| Mountains \| €240 \|/);
   assert.match(md, /# How we decide/);
   assert.match(md, /most votes/);
-  const file = /!\[Drawing: [^\]]*\]\((assets\/drawing-1\.svg)\)/.exec(md);
-  assert.ok(file, "the flow is drawn");
-  const svg = fs.readFileSync(path.join(srv.app.store.rootOf(r.id), file[1]), "utf8");
-  for (const w of ["Collect ideas", "Vote", "Book it", "most votes"]) assert.ok(svg.includes(w), w);
+  const code = /```mermaid\n([\s\S]*?)\n```/.exec(md)?.[1];
+  assert.ok(code, "a plain flow is a diagram");
+  assert.deepEqual(code.split("\n").map((l) => l.trim()), ["flowchart LR", 'n1["Collect ideas"]', 'n2["Vote"]', 'n3["Book it"]', "n1 --> n2", 'n2 -->|"most votes"| n3']);
   assert.deepEqual(r.left, ["a star sticker on no item"]);
   assert.match(md, /### Not in this doc[\s\S]*- A star sticker on no item/);
   assert.equal(JSON.stringify(srv.app.store.readBoard(id).board), was);
+});
+
+test("a flow that goes round is drawn as on the board and told in words; one with odd words in it is still a diagram", () => {
+  const board = (items, joins) => {
+    const b = srv.app.store.create({ type: "whiteboard", title: "Flow" }).id;
+    srv.app.store.boardOps(b, [...items.map((it, i) => ({ op: "item.add", id: `i${i}`, item: { kind: "shape", shape: "rect", x: 0, y: i * 200, w: 200, h: 100, ...it } })),
+      ...joins.map(([from, to, label], i) => ({ op: "item.add", id: `c${i}`, item: { kind: "connector", from: { item: `i${from}` }, to: { item: `i${to}` }, ...(label ? { label } : {}) } }))]);
+    const r = T.turnInto(b, "doc");
+    return { r, md: srv.app.docs.readTab(r.id, null).markdown };
+  };
+  const round = board([{ text: "Plan" }, { text: "Do" }, { text: "Look" }], [[0, 1], [1, 2, "every week"], [2, 0]]);
+  assert.doesNotMatch(round.md, /```mermaid/);
+  const file = /!\[Drawing: [^\]]*\]\((assets\/drawing-1\.svg)\)/.exec(round.md);
+  assert.ok(file, "the flow is drawn");
+  const svg = fs.readFileSync(path.join(srv.app.store.rootOf(round.r.id), file[1]), "utf8");
+  for (const w of ["Plan", "Do", "Look", "every week"]) { assert.ok(svg.includes(w), w); assert.ok(round.md.includes(w), w); }
+  const odd = board([{ text: 'Is it "new"?', shape: "diamond" }, { text: "<b>50%%{x}\n`a` #3;", fill: "green" }], [[0, 1, 'say "yes"']]);
+  const code = /```mermaid\n([\s\S]*?)\n```/.exec(odd.md)[1];
+  assert.match(code, /^flowchart TD\n {2}n1\{"Is it “new”\?"\}\n/);
+  assert.match(code, /n1 -->\|"say “yes”"\| n2/);
+  assert.match(code, /style n2 fill:#cfe8c6/);
+  assert.doesNotMatch(code, /<b>|%%|`|#3;/, "nothing Mermaid reads as its own");
 });
 
 test("a whiteboard into slides: every word of the board is in the deck, the flow as boxes that can be edited", () => {

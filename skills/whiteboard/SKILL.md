@@ -78,7 +78,7 @@ A comment on a whiteboard can sit on an item: `anchor.item` with its `kind`, `te
 
 ## Into a doc or slides
 
-`turn_into {id, to: "doc" | "slides"}` keeps a board's sections, its flows (as a drawing, in a doc also as a list of steps), its tables and its votes. It works best on a board with titled sections and arrows that are tied to items (`from` and `to`); loose stickies come out as one list. When the person wants the outcome of a workshop and not its stickies, read the board and write the doc yourself.
+`turn_into {id, to: "doc" | "slides"}` keeps a board's sections, its flows (on slides as boxes and arrows; in a doc a plain flow becomes a Mermaid diagram, one whose arrows go round a drawing and a list of steps), its tables and its votes. It works best on a board with titled sections and arrows that are tied to items (`from` and `to`); loose stickies come out as one list. When the person wants the outcome of a workshop and not its stickies, read the board and write the doc yourself.
 
 ## The file
 
