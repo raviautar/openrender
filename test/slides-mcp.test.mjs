@@ -137,3 +137,15 @@ test("update_slide, move_slide, remove_slide and set_deck", async () => {
   const wrongType = await C.tool("get_deck", { id: (await C.ok("create_artifact", { type: "doc" })).id });
   assert.equal(wrongType.isError, true);
 });
+
+test("a slide written as markup for its body keeps its layout; a <body> of its own says another, or none", async () => {
+  const deck = (await C.ok("create_artifact", { type: "slides" })).id;
+  const s = (await C.ok("add_slide", { id: deck, layout: "title", text: { title: "Orders" } })).added;
+  const bodyOf = async () => /<body[^>]*>/.exec((await C.ok("get_deck", { id: deck, html: true, slide: s })).slides[0].html)[0];
+  await C.ok("write_slide", { id: deck, slide: s, html: "<p class=\"t-eyebrow\">May</p><h1 class=\"t-display\">Orders fell</h1>" });
+  assert.equal(await bodyOf(), '<body class="slide layout-title">');
+  await C.ok("write_slide", { id: deck, slide: s, html: "<body class=\"slide layout-quote\"><h1>Orders fell</h1></body>" });
+  assert.equal(await bodyOf(), '<body class="slide layout-quote">');
+  await C.ok("write_slide", { id: deck, slide: s, html: "<body><h1>Orders fell</h1></body>" });
+  assert.equal(await bodyOf(), '<body class="slide">');
+});

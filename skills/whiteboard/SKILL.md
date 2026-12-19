@@ -15,9 +15,9 @@ Follow the loop in the openrender skill. Read with `get_whiteboard` before each 
 
 - Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
 - `ref` names an item inside the call, so a connector or a `section` can point at it.
-- `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare.
+- `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare. Its title stands above its box, so with your own `x` and `y` leave 1.3 × the title's `size` + 10 px free there and none inside.
 - For a wall or a print, make headings larger: `size` on a section is its title's (14 px by default), on a table its text's.
-- Colours: see the tool. When colours mean something, say so on the board ("Blue is Facilities, green is HR"): `turn_into` then writes it in the doc too.
+- Colours: see the tool. When colours mean something, say so on the board ("Blue is Facilities, green is HR", or a row of small boxes, each in one colour with its name in it): `turn_into` then writes it in the doc too.
 
 The answer gives each item's `ref`, `id` and box, and `notes` on what came out other than you asked: a section that grew and what it now covers, a title that is cut, a word too wide for its column. Put those right.
 
@@ -61,7 +61,7 @@ People go through a board with Tab, in rows from left to right and then down, in
 
 ## Into a doc or slides
 
-`turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, a page card a link. `left` in the answer names what didn't come along. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.
+`turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, any other a drawing with its steps in words, a page card or a mention a link. `left` in the answer names what didn't come along; the doc doesn't say it. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.
 
 A comment can sit on an item: `anchor.item` (see the comments skill).
 

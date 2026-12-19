@@ -34,7 +34,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
-  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json]
+  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]
                                            a picture of it as the user sees it, to check your work: prints the picture's path,
                                            and on an artboard or a slide which words are cut off or on top of each other
   openrender edit <id> <path> [file|-]     change part of a file (an artboard, a slide, theme.css), from JSON: [{"find": "old",
@@ -135,7 +135,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender code-edit <id> [file|-] [--base h]   replace exact text, all or none, from JSON: [{"find": "old", "replace": "new"}]
                                            ("all": true replaces every place it is)
   openrender code-diff <id> [--from v] [--to v]   what changed between two versions (the last change when left out)
-  openrender code-check <id> [--wait s]    how it ran on the open page: no errors, or the errors with their lines
+  openrender code-check <id> [--wait s]    how it runs, watched for s seconds (3): no errors, or the errors with their lines
                                            (waits up to s seconds, 10 when left out)
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
@@ -383,7 +383,9 @@ async function main(argv) {
       if (option(args, "--dark", { flag: true })) o.dark = true;
       const tweaks = option(args, "--tweaks");
       if (tweaks != null) { try { o.tweaks = JSON.parse(tweaks); } catch { throw new CliError(`--tweaks is JSON, e.g. '{"theme": "dark"}'`); } }
-      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json]");
+      const params = option(args, "--params");
+      if (params != null) { try { o.params = JSON.parse(params); } catch { throw new CliError(`--params is a dashboard's filters as JSON, e.g. '{"region": "EMEA"}'`); } }
+      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]");
       return out(await runTool("look_at", { id: args[0], ...o }));
     }
 
@@ -792,8 +794,8 @@ async function main(argv) {
       lines.push(`files: ${Object.entries(d.files || {}).map(([k, t]) => `${k} (${t.length} chars)`).join(", ") || "none"}`);
       const rep = r || d.report || {};
       if (rep.check) {
-        lines.push(`check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}`);
-        for (const e of rep.check.page || []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
+        lines.push((r ? r.fresh : d.checked !== false) ? `check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}` : `check: not checked since the last write by an agent (before it: ${rep.check.state})`);
+        for (const e of (r ? r.fresh : d.checked !== false) ? rep.check.page || [] : []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       } else lines.push(r && !r.open ? "check: none (nobody has the page open)" : "check: none yet");
       return out(lines.join("\n"));
     }
@@ -968,7 +970,7 @@ async function main(argv) {
     }
 
     case "code-check": {
-      const wait = option(args, "--wait") ?? "10";
+      const wait = option(args, "--wait") ?? "3";
       need(args, 1, "openrender code-check <id> [--wait s]");
       if (!(Number(wait) >= 0)) throw new CliError("--wait is a number of seconds, 60 at most");
       const at = `/api/artifacts/${enc(args[0])}/code`;
@@ -976,7 +978,7 @@ async function main(argv) {
       if (c.kind === "code") return show({ runs: false }, "a code file is shown as text; there is nothing to run");
       const r = c.problem ? { ran: false, ok: false, errors: [c.problem] } : await call("GET", `${at}/report?wait=${enc(Math.min(60, Number(wait)))}`);
       const errors = (r.errors || []).map((e) => `  ${renderError(e)}`);
-      return show(r, [c.problem ? "it doesn't compile:" : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? "ran without errors" : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
+      return show(r, [c.problem ? "it doesn't compile:" : r.why ? `not run just now, because ${r.why}: try again` : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? `ran without errors${r.watched == null ? "" : ` (watched ${r.watched} s)`}` : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
     }
 
     case "doc": {

@@ -27,7 +27,8 @@ export const FILE_TOOLS = [
       slide: str("Its number or id; the first when left out."), page: str("A design or a whiteboard: the page's id."), sheet: str("The tab's name or id."),
       tweaks: { type: "object", description: "With board: tweaks at other values, for this picture only, e.g. {\"theme\": \"dark\"}." },
       part: { type: "integer", description: "Of something tall, or a sheet bigger than one picture, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's width (1280; a phone 390)." },
-      dark: { type: "boolean", description: "A dashboard in dark." },
+      params: { type: "object", description: "A dashboard with these filters, e.g. {\"region\": \"EMEA\"}." },
+      dark: { type: "boolean", description: "A dashboard, or a design system's previews, in dark." },
     }, ["id"]),
   },
   {
@@ -118,11 +119,11 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
   }
   return {
     handlers: {
-      async look_at({ id, board, slide, page, sheet, part, width, dark, tweaks }) {
+      async look_at({ id, board, slide, page, sheet, part, width, dark, tweaks, params }) {
         if (!id) throw new ToolError("id is needed");
-        const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
+        const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
         const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`);
-        const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
+        const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.aside ? [r.aside] : []), ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
         return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };
       },
       async export_artifact({ id, path: to, ...opt }) {

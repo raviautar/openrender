@@ -43,7 +43,7 @@ const ADD = `Add things to a whiteboard in one go. Each item has a kind and that
 sticky: text, fill, size. 180 square
 text: text, size (16; 28 large, 48 title), color
 shape: shape, text, fill, textSize (16), border (line width, 0). 200 x 100
-section: title, size (its title's, 14), fill. Fits what it holds
+section: title (stands above its box), size (its title's, 14), fill. Fits what it holds
 connector: from, to (an id, a ref, {item, side: top|right|bottom|left} or {x, y}), label, route, head, dash, color, width
 table: rows [["Name","Score"],["Ada","12"]], first row bold unless header: false; size (14). Columns fit their words and long cells wrap, or cols: [width, ...]. heat: [columns shaded by number], fills: {"row,column": colour}, both from 0
 sticker: name (thumbs-up, heart, star, check, cross, question, idea, warning, fire, me...), size (64)
@@ -580,7 +580,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       if (parent != null) pageFor(b, parent);
       const r = await send(a.id, [{ op: "page.add", page: { name, ...(parent != null ? { parent } : {}) } }]);
       const pid = r.results[0].id;
-      return lines({ page: pid, name, ...(parent != null ? { parent } : {}), url: artifactLink(a.id, `#page-${enc(pid)}`), mention: `@[${cleanName(name)}](page:${pid})` });
+      return lines({ page: pid, name, ...(parent != null ? { parent } : {}), url: artifactLink(a.id, `#page-${enc(pid)}`), mention: `@${cleanName(name)} (page ${pid})` });
     },
     async move(aid, pid, at, parent) {
       const { a, b } = await load(aid);

@@ -117,7 +117,7 @@ browser yet.
 | Code files in any language, with colours | ✅ over 60 languages; any other is kept as plain text |
 | A switch between Preview and Code, copy the code, download the file | ✅ the code can be edited there and saves as you type (ours: Claude's docs show no editor for its pages) |
 | Errors shown on the page with their line, and a button that puts them in the chat | ✅ "Ask the agent to fix it" fills the message in; the person sends it |
-| The agent learns how its code ran | ✅ ours: `check_code` reads what the open page, or the run that takes the card's picture, reported |
+| The agent learns how its code ran | ✅ ours: `check_code` reads what the open page reported, or runs it in OpenRender's own browser and watches for a few seconds |
 | Links and files a render wants to open or save ask the person first | ✅ |
 | Comments on a spot in the preview or on a line of the code | ✅ |
 | Versions, read-only view, restore | ✅ every agent write is a version of its own |

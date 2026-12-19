@@ -294,3 +294,13 @@ test("a whiteboard into a doc keeps who a colour stands for, the flow under its 
   ]);
   assert.match(lanes.md, /- Carry 0 _\(Facilities\)_\n- Pay 0 _\(Finance\)_\n- Sign _\(Finance, the lease\)_/);
 });
+
+test("turn_into tells an agent that what was left out is only in its answer, and the doc has none of it", async () => {
+  const id = await board("Plan");
+  await ok("add_items", { id, items: [{ kind: "sticky", text: "Pack" }, { kind: "sticker", name: "star", x: 5000, y: 0 }] });
+  const r = await ok("turn_into", { id, to: "doc" });
+  assert.deepEqual(r.left, ["a star sticker on no item"]);
+  assert.match(r.tell, /the new one doesn't say it/);
+  assert.doesNotMatch(S.app.docs.readTab(r.id, null).markdown, /Not in this doc|star/);
+  assert.match((await ok("turn_into", { id, to: "slides" })).tell, /also on a skipped slide at the end/);
+});

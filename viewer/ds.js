@@ -81,6 +81,10 @@ export async function startDs(A, ctx = {}) {
   document.body.classList.add("is-ds");
   for (const s of ["#stage", "#zoom", "#empty", "#toolbar"]) { const el = $(s); if (el) el.hidden = true; }
 
+  // ?embed=1&theme=dark, a picture in dark (lib/look.mjs): the previews and the cover in the system's dark theme, when it
+  // has one (data-night on the page says so).
+  const at = new URLSearchParams(location.search), night = at.has("embed") && at.get("theme") === "dark";
+  const nightOf = (m) => m.themes.find((t) => /dark|night|dim/i.test(`${t.id} ${t.name}`));
   const S = {
     data: null, files: new Map(), raw: {}, model: parseTokens("{}"), index: {}, sys: null, theme: null, q: "",
     dirty: new Set(), viewing: null, panel: null, frames: new Set(), seq: 0,
@@ -143,13 +147,14 @@ export async function startDs(A, ctx = {}) {
     for (const [p, f] of S.files) if (f.text != null) texts[p] = f.text; else texts[p] = { size: f.size };
     const cs = componentsOf(texts, S.index);
     S.sys = { ...cs, assets: assetsOf([...S.files.keys()], S.index), sections: sectionsOf(texts) };
-    if (!S.theme || !S.model.themes.some((x) => x.id === S.theme)) S.theme = S.model.themes[0].id;
+    if (!S.theme || !S.model.themes.some((x) => x.id === S.theme)) S.theme = (night && nightOf(S.model)?.id) || S.model.themes[0].id;
     fontsStyle.textContent = compileCss({ ...S.model, colors: [], shadow: null, spacing: [], radius: [], others: [], type: { ...S.model.type, families: {}, groups: [] } }, { fontBase: `/a/${enc(A.id)}/files/project/` }).split("\n").filter((l) => l.startsWith("@font-face")).join("\n");
   }
   {
     const d = await req("GET", base);
     saves.take(d);
     derive(d);
+    if (night && nightOf(S.model)) document.body.dataset.night = "1";
     S.seq = d.seq;
   }
 
@@ -479,8 +484,8 @@ export async function startDs(A, ctx = {}) {
     return card("components", "Components", S.model.themes.length > 1 ? sw : "", note + body);
   }
   const frameSrc = (p, theme, cover = false) => `${fileUrl(p)}?frame=${enc(theme)}${cover ? "&cover=1" : ""}&v=${S.files.get(p)?.mtime || 0}-${S.files.get("components/bundle.js")?.mtime || 0}-${S.files.get("components/bundle.css")?.mtime || 0}`;
-  const darkPage = () => { const t = document.documentElement.dataset.theme; return t === "dark" || (!t || t === "system") && matchMedia("(prefers-color-scheme: dark)").matches; };
-  const coverTheme = () => (darkPage() ? (S.model.themes.find((t) => /dark|night|dim/i.test(t.id + " " + t.name)) || S.model.themes[0]).id : S.model.themes.find((t) => !/dark|night|dim/i.test(t.id + " " + t.name))?.id || S.model.themes[0].id);
+  const darkPage = () => { if (night) return true; const t = document.documentElement.dataset.theme; return t === "dark" || (!t || t === "system") && matchMedia("(prefers-color-scheme: dark)").matches; };
+  const coverTheme = () => (darkPage() ? (nightOf(S.model) || S.model.themes[0]).id : S.model.themes.find((t) => !/dark|night|dim/i.test(t.id + " " + t.name))?.id || S.model.themes[0].id);
   function mountFrames() {
     S.frames.clear();
     for (const f of col.querySelectorAll("iframe.ds-frame")) {

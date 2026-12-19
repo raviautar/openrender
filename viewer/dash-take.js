@@ -20,8 +20,15 @@
 (function () {
   "use strict";
   const SKIP = new Set(["SCRIPT", "STYLE", "LINK", "META", "TEMPLATE", "NOSCRIPT", "BUTTON", "INPUT", "TEXTAREA", "OPTION", "DATALIST", "VIDEO", "AUDIO", "OBJECT", "EMBED"]);
-  const PAINT = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "fill-opacity", "stroke-opacity", "opacity", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "letter-spacing", "stop-color", "stop-opacity", "fill-rule", "mix-blend-mode"];
-  const PLAIN = { fill: "rgb(0, 0, 0)", stroke: "none", "stroke-width": "1px", "stroke-dasharray": "none", "stroke-linecap": "butt", "stroke-linejoin": "miter", "fill-opacity": "1", "stroke-opacity": "1", opacity: "1", "font-style": "normal", "font-weight": "400", "text-anchor": "start", "dominant-baseline": "auto", "letter-spacing": "normal", "stop-color": "rgb(0, 0, 0)", "stop-opacity": "1", "fill-rule": "nonzero", "mix-blend-mode": "normal" };
+  const PAINT = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "fill-opacity", "stroke-opacity", "opacity", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "letter-spacing", "stop-color", "stop-opacity", "fill-rule", "mix-blend-mode",
+    "paint-order", "stroke-dashoffset", "stroke-miterlimit", "vector-effect", "clip-rule", "visibility", "word-spacing", "writing-mode", "text-decoration-line", "alignment-baseline", "baseline-shift"];
+  const PLAIN = { fill: "rgb(0, 0, 0)", stroke: "none", "stroke-width": "1px", "stroke-dasharray": "none", "stroke-linecap": "butt", "stroke-linejoin": "miter", "fill-opacity": "1", "stroke-opacity": "1", opacity: "1", "font-style": "normal", "font-weight": "400", "text-anchor": "start", "dominant-baseline": "auto", "letter-spacing": "normal", "stop-color": "rgb(0, 0, 0)", "stop-opacity": "1", "fill-rule": "nonzero", "mix-blend-mode": "normal",
+    "paint-order": "normal", "stroke-dashoffset": "0px", "stroke-miterlimit": "4", "vector-effect": "none", "clip-rule": "nonzero", visibility: "visible", "word-spacing": "0px", "writing-mode": "horizontal-tb", "text-decoration-line": "none", "alignment-baseline": "auto", "baseline-shift": "0px" };
+  // What an element doesn't hand on to what is in it.
+  const OWN = new Set(["opacity", "stop-color", "stop-opacity", "mix-blend-mode", "vector-effect", "text-decoration-line", "alignment-baseline", "baseline-shift"]);
+  const TEXT = /^(font|text|dominant|letter|word|writing|alignment|baseline)/;
+  // Sizes a stylesheet may set on a shape that has no such attribute.
+  const SIZED = { rect: ["x", "y", "width", "height", "rx", "ry"], circle: ["cx", "cy", "r"], ellipse: ["cx", "cy", "rx", "ry"] };
   const GEOM = new Set(["x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "width", "height", "d", "points", "dx", "dy", "rotate", "transform", "viewBox", "preserveAspectRatio", "offset", "gradientUnits", "gradientTransform", "clipPathUnits", "maskUnits", "patternUnits", "patternTransform", "clip-path", "mask", "id", "href", "markerWidth", "markerHeight", "refX", "refY", "orient", "marker-end", "marker-start", "textLength", "pathLength"]);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const st = (el) => getComputedStyle(el);
@@ -92,26 +99,36 @@
     // ---------- drawings
     function tree(svg) {
       let n = 0;
-      const go = (el) => {
-        if (el.nodeType === 3) return el.data.trim() ? el.data.replace(/\s+/g, " ") : null;
+      // given: what the elements around it hand on, so one that has the plain value inside one that hasn't says so
+      const go = (el, given) => {
+        if (el.nodeType === 3) return el.data.trim() ? cased(el.data.replace(/\s+/g, " "), st(el.parentElement).textTransform) : null;
         if (el.nodeType !== 1 || ++n > 20000) return null;
         const t = el.tagName;
         if (["script", "style", "foreignObject", "animate", "animateTransform", "set"].includes(t)) { if (t === "foreignObject" && words(el.textContent)) left.add("words set inside a drawing"); return null; }
         const s = st(el), a = {};
         if (s.display === "none" && !el.closest("defs")) return null;
         for (const at of el.attributes) if (GEOM.has(at.name)) a[at.name] = at.value;
+        const on = { ...given };
         if (!["title", "desc", "defs"].includes(t)) for (const p of PAINT) {
           if (p.startsWith("stop") !== (t === "stop")) continue;
           const v = s.getPropertyValue(p);
-          if (v && v !== PLAIN[p] && !(p.startsWith("stroke-") && s.stroke === "none") && !(/^(font|text|dominant|letter)/.test(p) && !["text", "tspan"].includes(t))) a[p] = /^(fill|stroke|stop-color)$/.test(p) ? rgb(v) : v;
+          if (!v || v === (on[p] ?? PLAIN[p]) || (p.startsWith("stroke-") && s.stroke === "none") || (TEXT.test(p) && !["text", "tspan"].includes(t))) continue;
+          a[p === "text-decoration-line" ? "text-decoration" : p] = /^(fill|stroke|stop-color)$/.test(p) ? rgb(v) : v;
+          if (!OWN.has(p)) on[p] = v;
         }
+        for (const p of SIZED[t] || []) if (a[p] == null) { const v = s.getPropertyValue(p); if (/^[\d.]+(px|%)$/.test(v) && parseFloat(v)) a[p] = v; }
         if (t === "text" || t === "tspan") { if (/serif/i.test(s.fontFamily) && !/sans-serif/i.test(s.fontFamily)) a["font-family"] = "serif"; }
-        if (!a.transform && s.transform && s.transform !== "none" && t !== "svg") a.transform = s.transform;
-        const k = [...el.childNodes].map(go).filter((x) => x != null);
+        if (!a.transform && s.transform && s.transform !== "none" && t !== "svg") {
+          // about the point the stylesheet turns it round
+          const [x, y] = s.transformOrigin.split(" ").map(parseFloat), b = /^(fill|stroke|content|border)-box$/.test(s.transformBox) ? el.getBBox() : { x: 0, y: 0 }, ox = x + b.x, oy = y + b.y;
+          a.transform = ox || oy ? `translate(${ox} ${oy}) ${s.transform} translate(${-ox} ${-oy})` : s.transform;
+        }
+        const k = [...el.childNodes].map((c) => go(c, on)).filter((x) => x != null);
         return { t, a, ...(k.length ? { k } : {}) };
       };
-      return go(svg);
+      return go(svg, {});
     }
+    const cased = (text, how) => (how === "uppercase" ? text.toUpperCase() : how === "lowercase" ? text.toLowerCase() : how === "capitalize" ? text.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()) : text);
     const altOf = (el) => words(el.getAttribute("aria-label") || el.getAttribute("alt") || el.querySelector?.("title")?.textContent || "").slice(0, 300);
 
     // small coloured squares with words beside them
@@ -204,7 +221,36 @@
       if (wide < 110 || Math.min(...rs.map((r) => r.width)) < wide * 0.88 || Math.abs(rs[0].top - rs[1].top) > 8 || rs[1].left < rs[0].right - 2) return null;
       return cs;
     }
-    const readCard = (c) => { const box = cardLook(c) ? 1 : 0; deep++; boxed += box; try { return c.matches("svg, canvas, img") || ![...c.children].some(isBlock) ? readOne(c, []) : read(c, []); } finally { deep--; boxed -= box; } };
+    const readCard = (c) => { if (pickers(c)) { const out = []; setTo(c, (b) => out.push(b)); return out; } const box = cardLook(c) ? 1 : 0; deep++; boxed += box; try { return c.matches("svg, canvas, img") || ![...c.children].some(isBlock) ? readOne(c, []) : read(c, []); } finally { deep--; boxed -= box; } };
+
+    // ---------- pickers
+    // The label and buttons of a filter stay behind together: a group (or a box named for it) of buttons and fields, and
+    // few words that end no sentence. A name outside its group is one when the group has it as its own.
+    const FIELD = "button, select, input:not([type=hidden]), textarea";
+    const looseIn = (n) => { const out = [], w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t; (t = w.nextNode()); ) if (words(t.data) && !t.parentElement.closest("button, select, textarea, option, label, script, style") && shows(t.parentElement)) out.push(t); return out; };
+    function pickers(n) {
+      const role = n.getAttribute("role") || "", kind = typeof n.className === "string" ? n.className : "";
+      if (!/^(group|radiogroup|toolbar|search)$/.test(role) && n.tagName !== "FIELDSET" && !/(^|[\s_-])(filters?|pickers?|controls)([\s_-]|$)/i.test(kind)) return false;
+      const fields = [...n.querySelectorAll(FIELD)].filter(shows), said = looseIn(n).map((t) => words(t.data));
+      return fields.length > 0 && said.length <= fields.length && said.every((t) => t.length <= 40 && !/[.!?]$/.test(t))
+        && !n.querySelector("h1, h2, h3, h4, table, canvas, img, ul, ol, dl") && !bigs(n).length && ![...n.querySelectorAll("svg")].some((s) => boxOf(s).width >= 60);
+    }
+    function namesPicker(n) {
+      const t = words(n.textContent), group = n.nextElementSibling;
+      if (!t || t.length > 40 || /^H[1-6]$/.test(n.tagName) || n.querySelector(FIELD)) return false;
+      if (n.id && [...root.querySelectorAll("[aria-labelledby]")].some((x) => x.getAttribute("aria-labelledby").split(/\s+/).includes(n.id) && (x.matches(FIELD) || pickers(x)))) return true;
+      return !!group && words(group.getAttribute("aria-label")).toLowerCase() === t.replace(/:$/, "").toLowerCase() && (group.matches(FIELD) || pickers(group));
+    }
+    // What a select in it is set to is said (shown), under its own name or the words before it.
+    function setTo(n, push) {
+      left.add("the pickers and buttons");
+      for (const x of n.querySelectorAll("select")) {
+        if (!shows(x) || !x.selectedOptions[0]) continue;
+        const before = looseIn(n).filter((t) => t.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1);
+        push({ type: "shown", text: `${nameOf(x) || words(before?.data).replace(/:$/, "")}\u0001${words(x.selectedOptions[0].textContent)}` });
+      }
+    }
+    const nameOf = (x) => words(x.getAttribute("aria-label") || (x.closest("label") ? [...x.closest("label").childNodes].filter((c) => c.nodeType === 3).map((c) => c.data).join(" ") : ""));
 
     // ---------- the page, block by block
     const read = (el, out) => readIn(el, out, false), readOne = (el, out) => readIn(el, out, true);
@@ -215,7 +261,7 @@
         let loose = [];
         const flush = () => { if (loose.length) { const inl = loose.flatMap((c) => runs(c)); if (inl.some((r) => words(r.text))) push({ type: "p", inl }); loose = []; } };
         for (const c of n.childNodes) {
-          if (c.nodeType === 3 || (c.nodeType === 1 && !isBlock(c) && !SKIP.has(c.tagName) && shows(c))) { if (words(c.textContent)) loose.push(c); continue; }
+          if (c.nodeType === 3 || (c.nodeType === 1 && !isBlock(c) && !SKIP.has(c.tagName) && shows(c))) { if (words(c.textContent) && !(c.nodeType === 1 && namesPicker(c))) loose.push(c); continue; }
           flush(); one(c);
         }
         flush();
@@ -243,11 +289,12 @@
         if (n.nodeType === 3) { if (words(n.data)) push({ type: "p", inl: runs(n) }); return; }
         if (n.nodeType !== 1) return;
         const t = n.tagName;
-        if (t === "SELECT") { if (shows(n) && n.selectedOptions[0]) push({ type: "shown", text: `${words(n.getAttribute("aria-label") || (n.closest("label") ? [...n.closest("label").childNodes].filter((c) => c.nodeType === 3).map((c) => c.data).join(" ") : ""))}\u0001${words(n.selectedOptions[0].textContent)}` }); left.add("the pickers and buttons"); return; }
+        if (t === "SELECT") { if (shows(n) && n.selectedOptions[0]) push({ type: "shown", text: `${nameOf(n)}\u0001${words(n.selectedOptions[0].textContent)}` }); left.add("the pickers and buttons"); return; }
         if (["BUTTON", "INPUT", "TEXTAREA"].includes(t) && shows(n)) { left.add("the pickers and buttons"); return; }
         if (t === "LABEL" && shows(n) && (n.getAttribute("for") || n.querySelector("select, input, textarea"))) { for (const c of n.querySelectorAll("select, input, textarea")) one(c); return; }
         if (SKIP.has(t) || !shows(n)) { if ((t === "VIDEO" || t === "AUDIO") && shows(n)) left.add("a video or a sound"); return; }
-        if (n.getAttribute("role") === "tablist") return;
+        if (n.getAttribute("role") === "tablist" || namesPicker(n)) return;
+        if (pickers(n)) { setTo(n, push); return; }
         if (t === "svg") {
           const b = n.getBoundingClientRect();
           if (b.width < 60 || b.height < 24) return;

@@ -22,7 +22,8 @@ Several screens side by side are a design, writing is a doc, numbers from data a
 ## The loop
 
 1. `create_code {kind, title, code}` makes it and writes it. Give the user the link it returns.
-2. `check_code {id}` runs it and says how it went: without errors, or the errors with their line numbers. Fix what it says and check again. `look_at {id}` shows it (`width: 390` as on a phone). That proves it starts and looks right, not that every button works: say what you didn't try.
+2. `check_code {id}` runs it for 3 seconds (`wait` for longer) and gives the errors with their lines. Fix them and check again. `look_at {id}` shows it about a second after it loads (`width: 390` as on a phone; `part` for further down).
+   To prove that it works, make a copy with a script at the end that clicks and types, and writes each result on the page; `look_at` the copy, then delete it. Nobody is there in these runs: the page has no focus, Claude and tools are refused, and `storage` reads what is saved but keeps nothing. Say what you didn't try.
 3. Before every later change, `get_code {id}`. It gives the whole text, its `hash`, who wrote last and the last run. The user may have edited it.
 4. `edit_code {id, edits: [{find, replace}]}` for a small change: exact text, copied from `get_code`, there once (or `all: true`). All edits land or none do.
 5. `write_code {id, code, base}` for a rewrite. `base` is the hash you read. When it's refused, someone changed the text: read again and make your change on top of theirs.
@@ -69,9 +70,9 @@ In browsers other than Chrome and Edge a render can still let a few words slip o
 
 ## A Mermaid diagram
 
-- One diagram, starting with its type: `flowchart LR`, `sequenceDiagram`, `erDiagram`. No code fence around it.
+- One diagram, no code fence: its type first (`flowchart LR`, `sequenceDiagram`, `erDiagram`), or an init line and then its type. Labels wrap at 200 px; `%%{init: {"flowchart": {"wrappingWidth": 400}}}%%` makes them wider.
 - Put labels with brackets, quotes or colons in double quotes: `A["Pay (card)"]`.
-- A mistake shows in `check_code` with its line; `write_code` can't see it, so always check.
+- A mistake shows in `check_code`, not in `write_code`.
 
 ## Saving it
 

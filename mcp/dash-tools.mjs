@@ -47,7 +47,7 @@ export const DASH_TOOLS = [
   {
     name: "get_dashboard",
     description: "A dashboard as it stands: its documents (dash/meta, dash/params, dash/look), datasets, the page's files, how it last ran, and each document's base. Read it before you change one: the person edits its words and look, and saves rows.",
-    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only." }, draft: str("A draft's id (the Drafts line): its page, sources and defaults too."), version: str("An earlier version's documents instead, from list_versions.") }, ["id"]),
+    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only, so none counts as read." }, draft: str("A draft's id (the Drafts line): its page, sources and defaults too."), version: str("An earlier version's documents instead, from list_versions.") }, ["id"]),
   },
   {
     name: "edit_dashboard",
@@ -67,8 +67,8 @@ export const DASH_TOOLS = [
   },
   {
     name: "get_dashboard_report",
-    description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where (the nearest data-draw or id), sources that failed, marks that disagree with their data, and the page's words as it shows. With nobody's page open, OpenRender's own browser runs it. Use it before you hand one over; look_at shows it.",
-    inputSchema: obj({ id, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "false: without the page's words." } }, ["id"]),
+    description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where (the nearest data-draw or id), sources that failed, marks that disagree with their data. With nobody's page open, OpenRender's own browser runs it. Use it before you hand one over; look_at shows it.",
+    inputSchema: obj({ id, params: { type: "object", description: "Run it with these filters, e.g. {\"region\": \"EMEA\"}." }, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "The page's markup as it shows too (long)." } }, ["id"]),
   },
 ];
 
@@ -84,13 +84,18 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     return a;
   }
 
-  function reportText(r, { page = true } = {}) {
+  function reportText(r, { page = false } = {}) {
     const out = [];
     const c = r.check;
+    // a check of the page as it was before the last write says nothing of the page now
+    if (c && !r.fresh) {
+      const why = r.open ? "the page is open and still working" : r.running ? "OpenRender's own browser is still running it" : "nobody has the page open";
+      return `check: not checked since your last write (${why}). Call get_dashboard_report${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${c.at},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
+    }
     if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
       out.push(`showing: ${c.showing && c.showing !== "published" ? c.showing : "the dashboard itself"}`);
-      out.push(`check: ${c.state}${c.at ? ` at ${c.at}` : ""}${c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}${r.fresh ? "" : r.open ? " (not after your last write yet: the page is still working)" : " (from before your last write; nobody has the page open now)"}`);
+      out.push(`check: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
     }
@@ -140,7 +145,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       const ds = Object.entries(d.datasets);
       out.push("", ds.length ? `Datasets (${ds.length}):` : "Datasets: none yet");
       for (const [k, v] of ds) out.push(read(`datasets/${k}`, `- datasets/${k}: ${JSON.stringify(v)}`));
-      out.push("", `Files: ${Object.keys(d.files).map((f) => `files/${f} (${d.files[f].length} chars)`).join(", ") || "none"}`);
+      out.push("", `Files: ${Object.keys(d.files).map((f) => `files/${f} (${d.files[f].length} chars)`).join(", ") || "none"}${files || !Object.keys(d.files).length ? "" : " (not read: to replace one, call get_dashboard without files: false first, or the write is refused)"}`);
       if (files) for (const [f, t] of Object.entries(d.files)) out.push("", `--- files/${f} ---`, read(`files/${f}`, t));
       // a document whose file can't be read: its text and base, to set it put right
       const broken = (x, pre = "") => { for (const [p, b] of Object.entries(x.broken || {})) out.push("", `${pre}${p} can't be read: ${b.why}.${b.text == null ? " Try again in a moment." : ` Nothing writes into it until it is put right: set the whole document with edit_dashboard and this base. Its file holds:`}`, ...(b.text == null ? [] : [read(pre + p, b.text, b.base)])); };
@@ -161,7 +166,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
           for (const [f, t] of Object.entries(x.files || {})) out.push("", `--- drafts/${draft}/files/${f} ---`, files ? read(`drafts/${draft}/files/${f}`, t) : `(${t.length} chars)`);
         }
       }
-      if (d.report?.check) out.push("", "Last report:", reportText({ ...d.report, fresh: true, open: true }, { page: false }));
+      if (d.report?.check) out.push("", "Last report:", reportText({ ...d.report, fresh: d.checked !== false, seen: true }));
       if (bases.length) out.push("", `Bases, for edit_dashboard's base: ${bases.join(", ")}`);
       out.push("", "Saved rows are read with query_source on a store dataset.");
       return out.join("\n");
@@ -230,10 +235,10 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       return pretty(out);
     },
 
-    async get_dashboard_report({ id: aid, wait_s = 20, page = true }) {
+    async get_dashboard_report({ id: aid, wait_s = 20, page = false, params }) {
       await dashOf(aid);
       const s = Math.max(0, Math.min(120, Number(wait_s) || 0));
-      const r = await client.call("GET", `${base(aid)}/report?wait=${s}`, null, { ms: (s + 60) * 1000 });
+      const r = await client.call("GET", `${base(aid)}/report?wait=${s}${params && Object.keys(params).length ? `&params=${enc(JSON.stringify(params))}` : ""}`, null, { ms: (s + 60) * 1000 });
       return reportText(r, { page });
     },
   };

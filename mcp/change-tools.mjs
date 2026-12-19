@@ -42,10 +42,11 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
   const base = (aid) => { if (aid == null || aid === "") throw new ToolError("id is needed"); return `/api/artifacts/${enc(aid)}/agent`; };
   const pretty = say;
   const brief = (c) => ({
-    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was", ...(c.lastWrite ? { lastWrite: c.lastWrite } : {}),
+    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was", ...(c.places?.length > 1 && c.places.length <= 6 ? { places: c.places.map((p) => p.board || p.note || p.item || p.path || p.label || p.slide) } : {}), ...(c.lastWrite ? { lastWrite: c.lastWrite } : {}),
     ...(c.undoes ? { undoes: c.undoes } : {}), ...(c.again ? { putBack: c.again } : {}),
     ...(c.undone ? { undone: `by ${c.undone.by.name}, ${c.undone.at}` } : {}), ...(c.lost ? { cannotBeUndone: c.lost } : {}),
   });
+  const placesOf = (list) => (list?.length && list.length <= 6 ? { places: list.map((p) => p.label || p.board || p.note || p.item || p.path || p.slide) } : {});
   return {
     handlers: {
       async list_changes({ id: aid, change }) {
@@ -57,7 +58,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
           const out = [];
           for (const a of all) {
             const list = (await client.call("GET", `/api/artifacts/${enc(a.id)}/agent`).catch(() => null))?.changes || [];
-            const mine = newest(list.filter((c) => c.agent.name === (agent() || "Agent") && Date.now() - Date.parse(c.at) < DAY)).map(brief);
+            const mine = newest(list.filter((c) => c.agent.name === (agent() || "Agent") && Date.now() - Date.parse(c.at) < DAY)).map((c) => ({ ...brief(c), ...(c.mine === false ? { by: `${c.agent.name}, in another chat` } : {}) }));
             if (mine.length) out.push({ id: a.id, type: a.type, title: a.title, changes: mine });
           }
           return out.length ? pretty(out) : "Nothing by you in the last day.";
@@ -70,12 +71,12 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
       async undo_change({ id: aid, change, writes, only, overlaps }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
         try {
-          const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only?.length ? { only } : {}) });
-          return pretty({ undone: r.undone, ...(r.what ? { what: r.what, writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
+          const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only != null ? { only } : {}) });
+          return pretty({ undone: r.undone, ...(r.what ? { what: r.what, ...placesOf(r.places), writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), url: artifactLink(aid) });
         } catch (e) {
           const list = e?.data?.overlaps;
           if (!list) throw e;
-          throw new ToolError(`Nothing was undone: someone edited the same place after that change. Tell the user and ask: keep those edits (the rest is undone), or undo those parts too?\n${overlapText(list)}\nThen call undo_change again with change: "${e.data.change || change}" and overlaps: "keep", "undo", or {"<key>": "keep" | "undo"}.`);
+          throw new ToolError(`Nothing was undone: someone edited the same place after that change. Tell the user and ask: keep those edits (the rest is undone), or undo those parts too?\n${overlapText(list)}\nThen call undo_change again with change: "${e.data.change || change}"${writes != null ? `, writes: ${writes}` : ""}${only != null ? `, only: ${JSON.stringify(only)}` : ""} and overlaps: "keep", "undo", or {"<key>": "keep" | "undo"}.`);
         }
       },
     },

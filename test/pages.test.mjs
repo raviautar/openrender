@@ -111,6 +111,7 @@ test("mention and link forms: parse, rename, read, and an agent's forms stored",
   assert.equal(mention(pg), "@[Research](page:pb)");
   assert.equal(pageLink(pg), "[Research](page:pb)");
   assert.equal(mention({ id: "x", name: "A [b]\nc" }), "@[A b c](page:x)");
+  assert.equal(storeRefs("see @Plan (old) (page px)", [{ id: "px", name: "Plan (old)" }]), "see @[Plan (old)](page:px)", "a name with brackets comes back as it was read");
   const t = "See @[Research](page:pb) and [Plan](page:pd), [not a ref](http://x)";
   assert.deepEqual(parseRefs(t), [
     { text: "See " }, { ref: "mention", name: "Research", id: "pb" }, { text: " and " },
@@ -296,7 +297,7 @@ test("MCP: a subpage, a sticky that mentions it and a card, read back; move_page
     const id = await make("whiteboard");
     const sub = await C.ok("add_page", { id, name: "Notes", parent: "p1" });
     assert.equal(sub.parent, "p1");
-    assert.equal(sub.mention, `@[Notes](page:${sub.page})`);
+    assert.equal(sub.mention, `@Notes (page ${sub.page})`, "in the one form the tools and the skill name");
     await C.ok("add_items", { id, page: "p1", items: [
       { kind: "sticky", x: 0, y: 0, text: `Read @Notes (page ${sub.page}) and [Notes] (page ${sub.page})` },
       { kind: "pagecard", x: 300, y: 0, target: sub.page },

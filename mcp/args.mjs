@@ -28,6 +28,8 @@ const ALSO = {
   layout: ["template"], theme_css: ["css", "theme"],
   resolve: ["resolved"],
 };
+// Where such a name means something else: a board's title isn't its file's name, and the wrong board would go.
+const NOT_ALSO = { remove_board: ["title"] };
 const plain = (k) => String(k).replace(/[^A-Za-z0-9]/g, "").toLowerCase();
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const typesOf = (s) => (s?.type == null ? [] : Array.isArray(s.type) ? s.type : [s.type]);
@@ -67,16 +69,20 @@ function shaped(v, s) {
     return types.includes("array") && typesOf(s.items).includes("string") && t ? [v] : v;
   }
   if (typeof v === "number" && types.includes("string") && !types.includes("number")) return String(v);
-  if (Array.isArray(v)) return types.includes("array") && s.items ? v.map((x) => shaped(x, s.items)) : v;
+  // A text where a list of texts goes is a list of one, but not inside a list: ["a", "b"] for rows is one row or two.
+  if (Array.isArray(v)) return types.includes("array") && s.items ? v.map((x) => (typeof x === "string" && typesOf(s.items).includes("array") && !/^\s*\[/.test(x) ? x : shaped(x, s.items))) : v;
   if (isObj(v)) {
     if (types.includes("object")) return s.properties ? fields(v, s.properties) : v;
     if (types.includes("array") && typesOf(s.items).includes("object")) return [shaped(v, s.items)];
   }
   return v;
 }
+// What one edit's two texts are called elsewhere.
+const EDIT = { find: ["old", "old_string", "old_str", "old_text", "search"], replace: ["new", "new_string", "new_str", "new_text", "with", "replacement"] };
+const editField = (k, props) => (Object.hasOwn(props, k) ? k : props.find && props.replace && Object.keys(EDIT).find((n) => EDIT[n].includes(k))) || null;
 function fields(v, props) {
   const out = {};
-  for (const [k, x] of Object.entries(v)) out[k] = Object.hasOwn(props, k) ? shaped(x, props[k]) : x;
+  for (const [k, x] of Object.entries(v)) { const to = editField(k, props), n = to && (to === k || !Object.hasOwn(v, to)) ? to : k; out[n] = Object.hasOwn(props, n) ? shaped(x, props[n]) : x; }
   return out;
 }
 
@@ -91,21 +97,22 @@ function fits(v, s) {
 export function readArgs(def, given, ToolError) {
   const s = def.inputSchema, props = s.properties || {}, names = Object.keys(props);
   const args = {}, strange = [];
+  let range = null;
   for (const [k, v] of Object.entries(given)) {
     if (Object.hasOwn(props, k)) args[k] = v; else strange.push(k);
   }
-  const left = [], also = (n, k) => ALSO[n]?.some((x) => plain(x) === plain(k));
+  const left = [], also = (n, k) => !NOT_ALSO[def.name]?.includes(k) && ALSO[n]?.some((x) => plain(x) === plain(k));
   // One edit's own fields beside id, where a list of edits goes.
   for (const list of ["edits", "items", "ops"]) {
     const each = props[list]?.items?.properties;
-    const own = each && args[list] == null ? strange.filter((k) => Object.hasOwn(each, k)) : [];
+    const own = each && args[list] == null ? strange.filter((k) => editField(k, each)) : [];
     if (own.length && own.length === strange.length) { args[list] = [Object.fromEntries(own.map((k) => [k, given[k]]))]; strange.length = 0; }
   }
   for (const k of strange) {
     if (given[k] === undefined) continue;
     const to = names.find((n) => plain(n) === plain(k)) || names.find((n) => args[n] === undefined && also(n, k)) || names.find((n) => also(n, k));
     // A range where the top left cell goes.
-    if (!to && k === "range" && props.at && args.at === undefined && /^\$?[A-Z]+\$?\d+(:|$)/i.test(String(given[k]))) { args.at = String(given[k]).split(":")[0]; continue; }
+    if (!to && k === "range" && props.at && args.at === undefined && /^\$?[A-Z]+\$?\d+(:|$)/i.test(String(given[k]))) { args.at = String(given[k]).split(":")[0]; range = String(given[k]); continue; }
     if (to && args[to] === undefined) args[to] = given[k]; else left.push([k, to]);
   }
   const bad = left.map(([k, to]) => {
@@ -118,6 +125,12 @@ export function readArgs(def, given, ToolError) {
     if (args[k] === null) continue;      // the tool knows what null means there: nothing, or take it off
     args[k] = shaped(args[k], props[k]);
     if (!fits(args[k], props[k])) bad.push(`${k} is ${typesOf(props[k]).map((t) => SAY[t] || t).join(" or ")}`);
+  }
+  // More values than the range they were meant for would go over what stands beside it.
+  if (range && Array.isArray(args.values)) {
+    const m = /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/i.exec(range), n = (w) => [...w.toUpperCase()].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
+    const rows = args.values.length, cols = Math.max(0, ...args.values.map((r) => (Array.isArray(r) ? r.length : 1)));
+    if (m && (rows > Math.abs(m[4] - m[2]) + 1 || cols > Math.abs(n(m[3]) - n(m[1])) + 1)) bad.push(`the values are ${rows} row${rows === 1 ? "" : "s"} of ${cols}, more than ${range} holds`);
   }
   if (!bad.length) return args;
   const need = (s.required || []).filter((k) => args[k] == null || args[k] === "");

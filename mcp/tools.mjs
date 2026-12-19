@@ -310,23 +310,52 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const at = head >= tail ? text.indexOf(find.slice(0, head)) : Math.max(0, text.indexOf(find.slice(find.length - tail)) + tail - long);
     return text.slice(at, at + long).trim();
   }
+  function spotsOf(text, find) {
+    const out = [];
+    for (let i = text.indexOf(find); i >= 0; i = text.indexOf(find, i + find.length)) out.push([i, i + find.length]);
+    return out;
+  }
+  // The same but for spaces and line breaks, whose number doesn't count: the one place or wording that is there. Spaces
+  // at the ends of find count too, or it could be found inside a word; when the file has none there, both go.
+  function looseSpots(text, find, replace) {
+    const at = [];
+    let flat = "";
+    for (let i = 0; i < text.length; i++) {
+      const gap = /\s/.test(text[i]);
+      if (gap && flat.endsWith(" ")) continue;
+      flat += gap ? " " : text[i]; at.push(i);
+    }
+    const end = (k) => (k < at.length ? at[k] : text.length);
+    const look = (w) => spotsOf(flat, w).map(([a, b]) => [at[a], end(b)]);
+    let want = find.replace(/\s+/g, " "), spots = look(want);
+    if (!spots.length && want !== want.trim()) {
+      want = want.trim(); replace = replace.trim();
+      const word = (c) => c != null && /[\p{L}\p{N}_-]/u.test(c);
+      spots = look(want).filter(([a, b]) => !(word(want[0]) && word(text[a - 1])) && !(word(want.at(-1)) && word(text[b])));
+    }
+    // A run of spaces after the last word stays with what follows.
+    if (!/\s$/.test(want)) spots = spots.map(([a, b]) => { while (b > a && /\s/.test(text[b - 1])) b--; return [a, b]; });
+    const texts = new Set(spots.map(([a, b]) => text.slice(a, b)));
+    return { spots: texts.size > 1 ? [] : spots, replace };
+  }
   function replaceIn(text, edits, path, since = "") {
     let places = 0;
     edits.forEach((e, i) => {
       const at = edits.length > 1 ? `edit ${i + 1}: ` : "";
       if (typeof e?.find !== "string" || !e.find.trim()) throw new ToolError(`${at}find is needed: the exact text to replace`);
       if (typeof e.replace !== "string") throw new ToolError(`${at}replace is needed: the new text ("" removes it)`);
-      let n = text.split(e.find).length - 1, find = e.find;
-      if (!n) {
-        const loose = new RegExp(e.find.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g"), hits = text.match(loose) || [];
-        if (hits.length && hits.every((h) => h === hits[0])) { n = hits.length; find = hits[0]; }
-      }
-      const said = JSON.stringify(find.length > 120 ? find.slice(0, 119) + "…" : find);
+      let spots = spotsOf(text, e.find), replace = e.replace;
+      if (!spots.length) { const l = looseSpots(text, e.find, replace); spots = l.spots; replace = l.replace; }
+      const n = spots.length, said = JSON.stringify(e.find.length > 120 ? e.find.slice(0, 119) + "…" : e.find);
       const near = n ? "" : nearText(text, e.find.trim());
       if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. ${since}${near ? `The nearest there is ${JSON.stringify(near)}.` : "Read it with read_file"} ${near ? "Copy" : "and copy"} the text exactly.`);
       if (n > 1 && !e.all) throw new ToolError(`Nothing was changed. ${at}${said} is in ${path} ${n} times: give more of the text around it, or all: true for every place.`);
       places += n;
-      text = text.split(find).join(e.replace);
+      // A file whose lines end in CRLF keeps them.
+      if (/\r\n/.test(text) && !/[^\r]\n/.test(text)) replace = replace.replace(/\r?\n/g, "\r\n");
+      let out = "", from = 0;
+      for (const [a, b] of spots) { out += text.slice(from, a) + replace; from = b; }
+      text = out + text.slice(from);
     });
     return { text, places };
   }
@@ -336,6 +365,18 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (/^no file /.test(e.message)) return null;
       throw e;
     }
+  }
+  // A page written as a loose file is in the design's folder and nowhere the user sees it.
+  async function unshown(aid, path) {
+    if (!/\.html?$/i.test(path)) return {};
+    const a = await getArtifact(aid);
+    if (a.type === "slides") {
+      const { deck } = await client.call("GET", `/api/artifacts/${enc(aid)}/deck`);
+      return deck.slides.some((x) => `project/${x.file}` === path) ? {} : { note: "Nobody sees this file: it isn't a slide. add_slide {html} makes one." };
+    }
+    if (a.type !== "design") return {};
+    const { c, dir } = await loadCanvas(aid, { write: false });
+    return Object.keys(c.boards).some((f) => dir + f === path) ? {} : { note: "The user doesn't see this file: it isn't a board on the canvas. add_board {name, w, h, html} puts a screen or a page there." };
   }
   // A path that isn't there, with the one that was probably meant.
   async function noFile(aid, p) {
@@ -617,7 +658,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         throw e;
       }
       const { hash, ...rest } = r;
-      return pretty({ ...rest, base: seen.wrote(aid, path, contentHash(body)), url: artifactLink(aid) });
+      return pretty({ ...rest, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {

@@ -216,7 +216,8 @@ export function drawItem(id, it, ctx) {
       el = document.createElement("div");
       el.className = "wb-item wb-text";
       box(el, it.x, it.y);
-      if (it.w) el.style.maxWidth = it.w + "px";
+      // As wide as its words, up to w; centred or to the right it takes all of w, or there is nothing to align in.
+      if (it.w) el.style[it.align === "center" || it.align === "right" ? "width" : "maxWidth"] = it.w + "px";
       const t = textDiv(it.text, it, ctx);
       textStyle(t, it, 16);
       el.append(t);

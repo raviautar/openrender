@@ -42,7 +42,7 @@ export const SLIDE_TOOLS = [
   {
     name: "write_slide",
     description: "Replace a slide's whole HTML (read it first: get_deck with html: true). To change part of one: edit_file on project/<its file>.",
-    inputSchema: obj({ id, slide, html: str("A whole HTML file, or markup for its body."), base: baseArg("the slide", "get_deck") }, ["id", "slide", "html"]),
+    inputSchema: obj({ id, slide, html: str("A whole HTML file, or markup for its body (the slide keeps its layout)."), base: baseArg("the slide", "get_deck") }, ["id", "slide", "html"]),
   },
   {
     name: "update_slide",
