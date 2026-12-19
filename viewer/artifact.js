@@ -104,7 +104,7 @@ async function start() {
   loadStorage(id);
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
   if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
-  if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
+  if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
     const was = A.updatedAt;
@@ -213,15 +213,20 @@ async function start() {
     design = await mod.startCode(A, { threads, chat: () => chat, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
     find = { open: (q) => design.find(q, q && FOUND?.near) };
+  } else if (A.type === "motion") {
+    await threads.load();
+    design = await (await import("./motion.js")).startMotion(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
+    startTalk(design.commentHost());
+    find = initFind({ search: (q) => design.findIn(q) });
   } else {
-    showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
+    showStageMessage("This needs a newer OpenRender", "It was made in a version that knows this kind of render. Update OpenRender to open it; nothing of it is lost.");
   }
   if (design) {
     shareBtn.hidden = false;
     shareBtn.style.visibility = "";
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
-  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
   if (design) live = initAgentLive(A, { design });
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
@@ -249,6 +254,7 @@ async function startVersionView() {
   else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
   else if (A.type === "slides") design = await (await import("./slides.js")).startSlides(A, { readOnly: true });
   else if (A.type === "code") design = await (await import("./code.js")).startCode(A, { version: SHOWN_VERSION });
+  else if (A.type === "motion") design = await (await import("./motion.js")).startMotion(A, { version: SHOWN_VERSION });
   else showStageMessage("No versions here", "This kind of artifact shows its versions in its own history.");
   // It opens on the page shown now; a page made since wasn't there yet, so say why another one shows.
   if (want && A.type === "design" && design?.editorApi?.pageId && design.editorApi.pageId !== want) toast("That page wasn't in this version yet");
@@ -258,6 +264,7 @@ async function startVersionView() {
 function versionHash() {
   if (A.type === "design") return design?.editorApi?.pageId ? `#page-${encodeURIComponent(design.editorApi.pageId)}` : "";
   if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
+  if (A.type === "motion") return design?.at?.() || "";
   if (A.type === "code") return `#view=${design?.view?.() || "preview"}`;
   if (A.type === "slides") { const s = design?.current?.(); return s ? `#slide-${encodeURIComponent(s.id || s)}` : ""; }
   return "";
@@ -353,7 +360,7 @@ document.addEventListener("keydown", (e) => {
 
 function exportCtx() {
   if (A.type === "doc") return { type: "doc", docItems: (info) => design.exportItems(info) };
-  if (A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code") return { type: "doc", docItems: () => design.exportItems() };
+  if (A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") return { type: "doc", docItems: () => design.exportItems() };
   if (A.type === "slides") return { type: "slides", id: A.id, slide: () => design.current?.() || null };
   const D = A.type === "design" ? design.editorApi : null;
   return {
@@ -479,7 +486,7 @@ function bindBar() {
 }
 
 async function moreMenu(anchor) {
-  if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code") && design?.moreMenu) {
+  if ((A.type === "doc" || A.type === "sheet" || A.type === "data" || A.type === "design-system" || A.type === "code" || A.type === "motion") && design?.moreMenu) {
     const defaults = A.type === "design-system" && !A.readOnly ? await readDefaults() : null;
     return design.moreMenu(anchor, {
       systemItems: defaults ? [defaultItem(A, defaults)] : [],
@@ -688,7 +695,7 @@ let metaTimer = null;
 
 let systemId = null, systemTimer = null;
 function systemSoon(ms = 120) {
-  if (A.type !== "design" && A.type !== "slides") return;
+  if (!["design", "slides", "motion"].includes(A.type)) return;
   clearTimeout(systemTimer);
   systemTimer = setTimeout(pushSystem, ms);
 }
@@ -729,7 +736,7 @@ function onEvent(evt) {
   }
   if (evt.type === "changed") {
     if (evt.path === "artifact.json") {
-      if ((A.type === "design" || A.type === "slides")) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      if (["design", "slides", "motion"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
       return;

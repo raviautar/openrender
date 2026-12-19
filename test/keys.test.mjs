@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, value: { pl
 const { keyList, readKey, pressed, setSingleKeys, openShortcuts } = await import("../viewer/keys.js");
 const { isPaletteKey } = await import("../viewer/palette-key.js");
 const { everyPress, press, pressesOf, nameOf, rowsOf, isListed } = await import("./key-presses.mjs");
-const KINDS = ["design", "whiteboard", "slides", "sheet", "data", "design-system", "doc", "code"];
+const KINDS = ["design", "whiteboard", "slides", "sheet", "data", "design-system", "doc", "code", "motion"];
 const read = (f) => fs.readFileSync(new URL(`../viewer/${f}`, import.meta.url), "utf8");
 
 test("every key in every list can be pressed, and one id has one row", () => {

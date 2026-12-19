@@ -173,6 +173,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
+      if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
       return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`) + back;
     },
     async set_default_design_system({ system } = {}) {

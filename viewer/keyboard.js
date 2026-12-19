@@ -1,4 +1,4 @@
-// Designs, slides and whiteboards by keyboard alone: one model for the three.
+// Designs, slides, whiteboards and animations by keyboard alone: one model for the four.
 //
 // F6 and Shift+F6 go round the areas of the page (the top bar, the slides, the stage, the bar of what is selected, the
 // notes, the panel, the tools, comments, chat), each time back to where you were in it; Escape in a bar goes to the stage.
@@ -23,7 +23,7 @@ import { say, openDialogOrMenu } from "./ui.js";
 import { pressed } from "./keys.js";
 import { createSpeaker } from "./walk.js";
 
-const AREAS = [".topbar, .subbar", "#slide-strip", "#stage", "#float-bar, #el-bar", "#slide-notes", "#side-panel", "#toolbar, #zoom, .wb-pop", ".c-card", "#comments-panel", "#chat-panel", "#slide-grid"];
+const AREAS = [".topbar, .subbar", "#slide-strip", "#stage, .mo-view", "#float-bar, #el-bar", "#slide-notes, .mo-time", "#side-panel, .mo-props", "#toolbar, #zoom, .wb-pop, .mo-bar", ".c-card", "#comments-panel", "#chat-panel", "#slide-grid"];
 const POPS = ".pop, .wb-pop, .layout-pop, #zoom-menu";
 const BARS = "#toolbar, #float-bar, #el-bar";
 const CONTROL = "a[href], button, input, select, textarea, [tabindex], [contenteditable]";

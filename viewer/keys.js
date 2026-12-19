@@ -117,7 +117,16 @@ const CODE = [
   ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
   ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], FULL, ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"], HELP]],
 ];
-const TABLES = { design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
+const MOTION = [
+  ["Move around", [...AREAS, ["next", "Next thing in the scene", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Edit the words", "↵"], ["up", "Up a level", "⇧↵"], ["menu", "Menu of what is selected", "⇧F10"]]],
+  ["Play", [["play", "Play or pause", "Space"], ["frameBack", "One frame back", ","], ["frameOn", "One frame on", "."], ["step", "One frame, or move what is selected", "Arrows"],
+    ["stepMore", "One second, or move it more", "⇧Arrows"], ["prevScene", "Scene before", "Page Up"], ["nextScene", "Next scene", "Page Down"], ["start", "To the start", "Home"], ["end", "To the end", "End"],
+    ["full", "Full screen", "F", "⇧⌘F"], ["mute", "Sound on or off", "M"], ["loop", "Loop", "L"]]],
+  ["Change", [...UNDO, ["text", "Add a text", "T"], ["split", "Split the scene here", "S"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"],
+    ["front", "Bring to front", "]"], ["back", "Send to back", "["], ["order", "Change the order", "⌥Arrows"]]],
+  ["View", [["zoomIn", "Zoom in on the timeline", "+"], ["zoomOut", "Zoom out on the timeline", "-"], ["fit", "Whole timeline in view", "0"], ["cancel", "Let go, or leave full screen", "Esc"], COMMENT, ...ALWAYS, HELP]],
+];
+const TABLES = { motion: MOTION, design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
 
 // Read-only: only the keys that look, move the view or copy out; the rest would only say "Read-only".
 const LOOKS = new Set(["area", "areaBack", "next", "prev", "in", "up", "menu", "nextBoard", "prevBoard", "copy", "all", "find", "search", "comment", "copyLink", "copyPng", "help", "full",
@@ -127,7 +136,7 @@ export function keyList(kind, { readOnly = false } = {}) {
   if (kind === "doc" && readOnly) return DOC_READ;
   const table = TABLES[kind] || SYSTEM;
   if (!readOnly || kind === "code") return table;
-  return table.map(([g, rows]) => [g, g === "View" ? rows : rows.filter(([id]) => LOOKS.has(id))]).filter(([, rows]) => rows.length);
+  return table.map(([g, rows]) => [g, g === "View" || g === "Play" ? rows : rows.filter(([id]) => LOOKS.has(id))]).filter(([, rows]) => rows.length);
 }
 export const readOnlyDesignKeys = () => keyList("design", { readOnly: true });
 

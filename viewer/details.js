@@ -62,6 +62,10 @@ const HANDOFF = {
     what: "render",
     prompt: (link, id) => `Use this render in this codebase: ${link}\n\nIt is an OpenRender code render (id ${id}). Read it with the OpenRender tools: get_code {"id": "${id}"} gives its kind (a web page, a React component, an SVG, a Mermaid diagram or a code file) and its whole text. Put it where this codebase keeps such things, with its own components and styles.`,
   },
+  motion: {
+    what: "animation",
+    prompt: (link, id) => `Build this animation in this codebase: ${link}\n\nIt is an OpenRender animation (id ${id}). Read it with the OpenRender tools: get_motion {"id": "${id}", "whole": true} gives its scenes, elements, keyframes and captions, look_at {"id": "${id}", "times": [1, 3]} shows its frames, and export_render {"id": "${id}", "format": "html"} gives one web page that plays it by itself.`,
+  },
   "design-system": {
     what: "design system",
     prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and read_design_system_file {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,

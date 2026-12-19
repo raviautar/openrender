@@ -140,6 +140,16 @@ const P = {
   "design-system": '<path d="M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.6-1.3.3-2.7 1.7-2.7H17a3 3 0 0 0 3-3C20 7.5 16.4 4 12 4z"/><circle cx="8" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="11" cy="7.8" r="1" fill="currentColor" stroke="none"/><circle cx="15.2" cy="8.6" r="1" fill="currentColor" stroke="none"/>',
   whiteboard: '<rect x="3.5" y="3.5" width="8" height="8" rx="1.6"/><circle cx="16.5" cy="16.5" r="4"/><path d="M11.5 7.5h3a2 2 0 0 1 2 2v3"/>',
   code: '<path d="m8.5 7.5-4.5 4.5 4.5 4.5M15.5 7.5l4.5 4.5-4.5 4.5M13.2 5.5l-2.4 13"/>',
+  motion: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M8 6v3.5M16 6v3.5M8 14.5V18M16 14.5V18"/>',
+  // Playing and the timeline
+  sound: '<path d="M5 10v4h3l4.5 3.5v-11L8 10z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M17.8 7.2a7 7 0 0 1 0 9.6"/>',
+  soundOff: '<path d="M5 10v4h3l4.5 3.5v-11L8 10z"/><path d="m16 10 4 4M20 10l-4 4"/>',
+  loop: '<path d="M17 4.5 20 7.5l-3 3"/><path d="M20 7.5H7.5A3.5 3.5 0 0 0 4 11v1M7 19.5l-3-3 3-3"/><path d="M4 16.5h12.5A3.5 3.5 0 0 0 20 13v-1"/>',
+  toStart: '<path d="M6 6v12M18 6.5v11L9.5 12z"/>',
+  caption: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M7 14.5h6M15.5 14.5H17M7 11.5h2M11.5 11.5H17"/>',
+  eye: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  split: '<path d="M12 4v16"/><path d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4"/>',
+  fit: '<path d="M4 6v12M20 6v12M7.5 12h9M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
   left: '<path d="m14 7.5-4.5 4.5 4.5 4.5"/>',
   table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
   roundRect: '<rect x="4.5" y="6" width="15" height="12" rx="4"/>',
@@ -167,9 +177,10 @@ export const TYPES = {
   whiteboard: { label: "Whiteboards", one: "Whiteboard", creatable: true },
   "design-system": { label: "Design systems", one: "Design system", creatable: true },
   code: { label: "Code", one: "Code", creatable: true },
+  motion: { label: "Animations", one: "Animation", creatable: true },
 };
 // One order everywhere: the tiles, the New menus and the filter.
-export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard", "code"];
+export const TILE_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard", "code", "motion"];
 export const MENU_ORDER = [...TILE_ORDER, "design-system"];
 // What a render is called: a code render by its kind ("React component").
 export const oneOf = (a) => (a?.type === "code" && KINDS[a.kind]?.one) || TYPES[a?.type]?.one || a?.type || "";

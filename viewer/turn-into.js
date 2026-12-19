@@ -10,7 +10,7 @@ export const TARGETS = {
 };
 export const targetsOf = (type) => TARGETS[type] || [];
 
-const ONE = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "slides", sheet: "a sheet", data: "a dashboard", "design-system": "a design system", code: "a code render" };
+const ONE = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "slides", sheet: "a sheet", data: "a dashboard", "design-system": "a design system", code: "a code render", motion: "an animation" };
 export const kindWord = (type) => ONE[type] || `a ${type}`;
 // The new one's title says what it became: "Plan" made into slides is "Plan (slides)".
 export const TITLE_WORD = { doc: "doc", slides: "slides", design: "design", data: "dashboard" };

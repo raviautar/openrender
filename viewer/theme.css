@@ -43,6 +43,7 @@
   --t-whiteboard-bg: #efd3f6; --t-whiteboard: #8a2fae;
   --t-ds-bg: #dcd6fa;         --t-ds: #5146b8;
   --t-code-bg: #d3e0ee;       --t-code: #34557c;
+  --t-motion-bg: #f9d3e6;     --t-motion: #a12a66;
 
   /* The design canvas */
   --canvas-label: #626e8b;
@@ -82,8 +83,10 @@
     --t-whiteboard-bg: #3a2148; --t-whiteboard: #e2a6f5;
     --t-ds-bg: #2a2552;         --t-ds: #b7adff;
   --t-code-bg: #1d2f45;       --t-code: #a3c0e2;
+  --t-motion-bg: #451e33;     --t-motion: #f2a5c9;
   --t-ds-bg: #2a2552;         --t-ds: #b7adff;
   --t-code-bg: #1d2f45;       --t-code: #a3c0e2;
+  --t-motion-bg: #451e33;     --t-motion: #f2a5c9;
     --canvas-label: #8f9cba; --canvas-title: #e5ebf9; --canvas-arrow: #8794b2; --board-edge: rgba(255, 255, 255, 0.08);
     --shimmer-a: #1a2338; --shimmer-b: #222c44; --dot: #2a3550;
     --pen-ink: #d5dbe8; --agent: #a08fff;
@@ -109,6 +112,7 @@
   --t-whiteboard-bg: #3a2148; --t-whiteboard: #e2a6f5;
   --t-ds-bg: #2a2552;         --t-ds: #b7adff;
   --t-code-bg: #1d2f45;       --t-code: #a3c0e2;
+  --t-motion-bg: #451e33;     --t-motion: #f2a5c9;
   --canvas-label: #8f9cba; --canvas-title: #e5ebf9; --canvas-arrow: #8794b2; --board-edge: rgba(255, 255, 255, 0.08);
   --shimmer-a: #1a2338; --shimmer-b: #222c44; --dot: #2a3550;
     --pen-ink: #d5dbe8; --agent: #a08fff;
@@ -282,6 +286,8 @@ dialog.oa-dialog .oa-field input:focus { border-color: var(--accent); box-shadow
 .type-mark[data-type="design-system"] { background: var(--t-ds-bg); color: var(--t-ds); }
 .type-mark[data-type="code"] { background: var(--t-code-bg); color: var(--t-code); }
 .type-ink[data-type="code"] { color: var(--t-code); }
+.type-mark[data-type="motion"] { background: var(--t-motion-bg); color: var(--t-motion); }
+.type-ink[data-type="motion"] { color: var(--t-motion); }
 .type-ink[data-type="doc"] { color: var(--t-doc); }
 .type-ink[data-type="slides"] { color: var(--t-slides); }
 .type-ink[data-type="sheet"] { color: var(--t-sheet); }
@@ -334,7 +340,7 @@ dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-va
    field of every bar, panel, dialog and menu is 16 px on a touch screen. Not the words typed on a canvas or in a cell,
    which are as big as what they change, or drawn by a layer under them (those views don't zoom: pinch.js noPageZoom, ui.js). */
 @media (pointer: coarse) {
-  :is(input, select, textarea):not(.note-edit, .kb-catcher, .sx-editor textarea, .sx-input, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]) { font-size: 16px !important; }
+  :is(input, select, textarea):not(.note-edit, .mo-text, .kb-catcher, .sx-editor textarea, .sx-input, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]) { font-size: 16px !important; }
 }
 /* A dialog sits in the middle of what shows above a phone's keyboard, and scrolls when it is taller than that. */
 dialog.oa-dialog { bottom: var(--kb, 0px); max-height: calc(100dvh - var(--kb, 0px) - 24px); overflow: auto; }

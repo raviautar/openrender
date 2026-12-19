@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Animations: a new kind of render for short pieces made from code, up to 5 minutes. Scenes with text, shapes, pictures, SVG and your own videos move by keyframes, with transitions between scenes, captions and your own sound files. The page has a stage, a timeline you can drag, fields for what is selected, editing a text where it stands, full screen, comments at a time and a place, versions and undo, and works by keyboard and screen reader as designs do. MP4, GIF and PNG are made in your own browser; one HTML file plays by itself. Agents have `get_motion`, `edit_motion`, `write_motion`, `look_at` at chosen times and a skill with three full examples. No made-up voices, no music service, and not on the hosted site yet.
 - You and your agents can work in the same render at the same time without losing anything. When an agent is about to write over, empty or delete something you changed since it last looked, or that it never read, nothing is written and it is told what is there now. It can go ahead only by saying so, when you want it gone. That holds for every kind of render, from the tools and the command line alike (`--confirm`).
 - "Undo that" takes back the agent's last step instead of everything it did in the last minute, and it is told which of its earlier steps still stand, and how to take those back too. The card's Undo still takes back the whole change.
 - What you write among the generated lines of a design system's README moves up into your own part when an agent saves the system, instead of vanishing.

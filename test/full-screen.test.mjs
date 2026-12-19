@@ -90,5 +90,5 @@ for (const api of [false, "refused"]) test(`no full screen for a page (${api || 
 test("every type that lacked it lists the key, read-only too; decks present instead and code has its own", () => {
   for (const kind of ["design", "whiteboard", "sheet", "data", "design-system", "doc", "code"]) for (const readOnly of [false, true])
     assert.ok(keyList(kind, { readOnly }).some(([, rows]) => rows.some(([id, , k]) => id === "full" && k === "⇧⌘F")), `${kind} ${readOnly}`);
-  assert.deepEqual(["design", "whiteboard", "sheet", "data", "design-system", "doc", "code", "slides"].filter((t) => !canFill(t)), ["code", "slides"]);
+  assert.deepEqual(["design", "whiteboard", "sheet", "data", "design-system", "doc", "code", "slides", "motion"].filter((t) => !canFill(t)), ["code", "slides", "motion"]);
 });

@@ -355,6 +355,9 @@ export function outliner(type, design) {
     };
   }
 
+  // An animation goes to the scene, and what changed is selected there.
+  if (type === "motion") return { ...none, mark: () => flash([design.el.view]), can: (p) => p.what !== "removed" && !!(p.item || p.scene), go: (p) => design.show({ id: p.item, scene: p.scene }), settled: () => design.settled() };
+
   // A code render is one text: all of it is outlined. What is typed goes up first, as in a doc.
   if (type === "code") return {
     ...none,
