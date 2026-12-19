@@ -169,7 +169,7 @@ function storageItem(A) {
 async function clearSaved(A) {
   const { runtimeInfo, clearRuntimeStorage } = await import("./render-host.js");
   const s = (await runtimeInfo(A.id))?.storage;
-  if (!s) { toast("The saved data didn't load", { error: true }); return; }
+  if (!s) { toast("Couldn't load the saved data. Try again.", { error: true }); return; }
   const n = s.personal.keys + s.shared.keys;
   if (!n) { toast("Nothing is saved"); return; }
   const ok = await confirmDialog({

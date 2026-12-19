@@ -21,8 +21,8 @@ export function installHow({ nav = navigator, secure = isSecureContext } = {}) {
   if (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua)) return { can: true, text: "In Safari's menu bar choose File, then Add to Dock." };
   if (!secure) return { can: false, text: "The browser only installs pages from this computer's own address (http://localhost or http://127.0.0.1) or from an https one. Open the render there and try again." };
   if (/Android/.test(ua)) return { can: true, text: "In the browser's menu (⋮) choose Add to Home screen, then Install." };
-  if (/Edg\//.test(ua)) return { can: true, text: "In Edge's menu (···) choose More tools, then Apps. If it is installed already, it opens from there." };
-  return { can: true, text: "In the browser's menu (⋮) choose Cast, save and share, then Install page as app. If it is installed already, it says Open in there." };
+  if (/Edg\//.test(ua)) return { can: true, text: "In Edge's menu (···) choose More tools, then Apps. If it's installed already, it opens from there." };
+  return { can: true, text: "In the browser's menu (⋮) choose Cast, save and share, then Install page as app. If it's installed already, it says Open in there." };
 }
 
 export function installItems(A) {
@@ -31,7 +31,7 @@ export function installItems(A) {
 }
 
 async function install(A) {
-  if (done) { toast("Installed. It's with your other apps"); return; }
+  if (done) { toast("Installed. It's with your other apps."); return; }
   if (!offer) { tell(A); return; }
   const e = offer;
   offer = null;                                // it can be asked once

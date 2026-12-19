@@ -12,7 +12,7 @@ export const isPaletteKey = (e, mac = MAC) => !e.defaultPrevented && !e.altKey &
   && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 
 export async function openPalette(ctx = {}) {
-  try { (await import("./palette.js")).open(ctx); } catch (e) { toast("Could not open the search: " + e.message, { error: true }); }
+  try { (await import("./palette.js")).open(ctx); } catch (e) { toast("Couldn't open the search. Reload the page and try again.", { error: true }); }
 }
 
 // context(): what the page knows when it opens: {here: the render's id, create(type), folders}

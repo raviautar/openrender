@@ -28,7 +28,7 @@ export async function saveName(url, body) {
       if (res?.ok && j) return { answer: j };
       if (res?.status >= 500) broken++;
       if (res?.status !== 404 && isLater(res?.ok ? 0 : res?.status, j?.error, broken)) return { later: j?.error || null };
-      throw new Error(j?.error || `${res.status} ${res.statusText}`);
+      throw new Error(j?.error || "OpenRender couldn't do that just now. Try again.");
     });
     return mine() ? r.answer : null;
   } finally { if (mine()) going.delete(url); }

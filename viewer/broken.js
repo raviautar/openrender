@@ -1,5 +1,5 @@
 // OpenRender: when a script in an artboard, a slide or a dashboard throws, a small panel on that part says so, with
-// "Ask the agent to fix it", which puts the details in the chat's box for the person to read and send.
+// "Ask your agent to fix it", which puts the details in the chat's box for the person to read and send.
 //
 // The board shim (dc-shim.js) tells what went wrong: each message once, 20 at most, with the load of the board it was in, so
 // a loop of errors is one panel and a board that loads again without one has none. A dashboard's own report says the same.
@@ -47,7 +47,7 @@ export function errorBox({ title, errors, say = true, actions = [] }) {
   const text = [[whereOf(e), e.message].filter(Boolean).join(": "), more ? `(and ${more} more)` : ""].filter(Boolean).join(" ");
   return `<div class="bk-box"><span class="bk-pic">${WARN}</span><div class="bk-text"><strong>${esc(title)}</strong><p class="bk-msg">${esc(text)}</p></div>
       <button type="button" class="icon-btn" data-p="x" aria-label="Close">${icon("x", 15)}</button>
-      <div class="bk-acts">${say ? `<button type="button" class="btn primary" data-p="fix">${icon("sparkle", 14)}Ask the agent to fix it</button>` : ""}${actions.map(([p, label]) => `<button type="button" class="btn" data-p="${p}">${esc(label)}</button>`).join("")}<button type="button" class="btn" data-p="copy">Copy</button></div></div>`;
+      <div class="bk-acts">${say ? `<button type="button" class="btn primary" data-p="fix">${icon("sparkle", 14)}Ask your agent to fix it</button>` : ""}${actions.map(([p, label]) => `<button type="button" class="btn" data-p="${p}">${esc(label)}</button>`).join("")}<button type="button" class="btn" data-p="copy">Copy error</button></div></div>`;
 }
 export async function copyErrors(errors) {
   const t = errors.map((x) => [whereOf(x), x.message].filter(Boolean).join(": ")).join("\n");

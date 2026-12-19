@@ -14,7 +14,7 @@ async function req(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(data?.error || "OpenRender couldn't do that just now. Try again.");
   return data;
 }
 
@@ -74,7 +74,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
       <div class="dp-list" role="list"></div>
       <p class="vh-foot">${esc(KEEP)}</p>`;
     const box = p.querySelector(".dp-list");
-    if (!S.list.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>A version is kept for each minute of editing, by you or an agent. This ${NOUN[A.type] || "artifact"}'s history starts at its next change.</p>`;
+    if (!S.list.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>A version is kept for each minute of editing, by you or an agent. This ${NOUN[A.type] || "render"}'s history starts at its next change.</p>`;
     for (const v of S.list) {
       const it = document.createElement("button");
       it.type = "button";
@@ -83,7 +83,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
       const first = authorsOf(v)[0];
       it.innerHTML = `<div class="ver-when">${esc(whenText(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(first)}">${face(first)}</span><span class="name">${esc(whoText(v))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
       it.addEventListener("click", () => show(v));
       box.append(it);
     }
@@ -144,7 +144,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     try {
       await req("POST", `${base}/${enc(v.id)}/restore`, {});
       closeVersion();
-      toast(`Restored. The ${NOUN[A.type] || "artifact"} as it was before is kept as a version too.`);
+      toast(`Restored. The ${NOUN[A.type] || "render"} as it was before is kept as a version too.`);
       await load();
     } catch (e) {
       if (btn) btn.disabled = false;

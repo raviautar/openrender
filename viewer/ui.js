@@ -209,7 +209,7 @@ async function req(method, url, body) {
   });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data?.error || "OpenRender couldn't do that just now. Try again."), { status: res.status });
   return data;
 }
 const enc = encodeURIComponent;
@@ -656,7 +656,17 @@ export function say(text) {
   sayT = setTimeout(() => { box.textContent = text; }, 40);
 }
 
+// What went wrong, as a person reads it: the browser's and the API's own words for the two commonest failures, and a
+// reason that stands alone starts with a capital.
+export function plainError(text) {
+  let s = String(text ?? "").replace(/Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?/g, "OpenRender can't be reached")
+    .replace(/\bno artifact [\w-]+/g, "this render isn't here any more");
+  if (s === "OpenRender can't be reached") s += ". Try again in a moment.";
+  if (s === "this render isn't here any more") s += ". It may be in the Trash.";
+  return /^[a-z][a-z']* /.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
+}
 export function toast(text, { error = false, ms = 2600, action = null } = {}) {
+  if (error) text = plainError(text);
   // Signed out on the hosted site (the server says "signed out"): offer to sign in, in a new tab, back to this page.
   if (error && !action && /signed out/i.test(text)) {
     action = { label: "Sign in", onClick: () => window.open(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, "_blank") };

@@ -157,7 +157,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     }
     if (a.item) {
       const it = host.item?.(a.item);
-      if (!it) return host.kind === "code" ? "A line that is gone" : "Item";
+      if (!it) return host.kind === "code" ? "A line that's gone" : "Item";
       const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
@@ -196,7 +196,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       if (el.dataset.sig !== sig) {
         el.dataset.sig = sig;
         el.style.setProperty("--pin", avatarColor(first?.author));
-        el.innerHTML = `<span class="pin-face">${face(first?.author)}</span>${agentSpoke ? `<span class="pin-agent" title="The agent replied">${icon("sparkle", 10)}</span>` : ""}`;
+        el.innerHTML = `<span class="pin-face">${face(first?.author)}</span>${agentSpoke ? `<span class="pin-agent" title="An agent replied">${icon("sparkle", 10)}</span>` : ""}`;
         el.classList.toggle("open", C.open === t.id);
         el.classList.toggle("resolved", !!t.resolved);
         el.setAttribute("aria-label", `Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
@@ -617,7 +617,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const card = document.createElement("div");
     card.className = "c-card c-thread";
     card.setAttribute("role", "dialog");
-    card.setAttribute("aria-label", "Comment thread");
+    card.setAttribute("aria-label", "Comment");
     card.innerHTML = '<div class="c-msgs"></div><div class="c-status"></div>';
     const box = composer({
       placeholder: "Reply", reply: true,
@@ -814,7 +814,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const head = m === t.messages[0];
       openMenu(b, [
         { label: "Edit", icon: "edit", disabled: !mine, onSelect: () => { if (C.pop?.tid === t.id) { C.pop.editing = m.id; renderPop(); } } },
-        { label: head ? "Delete thread" : "Delete", icon: "trash", danger: true, disabled: !mine,
+        { label: head ? "Delete comment" : "Delete", icon: "trash", danger: true, disabled: !mine,
           onSelect: () => (head ? deleteThread(t) : deleteReply(t, m)).catch((er) => toast(er.message, { error: true })) },
         "-",
         { label: "Copy link to comment", icon: "link", onSelect: () => copyLink(t.id) },
@@ -824,7 +824,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   function copyLink(tid) {
     const url = `${location.origin}${location.pathname}#comment-${tid}`;
-    try { navigator.clipboard.writeText(url).then(() => toast("Link to the comment copied"), () => toast(url, { ms: 6000 })); } catch { toast(url, { ms: 6000 }); }
+    try { navigator.clipboard.writeText(url).then(() => toast("Link copied"), () => toast(url, { ms: 6000 })); } catch { toast(url, { ms: 6000 }); }
   }
 
   // Go to a thread: its page, its pin in the middle, its popover open.
@@ -834,7 +834,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!threads.state.loaded) await threads.load();
     let t = threads.thread(tid);
     if (!t) { await threads.load(); t = threads.thread(tid); }     // made a moment ago, perhaps
-    if (!t) { toast("That comment is not here any more"); return false; }
+    if (!t) { toast("That comment isn't here any more"); return false; }
     if (t.kind === "chat") return false;
     const page = pageOfThread(t);
     if (page && page !== host.pageId()) host.go(page);
@@ -928,7 +928,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       }
       html += "</section>";
     }
-    const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere on the design to add one" + (host.areas ? ", or drag over an area." : "."), resolved: "No resolved comments." }[C.filter];
+    const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere to add one" + (host.areas ? ", or drag over an area." : "."), resolved: "No resolved comments." }[C.filter];
     body.innerHTML = html || `<p class="c-empty">${esc(empty)}</p>`;
     C.panel.querySelector(".c-resolve-all").disabled = !threads.comments().some((t) => !t.resolved);
   }

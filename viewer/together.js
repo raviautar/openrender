@@ -35,7 +35,7 @@ export function initTogether(A, { home = () => true, changed = () => {} } = {}) 
       btn.setAttribute("aria-haspopup", "menu");
       btn.dataset.tip = "Made together";
       btn.innerHTML = icon("down", 12);
-      btn.addEventListener("click", () => openMenu(btn, [{ head: "Made in one agent session" }, ...items()], { label: "Made together" }));
+      btn.addEventListener("click", () => openMenu(btn, [{ head: "Made together by an agent" }, ...items()], { label: "Made together" }));
       document.querySelector(".title-wrap").after(btn);
     }
     btn.setAttribute("aria-label", `Made together: ${list.length} renders`);

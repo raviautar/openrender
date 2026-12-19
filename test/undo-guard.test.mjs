@@ -31,25 +31,25 @@ test("undo and redo of a change, a new element, a removal and a move give the fi
 test("undo of words typed into an element refuses once another element of the same kind took its place", () => {
   const out = B.applyEdits(S0, [{ path: [0, 1], tag: "p", text: "Changed" }]);
   const changed = agent(out.text);
-  assert.throws(() => B.applyEdits(changed, out.inverse), /not in the board any more/);
+  assert.throws(() => B.applyEdits(changed, out.inverse), /isn't there any more/);
   assert.match(changed, /<p>Second<\/p>|<p>Changed<\/p>/);
 });
 
 test("undo of an element added refuses rather than removing the one the agent put in its place", () => {
   const out = B.applyEdits(S0, [{ op: "insert", parent: [0], index: 0, html: "<p>Mine</p>" }]);
   const changed = agent(out.text);
-  assert.throws(() => B.applyEdits(changed, out.inverse), /not in the board any more/);
+  assert.throws(() => B.applyEdits(changed, out.inverse), /isn't there any more/);
 });
 
 test("redo of a removal refuses rather than removing a different element", () => {
   const out = B.applyEdits(S0, [{ op: "remove", path: [0, 1] }]);
   const back = B.applyEdits(out.text, out.inverse).text;
-  assert.throws(() => B.applyEdits(agent(back), out.checked), /not in the board any more/);
+  assert.throws(() => B.applyEdits(agent(back), out.checked), /isn't there any more/);
 });
 
 test("undo of a move refuses once something else sits where the moved element went", () => {
   const out = B.applyEdits(S0, [{ op: "move", path: [0, 0], index: 1 }]);
-  assert.throws(() => B.applyEdits(agent(out.text), out.inverse), /not in the board any more/);
+  assert.throws(() => B.applyEdits(agent(out.text), out.inverse), /isn't there any more/);
 });
 
 test("an agent's change elsewhere in the file doesn't stop the undo", () => {
@@ -89,5 +89,5 @@ test("look-alike elements are told apart by what is in them (a picture in a figu
   const S = page(fig("a") + fig("b") + fig("c"));
   const out = B.applyEdits(S, [{ op: "move", path: [0, 2], index: 0 }]);
   const changed = B.applyEdits(out.text, [{ op: "insert", parent: [0], index: 0, html: '<figure><img src="new.jpg"></figure>' }]).text;
-  assert.throws(() => B.applyEdits(changed, out.inverse), /not in the board any more/);
+  assert.throws(() => B.applyEdits(changed, out.inverse), /isn't there any more/);
 });

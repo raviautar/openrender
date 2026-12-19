@@ -186,7 +186,7 @@ test("undo in an artboard that can't be read or written now says why and stays t
   const [s] = p.undos, said = () => { const t = toasts(); for (const x of document.querySelectorAll(".toast")) x.remove(); return t; };
   net = async (url, o, go) => (/files/.test(url) ? json(418, {}) : go());
   assert.equal(await s.undo(), "kept");
-  assert.deepEqual(said(), [`could not read ${FILE} (418)`]);
+  assert.deepEqual(said(), ["Couldn't read the artboard just now (418)"]);
   net = async (url, o, go) => (/files/.test(url) ? json(404, { error: "not found" }) : go());
   assert.equal(await s.undo(), false);
   assert.equal(said().length, 1);

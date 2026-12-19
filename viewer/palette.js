@@ -111,7 +111,7 @@ export function open(ctx = {}) {
     list.innerHTML = S.rows.map(rowHtml).join("");
     const none = S.q.trim() && !S.rows.some((r) => r.kind === "render");
     say.textContent = !none ? (S.q.trim() && S.found?.total > S.found?.results.length ? `The best ${S.found.results.length} of ${S.found.total}. One more word narrows it down.` : "") : S.found?.failed ? "Couldn't search just now. Try again." : !S.found ? "Searching…"
-      : S.found.unread ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing holds “${S.q.trim()}”.`;
+      : S.found.unread ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing matches “${S.q.trim()}”. Try another word.`;
     point(false);
   }
   const settled = () => (S.q.trim() ? !!S.found : S.loaded);

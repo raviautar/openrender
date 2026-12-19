@@ -80,7 +80,7 @@ async function refresh() {
     S.trash = trash;
     S.loaded = true;
   } catch (e) {
-    toast("Could not load your renders: " + e.message, { error: true });
+    toast("Couldn't load your renders. Reload the page to try again.", { error: true });
     return;
   }
   if (S.renaming) { S.dirty = true; renderSidebar(); return; }
@@ -91,7 +91,7 @@ async function refresh() {
 async function req(method, url, body) {
   const r = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(j?.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw new Error(j?.error || "OpenRender couldn't do that just now. Try again.");
   return j;
 }
 
@@ -233,15 +233,15 @@ function emptyText() {
     return S.found?.failed ? `<h3>Couldn't look inside your renders just now</h3><p>No name matches “${q}”. Try again in a moment.</p>`
       : `<h3>Nothing matches “${q}”</h3><p>${hid ? `${hid} render${hid === 1 ? " does" : "s do"}, but the filter leaves ${hid === 1 ? "it" : "them"} out.` : "Try another word, or clear the search."}</p>`;
   }
-  if (TRASH) return `<span class="big">${icon("trash", 28)}</span><h3>The trash is empty</h3><p>When you delete a render, it waits here until you delete it for good.</p>`;
+  if (TRASH) return `<span class="big">${icon("trash", 28)}</span><h3>The Trash is empty</h3><p>When you delete a render, it waits here until you delete it for good.</p>`;
   if (isFiltered(S.show)) return `<h3>Nothing here matches the filter</h3><p>${esc(describe(S.show, (t) => TYPES[t]?.label || t))}: none${S.place.folder ? " in this folder" : S.place.archive ? " in the archive" : ""}.</p>`;
   if (S.place.archive) return `<span class="big">${icon("archive", 28)}</span><h3>The archive is empty</h3><p>Archive a render from its menu to take it off the home page and keep it. Search still finds it.</p>`;
-  if (S.place.together) return `<h3>Nothing here any more</h3><p>What this session made was deleted. It may still be in the <a href="/trash">Trash</a>.</p>`;
+  if (S.place.together) return `<h3>Nothing here any more</h3><p>The renders made together here were deleted. They may still be in the <a href="/trash">Trash</a>.</p>`;
   if (S.place.folder && !folderOf(S.place.folder)) return `<h3>This folder is gone</h3><p>Its renders weren't deleted: they're under <a href="/" data-place>Renders</a>.</p>`;
   if (S.place.folder) return `<span class="big">${icon("folder", 28)}</span><h3>Nothing in this folder yet</h3><p>${DRAGS ? "Drag a render onto it in the sidebar, or pick Move to folder in a render's menu." : "Pick Move to folder in a render's menu."}</p>`;
   return `<span class="big">${icon("logo", 28)}</span><h3>Nothing here yet</h3>
-    <p>Make something new above, or connect an agent: add the OpenRender plugin to Claude Code, or the MCP server to any MCP client.</p>
-    <p>From a shell: <code>openrender help</code></p>`;
+    <p>Make something new above, or ask your agent to make it.</p>
+    <p>No agent connected yet? Claude Code has an OpenRender plugin. Any other agent can start with <code>openrender help</code> in a terminal.</p>`;
 }
 
 // When it was last edited or opened, whichever is later, saying which.
@@ -253,7 +253,7 @@ function whenOf(a) {
 function flags(a) {
   const n = S.place.together ? 0 : S.groups.get(a.session) || 0;
   return (n ? `<span title="Made together with ${n - 1} other${n === 2 ? "" : "s"}: in the menu">${icon("layers", 14)}</span>` : "") + (a.pinned ? `<span class="pinned" title="Pinned">${icon("pin", 14)}</span>` : "")
-    + (a.readOnly ? `<span title="Read-only: a pulled canvas. Duplicate it to edit.">${icon("lock", 14)}</span>` : "");
+    + (a.readOnly ? `<span title="Read-only. Duplicate it to edit.">${icon("lock", 14)}</span>` : "");
 }
 
 // With a mouse, a card can be dragged into a folder. On a touch screen a long press is the menu's.
@@ -515,7 +515,7 @@ function renderTiles() {
   tiles.innerHTML = TILE_ORDER.map((t) => {
     const info = TYPES[t];
     const soon = !info.creatable;
-    return `<button type="button" class="tile" data-type="${t}" ${soon ? `aria-disabled="true" data-tip="${esc(info.label)} arrive in a later cycle"` : `data-tip="New ${esc(info.one.toLowerCase())}"`}
+    return `<button type="button" class="tile" data-type="${t}" ${soon ? `aria-disabled="true" data-tip="${esc(info.label)} aren't here yet"` : `data-tip="New ${esc(info.one.toLowerCase())}"`}
         aria-label="${soon ? `${esc(info.label)}, soon` : `New ${esc(info.one.toLowerCase())}`}">
       <span class="face">${icon(t, 36)}${soon ? '<span class="soon">Soon</span>' : ""}</span>
       <span class="name">${esc(info.one)}</span></button>`;
@@ -598,18 +598,18 @@ async function moveTo(a, folder) {
   if ((folder || null) === was) return;
   try {
     await api.patch(a.id, { folder });
-    toast(folder ? `Moved “${a.title}” to ${folderOf(folder)?.name || "the folder"}` : `Took “${a.title}” out of ${folderOf(was)?.name || "its folder"}`,
+    toast(folder ? `Moved “${a.title}” to ${folderOf(folder) ? `“${folderOf(folder).name}”` : "the folder"}` : `Took “${a.title}” out of ${folderOf(was) ? `“${folderOf(was).name}”` : "its folder"}`,
       { action: { label: "Undo", onClick: () => moveTo({ ...a, folder }, was) } });
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
 }
 
 async function newFolder({ parent = null, renders } = {}) {
-  const name = await promptDialog({ title: parent ? `New folder in ${folderOf(parent)?.name || "this folder"}` : "New folder", placeholder: "Name", confirm: "Make folder" });
+  const name = await promptDialog({ title: parent ? `New folder in ${folderOf(parent) ? `“${folderOf(parent).name}”` : "this folder"}` : "New folder", placeholder: "Name", confirm: "Make folder" });
   if (!name) return null;
   try {
     const f = await req("POST", "/api/folders", { name, ...(parent ? { parent } : {}), ...(renders ? { renders } : {}) });
-    toast(renders?.length ? `Moved to ${f.name}` : `Made the folder ${f.name}`);
+    toast(renders?.length ? `Moved to “${f.name}”` : `Made the folder “${f.name}”`);
     await refresh();
     return f;
   } catch (e) { toast(e.message, { error: true }); return null; }
@@ -631,14 +631,14 @@ async function removeFolder(f) {
   const n = S.items.filter((a) => a.folder === f.id).length, up = folderOf(f.parent);
   const ok = await confirmDialog({
     title: `Delete the folder “${f.name}”?`,
-    body: n ? `No render is deleted: the ${n === 1 ? "one" : n} in it ${n === 1 ? "goes" : "go"} ${up ? `to ${up.name}` : "back to Renders"}.` : "It's empty.",
+    body: n ? `No render is deleted: the ${n === 1 ? "one" : n} in it ${n === 1 ? "goes" : "go"} ${up ? `to “${up.name}”` : "back to Renders"}.` : "It's empty.",
     confirm: "Delete folder", danger: true,
   });
   if (!ok) return;
   try {
     const r = await req("DELETE", `/api/folders/${encodeURIComponent(f.id)}`);
     if (S.place.folder === f.id) goPlace(f.parent ? folderUrl(f.parent) : "/");
-    toast(`Deleted the folder ${f.name}`, { ms: 10000, action: { label: "Undo", onClick: async () => {
+    toast(`Deleted the folder “${f.name}”`, { ms: 10000, action: { label: "Undo", onClick: async () => {
       try {
         await req("POST", "/api/folders", { id: r.id, name: r.name, parent: r.parent, renders: r.renders });
         for (const x of r.folders) await req("PATCH", `/api/folders/${encodeURIComponent(x)}`, { parent: r.id, ...(r.names[x] ? { name: r.names[x] } : {}) });
@@ -653,7 +653,7 @@ function folderMenu(f, anchor, x, y) {
   openMenu(anchor, [
     { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) renameFolder(f, name); } },
     { label: "New folder inside", icon: "folderPlus", onSelect: () => newFolder({ parent: f.id }) },
-    { label: "Move to folder", icon: "folder", onSelect: () => pickFolder({ title: `Move “${f.name}”`, now: f.parent, top: "Renders (no folder)", not: under(S.folders, f.id), onPick: (id) => changeFolder(f, { parent: id }, () => `Moved ${f.name}`) }) },
+    { label: "Move to folder", icon: "folder", onSelect: () => pickFolder({ title: `Move “${f.name}”`, now: f.parent, top: "No folder", not: under(S.folders, f.id), onPick: (id) => changeFolder(f, { parent: id }, () => `Moved “${f.name}”`) }) },
     "-",
     { label: "Delete folder", icon: "trash", danger: true, onSelect: () => removeFolder(f) },
   ], { x, y });
@@ -712,7 +712,7 @@ function bindDrops() {
     const to = el.dataset.folder || null;
     if (k === "folder") {
       const f = folderOf(e.dataTransfer.getData(DRAG_FOLDER));
-      if (f && el.id !== "side-archive" && to !== (f.parent || null) && !(to && under(S.folders, f.id).includes(to))) changeFolder(f, { parent: to }, () => `Moved ${f.name}`);
+      if (f && el.id !== "side-archive" && to !== (f.parent || null) && !(to && under(S.folders, f.id).includes(to))) changeFolder(f, { parent: to }, () => `Moved “${f.name}”`);
       return;
     }
     const a = S.items.find((x) => x.id === e.dataTransfer.getData(DRAG));
@@ -821,7 +821,7 @@ function openShow(anchor) {
     const s = S.show, at = document.activeElement?.dataset, again = d.contains(document.activeElement) && at ? JSON.stringify(at) : null;
     // The types there are, and any picked that has none left.
     const types = [...MENU_ORDER, ...[...here].filter((t) => !MENU_ORDER.includes(t))].filter((t) => here.has(t) || s.types.includes(t));
-    d.innerHTML = `<div class="show-head"><h2>Show</h2><button type="button" class="link-btn" data-clear ${isFiltered(s) ? "" : "hidden"}>Show all</button><button type="button" class="icon-btn" data-close aria-label="Done">${icon("x", 16)}</button></div>
+    d.innerHTML = `<div class="show-head"><h2>Filter and sort</h2><button type="button" class="link-btn" data-clear ${isFiltered(s) ? "" : "hidden"}>Show all</button><button type="button" class="icon-btn" data-close aria-label="Close">${icon("x", 16)}</button></div>
       <div class="chips">${types.map((t) => chip(`data-type-on="${esc(t)}"`, s.types.includes(t), TYPES[t]?.label || t, `<span class="type-ink" data-type="${esc(t)}">${icon(t, 15)}</span>`)).join("")}
         ${chip("data-flag=\"pinned\"", s.pinned, "Pinned", icon("pin", 15))}${S.items.some((a) => a.readOnly) || s.mine ? chip("data-flag=\"mine\"", s.mine, "Ones I can edit", icon("edit", 15)) : ""}</div>
       <h3>Changed</h3>${pick("Changed", WITHIN, s.within)}

@@ -17,14 +17,14 @@ document.body.classList.toggle("no-guides", !guidesOn());
 // [group, [[id, name, ...keys]]]. A key is written as people see it: ⌘ is Ctrl off a Mac, ⌃ is Ctrl everywhere,
 // "Arrows" any of the four, "⌘1–6" one of a run. Rows with the same key are for different moments: an arrow moves what
 // is selected, and goes to the next slide when nothing is.
-const AREAS = [["area", "Next area: top bar, page, panel, tools", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"]];
+const AREAS = [["area", "Next area: top bar, page, panel, tools", "F6", "⌘F6"], ["areaBack", "Previous area", "⇧F6", "⇧⌘F6"]];
 const ALWAYS = [["find", "Find", "⌘F"], ["search", "Search every render", "⌘K", "⇧⌘K"]];
 const HELP = ["help", "Keyboard shortcuts", "⌘/"];
 const FULL = ["full", "Full screen, and back", "⇧⌘F"];
 const UNDO = [["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"]];
 const COMMENT = ["comment", "Comment", "C", "⌥⌘M"];
-const ALIGN = [["alignLeft", "Align left", "⌥A"], ["alignCenter", "Align horizontal centers", "⌥H"], ["alignRight", "Align right", "⌥D"],
-  ["alignTop", "Align top", "⌥W"], ["alignMiddle", "Align vertical centers", "⌥V"], ["alignBottom", "Align bottom", "⌥S"]];
+const ALIGN = [["alignLeft", "Align left", "⌥A"], ["alignCenter", "Align centre", "⌥H"], ["alignRight", "Align right", "⌥D"],
+  ["alignTop", "Align top", "⌥W"], ["alignMiddle", "Align middle", "⌥V"], ["alignBottom", "Align bottom", "⌥S"]];
 const ORDER = [["front", "Bring to front", "]", "⌥⌘]"], ["back", "Send to back", "[", "⌥⌘["], ["forward", "Bring forward", "⌘]"], ["backward", "Send backward", "⌘["]];
 const TEXT = [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["bigger", "Bigger text", "⇧⌘."], ["smaller", "Smaller text", "⇧⌘,"]];
 // These work on what is selected in an artboard or on a slide, not on stickies and shapes of a design.
@@ -99,7 +99,7 @@ const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in"
 
 const DOC = [
   ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
-    ["search", "Search every render", "⇧⌘K"], ["area", "To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌘F6", "⌥F10"],
+    ["search", "Search every render", "⇧⌘K"], ["area", "To the toolbar, or the table's or chart's menu, and back", "F6", "⌘F6", "⌥F10"],
     ["close", "Close a menu, a card or a comment", "Esc"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
   ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"]]],
   ["Text", [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X", "⇧⌘S"], ["codeMark", "Code", "⌘E"], ["link", "Link", "⌘K"],
@@ -209,7 +209,7 @@ export function openShortcuts(kind = "design", { readOnly = false } = {}) {
   const singles = groups.some(([, rows]) => rows.some(([, , ...keys]) => keys.some((k) => readKey(k).single)));
   d.innerHTML = `<div class="sh-head"><h2 id="keys-title">Keyboard shortcuts</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     <div class="kcols"><div>${col(groups.slice(0, half))}</div><div>${col(groups.slice(half))}</div></div>
-    ${singles ? `<label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" ? "? opens this list while you aren’t typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
+    ${singles ? `<label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" ? "? opens this list while you aren't typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
       <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>` : ""}`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
