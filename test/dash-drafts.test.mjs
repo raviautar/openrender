@@ -397,6 +397,40 @@ test("a copy of a dashboard keeps what it held when it is first written", async 
   assert.equal((await api("GET", `/api/artifacts/${cid}/dash/versions/${vs[1].id}`)).data.docs.files["index.html"], "<h1>Live</h1>");
 });
 
+test("an agent writing over something whole starts a version, so what the person did in the last minute stays in History; an update joins as before", async () => {
+  const b = await board("Apart");
+  await b.write([file("files/index.html", "<h1>By hand</h1>")]);
+  assert.equal((await b.versions()).length, 1, "a person's edit joins the agent's version");
+  await b.write([{ op: "update", path: "datasets/runs", data: { title: "All runs" } }], AGENT);
+  assert.equal((await b.versions()).length, 1, "an update leaves the person's words alone");
+  await b.write([file("files/index.html", "<h1>Agent</h1>")], AGENT);
+  await b.write([file("files/index.html", "<h1>Agent, again</h1>")], AGENT);
+  const vs = await b.versions();
+  assert.equal(vs.length, 2, "one for the agent's burst");
+  assert.equal((await b.version(vs[1].id)).docs.files["index.html"], "<h1>By hand</h1>");
+});
+
+test("a report from before a restart isn't taken for one on what the agent wrote since", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-dash-report-"));
+  try {
+    const store = { get: () => ({ id: "x", type: "data", title: "T" }), rootOf: () => dir, noteWrite() {}, touch() {} };
+    const agent = { name: "Writer", kind: "agent" };
+    const one = openDash({ store });
+    for (let i = 0; i < 3; i++) one.write("x", [file("files/index.html", `<h1>${i}</h1>`)], { author: agent });
+    one.report("x", { check: { state: "passed", page: [] }, seq: one.read("x").seq });
+    assert.equal((await one.waitReport("x")).fresh, true);
+    const two = openDash({ store });
+    assert.equal((await two.waitReport("x")).fresh, true, "nothing written since");
+    two.write("x", [file("files/index.html", "<h1>new</h1>")], { author: agent });
+    assert.equal((await two.waitReport("x")).fresh, false);
+    // another server of the hosted site, which didn't see the write
+    const three = openDash({ store });
+    assert.equal((await three.waitReport("x")).fresh, false);
+    three.report("x", { check: { state: "passed", page: [] }, seq: three.read("x").seq });
+    assert.equal((await two.waitReport("x")).fresh, true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ---------- each viewer's own rows
 
 test("rows saved when the person's name was their whole address are still theirs; an agent can't write them", async () => {
