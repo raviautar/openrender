@@ -107,6 +107,23 @@ function fakeSupabase(owner) {
   return { from, rpc: async () => ({ data: { views: 1 }, error: null }), storage: { from: () => ({ list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), download: async () => ({ data: null, error: { message: "none" } }), remove: async () => ({}) }) } };
 }
 
+// Before any host is made here: from then on this whole process is kept to the host's folder (lib/files.mjs keepAll).
+test("with an access token, our own exporter still gets in", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-token-export-"));
+  const B = standIn(dir), T = "a-long-enough-token-for-this";
+  const app = createApp({ root: ROOT, dataDir: path.join(dir, "data"), canvasesDir: path.join(dir, "none"), watch: false, browser: B.path, env: { OPENRENDER_ACCESS_TOKEN: T } });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${app.server.address().port}`, headers = { authorization: `Bearer ${T}`, "content-type": "application/json" };
+  const call = (p, b) => fetch(url + p, { method: "POST", headers, body: JSON.stringify(b) });
+  try {
+    const a = await (await call("/api/artifacts", { type: "design" })).json();
+    await call(`/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 400, h: 300, title: "Home" }, html: "<!doctype html><p>hi</p>" }] });
+    assert.equal((await call(`/api/artifacts/${a.id}/export`, { board: "Home.dc.html" })).status, 200);
+    assert.ok(B.log().some((r) => r.proxied && r.page.status === 200 && /hi/.test(r.page.text)));
+    assert.ok(!JSON.stringify(B.log()).includes(T));
+  } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("a shared server: one person's board, while it is exported, reaches nothing of another's", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-shared-"));
   const B = standIn(dir);
@@ -150,6 +167,8 @@ test("a shared server: one person's board, while it is exported, reaches nothing
     assert.equal(run.page.status, 200, "its own board opens");
     assert.match(run.page.text, /hi/);
     for (const t of run.tried) assert.equal(t.status, 403, `${t.url}: ${t.status} ${t.text}`);
+    const at = run.args.find((x) => x.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
+    assert.ok(at.startsWith(path.join(host.people.get(ann.user.id).dataDir, "exports") + path.sep), `her export is made in her own folder: ${at}`);
     assert.ok(!JSON.stringify(run).includes("Bob's secret"));
     assert.ok(!JSON.stringify(run.args).match(/secret/i), "nor is the secret on the command line, where ps shows it");
     const names = JSON.parse((await site(bob, "GET", "/api/artifacts")).body.toString()).map((x) => x.title);
@@ -161,22 +180,6 @@ test("a shared server: one person's board, while it is exported, reaches nothing
     assert.equal((await site(bob, "GET", `/api/artifacts/${b.id}/canvas`, null, { origin: "null", "sec-fetch-site": "cross-site" })).status, 403);
     assert.equal((await site(null ?? { supabase: null, user: null }, "GET", "/viewer/home.js")).status, 200, "the viewer's files, signed out");
   } finally { await host.close(); fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("with an access token, our own exporter still gets in", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-token-export-"));
-  const B = standIn(dir), T = "a-long-enough-token-for-this";
-  const app = createApp({ root: ROOT, dataDir: path.join(dir, "data"), canvasesDir: path.join(dir, "none"), watch: false, browser: B.path, env: { OPENRENDER_ACCESS_TOKEN: T } });
-  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
-  const url = `http://127.0.0.1:${app.server.address().port}`, headers = { authorization: `Bearer ${T}`, "content-type": "application/json" };
-  const call = (p, b) => fetch(url + p, { method: "POST", headers, body: JSON.stringify(b) });
-  try {
-    const a = await (await call("/api/artifacts", { type: "design" })).json();
-    await call(`/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 400, h: 300, title: "Home" }, html: "<!doctype html><p>hi</p>" }] });
-    assert.equal((await call(`/api/artifacts/${a.id}/export`, { board: "Home.dc.html" })).status, 200);
-    assert.ok(B.log().some((r) => r.proxied && r.page.status === 200 && /hi/.test(r.page.text)));
-    assert.ok(!JSON.stringify(B.log()).includes(T));
-  } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a hostile answer, port or body never takes the server down, hangs it or becomes a second request", async () => {

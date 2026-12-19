@@ -323,11 +323,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
   }); } catch {}
   tmpRoot = path.join(tmpRoot, `${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
-  // What a request may touch on this machine (lib/files.mjs): a person's own folder and the one exports are made in, and to
-  // read, OpenRender's own code. What runs outside a person's request: this host's folder.
-  const made = path.join(os.tmpdir(), "openrender-export");
+  // What a request may touch on this machine (lib/files.mjs): a person's own folder, exports and all, and to read,
+  // OpenRender's own code. What runs outside a person's request: this host's folder.
   const read = [path.join(repoRoot, "viewer"), path.join(repoRoot, "lib"), path.join(repoRoot, "package.json")];
-  keepAll({ own: [tmpRoot, made], read });
+  keepAll({ own: [tmpRoot], read });
   const folderOf = (userId) => {
     const name = String(userId).replace(/[^A-Za-z0-9-]/g, "");
     if (!name) throw new HostError(401, "no such person");
@@ -335,7 +334,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   };
   const keeps = new Map();     // a person's id -> {own, read}
   const keepOf = (userId) => {
-    if (!keeps.has(userId)) keeps.set(userId, { own: [userId == null ? path.join(tmpRoot, "_anon") : folderOf(userId), made], read });
+    if (!keeps.has(userId)) {
+      const dir = userId == null ? path.join(tmpRoot, "_anon") : folderOf(userId);
+      keeps.set(userId, { own: [dir], read, exports: path.join(dir, "exports") });
+    }
     return keeps.get(userId);
   };
   const as = (user, fn) => keepTo(keepOf(user?.id ?? null), fn);

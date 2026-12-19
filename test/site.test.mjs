@@ -169,7 +169,9 @@ test("Trash: Delete for good takes only what's in the trash, and only the owner'
   assert.equal(await purgeRow(s, "u1", "theirs", { trashedOnly: true }), false);
   assert.equal(await purgeRow(s, "u1", "t", { trashedOnly: true }), true);
   assert.deepEqual([...rows.keys()].sort(), ["live", "theirs"]);
-  assert.deepEqual(blobPaths("u", "r", { "a.png": {}, "b.png": { key: ".blobs/1" }, "c.png": { key: "../x" } }), ["u/r/a.png", "u/r/.blobs/1", "u/r/c.png"]);
+  // A key is one of ours or it names no file at all.
+  const key = `.blobs/${"a".repeat(64)}-0123abcd`;
+  assert.deepEqual(blobPaths("u", "r", { "a.png": {}, "b.png": { key }, "c.png": { key: "../x" }, "d.png": { key: ".blobs/1" } }), ["u/r/a.png", `u/r/${key}`]);
 });
 
 test("the site's own policy header leaves every route that sends a render's files to that route's sandbox", () => {
