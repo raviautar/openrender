@@ -188,11 +188,14 @@ export function expandUndo(canvas, ops, { defaultPage, hashOf } = {}) {
 }
 
 // The ops left when those on a note or a board that isn't there any more go (an agent deleted one of five things being
-// moved): the other four still move.
-export function withoutGone(canvas, ops) {
+// moved): the other four still move. sent: these went to the server before and its answer was lost, so what they add and
+// is there already went through (an id is random: it is this one).
+export function withoutGone(canvas, ops, { sent = false } = {}) {
   const has = { note: new Set(Object.keys(canvas.notes || {})), board: new Set(Object.keys(canvas.boards || {})) };
+  const was = { note: new Set(has.note), board: new Set(has.board), page: new Set((canvas.pages || []).map((p) => p.id)) };
   return ops.filter((o) => {
     const [kind, what] = String(o?.op).split(".");
+    if (sent && what === "add" && was[kind]?.has(kind === "page" ? o.page?.id : kind === "note" ? o.id : o.file)) return false;
     if (!has[kind]) return true;
     const name = kind === "note" ? o.id : o.file;
     if (what === "add") { has[kind].add(name); return true; }

@@ -196,29 +196,89 @@ test("one of several things being moved is gone: the ops left move the others", 
 });
 
 // send() is private to design.js, which starts a whole viewer when imported: its own text, run with what it reads.
-test("a save refused because one thing in it was deleted is sent again without it, once", async () => {
+// answer(ops, server): what the server does with a post, else null; the page's timers run at once.
+function sender(server, answer) {
   const src = fs.readFileSync(new URL("../viewer/design.js", import.meta.url), "utf8");
-  const from = src.indexOf("async function send() {"), to = src.indexOf("// Only what the step itself did is taken back");
+  const from = src.indexOf("const postOps = "), to = src.indexOf("// Only what the step itself did is taken back");
   assert.ok(from > 0 && to > from);
-  const server = { c: agent(base(), { op: "note.remove", id: "n2" }) }, posts = [], said = [], dropped = [];
   const S = { a: { id: "x" }, pending: [], waiting: new Set(), ackSeq: 0, server: base(), items: new Map(), pageId: "p1", sending: false };
-  const fetch = async (_, { body }) => {
+  const t = { S, posts: [], said: [], dropped: [], waits: [], on: {}, typed: 0, kept: [] };
+  const fetch = async (_, { body, keepalive }) => {
     const { ops } = JSON.parse(body);
-    posts.push(ops);
-    try { server.c = applyEdits(server.c, ops).canvas; return { ok: true, status: 200, json: async () => ({ seq: posts.length, rev: "r" }) }; }
+    t.posts.push(ops);
+    t.kept.push(keepalive);
+    const other = await answer?.(ops, t.posts.length);
+    if (other) return other;
+    try { server.c = applyEdits(server.c, ops).canvas; return { ok: true, status: 200, json: async () => ({ seq: t.posts.length, rev: "r" }) }; }
     catch (e) { return { ok: false, status: 400, json: async () => ({ error: e.message }) }; }
   };
-  const send = Function("S", "fetch", "toast", "dropBatch", "reloadData", "withoutGone", "applyEdits", "CLIENT", "KEPT", "keepHistory", "fire", "scheduleLive", "reloadFrame",
-    src.slice(from, to) + "\nreturn send;")(S, fetch, (t) => said.push(t), (b) => dropped.push(b), async () => { S.server = server.c; }, withoutGone, applyEdits, "me", "", () => {}, () => {}, () => {}, () => {});
-  const move = (id) => ({ op: "note.update", id, set: { x: 77 } });
-  S.pending.push({ ops: [move("n1"), move("n2")], files: [], sent: false });
-  await send();
-  assert.deepEqual(posts.map((o) => o.map((x) => x.id)), [["n1", "n2"], ["n1"]]);
+  const env = {
+    S, fetch, withoutGone, applyEdits, CLIENT: "me", KEPT: "", keepHistory() {}, fire() {}, scheduleLive() {}, reloadFrame() {},
+    toast: (text) => { t.said.push(text); return { remove() {} }; }, dropBatch: (b) => t.dropped.push(b), reloadData: async () => { S.server = server.c; },
+    setTimeout: (f, ms) => { t.waits.push(ms); queueMicrotask(f); return 0; }, clearTimeout() {},
+    addEventListener: (type, f) => { t.on[type] = f; }, E: { finishTyping: () => t.typed++ },
+  };
+  t.send = Function(...Object.keys(env), src.slice(from, to) + "\nreturn send;")(...Object.values(env));
+  t.add = (...ops) => { const b = { ops, files: [], sent: false }; S.pending.push(b); return b; };
+  return t;
+}
+const move = (id, x = 77) => ({ op: "note.update", id, set: { x } });
+
+test("a save refused because one thing in it was deleted is sent again without it, once", async () => {
+  const server = { c: agent(base(), { op: "note.remove", id: "n2" }) }, t = sender(server);
+  t.add(move("n1"), move("n2"));
+  await t.send();
+  assert.deepEqual(t.posts.map((o) => o.map((x) => x.id)), [["n1", "n2"], ["n1"]]);
   assert.equal(server.c.notes.n1.x, 77);
-  assert.deepEqual([S.pending.length, dropped.length], [0, 0]);
-  S.pending.push({ ops: [move("n2")], files: [], sent: false });      // nothing of it left: said, not sent again
-  await send();
-  assert.equal(posts.length, 3);
-  assert.deepEqual([S.pending.length, dropped.length], [0, 1]);
-  assert.match(said.at(-1), /Not saved/);
+  assert.deepEqual([t.S.pending.length, t.dropped.length], [0, 0]);
+  t.add(move("n2"));      // nothing of it left: said, not sent again
+  await t.send();
+  assert.equal(t.posts.length, 3);
+  assert.deepEqual([t.S.pending.length, t.dropped.length], [0, 1]);
+  assert.match(t.said.at(-1), /Not saved/);
+});
+
+test("the server is away for a while: the edits stay, in order, and are saved when it's back", async () => {
+  const server = { c: base() };
+  const t = sender(server, (ops, n) => { if (n <= 3) throw new TypeError("fetch failed"); return n === 4 ? { ok: false, status: 503, json: async () => null } : null; });
+  t.add(move("n1", 1)); t.add(move("n1", 2));
+  await t.send();
+  assert.equal(server.c.notes.n1.x, 2);
+  assert.deepEqual(t.waits, [1000, 2000, 4000, 8000]);
+  assert.deepEqual([t.S.pending.length, t.dropped.length], [0, 0]);
+  assert.match(t.said[0], /can't be reached/);
+  assert.match(t.said.at(-1), /^Saved/);
+});
+
+test("an edit that went through, with its answer lost, isn't done twice or called not saved", async () => {
+  const server = { c: base() };
+  const t = sender(server, (ops, n) => { if (n === 1) { server.c = applyEdits(server.c, ops).canvas; throw new TypeError("gone"); } return null; });
+  t.add({ op: "note.add", id: "n9", note: { text: "New", x: 1, y: 1, page: "p1" } });
+  t.add(move("n9", 5));
+  await t.send();
+  assert.equal(server.c.notes.n9.x, 5);
+  assert.deepEqual(t.dropped, []);
+  assert.ok(!t.said.some((x) => /^Not saved:/.test(x)));
+});
+
+test("a server that breaks on an edit every time is asked a few times, then it is said and the next ones go on", async () => {
+  const server = { c: base() };
+  const t = sender(server, (ops) => (ops[0].id === "n1" ? { ok: false, status: 500, json: async () => ({ error: "broke" }) } : null));
+  t.add(move("n1")); t.add(move("n2"));
+  await t.send();
+  assert.equal(t.posts.length, 7);
+  assert.equal(t.dropped.length, 1);
+  assert.equal(server.c.notes.n2.x, 77);
+});
+
+test("closing the page writes the words being typed and sends what has not gone, in requests that outlive it", () => {
+  const server = { c: base() }, t = sender(server);
+  t.add(move("n1")).sent = true;      // on its way already
+  t.add(move("n2"));
+  t.on.pagehide();
+  assert.equal(t.typed, 1);
+  assert.deepEqual([t.posts.map((o) => o[0].id), t.kept], [["n2"], [true]]);
+  let asked = 0;
+  t.on.beforeunload({ preventDefault: () => asked++ });
+  assert.equal(asked, 1);
 });

@@ -849,6 +849,30 @@ function dropBatch(batch) {
   S.redo = S.redo.filter((x) => x !== e);
 }
 
+const postOps = (batch) => {
+  const body = JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT });
+  return fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
+    method: "POST", headers: { "content-type": "application/json" }, body,
+    keepalive: body.length < 30000,      // it goes on when the page closes (a browser allows 64 KB of these at once)
+  });
+};
+// No answer, or a broken server: the batch stays, and is sent again after 1 s, then up to every 15 s, at once when the
+// browser is back online. A server that keeps failing on it (a 500 of its own) is asked a few times only.
+const LATER = [401, 408, 425, 429, 502, 503, 504], MAX_BROKEN = 5;
+let wake = null, waitToast = null;
+function waitABit(batch, why) {
+  waitToast?.remove();
+  waitToast = toast(why ? `Not saved yet: ${why}. Your changes are kept here and tried again.` : "OpenRender can't be reached. Your changes are kept here and saved when it's back.",
+    { error: true, ms: 2 ** 31 - 1, action: /signed out/i.test(why || "") ? null : { label: "Try now", onClick: () => wake?.() } });
+  return new Promise((r) => { const t = setTimeout(r, Math.min(15000, 1000 * 2 ** (batch.tries - 1))); wake = () => { clearTimeout(t); r(); }; });
+}
+function waitOver(saved) {
+  if (!waitToast) return;
+  waitToast.remove();
+  waitToast = null;
+  if (saved) toast("Saved. Your changes are all in.");
+}
+
 async function send() {
   if (S.sending) return;
   S.sending = true;
@@ -857,28 +881,35 @@ async function send() {
       const batch = S.pending.find((b) => !b.sent);
       if (!batch) break;
       batch.sent = true;
-      let res, j = null;
-      try {
-        res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT }),
-        });
-        j = await res.json().catch(() => null);
-      } catch (e) { j = { error: `OpenRender did not answer (${e.message})` }; }
-      if (res?.status === 400 && !batch.undoing && !batch.again) {
+      let res = null, j = null;
+      try { res = await postOps(batch); j = await res.json().catch(() => null); } catch { /* no answer */ }
+      if (!res || LATER.includes(res.status) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
+        batch.tries = (batch.tries || 0) + 1;
+        batch.sent = false;
+        await waitABit(batch, j?.error);
+        continue;
+      }
+      let landed = res.ok;
+      if (res.status === 400 && !batch.again) {
         batch.again = true;
         await reloadData();
-        const left = withoutGone(S.server, batch.ops);
-        if (left.length && left.length < batch.ops.length) {
+        const sent = !!batch.tries, left = batch.undoing ? batch.ops : withoutGone(S.server, batch.ops, { sent });
+        // Sent before, and nothing of it is left to do: it had gone through, only its answer was lost.
+        if (sent && (batch.undoing || !left.length)) landed = true;
+        else if (left.length && left.length < batch.ops.length) {
           batch.ops = left;
           batch.sent = false;
-          toast("Part of that was deleted meanwhile; the rest is saved");
+          if (!sent) toast("Part of that was deleted meanwhile; the rest is saved");
           continue;
         }
       }
       S.pending.splice(S.pending.indexOf(batch), 1);
       for (const f of batch.files) S.waiting.delete(f);
-      if (res?.ok) {
+      if (landed && !res.ok) {
+        keepHistory();
+        await reloadData();
+        for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
+      } else if (landed) {
         S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
         S.rev = j.rev;
         keepHistory();
@@ -894,11 +925,21 @@ async function send() {
         fire("undo");
         await reloadData();
       }
+      if (!S.pending.length) waitOver(landed);
     }
   } finally {
     S.sending = false;
   }
 }
+addEventListener("online", () => wake?.());
+// Closed while edits wait for the server: the browser asks first.
+addEventListener("beforeunload", (e) => { if (S.pending.some((b) => b.tries)) e.preventDefault(); });
+// The words being typed are written, and what has not gone yet goes, in requests that outlive the page.
+addEventListener("pagehide", () => {
+  if (!S.a || S.readOnly) return;
+  E?.finishTyping();
+  for (const b of S.pending) if (!b.sent) { b.tries ||= 1; postOps(b).catch(() => {}); }
+});
 
 // Only what the step itself did is taken back: what an agent or another tab changed since stays (canvas-undo.js).
 const KEPT = "What was changed since stays as it is";
