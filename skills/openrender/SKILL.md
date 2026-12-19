@@ -39,7 +39,7 @@ The user edits while you work, and other agents may too. Read again before each 
 
 ## Turn one render into another
 
-`turn_into {id, to}` makes a new render beside the original, offline, from what is there: slides to a doc or a design, a doc to slides, a whiteboard to a doc or slides, a sheet to a dashboard (`to: "data"`, its numbers live from the sheet), a dashboard to a doc or slides (`params` for its filters). It rewrites nothing. `left` lists what had no place; the new one lists it at its end too. The original is never changed.
+`turn_into {id, to}` makes a new render beside the original, offline, from what is there: slides to a doc or a design, a doc to slides, a whiteboard to a doc or slides, a sheet to a dashboard (`to: "data"`, its numbers live from the sheet), a dashboard to a doc or slides (`params` for its filters). It rewrites nothing. `left` lists what had no place; the new one lists it at its end too. The original is never changed. On the hosted site a dashboard is refused: read it and write the doc or the slides yourself.
 
 - Use it when the person wants the same content in another form, or a first draft fast. Then read the new one, and fix what reads badly: a slide that is a wall of text, a heading that only labels, a chart nobody needs.
 - Write the new render yourself, from the original, when it has to be told another way: a pitch from a long doc, a plan from a messy board, a summary for someone else, slides in their design system. The result of `turn_into` is the content, not the story.
