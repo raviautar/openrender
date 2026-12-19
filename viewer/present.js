@@ -188,7 +188,9 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     keep();
     await f.ready;
     if (closed) return;
-    const t = was && was !== f ? (dir > 0 ? s.transition : list[i + 1]?.transition) : null;
+    let t = was && was !== f ? (dir > 0 ? s.transition : list[i + 1]?.transition) : null;
+    // Less motion asked for: a slide that would push in or move its parts fades in.
+    if ((t === "push" || t === "magic") && matchMedia("(prefers-reduced-motion: reduce)").matches) t = "fade";
     // Magic move: the elements both slides show, paired, and the slide coming in told to move them from where
     // they were, before it shows (so nothing is seen in its new place first).
     if (t === "magic") {

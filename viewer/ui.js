@@ -620,6 +620,8 @@ function liveBox(cls) {
   return box;
 }
 if (typeof document !== "undefined" && document.body) { liveBox("toasts"); liveBox("say sr-only"); }
+// How to scroll to something: at once for someone who asked their system for less motion.
+export const glide = () => (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 // The same words twice (moved one further, undone again) are said twice: the region is emptied in between.
 let sayT = null;
 export function say(text) {
