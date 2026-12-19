@@ -63,17 +63,36 @@ function grouped(t) {
   t.forEach((row, i) => { const k = keyOf(row); let g = at.get(k); if (!g) { at.set(k, (g = { key: row, rows: [] })); list.push(g); } g.rows.push(i); });
   return list;
 }
-const byKeys = (order) => (x, y) => { for (const [c, dir] of order) { const k = dir * compareValues(x.key[c], y.key[c]); if (k) return k; } return 0; };
-// [1, 2] or -2 -> [[0, 1], [1, -1]...]; every column up when nothing is asked
-function ordersOf(v, n, X) {
-  const list = v == null ? [] : toArr(v, X).flat().map((x) => toNum(x));
-  return { asked: list.filter((k) => !isErr(k) && k).map((k) => [Math.abs(Math.trunc(k)) - 1, k < 0 ? -1 : 1]), plain: Array.from({ length: n }, (_, c) => [c, 1]) };
+// [1, 2] or -2 -> [[0, 1], [1, -1]...]
+const ordersOf = (v, X) => (v == null ? [] : toArr(v, X).flat().map((x) => toNum(x)).filter((k) => !isErr(k) && k).map((k) => [Math.abs(Math.trunc(k)) - 1, k < 0 ? -1 : 1]));
+// The groups in order, with their totals between them: [{key, idx, out, total}]. Each field sorts inside the one before
+// it, so a group's rows stay together: a group goes by its name, or by its own totals where a value column is asked for.
+// depth: 0 no totals, 1 a grand total, 2 the groups' of the first field as well, 3 of the second too; below 0 above them.
+// flat: the fields have no hierarchy, the rows sort as rows.
+function arranged(groups, n, order, depth, work, rows, flat) {
+  const out = (g) => (g.out ||= work(g.idx)), levels = Math.min(Math.abs(depth) - 1, n - 1);
+  const by = (cols) => (x, y) => {
+    for (const [c, dir] of order) if (c >= n || cols.includes(c)) { const k = dir * (c < n ? compareValues(x.key[c], y.key[c]) : compareValues(out(x)[c - n], out(y)[c - n])); if (k) return k; }
+    for (const c of cols) { const k = compareValues(x.key[c], y.key[c]); if (k) return k; }
+    return 0;
+  };
+  const total = (label, idx) => ({ key: [...label, ...Array(n - label.length).fill("")], idx, total: true });
+  const level = (list, l) => {
+    if (l === n - 1) return list.sort(by([l]));
+    const inner = grouped(list.map((g) => [g.key[l]])).map((g) => { const own = g.rows.map((i) => list[i]); return { key: own[0].key, own, idx: own.length > 1 ? own.flatMap((x) => x.idx) : own[0].idx }; });
+    return inner.sort(by([l])).flatMap((g) => {
+      const lines = level(g.own, l + 1);
+      if (l >= levels) return lines;
+      const sub = { ...total(g.key.slice(0, l + 1), g.idx), out: g.out };
+      return depth < 0 ? [sub, ...lines] : [...lines, sub];
+    });
+  };
+  const lines = flat ? groups.sort(by(Array.from({ length: n }, (_, c) => c))) : level(groups, 0);
+  const all = depth ? total([levels > 0 && !flat ? "Grand Total" : "Total"], rows) : null;
+  return !all ? lines : depth < 0 ? [all, ...lines] : [...lines, all];
 }
-function sortGroups(list, ask, n, valueOf) {
-  list.sort(byKeys(ask.plain));
-  if (ask.asked.length) list.sort((x, y) => { for (const [c, dir] of ask.asked) { const k = dir * (c < n ? compareValues(x.key[c], y.key[c]) : compareValues(valueOf(x, c - n), valueOf(y, c - n))); if (k) return k; } return 0; });
-  return list;
-}
+// how deep the totals go: where nothing is asked, as deep as the groups of the first field
+const depthOf = (v, n, flat, X) => (v == null ? (n > 1 && !flat ? 2 : 1) : whole(v, X));
 const anyText = (t) => t[0]?.some((v) => typeof v === "string") && t.slice(1).some((row) => row.some((v) => typeof v === "number"));
 function summaryParts(values, fn, headersAsked, X) {
   const vals = toArr(values, X), fns = fn instanceof Lambda ? [fn] : isArr(fn) ? fn.flat() : [];
@@ -87,27 +106,13 @@ def("GROUPBY", "row_fields, values, function, [field_headers], [total_depth], [s
   const from = P.has ? 1 : 0, head = P.has ? [keys[0], P.vals[0]] : null, keep = a[6] == null ? null : toArr(a[6], X).flat();
   const rows = []; for (let i = from; i < keys.length; i++) if (!keep || toBool(keep[keep.length === keys.length ? i : i - from] ?? false) === true) rows.push(i);
   if (!rows.length) return E.CALC;
-  const n = keys[0].length, m = P.vals[0].length, depth = a[4] == null ? 1 : whole(a[4], X); if (isErr(depth)) return depth;
+  const n = keys[0].length, m = P.vals[0].length, flat = a[7] == null ? 0 : whole(a[7], X), depth = depthOf(a[4], n, flat === 1, X); if (firstErr(flat, depth)) return firstErr(flat, depth);
+  if ((flat !== 0 && flat !== 1) || (flat && Math.abs(depth) > 1)) return E.VALUE;
   X.step(rows.length * (n + m * P.fns.length) * 2);
   const all = rows.map((i) => [null, i]).map(([, i]) => i);
   const work = (idx) => P.fns.flatMap((f) => Array.from({ length: m }, (_, c) => one(X.call(f, argsFor(f, idx.map((i) => [P.vals[i][c]]), () => all.map((i) => [P.vals[i][c]]))), X)));
   const list = grouped(rows.map((i) => keys[i])).map((g) => ({ key: g.key, idx: g.rows.map((k) => rows[k]) }));
-  for (const g of list) g.out = work(g.idx);
-  sortGroups(list, ordersOf(a[5], n, X), n, (g, c) => g.out[c]);
-  const lines = list.map((g) => [...g.key, ...g.out]);
-  const total = [...["Total", ...Array(n - 1).fill(null)], ...(depth ? work(all) : [])];
-  if (Math.abs(depth) >= 2 && n > 1) {
-    const out = [];
-    for (let i = 0; i < list.length;) {
-      let j = i; const first = keyOf([list[i].key[0]]);
-      while (j < list.length && keyOf([list[j].key[0]]) === first) j++;
-      const sub = [list[i].key[0], ...Array(n - 1).fill(null), ...work(list.slice(i, j).flatMap((g) => g.idx))];
-      if (depth < 0) out.push(sub); out.push(...lines.slice(i, j)); if (depth > 0) out.push(sub);
-      i = j;
-    }
-    lines.splice(0, lines.length, ...out);
-  }
-  if (depth > 0) lines.push(total.map((v, i) => (i === 0 && Math.abs(depth) >= 2 ? "Grand Total" : v))); else if (depth < 0) lines.unshift(total.map((v, i) => (i === 0 && Math.abs(depth) >= 2 ? "Grand Total" : v)));
+  const lines = arranged(list, n, ordersOf(a[5], X), depth, work, rows, flat === 1).map((g) => [...g.key, ...(g.out || work(g.idx))]);
   if (P.show || (a[3] == null && P.has)) { const names = head ? head : [Array.from({ length: n }, (_, c) => `Row Field ${c + 1}`), Array.from({ length: m }, (_, c) => `Value ${c + 1}`)]; lines.unshift([...names[0], ...P.fns.flatMap(() => names[1])]); }
   return lines;
 }, { wide: true });
@@ -119,18 +124,15 @@ def("PIVOTBY", "row_fields, col_fields, values, function, [field_headers], [row_
   const from = P.has ? 1 : 0, keep = a[9] == null ? null : toArr(a[9], X).flat();
   const rows = []; for (let i = from; i < rk.length; i++) if (!keep || toBool(keep[keep.length === rk.length ? i : i - from] ?? false) === true) rows.push(i);
   if (!rows.length) return E.CALC;
-  const n = rk[0].length, q = ck[0].length, f = P.fns[0], rd = a[5] == null ? 1 : whole(a[5], X), cd = a[7] == null ? 1 : whole(a[7], X);
+  const n = rk[0].length, q = ck[0].length, f = P.fns[0], rd = depthOf(a[5], n, false, X), cd = depthOf(a[7], q, false, X);
   if (firstErr(rd, cd)) return firstErr(rd, cd);
   const work = (idx) => (idx.length ? one(X.call(f, argsFor(f, idx.map((i) => [P.vals[i][0]]), () => rows.map((i) => [P.vals[i][0]]))), X) : "");
   const group = (t) => grouped(rows.map((i) => t[i])).map((g) => ({ key: g.key, idx: g.rows.map((k) => rows[k]) }));
-  const rl = sortGroups(group(rk), ordersOf(a[6], n, X), n, (g) => work(g.idx)), cl = sortGroups(group(ck), ordersOf(a[8], q, X), q, (g) => work(g.idx));
+  const rl = arranged(group(rk), n, ordersOf(a[6], X), rd, (idx) => [work(idx)], rows), cl = arranged(group(ck), q, ordersOf(a[8], X), cd, (idx) => [work(idx)], rows);
   X.step((rl.length + 1) * (cl.length + 1) * 4 + rows.length * 8);
-  const cell = rl.map((g) => { const set = new Set(g.idx); return cl.map((h) => h.idx.filter((i) => set.has(i))); });
-  X.step(rl.length * rows.length);
-  const line = (lead, parts, all) => { const vs = parts.map(work), t = work(all); return [...lead, ...(cd < 0 ? [t] : []), ...vs, ...(cd > 0 ? [t] : [])]; };
-  const body = rl.map((g, r) => line(g.key, cell[r], g.idx)), total = rd ? line(["Total", ...Array(n - 1).fill("")], cl.map((h) => h.idx), rows) : null;
-  if (rd > 0) body.push(total); else if (rd < 0) body.unshift(total);
-  const heads = Array.from({ length: q }, (_, k) => [...Array(n).fill(""), ...(cd < 0 ? [k ? "" : "Total"] : []), ...cl.map((h) => h.key[k]), ...(cd > 0 ? [k ? "" : "Total"] : [])]);
+  X.step(rl.length * rows.length * 2);
+  const body = rl.map((g) => { const set = new Set(g.idx); return [...g.key, ...cl.map((h) => work(g.total && g.idx === rows ? h.idx : h.total && h.idx === rows ? g.idx : h.idx.filter((i) => set.has(i))))]; });
+  const heads = Array.from({ length: q }, (_, k) => [...Array(n).fill(""), ...cl.map((h) => h.key[k])]);
   return [...heads, ...body];
 }, { wide: true });
 

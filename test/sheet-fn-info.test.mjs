@@ -55,9 +55,29 @@ table("GROUPBY and PIVOTBY", DATA, [
   ["=GROUPBY(A2:A5,B2:B5,SUM)", [["Apple", 3], ["Fig", 2], ["Kiwi", 0], ["Pear", 5], ["Total", 10]]],
   ["=GROUPBY(A1:A6,B1:B6,SUM,3,0,-2)", [["Name", "Qty"], ["Apple", 7], ["Pear", 5], ["Fig", 2], ["Kiwi", 0]]],
   ["=GROUPBY(A2:A6,B2:B6,LAMBDA(x,COUNT(x)),0,0)", [["Apple", 2], ["Fig", 1], ["Kiwi", 0], ["Pear", 1]]],
-  ["=GROUPBY({\"a\",\"x\";\"a\",\"y\";\"b\",\"x\"},{1;2;4},SUM,0,2)", [["a", "x", 1], ["a", "y", 2], ["a", null, 3], ["b", "x", 4], ["b", null, 4], ["Grand Total", null, 7]]],
+  ["=GROUPBY({\"a\",\"x\";\"a\",\"y\";\"b\",\"x\"},{1;2;4},SUM,0,2)", [["a", "x", 1], ["a", "y", 2], ["a", "", 3], ["b", "x", 4], ["b", "", 4], ["Grand Total", "", 7]]],
   ["=GROUPBY(A2:A5,B2:B5,SUM,0,0,,B2:B5>2)", [["Apple", 3], ["Pear", 5]]],
   ["=PIVOTBY({\"a\";\"b\";\"a\"},{2025;2025;2026},{1;2;4},SUM)", [["", 2025, 2026, "Total"], ["a", 1, 4, 5], ["b", 2, "", 2], ["Total", 3, 4, 7]]],
+]);
+
+// region, product and amount: East Pen 10, West Ink 20, East Ink 30, West Pen 100
+const SALES = [["East", "Pen", 10], ["West", "Ink", 20], ["East", "Ink", 30], ["West", "Pen", 100]];
+const PLAIN = [["East", "Ink", 30], ["East", "Pen", 10], ["East", "", 40], ["West", "Ink", 20], ["West", "Pen", 100], ["West", "", 120], ["Grand Total", "", 160]];
+const BIGGEST = [["West", "Pen", 100], ["West", "Ink", 20], ["West", "", 120], ["East", "Ink", 30], ["East", "Pen", 10], ["East", "", 40], ["Grand Total", "", 160]];
+table("GROUPBY and PIVOTBY keep a group together, with one subtotal", SALES, [
+  ["=GROUPBY(A1:B4,C1:C4,SUM)", PLAIN],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,2,-3)", BIGGEST],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,2,3)", [["East", "Pen", 10], ["East", "Ink", 30], ["East", "", 40], ["West", "Ink", 20], ["West", "Pen", 100], ["West", "", 120], ["Grand Total", "", 160]]],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,2,-2)", [["East", "Pen", 10], ["East", "Ink", 30], ["East", "", 40], ["West", "Pen", 100], ["West", "Ink", 20], ["West", "", 120], ["Grand Total", "", 160]]],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,-2,-1)", [["Grand Total", "", 160], ["West", "", 120], ["West", "Ink", 20], ["West", "Pen", 100], ["East", "", 40], ["East", "Ink", 30], ["East", "Pen", 10]]],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,1)", [["East", "Ink", 30], ["East", "Pen", 10], ["West", "Ink", 20], ["West", "Pen", 100], ["Total", "", 160]]],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,0,-3)", [["West", "Pen", 100], ["West", "Ink", 20], ["East", "Ink", 30], ["East", "Pen", 10]]],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,0,-3,,1)", [["West", "Pen", 100], ["East", "Ink", 30], ["West", "Ink", 20], ["East", "Pen", 10]]],
+  ["=GROUPBY(A1:B4,C1:C4,SUM,0,2,-3,,1)", "#VALUE!"],
+  ['=GROUPBY({"a","x",1;"a","x",2;"a","y",1;"b","x",1},{1;2;4;8},SUM,0,3)', [["a", "x", 1, 1], ["a", "x", 2, 2], ["a", "x", "", 3], ["a", "y", 1, 4], ["a", "y", "", 4], ["a", "", "", 7], ["b", "x", 1, 8], ["b", "x", "", 8], ["b", "", "", 8], ["Grand Total", "", "", 15]]],
+  ['=PIVOTBY(A1:B4,{"q";"q";"r";"r"},C1:C4,SUM)', [["", "", "q", "r", "Total"], ["East", "Ink", "", 30, 30], ["East", "Pen", 10, "", 10], ["East", "", 10, 30, 40], ["West", "Ink", 20, "", 20], ["West", "Pen", "", 100, 100], ["West", "", 20, 100, 120], ["Grand Total", "", 30, 130, 160]]],
+  ["=PIVOTBY({1;1;1;1},A1:B4,C1:C4,SUM,0,0)", [["", "East", "East", "East", "West", "West", "West", "Grand Total"], ["", "Ink", "Pen", "", "Ink", "Pen", "", ""], [1, 30, 10, 40, 20, 100, 120, 160]]],
+  ["=PIVOTBY(A1:A4,B1:B4,C1:C4,SUM,0,1,-2,0)", [["", "Ink", "Pen"], ["West", 20, 100], ["East", 30, 10], ["Total", 50, 110]]],
 ]);
 
 table("cells found while working out", DATA, [
