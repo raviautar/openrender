@@ -187,7 +187,10 @@ test("the page closed with edits waiting: the next visit saves them, and undo st
   net.mode = "broken";
   p.sync.commit(add("s1", "mine"), { label: "New sticky" });
   await until(() => p.sync.Q.state.state === "waiting");
+  // What it sends on its way out has to meet the broken line too, however slow this computer is.
+  const sent = net.seen;
   p.sync.Q.leave(); p.sync.saveHistory(); p.sync.stop();
+  await until(() => net.seen > sent);
   await agent(id, ...set("x", { text: "agent" }));
   net.mode = "pass";
   const q = await open(id, p);
