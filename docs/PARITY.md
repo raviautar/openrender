@@ -61,7 +61,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Edit text inside an artboard, with a text toolbar | ✅ |
 | Properties panel: layers, text, size, layout; Code and Tweaks tabs | ✅ drag, resize and snap inside boards too |
 | Play a prototype on the canvas or full window | ✅ Play ▾ lists Prototypes and Static artboards; play mode with Screens, Fill or Fit, links between boards and browser back |
-| Comments pinned to an artboard or a point, threads, resolve, send to the agent | ✅ |
+| Comments pinned to an artboard, a point or an area you drag over, threads, resolve, send to the agent | ✅ an area's thread shows its outline, and the agent reads what is inside |
 | Undo and redo | ✅ |
 | Export as one HTML file: an artboard, a page or the whole design, with links between artboards, pictures and fonts inside, working with no network | ✅ the dialog and the file say what couldn't come along |
 | Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI; up to 5,000 files and 300 MB unpacked, 500 and 40 MB on the hosted site |
@@ -82,7 +82,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Pictures and video | ✅ |
 | Text toolbar: size, bold, italic, underline, colour, list, align, link, lock, comment | ✅ |
 | Group, lock, tidy up, find, fit the board | ✅ |
-| Comments, a shared timer, votes with stickers | ✅ |
+| Comments (on a spot or an area), a shared timer, votes with stickers | ✅ |
 | Export to PNG | ✅ |
 
 ## Later types
@@ -90,9 +90,10 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Type | Status |
 | --- | --- |
 | Docs | ✅ editor, tabs, comments on words, suggestions, versions, charts and diagrams (Mermaid, also timelines), `@` for dates, people, tabs and renders, `:` for emoji, headings 1 to 6, a wide page, its own shortcuts list, export to Word, PDF, HTML, Markdown and plain text |
-| Slides | ✅ Turn into a doc or a design (ours: Claude hands the deck to a chat), ten layouts, text styles, notes, grid with sections, Play with fade, push and Magic move and a presenter window, comments, export to PDF, PNG and PowerPoint |
+| Slides | ✅ ten layouts, text styles, notes, grid with sections, Play with fade, push and Magic move and a presenter window, comments, export to PDF, PNG and PowerPoint |
 | Sheets | ✅ formulas (89 functions, spills), fill handle, formats and cell types, tables with sort and filter, charts, pivot tables (from the cell menu or an agent), comments on cells, version history, Excel and CSV import and export (charts go out as Excel charts and come back; pivots as values), an agent writing beside you |
 | Data (dashboards) | ✅ file, sheet, web address, SQLite and saved-row sources; filters with rules; calcs; every figure shows its source; Sources panel; the pencil for words; three looks, light and dark; comments on figures, cells and charts; history and restore; print, HTML and CSV; embedded cards; the page reports back to the agent; the Dashboard, Scrollyteller, Visual short and Visual analysis formats tried as a draft first (Save or Discard), remix from an earlier version, Listen reads the page aloud. Not here: live sources through claude.ai connectors |
+| Turn one kind into another | ✅ slides into a doc or a design, a doc into slides, a whiteboard or a dashboard into a doc or slides, a sheet into a dashboard. Made on your computer from what is there, without Claude; "Ask the agent to do it" writes the request for you to send. Claude hands it to a chat. Not from a design, a design system or code |
 | Design systems | ✅ brand book and cover, colours in themes with contrast checks and a picker, type with uploaded fonts, spacing, radii, shadows and other token families, components with live previews in each theme, assets, the Files panel, comments, version history, export as .zip or tokens.css; dashboards, decks and designs take a system's look and follow its edits live. Ours also keeps versions, which Claude's design systems don't show |
 
 ## Code

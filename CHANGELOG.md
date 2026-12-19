@@ -8,6 +8,11 @@
 - A doc's page can be wide, for tables, charts and diagrams. The setting stays with the doc, also in print and PDF.
 - Docs keys: headings 1 to 6, ⌥⌘↵ folds a section, F6 goes to the toolbar and back, and ⌘/ opens a list of shortcuts that is true for docs, also while you type.
 - For agents in docs: the new blocks work in `write_doc`, `edit_doc` and `suggest_doc`, and a write says when a chart has no numbers or a diagram a mistake; `set_doc_page`, `export_doc`, `openrender doc-export` and `doc-page`.
+- Turn a render into another kind, from the ⋯ menu: a doc into slides, a whiteboard into a doc or slides, a sheet into a dashboard that keeps reading the sheet, a dashboard into a doc or slides, and slides into a doc or a design as before. It works offline and leaves the original as it is. The new one says what it's based on, and what had no place in it is in the notes or listed at the end.
+- "Ask the agent to do it", in the same menu, puts the request in the chat for you to change and send.
+- Comment on an area of a whiteboard or a design: with the comment tool on, drag over it (on a phone, hold and then drag). The thread shows the area's outline, moves with the item or artboard it sits on, and tells an agent what is inside.
+- For agents: `turn_into`, the same as `openrender turn-into`, and areas in `list_comments`.
+- Fixed: a whiteboard's picture on its card could come out empty.
 - New kind of render: Code. A web page, a React component, an SVG, a Mermaid diagram or a code file in 67 languages, with Preview and Code side by side in one toggle. The editor saves as you type, colours the code, and puts your change and an agent's together when you both edit. Copy, download with the right name, reload, full screen; SVGs and diagrams zoom and download as SVG or PNG.
 - React components run offline with the libraries people use in Claude's (Tailwind classes, shadcn/ui, lucide-react, recharts, d3, three, mathjs and more), compiled on your computer.
 - An error in a render shows in a panel with its line, and "Ask the agent to fix it" puts it in the chat for you to send.
