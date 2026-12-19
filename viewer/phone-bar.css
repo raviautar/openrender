@@ -57,3 +57,9 @@
 .one-bar body.play-open .toolbar { display: none; }
 /* a toast stands above an agent's card, not on its Undo */
 .one-bar body:has(.al-card:not([hidden])) .toasts { bottom: 152px; }
+/* what a selection can do goes on a second row where one is too narrow: nothing runs off the edge */
+.one-bar #float-bar { flex-wrap: wrap; width: max-content; max-width: calc(100vw - 16px); height: auto; overflow: visible; }
+.one-bar #float-bar .icon-btn { height: 36px; min-width: 36px; }
+/* a finger held on a button doesn't pick its words */
+.one-bar :is(.topbar, .toolbar, #float-bar, .doc-dock, .doc-textbar, .sx-dock, .sx-strip, .sx-tabs, .ds-ask, .menu, .al-card) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.one-bar :is(.topbar, .toolbar, .menu) :is(input, textarea) { -webkit-user-select: text; user-select: text; }
