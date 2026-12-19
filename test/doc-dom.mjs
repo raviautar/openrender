@@ -108,7 +108,7 @@ Object.assign(globalThis, {
   getComputedStyle: () => ({ lineHeight: "24px", overflowY: "visible", getPropertyValue: () => "" }),
   requestAnimationFrame: (fn) => { realTimeout(fn, 0).unref?.(); return 0; }, setInterval: () => 0,
   setTimeout: (fn, ms, ...a) => { const t = realTimeout(fn, ms, ...a); t.unref?.(); return t; },
-  localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) },
+  localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } },
   Event: class { constructor(t, o = {}) { this.type = t; this.bubbles = !!o.bubbles; } },
   // No server: what a suggestion sends gets an id back.
   fetch: async (url, o = {}) => ({ ok: true, status: 200, json: async () => (o.method === "POST" ? { id: "s-" + Math.random().toString(36).slice(2, 8) } : {}) }),

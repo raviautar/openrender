@@ -21,7 +21,6 @@ import { pinchPage, noPageZoom } from "./pinch.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
-const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const DEFAULT_TITLE = "Untitled document";
 
 async function req(method, url, body, { wait = 0 } = {}) {
@@ -43,6 +42,7 @@ let D = null;            // the page's state
 
 export async function startDoc(A, ctx) {
   const base = `/api/artifacts/${enc(A.id)}/doc`;
+  const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);          // this window
   document.body.classList.add("is-doc");
   for (const s of ["#stage", "#toolbar", "#zoom", "#empty"]) { const el = $(s); if (el) el.hidden = true; }
 
@@ -234,21 +234,21 @@ export async function startDoc(A, ctx) {
   let looking = Promise.resolve();
   const titles = new Map();
   const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
+  async function goOn(title, say) {
+    try {
+      const r = await req("POST", `${base}/tabs`, { title: title || "Tab" });
+      D.info.tabs.push({ id: r.tab, title: r.title || title, headings: [] });
+      toast(say(title || "Tab"), { ms: 8000 });
+      return r.tab;
+    } catch { return null; }
+  }
   async function lookAgain() {
     for (const t of D.info.tabs) titles.set(t.id, t.title);
     try { D.info = await req("GET", base); } catch { return; }
     applyFonts();
     const was = D.tab;
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
-    await sync.keepTabs(D.info.tabs.map((t) => t.id), async (tid) => {
-      const title = titles.get(tid) || "Tab";
-      try {
-        const r = await req("POST", `${base}/tabs`, { title });
-        D.info.tabs.push({ id: r.tab, title: r.title || title, headings: [] });
-        toast(`“${title}” was deleted while you wrote in it. Your text is in a new tab.`, { ms: 8000 });
-        return r.tab;
-      } catch { return null; }
-    });
+    await sync.keepTabs(D.info.tabs.map((t) => t.id), (tid) => goOn(titles.get(tid), (t) => `“${t}” was deleted while you wrote in it. Your text is in a new tab.`));
     if (D.tab !== was) noteTab();
     if (!D.info.tabs.some((t) => t.id === D.tab)) await openTab(D.info.tabs[0].id);
     renderOutline();
@@ -274,10 +274,29 @@ export async function startDoc(A, ctx) {
       side.refresh();
       outlineSoon();
     },
-    // Words a save never got through for stay in this browser, for when the page is opened again.
+    // Words a save never got through for stay in this browser, for when the page is opened again. Each window has its
+    // own (…~page-x1y2), so two on one tab don't write over each other's; one with no ~ is from before that.
     drafts: {
-      get(tab) { try { const d = JSON.parse(localStorage.getItem(draftKey(tab)) || "null"); return d && typeof d.md === "string" && typeof d.baseMd === "string" ? d : null; } catch { return null; } },
-      set(tab, d) { try { if (d) localStorage.setItem(draftKey(tab), JSON.stringify(d)); else localStorage.removeItem(draftKey(tab)); } catch {} },
+      all() {
+        const out = [];
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            const tab = key.startsWith(draftKey("")) && key.slice(draftKey("").length).split("~")[0];
+            if (!tab) continue;
+            const raw = localStorage.getItem(key);
+            let d = null;
+            try { d = JSON.parse(raw); } catch {}
+            if (typeof d?.md === "string" && typeof d.baseMd === "string") out.push({ tab, key, raw, d });
+          }
+        } catch {}
+        return out.sort((a, b) => (a.d.at || 0) - (b.d.at || 0));
+      },
+      set(tab, d) {
+        const key = `${draftKey(tab)}~${CLIENT}`;
+        try { if (d) localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now(), title: D.info.tabs.find((t) => t.id === tab)?.title || titles.get(tab) })); else localStorage.removeItem(key); return true; } catch { return false; }
+      },
+      drop(f) { try { if (localStorage.getItem(f.key) === f.raw) localStorage.removeItem(f.key); } catch {} },
     },
   });
   addEventListener("focus", () => sync.retry());
@@ -669,6 +688,8 @@ export async function startDoc(A, ctx) {
   if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
   await openTab(first, { restore: !h.get("h") && !cm });
   try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
+  if (!A.readOnly) await sync.strays(D.info.tabs.map((t) => t.id), (tid, d) => goOn(d.title, (t) => `“${t}” was deleted before words you wrote in it were saved. They are in a new tab.`));
+  renderOutline();
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -679,8 +700,9 @@ export async function startDoc(A, ctx) {
 
   addEventListener("resize", () => side.placeCards());
   addEventListener("beforeunload", (e) => { if (sync.dirty || side.state.sync.size) { sync.save(); side.flushSuggestions(); e.preventDefault(); } });
-  addEventListener("pagehide", () => { if (sync.dirty) sync.save(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+  addEventListener("pagehide", () => { if (sync.dirty) sync.save(); sync.keep(); });
+  // (A phone may never say more than this before it ends the page.)
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { flush(); sync.keep(); } });
 
   // ---------- what the artifact page asks of a doc
 
