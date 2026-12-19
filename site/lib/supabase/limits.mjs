@@ -39,6 +39,28 @@ export async function allow(storage, { what, who, secret, max, windowMs, now = D
   }
 }
 
+// Tries older than a day, of people who never came back, leave the bucket (the daily job). Answers how many.
+export async function sweepLimits(storage, { now = Date.now(), until = Infinity } = {}) {
+  const bucket = storage.from(BUCKET);
+  let gone = 0;
+  for (const what of ["link-ip", "link-email"]) {
+    const dirs = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await bucket.list(`.limits/${what}`, { limit: 1000, offset });
+      if (error) throw error;
+      dirs.push(...data.map((d) => `.limits/${what}/${d.name}`));
+      if (data.length < 1000) break;
+    }
+    for (const dir of dirs) {
+      if (Date.now() > until) return gone;
+      const { list } = await times(bucket, dir, 250);
+      const old = list.filter((e) => e.at < now - 86400000).map((e) => `${dir}/${e.name}`);
+      if (old.length && !(await bucket.remove(old)).error) gone += old.length;
+    }
+  }
+  return gone;
+}
+
 async function times(bucket, dir, max) {
   const { data, error } = await bucket.list(dir, { limit: Math.max(100, max * 4), sortBy: { column: "name", order: "desc" } });
   return { error, list: (data || []).map((e) => ({ name: e.name, at: Number(/^(\d{13})-/.exec(e.name)?.[1]) || 0 })) };

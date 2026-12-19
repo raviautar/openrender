@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { purgeExpired } from "@/lib/supabase/host.mjs";
+import { sweepLimits } from "@/lib/supabase/limits.mjs";
 import { serviceClient } from "@/lib/supabase/service";
 
 // The daily Trash job (vercel.json crons): everyone's renders past their days in the Trash go for good, also those of
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
   if (!admin) return Response.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set" }, { status: 503 });
   try {
     const gone = await purgeExpired(admin, null, { limit: 500, until: Date.now() + 90_000 });
+    await sweepLimits(admin.storage, { until: Date.now() + 15_000 }).catch((e) => console.error("cron: limits", (e as Error).message));
     return Response.json({ ok: true, gone: gone.length }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error("cron: trash", (e as Error).message);

@@ -1,7 +1,7 @@
 // The running site, asked over HTTP as a browser would: its headers, where ?next= leads, the sign-in link's checks and
 // limits, whose account a link opens, the token cap and the daily Trash job.
 //
-// Needs the local Supabase and the site: SITE_URL=http://localhost:3000 [CRON_SECRET=...] node --test supabase/tests/
+// Needs the local Supabase and the site: SITE_URL=http://localhost:3000 [CRON_SECRET=...] node --test supabase/tests/*.test.mjs
 // (skipped without SITE_URL).
 
 import test, { before, after } from "node:test";

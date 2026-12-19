@@ -7,13 +7,13 @@ import vm from "node:vm";
 import path from "node:path";
 import { ROOT } from "./helpers.mjs";
 import { safeNext } from "../site/lib/supabase/next-path.mjs";
-import { allow, ipOf, fromOwnPage, inTurns } from "../site/lib/supabase/limits.mjs";
+import { allow, ipOf, fromOwnPage, inTurns, sweepLimits } from "../site/lib/supabase/limits.mjs";
 import { purgeRow, purgeExpired, blobPaths, createHost } from "../site/lib/supabase/host.mjs";
 
 const NASTY = [
   "//evil.com", "/\\evil.com", "\\/evil.com", "/\t/evil.com", "/\n/evil.com", "/\r\n/evil.com", "\t//evil.com", "/\\\\evil.com", "///evil.com",
   "https://evil.com", "http:evil.com", "javascript:alert(1)", " javascript:alert(1)", "evil.com", "", "   ", "/\u0000/evil.com", "/a\u007f", "/\u0085/evil.com",
-  "/.//evil.com", "/a/..//evil.com", "/%2e//evil.com", "@evil.com", "/" + "a".repeat(600), null, undefined, 5, ["/renders"], {},
+  "/.//evil.com", "/a/..//evil.com", "/%2e//evil.com", "/a/abc/files/project/Evil.dc.html", "/%61/abc/files/x.html", "/a//abc//files/x", "/a/x/../abc/v/v1/files/x.html", "/api/tokens", "/_blob/abc", "/%zz", "@evil.com", "/" + "a".repeat(600), null, undefined, 5, ["/renders"], {},
 ];
 const FINE = ["/renders", "/a/abc", "/a/abc?x=1&y=/z#page-2", "/connect", "/%09/evil.com", "/renders?next=//evil.com", "/é", "/@x", "/a//b"];
 
@@ -69,6 +69,8 @@ test("sign-in links: so many per connection, counted across server instances, an
   assert.equal(await allow(storage, { ...opts, who: "1.2.3.4", now: 1700000002000 }), true, "later it works again");
   assert.equal([...storage.files.keys()].filter((f) => f.includes("1700000000")).length, 1, "and the old tries are cleared");
   assert.ok([...storage.files.keys()].every((f) => f.startsWith(".limits/link-ip/") && !f.includes("1.2.3")), "no address is stored");
+  assert.equal(await sweepLimits(storage, { now: 1700000002000 + 2 * 86400000 }), 2, "the daily job clears who never came back");
+  assert.equal(storage.files.size, 0);
   // A burst at once: at most max get through.
   const burst = await Promise.all(Array.from({ length: 20 }, () => allow(storage, { ...opts, who: "9.9.9.9", now: 1700000005000 })));
   assert.ok(burst.filter(Boolean).length <= 3);
