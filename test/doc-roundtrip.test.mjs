@@ -87,7 +87,7 @@ test("bold or italic words with a link, a colour or other styling in them stay o
   assert.deepEqual(marks("*a **b***"), ["a :i", "b:bi"]);
   assert.deepEqual(marks("*a*b 5 * 3 _x_y"), ["a:i", "b 5 * 3 _x_y:"]);
   assert.deepEqual(marks("<u>a <u>b</u> c</u>"), ["a b c:u"]);
-  for (const md of ["***a** b*", "**a *b***", "*a **b*** c", "**foo*", "****x****", "a __b__ c__d__e", "`a`_b c_`d`", "<b>a <i>b</b> c</i>"]) assert.deepEqual(saidAll(canon(md)), saidAll(md), md);
+  for (const md of ["***a** b*", "**a *b***", "*a **b*** c", "**foo*", "****x****", "a __b__ c__d__e", "`a`_b c_`d`"]) assert.deepEqual(saidAll(canon(md)), saidAll(md), md);
 });
 
 test("a dropdown's options keep a * or a ] in them; a date touching a letter or a digit stays a date", () => {
@@ -95,4 +95,19 @@ test("a dropdown's options keep a * or a ] in them; a date touching a letter or 
   assert.deepEqual(parseDoc(serializeDoc(para(inl)))[0].inl, inl);
   assert.deepEqual(parseDoc(serializeDoc([table([inl], [[{ text: "x" }]])]))[0].rows[0][0], inl, "in a table cell too");
   assert.equal(parseDoc("me@2026-12-10\n")[0].inl.length, 1);
+});
+
+test("words with a meaning elsewhere are kept as written: references, HTML tags, entities, math, task boxes", () => {
+  for (const md of ["[text][ref], [ref][] and ![pic][ref]\n", "## [1.2.0] - 2024\n", "Press <kbd>K</kbd>, H<sub>2</sub>O &copy; 2 &hellip;\n", "x[0] = y[i][j] and [[a wiki page]]\n", "$\\alpha_1*b*c$ costs $5 and $6\n",
+    "a <!-- note --> b <a@b.co> <ftp://x.y/z>\n", "**[1.2.0]** and <span style=\"color:red\">**b**</span>\n", "1. [ ] a numbered task\n2. [x] done\n", "| [a][b] | <br/>x&copy; |\n| --- | --- |\n".replace("<br/>", ""), "<b>never closed\n"]) assert.equal(canon(md), md);
+  // They show as the words they are, and words typed the same way in the editor stay words.
+  assert.equal(readText(parseDoc("Press <kbd>K</kbd> [a][b]\n")[0].inl), "Press <kbd>K</kbd> [a][b]");
+  for (const text of ["<kbd>K</kbd> [a](b) [x]{color=red} &copy; $a_b*c*$", "![a](b) \\[c\\] <b>x</b>", "[^1] @2026-12-10 [[select: a]]"]) assert.deepEqual(parseDoc(serializeDoc(para([{ text }])))[0].inl, [{ text }], text);
+  // Kept words changed in the editor into something else are escaped, not turned into it.
+  const typed = [{ text: "[a]", md: true }, { text: "(b) and " }, { text: "*so*", md: true }];
+  assert.equal(readText(parseDoc(serializeDoc(para(typed)))[0].inl), "[a](b) and *so*");
+  // Tags closed in the wrong order: nothing lost, and it settles with the first save.
+  const odd = canon("<b>a <i>b</b> c</i>\n");
+  assert.equal(readText(parseDoc(odd)[0].inl), "a <i>b c</i>");
+  assert.equal(canon(odd), odd);
 });

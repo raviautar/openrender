@@ -19,6 +19,9 @@
 // {atom: "fn", id}, {atom: "date", value}, {atom: "select", options, selected} or a picture in the line, {atom: "img",
 // src, alt, title?, dim?}. An atom carries the marks and the link around it too. tip is the words a link shows on
 // hover, title a picture's own.
+// A run with md: true holds words exactly as they were written: Markdown or HTML this format has no block or style for
+// (an HTML tag, a [reference][link], &copy;, $a_b$, the items of a list in a quote). It shows as those words and is
+// written back as them, never escaped, as long as it reads back the same.
 // raw is the block's own Markdown as it was read; it is written back as it was while the block is unchanged, so an
 // agent's text keeps its shape. serializeDoc(parseDoc(serializeDoc(x))) === serializeDoc(x).
 
@@ -30,7 +33,7 @@ import { safeHref, runsScript } from "./links.js";
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
-const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size"];
+const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size", "md"];
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
 const TABLE_ATTRS = ["header", "borders", "width"];
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -230,6 +233,10 @@ export function bareUrl(s) {
 export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
 
 // Right before an @date, these make it part of a word or a path, not a date.
+const ENTITY = /^&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});/i;
+const MATH = /^\$(?![\s$])(?:\\.|[^$\\\n`])*(?<!\s)\$(?![\d$])|^\$\$(?!\s)(?:\\.|[^$\\\n`])+\$\$(?!\$)/;
+// A tag, a comment or an <address>, whole.
+const HTML_TAG = /^<(?:\/?[a-z][a-z0-9-]*(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?\/?>|!--[\s\S]*?-->|[?!][^<>]*>|[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>)/i;
 const DATE_GLUE = /[\p{L}\p{N}/-]/u;
 
 // The *, _ and ~~ of a stretch, paired the way CommonMark pairs them (***a** b*, **a *b***): a closing one looks back for
@@ -271,6 +278,9 @@ function parseSeg(s, ctx, out) {
   const push = (run, more) => items.push({ r: run, ...more });
   const flush = () => { if (buf) { push({ ...ctx, text: buf }); buf = ""; } };
   const atom = (a) => { flush(); push({ ...ctx, ...a }); };
+  // Words kept as they are written.
+  const ends = new Set();           // where a ] closes a [ that was kept
+  const keep = (text) => { flush(); push({ ...ctx, text, md: true }); i += text.length; };
   const inside = (src, more) => { flush(); const runs = []; parseSeg(src, { ...ctx, ...more }, runs); for (const run of runs) push(run); };
   while (i < s.length) {
     const c = s[i];
@@ -302,7 +312,15 @@ function parseSeg(s, ctx, out) {
       while (s[i] === " ") i++;
       continue;
     }
-    if (c === "&") { const e = entity(s, i); if (e) { buf += e.ch; i += e.len; continue; } }
+    if (c === "&") { const e = entity(s, i); if (e) { buf += e.ch; i += e.len; continue; }
+      const m = ENTITY.exec(s.slice(i, i + 40));
+      if (m) { keep(m[0]); continue; }
+    }
+    if (c === "$" && !isWord(s[i - 1])) {
+      const m = MATH.exec(s.slice(i, i + 2000));
+      // ($5_a and $6 is no formula, and neither is one with this format's escapes in it, as docs saved before have.)
+      if (m && /[\\^_{*]/.test(m[0]) && !/\*\*|\]\(|\\[\\_*[\]`~<&@]/.test(m[0])) { keep(m[0]); continue; }
+    }
     if (c === "`") {
       let k = i; while (s[k] === "`") k++;
       const n = k - i, e = codeEnd(s, i, n);
@@ -341,10 +359,13 @@ function parseSeg(s, ctx, out) {
       if ((m = /^<((?:https?|mailto):[^\s<>]+)>/i.exec(s.slice(i, i + 2000)))) {
         flush(); push({ ...ctx, text: m[1], link: m[1] }); i += m[0].length; continue;
       }
+      if ((m = HTML_TAG.exec(s.slice(i, i + 4000)))) { keep(m[0]); continue; }
     }
     if (c === "!" && s[i + 1] === "[") {
       const p = readPicture(s, i);
       if (p) { const { end, ...pic } = p; atom({ atom: "img", ...pic }); i = end + 1; continue; }
+      const e = closeBracket(s, i + 1);
+      if (e > 0 && s[i + 2] !== "^" && s[e + 1] !== "{") { ends.add(e); keep("!["); continue; }
     }
     if (c === "[") {
       let m;
@@ -382,8 +403,13 @@ function parseSeg(s, ctx, out) {
             continue;
           }
         }
+        // Brackets that are no link here may be one elsewhere ([text][ref], [ref]), or a box: kept as they are.
+        ends.add(e);
+        keep("[");
+        continue;
       }
     }
+    if (c === "]" && ends.has(i)) { keep("]"); continue; }
     if (c === "@" && /^@\d{4}-\d{2}-\d{2}(?![\d-])/.test(s.slice(i, i + 12)) && (i === 0 || !DATE_GLUE.test(s[i - 1]) || (!buf && items[items.length - 1]?.r?.atom))) {
       atom({ atom: "date", value: s.slice(i + 1, i + 11) });
       i += 11;
@@ -449,7 +475,7 @@ function settle(runs) {
   if (runs.some((r) => r.code && r.text?.includes("\n"))) {
     runs = normRuns(runs.flatMap((r) => (r.code ? r.text.split(/(\n)/).map((t) => { const x = { ...r, text: t }; if (t === "\n") delete x.code; return x; }) : [r])));
   }
-  const edge = (r) => !r.atom && !r.code && /^\s|\s$/.test(r.text);
+  const edge = (r) => !r.atom && !r.code && !r.md && /^\s|\s$/.test(r.text);
   for (let more = true; more && runs.some((r) => (r.b || r.i || r.s || r.u)) && runs.some(edge);) {
     more = false;
     const { closes } = planWraps(runs), lead = new Map(), tail = new Map();
@@ -487,8 +513,8 @@ function escText(t, { table = false, inLink = false, prev = "", next = "", struc
     // (A _ or ~ next to other styling has that styling's own characters beside it, not the letter it shows.)
     else if (c === "_") o += k && k + 1 < t.length && isWord(p) && isWord(n) ? c : "\\_";
     else if (c === "~") o += p === "~" || n === "~" || (!k && struck.includes("<")) || (k + 1 === t.length && struck.includes(">")) ? "\\~" : c;
-    else if (c === "<") o += /[A-Za-z/!]/.test(n || "") ? "\\<" : c;
-    else if (c === "&") o += /^&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t.slice(k, k + 10)) ? "\\&" : c;
+    else if (c === "<") o += /[A-Za-z/!?]/.test(n || "") ? "\\<" : c;
+    else if (c === "&") o += ENTITY.test(t.slice(k, k + 40)) ? "\\&" : c;
     else if (c === "@") o += /^@\d{4}-\d{2}-\d{2}/.test(t.slice(k, k + 11)) ? "\\@" : c;
     // A web address in plain words (a link taken off) stays plain: written https\:// or www\. so it isn't read as one.
     else if (c === ":" && !inLink && t.startsWith("//", k + 1) && urlStart(t, k - (/https$/i.test(t.slice(Math.max(0, k - 5), k)) ? 5 : 4), prev)) o += "\\:";
@@ -527,8 +553,19 @@ const firstCh = (runs, i) => { for (; i < runs.length; i++) { const r = runs[i];
 const lastCh = (runs, i) => { for (; i >= 0; i--) { const r = runs[i]; if (r.atom) return "]"; if (r.text) return r.text[r.text.length - 1]; } return ""; };
 
 export function serializeInline(runs, opts = {}) {
-  return writeRuns(settle(runs), opts);
+  runs = settle(runs);
+  const out = unguard(writeRuns(runs, opts));
+  return !runs.some((r) => r.md) || (!(opts.table && out.includes("\n")) && sameWords(parseInline(out), runs, opts)) ? out : writeRuns(plainly(runs), opts);
 }
+
+// Words kept as written (md) go out between two characters no text has, their line breaks as a third, so what guards a
+// line's start and end leaves them alone; unguard takes the marks off.
+const MD_A = "\uFDD0", MD_Z = "\uFDD1", MD_NL = "\uFDD2";
+const kept = (t) => MD_A + t.replace(/\n/g, MD_NL) + MD_Z;
+const unguard = (s) => s.replace(/[\uFDD0\uFDD1]/g, "").replace(/\uFDD2/g, "\n");
+// The same runs with nothing kept as written: every character escaped that has to be.
+const plainly = (runs) => normRuns((runs || []).map(({ md, ...r }) => r));
+const sameWords = (a, b, opts) => writeRuns(settle(plainly(a)), opts) === writeRuns(settle(plainly(b)), opts);
 
 // A ! right before a [ would make a picture of the link after it.
 const beforeBracket = (out) => (/(?:^|[^\\])(?:\\\\)*!$/.test(out) ? out.slice(0, -1) + "\\!" : out);
@@ -583,6 +620,7 @@ function writeRuns(runs, opts) {
       continue;
     }
     if (r.code) { out += codeSpan(r.text); continue; }
+    if (r.md) { out = (r.text[0] === "[" ? beforeBracket(out) : out) + kept(r.text); continue; }
     const esc = { table: opts.table, inLink: !!(r.link || r.b || r.i || r.s || r.u), prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1),
       struck: (runs[k - 1] && !runs[k - 1].s !== !r.s ? "<" : "") + (runs[k + 1] && !runs[k + 1].s !== !r.s ? ">" : "") };
     if (/@\d{4}-\d{2}-\d{2}$/.test(out) && /^[\d-]/.test(r.text)) out += coded(r.text) + escText(r.text.slice(1), { ...esc, inLink: true, prev: ";" });
