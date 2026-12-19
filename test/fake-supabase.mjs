@@ -138,5 +138,5 @@ export function hosted(t) {
     };
   };
   newHost();
-  return { db, newHost, person, tmpRoot, row: (id) => db.rows.find((r) => r.id === id) };
+  return { db, newHost, person, tmpRoot, host: () => hosts[0], row: (id) => db.rows.find((r) => r.id === id) };
 }
