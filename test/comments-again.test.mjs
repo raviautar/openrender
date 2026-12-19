@@ -139,4 +139,17 @@ test("the chat says that a message waits for the agent, until the agent answered
   Object.defineProperty(document, "activeElement", { get: () => panel()?.querySelector("textarea") || null, configurable: true });
   c.close();
   assert.equal(focused, btn);
+  // An answer that comes with the panel closed marks the button, also on the next visit, until it is opened.
+  const answer = (text) => realFetch(`${S.url}/api/artifacts/${id}/comments/${t.id}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, as: "agent", name: "Codex" }) });
+  assert.ok(!btn.classList.contains("has-new"), "the last one was read");
+  await answer("And the header");
+  await T.load();
+  assert.ok(btn.classList.contains("has-new"));
+  assert.match(btn.getAttribute("aria-label"), /a new answer/);
+  const T2 = createThreads(id), c2 = initChat(T2);
+  await T2.load();
+  assert.ok(btn.classList.contains("has-new"));
+  c2.open();
+  assert.ok(!btn.classList.contains("has-new"));
+  panel().remove();
 });

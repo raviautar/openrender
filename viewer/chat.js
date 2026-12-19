@@ -77,7 +77,20 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
 
   function grow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(180, ta.scrollHeight) + "px"; }
 
+  // An answer that came while the panel was closed: a mark on the button until it is opened. Kept in this browser.
+  const SEEN = `oa-chat-seen:${threads.state.id}`;
+  function markNew() {
+    const newest = threads.chats().flatMap((t) => t.messages).filter((m) => m.author?.kind === "agent").map((m) => m.at).sort().at(-1) || "";
+    let seen = null;
+    try { seen = localStorage.getItem(SEEN); } catch { return; }
+    if (newest && (panel || seen == null)) { try { localStorage.setItem(SEEN, newest); } catch {} }
+    const isNew = !panel && seen != null && newest > seen;
+    btn?.classList.toggle("has-new", isNew);
+    if (isNew) btn?.setAttribute("aria-label", "Chat, a new answer"); else btn?.removeAttribute("aria-label");
+  }
+
   function render() {
+    markNew();
     if (!panel) return;
     const log = panel.querySelector(".chat-log");
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
