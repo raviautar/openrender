@@ -114,7 +114,7 @@ export async function startDoc(A, ctx) {
       readOnly: () => !!D.version || A.readOnly,
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
-      setFonts: async (f) => { try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
+      setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
       comment: () => side.startComment(),
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
@@ -571,7 +571,8 @@ export async function startDoc(A, ctx) {
     modeBtn.querySelector("span").textContent = m === "suggest" ? "Suggesting" : "Editing";
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
-    bars.hideBar();
+    // A menu or a small card opened before the switch goes with it.
+    bars.hideBar(); bars.closeSlash(); bars.closeCard();
     bars.handle.hidden = true;
     if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }
