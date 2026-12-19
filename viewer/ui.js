@@ -2,6 +2,7 @@
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
 import { KINDS, KIND_ORDER } from "./code-kinds.js";
+import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
@@ -223,10 +224,10 @@ export function takePrefetch(key) {
 export const api = {
   list: () => req("GET", "/api/artifacts"),
   get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
-  create: (type, title, kind, more = {}) => req("POST", "/api/artifacts", { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...more }),
+  create: (type, title, kind, more = {}) => { const what = { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...more }; return once(`oa-new:${JSON.stringify(what)}`, (mid) => req("POST", "/api/artifacts", { ...what, mid })); },
   patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
   remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
-  duplicate: (id) => req("POST", `/api/artifacts/${enc(id)}/duplicate`),
+  duplicate: (id) => once(`oa-copy:${id}`, (mid) => req("POST", `/api/artifacts/${enc(id)}/duplicate`, { mid })),
   trash: () => req("GET", "/api/trash"),
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
