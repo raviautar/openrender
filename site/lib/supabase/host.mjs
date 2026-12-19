@@ -14,7 +14,7 @@
 // Not here (yet): live events across machines (/api/events answers at once and the page reads again every few
 // seconds) and exports that need a browser.
 
-import fs from "node:fs";
+import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -46,6 +46,24 @@ export function safePath(rel) {
   const parts = rel.split("/");
   if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
   return rel;
+}
+
+// What the storage server takes as a name.
+const STORABLE = /^(\w|\/|!|-|\.|\*|'|\(|\)| |&|\$|@|=|;|:|\+|,|\?)*$/;
+
+// One person's part of the bucket: whatever client asks (the service key's is held back by nothing), a name outside
+// <owner>/ goes nowhere. download and upload put the name into an address, so there it must also be one no address
+// reads as another (%2e%2e, or a dot, a tab and a dot, is ".."); list and remove send it as it is.
+export function ownBucket(supabase, owner) {
+  const bucket = supabase.storage.from(BUCKET), no = { data: null, error: { message: "Invalid key" } };
+  const mine = (name) => typeof name === "string" && !!owner && (name === owner || name.startsWith(`${owner}/`));
+  const plain = (name) => mine(name) && !!safePath(name) && STORABLE.test(name);
+  return {
+    list: async (name, o) => (mine(name) ? bucket.list(name, o) : no),
+    download: async (name) => (plain(name) ? bucket.download(name) : no),
+    upload: async (name, data, o) => (plain(name) ? bucket.upload(name, data, o) : no),
+    remove: async (names) => (names.every(mine) ? bucket.remove(names) : no),
+  };
 }
 
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
@@ -124,6 +142,22 @@ const jsonOut = (status, obj, extra = {}) => ({ status, headers: { "content-type
 // offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
 export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
+  // What a request may touch on this machine (lib/files.mjs): a person's own folder and the one exports are made in, and to
+  // read, OpenRender's own code. What runs outside a person's request: this host's folder.
+  const made = path.join(os.tmpdir(), "openrender-export");
+  const read = [path.join(repoRoot, "viewer"), path.join(repoRoot, "lib"), path.join(repoRoot, "package.json")];
+  keepAll({ own: [tmpRoot, made], read });
+  const folderOf = (userId) => {
+    const name = String(userId).replace(/[^A-Za-z0-9-]/g, "");
+    if (!name) throw new HostError(401, "no such person");
+    return path.join(tmpRoot, name);
+  };
+  const keeps = new Map();     // a person's id -> {own, read}
+  const keepOf = (userId) => {
+    if (!keeps.has(userId)) keeps.set(userId, { own: [userId == null ? path.join(tmpRoot, "_anon") : folderOf(userId), made], read });
+    return keeps.get(userId);
+  };
+  const as = (user, fn) => keepTo(keepOf(user?.id ?? null), fn);
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
@@ -134,11 +168,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = people.get(user.id);
     if (p) return p;
     if (!starting.has(user.id)) starting.set(user.id, (async () => {
-      const dataDir = path.join(tmpRoot, user.id.replace(/[^A-Za-z0-9-]/g, ""));
+      const dataDir = folderOf(user.id);
       fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
-      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: user.name || user.email || "You" });
+      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: user.name || user.email || "You" });
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
@@ -160,7 +194,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     p.thumbsSeen = Date.now();
     fs.mkdirSync(thumbDir(p), { recursive: true });
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await supabase.storage.from(BUCKET).list(`${user.id}/.thumbs`, { limit: 1000, offset });
+      const { data, error } = await ownBucket(supabase, user.id).list(`${user.id}/.thumbs`, { limit: 1000, offset });
       if (error || !data) return;
       for (const e of data) {
         if (!THUMB_NAME.test(e.name)) continue;
@@ -182,7 +216,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let data = null;
     for (let i = 0; i < 4 && !data; i++) {
       if (i) await new Promise((r) => setTimeout(r, 800));
-      const got = await supabase.storage.from(BUCKET).download(`${user.id}/.thumbs/${name}`);
+      const got = await ownBucket(supabase, user.id).download(`${user.id}/.thumbs/${name}`);
       if (!got.error) data = got.data;
     }
     if (!data) { if (size === 0) fs.rmSync(f, { force: true }); return; }
@@ -204,7 +238,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         try { buf = fs.readFileSync(path.join(thumbDir(p), name)); } catch { continue; }
         if (!buf.length) continue;
         p.thumbsSent.add(name);
-        const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
+        const { error } = await ownBucket(supabase, user.id).upload(`${user.id}/.thumbs/${name}`, buf, { upsert: true, contentType: "image/jpeg" });
         if (error) { p.thumbsSent.delete(name); console.error("renders: thumb", error.message); }
       }
     };
@@ -228,16 +262,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return run;
   }
 
-  async function fetchRow(supabase, id) {
-    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).is("deleted_at", null).maybeSingle();
+  async function fetchRow(supabase, user, id) {
+    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
 
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
-  async function fetchHead(supabase, id) {
-    const { data, error } = await supabase.from("renders").select("id, rev, kind").eq("id", id).is("deleted_at", null).maybeSingle();
+  async function fetchHead(supabase, user, id) {
+    const { data, error } = await supabase.from("renders").select("id, rev, kind").eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
@@ -249,7 +283,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const worker = async () => {
       while (next < rels.length) {
         const rel = rels[next++];
-        const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${id}/${rel}`);
+        const { data, error } = await ownBucket(supabase, user.id).download(`${user.id}/${id}/${rel}`);
         if (error || !data) continue;   // a missing asset shows as missing, the render still opens
         const f = path.join(dir, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -262,7 +296,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // The render's folder in this instance, current with its row. A version's binary files (.versions/) wait until a
   // request needs them (full): opening a design reads none of them, and a big one has hundreds.
   async function ensureLoaded(supabase, user, p, id, { full = true } = {}) {
-    const head = await fetchHead(supabase, id);
+    const head = await fetchHead(supabase, user, id);
     if (!head) { drop(p, id); return null; }
     const have = p.loaded.get(id);
     const dir = path.join(p.dataDir, "artifacts", id);
@@ -273,7 +307,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       return head;
     }
-    const row = await fetchRow(supabase, id);
+    const row = await fetchRow(supabase, user, id);
     if (!row) { drop(p, id); return null; }
     await hydrate(supabase, user, p, row, { full });
     return row;
@@ -319,7 +353,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (isText(buf)) { files[rel] = buf.toString("utf8"); continue; }
       blobs[rel] = { size: buf.length, hash: h };
       if (prevSnap?.get(rel) === h) continue;
-      const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/${id}/${rel}`, buf, { upsert: true, contentType: "application/octet-stream" });
+      const { error } = await ownBucket(supabase, user.id).upload(`${user.id}/${id}/${rel}`, buf, { upsert: true, contentType: "application/octet-stream" });
       if (error) throw new HostError(502, `could not store ${rel}: ${error.message}`);
     }
     let meta = {};
@@ -356,7 +390,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!data?.length) return false;
     // Blobs no longer in the folder leave the bucket.
     const gone = [...have.snap.keys()].filter((rel) => !snap.has(rel) && !(rel in content.files)).map((rel) => `${user.id}/${id}/${rel}`);
-    if (gone.length) await supabase.storage.from(BUCKET).remove(gone);
+    if (gone.length) await ownBucket(supabase, user.id).remove(gone);
     p.loaded.set(id, { rev: have.rev + 1, snap, skipped });
     await saveCard(supabase, p, id);
     return true;
@@ -445,7 +479,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id}`);
     const blobs = Object.keys(data[0].content?.blobs || {}).map((rel) => `${user.id}/${id}/${rel}`);
-    if (blobs.length) await supabase.storage.from(BUCKET).remove(blobs);
+    if (blobs.length) await ownBucket(supabase, user.id).remove(blobs);
     if (p) {
       fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
       p.loaded.delete(id);
@@ -596,7 +630,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error) {
       // Views aren't counted where the database doesn't keep them yet (migration 20261218150000); the page opens anyway.
       console.error("renders: record_view", error.message);
-      if (!(await fetchHead(supabase, id))) return jsonOut(404, { error: `no artifact ${id}` });
+      if (!(await fetchHead(supabase, user, id))) return jsonOut(404, { error: `no artifact ${id}` });
       return jsonOut(200, { ok: false, id });
     }
     if (!data) return jsonOut(404, { error: `no artifact ${id}` });
@@ -660,7 +694,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          const head = await fetchHead(supabase, id);
+          const head = await fetchHead(supabase, user, id);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
           return method === "GET" && r.status === 200 ? withHeadStart(r, id, head.kind, u.searchParams) : r;
@@ -670,7 +704,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let { data, error } = await supabase.from("renders").select("activity").eq("id", id).is("deleted_at", null).maybeSingle();
           if (error) {   // no activity column yet (migration 20261218150000): no views to show
             console.error("renders: activity", error.message);
-            data = (await fetchHead(supabase, id)) && { activity: {} };
+            data = (await fetchHead(supabase, user, id)) && { activity: {} };
           }
           if (!data) return jsonOut(404, { error: `no artifact ${id}` });
           const person = await personOf(user);
@@ -713,7 +747,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dataDir = path.join(tmpRoot, "_anon");
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
-    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null, keep: keepOf(null) });
     return anon;
   }
 
@@ -725,6 +759,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A deleted account: drop the person's app and the copy of their renders in the temp dir.
   async function forget(userId) {
+    keeps.delete(userId);
     const p = people.get(userId);
     people.delete(userId);
     for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
@@ -732,8 +767,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   return {
-    handle, list, create, close, people, restore, forget, settle,
-    remove: (supabase, user, id) => trash(supabase, user, people.get(user.id), id),
-    purge: (supabase, user, id) => purge(supabase, user, people.get(user.id), id),
+    // The site's way in and everything else that acts for a person: each kept in that person's folder.
+    handle: (request, ctx) => as(ctx.user, () => handle(request, ctx)),
+    list: (supabase, user) => as(user, () => list(supabase, user)),
+    create: (supabase, user, o) => as(user, () => create(supabase, user, o)),
+    settle: (supabase, user, ms) => as(user, () => settle(supabase, user, ms)),
+    restore: (supabase, user, id) => as(user, () => restore(supabase, user, id)),
+    remove: (supabase, user, id) => as(user, () => trash(supabase, user, people.get(user.id), id)),
+    purge: (supabase, user, id) => as(user, () => purge(supabase, user, people.get(user.id), id)),
+    close, people, forget,
   };
 }

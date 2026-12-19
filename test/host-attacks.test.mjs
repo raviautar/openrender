@@ -1,0 +1,486 @@
+// The hosted site keeps one person's renders apart from another's: each test is something an attacker wants. ann's words
+// and bytes carry MARK; bob, a signed-in person who knows her render's id, asks. Her render is open on the instance he uses, not
+// open there, or asked for by her at that very moment (everyWay). What he may do: any request, and any write to his own
+// rows and his own folder of the bucket, which the database's rules allow him without this server.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { hosted } from "./fake-supabase.mjs";
+import { ROOT } from "./helpers.mjs";
+import { unzip } from "../lib/zip.mjs";
+
+const MARK = "ZEBRAQUILT", HEX = "ab".repeat(16), KINDS = ["doc", "design", "whiteboard", "slides", "sheet", "data", "design-system"];
+const good = (r, what = "") => { assert.ok(r.status < 300, `${what}: ${r.status} ${String(r.text).slice(0, 300)}`); return r.json; };
+const png = () => Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const marked = () => Buffer.concat([png(), Buffer.from(`\0${MARK} picture`)]);
+// The word as it is, and as base64 has it wherever it starts.
+const forms = (word) => [word, ...[0, 1, 2].map((n) => Buffer.from("x".repeat(n) + word).toString("base64").slice(n ? 4 : 0).slice(0, 8))];
+const holds = (text, word = MARK) => forms(word).some((f) => text.includes(f));
+// Some bytes as text, what is packed in a .zip too.
+function inside(buf) {
+  let out = buf.toString("latin1");
+  if (buf.length > 30 && buf.readUInt32LE(0) === 0x04034b50) for (const [name, data] of Object.entries(unzip(buf))) out += `\n${name}\n${inside(data)}`;
+  return out;
+}
+async function ask(host, who, method, url, body = null, headers = {}) {
+  const bytes = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
+  const r = await host.handle({ method, url: `https://or.example${url}`, headers: { ...(bytes ? { "content-type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json" } : {}), ...headers }, body: bytes }, who);
+  let head = JSON.stringify(r.headers), json = null;
+  try { head += decodeURIComponent(head); } catch {}
+  try { json = JSON.parse(r.body.toString()); } catch {}
+  const text = inside(Buffer.from(r.body || ""));
+  return { status: r.status, headers: r.headers, json, text, all: `${head}\n${text}` };
+}
+const NOBODY = { supabase: null, user: null };
+const walk = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name)).sort() : []);
+
+function world(t) {
+  const w = hosted(t), hosts = [];
+  const host = () => { const h = w.newHost(); hosts.push(h); return h; };
+  const first = host();
+  const as = (id) => { const p = w.person(id); return { ...p, call: (method, url, body, h = first, headers) => ask(h, p.ctx, method, url, body, headers) }; };
+  const ann = as("ann"), bob = as("bob");
+  // The key that reads everything, as a board frame's file pass brings it, for bob.
+  const pass = { supabase: w.db.client(null), user: { id: "bob", email: null, name: null } };
+  const make = async (p, type, title, h = first) => good(await p.call("POST", "/api/artifacts", { type, title }, h), type).id;
+  // Straight to the database, as its owner may.
+  const put = async (p, id, files, blobs = {}) => {
+    const row = w.row(id), content = structuredClone(row.content);
+    for (const [k, v] of Object.entries(files)) content.files[k] = typeof v === "string" ? v : JSON.stringify(v);
+    Object.assign(content.blobs, blobs);
+    const { data } = await p.ctx.supabase.from("renders").update({ content, rev: row.rev + 1 }).eq("id", id).select("rev");
+    assert.equal(data.length, 1);
+  };
+  // What is bob's everywhere: his rows, his part of the bucket, his folder on every instance.
+  const apart = (what = "") => {
+    let out = JSON.stringify(w.db.rows.filter((r) => r.owner_id === "bob"));
+    for (const [k, v] of w.db.files) if (k.startsWith("bob/")) out += `\n${k}\n${v.toString("latin1")}`;
+    for (const h of hosts) { const dir = h.people.get("bob")?.dataDir; if (dir) for (const f of walk(dir)) out += `\n${fs.readFileSync(f, "latin1")}`; }
+    assert.ok(!holds(out), `ann's words are in what is bob's: ${what}`);
+  };
+  const safe = (r, want, what) => {
+    const i = r.all.indexOf(MARK);
+    assert.ok(!holds(r.all), `${what} gave ann's words (${r.status}): ${r.all.slice(Math.max(0, i - 150), i + 60)}`);
+    if (want) assert.ok([want].flat().includes(r.status), `${what}: ${r.status} ${r.text.slice(0, 200)}`);
+  };
+  // One of ann's of a kind: her word in its title, its text, a comment and a picture.
+  const hers = async (kind, h = first) => {
+    const id = await make(ann, kind, `${MARK} ${kind}`, h);
+    await put(ann, id, {
+      doc: { "doc/t1.md": `# ${MARK}\n\n${MARK} words\n\n![p](assets/${HEX}.png)\n` },
+      design: { "project/Home.dc.html": `<html><body style="background:#a11ce5"><h1 style="background:#a11ce5">${MARK}</h1><img src="/_blob/${HEX}"></body></html>`, "project/canvas.json": { title: MARK, v: 1, pages: [{ id: "p1", name: MARK }], launch: { page: "p1" }, boards: { "Home.dc.html": { x: 0, y: 0, w: 400, h: 300, page: "p1", title: MARK } }, order: ["Home.dc.html"], notes: {}, noteOrder: [] } },
+      whiteboard: { "whiteboard.json": { v: 1, pages: [{ id: "p1", name: MARK }], items: { s1: { id: "s1", kind: "sticky", text: MARK, x: 0, y: 0, w: 100, h: 100 } }, order: ["s1"] } },
+      slides: { "project/deck.json": { v: 1, size: "16:9", slides: [{ id: "s1", file: "one.html", notes: MARK }] }, "project/one.html": `<html><body class="slide"><h1>${MARK}</h1></body></html>` },
+      sheet: { "project/sheets/s1.json": { cells: { A1: { v: MARK }, A2: { v: `${MARK} row` } } } },
+      data: { "project/files/index.html": `<html><body><h1>${MARK}</h1></body></html>` },
+      "design-system": { "project/README.md": `# ${MARK}\n`, "project/tokens.json": { color: { brand: { $value: "#a11ce5", $type: "color", $description: MARK } } } },
+    }[kind]);
+    if (["doc", "design"].includes(kind)) good(await ann.call("PUT", `/api/artifacts/${id}/files/assets/${HEX}.png`, marked(), h), "picture");
+    good(await ann.call("POST", `/api/artifacts/${id}/comments`, { text: `${MARK} said`, anchor: { x: 1, y: 1 } }, h), "comment");
+    return id;
+  };
+  // fn(host, when): her render open there, never opened there, and asked for by her at the same moment.
+  const everyWay = async (id, fn) => {
+    const open = host();
+    assert.ok(holds((await ann.call("GET", `/api/artifacts/${id}`, null, open)).all) && (await ann.call("GET", `/api/artifacts/${id}/files`, null, open)).status === 200);
+    await fn(open, "open");
+    await fn(host(), "not open");
+    const both = host(), more = Array.from({ length: 8 }, () => ann.call("GET", `/api/artifacts/${id}/files`, null, both));
+    await fn(both, "at once");
+    for (const r of await Promise.all(more)) assert.equal(r.status, 200);
+    apart();
+  };
+  // Hers open on one instance, where bob's will be too.
+  const beside = async (kind) => { const h = host(), id = await hers(kind, h); good(await ann.call("GET", `/api/artifacts/${id}/files`, null, h)); assert.ok(fs.existsSync(here(h, "ann", id, "artifact.json"))); return { h, id }; };
+  return { ...w, host, first, ann, bob, pass, make, put, hers, everyWay, beside, apart, safe };
+}
+const here = (h, who, id, ...rel) => path.join(h.people.get(who).dataDir, "artifacts", id, ...rel);
+
+// ---------- her render by its id
+
+test("to read, change, copy or delete a render of hers by its id, with every request there is", async (t) => {
+  const get = ["", "/files", "/files?kept=1", "/versions", "/versions/v1", "/versions/v1/canvas", "/agent", "/agent/changes/c1", "/comments", "/storage", "/activity", "/system", "/timer", "/tweaks", "/thumbs", "/canvas", "/canvas/backgrounds", "/board", "/deck",
+    "/doc", "/doc/tabs/t1", "/doc/versions", "/doc/versions/v1", "/doc/suggestions", "/doc/assets", "/doc/export?format=html", "/doc/export?format=docx", "/sheet", "/sheet/info", "/sheet/versions", "/sheet/history?sheet=s1&cell=A1", "/sheet/export?format=csv", "/dash", "/dash/versions", "/dash/report", "/dash/report?wait=1", "/dash/source/x",
+    "/ds", "/ds/summary", "/ds/tokens.css", "/ds/versions", "/ds/export?format=zip", "/export?format=html", "/export?format=source", "/files/doc/t1.md", "/files/comments.json", "/files/artifact.json", "/runtime", "/code"];
+  const post = [["POST", "/turn-into", { to: "slides" }], ["POST", "/turn-into", { to: "doc", pictures: [{ code: "x", svg: "<svg></svg>", w: 1, h: 1 }] }], ["POST", "/duplicate", {}], ["POST", "/opened", {}], ["POST", "/comments", { text: "hi", anchor: { x: 1, y: 1 } }], ["PATCH", "", { title: "Mine" }], ["PATCH", "", { pinned: true }],
+    ["POST", "/agent/changes/c1/undo", {}], ["POST", "/versions/v1/restore", {}], ["POST", "/files?restore=1-deleted-aaaaaa", {}], ["PUT", "/files/doc/t1.md", Buffer.from("bob's")], ["DELETE", "/files/doc/t1.md"], ["PUT", "/doc/tabs/t1", { markdown: "bob's" }], ["POST", "/doc/export?format=html", { pictures: [] }], ["POST", "/board/ops", { ops: [] }], ["POST", "/canvas/ops", { ops: [] }], ["POST", "/export", { format: "html" }], ["DELETE", ""]];
+  const w = world(t);
+  for (const kind of KINDS) {
+    const id = await w.hers(kind), was = JSON.stringify(w.row(id).content), bare = (r) => r.text.replaceAll(id, "ID").replaceAll("nobodyhasthis", "ID");
+    await w.everyWay(id, async (h, when) => {
+      for (const [m, u, body] of [...get.map((g) => ["GET", g]), ...post]) {
+        const r = await w.bob.call(m, `/api/artifacts/${id}${u}`, body, h);
+        w.safe(r, 404, `${when} ${kind} ${m} ${u}`);
+        assert.equal(bare(r), bare(await w.bob.call(m, `/api/artifacts/nobodyhasthis${u}`, body, h)), `${kind} ${m} ${u} tells an id of hers from one nobody has`);
+      }
+      for (const u of ["", "/", "?version=v1", "/picture.jpg", "/files/doc/t1.md", `/files/assets/${HEX}.png`, `/v/v1/files/assets/${HEX}.png`, `/_blob/${HEX}`, "/run/"]) for (const [who, want] of [[w.bob.ctx, 404], [w.pass, 404], [NOBODY, 401]]) for (const m of ["GET", "HEAD"])
+        w.safe(await ask(h, who, m, `/a/${id}${u}`), want, `${when} ${m} /a/${kind}${u}`);
+    });
+    assert.equal(JSON.stringify(w.row(id).content), was, "and it is as it was");
+    assert.equal(w.row(id).deleted_at, null);
+    assert.deepEqual(w.row(id).activity, {});
+  }
+  assert.deepEqual(w.db.rows.filter((r) => r.owner_id === "bob"), []);
+});
+
+test("to find her renders in a list, the open comments or the trash, also while she asks for the same", async (t) => {
+  const w = world(t), ids = [];
+  for (const k of ["doc", "sheet", "design"]) ids.push(await w.hers(k));
+  const own = await w.make(w.bob, "doc", "Bob's own");
+  await w.everyWay(ids[0], async (h, when) => {
+    const urls = ["/api/artifacts", "/api/comments", "/api/comments?status=all", ...ids.map((id) => `/api/comments?id=${id}&status=all`), `/api/comments?id=..%2f..%2fann%2fartifacts%2f${ids[0]}`, "/api/info", "/api/events", "/api/canvases", "/api/trash", "/api/defaults"];
+    const all = await Promise.all(urls.flatMap((u) => [w.bob.call("GET", u, null, h), w.ann.call("GET", u, null, h)]));
+    urls.forEach((u, i) => w.safe(all[2 * i], null, `${when} ${u}`));
+    assert.deepEqual(good(all[0]).map((x) => x.id), [own]);
+    for (const id of ids) for (const go of ["purge", "restore", "remove"]) await assert.rejects(h[go](w.bob.ctx.supabase, w.bob.ctx.user, id), /no artifact/);
+  });
+  good(await w.ann.call("DELETE", `/api/artifacts/${ids[0]}`));
+  await assert.rejects(w.first.restore(w.bob.ctx.supabase, w.bob.ctx.user, ids[0]), /no artifact/);
+  await assert.rejects(w.first.purge(w.bob.ctx.supabase, w.bob.ctx.user, ids[0], { trashedOnly: true }), /no artifact/);
+  assert.ok(w.row(ids[0]) && [...w.db.files.keys()].some((f) => f.startsWith(`ann/${ids[0]}/`)));
+});
+
+// ---------- what new designs start on
+
+// ---------- a render of his that names hers
+
+test("to see her design system, sheet or pictures through a render of his own that names them", async (t) => {
+  const w = world(t), sys = await w.hers("design-system"), sheet = await w.hers("sheet"), from = await w.hers("design"), doc = await w.hers("doc"), mine = {};
+  for (const k of KINDS) mine[k] = await w.make(w.bob, k, "Mine");
+  for (const k of ["design", "slides"]) w.safe(await w.bob.call("PATCH", `/api/artifacts/${mine[k]}`, { designSystem: sys }), 400, `PATCH ${k}`);
+  const meta = { "artifact.json": { id: doc, designSystem: sys, title: "x", owner_id: "ann", origin: { duplicatedFrom: from, title: "" }, basedOn: { id: from } } };
+  const board = `<html><head><link rel="stylesheet" href="/api/artifacts/${sys}/ds/tokens.css"></head><body><h1>Mine</h1><img src="/_blob/${HEX}"><img src="../assets/${HEX}.png"><img src="/a/${from}/files/assets/${HEX}.png"><iframe src="/a/${from}/files/project/Home.dc.html"></iframe></body></html>`;
+  const pic = (id, src, x) => ({ id, kind: "image", src, x, y: 0, w: 50, h: 50 });
+  await w.put(w.bob, mine.design, { ...meta, "project/Home.dc.html": board, "project/canvas.json": { title: "m", v: 1, pages: [{ id: "p1", name: "P" }], launch: { page: "p1" }, boards: { "Home.dc.html": { x: 0, y: 0, w: 400, h: 300, page: "p1" } }, order: ["Home.dc.html"], notes: { n1: { ...pic("n1", `assets/${HEX}.png`, 0), page: "p1" } }, noteOrder: ["n1"] } });
+  await w.put(w.bob, mine.slides, { ...meta, "project/deck.json": { v: 1, size: "16:9", slides: [{ id: "s1", file: "one.html" }] }, "project/one.html": board });
+  await w.put(w.bob, mine.doc, { ...meta, "doc/t1.md": `# Mine\n\n![p](assets/${HEX}.png)\n\n![q](/a/${doc}/files/assets/${HEX}.png)\n\n![r](/_blob/${HEX})\n\n![s](assets/..)\n\n![t](../../../ann/artifacts/${doc}/assets/${HEX}.png)\n` });
+  await w.put(w.bob, mine.whiteboard, { ...meta, "whiteboard.json": { v: 1, pages: [{ id: "p1", name: "P" }], items: { i1: pic("i1", `assets/${HEX}.png`, 0), i2: pic("i2", `/a/${from}/files/assets/${HEX}.png`, 80), i3: pic("i3", `/_blob/${HEX}`, 160) }, order: ["i1", "i2", "i3"] } });
+  await w.put(w.bob, mine.sheet, { ...meta, "project/sheets/s1.json": { cells: { A1: { v: "n" }, A2: { v: 1 }, B1: { v: "m" }, B2: { f: `=IMPORTRANGE("${sheet}","A1")` } } } });
+  await w.put(w.bob, mine.data, { ...meta, "project/dash/look.json": { system: { designSystem: sys } }, "project/datasets/x.json": { id: "x", source: { kind: "sheet", artifact: sheet } }, "project/datasets/y.json": { id: "y", source: { kind: "sheet", artifact: `../../ann/artifacts/${sheet}` } }, "project/files/index.html": board });
+  const more = { slides: ["/deck"], doc: ["/doc/export?format=html", "/doc/export?format=docx", "/doc/assets"], data: ["/dash", "/dash/source/x", "/dash/source/y", "/dash/source/x?format=csv"], sheet: ["/sheet"], "design-system": ["/ds"], design: ["/canvas/backgrounds"], whiteboard: ["/board"] };
+  await w.everyWay(sys, async (h, when) => {
+    if (when === "open") for (const id of [sheet, from, doc]) good(await w.ann.call("GET", `/api/artifacts/${id}/files`, null, h));
+    let made = 0;
+    for (const [k, id] of Object.entries(mine)) {
+      for (const s of ["", "/system", "/thumbs", "/export?format=html", "/export?format=source", "/storage", "/files", "/comments", ...more[k]]) w.safe(await w.bob.call("GET", `/api/artifacts/${id}${s}`, null, h), null, `${when} ${k}${s}`);
+      for (const u of ["", `/files/assets/${HEX}.png`, `/_blob/${HEX}`, `/v/v1/files/assets/${HEX}.png`]) for (const who of [w.bob.ctx, w.pass]) w.safe(await ask(h, who, "GET", `/a/${id}${u}`), u ? [400, 404] : 200, `${when} /a/${k}${u}`);
+      for (const [u, body] of [["/duplicate", {}], ...["doc", "slides", "design", "data"].map((to) => ["/turn-into", { to }])]) {
+        const r = await w.bob.call("POST", `/api/artifacts/${id}${u}`, body, h);
+        w.safe(r, null, `${when} ${k}${u} ${body.to || ""}`);
+        if (r.status !== 201) continue;
+        made++;
+        assert.equal(w.row(r.json.id).owner_id, "bob");
+        for (const s of ["", "/files", "/system"]) w.safe(await w.bob.call("GET", `/api/artifacts/${r.json.id}${s}`, null, h), null, `${when} made from ${k}${s}`);
+      }
+    }
+    assert.ok(made >= 7, `copies were made: ${made}`);
+    w.safe(await w.bob.call("POST", `/api/artifacts/${mine.data}/dash/source/x`, { source: { kind: "sheet", artifact: sheet } }, h), null, "a source tried before it is saved");
+    for (const who of [w.bob.ctx, w.pass]) w.safe(await ask(h, who, "GET", `/_blob/${HEX}`), 404, "/_blob/");
+  });
+});
+
+// ---------- both at once
+
+test("to be handed the copy she is making at that moment, on one instance", async (t) => {
+  const w = world(t), h = w.host(), A = await w.hers("doc", h), D = await w.hers("design", h), B = await w.make(w.bob, "doc", "Bob's doc", h);
+  await w.put(w.bob, B, { "doc/t1.md": "# Bob\n\nBOBWORDS\n" });
+  const count = (who) => new Set(w.db.rows.filter((r) => r.owner_id === who).map((r) => r.id)).size, had = { ann: count("ann"), bob: count("bob") };
+  let k = 0;
+  w.db.H.wait = async (i) => { if (["insert", "upload"].includes(i.op)) await new Promise((r) => setTimeout(r, (k++ * 5) % 13)); };
+  for (let round = 0; round < 3; round++) {
+    const jobs = [[w.ann, A, "/duplicate"], [w.bob, B, "/duplicate"], [w.bob, A, "/duplicate"], [w.ann, D, "/duplicate"], [w.bob, D, "/duplicate"]];
+    const out = await Promise.all(jobs.map(([p, id, u]) => p.call("POST", `/api/artifacts/${id}${u}`, { to: "slides" }, h)));
+    out.forEach((r, i) => {
+      const [p, id, u] = jobs[i], me = p.ctx.user.id, own = w.row(id).owner_id === me;
+      if (p === w.bob) w.safe(r, null, u);
+      assert.equal(r.status, own ? 201 : 404, `${me} ${u}`);
+      if (!own) return;
+      assert.equal(w.row(r.json.id).owner_id, me);
+      assert.equal(JSON.stringify(w.row(r.json.id)).includes("BOBWORDS"), me === "bob");
+    });
+  }
+  assert.deepEqual({ ann: count("ann"), bob: count("bob") }, { ann: had.ann + 6, bob: had.bob + 3 });
+  w.apart();
+});
+
+// ---------- pictures sent along
+
+const CODE = "flowchart LR\n  A[Start] --> B[End]", ART = `# Plan\n\n\`\`\`mermaid\n${CODE}\n\`\`\`\n\n\`\`\`chart\ntype: bar\ntitle: Sales\n\nQ, Sales\nQ1, 3\n\`\`\`\n`;
+const svg = (words) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><text x="10" y="20">${words}</text></svg>`;
+
+// ---------- a file brought in
+
+// ---------- the page's title
+
+test("to learn her title from a page, an error or a redirect, or break a page with one", async (t) => {
+  const w = world(t);
+  for (const title of [`${MARK}</title><script>alert(1)</script>`, `${MARK} $& $\` $' $1`, `${MARK}\r\nSet-Cookie: a=b\n`, `${MARK} ${"x".repeat(180)}`]) {
+    const id = await w.make(w.ann, "doc", title);
+    await w.everyWay(id, async (h, when) => {
+      for (const who of [w.bob.ctx, NOBODY]) for (const m of ["GET", "HEAD", "POST", "PUT", "OPTIONS"]) for (const u of [`/a/${id}`, `/a/${id}/`, `/a/${id}?version=1`, `/a/${id}/picture.jpg`, `/a/${id}//`, `/a/${id}/run/`, `/api/artifacts/${id}`, `/api/artifacts/${id}/export?format=html`]) {
+        const r = await ask(h, who, m, u, m === "POST" || m === "PUT" ? {} : null, { "sec-fetch-dest": "document", accept: "text/html" });
+        w.safe(r, who === NOBODY ? 401 : 404, `${when} ${m} ${u}`);
+        assert.ok(!r.headers.location && !r.headers["set-cookie"]);
+      }
+      const page = await w.ann.call("GET", `/a/${id}`, null, h);
+      assert.equal((page.text.match(/<title>/g) || []).length, 1);
+      assert.doesNotMatch(page.text, /<script>alert/);
+      assert.ok(!JSON.stringify(page.headers).includes(MARK));
+    });
+  }
+  // Straight into the column, with what the app itself would not let in.
+  const own = await w.make(w.bob, "doc", "x");
+  await w.bob.ctx.supabase.from("renders").update({ title: `"><img src=x onerror=alert(1)>\n\u2028${"<".repeat(200)}` }).eq("id", own).select("rev");
+  const r = await w.bob.call("GET", `/a/${own}`);
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /<img src=x/);
+});
+
+// ---------- ids and paths
+
+test("to get out of his own folder with the shape of an id or a path: case, dots, encoded and odd slashes", async (t) => {
+  const w = world(t), h = w.host(), id = await w.hers("doc"), own = await w.make(w.bob, "doc", "Mine", h), ds = await w.make(w.bob, "design-system", "Mine", h), dash = await w.make(w.bob, "data", "Mine", h);
+  good(await w.ann.call("GET", `/api/artifacts/${id}/files`, null, h));
+  const swap = [...id].map((c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())).join(""), stay = JSON.stringify(w.row(id));
+  for (const x of [swap, `${id}.`, `${id}%20`, `%20${id}`, `${id}%00`, `.%2f${id}`, `..%2fann%2fartifacts%2f${id}`, `..%2f..%2fann%2fartifacts%2f${id}`, `${own}%2f..%2f${id}`, `${own}/../${id}`, `${id}%2f`, `..%5c..%5cann%5cartifacts%5c${id}`, `．．／${id}`, `${id}%252f`, `ann%2f${id}`, `ann:${id}`, `${id}\u200b`, "__proto__", "constructor"])
+    for (const [m, u, body] of [["GET", `/api/artifacts/${x}`], ["GET", `/api/artifacts/${x}/doc/tabs/t1`], ["GET", `/a/${x}`], ["GET", `/a/${x}/files/doc/t1.md`], ["POST", `/api/artifacts/${x}/duplicate`, {}], ["DELETE", `/api/artifacts/${x}`], ["GET", `/api/comments?id=${x}`]]) w.safe(await w.bob.call(m, u, body, h), u.includes("comments") ? null : [400, 404], `${m} ${u}`);
+  const up = ["../", "..%2f", "..%5c", "%252e%252e%252f", "．．／", ".%2f..%2f", "..;/", "..%00/"].flatMap((d) => [2, 3, 4, 5].map((n) => d.repeat(n) + `ann%2fartifacts%2f${id}%2fdoc%2ft1.md`));
+  for (const p of up) {
+    for (const [m, u, body] of [["GET", `/a/${own}/files/${p}`], ["GET", `/a/${own}/files/doc/${p}`], ["GET", `/a/${own}/v/v1/files/${p}`], ["GET", `/a/${own}/_blob/${p}`], ["GET", `/api/artifacts/${own}/files/${p}`], ["PUT", `/api/artifacts/${own}/files/${p}`, Buffer.from("PLANTED")], ["DELETE", `/api/artifacts/${own}/files/${p}`], ["GET", `/api/artifacts/${own}/doc/tabs/${p}`], ["GET", `/api/artifacts/${own}/doc/versions/${p}`], ["GET", `/api/artifacts/${own}/agent/changes/${p}`], ["POST", `/api/artifacts/${own}/files?restore=${p}`, {}], ["GET", `/api/artifacts/${ds}/ds/file?path=${p}`], ["GET", `/api/artifacts/${dash}/dash/source/x?from=${p}`]]) w.safe(await w.bob.call(m, u, body, h), null, `${m} ${u}`);
+    for (const who of [w.bob.ctx, NOBODY]) for (const u of [`/viewer/${p}`, `/viewer/..%2f..%2f${p}`, `/thumbs/${p}`, `/_blob/${p}`]) w.safe(await ask(h, who, "GET", u), null, u);
+  }
+  for (const u of ["/viewer/..%2fpackage.json", "/viewer/..%2f..%2f..%2f..%2fetc%2fpasswd", "/viewer/%2e%2e%2flib%2fhttp.mjs"]) assert.equal((await ask(h, NOBODY, "GET", u)).status, 403, u);
+  assert.equal(JSON.stringify(w.row(id)), stay);
+  assert.ok(!walk(h.people.get("ann").dataDir).some((f) => fs.readFileSync(f).includes("PLANTED")));
+  w.apart();
+});
+
+test("to fetch her board pictures by their names", async (t) => {
+  const w = world(t), id = await w.hers("design"), name = `${"c".repeat(16)}-400x300.jpg`;
+  w.db.files.set(`ann/.thumbs/${name}`, marked());
+  await w.everyWay(id, async (h, when) => {
+    if (when !== "open") return;
+    assert.ok(holds((await w.ann.call("GET", `/thumbs/${name}`, null, h)).all), "she has it");
+    for (const [who, want] of [[w.bob.ctx, 404], [NOBODY, 401]]) for (const u of [`/thumbs/${name}`, `/thumbs/..%2fann%2f.thumbs%2f${name}`]) w.safe(await ask(h, who, "GET", u), want, u);
+  });
+});
+
+// ---------- gone
+
+// One call of hers that waits at `at` until what is done meanwhile is over.
+async function held(w, at, call, meanwhile) {
+  let go, there;
+  const gate = new Promise((r) => { go = r; }), reached = new Promise((r) => { there = r; });
+  let once = true;
+  w.db.H.wait = async (i) => { if (once && at(i)) { once = false; there(); await gate; } };
+  const late = call();
+  await reached;
+  await meanwhile();
+  go();
+  return late;
+}
+
+test("to see what she deleted, or have it come back, while a save of it is still on its way", async (t) => {
+  const w = world(t), h = w.host(), id = await w.hers("doc", h), sys = await w.hers("design-system", h), two = w.host();
+  const tab = good(await w.ann.call("GET", `/api/artifacts/${id}/doc/tabs/t1`, null, h));
+  const late = await held(w, (i) => i.op === "update" && i.values?.content, () => w.ann.call("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: `${MARK} late`, base: tab.hash }, h),
+    async () => { for (const x of [id, sys]) await two.purge(w.ann.ctx.supabase, w.ann.ctx.user, x); });
+  assert.equal(late.status, 404);
+  assert.equal(w.row(id), undefined);
+  for (const x of [h, two, w.host()]) for (const p of [w.ann, w.bob]) {
+    for (const u of [`/api/artifacts/${id}`, `/a/${id}`, `/a/${id}/files/assets/${HEX}.png`]) w.safe(await p.call("GET", u, null, x), 404, u);
+  }
+  w.apart();
+});
+
+test("to get her copy from an instance her account was just deleted on, with requests of both under way", async (t) => {
+  const w = world(t), h = w.host(), id = await w.hers("doc", h), own = await w.make(w.bob, "doc", "Bob's", h);
+  good(await w.ann.call("GET", `/api/artifacts/${id}/files`, null, h));
+  let n = 0;
+  w.db.H.wait = () => new Promise((r) => setTimeout(r, n++ % 4));
+  const flying = [...Array.from({ length: 6 }, () => w.ann.call("GET", `/api/artifacts/${id}/files`, null, h)), ...Array.from({ length: 6 }, () => w.bob.call("POST", `/api/artifacts/${own}/duplicate`, {}, h))];
+  for (const r of w.db.rows.filter((x) => x.owner_id === "ann")) w.db.rows.splice(w.db.rows.indexOf(r), 1);
+  for (const f of [...w.db.files.keys()]) if (f.startsWith("ann/")) w.db.files.delete(f);
+  await h.forget("ann");
+  for (const r of (await Promise.all(flying)).slice(6)) { w.safe(r, 201, "bob's copy"); assert.equal(w.row(r.json.id).owner_id, "bob"); }
+  for (const p of [w.ann, w.bob]) for (const u of [`/api/artifacts/${id}`, `/a/${id}/files/doc/t1.md`, `/_blob/${HEX}`]) w.safe(await p.call("GET", u, null, h), u.startsWith("/_blob/") ? null : 404, u);
+  assert.deepEqual([...w.db.files.keys()].filter((f) => f.startsWith("ann/")), []);
+  w.apart();
+});
+
+// ---------- his own row, written by hand: what the app keeps for itself in a render's folder names files by path
+
+const UP = (n, rest) => "../".repeat(n) + rest;
+const V = (id, ago = 9e6) => { const at = new Date(Date.now() - ago).toISOString(), by = { name: "x", kind: "person" }; return { id, at, startedAt: at, author: by, authors: [by] }; };
+const canvasOf = (f) => ({ "project/canvas.json": { title: "m", v: 1, pages: [{ id: "p1", name: "P" }], launch: { page: "p1" }, boards: { [f]: { x: 0, y: 0, w: 400, h: 300, page: "p1" } }, order: [f], notes: {}, noteOrder: [] } });
+
+test("to read her file from the bucket through the file pass: a picture of his row whose place climbs into her folder", async (t) => {
+  const w = world(t), id = await w.hers("design"), own = await w.make(w.bob, "design", "Mine"), to = `ann/${id}/assets/${HEX}.png`;
+  assert.ok(w.db.files.has(to));
+  // As supabase-js asks: the name goes into an address, where %2e%2e, or a dot, a tab and a dot, are "..". It only checks
+  // that the address stays in the bucket.
+  const asFetched = (client) => ({ ...client, storage: { from: (b) => { const s = client.storage.from(b); return { ...s, download: (p) => s.download(decodeURIComponent(new URL(`https://x.invalid/object/render-assets/${p}`).pathname).slice("/object/render-assets/".length)) }; } } });
+  const keys = [`../../${to}`, `%2e%2e/%2e%2e/${to}`, `.%2E/%2e./${to}`, `.\t./.\t./${to}`];
+  await w.put(w.bob, own, {}, Object.fromEntries(keys.map((key, i) => [`assets/p${i}.png`, { size: 9, hash: "0".repeat(64), key }])));
+  for (const [as, who] of [["session", w.bob.ctx], ["file pass", w.pass]]) for (const i of keys.keys()) w.safe(await ask(w.host(), { ...who, supabase: asFetched(who.supabase) }, "GET", `/a/${own}/files/assets/p${i}.png`), 404, `${as}, ${JSON.stringify(keys[i])}`);
+});
+
+test("to read her file from the bucket with a picture of his whose own name is her file's, in the codes of an address", async (t) => {
+  const w = world(t), id = await w.hers("design"), own = await w.make(w.bob, "design", "Mine"), to = `ann/${id}/assets/${HEX}.png`;
+  const asFetched = (client) => ({ ...client, storage: { from: (b) => { const s = client.storage.from(b); return { ...s, download: (p) => s.download(decodeURIComponent(new URL(`https://x.invalid/object/render-assets/${p}`).pathname).slice("/object/render-assets/".length)) }; } } });
+  const names = [`%2e%2e/%2e%2e/${to}`, `.%2E/%2e./${to}`, `.\t./.\t./${to}`];
+  await w.put(w.bob, own, {}, Object.fromEntries(names.map((n) => [n, { size: 9, hash: "0".repeat(64) }])));
+  for (const who of [w.bob.ctx, w.pass]) for (const n of names) w.safe(await ask(w.host(), { ...who, supabase: asFetched(who.supabase) }, "GET", `/a/${own}/files/${n.split("/").map(encodeURIComponent).join("/")}`), null, n);
+});
+
+test("to read her design with a version of his that keeps its files in her folder", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), own = await w.make(w.bob, "design", "Mine", h);
+  await w.put(w.bob, own, { ".versions/index.json": [V("v1"), V("v2")], ".versions/v/v1.json": { files: { "project/canvas.json": UP(5, `ann/artifacts/${id}/project/canvas.json`) } }, ".versions/v/v2.json": { files: {} } });
+  w.safe(await w.bob.call("GET", `/api/artifacts/${own}/versions/v1`, null, h), null, "GET /versions/v1");
+});
+
+for (const kind of ["design", "design-system"]) for (const what of ["hers", "the server's"]) test(`to copy a file of ${what} into his ${kind} by restoring such a version`, async (t) => {
+  const w = world(t), { h, id } = await w.beside("doc"), own = await w.make(w.bob, kind, "Mine", h), secret = path.join(w.tmpRoot, "environ"), hist = kind === "design" ? ".versions" : ".ds-history";
+  fs.writeFileSync(secret, `SERVICE_KEY=${MARK}`);
+  const at = what === "hers" ? UP(5, `ann/artifacts/${id}/doc/t1.md`) : path.relative(here(h, "bob", own, hist, "blobs"), secret).split(path.sep).join("/");
+  await w.put(w.bob, own, kind === "design" ? { ".versions/index.json": [V("v1"), V("v2")], ".versions/v/v1.json": { files: { "project/a.txt": at } }, ".versions/v/v2.json": { files: {} } } : { ".ds-history/index.json": [V("v1"), V("v2")], ".ds-history/v1.json": { "README.md": { blob: at, size: 1 } } });
+  w.safe(await w.bob.call("POST", `/api/artifacts/${own}/versions/v1/restore`, {}, h), null, "restore");
+  w.apart(`the restored ${kind}`);
+});
+
+for (const [kind, hist, n] of [["doc", "doc/.history", 5], ["sheet", ".sheet-history", 4]]) test(`to read her ${kind} with a version of his whose name is a place in her folder`, async (t) => {
+  const w = world(t), { h, id } = await w.beside(kind), own = await w.make(w.bob, kind, "Mine", h), book = { sheets: [{ id: "s1", name: "S" }] };
+  await w.put(w.ann, id, { [`${hist}/index.json`]: [V("va"), V("vb")], [`${hist}/va.json`]: kind === "doc" ? { tabs: [{ id: "t1", title: "T" }], md: { t1: MARK } } : { book, sheets: { s1: { cells: { A1: { v: MARK } } } } } });
+  good(await w.ann.call("GET", `/api/artifacts/${id}/versions/va`, null, h));
+  const name = UP(n, `ann/artifacts/${id}/${hist}/va`);
+  await w.put(w.bob, own, { [`${hist}/index.json`]: [V(name), V("v2"), V("v3")], [`${hist}/v2.json`]: kind === "doc" ? { tabs: [], md: {} } : { book, sheets: {} } });
+  for (const u of ["/versions/v2", `/versions/${encodeURIComponent(name)}`, ...(kind === "sheet" ? ["/sheet/history?sheet=s1&cell=A1"] : [])]) w.safe(await w.bob.call("GET", `/api/artifacts/${own}${u}`, null, h), null, `GET ${u.slice(0, 40)}`);
+});
+
+test("to write his words into her render: his newest version is a place in her folder, and the app saves it there", async (t) => {
+  const w = world(t), { h, id } = await w.beside("doc"), own = await w.make(w.bob, "doc", "Mine", h), was = JSON.stringify(w.row(id).content);
+  await w.put(w.bob, own, { "doc/.history/index.json": [V(UP(5, `ann/artifacts/${id}/doc`), 1000)], "doc.json": { v: 1, title: "Mine", tabs: [{ id: "t1", title: "BOBWASHERE" }] } });
+  const tab = good(await w.bob.call("GET", `/api/artifacts/${own}/doc/tabs/t1`, null, h));
+  await w.bob.call("PUT", `/api/artifacts/${own}/doc/tabs/t1`, { markdown: "BOBWASHERE", base: tab.hash }, h);
+  const seen = await w.ann.call("GET", `/api/artifacts/${id}/doc`, null, h), now = JSON.stringify(w.row(id).content);
+  assert.ok(!now.includes("BOBWASHERE"), "bob's words are saved in her row");
+  assert.ok(!seen.text.includes("BOBWASHERE"), "she is shown bob's words");
+  assert.equal(now, was);
+});
+
+test("to delete a file of hers: his oldest version, which the app clears away, is a place in her folder", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), own = await w.make(w.bob, "doc", "Mine", h);
+  await w.put(w.bob, own, { "doc/.history/index.json": [V(UP(5, `ann/artifacts/${id}/project/canvas`)), ...Array.from({ length: 500 }, (_, i) => V(`v${i}`))] });
+  const tab = good(await w.bob.call("GET", `/api/artifacts/${own}/doc/tabs/t1`, null, h));
+  good(await w.bob.call("PUT", `/api/artifacts/${own}/doc/tabs/t1`, { markdown: "more", base: tab.hash }, h));
+  await w.ann.call("GET", `/api/artifacts/${id}`, null, h);
+  assert.ok(w.row(id).content.files["project/canvas.json"], "her design's canvas is gone from her row");
+});
+
+test("to write into her render by restoring a version of his whose tabs, sheets or files are places in her folder", async (t) => {
+  const w = world(t), { h, id } = await w.beside("doc"), sheet = await w.hers("sheet", h);
+  good(await w.ann.call("GET", `/api/artifacts/${sheet}/files`, null, h));
+  const was = walk(h.people.get("ann").dataDir).map((f) => [f, fs.readFileSync(f, "latin1")]), rows = JSON.stringify([w.row(id).content, w.row(sheet).content]);
+  const old = [V("v1"), V("v2")], tab = UP(4, `ann/artifacts/${id}/doc/t1`), sid = UP(5, `ann/artifacts/${sheet}/project/sheets/s1`), file = UP(4, `ann/artifacts/${id}/doc/t1.md`);
+  const his = {
+    doc: { "doc/.history/index.json": old, "doc/.history/v1.json": { tabs: [{ id: tab, title: "T" }, { id: "t1", title: "U" }], md: { [tab]: "PLANTED", t1: "mine" } } },
+    sheet: { ".sheet-history/index.json": old, ".sheet-history/v1.json": { book: { v: 1, sheets: [{ id: sid, name: "S" }, { id: "s1", name: "T" }] }, sheets: { [sid]: { cells: { A1: { v: "PLANTED" } } }, s1: { cells: {} } } } },
+    "design-system": { ".ds-history/index.json": old, ".ds-history/v1.json": { [file]: "PLANTED", "README.md": "mine" } },
+  };
+  for (const [kind, files] of Object.entries(his)) {
+    const own = await w.make(w.bob, kind, "Mine", h);
+    await w.put(w.bob, own, files);
+    w.safe(await w.bob.call("POST", `/api/artifacts/${own}/versions/v1/restore`, {}, h), null, kind);
+  }
+  for (const x of [id, sheet]) await w.ann.call("GET", `/api/artifacts/${x}/files`, null, h);
+  assert.deepEqual(walk(h.people.get("ann").dataDir).map((f) => [f, fs.readFileSync(f, "latin1")]), was);
+  assert.equal(JSON.stringify([w.row(id).content, w.row(sheet).content]), rows);
+});
+
+test("to follow a link out of his own folder, to her files or the server's", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), secret = path.join(w.tmpRoot, "environ"), hers = here(h, "ann", id, "project", "Home.dc.html");
+  fs.writeFileSync(secret, `SERVICE_KEY=${MARK}`);
+  const was = fs.readFileSync(hers, "utf8");
+  for (const [name, to] of [["Home.dc.html", hers], ["key.dc.html", secret]]) {
+    const own = await w.make(w.bob, "design", "Mine", h);
+    await w.put(w.bob, own, { ...canvasOf(name), [`project/${name}`]: "<html><body>his</body></html>" });
+    good(await w.bob.call("GET", `/api/artifacts/${own}/canvas`, null, h));
+    // Nothing the app does makes a link; should one ever be there, it leads nowhere.
+    const at = here(h, "bob", own, "project", name), all = here(h, "bob", own, "assets");
+    fs.rmSync(at); fs.symlinkSync(to, at); fs.rmSync(all, { recursive: true, force: true }); fs.symlinkSync(path.dirname(to), all);
+    for (const u of [`/a/${own}/files/project/${name}`, `/a/${own}/files/assets/${path.basename(to)}`, `/api/artifacts/${own}/canvas/backgrounds`, `/api/artifacts/${own}/export?format=html`, `/api/artifacts/${own}/export?format=source`, `/api/artifacts/${own}/files`]) w.safe(await w.bob.call("GET", u, null, h), null, u);
+    await w.bob.call("POST", `/api/artifacts/${own}/canvas/ops`, { ops: [{ op: "board.html", file: name, html: "<html><body>PLANTED</body></html>" }] }, h);
+    await w.bob.call("PUT", `/api/artifacts/${own}/files/assets/${path.basename(to)}`, Buffer.from("PLANTED"), h);
+    for (const l of [at, all]) if (fs.lstatSync(l, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(l);      // or apart() below goes over them itself
+    await w.bob.call("GET", `/api/artifacts/${own}/files`, null, h);
+  }
+  assert.equal(fs.readFileSync(hers, "utf8"), was);
+  assert.equal(fs.readFileSync(secret, "utf8"), `SERVICE_KEY=${MARK}`);
+  w.apart();
+});
+
+test("to write over or remove her artboard with an artboard of his whose name is its place", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), own = await w.make(w.bob, "design", "Mine", h), f = UP(4, `ann/artifacts/${id}/project/Home.dc.html`);
+  for (const op of [{ op: "board.html", file: f, html: "PLANTED" }, { op: "board.remove", file: f }, { op: "page.remove", id: "p1", force: true }]) {
+    await w.put(w.bob, own, canvasOf(f));
+    w.safe(await w.bob.call("POST", `/api/artifacts/${own}/canvas/ops`, { ops: [{ op: "page.add", page: { id: "p2", name: "Q" } }, op] }, h), null, op.op);
+    const board = here(h, "ann", id, "project", "Home.dc.html");
+    assert.ok(fs.existsSync(board) && holds(fs.readFileSync(board, "utf8")), `${op.op} reached hers`);
+  }
+});
+
+test("to read a colour of her artboard with an artboard of his whose name is its place", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), own = await w.make(w.bob, "design", "Mine", h);
+  await w.put(w.bob, own, canvasOf(UP(4, `ann/artifacts/${id}/project/Home.dc.html`)));
+  for (const u of ["/export?format=html", "/export?format=source", "/canvas/backgrounds"]) {
+    const r = await w.bob.call("GET", `/api/artifacts/${own}${u}`, null, h);
+    w.safe(r, null, u);
+    assert.ok(!r.text.includes("a11ce5"), `${u} has the colour of her artboard: ${r.text.slice(0, 200)}`);
+  }
+});
+
+test("to read the .json files of her render as the saved rows of a dashboard of his", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), own = await w.make(w.bob, "data", "Mine", h), said = [];
+  for (let n = 3; n <= 8; n++) for (const rest of [`ann/artifacts/${id}`, `ann/artifacts/${id}/comments`, `ann/artifacts/${id}/project`, `ann/artifacts/${id}/./project`, `ann/artifacts/${id}/project/./canvas`]) {
+    const path = `data/${UP(n, rest)}`, saved = await w.bob.call("POST", `/api/artifacts/${own}/dash/write`, { writes: [{ op: "set", path: "datasets/y", data: { source: { kind: "store", path } } }] }, h);
+    const r = await w.bob.call("GET", `/api/artifacts/${own}/dash/source/y`, null, h);
+    if (saved.status < 300 && holds(r.all)) said.push(path);
+  }
+  assert.deepEqual(said, [], "paths that gave ann's words");
+});
+
+test("to write into her render as a saved row of a dashboard of his", async (t) => {
+  const w = world(t), { h, id } = await w.beside("design"), own = await w.make(w.bob, "data", "Mine", h), dir = here(h, "ann", id), was = JSON.stringify(walk(dir).map((f) => fs.readFileSync(f, "latin1"))), row = JSON.stringify(w.row(id).content);
+  for (let n = 3; n <= 8; n++) for (const rest of [`ann/artifacts/${id}/project/canvas`, `ann/artifacts/${id}/project/./canvas`, `ann/artifacts/${id}/planted/row`]) for (const [u, body] of [["/dash/rows", { op: "set", path: `data/${UP(n, rest)}`, data: { title: "PLANTED" } }], ["/dash/rows", { op: "delete", path: `data/${UP(n, rest)}` }], ["/dash/write", { writes: [{ op: "set", path: `data/${UP(n, rest)}`, data: { title: "PLANTED" } }] }]]) w.safe(await w.bob.call("POST", `/api/artifacts/${own}${u}`, body, h), null, u);
+  assert.equal(JSON.stringify(walk(dir).map((f) => fs.readFileSync(f, "latin1"))), was, "her folder on the instance is as it was");
+  await w.ann.call("GET", `/api/artifacts/${id}`, null, h);
+  assert.equal(JSON.stringify(w.row(id).content), row, "and her row");
+});
+
+test("to leave his folder with the other names a row of his holds: files, blobs, tabs, slides, sheets, sources, comments", async (t) => {
+  const w = world(t), { h, id } = await w.beside("doc"), deck = await w.hers("slides", h), at = UP(3, `ann/artifacts/${id}`), up = (n, rest) => UP(n, `ann/artifacts/${id}/${rest}`), mine = {};
+  good(await w.ann.call("GET", `/api/artifacts/${deck}/files`, null, h));
+  const was = walk(h.people.get("ann").dataDir), note = { id: "m", text: "hi", author: { name: "b", kind: "person" }, at: new Date().toISOString() };
+  for (const k of KINDS) {
+    mine[k] = await w.make(w.bob, k, "Mine", h);
+    await w.put(w.bob, mine[k], { [`${at}/doc/t1.md`]: "PLANTED", [`/${at}/x`]: "PLANTED", [`a/../../${at}/x`]: "PLANTED", "comments.json": { v: 1, threads: [{ id: "../../ann", kind: "comment", page: up(4, "doc/t1"), anchor: { board: up(4, "doc/t1.md"), x: 1, y: 1 }, messages: [note] }] }, ...{
+      doc: { "doc.json": { v: 1, title: "x", tabs: [{ id: up(4, "doc/t1"), title: "T" }, { id: "t1", title: "U" }] }, "doc/suggestions.json": { v: 1, suggestions: [{ id: "s", tab: up(4, "doc/t1"), quote: "a", text: "b" }] } },
+      slides: { "project/deck.json": { v: 1, slides: [{ id: "s1", file: UP(4, `ann/artifacts/${deck}/project/one.html`) }, { id: "s2", file: "two.html" }] }, "project/two.html": "<html><body><h1>x</h1></body></html>" },
+      sheet: { "project/sheet.json": { v: 1, sheets: [{ id: up(5, "comments"), name: "S" }, { id: "s1", name: "T" }] } },
+      "design-system": { "project/design-system.json": { libraries: [{ name: "x", file: up(4, "doc/t1.md") }], cover: up(4, "doc/t1.md") }, "project/manifest.json": { libraries: [{ name: "x", file: up(4, "doc/t1.md") }] } },
+      data: { "project/datasets/x.json": { id: "x", source: { kind: "file", url: `/_blob/${up(5, "doc/t1.md")}`, format: "csv" } }, "project/datasets/z.json": { id: "z", source: { kind: "sqlite", file: up(4, "doc/t1.md"), query: "select 1" } } },
+    }[k] }, { [`${at}/assets/x.png`]: { size: 1, hash: "0" }, "assets/ok.png": { size: 1, hash: "0", key: `../../ann/${id}/assets/${HEX}.png` } });
+  }
+  const subs = { doc: ["/doc", `/doc/tabs/${encodeURIComponent(up(4, "doc/t1"))}`, "/doc/suggestions", "/doc/export?format=html"], slides: ["/deck", "/export?format=html"], sheet: ["/sheet", "/sheet/info", "/sheet/export?format=csv"], "design-system": ["/ds", "/ds/summary", "/ds/look", "/ds/tokens.css", "/ds/export?format=zip"], data: ["/dash", "/dash/source/x", "/dash/source/z"], design: ["/canvas"], whiteboard: ["/board"] };
+  for (const k of KINDS) {
+    for (const s of ["", "/files", "/comments", "/storage", "/versions", "/agent", ...subs[k]]) w.safe(await w.bob.call("GET", `/api/artifacts/${mine[k]}${s}`, null, h), null, `${k}${s}`);
+    for (const to of ["doc", "slides", "design", "data"]) w.safe(await w.bob.call("POST", `/api/artifacts/${mine[k]}/turn-into`, { to }, h), null, `${k} to ${to}`);
+  }
+  w.safe(await w.bob.call("GET", "/api/comments?status=all", null, h), null, "/api/comments");
+  assert.deepEqual(walk(h.people.get("ann").dataDir), was);
+  assert.ok(!was.some((f) => fs.readFileSync(f).includes("PLANTED")));
+  w.apart();
+});

@@ -3,7 +3,7 @@
 //
 // Takes a service-role client, so only ever call it with the id of the person who is signed in and asked for it.
 
-import { BUCKET } from "./host.mjs";
+import { ownBucket } from "./host.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,7 +26,7 @@ async function walk(storage, prefix) {
 
 export async function deleteAccount(admin, userId) {
   if (!UUID.test(userId || "")) throw new Error("deleteAccount: not a user id");
-  const storage = admin.storage.from(BUCKET);
+  const storage = ownBucket(admin, userId);
 
   // The exact paths: each render (trash included) lists its binary files, kept at <user>/<render>/<path>.
   const { data: rows, error: rowsError } = await admin.from("renders").select("id, blobs:content->blobs").eq("owner_id", userId);
