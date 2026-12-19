@@ -60,9 +60,10 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   const isYear = (x) => Number.isInteger(x) && x >= 1900 && x <= 2100;
   const isDate = (v, i) => typeof val(v, i) === "number" && isDateFormat(engine.show(v.sid, ...rc(v, i)).fmt);
   const first = vecs[0], rest = vecs.length > 1 ? vecs.slice(1) : vecs;
-  // A header: text over the value columns. A first column of words alone is labels, not a header ("Salaries,
+  // A header: text over the value columns, and no number among it but a year or a date ("Region, Sales, 2025"): with a
+  // number it is a row of data ("North, n/a, 3"). A first column of words alone is labels, not a header ("Salaries,
   // 120000" is a row of data).
-  let head = chart.head ?? rest.some((v) => isText(val(v, 0)));
+  let head = chart.head ?? (rest.some((v) => isText(val(v, 0))) && rest.every((v) => typeof val(v, 0) !== "number" || isYear(val(v, 0)) || isDate(v, 0)));
   // ...or years over the value columns ("Region, 2025, 2026") under a word in the first.
   if (chart.head == null && !head && vecs.length > 1 && first.at.length > 1) {
     if (isText(val(first, 0))) head = rest.every((v) => isYear(val(v, 0)));

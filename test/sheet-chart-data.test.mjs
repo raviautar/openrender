@@ -22,3 +22,9 @@ test("years out of order are labels under a word like Year, and numbers without 
   for (const name of ["Year", "Jaar", "Fiscal year"]) { const d = data(sheet([[name, "Sales"], ...rows]), { range: "A1:B4", type: "bar" }); assert.deepEqual([d.labels, series(d)], [["2026", "2024", "2025"], { Sales: [3, 1, 2] }], name); }
   assert.deepEqual(Object.keys(series(data(sheet([["Pieces", "Sales"], [2010, 3], [1950, 1], [1999, 2]]), { range: "A1:B4", type: "bar" }))), ["Pieces", "Sales"]);
 });
+
+test("a first row with a word among its numbers is data, and one with words and a year is names", () => {
+  const d = data(sheet([["North", "n/a", 3], ["South", 2, 4]]), { range: "A1:C2", type: "bar" });
+  assert.deepEqual([d.head, d.labels, d.series.map((s) => s.values)], [false, ["North", "South"], [[null, 2], [3, 4]]]);
+  assert.deepEqual(series(data(sheet([["Region", "Sales", 2025], ["N", 1, 2], ["S", 3, 4]]), { range: "A1:C3", type: "bar" })), { Sales: [1, 3], 2025: [2, 4] });
+});
