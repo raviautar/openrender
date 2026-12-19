@@ -6,7 +6,7 @@
 //   X.read(ref) -> 2D array of the cells' values, X.cellOf(ref) -> one value, X.now() -> a serial, X.locale,
 //   X.here {sheet, r, c}
 
-import { formatValue, parseInput, toSerial, fromSerial, fullNumber, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -198,7 +198,9 @@ function matchAll(pairs, r, c) { return pairs.every(([arr, test]) => test(arr[r]
 
 // ---------- dates
 
-function dateArgs(v) { const n = toNum(v); if (isErr(n)) return n; if (n < 0) return E.NUM; return fromSerial(n); }
+// a day the sheet has (0 to the end of the year 9999), or #NUM!
+const day = (n) => (n >= 0 && n < MAX_SERIAL ? n : E.NUM);
+function dateArgs(v, X) { const n = toNum(v, X.locale); if (isErr(n)) return n; return isErr(day(n)) ? E.NUM : fromSerial(n); }
 function addMonths(serial, months) {
   const t = fromSerial(serial);
   const total = t.y * 12 + (t.m - 1) + months;
@@ -425,7 +427,7 @@ def("TEXTJOIN", "delimiter, ignore_empty, value1, [value2, …]", "Joins values 
   return parts.join(d);
 });
 def("LEFT", "text, [count]", "The first characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(0, k); }, 2));
-def("RIGHT", "text, [count]", "The last characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : k === 0 ? "" : s.slice(-k); }, 2));
+def("RIGHT", "text, [count]", "The last characters.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = n == null ? 1 : toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.slice(Math.max(0, s.length - Math.trunc(k))); }, 2));
 def("MID", "text, start, count", "Characters from the middle.", lift(([t, st, n], X) => { const s = toStr(t, X.locale), a0 = toNum(st), k = toNum(n); if (firstErr(s, a0, k)) return firstErr(s, a0, k); return a0 < 1 || k < 0 ? E.VALUE : s.substr(a0 - 1, k); }, 3));
 def("LEN", "text", "How many characters.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.length; }));
 def("UPPER", "text", "In capitals.", lift(([t], X) => { const s = toStr(t, X.locale); return isErr(s) ? s : s.toUpperCase(); }));
@@ -438,22 +440,24 @@ def("SUBSTITUTE", "text, search_for, replace_with, [occurrence]", "Replaces text
   if (!a0) return s;
   if (n == null) return s.split(a0).join(b);
   const k = toNum(n); if (isErr(k)) return k;
+  if (k < 1) return E.VALUE;
   let idx = -1;
-  for (let i = 0; i < k; i++) { idx = s.indexOf(a0, idx + 1); if (idx < 0) return s; }
+  for (let i = 1; i <= k; i++) { idx = s.indexOf(a0, idx + 1); if (idx < 0) return s; }
   return s.slice(0, idx) + b + s.slice(idx + a0.length);
 }, 4));
-def("FIND", "search_for, text, [start]", "Where text starts (case matters).", lift(([f, t, st], X) => { const a0 = toStr(f, X.locale), s = toStr(t, X.locale), k = st == null ? 1 : toNum(st); if (firstErr(a0, s, k)) return firstErr(a0, s, k); const i = s.indexOf(a0, k - 1); return i < 0 || k < 1 ? E.VALUE : i + 1; }, 3));
+def("FIND", "search_for, text, [start]", "Where text starts (case matters).", lift(([f, t, st], X) => { const a0 = toStr(f, X.locale), s = toStr(t, X.locale), k = st == null ? 1 : toNum(st); if (firstErr(a0, s, k)) return firstErr(a0, s, k); const i = s.indexOf(a0, k - 1); return i < 0 || k < 1 || k > s.length + 1 ? E.VALUE : i + 1; }, 3));
 def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?).", lift(([f, t, st], X) => {
-  const a0 = toStr(f, X.locale), s = toStr(t, X.locale), k = st == null ? 1 : toNum(st);
-  if (firstErr(a0, s, k)) return firstErr(a0, s, k);
+  const a0 = toStr(f, X.locale), s = toStr(t, X.locale), k = st == null ? 1 : Math.trunc(toNum(st)) || 0;
+  if (firstErr(a0, s)) return firstErr(a0, s);
+  if (k < 1 || k > s.length + 1) return E.VALUE;
   const re = new RegExp(wildRe(a0).source.slice(1, -1), "is");
   const m = re.exec(s.slice(k - 1));
-  return m && k >= 1 ? m.index + k : E.VALUE;
+  return m ? m.index + k : E.VALUE;
 }, 3));
-def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { if (isErr(v)) return v; const fs = toStr(f, X.locale); const n = typeof v === "string" ? toNum(v) : v; return formatValue(isErr(n) ? v : n, fs, X.locale).text; }, 2));
+def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
 def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
 def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
-def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => toStr(a, X.locale) === toStr(b, X.locale), 2));
+def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => { const s = toStr(a, X.locale), t = toStr(b, X.locale); return firstErr(s, t) || s === t; }, 2));
 
 // Dates
 def("TODAY", "", "Today's date.", (a, X) => Math.floor(X.now()));
@@ -464,44 +468,46 @@ def("DATE", "year, month, day", "A date from its parts.", lift(([y, m, d]) => {
   let yy = Math.trunc(Y); if (yy < 1900) yy += 1900;
   const t = Date.UTC(yy, Math.trunc(M) - 1, Math.trunc(D));
   const s = (t - Date.UTC(1899, 11, 30)) / 86400000;
-  return s < 0 ? E.NUM : s;
+  return day(s);
 }, 3));
-def("YEAR", "date", "The year of a date.", lift(([v]) => { const t = dateArgs(v); return isErr(t) ? t : t.y; }));
-def("MONTH", "date", "The month of a date, 1 to 12.", lift(([v]) => { const t = dateArgs(v); return isErr(t) ? t : t.m; }));
-def("DAY", "date", "The day of the month.", lift(([v]) => { const t = dateArgs(v); return isErr(t) ? t : t.d; }));
-def("WEEKDAY", "date, [type]", "The day of the week: 1 (Sunday) to 7 by default.", lift(([v, ty]) => {
-  const t = dateArgs(v); if (isErr(t)) return t;
+def("YEAR", "date", "The year of a date.", lift(([v], X) => { const t = dateArgs(v, X); return isErr(t) ? t : t.y; }));
+def("MONTH", "date", "The month of a date, 1 to 12.", lift(([v], X) => { const t = dateArgs(v, X); return isErr(t) ? t : t.m; }));
+def("DAY", "date", "The day of the month.", lift(([v], X) => { const t = dateArgs(v, X); return isErr(t) ? t : t.d; }));
+def("WEEKDAY", "date, [type]", "The day of the week: 1 (Sunday) to 7 by default.", lift(([v, ty], X) => {
+  const t = dateArgs(v, X); if (isErr(t)) return t;
   const k = ty == null ? 1 : toNum(ty); if (isErr(k)) return k;
   if (k === 1) return t.wd + 1;
   if (k === 2) return ((t.wd + 6) % 7) + 1;
   if (k === 3) return (t.wd + 6) % 7;
+  if (k >= 11 && k <= 17) return ((t.wd + 17 - Math.trunc(k)) % 7) + 1;      // 11: the week starts on Monday, ... 17: on Sunday
   return E.NUM;
 }, 2));
-def("EDATE", "start_date, months", "The date months before or after.", lift(([s, m]) => { const a0 = toNum(s), k = toNum(m); return firstErr(a0, k) || addMonths(a0, Math.trunc(k)); }, 2));
-def("EOMONTH", "start_date, months", "The last day of the month, months away.", lift(([s, m]) => {
-  const a0 = toNum(s), k = toNum(m); if (firstErr(a0, k)) return firstErr(a0, k);
+def("EDATE", "start_date, months", "The date months before or after.", lift(([s, m], X) => { const a0 = toNum(s, X.locale), k = toNum(m); return firstErr(a0, k, day(a0)) || day(addMonths(a0, Math.trunc(k))); }, 2));
+def("EOMONTH", "start_date, months", "The last day of the month, months away.", lift(([s, m], X) => {
+  const a0 = toNum(s, X.locale), k = toNum(m); if (firstErr(a0, k, day(a0))) return firstErr(a0, k, day(a0));
   const t = fromSerial(a0);
   const total = t.y * 12 + (t.m - 1) + Math.trunc(k);
   const y = Math.floor(total / 12), mo = total % 12 + 1;
-  return toSerial(y, mo, new Date(Date.UTC(y, mo, 0)).getUTCDate());
+  return day(toSerial(y, mo, new Date(Date.UTC(y, mo, 0)).getUTCDate()));
 }, 2));
-def("DATEDIF", "start_date, end_date, unit", "The time between two dates: \"Y\", \"M\", \"D\", \"MD\", \"YM\" or \"YD\".", lift(([s, e, u]) => {
-  const a0 = toNum(s), b = toNum(e); if (firstErr(a0, b)) return firstErr(a0, b);
+def("DATEDIF", "start_date, end_date, unit", "The time between two dates: \"Y\", \"M\", \"D\", \"MD\", \"YM\" or \"YD\".", lift(([s, e, u], X) => {
+  let a0 = toNum(s, X.locale), b = toNum(e, X.locale); if (firstErr(a0, b, day(a0), day(b))) return firstErr(a0, b, day(a0), day(b));
+  a0 = Math.floor(a0); b = Math.floor(b);
   if (b < a0) return E.NUM;
   const x = fromSerial(a0), y = fromSerial(b);
   const unit = String(u || "").toUpperCase();
   let months = (y.y - x.y) * 12 + (y.m - x.m);
   if (y.d < x.d) months--;
-  if (unit === "D") return Math.floor(b) - Math.floor(a0);
+  if (unit === "D") return b - a0;
   if (unit === "M") return months;
   if (unit === "Y") return Math.floor(months / 12);
   if (unit === "YM") return months % 12;
-  if (unit === "MD") { let d = y.d - x.d; if (d < 0) d += new Date(Date.UTC(y.y, y.m - 1, 0)).getUTCDate(); return d; }
-  if (unit === "YD") { let start = toSerial(y.y, x.m, x.d); if (start > b) start = toSerial(y.y - 1, x.m, x.d); return Math.floor(b - start); }
+  if (unit === "MD") return b - addMonths(a0, months);      // the days left after the whole months
+  if (unit === "YD") { let start = toSerial(y.y, x.m, x.d); if (start > b) start = toSerial(y.y - 1, x.m, x.d); return b - start; }
   return E.NUM;
 }, 3));
 def("NETWORKDAYS", "start_date, end_date, [holidays]", "Working days (Monday to Friday) between two dates, both counted.", (a, X) => {
-  const s = toNum(scalar(a[0], X)), e = toNum(scalar(a[1], X)); if (firstErr(s, e)) return firstErr(s, e);
+  const s = toNum(scalar(a[0], X), X.locale), e = toNum(scalar(a[1], X), X.locale); if (firstErr(s, e, day(s), day(e))) return firstErr(s, e, day(s), day(e));
   const hol = new Set();
   if (a[2] != null) for (const row of toArr(a[2], X)) for (const v of row) if (typeof v === "number") hol.add(Math.floor(v));
   const lo = Math.floor(Math.min(s, e)), hi = Math.floor(Math.max(s, e));
@@ -537,7 +543,7 @@ def("SORT", "range, [sort_index], [order], [by_column]", "The rows in order: ord
   const nsOf = (v) => (v == null ? [1] : toArr(v, X).flat().map((x) => toNum(x)));
   const idx = nsOf(a[1]), ord = nsOf(a[2]);
   const byCol = a[3] != null && toBool(scalar(a[3], X)) === true;
-  if (firstErr(...idx, ...ord)) return firstErr(...idx, ...ord);
+  const bad = [...idx, ...ord].find(isErr); if (bad) return bad;
   if (byCol) t = t[0].map((_, c) => t.map((r) => r[c]));
   const keys = idx.map((k, i) => [Math.trunc(k) - 1, (ord.length === 1 ? ord[0] : ord[i] ?? 1) < 0 ? -1 : 1]);
   if (keys.some(([k]) => k < 0 || k >= (t[0]?.length || 0))) return E.VALUE;

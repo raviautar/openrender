@@ -228,3 +228,29 @@ test("SORT, FILTER, UNIQUE and SEQUENCE", () => {
   ]) assert.equal(list(f), want, f);
   table([["x", null, '=""', 0, "=1/0"]], [["=COUNTA(A1:E1)", 4], ["=COUNT(A1:E1)", 1], ["=COUNTBLANK(A1:E1)", 2], ['=COUNT(1,"2","x",TRUE,{3,"4"})', 4]]);
 });
+
+test("text functions at their edges", () => table([["banana", null, 1234.5, "a.b+c"]], [
+  ['=SUBSTITUTE(A1,"a","o",2)', "banona"], ['=SUBSTITUTE(A1,"a","o",9)', "banana"], ['=SUBSTITUTE(A1,"a","o",0)', "#VALUE!"], ['=SUBSTITUTE(A1,"A","o")', "banana"], ['=SUBSTITUTE(A1,"an","")', "ba"], ['=SUBSTITUTE(C1,4,"x")', "123x.5"],
+  ["=RIGHT(A1,2.9)", "na"], ["=RIGHT(A1,0.5)", ""], ["=RIGHT(A1,99)", "banana"], ["=RIGHT(A1,-1)", "#VALUE!"], ["=LEFT(A1,2.9)", "ba"], ["=LEFT(B1,3)", ""], ["=MID(A1,2,3)", "ana"], ["=MID(A1,9,3)", ""], ["=MID(A1,0,3)", "#VALUE!"],
+  ['=FIND("a",A1,3)', 4], ['=FIND("A",A1)', "#VALUE!"], ['=FIND("",A1)', 1], ['=FIND("",A1,9)', "#VALUE!"], ['=SEARCH("A",A1,3)', 4], ['=SEARCH("n?n",A1)', 3], ['=SEARCH(".b+",D1)', 2], ['=SEARCH("a",A1,9)', "#VALUE!"], ['=SEARCH("a",A1,2.7)', 2],
+  ['=TEXT(B1,"0.00")', "0.00"], ['=TEXT("abc","0.00")', "abc"], ['=TEXT("2.675","0.00")', "2.68"], ['=TEXT(-1,"yyyy")', "#VALUE!"], ['=TEXT(TRUE,"0")', "TRUE"], ['=TEXT(1/0,"0")', "#DIV/0!"], ['=TEXT(46366,"dddd d mmmm yyyy")', "Thursday 10 December 2026"],
+  ['=EXACT(NA(),"a")', "#N/A"], ['=EXACT("a","a")', true], ['=TEXTJOIN("-",TRUE,A1:C1)', "banana-1234.5"], ['=TEXTJOIN("-",FALSE,A1:C1)', "banana--1234.5"], ["=LEN(B1)", 0], ['=REPT("ab",2.9)', "abab"],
+]));
+
+test("dates: week types, ends of months, differences, working days, days that don't exist", () => table([[46366, null, "2026-12-25", "x"]], [
+  ["=WEEKDAY(A1)", 5], ["=WEEKDAY(A1,2)", 4], ["=WEEKDAY(A1,3)", 3], ["=WEEKDAY(A1,11)", 4], ["=WEEKDAY(A1,12)", 3], ["=WEEKDAY(A1,16)", 6], ["=WEEKDAY(A1,17)", 5], ["=WEEKDAY(A1,4)", "#NUM!"], ["=WEEKDAY(-1)", "#NUM!"],
+  ['=TEXT(EDATE("2024-01-31",1),"yyyy-mm-dd")', "2024-02-29"], ['=TEXT(EDATE("2026-03-31",-1),"yyyy-mm-dd")', "2026-02-28"], ['=TEXT(EDATE("2026-11-15",2),"yyyy-mm-dd")', "2027-01-15"], ["=EDATE(A1+0.75,0)", 46366], ["=EDATE(A1,1.9)", 46397], ["=EDATE(10,-5)", "#NUM!"],
+  ['=TEXT(EOMONTH("2024-01-31",1),"yyyy-mm-dd")', "2024-02-29"], ['=TEXT(EOMONTH("2026-01-05",-1),"yyyy-mm-dd")', "2025-12-31"], ["=EOMONTH(-1,0)", "#NUM!"],
+  ["=DATE(2026,14,1)=DATE(2027,2,1)", true], ["=DATE(2026,3,0)=DATE(2026,2,28)", true], ["=DATE(26,1,1)=DATE(1926,1,1)", true], ["=DATE(10000,1,1)", "#NUM!"], ["=YEAR(99999999)", "#NUM!"],
+  ['=DATEDIF("2026-01-31","2026-03-01","MD")', 1], ['=DATEDIF("2026-01-15","2026-03-10","MD")', 23], ['=DATEDIF("2026-01-31","2026-03-01","M")', 1], ['=DATEDIF("2024-02-29","2026-02-28","Y")', 1], ['=DATEDIF("2025-12-15","2026-12-10","YM")', 11], ['=DATEDIF("2025-12-15","2026-12-10","YD")', 360],
+  ["=DATEDIF(A1+0.9,A1+0.1,\"D\")", 0], ["=DATEDIF(A1+0.9,A1+1.1,\"D\")", 1], ['=DATEDIF(A1,A1-1,"D")', "#NUM!"], ['=DATEDIF(A1,A1+1,"Q")', "#NUM!"],
+  ["=NETWORKDAYS(A1,A1+30)", 22], ["=NETWORKDAYS(A1+30,A1)", -22], ["=NETWORKDAYS(A1+2,A1+3)", 0], ["=NETWORKDAYS(A1,1E+15)", "#NUM!"], ["=NETWORKDAYS(A1,A1+30,A1:A1)", 21], ["=NETWORKDAYS(D1,A1)", "#VALUE!"],
+  ["=MOD(-7,3)", 2], ["=MOD(7,-3)", -2], ["=MOD(5.5,2)", 1.5], ["=MOD(1,0)", "#DIV/0!"], ["=INT(-0.5)", -1], ["=INT(B1)", 0],
+]));
+
+test("the plain math functions over blanks, text numbers, booleans and errors", () => table([[3, 1], ["4", 2], [null, 3], [true, 4], [-5, 5], ["=1/0", 6]], [
+  ["=SUM(A1:A5)", -2], ["=SUM(A1:A6)", "#DIV/0!"], ["=AVERAGE(A1:A5)", -1], ["=AVERAGE(A2:A3)", "#DIV/0!"], ["=MAX(A2:A3)", 0], ["=MIN(A1:A5)", -5], ["=MAX(A1:A5,TRUE,\"9\")", 9], ["=MEDIAN(A1:A5)", -1], ["=MEDIAN(1,2,3,4)", 2.5], ["=MEDIAN(A2:A3)", "#NUM!"],
+  ["=PRODUCT(A1:A5)", -15], ["=PRODUCT(A2:A3)", 0], ["=LARGE(A1:A5,2)", -5], ["=LARGE(A1:A5,3)", "#NUM!"], ["=SMALL(B1:B6,0)", "#NUM!"], ["=SUMPRODUCT(A1:A5,B1:B5)", -22], ["=SUMPRODUCT(A1:A5,B1:B4)", "#VALUE!"], ["=SUMPRODUCT(A1:A6,B1:B6)", "#DIV/0!"],
+  ["=COUNT(A1:A6)", 2], ["=COUNTA(A1:A6)", 5], ["=SUM(B5:B1)", 15], ["=SUM(B3:A1)", 9], ["=SQRT(-1)", "#NUM!"], ["=LN(0)", "#NUM!"], ["=POWER(-8,2)", 64], ["=ABS(A2)", 4], ["=EXP(1000)", "#NUM!"],
+  ['=IFERROR(A6,"e")', "e"], ['=IFERROR(A3,"e")&"|"', "|"], ['=IFNA(A6,"e")', "#DIV/0!"], ['=AND(A1:A5)', true], ['=OR(A3:A3)', "#VALUE!"], ['=XOR(TRUE,TRUE,TRUE)', true], ['=NOT("x")', "#VALUE!"], ['=IF("true",1,2)', 1], ["=IF(A3,1,2)", 2], ["=IF(A6,1,2)", "#DIV/0!"], ['=IFS(FALSE,1)', "#N/A"], ["=CHOOSE(2.9,1,2,3)", 2], ["=CHOOSE(4,1,2,3)", "#VALUE!"],
+]));
