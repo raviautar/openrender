@@ -88,6 +88,7 @@ async function openPage(d, { live = true, kept = new Map() } = {}) {
       if (f === "offline") throw new TypeError("Failed to fetch");
       // no answer ever: it ends when the page's own time limit is up, which a test doesn't wait for
       if (f === "hang") return new Promise((_, no) => { if (o.signal) later(() => no(new DOMException("timed out", "TimeoutError")), 50); });
+      if (f === "lost") { await realFetch(p.startsWith("/") ? S.url + p : p, { ...o, signal: undefined }); throw new TypeError("Failed to fetch"); }
       if (f) return new Response(JSON.stringify(f.body), { status: f.status, headers: { "content-type": "application/json" } });
       return realFetch(p.startsWith("/") ? S.url + p : p, o);
     },
@@ -409,6 +410,27 @@ test("a pencil edit the server never answers is sent again, and the ones after i
   await p.type("#q", "Mine, two");
   await until(async () => /Mine, one[\s\S]*Mine, two/.test(await d.stored()), "both saved", 8000);
   net.fault = null;
+});
+
+const ADD = `<p id="p">x</p><script>window.go = async () => { const db = await claude.use("db"); try { const r = await db.collection("notes").add({ text: "one" }); window.did = r.id; } catch (e) { window.did = "failed: " + e.message; } };</script>`;
+test("a row the page adds is there once when its answer was lost, also when its button is pressed again", async () => {
+  const d = await board([html(ADD), { op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } }]);
+  const p = await openPage(d);
+  const rows = async () => (await api("POST", `${d.b}/source/notes`, { params: {} })).rows;
+  const add = async () => { p.run("window.did = null; go()"); return until(() => p.st.frame.el.frame.win.did, "the page to hear", 9000); };
+  let n = 0;
+  net.fault = (m, u) => (/dash\/rows/.test(u) && !n++ ? "lost" : null);
+  const id = await add();
+  assert.deepEqual(await rows(), [{ id, text: "one" }]);
+  // saved, and no answer comes at all: the page hears it failed; pressed again, it is that row
+  net.fault = (m, u) => (/dash\/rows/.test(u) ? "lost" : null);
+  assert.match(await add(), /^failed/);
+  net.fault = null;
+  const again = await add();
+  assert.deepEqual((await rows()).map((r) => r.id), [id, again]);
+  // pressed once more it is a row of its own
+  await add();
+  assert.equal((await rows()).length, 3);
 });
 
 const CARDS = '<h1 id="t">Q</h1>\n' + ["A", "B", "C"].map((c) => `<div class="card" id="${c}"><p>No change</p></div>`).join("\n");

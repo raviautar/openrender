@@ -102,6 +102,19 @@ test("a live source saved over by hand keeps the earlier one for Restore; filter
   assert.match(ds.earlier[0].source.url, /\/a\?/);
 });
 
+test("an add sent twice with one mark is one row; another row with that mark is never taken for it", async () => {
+  const add = (more) => api("POST", `/api/artifacts/${id}/dash/rows`, { op: "add", path: "twice", data: { n: 1 }, once: "a1b2c3", ...more });
+  const a = await add(), b = await add(), c = await add({ data: { n: 2 } }), d = await add({ once: "../../x" });
+  assert.deepEqual([a, b, c, d].map((r) => r.status), [200, 200, 200, 200]);
+  assert.equal(b.data.id, a.data.id);
+  assert.equal(b.data.path, a.data.path);
+  assert.ok(b.data.seq >= a.data.seq);
+  assert.equal(new Set([a, b, c, d].map((r) => r.data.id)).size, 3);
+  assert.equal((await add({ path: "../.." })).status, 400);
+  const dir = path.join(S.dataDir, "artifacts", id, "project", "rows", "data", "twice");
+  assert.equal(fs.readdirSync(dir).length, 3);
+});
+
 test("saved rows: add to a collection, set a document, each viewer's own under users/me, others' refused", async () => {
   const add = await api("POST", `/api/artifacts/${id}/dash/rows`, { op: "add", path: "notes", data: { text: "first" } });
   assert.equal(add.status, 200, JSON.stringify(add.data));

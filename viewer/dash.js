@@ -26,6 +26,7 @@ import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
 const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
+const ROW_WAIT = 17000;     // what a page's own save may take: dash-runtime.js stops waiting after 20 s
 const BLANK = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const LIVE = new Set(["url", "sqlite", "sheet"]);
 const PAGE = "files/index.html";
@@ -470,10 +471,24 @@ export async function startDash(A, ctx = {}) {
     if (f === S.frame) refreshPanel("data");
   }
 
+  // A row the page adds. Its answer can be lost after it was saved: it is sent again as the same row (once), also when
+  // the person presses the page's own button again. The page hears within ROW_WAIT, before it stops waiting itself.
+  const unsure = new Map();      // a row nobody answered for -> its mark
+  async function addRow(body) {
+    const what = JSON.stringify([body.path, body.data]), once = unsure.get(what) || Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, "0")).join("");
+    unsure.delete(what);
+    for (const end = Date.now() + ROW_WAIT, pause = [500, 1500, 4000]; ;) {
+      try { return await req("POST", `${base}/rows`, { ...body, once, client: CLIENT }, undefined, Math.max(1000, end - Date.now())); } catch (e) {
+        const ms = e.status && ![408, 502, 503, 504].includes(e.status) ? 0 : pause.shift();
+        if (!ms || Date.now() + ms > end - 1000) { unsure.set(what, once); throw e; }
+        await new Promise((r) => setTimeout(r, ms));
+      }
+    }
+  }
   async function rpc(f, m) {
     try {
       if (m.kind !== "db") throw new Error("not available");
-      const r = await req("POST", `${base}/rows`, { ...m.body, client: CLIENT });
+      const r = await (m.body?.op === "add" ? addRow(m.body) : req("POST", `${base}/rows`, { ...m.body, client: CLIENT }, undefined, ROW_WAIT));
       noteSeq(r.seq);
       post(f, { t: "rpc", id: m.id, ok: true, result: { id: r.id, path: r.path } });
       // where no word of it comes back, the page still shows the row
