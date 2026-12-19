@@ -144,6 +144,14 @@ test("a dashboard with other filters: its picture and its report, which isn't ke
   assert.match(said.text, /The dashboard with \{"region":"EMEA"\}/);
   assert.notEqual(now.data, was.data);
   await assert.rejects(T.run("look_at", { id, params: { regoin: "EMEA" } }), /no filter "regoin"; the filters are region/);
+  // Its page changed by its path is run again: broken, then put right. A column's name in it is no filter.
+  const path = "project/files/index.html", find = "const r = dash.params().region;", bad = "const r = rows.Region;";
+  await ok("read_file", { id, path });
+  await ok("edit_file", { id, path, old_string: find, new_string: bad });
+  assert.match(await ok("get_dashboard_report", { id }), /check: failed/);
+  await assert.rejects(T.run("get_dashboard_report", { id, params: { Region: "EMEA" } }), /no filter "Region"; the filters are region/);
+  await ok("edit_file", { id, path, old_string: bad, new_string: find });
+  assert.match(await ok("get_dashboard_report", { id }), /check: passed/);
 });
 
 test("how high what is on a board is, a table past its slide's margin, and dark where there is none", { skip, timeout: 240000 }, async () => {
