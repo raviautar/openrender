@@ -1278,6 +1278,10 @@
     for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) return true;
     return false;
   }
+  // An element inside an editable one that is as it was when the pencil came goes back as it is stored: what a script put
+  // there isn't words of the page. Once touched, it is written out every time.
+  const asMarked = new WeakMap();
+  const untouched = (el) => { if (asMarked.get(el) === el.innerHTML) return true; asMarked.delete(el); return false; };
   function markEditable() {
     const root = rootEl();
     if (!root) return;
@@ -1290,19 +1294,21 @@
       el.setAttribute("contenteditable", "true");
       el.setAttribute("spellcheck", "false");
       for (const d of el.querySelectorAll("[data-draw]")) d.setAttribute("contenteditable", "false");
+      for (const c of el.querySelectorAll("[data-oa-n]")) asMarked.set(c, c.innerHTML);
     }
   }
   function unmarkEditable() {
     for (const el of document.querySelectorAll(".oa-edit")) { el.classList.remove("oa-edit"); el.removeAttribute("contenteditable"); el.removeAttribute("spellcheck"); }
     for (const d of document.querySelectorAll("[data-draw][contenteditable]")) d.removeAttribute("contenteditable");
   }
-  const escT = (s) => String(s).replace(/\u00a0/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escT = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   function serialize(el) {
     const ser = (node) => {
       if (node.nodeType === 3) return escT(node.data);
+      if (node.nodeType === 8) return `<!--${node.data}-->`;
       if (node.nodeType !== 1 || node.classList.contains("oa-ui")) return "";
       const n = node.getAttribute("data-oa-n");
-      if (n != null && node.hasAttribute("data-draw")) return `<oa-keep n="${n}"></oa-keep>`;
+      if (n != null && (node.hasAttribute("data-draw") || untouched(node))) return `<oa-keep n="${n}"></oa-keep>`;
       let inner = "";
       for (const c of node.childNodes) inner += ser(c);
       if (n != null) return `<oa-el n="${n}">${inner}</oa-el>`;
@@ -1319,7 +1325,7 @@
   }
   const dirty = new Set();
   let saveTimer = null;
-  function queueSave(el) { if (!el || !el.hasAttribute("data-oa-n")) return; dirty.add(el); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 500); }
+  function queueSave(el) { if (!el || !el.hasAttribute("data-oa-n")) return; if (!dirty.size) post({ t: "typing" }); dirty.add(el); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 500); }
   function saveNow() {
     clearTimeout(saveTimer);
     if (!dirty.size) return;
