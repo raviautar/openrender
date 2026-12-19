@@ -18,7 +18,7 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote, docsToSend } from "./dash-page.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
@@ -1640,13 +1640,13 @@ export async function startDash(A, ctx = {}) {
     if (!f) return;
     const busy = toast("Making the page…", { ms: 30000 });
     try {
-      const results = {};
-      await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
+      const results = {}, sent = docsToSend(S.docs, f.wanted);
+      await Promise.all(Object.keys(sent.datasets).map(async (id) => {
         const e = S.cache.get(keyFor(f, id));
         results[id] = e ? await e.p : await fetchSource(f, id);
       }));
       const look = await withFonts(sysLook(S.docs.look), readFont);
-      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
+      const { html } = buildSrcdoc(sent, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
