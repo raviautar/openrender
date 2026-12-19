@@ -151,6 +151,7 @@ async function call(method, p, body, { raw = false, type, file = false } = {}) {
     });
   } catch (e) {
     if (e.name === "TimeoutError") throw new CliError(`OpenRender at ${BASE} gave no answer in ${Math.round(CALL_MS / 1000)} seconds${method === "GET" ? "" : "; the change may or may not have been made, so look before you repeat it"}`);
+    if (method !== "GET" && !/^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)$/.test(e.cause?.code || "")) throw new CliError(`the connection to OpenRender at ${BASE} was lost (${e.cause?.code || e.message}); the change may or may not have been made, so look before you repeat it`);
     throw new CliError(`cannot reach OpenRender at ${BASE} (${e.cause?.code || e.message}); ${LOCAL ? "start it with: node server.mjs (or openrender)" : "check OPENRENDER_URL and your connection"}`);
   }
   if (!res.ok) {
