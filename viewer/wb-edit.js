@@ -190,16 +190,17 @@ export function initBoardEdit(D) {
       Object.assign(sel.style, { left: p.x + "px", top: p.y + "px", width: w + "px", height: h + "px" });
       if (it.locked) lockBadge(p.x + w - 8, p.y - 18);
       if (!single || !editable || it.locked || E.editing) continue;
+      // The handles go over the dots: a finger's reach of a dot (whiteboard.css) doesn't cover a handle.
+      if (DOTTED.has(it.kind)) {
+        const off = 14;
+        sideDot(id, "top", p.x + w / 2, p.y - off, w);
+        sideDot(id, "right", p.x + w + off, p.y + h / 2, h);
+        sideDot(id, "bottom", p.x + w / 2, p.y + h + off, w);
+        sideDot(id, "left", p.x - off, p.y + h / 2, h);
+      }
       if (it.kind === "text") { handle(id, "l", p.x, p.y + h / 2); handle(id, "r", p.x + w, p.y + h / 2); }
       else if (it.kind !== "stroke") for (const c of ["nw", "ne", "sw", "se"]) handle(id, c, p.x + (c[1] === "e" ? w : 0), p.y + (c[0] === "s" ? h : 0));
       if (it.kind === "table") more?.overlay(id, p, w, h);
-      if (DOTTED.has(it.kind)) {
-        const off = 14;
-        sideDot(id, "top", p.x + w / 2, p.y - off);
-        sideDot(id, "right", p.x + w + off, p.y + h / 2);
-        sideDot(id, "bottom", p.x + w / 2, p.y + h + off);
-        sideDot(id, "left", p.x - off, p.y + h / 2);
-      }
     }
     if (!single) {
       const u = union(ids.map((k) => (item(k).kind === "connector" ? null : boxOf(k))));
@@ -232,8 +233,10 @@ export function initBoardEdit(D) {
     el.style.top = y + "px";
     el.addEventListener("pointerdown", (e) => startResize(e, id, which));
   }
-  function sideDot(id, side, x, y) {
-    const el = mark("wb-dot");
+  // length: the side's, on the screen. What a finger can hit of the dot (whiteboard.css) stays between the corners.
+  function sideDot(id, side, x, y, length) {
+    const el = mark("wb-dot d-" + side);
+    el.style.setProperty("--hit", Math.round(Math.max(14, Math.min(36, length - 12))) + "px");
     el.style.left = x + "px";
     el.style.top = y + "px";
     el.title = "Drag to connect";
@@ -750,11 +753,12 @@ export function initBoardEdit(D) {
     e.stopPropagation();
     e.preventDefault();
     const from = { item: src, side };
-    const skip = new Set([src, DRAFT]);
+    const skip = new Set([src, DRAFT]), touch = e.pointerType === "touch";
     let to = null, moved = false;
     begin(e, {
       hideMarks: true,
       move(ev) {
+        if (!moved && touch && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
         const p = D.toWorld(ev.clientX, ev.clientY);
         moved = true;
         to = endAt(p, skip);
@@ -764,7 +768,13 @@ export function initBoardEdit(D) {
       },
       up() {
         marks.querySelector(".wb-target")?.remove();
-        if (!moved || !to) { D.preview(null); return; }
+        if (!moved || !to) {
+          D.preview(null);
+          // A finger's tap on the dot's wide reach was for the item that shows there, if one does.
+          const under = touch && hitTest(D.toWorld(e.clientX, e.clientY), skip, (it) => it.kind !== "section");
+          if (under) setSel(groupOf(under));
+          return;
+        }
         if (to.item) {
           D.preview(null);
           const id = newId();

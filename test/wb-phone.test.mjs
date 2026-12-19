@@ -64,3 +64,37 @@ test("with a mouse and no keyboard the board doesn't move", () => {
   key("Escape", {}, t);
   assert.equal(view().ty, from);
 });
+
+test("a dot's reach for a finger runs along its side between the corners, and starts outside the item", () => {
+  key("Escape");
+  const tap = (x, y) => { fire(stage, "pointerdown", { ...at(x, y), pointerType: "touch" }); fire(stage, "pointerup", { ...at(x, y), pointerType: "touch" }); };
+  tap(90, 90);
+  const dots = () => document.querySelectorAll(".wb-dot");
+  assert.deepEqual(dots().map((d) => d.className), ["wb-dot d-top", "wb-dot d-right", "wb-dot d-bottom", "wb-dot d-left"]);
+  for (const [z, want] of [[1, 36], [0.2, 24], [0.1, 14]]) {
+    globalThis.openRender.setView(z, 0, 0);
+    assert.deepEqual(dots().map((d) => d.style.getPropertyValue("--hit")), Array(4).fill(`${want}px`), `at ${z}`);
+  }
+  globalThis.openRender.setView(1, 0, 0);
+  // The dot stands 14 px off the item: what is added towards the item stays short of that.
+  const css = fs.readFileSync(new URL("../viewer/whiteboard.css", import.meta.url), "utf8");
+  const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{\n([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+  const px = (side, prop) => Number([...coarse.matchAll(new RegExp(`\\.d-${side}::before \\{[^}]*${prop}: calc\\(50% - (\\d+)px\\)`, "g"))].at(-1)[1]);
+  assert.ok(px("bottom", "top") < 14 && px("right", "left") < 14 && 36 - 24 < 14);
+  assert.match(coarse, /\.wb-ink::before/);
+});
+
+test("a finger's tap beside an item, within a dot's reach, selects what shows there; a drag from it connects", () => {
+  const dot = document.querySelector(".wb-dot.d-bottom"), p = at(310, 610);
+  fire(dot, "pointerdown", { ...p, pointerType: "touch" });
+  fire(stage, "pointermove", { clientX: p.clientX + 3, clientY: p.clientY, pointerType: "touch" });
+  fire(stage, "pointerup", { ...p, pointerType: "touch" });
+  assert.deepEqual(globalThis.openRender.selection, ["b"]);
+  assert.equal(Object.keys(shown().items).length, 3, "and makes nothing");
+  fire(stage, "pointerdown", { ...at(90, 90), pointerType: "touch" }); fire(stage, "pointerup", { ...at(90, 90), pointerType: "touch" });
+  fire(document.querySelector(".wb-dot.d-bottom"), "pointerdown", { ...at(90, 194), pointerType: "touch" });
+  fire(stage, "pointermove", { ...at(390, 690), pointerType: "touch" });
+  fire(stage, "pointerup", { ...at(390, 690), pointerType: "touch" });
+  const c = Object.values(shown().items).find((it) => it.kind === "connector");
+  assert.deepEqual([c.from, c.to], [{ item: "a", side: "bottom" }, { item: "b" }]);
+});
