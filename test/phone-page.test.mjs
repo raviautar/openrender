@@ -174,3 +174,11 @@ test("on a touch screen every field is 16 px, but for words typed on a canvas or
   assert.match(list, /100dvh/);
   assert.match(list, /--kb/);
 });
+
+test("designs, whiteboards and slides all zoom with the wheel by the same sum", () => {
+  for (const f of ["design.js", "whiteboard.js", "slides.js"]) {
+    const src = fs.readFileSync(new URL(`../viewer/${f}`, import.meta.url), "utf8");
+    assert.match(src, /wheelZoom\(e, stage\.clientHeight\)/, f);
+    assert.doesNotMatch(src, /Math\.exp\(-e\.deltaY/, f);
+  }
+});

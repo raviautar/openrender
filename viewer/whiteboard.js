@@ -7,6 +7,7 @@
 // are drawn again only when they change. ?perf shows frames per second.
 
 import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { wheelZoom } from "./view.js";
 import { applyBoardOps, invertBoardOps, normalize, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { initPageList } from "./page-list.js";
 import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
@@ -613,7 +614,7 @@ function bindUi() {
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1;
     const r = stage.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, wheelZoom(e, stage.clientHeight));
     else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
     E?.scrolled?.();
   }, { passive: false });

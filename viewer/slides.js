@@ -8,6 +8,7 @@
 // Presenting is present.js.
 
 import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, invertDeckOps, normalizeDeck, sectionRuns } from "./deck-ops.js";
@@ -325,7 +326,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
       const r = stage.getBoundingClientRect();
-      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.01));
+      zoomAt(e.clientX - r.left, e.clientY - r.top, wheelZoom(e, stage.clientHeight));
     } else if (!S.fit) {
       setView(S.z, S.tx - e.deltaX, S.ty - e.deltaY);
     }
