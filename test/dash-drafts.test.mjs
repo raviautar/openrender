@@ -6,7 +6,8 @@
 //
 // A draft and the dashboard both change, and nobody's work goes: Save brings in only what the draft changed, asks about
 // what changed on both sides, works on drafts from before they kept a base; a draft put aside comes back; a write on an
-// old reading is refused; a batch the disk refuses writes nothing.
+// old reading is refused; a batch the disk refuses writes nothing. The same for the page's own saves: the pencil's words
+// and one change of the look or a source go onto what is there now.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,6 +17,8 @@ import { spawn } from "node:child_process";
 import { startServer, ROOT, collectEvents } from "./helpers.mjs";
 import { openDash, viewerKey } from "../lib/dash.mjs";
 import { saveDraft, startDraft, docNames } from "../viewer/dash-drafts.js";
+import { savePencil, saveOn } from "../viewer/dash-saves.js";
+import { mergeWords, outerOf, pencilEdits } from "../viewer/dash-html.js";
 
 let S, id;
 const api = async (method, p, body) => {
@@ -429,6 +432,84 @@ test("a report from before a restart isn't taken for one on what the agent wrote
     three.report("x", { check: { state: "passed", page: [] }, seq: three.read("x").seq });
     assert.equal((await two.waitReport("x")).fresh, true);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- the page's own saves
+
+const thrower = (b) => async (p, body) => { const r = await b.post(p, body); if (r.status >= 400) throw Object.assign(new Error(r.data.error), { status: r.status, data: r.data }); return r.data; };
+
+test("the pencil: words typed while the agent changed the same element go onto the new page, beside the agent's", async () => {
+  const b = await board("Pencil");
+  const page = `<h1 id="t">Sales</h1>\n<p class="lede">Up 3% on last week, led by <span data-source="runs" data-field="km">12</span> km.</p>\n<p class="lede">Second line here.</p>`;
+  await b.write([file("files/index.html", page)], AGENT);
+  const old = outerOf(page, 1);
+  // the agent rewrites another word of it, gives it a neighbour and moves it down
+  const now = page.replace("last week", "last month").replace("<h1", "<nav>Menu</nav>\n<h1");
+  await b.write([file("files/index.html", now)], AGENT);
+  const edits = [{ n: 1, old, inner: 'Up 4% on last week, led by <oa-el n="2">12</oa-el> km.', at: page.indexOf(old) }];
+  // as it was: refused, and the page then showed the agent's without the person's words
+  assert.equal((await b.post("pencil", { edits })).status, 409);
+  const no = async () => assert.fail("nothing to ask");
+  const { r, kept } = await savePencil({ post: thrower(b), ask: no, copy: no, page, edits });
+  assert.deepEqual(kept, []);
+  assert.equal(r.outers[0].moved, true);
+  assert.equal((await b.get()).files["index.html"], now.replace("Up 3%", "Up 4%"));
+  // typing on in the old page: told apart from what it holds, so the agent's word stays
+  const next = await savePencil({ post: thrower(b), ask: no, copy: no, page, edits: [{ ...edits[0], old: r.outers[0].outer, inner: 'Way up, 4% on last week, led by <oa-el n="2">12</oa-el> km.' }] });
+  assert.ok(next.r);
+  assert.match((await b.get()).files["index.html"], /Way up, 4% on last month, led by <span data-source="runs" data-field="km">12<\/span> km\./);
+});
+
+test("the pencil: the same words changed, the person says whose stay; an element that is gone gives them their words back", async () => {
+  const b = await board("Pencil asks");
+  const page = `<h1 id="t">Sales</h1>\n<p id="l">Up this week.</p>\n<p id="x">Other words.</p>`;
+  await b.write([file("files/index.html", page)], AGENT);
+  const edits = () => [{ n: 0, old: outerOf(page, 0), inner: "My sales" }, { n: 1, old: outerOf(page, 1), inner: "Up a lot &amp; more." }];
+  const now = page.replace("Sales", "Revenue").replace('<p id="l">Up this week.</p>\n', "");
+  await b.write([file("files/index.html", now)], AGENT);
+  const asked = [], copied = [];
+  const run = (yes) => savePencil({ post: thrower(b), ask: async (q) => { asked.push(q); return yes; }, copy: async (t) => { copied.push(t); }, page, edits: edits() });
+  const a = await run(false);
+  assert.equal(a.r, null);
+  assert.deepEqual(a.kept, ["My sales", "Up a lot & more."]);
+  assert.match(asked[0].body, /The page now says: “Revenue”\. You wrote: “My sales”\./);
+  assert.match(asked[1].title, /no longer on the page/);
+  assert.match(asked[1].body, /Up a lot & more\./);
+  assert.equal((await b.get()).files["index.html"], now, "nothing written meanwhile");
+  const c = await run(true);
+  assert.deepEqual(copied, ["Up a lot & more."]);
+  assert.deepEqual(c.kept, ["Up a lot & more."]);
+  assert.equal((await b.get()).files["index.html"], now.replace("Revenue", "My sales"));
+});
+
+test("the pencil: what is told apart, which of two alike elements, and words that only look like code", () => {
+  assert.equal(mergeWords("a b c", "a B c", "a b C"), "a B C");
+  assert.equal(mergeWords("a b c", "a B c", "a b c d"), "a B c d");
+  assert.equal(mergeWords("a b c", "a X c", "a Y c"), null);
+  assert.equal(mergeWords("a b c", "a X c", "a X c"), "a X c");
+  assert.equal(mergeWords("a b c", "a <b>b c</b>", "<i>a b</i> c"), null, "tags that would cross");
+  const page = "<p>One two three</p><p>Same words</p><p>Same words</p>";
+  const put = (now, n, inner) => pencilEdits(now, [{ n, old: outerOf(page, n), inner }], page).text;
+  assert.equal(put(page.replace("One two", "1 two"), 0, "One two 3"), "<p>1 two 3</p><p>Same words</p><p>Same words</p>");
+  assert.throws(() => put("<p>Same words now</p><p>Same words now</p>", 2, "Same words, mine"), (e) => e.lost[0].now === null, "two alike and a paragraph gone: not guessed");
+  assert.equal(put(page, 0, "only one = two, javascript: too"), page.replace("One two three", "only one = two, javascript: too"));
+  assert.throws(() => put(page, 0, '<b onclick="x()">y</b>'), /not scripts/);
+});
+
+test("the look and a source saved from the page: only what the person changed is put on what the agent wrote since", async () => {
+  const b = await board("Look");
+  await b.write([{ op: "set", path: "dash/look", data: { system: { name: "Harbor" }, tweaks: { corners: 4, font: "Serif" } } }], AGENT);
+  const docs = await b.get();
+  await b.write([{ op: "set", path: "dash/look", data: { system: { name: "Harbor" }, tweaks: { corners: 4, textSize: 16 } } }, { op: "update", path: "datasets/runs", data: { title: "All runs", description: "Every run" } }], AGENT);
+  const save = (build) => saveOn({ post: thrower(b), read: b.get, docs, build });
+  await save((d) => [{ op: "set", path: "dash/look", data: { ...d.look, tweaks: { ...d.look.tweaks, corners: 12 } } }]);
+  assert.deepEqual((await b.get()).look, { system: { name: "Harbor" }, tweaks: { corners: 12, textSize: 16 } });
+  await save((d) => [{ op: "set", path: "datasets/runs", data: { ...d.datasets.runs, updated: undefined, source: SRC("mine") } }]);
+  const ds = (await b.get()).datasets.runs;
+  assert.equal(ds.title, "All runs");
+  assert.equal(ds.description, "Every run");
+  assert.equal(ds.source.path, "mine");
+  await assert.rejects(save(() => [{ op: "set", path: "datasets/runs", data: { title: "No source" } }]), /needs a source/);
 });
 
 // ---------- each viewer's own rows

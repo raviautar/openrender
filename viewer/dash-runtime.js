@@ -907,7 +907,7 @@
       case "afterprint": printOff(); break;
       case "embed": embed(m.part); break;
       case "rpc": { const r = rpcs.get(m.id); if (r) { rpcs.delete(m.id); m.ok ? r.resolve(m.result || {}) : r.reject(new Error(m.error || "not saved")); } break; }
-      case "save": saveNow(); break;
+      case "save": saveNow(); post({ t: "saved" }); break;
       case "report": lastReport = ""; settleSoon(); break;
       case "find": {
         const q = String(m.q || "").toLowerCase(), list = [];
