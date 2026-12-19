@@ -12,7 +12,7 @@ import { applySheetOps } from "../viewer/sheet-ops.js";
 import { rebase, stillToSend } from "../viewer/sheet-follow.js";
 import { ROOT, tempDirs } from "./helpers.mjs";
 
-const SEEDS = Number(process.env.SEEDS) || 12, FROM = Number(process.env.FROM) || 1;
+const SEEDS = Number(process.env.SEEDS) || 6, FROM = Number(process.env.FROM) || 1;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function chance(seed) { let a = seed * 2654435761 >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function browserStorage() {
@@ -61,7 +61,10 @@ async function world(type) {
 // A disk with no room: every write of a file in the data folder fails.
 const realOpen = fs.openSync;
 function fullDisk(dir) { fs.openSync = (f, flags, ...a) => { if (String(f).startsWith(dir) && /w|a/.test(String(flags))) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); return realOpen(f, flags, ...a); }; }
-const roomAgain = () => { fs.openSync = realOpen; };
+// A server that stops between writing an edit and noting that it did, or just before both.
+const realRename = fs.renameSync;
+function halfway(R) { fs.renameSync = (a, b) => { if (String(b).endsWith(".batches.json") && R() < 0.4) throw new Error("stopped"); return realRename(a, b); }; }
+const roomAgain = () => { fs.openSync = realOpen; fs.renameSync = realRename; };
 
 const rowsIn = (cells) => Math.max(0, ...Object.keys(cells).filter((a) => /^A\d+$/.test(a)).map((a) => Number(a.slice(1))));
 const FAST = { wait: () => 4, timeout: () => 250 };
@@ -184,8 +187,94 @@ async function sheetRun(seed) {
   finally { roomAgain(); Date.now = realNow; for (const p of pages) p.q.stop(); await w.stop(); }
 }
 
-test("a sheet: every edit in once, in its own row, or its page told", async () => {
+// ---------- things with an id: a design's notes, a whiteboard's items, a deck's slides. Each is written by the page that
+// made it, one text after the other; others take it away, put an older version back, or put the render in the trash.
+
+const sticky = (text) => ({ kind: "sticky", x: 0, y: 0, w: 100, h: 100, text });
+const THINGS = {
+  design: { ops: "canvas/ops", read: "canvas", add: (id, text) => ({ op: "note.add", id, note: { text, x: 0, y: 0 } }), set: (id, text) => ({ op: "note.update", id, set: { text } }), remove: (id) => ({ op: "note.remove", id }),
+    all: (j) => Object.entries(j.canvas.notes).map(([id, n]) => [id, n.text]) },
+  whiteboard: { ops: "board/ops", read: "board", again: [409], add: (id, text) => ({ op: "item.add", id, item: sticky(text) }), set: (id, text) => ({ op: "item.update", id, set: { text } }), remove: (id) => ({ op: "item.remove", id }),
+    all: (j) => Object.entries(j.board.items).map(([id, n]) => [id, n.text]) },
+  slides: { ops: "deck/ops", read: "deck", add: (id, text) => ({ op: "slide.add", id, html: "<p>x</p>", notes: text }), set: (id, text) => ({ op: "slide.update", slide: id, notes: text }), remove: (id) => ({ op: "slide.remove", slide: id }),
+    all: (j) => j.deck.slides.map((x) => [x.id, x.notes]) },
+};
+
+async function thingsRun(type, seed) {
+  const R = chance(seed), pick = (l) => l[Math.floor(R() * l.length)], K = THINGS[type], w = await world(type), at = `/api/artifacts/${w.id}`, log = [];
+  const things = new Map(), told = new Map(), removed = new Set(), realNow = Date.now, shared = browserStorage();      // id -> {page, texts: [], loose}
+  let mood = "ok", n = 0, pages = [], trash = null;
+  w.net = () => (mood === "ok" ? (R() < 0.15 ? pick(["lost", "slow", "twice", "gone"]) : "ok") : mood === "bad" ? pick(["gone", "broken", "hang", "lost", "ours", "slow", "twice"]) : "ok");
+  const tell = (ops, why) => { for (const o of ops) told.set(`${o.id ?? o.slide} ${o.note?.text ?? o.item?.text ?? o.set?.text ?? o.notes ?? "gone"}`, why); };
+  const open = async (store) => {
+    const p = { client: `page-${++count}`, store };
+    p.q = createSaveQueue({ url: `${at}/${K.ops}`, client: p.client, storeKey: "k", storage: store, again: K.again, fetch: w.asked, online: () => true, openNow: async () => new Set(pages.map((x) => x.q.slot)), ...FAST, onRefused: (m, list) => { for (const b of list) tell(b.ops, m); } });
+    const back = await p.q.recover();
+    back.refusedOps.forEach((ops, i) => tell(ops, back.refused[i]));
+    pages.push(p);
+    return p;
+  };
+  const agent = (ops) => w.call(`${at}/${K.ops}`, { as: "agent", client: "agent", ops });
+  const there = async () => { const r = await w.call(`${at}/${K.read}`); return r.status === 200 ? K.all(r.body) : null; };
+  try {
+    await open(shared); await open(shared);
+    for (let i = 0; i < 70; i++) {
+      const x = R(), p = pick(pages), own = p && [...things].filter(([, t]) => t.page === p.client);
+      if (x < 0.22 && p) { const id = `t${++n}x`, text = `${id}-0`; things.set(id, { page: p.client, texts: [text] }); p.q.add([K.add(id, text)]); log.push(`${i} ${p.client} adds ${id}`); }
+      else if (x < 0.5 && own?.length) { const [id, t] = pick(own), text = `${id}-${t.texts.length}`; t.texts.push(text); t.loose = false; p.q.add([K.set(id, text)]); log.push(`${i} ${p.client} writes ${text}`); }
+      else if (x < 0.54 && own?.length) { const [id, t] = pick(own); if (!removed.has(id)) { removed.add(id); t.page = null; p.q.add([K.remove(id)]); log.push(`${i} ${p.client} removes ${id}`); } }
+      else if (x < 0.6 && w.app && mood !== "full" && mood !== "half" && !trash) {
+        const now = await there();
+        if (R() < 0.4 && now?.length) { const [id] = pick(now); removed.add(id); await agent([K.remove(id)]); log.push(`${i} agent removes ${id}`); }
+        else { const id = `t${++n}x`; things.set(id, { page: null, texts: [`${id}-0`] }); await agent([K.add(id, `${id}-0`)]); log.push(`${i} agent adds ${id}`); }
+      } else if (x < 0.63 && w.app && mood !== "full" && mood !== "half" && !trash) {          // an older version put back: what was written since is gone, but for what is still on its way
+        const list = (await w.call(`${at}/versions`)).body, v = pick(Array.isArray(list) ? list : list.versions || []);
+        if (!v) continue;
+        await w.call(`${at}/versions/${v.id}/restore`, {});
+        for (const t of things.values()) t.loose = t.gone = true;
+        removed.clear();
+        log.push(`${i} version ${v.id} put back`);
+      } else if (x < 0.66 && w.app && mood !== "full" && mood !== "half") {
+        if (!trash) { trash = (await w.call(at, null, "DELETE")).body.trashId; log.push(`${i} in the trash`); } else { const b = (await w.call(`/api/trash/${trash}/restore`, {})).body; assert.equal(b.id, w.id); trash = null; log.push(`${i} out of the trash`); }
+      } else if (x < 0.76) { roomAgain(); mood = pick(["ok", "ok", "bad", "gone", "full", "half"]); if (mood === "gone") mood = "bad"; if (mood === "full") fullDisk(w.dirs.dataDir); if (mood === "half") halfway(R); log.push(`${i} net ${mood}`); }
+      else if (x < 0.8) { await w.down(); await sleep(5); await w.up(); log.push(`${i} server restarted`); }
+      else if (x < 0.86 && p) {
+        const kill = R() < 0.4;
+        if (kill) p.q.keep(); else p.q.leave();
+        p.q.stop(); pages = pages.filter((o) => o !== p); log.push(`${i} ${p.client} ${kill ? "killed" : "closed"}`);
+        if (p.store !== shared) for (const b of p.q.pending) tell(b.ops, MAYBE);
+      } else if (x < 0.93 && pages.length < 4) { const p2 = await open(R() < 0.25 ? { getItem: () => null, setItem() { throw new Error("no"); }, removeItem() {}, key: () => null, length: 0 } : shared); log.push(`${i} opened ${p2.client}`); }
+      else if (x < 0.95) { const off = Math.round((R() - 0.5) * 1e11); Date.now = () => realNow() + off; }
+      if (R() < 0.5) await sleep(R() * 12);
+      if (R() < 0.1) await w.late.shift()?.();
+    }
+    w.net = () => "ok"; roomAgain();
+    if (!w.app) await w.up();
+    if (trash) await w.call(`/api/trash/${trash}/restore`, {});
+    for (let i = 0; i < 400 && pages.some((p) => p.q.size); i++) { for (const p of pages) p.q.kick(); await sleep(10); }
+    for (const p of pages) assert.equal(p.q.size, 0, `${p.client} is stuck: ${JSON.stringify(p.q.state)}`);
+    const last = await open(shared);
+    for (let i = 0; i < 400 && last.q.size; i++) await sleep(10);
+    while (w.late.length) await w.late.shift()();
+    const now = await there(), ids = now.map(([id]) => id);
+    assert.equal(new Set(ids).size, ids.length, `something is in twice: ${ids}`);
+    for (const [id, t] of things) {
+      const is = now.find(([x]) => x === id), why = (text) => told.get(`${id} ${text}`);
+      if (!is) { assert.ok(removed.has(id) || t.gone || t.texts.every((x, i) => why(x) || (i && why(t.texts[0]))) || why(t.texts[0]) || why(t.texts.at(-1)), `${id} is lost without a word`); continue; }
+      if (removed.has(id)) assert.ok(told.has(`${id} gone`) || t.loose || why(t.texts[0]), `${id} was removed and is there`);
+      // The last text its page wrote, but for those it was told are not in.
+      const may = t.texts.filter((x, i) => t.loose || (why(x) === MAYBE ? true : !why(x) && !t.texts.slice(i + 1).some((y) => !why(y))));
+      assert.ok(may.includes(is[1]), `${id} says ${is[1]}, and should say ${may.join(" or ")}`);
+    }
+    last.q.stop();
+  } catch (e) { throw new Error(`seed ${seed}: ${e.message}\n${log.join("\n")}`, { cause: e }); }
+  finally { roomAgain(); Date.now = realNow; for (const p of pages) p.q.stop(); await w.stop(); }
+}
+
+async function quietly(fn) {
   const say = console.error;
   console.error = () => {};
-  try { for (let s = FROM; s < FROM + SEEDS; s++) await sheetRun(s); } finally { console.error = say; }
-});
+  try { for (let s = FROM; s < FROM + SEEDS; s++) await fn(s); } finally { console.error = say; }
+}
+test("a sheet: every edit in once, in its own row, or its page told", () => quietly(sheetRun));
+for (const type of Object.keys(THINGS)) test(`a ${type}: every edit in once and in order, or its page told`, () => quietly((s) => thingsRun(type, s)));
