@@ -35,7 +35,7 @@ The user sees your work as a card with your name, what changed, and Undo. Writes
 ## Files out and in
 
 - `export_artifact {id, format}` saves a file to send: HTML, PDF, PowerPoint, Word, Excel and so on. Tell the user what the answer says didn't come along. To look at something yourself, `look_at` is quicker.
-- `import_design {path}` takes a .zip, `import_deck {path}` a PowerPoint file.
+- `import_design {path}` takes a .zip, `import_deck {path}` a PowerPoint file, `import_sheet {path, id?}` an Excel, CSV or TSV file.
 - A picture goes in with `write_file {id, path: "assets/<name>.png", from: "<its path on this computer>"}`; drawn by you, as an `.svg` file of text.
 - Comments, suggestions and the timer have their own tools and can't be written as files.
 

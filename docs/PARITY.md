@@ -153,6 +153,6 @@ browser yet.
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact`, `import_design` and `import_deck`, or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact`, `import_design`, `import_deck` and `import_sheet` (Excel, CSV, TSV), or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies and resolves; nothing sends them to it yet |
 | Everything a person can do | 🟡 no tool or command yet to make or reopen a comment, to list the trash and bring something back, or to put an Excel or CSV file into a sheet (the HTTP API does all of these). The CLI alone also can't change the design system of a design or deck that is there, or run a dashboard's source. Code and dashboards can't be saved as a file by `export_artifact` |

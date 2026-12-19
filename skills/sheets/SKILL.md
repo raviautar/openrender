@@ -1,6 +1,6 @@
 ---
 name: sheets
-description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, spreadsheet, budget, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV export.
+description: Build and change spreadsheets in OpenRender while the user edits the same sheet. Use for a sheet, spreadsheet, budget, tracker, model with formulas, chart or pivot table, comments on a cell, or an Excel or CSV file in or out.
 ---
 
 # Sheets in OpenRender
@@ -21,6 +21,12 @@ Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells
 - The answer shows the cells as they are now, and any cell elsewhere your write gave an error. Fix those before you go on.
 
 Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, not 1,240, so it stays right when the user changes a value.
+
+A file the user has goes in whole, not typed over: `import_sheet {path}` makes a sheet from an Excel, CSV or TSV file, with `id` it adds tabs to that one (`sheet` fills an empty tab). A CSV is read as typed, so 007 becomes 7: `text: true` keeps it. Tell the user what the answer says didn't come in.
+
+## Protected cells
+
+`get_sheet` lists them. The user locked them so nobody changes them by mistake: a write that touches one, or takes protection off, is refused with the cells named. Work around them, or ask; `over: true` only when the user said so.
 
 ## Formulas
 
@@ -52,19 +58,19 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `rows.resize`, `cols.resize`, `rows.hide`, `cols.hide` | `at`, `count?`, `size` or `hidden` |
 | `cells.clear` | `range`, `what?`: all, contents or formats |
 | `cells.fill` | `from`, `to`: the fill handle, a series (numbers, dates, weekdays, months, "Item 1") or copies, formulas moving |
-| `cells.copy` | `from`, `to`, `fromSheet?`, `cut?`: formulas move with the block; after a cut, references to the cut cells follow them |
+| `cells.copy` | `from`, `to`, `fromSheet?`, `cut?`: formulas move with the block; after a cut, references to the cut cells follow them; `values: true` copies what they show, without formulas |
 | `sheet.add`, `sheet.rename`, `sheet.move`, `sheet.duplicate`, `sheet.hide`, `sheet.protect`, `sheet.delete` | `name`, `sheet`, `to`, `hidden`, `on` |
 | `freeze` | `rows?`, `cols?`. A long title in a frozen column is cut at its edge: freeze only rows, or wrap it. |
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
-| `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`. Last rows that add up the rows above (a total) stay at the bottom. |
+| `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`: true keeps the first row of a range on top (done by itself over numbers or dates; the answer says). Last rows that add up the rows above (a total) stay at the bottom. |
 | `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`; `query` shows rows holding a text |
 | `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`; `chart` for the others |
 | `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
 | `pivot.update` | `sheet`, `at?` (A1), and any of `from`, `rows`, `cols`, `values`, `filters`; what is left out stays |
 | `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"` |
 | `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale"}` or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?}`; `id` |
-| `protect.range` | `range`, `on` |
+| `protect.range` | `range`, `on` (false also for a part of a protected range) |
 | `book.update` | `locale?` (en-US, en-GB, nl-NL, de-DE or fr-FR), `timeZone?` (like Europe/Amsterdam; TODAY and NOW follow it) |
 
 A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` holds the names and labels too, may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`). Series in rows work as well: the header row and the rows you want (`A3:M3,A7:M7,A12:M12`). The answer says what the chart plots; check that it's what you meant.
