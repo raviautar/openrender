@@ -12,6 +12,7 @@ import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
+import { fetchExport } from "./doc-send.js";
 import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
@@ -1354,7 +1355,7 @@ export function initDocSide(ctx) {
         await ctx.flush?.();
         const busy = toast(f === "pdf" ? "Printing the PDF…" : "Exporting…", { ms: 60000 });
         try {
-          const res = await fetch(`${base}/export?format=${f}${all ? "" : `&tab=${enc(ctx.tab())}`}`);
+          const res = await fetchExport(base, f, all ? null : ctx.tab());
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
           const cd = res.headers.get("content-disposition") || "";
           const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);

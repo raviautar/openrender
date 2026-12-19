@@ -12,6 +12,8 @@ import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 import { writePng } from "../lib/png.mjs";
 import { openZip, zip } from "../lib/zip.mjs";
+import { parseDoc } from "../viewer/doc-md.js";
+import { isArt } from "../viewer/doc-art.js";
 
 const MARK = "ZEBRAQUILT", HEX = "ab".repeat(16), KINDS = ["doc", "design", "whiteboard", "slides", "sheet", "data", "design-system"];
 const good = (r, what = "") => { assert.ok(r.status < 300, `${what}: ${r.status} ${String(r.text).slice(0, 300)}`); return r.json; };
@@ -548,4 +550,106 @@ test("to leave his folder with the other names a row of his holds: files, blobs,
   assert.deepEqual(walk(h.people.get("ann").dataDir), was);
   assert.ok(!was.some((f) => fs.readFileSync(f).includes("PLANTED")));
   w.apart();
+});
+
+test("to start on her design system, read its name, or make it his default", async (t) => {
+  const w = world(t), sys = await w.hers("design-system"), own = await w.make(w.bob, "design-system", "Bob's"), hex = (s) => Buffer.from(s, "latin1").toString("hex");
+  good(await w.ann.call("PUT", "/api/defaults", { designSystem: sys }));
+  await w.everyWay(sys, async (h, when) => {
+    good(await w.bob.call("PUT", "/api/defaults", { designSystem: own }, h));
+    for (const id of [sys, `../ann/${sys}`, `%2e%2e/${sys}`, `${sys}/`, `${sys}\0`, hex(sys).slice(0, 64), hex(`../../ann/${sys}`), "x".repeat(5000), "__proto__", "constructor", [sys], { id: sys }, 1, true, ""]) {
+      const what = `${when} ${JSON.stringify(id).slice(0, 60)}`;
+      w.safe(await w.bob.call("PUT", "/api/defaults", { designSystem: id }, h), 400, what);
+      if (id) for (const type of ["design", "slides"]) w.safe(await w.bob.call("POST", "/api/artifacts", { type, designSystem: id }, h), 400, `${what}: a new ${type}`);
+    }
+    for (const body of [null, "x", [], JSON.parse('{"__proto__":{"designSystem":"x"}}')]) w.safe(await w.bob.call("PUT", "/api/defaults", body, h), 400, "no system named");
+    assert.equal(good(await w.bob.call("GET", "/api/defaults", null, h)).designSystem.id, own, "his own stays");
+    w.safe(await ask(h, NOBODY, "GET", "/api/defaults"), 401, "signed out");
+    w.safe(await ask(h, NOBODY, "PUT", "/api/defaults", { designSystem: sys }), 401, "signed out");
+  });
+  // Written by hand into his own folder, which he may; and into hers, which he may not.
+  const box = w.bob.ctx.supabase.storage.from("render-assets"), name = (id) => `${Date.now() + 9e6}-00000000-${hex(id)}`;
+  assert.ok((await box.upload(`ann/.defaults/system/${name(own)}`, Buffer.from("1"))).error);
+  for (const id of [sys, `../ann/${sys}`, `ann/${sys}`]) {
+    await box.remove([...w.db.files.keys()].filter((f) => f.startsWith("bob/.defaults/")));
+    assert.equal((await box.upload(`bob/.defaults/system/${name(id)}`, Buffer.from("1"))).error, null);
+    for (const h of [w.first, w.host()]) for (const who of [w.bob.ctx, w.pass]) {
+      const r = await ask(h, who, "GET", "/api/defaults");
+      w.safe(r, 200, "his folder names hers");
+      assert.equal(r.json.designSystem, null);
+      if (who === w.bob.ctx) assert.equal(good(await w.bob.call("POST", "/api/artifacts", { type: "design" }, h)).designSystem, undefined);
+    }
+  }
+  assert.equal(good(await w.ann.call("GET", "/api/defaults", null, w.host())).designSystem.id, sys, "hers is as she set it");
+  w.apart();
+});
+
+test("to have his default land on her, or hers on him, when both set theirs many times at once on two instances", async (t) => {
+  const w = world(t), hosts = [w.host(), w.host()], mine = {}, two = [["ann", w.ann], ["bob", w.bob]];
+  for (const [k, p] of two) mine[k] = [await w.make(p, "design-system", `${k} 1`), await w.make(p, "design-system", `${k} 2`)];
+  let n = 0;
+  w.db.H.wait = async (i) => { if (i.op === "list" || i.op === "upload") await new Promise((r) => setTimeout(r, (n++ * 7) % 5)); };
+  await Promise.all(Array.from({ length: 24 }, async (_, i) => { const [k, p] = two[i % 2]; good(await p.call("PUT", "/api/defaults", { designSystem: mine[k][(i >> 1) % 2] }, hosts[(i >> 2) % 2])); }));
+  for (const [k, p] of two) {
+    const seen = await Promise.all([...hosts, w.host()].map(async (h) => good(await p.call("GET", "/api/defaults", null, h)).designSystem?.id));
+    assert.ok(mine[k].includes(seen[0]), k);
+    assert.equal(new Set(seen).size, 1, "every instance says the same");
+  }
+});
+
+test("to put a drawing of his into her files, or see hers in his: the same diagram, the same instance, the same moment", async (t) => {
+  const w = world(t), h = w.host(), doc = {}, text = parseDoc(ART).find((x) => isArt(x) && x.type === "diagram").text, people = [["ann", w.ann, "bob"], ["bob", w.bob, "ann"]];
+  for (const [k, p] of people) { doc[k] = await w.make(p, "doc", "Plan", h); await w.put(p, doc[k], { "doc/t1.md": ART }); }
+  // A picture whose own bytes say whose it is.
+  const pic = (who) => { const b = png(), say = Buffer.from(`${who}DREW`); return [{ code: CODE, svg: svg(say), w: 200, h: 100 }, { text, png: Buffer.concat([b.subarray(0, -12), Buffer.from([0, 0, 0, say.length]), Buffer.from("tEXt"), say, Buffer.alloc(4), b.subarray(-12)]).toString("base64"), w: 200, h: 100 }]; };
+  for (let i = 0; i < 3; i++) await Promise.all(people.flatMap(([k, p, other]) => ["html", "docx"].map(async (f) => {
+    const url = `/api/artifacts/${doc[k]}/doc/export?format=${f}`, [sent, bare] = await Promise.all([p.call("POST", url, { pictures: pic(k) }, h), p.call("GET", url, null, h)]);
+    assert.equal(sent.status, 200);
+    assert.ok(holds(sent.all, `${k}DREW`), `${k} ${f} has the drawing sent with it`);
+    assert.ok(!holds(sent.all, `${other}DREW`), `${k} ${f} has ${other}'s`);
+    for (const x of [k, other]) assert.ok(!holds(bare.all, `${x}DREW`), "nothing is kept for a request without");
+  })));
+  const turn = (p, k, pictures) => p.call("POST", `/api/artifacts/${doc[k]}/turn-into`, { to: "slides", pictures }, h);
+  const made = await Promise.all(people.map(([k, p]) => turn(p, k, pic(k))));
+  for (const [i, [k, p, other]] of people.entries()) {
+    const row = JSON.stringify(w.row(good(made[i]).id));
+    assert.ok(row.includes(`${k}DREW`) && !row.includes(`${other}DREW`));
+    assert.ok(!JSON.stringify(w.row(good(await turn(p, k)).id)).includes("DREW"));
+    assert.ok(!JSON.stringify(w.row(doc[k])).includes("DREW"));
+  }
+});
+
+test("to run a script, read a file or stop the instance with the pictures he sends", async (t) => {
+  const w = world(t), id = await w.make(w.bob, "doc", "Plan"), hers = await w.hers("doc");
+  await w.put(w.bob, id, { "doc/t1.md": ART });
+  const html = (pictures) => w.bob.call("POST", `/api/artifacts/${id}/doc/export?format=html`, { pictures });
+  const evil = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" onload="alert(1)"><script>alert(2)</script><image x:href="/a/${hers}/files/assets/${HEX}.png"/><image href="file:///etc/passwd"/><foreignObject><iframe src="/a/${hers}"/></foreignObject></svg>`;
+  const out = await html([{ code: CODE, svg: evil, w: 10, h: 10 }]);
+  w.safe(out, 200, "html");
+  assert.doesNotMatch(out.text, /<script>alert|onload="alert|root:.*:0:0/);
+  const deck = good(await w.bob.call("POST", `/api/artifacts/${id}/turn-into`, { to: "slides", pictures: [{ code: CODE, svg: evil, w: 10, h: 10 }] })).id;
+  const shown = await w.bob.call("GET", `/a/${deck}/files/${Object.keys(w.row(deck).content.files).find((f) => /^assets\/diagram-/.test(f))}`);
+  assert.equal(shown.status, 200);
+  assert.match(shown.headers["content-security-policy"], /^sandbox(?!.*allow-same-origin)/, "opened by itself it has no origin to act as");
+  const many = (n, svgOf) => Array.from({ length: n }, (_, i) => ({ code: CODE, svg: svgOf(i), w: 10, h: 10 })), one = (more) => [{ code: CODE, svg: svg("STRAY"), w: 10, h: 10, ...more }];
+  const odd = ["__proto__", "constructor", "toString", "hasOwnProperty"].flatMap((code) => [{ code, svg: svg("STRAY"), w: 1, h: 1 }, { text: code, png: png().toString("base64"), w: 1, h: 1 }]);
+  for (const p of [odd, { length: 5, 0: one()[0] }, "x".repeat(1000), [[[]]], many(61, (i) => (i < 60 ? "no" : svg("STRAY"))), many(1, () => svg("STRAY" + "y".repeat(4 << 20))), one({ w: "10" }), one({ w: -1 }), one({ code: [CODE] })]) {
+    const r = await html(p);
+    assert.equal(r.status, 200, JSON.stringify(p).slice(0, 80));
+    assert.ok(!r.text.includes("STRAY"), JSON.stringify(p).slice(0, 80));
+  }
+  await w.put(w.bob, id, { "doc/t1.md": "# P\n\n```mermaid\n__proto__\n```\n\n```mermaid\nconstructor\n```\n" });
+  w.safe(await html([{ code: "__proto__", svg: svg("OWN"), w: 1, h: 1 }]), 200, "__proto__");
+  assert.equal({}.svg, undefined);
+  assert.ok((await html(many(1, () => "x".repeat(80 << 20)))).status >= 400, "too much at once is refused");
+  assert.equal((await w.bob.call("GET", `/api/artifacts/${id}`)).status, 200, "and the instance goes on");
+  w.apart();
+});
+
+test("to find her picture in the bucket after she deleted the render for good, as it was still being saved", async (t) => {
+  const w = world(t), h = w.host(), id = await w.hers("doc", h);
+  const late = await held(w, (i) => i.op === "upload" && i.p.startsWith(`ann/${id}/`), () => w.ann.call("PUT", `/api/artifacts/${id}/files/assets/${"cd".repeat(16)}.png`, marked(), h), () => w.host().purge(w.ann.ctx.supabase, w.ann.ctx.user, id));
+  assert.equal(late.status, 404);
+  assert.equal(w.row(id), undefined);
+  assert.deepEqual([...w.db.files.keys()].filter((f) => f.startsWith(`ann/${id}/`)), [], "deleted for good, and a picture of it is in the bucket");
 });

@@ -30,13 +30,16 @@ const nextConfig: NextConfig = {
   images: { formats: ["image/avif", "image/webp"] },
   // The viewer's files (copied into public/viewer at build) load in boards and frames of any origin, as the laptop
   // server sends them.
-  // What runs a browser goes to its own function (app/api/browser): PNG exports, board pictures, a doc as PDF.
+  // What runs a browser goes to its own function (app/api/browser): PNG exports, board pictures, a doc as a file.
   async rewrites() {
     return {
       beforeFiles: [
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "pdf" }], destination: "/api/browser/:id/doc/export" },
+        // Word and HTML from a link alone: a doc's diagrams need drawing. A page that sent them drawn says here=1
+        // (viewer/doc-send.js) and stays in the light function.
+        { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "(?:docx|html)" }], missing: [{ type: "query", key: "here" }], destination: "/api/browser/:id/doc/export" },
       ],
       afterFiles: [],
       fallback: [],

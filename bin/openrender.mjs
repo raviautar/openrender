@@ -222,6 +222,7 @@ async function callOnce(method, p, body, { raw = false, type, file = false } = {
   if (!res.ok) {
     let data = null, msg = `${res.status} ${res.statusText}`;
     try { data = await res.json(); if (data.error) msg = data.error; } catch {}
+    if (res.status === 413 && !data?.error) msg = "that is more than the server takes at once (about 4 MB on the hosted site)";
     throw Object.assign(new CliError(msg), { status: res.status, data });
   }
   if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
