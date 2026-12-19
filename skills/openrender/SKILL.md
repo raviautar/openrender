@@ -30,6 +30,7 @@ The user sees your work as a card with your name, what changed, and Undo. Writes
 
 - Got it wrong, or the user says undo that: `undo_change {id}` takes back your last change and keeps everything done since; `writes: 1` takes back only your very last write of it, `only: ["Home"]` only what it did to that board (note, item, slide). `list_changes {id}` shows them (without `id`: all you did in the last day), `{change}` one with its text before and after.
 - When the user edited the same place since, nothing is undone and you get the list: ask, then call again with `overlaps`.
+- When your last write was a suggestion or a draft, `undo_change` undoes nothing and says how that is taken back.
 - Don't undo by writing the old text back, or with `restore_version`: both lose what came after. `restore_version {id, version}` (from `list_versions`) is for when the user asks for an earlier version.
 
 ## Files out and in
@@ -37,7 +38,7 @@ The user sees your work as a card with your name, what changed, and Undo. Writes
 - `export_artifact {id, format}` saves a file to send: HTML, PDF, PowerPoint, Word, Excel and so on. Tell the user what the answer says didn't come along. To look at something yourself, `look_at` is quicker.
 - `import_design {path}` takes a .zip, `import_deck {path}` a PowerPoint file.
 - A picture goes in with `write_file {id, path: "assets/<name>.png", from: "<its path on this computer>"}`; drawn by you, as an `.svg` file of text.
-- Comments, suggestions and the timer have their own tools and can't be written as files.
+- Comments, suggestions (`suggest_doc`, `answer_suggestion`) and a whiteboard's timer (`whiteboard_ops {timer}`) have their own tools and can't be written as files.
 
 ## Turn one into another
 

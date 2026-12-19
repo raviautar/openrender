@@ -18,7 +18,7 @@
 //              an end is {item, side?} (side: top, right, bottom, left; the nearest when left out) or {x, y}
 //   stroke     {x, y, w, h, d, tool?: pen | marker | highlighter, color?, width?}    d is relative to (x, y)
 //   sticker    {x, y, size?, name, initial?}
-//   image      {x, y, w, h, src}       src: an asset path in the artifact (assets/<name>) or an http(s) URL
+//   image      {x, y, w, h, src, alt?}       src: an asset path in the artifact (assets/<name>) or an http(s) URL
 //   video      {x, y, w, h, src, poster?}   src and poster as an image's src; it plays in place
 //   table      {x, y, w, h, rows, cols?, size?, fills?, heat?, header?}   rows: [[cell, ...], ...] short words; the
 //              first row is bold unless header is false; fills {"r,c": fill}; heat: the columns that show a heat map;

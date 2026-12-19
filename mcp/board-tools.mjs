@@ -57,7 +57,7 @@ stroke: d (SVG path from x, y), tool, color, width
 pagecard: target, the page id it opens
 Stickies, texts and shapes also take bold, italic, underline, align, list and link (an address). Words can mention a page: @Page name (page <id>).
 Colours: yellow, orange, pink, green, blue, purple, grey, white for fill (transparent too); ink, terracotta, blue, green, purple for color; any CSS name (red) or #hex for both.
-Without x, y an item is placed for you, clear of what is there; with section (an id or a ref) inside that section. ref names an item within this call, for connectors and section.`;
+Without x, y an item is placed clear of what is there; with section (an id or a ref) inside that section. ref names an item within this call, for connectors and section.`;
 
 export const BOARD_TOOLS = [
   {
@@ -278,12 +278,13 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
   // (moved: ids); a section drawn or resized (sections: ids) takes in what lies wholly inside, and lets go what doesn't.
   // Ops and a note for each; said: ids whose section was given outright.
   function joined(b, { moved = [], sections = [] }, notes, said = new Set()) {
-    const ops = [], now = { ...b, items: Object.assign(Object.create(null), b.items) };
+    const ops = [], now = { ...b, items: Object.assign(Object.create(null), b.items) }, into = new Map(), out = new Map();
     const put = (k, sec) => {
       const was = now.items[k].parent;
       now.items[k] = { ...now.items[k], parent: sec || undefined };
       ops.push({ op: "item.update", id: k, set: { parent: sec || null } });
-      notes.push(sec ? `${k} is in section ${sec} now${was ? `, not in ${was} any more` : ""}` : `${k} lies outside section ${was}, so it isn't in it any more`);
+      const m = sec ? into : out, at = sec || was;
+      if (m.has(at)) m.get(at).push(k); else m.set(at, [k]);
     };
     const free = (k) => { const it = now.items[k]; return it && it.kind !== "connector" && !it.locked && !said.has(k); };
     for (const k of moved) {
@@ -303,6 +304,9 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         else if (!inside && now.items[k].parent === s && !reads(now, k, s)) put(k, null);
       }
     }
+    const names = (ks) => `${ks.slice(0, 12).join(", ")}${ks.length > 12 ? ` and ${ks.length - 12} more` : ""} ${ks.length === 1 ? "is" : "are"}`;
+    for (const [s, ks] of into) notes.push(`${names(ks)} in section ${s} now, for it lies round ${ks.length === 1 ? "it" : "them"}`);
+    for (const [s, ks] of out) notes.push(`${names(ks)} not in section ${s} any more: ${ks.length === 1 ? "it lies" : "they lie"} outside it`);
     return ops;
   }
   // Whether a text's middle is in this section: how far its words reach is a guess here, so it isn't thrown out over an edge.
