@@ -4,7 +4,7 @@
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
 //   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
-//                              groups: [group], views: [view]}
+//                              groups: [group], views: [view], sources: [source]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
 //                             e.g. "0.00%", "$#,##0.00", "yyyy-mm-dd", "@" for plain text), s (style: b, i, u, st, al, va,
 //                             color, fill, size, wrap, bt, bb, bl, br), type ("checkbox", "dropdown", "date", "person"),
@@ -19,6 +19,9 @@
 //   a group                   {id, range: "3:7" | "B:D", closed?: true}   rows or columns that fold; one inside another is a level deeper
 //   a view                    {id, name, tables: {<table id>: {filters?: {B: as a table's}, query?, sort?: [{col: "B", desc?}]}}}
 //                             a saved way to look at the sheet's tables; who opens it sees it alone
+//   a source                  {id, range, kind: "url" | "file", url? | name?, format?, at: when it was last read, rows, cols}   the range
+//                             fills from a web address or a file, its first row the columns' names; read again on asking
+//                             (lib/sheets.mjs pull()), never by itself
 //   a conditional format      {id, range, rule: {kind: "scale", min?, max?} | {kind: "gt"|"lt"|"between"|"contains"|"eq",
 //                             value, value2?, fill?, color?}}
 //
@@ -65,6 +68,13 @@
 //   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
+//   source.add {sheet, at, kind, url | name, format?, values: [[...]], raw?, time?, over?, id?}   fills the cells from at on, and
+//                                                  remembers where they came from; source.fill {sheet, source, values, raw?,
+//                                                  time?, over?, url?, name?, format?} puts in what it says now. Text is read as
+//                                                  typed unless raw, but is never a formula; the cells' formats stay. Cells
+//                                                  outside its range that hold something are refused, unless over: true; rows
+//                                                  it no longer has are emptied, a table on just its range goes along.
+//                                                  source.update {sheet, source, url?}, source.remove {sheet, source}: the cells stay
 //   name.set {name, ref} (cells, or a formula: "=LAMBDA(x,x*1.21)" is then =Name(5)), name.remove {name}; cf.add {sheet, range, rule, id?}, cf.remove {sheet, id}
 //   protect.range {sheet, range, on}; book.update {locale?, timeZone?}
 //   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?}], cols?: [field], values: [{field, by,
@@ -102,7 +112,7 @@ const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
 
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
-export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [], groups: [], views: [] }; }
+export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [], groups: [], views: [], sources: [] }; }
 
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
@@ -126,7 +136,7 @@ export function normalizeSheet(s) {
   // one whose range can't be read is nowhere on the sheet
   const place = { merges: (x) => typeof x === "string" && x, tables: (x) => x.range, cf: (x) => x.rule && x.range, protectedRanges: (x) => typeof x === "string" && x };
   for (const [k, at] of Object.entries(place)) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => x && parseRange(at(x)));
-  for (const k of ["groups", "views"]) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => typeof x?.id === "string" && !wrongPart(k, x.id, x));
+  for (const k of ["groups", "views", "sources"]) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => typeof x?.id === "string" && !wrongPart(k, x.id, x));
   if (Array.isArray(s.charts)) out.charts = s.charts.filter((x) => x && typeof x === "object").map(cleanChart);
   return out;
 }
@@ -156,6 +166,7 @@ function wrongPart(kind, k, x) {
       if (!text(x.name) || !text(x.query)) return "a table's name and query are text";
       return x.filters == null || (obj(x.filters) && Object.values(x.filters).every((f) => obj(f) && (f.values == null || Array.isArray(f.values)))) ? null : "a table's filters are {<column>: {values: [...]}}";
     case "groups": return obj(x) && axisOf(x.range) ? null : "a group has a range like 3:7 or B:D";
+    case "sources": return obj(x) && range(x.range) && ((x.kind === "url" && typeof x.url === "string") || (x.kind === "file" && typeof x.name === "string")) && text(x.format) && text(x.at) && num(x.rows) && num(x.cols) ? null : "a source has a range, and a kind: url with its url, or file with its name";
     case "views":
       if (!obj(x) || typeof x.name !== "string" || !obj(x.tables)) return "a view has a name and tables: {<table>: {filters?, query?, sort?}}";
       return Object.values(x.tables).every((t) => obj(t) && text(t.query) && (t.filters == null || (obj(t.filters) && Object.entries(t.filters).every(([c, f]) => isCol(c) && obj(f) && (f.values == null || Array.isArray(f.values)))))
@@ -175,7 +186,7 @@ export function sheetText(s) {
   const keys = Object.keys(s.cells || {}).sort((a, b) => { const x = parseAddr(a), y = parseAddr(b); return x.r - y.r || x.c - y.c; });
   keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
   lines.push("  },");
-  const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views"].filter((k) => s[k]?.length)];
+  const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views", "sources"].filter((k) => s[k]?.length)];
   rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
   lines.push("}");
   return lines.join("\n") + "\n";
@@ -498,6 +509,7 @@ function shiftSheet(model, sid, axis, at, count, R, to = null, back = false) {
   if (S.views) S.views = S.views.map((v) => shiftView(v, { axis, at, count, to }));
   if (S.mine) S.mine = shiftView(S.mine, { axis, at, count, to });
   S.tables = (S.tables || []).map((t) => shiftTable(t, axis, at, count, to)).filter(Boolean);
+  if (S.sources) S.sources = S.sources.map((x) => ({ ...x, range: shiftRangeText(x.range, axis, at, count, to) })).filter((x) => x.range);
   if (S.groups) S.groups = S.groups.map((g) => ({ ...g, range: axisOf(g.range) === axis ? shiftRangeText(g.range, axis, at, count, to) : g.range })).filter((g) => g.range);
   S.charts = (S.charts || []).map((ch) => {
     const out = { ...ch };
@@ -677,6 +689,7 @@ function carryOp(move, op, names) {
       if (part.protectedRanges) out.protectedRanges = rekey(part.protectedRanges, range);
       if (part.tables) out.tables = each(part.tables, (t) => shiftTable(t, axis, at, count, to));
       if (part.views) out.views = each(part.views, (v) => shiftView(v, move));
+      if (part.sources) out.sources = each(part.sources, (x) => { const r = range(x.range); return r ? { ...x, range: r } : null; });
       if (part.groups) out.groups = each(part.groups, (g) => { const r = axisOf(g.range) === axis ? range(g.range) : g.range; return r ? { ...g, range: r } : null; });
       if (part.cf) out.cf = each(part.cf, (x) => { const r = range(x.range); return r ? { ...x, range: r } : null; });
       if (out.charts) out.charts = each(out.charts, (ch) => { const p = parseAddr(ch.at || "A1"); p[k] = index(p[k]) ?? at; return { ...ch, at: addr(p.r, p.c) }; });
@@ -1224,7 +1237,7 @@ const OPS = {
     delete data.mine;
     const own = (x) => `${x}-${id}`.slice(0, 40);
     for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
-    for (const t of data.tables || []) t.id = own(t.id);
+    for (const t of [...(data.tables || []), ...(data.sources || [])]) t.id = own(t.id);
     return OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id }, R);
   },
   "sheet.hide"(model, op, R) {
@@ -1330,6 +1343,30 @@ const OPS = {
     if (r1 > g.r2) return;
     const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
     orderRows(model, s.id, upTo(r1, g.r2), upTo(g.c1, g.c2), sortedRows(upTo(r1, g.r2), keys, (r, c) => value(s.id, r, c)).map((r) => r - r1), R);
+  },
+
+  "source.add"(model, op, R) {
+    const s = sheetOf(model, op.sheet), p = addrOf(op.at), id = op.id && /^[A-Za-z0-9_-]{1,40}$/.test(op.id) ? op.id : rid("i"), list = model.sheets[s.id].sources || [];
+    if (list.some((x) => x.id === id)) fail(`there is a source ${id} already`);
+    if (list.length >= 50) fail("a sheet has at most 50 ranges that fill from somewhere");
+    fillOp(model, s, op, { id, range: addr(p.r, p.c), ...originOf(op, {}) }, R);
+    return { id, range: model.sheets[s.id].sources.at(-1).range };
+  },
+  "source.fill"(model, op, R) {
+    const { s, x } = sourceOp(model, op);
+    fillOp(model, s, op, { ...x, ...originOf(op, x) }, R, x);
+    return { id: x.id, range: model.sheets[s.id].sources.find((y) => y.id === x.id).range };
+  },
+  "source.update"(model, op, R) {
+    const { s, S, x } = sourceOp(model, op), next = { ...x, ...originOf(op, x) };
+    R.meta(s.id);
+    S.sources = S.sources.map((y) => (y === x ? next : y));
+    return { id: x.id };
+  },
+  "source.remove"(model, op, R) {
+    const { s, S, x } = sourceOp(model, op);
+    R.meta(s.id);
+    S.sources = S.sources.filter((y) => y !== x);
   },
 
   "view.add"(model, op, R) {
@@ -1781,6 +1818,63 @@ function filterFrom(op) {
   }
   return f;
 }
+// ---------- ranges that fill from a web address or a file
+
+function sourceOp(model, op) {
+  const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.sources || [];
+  const x = list.find((y) => y.id === op.source || y.range === op.source) || (op.source == null && list.length === 1 ? list[0] : null);
+  if (!x) fail(`no source ${JSON.stringify(op.source)}; the ranges that fill from somewhere are ${list.map((y) => `${y.id} (${y.range})`).join(", ") || "none"}`);
+  return { s, S, x };
+}
+function originOf(op, was) {
+  const kind = op.kind ?? (op.url != null ? "url" : op.name != null ? "file" : was.kind), out = { kind };
+  if (kind === "url") {
+    const url = String(op.url ?? was.url ?? "").trim();
+    if (!/^https?:\/\/[^\s/?#]+/i.test(url) || url.length > 4000) fail("url is a web address that starts with http:// or https://");
+    if (/^https?:\/\/[^/?#]*@/i.test(url)) fail("leave the name and password out of the address: everyone who can open the sheet would see them");
+    out.url = url;
+  } else if (kind === "file") { out.name = String(op.name ?? was.name ?? "").trim().slice(0, 200); if (!out.name) fail("name is the file's name"); } else fail("kind is url or file");
+  const format = op.format ?? (op.kind || op.url || op.name ? null : was.format);
+  if (format) { if (!["csv", "tsv", "json"].includes(format)) fail("format is csv, tsv or json"); out.format = format; }
+  return out;
+}
+// What a fill of these values needs outside the range it has: the cells there that hold something. g: the range it has.
+export function fillOver(sheet, values, g) {
+  const W = values.reduce((n, r) => Math.max(n, r.length), 1), to = { r1: g.r1, c1: g.c1, r2: g.r1 + Math.max(1, values.length) - 1, c2: g.c1 + W - 1 }, hit = [];
+  if (to.r2 > g.r2 || to.c2 > g.c2) for (const [a, cell] of Object.entries(sheet.cells)) { if (!hasContent(cell)) continue; const p = parseAddr(a); if (inRange(to, p.r, p.c) && !inRange(g, p.r, p.c)) hit.push(a); }
+  return { to, hit };
+}
+// Whether rows or columns were put in between what a source filled: they would be written over too.
+export function sourceGrew(x) { const g = parseRange(x.range); return g.c2 - g.c1 + 1 > (x.cols ?? Infinity) || g.r2 - g.r1 > Math.max(x.rows ?? Infinity, 0); }
+function asText(old, v) { const { f, ...rest } = old || {}; return { ...rest, v }; }
+// was: the source as it is, when it was filled before.
+function fillOp(model, s, op, x, R, was = null) {
+  const S = model.sheets[s.id], values = op.values;
+  if (!Array.isArray(values) || !values.length || !values.every(Array.isArray)) fail("values is a list of rows, the columns' names first");
+  if (values.length * values.reduce((n, r) => Math.max(n, r.length), 0) > 500000) fail("at most 500,000 cells at once");
+  if (op.time != null && Number.isNaN(Date.parse(op.time))) fail("time is when it was read, like 2026-12-19T10:00:00Z");
+  // a new one has no cell of its own yet: what stands where it starts counts too
+  const g = parseRange(x.range), own = was ? g : { ...g, r2: g.r1 - 1 }, { to, hit } = fillOver(S, values, own);
+  if (to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) fail("that runs off the sheet");
+  if (hit.length && !op.over) fail(`${hit.length === 1 ? `cell ${hit[0]} holds` : `${hit.length} cells (${hit.slice(0, 6).join(", ")}${hit.length > 6 ? "..." : ""}) hold`} something where this would go; add over: true to write over ${hit.length === 1 ? "it" : "them"}`);
+  if (was && !op.over && sourceGrew(was)) fail(`rows or columns were added inside ${was.range} since it was filled, and filling it again would write over them; add over: true to do that`);
+  for (const y of S.sources || []) if (y.id !== x.id) { const h = parseRange(y.range); if (h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1) fail(`it would run into ${y.range}, which fills from ${y.url || y.name}`); }
+  const merge = (S.merges || []).find((m) => { const h = parseRange(m); return h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; });
+  if (merge) fail(`the merged cells ${merge} are in the way; unmerge them first`);
+  forRange(to, (r, c, a) => {
+    const val = values[r - to.r1][c - to.c1] ?? null, old = S.cells[a];
+    if (val !== null && typeof val === "object") fail("a value is a number, text, true/false or null");
+    // a column's name is text, and what comes from elsewhere is never a formula of this sheet
+    const nc = typeof val === "string" && val && (op.raw || r === to.r1 || /^['=]/.test(val)) ? asText(old, val) : cellFromValue(old, val, { locale: model.book.locale });
+    if (JSON.stringify(nc) !== JSON.stringify(old)) setCell(model, s.id, a, nc, R);
+  });
+  if (was) forRange(g, (r, c, a) => { const old = S.cells[a]; if (inRange(to, r, c) || !hasContent(old)) return; const { v, f, ...rest } = old; setCell(model, s.id, a, rest, R); });
+  R.meta(s.id);
+  const range = rangeText(to), next = { ...x, range, at: op.time ? new Date(op.time).toISOString() : new Date().toISOString(), rows: values.length - 1, cols: to.c2 - to.c1 + 1 };
+  if (was) for (const t of S.tables) if (t.range === was.range && to.r2 > to.r1 && !S.tables.some((y) => { const h = y !== t && parseRange(y.range); return h && h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; })) t.range = range;
+  S.sources = was ? S.sources.map((y) => (y.id === x.id ? next : y)) : [...(S.sources || []), next];
+}
+
 function viewOp(model, op) {
   const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.views || [], k = String(op.view ?? "").toLowerCase();
   const v = list.find((x) => x.id === op.view) || list.find((x) => x.name.toLowerCase() === k);
