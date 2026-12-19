@@ -85,3 +85,25 @@ test("a new one nobody wrote in has nothing to keep: its first edit is its first
     assert.equal((await ok("GET", `${q}/versions`)).length, 1, type);
   }
 });
+
+test("a slide written with its notes in an <aside>, before asides were notes: its words are in the notes, not lost, once", async () => {
+  const id = "old-asides", q = `/api/artifacts/${id}`;
+  meta(id, "slides");
+  const html = (x) => `<!doctype html><html><body class="slide"><x-dc><h2>Teapots</h2>${x}</x-dc></body></html>`;
+  put(id, "project/deck.json", { v: 1, size: "16:9", background: "#ffffff", sections: [], slides: [{ id: "a", file: "a.html", notes: "" }, { id: "b", file: "b.html", notes: "Smile" }, { id: "c", file: "c.html", notes: "" }] });
+  put(id, "project/a.html", html("<aside>Warm the pot first</aside>"));
+  put(id, "project/b.html", html('<aside style="color:red">Pour <b>slowly</b></aside>'));
+  put(id, "project/c.html", html('<aside class="box">A sidebar</aside>'));
+  const notes = async () => (await ok("GET", `${q}/deck`)).deck.slides.map((s) => s.notes);
+  assert.deepEqual(await notes(), ["Warm the pot first", "Smile\n\nPour slowly", ""]);
+  // Another edit writes them down, and doesn't say them twice.
+  await ok("POST", `${q}/deck/ops`, { ops: [{ op: "slide.update", slide: "c", notes: "Last" }] });
+  assert.deepEqual(await notes(), ["Warm the pot first", "Smile\n\nPour slowly", "Last"]);
+  assert.match(read(id, "project/c.html"), /A sidebar/);
+  // Notes the person clears stay cleared.
+  await ok("POST", `${q}/deck/ops`, { ops: [{ op: "slide.update", slide: "a", notes: "" }] });
+  assert.deepEqual(await notes(), ["", "Smile\n\nPour slowly", "Last"]);
+  // A slide written over keeps the notes it had.
+  await ok("POST", `${q}/deck/ops`, { ops: [{ op: "slide.html", slide: "b", html: html("") }] });
+  assert.deepEqual(await notes(), ["", "Smile\n\nPour slowly", "Last"]);
+});
