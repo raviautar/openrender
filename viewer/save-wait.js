@@ -24,6 +24,20 @@ export async function checkFile(res, what) {
   throw Object.assign(new Error(NO_RENDER.test(said || "") ? said : `${what} (${res.status})`), { status: res.status });
 }
 
+// A request to this server, its answer read as JSON. One that stays without a whole answer ends by itself, so nothing
+// waits behind it for good; that, and a connection that is gone, throws without a status. limit: in ms, 0 for none.
+export async function jsonFrom(url, { limit, ...o } = {}) {
+  const size = typeof o.body === "string" ? o.body.length : o.body?.size || o.body?.byteLength || 0;
+  const ms = limit ?? 30000 + size / 20;     // 20 KB a second is slow enough
+  const none = () => Object.assign(new Error("OpenRender didn't answer"), { status: 0 });
+  let res, data = null, read = true;
+  try { res = await fetch(url, { ...o, ...(ms && AbortSignal.timeout ? { signal: AbortSignal.timeout(Math.round(ms)) } : {}) }); } catch (e) { throw e?.name === "TimeoutError" || e?.name === "AbortError" ? none() : e; }
+  try { data = await res.json(); } catch { read = false; }
+  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
+  if (!read) throw none();
+  return data;
+}
+
 const held = new Set();      // what waits: one entry for each line
 const wakes = new Set();
 let notice = null, said = null, bound = false;

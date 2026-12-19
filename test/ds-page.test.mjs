@@ -122,6 +122,8 @@ async function open(files = {}, { checks = false, raw = null } = {}) {
     const f = net.fault?.(m, p);
     if (net.delay) await sleep(net.delay);
     if (f === "offline") throw new TypeError("Failed to fetch");
+    // no answer ever: it ends when the page's own time limit is up, which a test doesn't wait for
+    if (f === "hang") return new Promise((_, no) => { if (o.signal) realTimeout(() => no(new DOMException("timed out", "TimeoutError")), 50); });
     if (f && f !== "lost") return new Response(f.body ?? JSON.stringify({ error: f.error }), { status: f.status });
     if (posted && checks) {
       const stale = Object.entries(posted.bases).filter(([x, h]) => h !== (fs.existsSync(path.join(dir, x)) ? hashText(read(x)) : "none")).map(([x]) => x);
@@ -363,6 +365,16 @@ test("a note's box stays open with its words until they are saved, and going els
   for (const fn of p.document._listeners.get("pointerdown")) fn(p.ev("pointerdown", { target: p.document.body }));
   assert.ok(!p.$(".ds-pop"), "the box closes");
   await until(() => notes() === "# Button\n\nNewer notes.\n", "the words to be saved");
+});
+
+test("a save the server never answers is sent again, with what was changed after it", async () => {
+  const p = await open();
+  let n = 0;
+  p.net.fault = (m) => (m === "POST" && !n++ ? "hang" : null);
+  p.enter(p.hex("ink"), "#333333");
+  await until(() => n === 1, "the first try");
+  p.enter(p.hex("sea"), "#444444");
+  await p.saved("ink #333333, sea #444444");
 });
 
 test("leaving the page with something unsaved sends it and asks; with nothing unsaved it doesn't", async () => {

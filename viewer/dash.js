@@ -19,7 +19,7 @@ import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
-import { keepTrying, isLater, checkFile } from "./save-wait.js";
+import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
 const $ = (s) => document.querySelector(s);
@@ -32,19 +32,16 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // What this page writes: how many are on their way, and how many there were.
 const writes = { open: 0, sent: 0 };
-async function req(method, url, body, type) {
+async function req(method, url, body, type, limit) {
   if (method === "GET" || /\/dash\/(report|source\/[^/]+)$/.test(url)) return ask(method, url, body, type);
   writes.open++; writes.sent++;
-  try { return await ask(method, url, body, type); } finally { writes.open--; }
+  try { return await ask(method, url, body, type, limit); } finally { writes.open--; }
 }
-async function ask(method, url, body, type) {
-  const raw = type && body != null;
-  const res = await fetch(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : raw ? body : JSON.stringify(body) });
-  let data = null;
-  try { data = await res.json(); } catch {}
-  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
-  return data;
-}
+// a source takes as long as where it reads from; everything else has a time limit
+const ask = (method, url, body, type, limit) => jsonFrom(url, {
+  method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: body == null ? undefined : type ? body : JSON.stringify(body),
+  limit: /\/dash\/source\/[^/]+$/.test(url) ? 0 : limit,
+});
 
 let LIBS = null;
 function libs() {

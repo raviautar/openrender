@@ -24,6 +24,7 @@ import { artAsCode } from "./doc-art.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { typedHref } from "./links.js";
+import { jsonFrom } from "./save-wait.js";
 import { detailsItems, handoffItem } from "./details.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -34,14 +35,9 @@ const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
 async function req(method, url, body, type, { leaving = false } = {}) {
-  const raw = type && body != null;
-  const sent = body == null ? undefined : raw ? body : JSON.stringify(body);
+  const sent = body == null ? undefined : type ? body : JSON.stringify(body);
   // A page being left: the browser finishes a small request without it.
-  const res = await fetch(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: sent, ...(leaving && sent?.length < 20000 ? { keepalive: true } : {}) });
-  let data = null;
-  try { data = await res.json(); } catch {}
-  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
-  return data;
+  return jsonFrom(url, { method, headers: body != null ? { "content-type": type || "application/json" } : {}, body: sent, ...(leaving && sent?.length < 20000 ? { keepalive: true } : {}) });
 }
 
 // Icons of our own for the nav and the rows.

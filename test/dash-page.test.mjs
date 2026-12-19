@@ -86,6 +86,8 @@ async function openPage(d, { live = true, kept = new Map() } = {}) {
       net.seen.push({ m, p, body });
       const f = await net.fault?.(m, p, body);
       if (f === "offline") throw new TypeError("Failed to fetch");
+      // no answer ever: it ends when the page's own time limit is up, which a test doesn't wait for
+      if (f === "hang") return new Promise((_, no) => { if (o.signal) later(() => no(new DOMException("timed out", "TimeoutError")), 50); });
       if (f) return new Response(JSON.stringify(f.body), { status: f.status, headers: { "content-type": "application/json" } });
       return realFetch(p.startsWith("/") ? S.url + p : p, o);
     },
@@ -365,6 +367,18 @@ test("a comment and a source's request being written stay when the agent writes"
   assert.equal(p.q(".dx-req-text")?.value, '{"kind":"sheet","artifact":"ten minutes of typing"}');
   assert.equal(p.q(".sx-card textarea")?.value, "A long comment");
   assert.equal(p.q(".sx-card").hidden, false);
+});
+
+test("a pencil edit the server never answers is sent again, and the ones after it are saved too", async () => {
+  const d = await board([html(WORDS)]);
+  const p = await openPage(d);
+  let n = 0;
+  net.fault = (m, u) => (/dash\/pencil/.test(u) && !n++ ? "hang" : null);
+  await p.pencil();
+  await p.type("#p", "Mine, one");
+  await p.type("#q", "Mine, two");
+  await until(async () => /Mine, one[\s\S]*Mine, two/.test(await d.stored()), "both saved", 8000);
+  net.fault = null;
 });
 
 const CARDS = '<h1 id="t">Q</h1>\n' + ["A", "B", "C"].map((c) => `<div class="card" id="${c}"><p>No change</p></div>`).join("\n");
