@@ -253,19 +253,21 @@ export function createEngine(model, opts = {}) {
     v = asOperand(v);
     return Array.isArray(v) ? v.map((row) => row.map(fn)) : fn(v);
   }
+  // Two numbers that agree on the 15 digits spreadsheets count are equal, and their difference is 0: 0.1 + 0.2 = 0.3.
+  const sameNumber = (a, b) => a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-14 * Math.abs(a) && a.toPrecision(15) === b.toPrecision(15));
   function op(o, x, y) {
     if (isErr(x)) return x;
     if (isErr(y)) return y;
     if (o === "&") return toStr(x, X.locale) + toStr(y, X.locale);
     if (o === "=" || o === "<>" || o === "<" || o === ">" || o === "<=" || o === ">=") {
-      const k = compareValues(x, y);
+      const k = sameNumber(x, y) ? 0 : compareValues(x, y);
       return o === "=" ? k === 0 : o === "<>" ? k !== 0 : o === "<" ? k < 0 : o === ">" ? k > 0 : o === "<=" ? k <= 0 : k >= 0;
     }
     const a = toNum(x, X.locale), b = toNum(y, X.locale);
     if (isErr(a)) return a;
     if (isErr(b)) return b;
-    if (o === "+") return a + b;
-    if (o === "-") return a - b;
+    if (o === "+") return sameNumber(a, -b) ? 0 : a + b;
+    if (o === "-") return sameNumber(a, b) ? 0 : a - b;
     if (o === "*") return a * b;
     if (o === "/") return b === 0 ? E.DIV0 : a / b;
     if (o === "^") { const p = Math.pow(a, b); return Number.isFinite(p) ? p : E.NUM; }

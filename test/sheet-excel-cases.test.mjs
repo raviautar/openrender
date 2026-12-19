@@ -168,3 +168,8 @@ test("a number joined into text, or opened in its editor, keeps its digits", () 
   ]);
   assert.deepEqual([[{ v: 8712345678906 }], [{ v: 0.123456789012 }], [{ v: 0.12345678901, fmt: "0%" }], [{ v: 0.07, fmt: "0%" }], [{ v: 1234.56789012 }, "nl-NL"]].map((a) => editText(...a)), ["8712345678906", "0.123456789012", "12.345678901%", "7%", "1234,56789012"]);
 });
+
+test("comparing and subtracting count 15 digits", () => table([[0.1, 0.2, 0.3], [null, "", "a"]], [
+  ["=A1+B1=C1", true], ["=A1+B1>C1", false], ["=A1+B1<=C1", true], ["=A1+B1-C1", 0], ["=IF(1.1*3=3.3,1,2)", 1], ["=1-0.9-0.1", 0],
+  ["=0.3=0.300000000001", false], ["=1E-20=0", false], ["=1E-20-0>0", true], ["=A2=0", true], ['=A2=""', true], ['=B2=0', false], ['="A"=C2', true], ["=2<TRUE", true], ['=2<"1"', true], ["=-2^2", 4], ["=2^3^2", 64],
+]));
