@@ -21,6 +21,7 @@ The user edits while you work, and other agents may too. Read again before each 
 - Keep what the user changed. Don't move, restyle or remove what you didn't make unless they ask.
 - Anything with `locked: true` stays put: leave it, or ask.
 - A write the user overtook is refused: read again and redo your change on top of theirs.
+- A tool that replaces something whole (`write_doc`, `write_file`, `update_board` with html, `write_slide`, notes in `update_slide`, `theme_css` in `set_deck`, `write_design_system`) goes by what you last read. The reads print its `base`; pass that as `base` when you read it a while ago, or before a reconnect. A write over something you haven't read is refused and says how to read it.
 - Errors say what to do. A pulled canvas is read-only, say: `duplicate_artifact` makes a copy you can edit.
 
 ## Versions, files and the rest
@@ -29,7 +30,7 @@ The user edits while you work, and other agents may too. Read again before each 
 - `search_artifacts {query, type, folder}` looks in the words of every type, and in comments and chat. Every word has to be there. Each hit says where it is, shows the words around it, and has a link that opens there: give that link when the user asks where something was. Nothing in the trash is found; archived ones are, marked `archived`.
 - Folders and the archive keep the user's home page tidy: `list_folders`, `edit_folder {action: create | update | delete}`, and `organize_artifact {id, folder, archived, pinned}` (a folder by id or name; `folder: null` takes it out). Deleting a folder keeps what's in it. Move, archive or pin only what the user asked you to. The hosted site has no folders or archive yet and says so.
 - `rename_artifact`, `duplicate_artifact`; `delete_artifact` only when the user asks.
-- `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`.
+- `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`. Comments, suggestions and the timer are kept by OpenRender: they have their own tools and can't be written as files.
 - A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill. It also covers reading, loading and clearing what a render saved.
 - When the user asks you to look at their comments or chat, work through them as the comments skill says.
 
@@ -38,5 +39,5 @@ The user edits while you work, and other agents may too. Read again before each 
 - Links look like `http://localhost:4321/a/<id>`, or start with `OPENRENDER_PUBLIC_URL` when set. Always give the one the tool returns.
 - Artifacts are plain files under the data folder, in `artifacts/<id>/`. The user can put it in git.
 - Hand off to an agent: a design, deck, dashboard or design system has "Hand off to an agent" under Export in its title menu. It copies a prompt for a coding agent in the user's codebase: the artifact's link and id, the tools that read it, and their instructions. Given such a prompt, read the artifact with those tools first, then build it with that codebase's own components.
-- Without MCP, `openrender help` lists the CLI, and `OPENRENDER_URL` points it at a server.
+- Without MCP, `openrender help` lists the CLI (`doc`, `get` and `ds` print a base on stderr; give it to `doc-write`, `put` or `ds-write`), and `OPENRENDER_URL` points it at a server.
 - Not built yet, so don't offer it: share links with accounts.

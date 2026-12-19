@@ -9,15 +9,21 @@
 //              iframes, objects, embeds, base, and scripts or links that name anything but the dashboard's files
 //     nodes    the parsed elements, by number (each {tag, start, openEnd, innerEnd, end} in the stored text)
 //     scripts  each script's first line in html and in the stored text, for an error's line number
-//   pencilEdits(text, edits) -> {text, outers}   edits: [{n, old, inner}]
+//   pencilEdits(text, edits, page?) -> {text, outers}   edits: [{n, old, inner}]
 //     old      the element's stored text as the page had it; the edit is placed by it, so an agent's change to other
 //              words since then is kept
 //     inner    the element's new contents as the page serialized them: text, b, i, strong, em, u, s and br, with
 //              <oa-keep n> for a drawing (its stored text goes back) and <oa-el n>…</oa-el> for an element that stays
 //              (its own start tag goes back round its edited words)
+//     page     the whole stored text the person was looking at. With it, an edit whose words changed since is put on
+//              the new ones: the same element is found again and the person's words go in beside the other change.
+//              Where both changed the same words, or the element is gone, nothing is written and the error's lost
+//              says so: [{n, mine, now, hash}], the words as text, now null when it's gone. over: that hash in the next
+//              try says the person's words win.
 
-import { parse, badUrl } from "./board-source.js";
+import { parse, textHash, badUrl } from "./board-source.js";
 import { runsScript } from "./links.js";
+import { lcs } from "./doc-edits.js";
 
 const DROP = new Set(["iframe", "object", "embed", "base", "frame", "frameset", "applet", "portal"]);
 const UNWRAP = new Set(["html", "head", "body"]);
@@ -192,27 +198,100 @@ function locate(text, old, near = 0) {
   return best;
 }
 
-export function pencilEdits(text, edits) {
+// Both sides' changes to the same words, as HTML: a word, a tag or a space at a time. null when they touch the same
+// ones, or the tags wouldn't close.
+const tokens = (s) => String(s).match(/<[^>]*>|\s+|[^\s<]+|</g) || [];
+export function mergeWords(old, mine, theirs) {
+  const base = tokens(old);
+  const hunks = (other) => {
+    const b = tokens(other), out = [];
+    let i = 0, j = 0;
+    for (const [x, y] of [...lcs(base, b), [base.length, b.length]]) {
+      if (x > i || y > j) out.push({ from: i, to: x, put: b.slice(j, y).join("") });
+      i = x + 1; j = y + 1;
+    }
+    return out;
+  };
+  const a = hunks(mine), b = hunks(theirs);
+  const all = [...a];
+  for (const h of b) {
+    if (a.some((x) => x.from === h.from && x.to === h.to && x.put === h.put)) continue;
+    if (a.some((x) => (x.from < h.to && h.from < x.to) || (x.from === h.from && (x.to === x.from || h.to === h.from)))) return null;
+    all.push(h);
+  }
+  all.sort((x, y) => x.from - y.from || x.to - y.to);
+  let out = "", at = 0;
+  for (const h of all) { out += base.slice(at, h.from).join("") + h.put; at = h.to; }
+  out += base.slice(at).join("");
+  const open = [];
+  for (const [, close, tag, self] of out.matchAll(/<(\/?)([a-zA-Z][\w-]*)[^>]*?(\/?)>/g)) {
+    if (self || VOID.has(tag.toLowerCase())) continue;
+    if (!close) open.push(tag.toLowerCase());
+    else if (open.pop() !== tag.toLowerCase()) return null;
+  }
+  return open.length ? null : out;
+}
+
+export const plain = (html) => String(html).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const wordsOf = (html) => plain(html).split(" ").filter(Boolean);
+const alike = (a, b) => (a.length || b.length ? (2 * lcs(a, b).length) / (a.length + b.length) : 1);
+
+// The element that was number n in page, in the page as it is now (nodes of text): the one with its id, else the one
+// with its start tag whose words are most like what it held, when no other is as much.
+function findAgain(text, nodes, page, n, old) {
+  const was = numbered(parse(page));
+  const me = was[n];
+  if (!me) return null;
+  const id = attrVal(me, "id");
+  if (id) {
+    const same = nodes.filter((x) => x.tag === me.tag && attrVal(x, "id") === id);
+    if (same.length === 1) return same[0];
+  }
+  const head = page.slice(me.start, me.openEnd);
+  const there = nodes.filter((x) => x.tag === me.tag && text.slice(x.start, x.openEnd) === head);
+  const before = was.filter((x) => x.tag === me.tag && page.slice(x.start, x.openEnd) === head);
+  const words = wordsOf(old);
+  const scored = there.map((x) => [alike(words, wordsOf(text.slice(x.start, x.end))), x]).sort((a, b) => b[0] - a[0]);
+  if (!scored.length || scored[0][0] < 0.5) return null;
+  if (scored[1]?.[0] === scored[0][0]) {
+    const twin = there.length === before.length ? there[before.indexOf(me)] : null;
+    return scored.find(([s, x]) => s === scored[0][0] && x === twin)?.[1] || null;
+  }
+  return scored[0][1];
+}
+
+export function pencilEdits(text, edits, page = null) {
   let t = String(text ?? "");
-  const outers = [];
+  const outers = [], lost = [];
   for (const e of Array.isArray(edits) ? edits : []) {
     if (!e || typeof e.old !== "string" || !e.old || !Number.isInteger(e.n)) throw new PencilError("each edit is {n, old, inner}");
     // a hand edit is words and inline marks: no scripts, frames, styles or on…= handlers of its own
-    if (/<\s*(script|iframe|object|embed|base|link|style|meta)\b|\son[a-z]+\s*=|javascript:/i.test(String(e.inner ?? ""))
+    // (in its tags: "one = two" among the words is only words)
+    if ((String(e.inner ?? "").match(/<[^>]*>?/g) || []).some((tag) => /^<\s*(script|iframe|object|embed|base|link|style|meta)\b|\son[a-z]+\s*=|javascript:/i.test(tag))
       || numbered(parse(String(e.inner ?? ""))).some((n) => n.attrs.some((a) => /^on/i.test(a.name) || badUrl(a.name, a.value ?? "")))) throw new PencilError("a hand edit holds words and inline marks, not scripts or handlers");
     const at = locate(t, e.old, Number(e.at) || 0);
-    if (at < 0) throw new PencilError("those words changed since the page showed them; it shows the newest now");
     const { inner, self } = expandInner(e.inner, e.old, e.n);
+    const nodes = numbered(parse(t));
+    let node = at < 0 ? null : nodes.find((x) => x.start === at && x.end === at + e.old.length);
+    const moved = !node;
+    if (moved) {
+      if (typeof page !== "string") throw new PencilError("those words changed since the page showed them; it shows the newest now");
+      node = findAgain(t, nodes, page, e.n, e.old);
+      if (!node) { lost.push({ n: e.n, mine: plain(inner), now: null }); continue; }
+    }
     // never inside a drawing: the stored page holds a drawing's placeholder, not what its script drew
-    const root = parse(t);
-    let node = numbered(root).find((x) => x.start === at && x.end === at + e.old.length);
-    if (!node) throw new PencilError("those words changed since the page showed them; it shows the newest now");
     for (let p = node; p && p.tag !== "#root"; p = p.parent) if (attr(p, "data-draw")) throw new PencilError("a drawing's words come from its script; ask the agent to change them");
-    const innerStart = at + (self.openEnd - self.start), innerEnd = at + (self.innerEnd - self.start);
-    const outer = t.slice(at, innerStart) + inner + t.slice(innerEnd, at + e.old.length);
-    t = t.slice(0, at) + outer + t.slice(at + e.old.length);
-    outers.push({ n: e.n, outer, at });
+    let put = inner;
+    const now = t.slice(node.openEnd, node.innerEnd);
+    if (moved && e.over !== textHash(now)) {
+      put = mergeWords(e.old.slice(self.openEnd - self.start, self.innerEnd - self.start), inner, now);
+      if (put == null) { lost.push({ n: e.n, mine: plain(inner), now: plain(now), hash: textHash(now) }); continue; }
+    }
+    t = t.slice(0, node.openEnd) + put + t.slice(node.innerEnd);
+    // what the person's page holds for it now: the next edit there is told apart from that
+    outers.push({ n: e.n, outer: e.old.slice(0, self.openEnd - self.start) + inner + e.old.slice(self.innerEnd - self.start), at: node.start, ...(moved ? { moved } : {}) });
   }
+  if (lost.length) throw Object.assign(new PencilError("those words changed since the page showed them, or are gone; nothing was written"), { lost });
   // Words only: every script and style of the page is still what it was.
   const code = (s) => numbered(parse(s)).filter((x) => x.tag === "script" || x.tag === "style").map((x) => s.slice(x.start, x.end)).join("\n");
   if (code(t) !== code(String(text ?? ""))) throw new PencilError("a hand edit changes words, not scripts or styles");

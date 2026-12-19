@@ -74,3 +74,16 @@ test("a yes given while nobody knows who wrote the code ends with the next chang
     assert.equal((await s.req("GET", base)).json.claude, false, type);
   }
 });
+
+test("an agent can't put a kept file back over the person's code by its path", async (t) => {
+  const s = await setup(t);
+  const { id } = (await s.req("POST", "/api/artifacts", { type: "html", title: "R" })).json;
+  const files = `/api/artifacts/${id}/files`;
+  await s.req("PUT", `${files}/project/page.html`, "<p>first</p>");
+  await s.req("DELETE", `${files}/project/page.html`);
+  await s.req("PUT", `${files}/project/page.html`, "<p>the person's</p>");
+  const kept = (await s.req("GET", `${files}?kept=1`)).json, key = (kept.files || kept).find((k) => k.path === "project/page.html").key;
+  const r = await s.req("POST", `${files}?restore=${encodeURIComponent(key)}&as=agent&name=Claude`);
+  assert.equal(r.status, 409, r.text);
+  assert.equal((await s.req("GET", `/api/artifacts/${id}/code`)).json.text, "<p>the person's</p>");
+});
