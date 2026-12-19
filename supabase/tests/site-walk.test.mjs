@@ -327,6 +327,15 @@ test("home, the Trash and back, an agent over MCP, another site, signing out", {
   assert.equal((await raw(`/api/artifacts/${d.id}/comments`, { method: "POST", body: '{"text":"no"}', headers: evil })).status, 403);
   assert.equal((await raw(`/api/artifacts/${d.id}`, { headers: evil })).status, 403);
 
+  // A board's frame has no session: what it loads doesn't end the pass, and signed out it gets a 401, not a sign-in page.
+  const had = me.jar.get("or_files")?.value;
+  assert.ok(had, "the pass for a board's files");
+  await me.inFrame("/_blob/0123456789abcdef0123456789abcdef");
+  await me.inFrame(`/a/${d.id}/files/assets/film.mp4`, "video");
+  assert.equal(me.jar.get("or_files")?.value, had);
+  assert.equal((await browser().page(`/a/${d.id}/files/doc/t1.md`)).status, 401);
+  assert.equal((await browser().inFrame(`/a/${d.id}/files/assets/x.mp4`)).status, 401);
+
   ok(await me.page(`/api/renders/${d.id}/delete`, { method: "POST", headers: { accept: "application/json" } }), "to the Trash");
   assert.equal((await me.page(`/api/artifacts/${d.id}`)).status, 404);
   assert.match((await me.open(`/a/${d.id}`)).text, /In the <em>Trash/);

@@ -5,12 +5,13 @@ import "server-only";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
-import { createHost, type HostBrowser, type HostUser } from "./host.mjs";
+import { createHost, HostError, type HostBrowser, type HostUser } from "./host.mjs";
 import { createClient } from "./server";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
-import { personForToken, tokenOf } from "./agent.mjs";
+import { claimsSoon } from "./claims.mjs";
+import { NO_ANSWER, personForToken, tokenOf } from "./agent.mjs";
 import { nameAndPhoto } from "./person";
-import { createClient as createServiceClient } from "@supabase/supabase-js";
+import { createClient as createServiceClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { FILE_PASS, PASS_BLOB, PASS_PATH, readFontKey, readPass, withFontKeys } from "./file-pass.mjs";
 
 type Host = ReturnType<typeof createHost>;
@@ -78,7 +79,8 @@ export async function personAndClient(request?: Request): Promise<Person> {
   // getClaims checks the session's token against the project's signing keys here, without a trip to Supabase Auth on
   // every request (a design's page makes dozens). Row level security checks the same token for every read and write.
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await claimsSoon(supabase);
+  if (isAuthRetryableFetchError(error)) throw new HostError(503, NO_ANSWER);
   const c = data?.claims;
   if (!c?.sub) return { supabase: null, user: null };
   const email = typeof c.email === "string" ? c.email : null;
@@ -152,6 +154,10 @@ export async function serve(request: Request): Promise<Response> {
     // Board pictures queued by this request are taken after the response and kept for every instance.
     if (ctx.user && /\/(thumbs|export)(\/|$)|^\/api\/artifacts\/?$/.test(url.pathname)) after(() => theHost().settle(ctx.supabase, ctx.user));
     if (!isApi && !isViewer) {
+      // A page goes to sign in and comes back. A file asked for by a page or a board says 401: the sign-in page would be
+      // taken for it.
+      const asked = request.headers.get("sec-fetch-dest");
+      if (r.status === 401 && asked && asked !== "document") return new Response("You're signed out. Sign in again to see this.", { status: 401, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
       if (r.status === 401) return Response.redirect(new URL(`/signin?next=${encodeURIComponent(url.pathname + url.search)}`, url), 303);
       // A link someone sent: renders are private to whoever made them, so say that, say who's signed in here, and offer
       // the account the link may have been meant for.
@@ -183,6 +189,7 @@ export async function serve(request: Request): Promise<Response> {
     const sent = !empty && ctx.user ? await keyedFonts(request, url, ctx.user.id, r) : r.body;
     return new Response(empty ? null : new Uint8Array(sent), { status: r.status, headers: out });
   } catch (e) {
+    if (e instanceof HostError && e.status === 503) return isApi ? Response.json({ error: e.message }, { status: 503 }) : page(503, "One <em>moment</em>", "OpenRender can't reach its storage just now. Try again in a moment.");
     console.error(e);
     if (isApi) return Response.json({ error: "something went wrong" }, { status: 500 });
     return page(500, "Something <em>broke</em>", "This render couldn't open just now. Try again in a moment.");

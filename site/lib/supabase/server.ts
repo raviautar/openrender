@@ -5,6 +5,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
+import { claimsSoon } from "./claims.mjs";
 import { nameAndPhoto } from "./person";
 
 export type SiteUser = { id: string; email: string | null; name: string; avatar: string | null };
@@ -28,7 +29,7 @@ export async function createClient() {
 export async function getUser(): Promise<SiteUser | null> {
   if (!isConfigured()) return null;
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getClaims();
+  const { data, error } = await claimsSoon(supabase);
   const c = data?.claims;
   if (error || !c?.sub) return null;
   const email = typeof c.email === "string" ? c.email : null;
