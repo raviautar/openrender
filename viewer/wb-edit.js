@@ -19,6 +19,7 @@ import { initBoardMore } from "./wb-more.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
+import { keepAboveKeyboard } from "./wb-keyboard.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -953,6 +954,7 @@ export function initBoardEdit(D) {
     const s = getSelection();
     s.removeAllRanges();
     s.addRange(r);
+    aboveKeyboard(target, el, () => E.editing?.target === target);
     const single = field !== "text" || it.kind === "text";
     // "@" mentions, links or cards a page (wb-refs.js); its keys come first.
     const at = field === "text" ? atMenu(target, { pages: () => pagesForAt(S.shown.pages, S.pageId), onCard: (pid) => { finishEdit(); addPageCard(id, pid); } }) : null;
@@ -973,6 +975,8 @@ export function initBoardEdit(D) {
     target.addEventListener("blur", () => { if (E.editing?.target === target) finishEdit(); });
     target.addEventListener("pointerdown", (ev) => ev.stopPropagation());
   }
+
+  const aboveKeyboard = (target, el, open) => keepAboveKeyboard({ stage, item: el, target, open, pan: (dy) => D.setView(S.z, S.tx, S.ty + dy, true) });
 
   function midOf(pts) {
     let total = 0;
@@ -1835,7 +1839,7 @@ export function initBoardEdit(D) {
     else if (E.tray?.kind === "draw") closeTrays(false);
   }
 
-  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith });
+  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith, aboveKeyboard });
 
   buildToolbar();
 

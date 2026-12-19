@@ -139,6 +139,7 @@ export function initBoardMore(X) {
     td.contentEditable = "plaintext-only";
     td.spellcheck = true;
     if (hasRefs(before)) { td.replaceChildren(); fillRich(td, before, D.pageInfo); }
+    X.aboveKeyboard?.(td, td, () => M.edit?.td === td);
     // "@" mentions, links or cards a page here too (wb-refs.js); its keys come first.
     const at = atMenu(td, { pages: () => pagesForAt(S.shown.pages, S.pageId), onCard: (pid) => { finishCell(); X.addPageCard?.(id, pid); } });
     td.addEventListener("keydown", (ev) => { if (at.keydown(ev)) ev.stopPropagation(); });
