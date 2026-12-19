@@ -14,7 +14,7 @@ Follow the loop in the openrender skill. Here you read with `get_motion` before 
 1. **Beats on paper.** Write one line per scene before any JSON: what the viewer learns, the words on screen, the one thing that moves, how many seconds. A clip of 15 seconds has 3 to 5 beats. The first says why to watch, the last says what to remember or do.
 2. **A look.** One ground, one ink, one accent, at most two fonts, taken from the subject or the user's brand (`design_system` in `create_artifact`). Put them in `theme` and use `var(--accent)` everywhere, so a change of mind is one edit. A name in `theme` wins over the design system's.
 3. **Make it.** `create_artifact {type: "motion", title, motion}` with the first scenes, and give the user the link. Build each scene at rest first: where everything stands when it has arrived. Then add how it arrives.
-4. **Look at frames.** `look_at {id, times: [1.2, 3.8, "0:06"]}` gives up to 12 in one picture. `edit_motion` and `write_motion` answer with `look_at_times`: each scene at rest. Add one in the middle of an arrival and one halfway through a transition.
+4. **Look at frames.** `look_at {id, times: [1.2, 3.8, "0:06"]}` gives up to 12 in one picture. Every write answers with `look_at_times`: each scene at rest. Add 0, one in the middle of an arrival and one halfway through a transition.
 5. **Fix and look again.** Put right every line in `warnings`, then what you see: crowded, off balance, too small, empty for too long.
 6. Say in a line or two what it shows and how long it is, with the link.
 
@@ -33,6 +33,9 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 - **Restraint.** One kind of arrival for headlines throughout, a plain fade for the rest. No glow, no blur on everything, no spinning, no `loop` unless something really floats. If a scene works without an effect, leave it out.
 - **Contrast.** Words stand on a plain ground or on their own panel, light on dark or dark on light. On a picture, put a dark shape with a gradient under the words.
 - **Space.** Keep a margin of 7% of the frame on every side. Line things up on one edge or on the middle, and stay with it.
+- **A first frame.** Cards, feeds and players show frame 0 before anything plays, so it isn't empty: the ground, a picture or the main shape stands there from 0, and only the words arrive.
+- **Alive while it rests.** A scene that stands still for 2 s or more looks like a slide. Give it one slow thing: a camera that goes in (`"camera": {"keys": {"zoom": [[0, 1], ["tail", 1.04, "linear"]]}}`), a picture that drifts, a line that goes on. Put words that must stay put in `over`, or give them `"depth": 0`.
+- **Fill the frame.** Look at each scene at rest: if a third of it is empty and that isn't the point, make the words or the picture bigger. Centre what stands alone; don't leave everything in the top half.
 - **An end that rests.** Everything has arrived 1.5 s or more before the end, and nothing leaves: the last frame is the one people remember.
 
 **For a phone (1080 × 1920).** Apps cover the edges: keep words and what matters out of the top 220 px, the bottom 400 px, and the right 160 px in the lower half. Put the hook in the first second, with words, because most people watch without sound. Captions go in the middle (`captionStyle: {"position": "middle"}`), with the headline above and the picture below.
@@ -41,16 +44,16 @@ You see single frames, not the movement. Say so when the user asks how it feels,
 
 ## The format in brief
 
-- **File**: `size` [1920, 1080] (also 1080 × 1920, 1080 × 1080, 1080 × 1350), `fps` 30, `background`, `theme` {ground, ink, muted, accent, heading, body, and names of your own}, `captionStyle` {position, size, font, color, plate}, `fonts` [{name, src, weight}], `scenes`, `captions`, `sounds`, and `under` and `over`: elements below and above every scene, such as a logo. 300 seconds at most.
+- **File**: `size` [1920, 1080] (also 1080 × 1920, 1080 × 1080, 1080 × 1350), `fps` 30, `background`, `theme` {ground, ink, muted, accent, heading, body, and names of your own}, `captionStyle` {position: bottom, middle or top; size, weight, font, color, plate: a colour or "none"}, `fonts` [{name, src, weight}], `scenes`, `captions`, `sounds`, and `under` and `over`: elements below and above every scene, such as a sky or a logo. Their times count from the start of the whole, a transition and the camera leave them where they are, and `under` shows only through scenes without a `background` of their own. 300 seconds at most.
 - **Scene**: `id`, `name`, `length` in seconds, `background`, `transition` {type: cut, fade, push, slide, wipe, dip; length 0.6; direction}, `camera` {keys: {zoom, x, y, rotate}}, `elements`, drawn in order with the last on top.
-- **Every element**: `id` (once in the whole file), `type`, `x`, `y` (the middle of the frame when left out), `anchor` (center, or `left`, `top left`, ...: which point of it sits at x, y), `from`, `to`, `opacity`, `scale`, `rotate`, `blur`, `shadow`, `parent`, `clip`, `hidden`, `in`, `out`, `keys`.
-- **text**: `text`, `size`, `weight`, `font` (heading, body, mono or a name), `color`, `w` (it wraps there; without it, never), `align`, `lineHeight`, `tracking`, `marks` [{text, color}] for words in another colour. `{value}` in the text shows the number `value`, which can have keys: a counter. `format` {decimals, prefix, suffix}.
-- **shape**: `shape` rect, ellipse, line, polygon or path (`d` in its own `box` [w, h]), `w`, `h`, `radius`, `fill` (a colour or a CSS gradient), `stroke`, `strokeWidth`, `dash`, `draw` (0 to 1, how much of the line is there).
-- **image**, **video**: `src` "assets/...", `w`, `h`, `fit`, `radius`. **svg**: its markup in `svg`.
-- **group**: others name it as `parent` and count their x, y from it. `stagger` {each} lets them arrive one by one.
-- **code**: the body of a function `(ctx, {t, p, w, h, random, color, params})` that draws one frame with the 2D drawing calls. For what shapes can't do, such as a crowd of dots. Use `random()`, never a clock. `params` can have keys: `"params.k"`.
-- **in**, **out**: {type: fade, slide, pop, blur, wipe, reveal, draw (a line), type (letter by letter); length, ease, direction, by: word, letter or line, each}. `in` starts at `from`; `out` ends at `to`, or at the end of the scene.
-- **keys**: {property: [[time, value, ease], ...]}. The ease is how it arrives at that key. Keys win over the plain value.
+- **Every element**: `id` (once in the whole file), `type`, `x`, `y` (the middle of the frame when left out), `anchor` (center, or `left`, `top left`, ...: which point of it sits at x, y), `from`, `to`, `opacity`, `scale`, `rotate`, `blur`, `shadow`, `parent`, `clip` (the id of another element in the scene: this one shows only inside that one's shape, which can be `hidden`), `depth` (how much the camera moves it: 0 not at all), `hidden`, `in`, `out`, `keys`.
+- **text**: `text`, `size`, `weight`, `font` (heading, body, mono or a name), `color`, `w` (it wraps there; without it, never), `align`, `lineHeight`, `tracking`, `italic`, `fit: "shrink"` with `w` and `maxLines`, `marks` [{text, color, weight}] for words in another colour. `{value}` in the text shows the number `value`, which can have keys: a counter. `format` {decimals, prefix, suffix, group: false for a year, without the comma}.
+- **shape**: `shape` rect, ellipse, line, polygon or path (`d` in its own `box` [w, h]), `w`, `h`, `radius`, `fill` (a colour or a CSS gradient), `stroke`, `strokeWidth`, `cap` (round, butt, square), `dash`, `draw` (0 to 1, how much of its outline is there: an ellipse with `fill: "none"` and keys on `draw` is a ring that fills).
+- **image**, **video**: `src` "assets/...", `w`, `h`, `fit`, `radius`. **svg**: its markup in `svg`; `var(--accent)` works in it.
+- **group**: others name it as `parent` and count their x, y from it. `stagger` {each} lets them arrive one by one. The group's own `in`, `out`, opacity and scale carry all of them, so a row of things leaves with one `out`.
+- **code**: the body of a function `(ctx, {t, p, w, h, random, color, params})` that draws one frame with the 2D drawing calls. For what shapes can't do, such as a crowd of dots. `t` is seconds since the element's `from`, `p` goes from 0 to 1 over its life, `color('accent')` gives any name of the theme. Use `random()`, never a clock. `params` can have keys: `"params.k"`.
+- **in**, **out**: {type: fade, slide, pop, blur, wipe, reveal, draw (a line), type (letter by letter); length, ease, direction, by: word, letter or line, each}. `in` starts at `from`; `out` ends at `to`, or at the end of the scene. `direction` is the way it moves: `up` comes from below, a `wipe` `right` opens from the left edge (and is what you get without one).
+- **keys**: {property: [[time, value, ease], ...]}. The ease is how it arrives at that key. Keys win over the plain value. Before the first key and after the last the value stays. These can have keys: x, y, w, h, rotate, scale, scaleX, scaleY, opacity, blur, size, tracking, radius, strokeWidth, draw, drawFrom, value, volume, depth, color, fill, stroke; a camera's x, y, zoom, rotate.
 - **Times** are seconds from the start of the scene, or `"end-0.4"`. `"tail"` is later than the end: until the next scene has come in.
 - **sounds**: {id, src, at, volume, fadeIn, fadeOut, length, duck: {under: "voice", to: 0.25}}. `duck` turns music down under a voice.
 
@@ -89,7 +92,7 @@ Files go in with `write_file {id, path: "assets/logo.png", from: "/path/on/this/
 
 The names and numbers are invented: take the timing and the layout, and put the user's own words and colours in.
 
-**A product announcement, 1920 × 1080, 16.5 s.** Four pills fly into one place, and the next scene starts with a panel of that size and colour there, so a plain cut reads as one movement. The number and its bar share their times and their ease. The end turns the colours round and rests.
+**A product announcement, 1920 × 1080, 16.5 s.** Four pills stand there from the first frame and fly into one place, and the next scene starts with a panel of that size and colour there, so a plain cut reads as one movement. The number and its bar share their times and their ease. The end turns the colours round and rests.
 
 ```json
 {"size": [1920, 1080], "fps": 30, "background": "var(--ground)",
@@ -99,17 +102,17 @@ The names and numbers are invented: take the timing and the layout, and put the 
    {"id": "four", "type": "text", "text": "Four inboxes.", "x": 140, "y": 460, "anchor": "left", "size": 130, "weight": 800, "tracking": -0.03, "from": 0.3, "in": {"type": "reveal", "by": "word", "each": 0.1}, "out": {"type": "fade"}},
    {"id": "one", "type": "text", "text": "One customer.", "x": 140, "y": 610, "anchor": "left", "size": 130, "weight": 800, "tracking": -0.03, "color": "var(--accent)", "from": 1.4, "in": {"type": "reveal", "by": "word", "each": 0.1}, "out": {"type": "fade"}},
    {"id": "p1", "type": "group", "keys": {"x": [[2.9, 1290], [3.6, 1400, "inOut"]], "y": [[2.9, 250], [3.6, 540, "inOut"]]}},
-   {"id": "p1-box", "type": "shape", "parent": "p1", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)", "from": 0.5, "in": {"type": "pop"}},
-   {"id": "p1-name", "type": "text", "parent": "p1", "text": "Mail", "x": 0, "y": 0, "size": 48, "from": 0.6, "in": {"type": "fade", "length": 0.3}, "keys": {"opacity": [[2.9, 1], [3.3, 0]]}},
+   {"id": "p1-box", "type": "shape", "parent": "p1", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)"},
+   {"id": "p1-name", "type": "text", "parent": "p1", "text": "Mail", "x": 0, "y": 0, "size": 48, "keys": {"opacity": [[2.9, 1], [3.3, 0]]}},
    {"id": "p2", "type": "group", "keys": {"x": [[2.95, 1560], [3.65, 1400, "inOut"]], "y": [[2.95, 450], [3.65, 540, "inOut"]]}},
-   {"id": "p2-box", "type": "shape", "parent": "p2", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)", "from": 0.62, "in": {"type": "pop"}},
-   {"id": "p2-name", "type": "text", "parent": "p2", "text": "Chat", "x": 0, "y": 0, "size": 48, "from": 0.72, "in": {"type": "fade", "length": 0.3}, "keys": {"opacity": [[2.95, 1], [3.35, 0]]}},
+   {"id": "p2-box", "type": "shape", "parent": "p2", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)"},
+   {"id": "p2-name", "type": "text", "parent": "p2", "text": "Chat", "x": 0, "y": 0, "size": 48, "keys": {"opacity": [[2.95, 1], [3.35, 0]]}},
    {"id": "p3", "type": "group", "keys": {"x": [[3, 1250], [3.7, 1400, "inOut"]], "y": [[3, 640], [3.7, 540, "inOut"]]}},
-   {"id": "p3-box", "type": "shape", "parent": "p3", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)", "from": 0.74, "in": {"type": "pop"}},
-   {"id": "p3-name", "type": "text", "parent": "p3", "text": "Phone", "x": 0, "y": 0, "size": 48, "from": 0.84, "in": {"type": "fade", "length": 0.3}, "keys": {"opacity": [[3, 1], [3.4, 0]]}},
+   {"id": "p3-box", "type": "shape", "parent": "p3", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)"},
+   {"id": "p3-name", "type": "text", "parent": "p3", "text": "Phone", "x": 0, "y": 0, "size": 48, "keys": {"opacity": [[3, 1], [3.4, 0]]}},
    {"id": "p4", "type": "group", "keys": {"x": [[3.05, 1540], [3.75, 1400, "inOut"]], "y": [[3.05, 840], [3.75, 540, "inOut"]]}},
-   {"id": "p4-box", "type": "shape", "parent": "p4", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)", "from": 0.86, "in": {"type": "pop"}},
-   {"id": "p4-name", "type": "text", "parent": "p4", "text": "Reviews", "x": 0, "y": 0, "size": 48, "from": 0.96, "in": {"type": "fade", "length": 0.3}, "keys": {"opacity": [[3.05, 1], [3.45, 0]]}}]},
+   {"id": "p4-box", "type": "shape", "parent": "p4", "x": 0, "y": 0, "w": 320, "h": 112, "radius": 56, "fill": "var(--panel)"},
+   {"id": "p4-name", "type": "text", "parent": "p4", "text": "Reviews", "x": 0, "y": 0, "size": 48, "keys": {"opacity": [[3.05, 1], [3.45, 0]]}}]},
   {"id": "inbox", "name": "One inbox", "length": 4.6, "elements": [
    {"id": "panel", "type": "shape", "x": 1400, "fill": "var(--panel)", "keys": {"w": [[0, 320], [0.7, 800]], "h": [[0, 112], [0.7, 720]], "radius": [[0, 56], [0.7, 40]]}},
    {"id": "rows", "type": "group", "x": 1400, "y": 540, "stagger": {"each": 0.06}},
@@ -128,7 +131,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
    {"id": "minutes", "type": "text", "text": "{value} min", "y": 500, "size": 320, "weight": 800, "tracking": -0.04, "from": 0.5, "in": {"type": "fade"}, "keys": {"value": [[1, 126], [2.6, 9, "inOut"]]}},
    {"id": "speed-track", "type": "shape", "anchor": "left", "x": 360, "y": 790, "w": 1200, "h": 20, "radius": 10, "fill": "var(--panel)", "from": 0.5, "in": {"type": "fade"}},
    {"id": "speed-bar", "type": "shape", "anchor": "left", "x": 360, "y": 790, "h": 20, "radius": 10, "fill": "var(--accent)", "from": 0.5, "in": {"type": "fade"}, "keys": {"w": [[1, 1200], [2.6, 86, "inOut"]]}}]},
-  {"id": "end", "name": "Out today", "length": 3.8, "background": "var(--accent)", "transition": {"type": "wipe", "direction": "left", "length": 0.7}, "elements": [
+  {"id": "end", "name": "Out today", "length": 3.8, "background": "var(--accent)", "transition": {"type": "wipe", "direction": "left", "length": 0.7}, "camera": {"keys": {"zoom": [[0, 1], ["tail", 1.04, "linear"]]}}, "elements": [
    {"id": "wave", "type": "shape", "shape": "path", "d": "M0 40 C 40 0 80 0 120 40 S 200 80 240 40 S 320 0 360 40", "box": [360, 80], "y": 300, "w": 270, "h": 60, "stroke": "#0b2b3a", "strokeWidth": 18, "from": 0.5, "in": {"type": "draw", "length": 0.9, "ease": "inOut"}},
    {"id": "name", "type": "text", "text": "Harbor", "y": 500, "size": 260, "weight": 800, "tracking": -0.04, "color": "#0b2b3a", "from": 0.6, "in": {"type": "reveal", "by": "letter", "each": 0.04}},
    {"id": "when", "type": "text", "text": "Out today at harbor.example", "y": 740, "size": 56, "weight": 600, "color": "#0b2b3a", "from": 1.3, "in": {"type": "fade"}}]}]}
@@ -143,7 +146,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
  "scenes": [
   {"id": "hook", "length": 2.8, "elements": [
    {"id": "ask", "type": "text", "text": "Sour coffee?", "y": 480, "w": 900, "size": 230, "weight": 900, "tracking": -0.04, "lineHeight": 0.95, "from": 0.1, "in": {"type": "pop", "by": "word", "each": 0.12}},
-   {"id": "a-cup", "type": "group", "x": 505, "y": 1385, "from": 0.4, "in": {"type": "pop"}},
+   {"id": "a-cup", "type": "group", "x": 505, "y": 1385},
    {"id": "a-handle", "type": "shape", "shape": "ellipse", "parent": "a-cup", "x": 190, "y": -20, "w": 170, "h": 170, "fill": "none", "stroke": "var(--ink)", "strokeWidth": 34},
    {"id": "a-body", "type": "shape", "shape": "path", "parent": "a-cup", "x": 0, "y": 0, "w": 400, "h": 280, "box": [400, 280], "d": "M0 0 H400 V120 A160 160 0 0 1 240 280 H160 A160 160 0 0 1 0 120 Z", "fill": "var(--ink)"},
    {"id": "a-steam1", "type": "shape", "shape": "path", "parent": "a-cup", "x": -90, "y": -215, "w": 40, "h": 110, "box": [40, 130], "d": "M20 130 C-10 95 50 70 20 35 S 25 10 30 0", "stroke": "var(--ink)", "strokeWidth": 14, "from": 0.8, "in": {"type": "draw", "length": 0.8, "ease": "inOut"}},
@@ -179,7 +182,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
  "theme": {"ground": "#e9f0f6", "ink": "#10233f", "muted": "#526379", "accent": "#c8134f", "heading": "Georgia", "body": "system-ui"},
  "scenes": [
   {"id": "number", "length": 3.8, "elements": [
-   {"id": "street", "type": "text", "text": "Quay Street, every day", "y": 330, "size": 52, "weight": 500, "color": "var(--muted)", "from": 0.2, "in": {"type": "fade"}},
+   {"id": "street", "type": "text", "text": "Quay Street, every day", "y": 330, "size": 52, "weight": 500, "color": "var(--muted)"},
    {"id": "trips", "type": "text", "text": "{value}", "y": 520, "size": 300, "weight": 800, "tracking": -0.04, "from": 0.4, "in": {"type": "fade"}, "keys": {"value": [[0.4, 0], [2, 4820, "out"]]}},
    {"id": "trips-word", "type": "text", "text": "bike trips", "y": 725, "size": 80, "weight": 700, "font": "heading", "color": "var(--accent)", "from": 1.2, "in": {"type": "reveal"}}]},
   {"id": "line", "length": 6, "transition": {"type": "push", "direction": "left"}, "elements": [
@@ -202,7 +205,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
    {"id": "after-bar", "type": "shape", "anchor": "bottom", "x": 730, "y": 860, "w": 230, "radius": 10, "fill": "var(--accent)", "keys": {"h": [[1.2, 0], [2.4, 480, "out"]]}},
    {"id": "after-n", "type": "text", "text": "{value}", "x": 730, "anchor": "bottom", "size": 84, "weight": 800, "tracking": -0.03, "from": 1.2, "in": {"type": "fade", "length": 0.3}, "keys": {"y": [[1.2, 840], [2.4, 360, "out"]], "value": [[1.2, 0], [2.4, 4820, "out"]]}},
    {"id": "after-word", "type": "text", "text": "2025", "x": 730, "y": 915, "size": 40, "weight": 500, "color": "var(--muted)", "from": 0.4, "in": {"type": "fade"}}]},
-  {"id": "end", "length": 3.8, "background": "var(--ink)", "transition": {"type": "wipe", "direction": "up"}, "elements": [
+  {"id": "end", "length": 3.8, "background": "var(--ink)", "transition": {"type": "wipe", "direction": "up"}, "camera": {"keys": {"zoom": [[0, 1], ["tail", 1.04, "linear"]]}}, "elements": [
    {"id": "lesson", "type": "text", "text": "Build the lane, and they ride.", "y": 480, "w": 860, "size": 124, "weight": 700, "font": "heading", "color": "#ffffff", "lineHeight": 1.1, "from": 0.5, "in": {"type": "reveal", "by": "word"}},
    {"id": "source", "type": "text", "text": "Quay Street counter, 2019 to 2025", "y": 940, "size": 36, "weight": 500, "color": "#b9c6d6", "from": 1.6, "in": {"type": "fade"}}]}]}
 ```
