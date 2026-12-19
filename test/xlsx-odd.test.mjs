@@ -99,6 +99,17 @@ test("a sheet with nothing odd in it is read as it is", () => {
   assert.deepEqual(normalizeSheet(JSON.parse(JSON.stringify(s))), s);
 });
 
+test("a name cut in the middle of an emoji still names the downloaded file", async () => {
+  const id = await make();
+  const name = "x".repeat(99) + "😀";        // a sheet's name is cut at 100
+  assert.equal((await api("POST", `artifacts/${id}/sheet/ops`, { ops: [{ op: "sheet.add", name: "Two" }] })).status, 200);
+  const book = JSON.parse(fs.readFileSync(fileOf(id, "sheet.json"), "utf8"));
+  write(id, "sheet.json", { ...book, sheets: book.sheets.map((s, i) => (i ? s : { ...s, name })) });
+  await exported(id);
+  assert.equal((await api("PATCH", `artifacts/${id}`, { title: "x".repeat(119) + "😀" })).status, 200);      // a file's at 120
+  await exported(id);
+});
+
 test("a formula that could spill keeps its merged cell", async () => {
   const id = await make();
   const r = await api("POST", `artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["a", 1], ["b", 2]] }, { op: "cells.set", at: "D1", values: [['=XLOOKUP("b",A:A,B:B)']] }, { op: "merge", range: "D1:E2" }] });
