@@ -113,7 +113,7 @@ To propose another form or a big change yourself: `edit_dashboard {id, new_draft
 - `get_dashboard {id}` lists the drafts; `get_dashboard {id, draft}` shows one with its files.
 - Write under its paths with `edit_dashboard`: `drafts/<draft>/files/index.html` (and other files), `drafts/<draft>/datasets/<id>` only for a new or changed source, and `drafts/<draft>/dash/params`. These writes make no version, and nobody else sees them.
 - Write the draft's page whole, from the published page and its datasets, marks kept. Save brings in what the draft changed; what changed on the dashboard meanwhile stays, and what changed in both is asked about. `get_dashboard {id, draft}` says when that is so: put those changes into the draft and write it with `merged`, the hash it gives.
-- `get_dashboard_report` says `showing: drafts/<draft>` while they look at the draft; read it after each write.
+- After each write: `get_dashboard_report {id, draft}` runs the draft and says how it went, `look_at {id, draft}` shows it, also when nobody has it open.
 - Save and Discard are theirs. A write to a draft that was saved, discarded or replaced is refused; say so in chat.
 
 | Format | What it is |

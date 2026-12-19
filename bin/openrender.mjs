@@ -34,7 +34,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
-  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]
+  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]
                                            a picture of it as the user sees it, to check your work: prints the picture's path,
                                            and on an artboard or a slide which words are cut off or on top of each other
   openrender edit <id> <path> [file|-]     change part of a file (an artboard, a slide, theme.css), from JSON: [{"find": "old",
@@ -379,13 +379,13 @@ async function main(argv) {
     }
 
     case "look": {
-      const o = Object.fromEntries(["board", "slide", "page", "sheet", "part", "width"].map((k) => [k, option(args, `--${k}`)]).filter(([, v]) => v != null));
+      const o = Object.fromEntries(["board", "slide", "page", "sheet", "part", "width", "draft"].map((k) => [k, option(args, `--${k}`)]).filter(([, v]) => v != null));
       if (option(args, "--dark", { flag: true })) o.dark = true;
       const tweaks = option(args, "--tweaks");
       if (tweaks != null) { try { o.tweaks = JSON.parse(tweaks); } catch { throw new CliError(`--tweaks is JSON, e.g. '{"theme": "dark"}'`); } }
       const params = option(args, "--params");
       if (params != null) { try { o.params = JSON.parse(params); } catch { throw new CliError(`--params is a dashboard's filters as JSON, e.g. '{"region": "EMEA"}'`); } }
-      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]");
+      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]");
       return out(await runTool("look_at", { id: args[0], ...o }));
     }
 

@@ -176,9 +176,10 @@ export async function startDash(A, ctx = {}) {
   // ?run=1: the server's browser opens the page when nobody else has, so it can say how it ran (lib/look.mjs).
   const running = bare && H.has("run");
   // With &params=<filters as JSON> it opens with those filters, and what it reports is put on this page: it is no report
-  // on the dashboard as it opens.
-  const asked = running && H.has("params");
-  if (asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
+  // on the dashboard as it opens. &draft=<id>: that draft in the page's place, the same way.
+  const drafted = running ? H.get("draft") : null;
+  const asked = running && (H.has("params") || !!drafted);
+  if (H.has("params") && asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
@@ -343,7 +344,7 @@ export async function startDash(A, ctx = {}) {
     if (!cardWords()) closeCard();
     S.undo = [];
     showUndo();
-    const f = makeFrame(S.docs);
+    const f = makeFrame(drafted ? draftDocs(S.docs.drafts?.[drafted] || {}) : S.docs);
     if (!bare && !S.embed) checking(f.seq);
     return f;
   }
@@ -378,8 +379,9 @@ export async function startDash(A, ctx = {}) {
   const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
+    const from = f.version || (drafted ? `draft:${drafted}` : null);
     try {
-      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(f.version && ds ? { from: f.version } : {}) });
+      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(from && ds ? { from } : {}) });
     } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
   }
   // S.cache: key -> {id, p, r: the answer once it is in, old: to be asked again}. A file's rows never change: another

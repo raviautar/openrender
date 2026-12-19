@@ -68,7 +68,7 @@ export const DASH_TOOLS = [
   {
     name: "get_dashboard_report",
     description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where (the nearest data-draw or id), sources that failed, marks that disagree with their data. With nobody's page open, OpenRender's own browser runs it. Use it before you hand one over; look_at shows it.",
-    inputSchema: obj({ id, params: { type: "object", description: "Run it with these filters, e.g. {\"region\": \"EMEA\"}." }, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "The page's markup as it shows too (long)." } }, ["id"]),
+    inputSchema: obj({ id, params: { type: "object", description: "Run it with these filters, e.g. {\"region\": \"EMEA\"}." }, draft: { type: "string", description: "Run this draft instead." }, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "The page's markup as it shows too (long)." } }, ["id"]),
   },
 ];
 
@@ -95,7 +95,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
       out.push(`showing: ${c.showing && c.showing !== "published" ? c.showing : "the dashboard itself"}`);
-      out.push(`check: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
+      out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
     }
@@ -235,10 +235,10 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       return pretty(out);
     },
 
-    async get_dashboard_report({ id: aid, wait_s = 20, page = false, params }) {
+    async get_dashboard_report({ id: aid, wait_s = 20, page = false, params, draft }) {
       await dashOf(aid);
       const s = Math.max(0, Math.min(120, Number(wait_s) || 0));
-      const r = await client.call("GET", `${base(aid)}/report?wait=${s}${params && Object.keys(params).length ? `&params=${enc(JSON.stringify(params))}` : ""}`, null, { ms: (s + 60) * 1000 });
+      const r = await client.call("GET", `${base(aid)}/report?wait=${s}${params && Object.keys(params).length ? `&params=${enc(JSON.stringify(params))}` : ""}${draft ? `&draft=${enc(draft)}` : ""}`, null, { ms: (s + 60) * 1000 });
       return reportText(r, { page });
     },
   };
