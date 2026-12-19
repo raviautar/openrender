@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps } from "../viewer/sheet-ops.js";
-import { followOps, othersSince, sortSteps, rebase, stillToSend, Lost } from "../viewer/sheet-follow.js";
+import { followOps, othersSince, sortSteps, rebase, shiftsOf, stillToSend, Lost } from "../viewer/sheet-follow.js";
 
 const SEEDS = Number(process.env.SEEDS) || 600, FROM = Number(process.env.FROM) || 1;
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -89,4 +89,66 @@ test("what an earlier visit left is put where its rows are, an edit with no plac
   assert.deepEqual(left[0].ops[0].ops, [sort]);
   assert.deepEqual(stillToSend(left).map(([o]) => o.at), ["B3", "C1"]);
   assert.deepEqual(left.map((b) => b.on.by), [["page"], ["page"]]);
+});
+
+// Both start from the same sheet; what I did goes in after theirs, as a page that sent its edits later. -> the sheet then.
+function after(S, theirs, mine) {
+  const t = run(S, theirs), page = clone(S), log = t.moves.map((m, i) => ({ seq: i + 1, client: "they", ...m }));
+  let now = t.m, seq = log.length;
+  for (const ops of mine) {
+    const list = ops.map((o) => clone(o)), r = applySheetOps(page, clone(ops), {});
+    const sent = list.map((o, i) => (o.op === "sort" ? { op: "sort", sheet: o.sheet, ...r.results[i] } : o));
+    const at = followOps(sent, othersSince(log, { seq: 0, by: ["me"] }), now.book).ops, x = run(now, at);
+    const asked = shiftsOf(sent, page.book);
+    seq++;
+    (x.moves.length ? x.moves : asked.length ? [{}] : []).forEach((m, i) => log.push({ seq, client: "me", ...m, mine: i ? [] : asked }));
+    now = x.m;
+  }
+  return now;
+}
+const beside = (m, sid, text) => { const S = m.sheets[sid].cells, [a] = Object.entries(S).find(([, c]) => c.v === text || c.f === text) || []; return a && S[`A${/\d+/.exec(a)[0]}`]?.v; };
+const SORT = { op: "sort", sheet: "s1", range: "A1:D3", by: [{ col: "A" }] }, ROW = { op: "rows.insert", sheet: "s1", at: 1 };
+
+test("typed in a copy of a tab whose rows someone else moved before it was copied there: beside the row it was typed for", () => {
+  const S = sheet(["b", "c", "a"]), copy = [{ op: "sheet.duplicate", sheet: "s1", id: "s2" }];
+  for (const theirs of [[ROW], [{ ...SORT, range: "A1:H3" }], [ROW, { ...SORT, range: "A1:H4" }]]) {
+    const m = after(S, theirs, [copy, [{ op: "cells.set", sheet: "s2", at: "F2", values: [["for c"]] }], [{ op: "rows.insert", sheet: "s2", at: 1 }], [{ op: "cells.set", sheet: "s2", at: "G4", values: [["for a"]] }]]);
+    assert.deepEqual([beside(m, "s2", "for c"), beside(m, "s2", "for a")], ["c", "a"]);
+  }
+});
+
+test("a tab deleted and put back by undo: what is typed in it then is where it was typed, whatever was moved in it before", () => {
+  const S = sheet(["x"]);
+  S.book.sheets.push({ id: "s2", name: "Two" });
+  S.sheets.s2 = clone(sheet(["b", "c", "a"]).sheets.s1);
+  const back = run(S, [{ op: "sheet.delete", sheet: "s2" }]).undo;
+  const m = after(S, [{ ...ROW, sheet: "s2" }], [[{ op: "sheet.delete", sheet: "s2" }], back, [{ op: "cells.set", sheet: "s2", at: "F2", values: [["for c"]] }]]);
+  assert.equal(beside(m, "s2", "for c"), "c");
+  // the other way round: what I typed in the tab they put back has no place any more
+  assert.throws(() => followOps([{ op: "cells.set", sheet: "s2", at: "F2", values: [["x"]] }], run(run(S, [{ op: "sheet.delete", sheet: "s2" }]).m, back).moves, S.book), Lost);
+});
+
+test("both gave a tab a name: a formula with mine goes on reading that tab", () => {
+  const S = sheet(["b", "c", "a"]);
+  S.book.sheets.push({ id: "s2", name: "Two" });
+  S.sheets.s2 = { cells: {}, rows: {}, cols: {}, merges: [], tables: [], charts: [], cf: [] };
+  const theirs = run(S, [{ op: "sheet.rename", sheet: "s1", name: "Rev" }]), mine = run(theirs.m, [{ op: "sheet.rename", sheet: "s1", name: "Sales" }]);
+  const log = [{ seq: 1, client: "they", sheet: "s1", from: "Sheet1", to: "Rev" }, { seq: 2, client: "me", sheet: "s1", from: "Rev", to: "Sales", mine: [{ sheet: "s1", to: "Sales" }] }, { seq: 3, client: "they", sheet: "s1", axis: "rows", at: 0, count: 1 }];
+  const { ops } = followOps([{ op: "cells.set", sheet: "s2", at: "A1", values: [["=Sales!A2"]] }], othersSince(log, { seq: 0, by: ["me"] }), mine.m.book);
+  assert.equal(ops[0].values[0][0], "=Sales!A3");
+});
+
+test("rows a filter left out of a fill or a copy stay left out after a sort; a fill whose source lost a row is refused", () => {
+  const S = sheet(["b", "c", "a", "d"]), theirs = run(S, [{ ...SORT, range: "A1:D4" }]).moves;       // a b c d
+  const [f] = followOps([{ op: "cells.fill", sheet: "s1", from: "B1:B4", to: "B1:C4", skip: [2] }], theirs, S.book).ops;
+  const [c] = followOps([{ op: "cells.copy", sheet: "s1", fromSheet: "s1", from: "A1:B4", to: "F1", skip: [3] }], theirs, S.book).ops;
+  assert.deepEqual([f.skip, c.skip], [[3], [1]]);
+  assert.throws(() => followOps([{ op: "cells.fill", sheet: "s1", from: "B1:B2", to: "B1:B4" }], run(S, [{ op: "rows.delete", at: 2 }]).moves, S.book), Lost);
+});
+
+test("two people typing under the same table: it grows as far as the longer of the two", () => {
+  const S = run(sheet(["b", "c", "a"]), [{ op: "table.add", id: "t1", range: "A1:D3" }]).m;
+  const m = run(S, [{ op: "table.update", table: "t1", grow: true, range: "A1:D6" }, { op: "table.update", table: "t1", grow: true, range: "A1:D4" }]).m;
+  assert.equal(m.sheets.s1.tables[0].range, "A1:D6");
+  assert.equal(run(m, [{ op: "table.update", table: "t1", range: "A1:D4" }]).m.sheets.s1.tables[0].range, "A1:D4");
 });

@@ -100,3 +100,19 @@ test("what is typed, and undone, on rows an agent sorted meanwhile stays with it
   assert.deepEqual(await p.cells(), { A2: "c", A3: "b", A4: "a" });
   await done();
 });
+
+test("an edit too big for the server to take in: it is said, and what was typed after it is beside the row it was typed for", async () => {
+  const before = async (a, post) => {
+    const at = `/api/artifacts/${a.id}/sheet`, d = await (await fetch(at)).json();
+    const on = { seq: d.seq, run: d.run, by: ["old"] };
+    localStorage.setItem(`oa-unsaved:${a.id}:old`, JSON.stringify({ at: 1, batches: [{ id: "big-00001", on, ops: [{ op: "rows.insert", sheet: "s1", at: 1, count: 2 }] }, { id: "big-00002", on, ops: [{ op: "cells.set", sheet: "s1", at: "B4", values: [["for b"]] }] }] }));
+    net.gate = (url, o, go) => (isPost(o) && /rows\.insert/.test(o.body) ? new Response(JSON.stringify({ error: "A request can be at most 20 MB." }), { status: 413 }) : go());
+  };
+  net.gate = null;
+  p = await openSheet([{ op: "cells.set", at: "A1", values: [["a"], ["b"], ["c"]] }], { before });
+  await until(async () => Object.values(await p.cells()).includes("for b"));
+  assert.deepEqual(await p.cells(), { A1: "a", A2: "b", A3: "c", B2: "for b" });
+  await until(() => document.querySelectorAll(".toast").some((t) => /Not saved.*at most 20 MB/.test(t.textContent)));
+  await shows(() => [shown("A2"), shown("B2")], ["b", "for b"]);
+  await done();
+});

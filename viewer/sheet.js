@@ -352,7 +352,7 @@ export async function startSheet(A, ctx) {
     return ops?.length > 1 ? `${what} and more` : String(what);
   }
   // Cells typed in while someone deleted their rows or columns.
-  function sayGone(r) { if (r.gone?.length) toast(`Not saved: what you put in ${r.gone.slice(0, 5).join(", ")}${r.gone.length > 5 ? ` and ${r.gone.length - 5} more cells` : ""}. Someone deleted the rows or columns they were in.`, { error: true, ms: 15000 }); }
+  function sayGone(r, why = "Someone deleted the rows or columns they were in.") { if (r.gone?.length) toast(`Not saved: what you put in ${r.gone.slice(0, 5).join(", ")}${r.gone.length > 5 ? ` and ${r.gone.length - 5} more cells` : ""}. ${why}`, { error: true, ms: 15000 }); }
   function onSaved(r) {
     if (r.run !== SY.run) newRun(r.run);
     sayGone(r);
@@ -366,10 +366,11 @@ export async function startSheet(A, ctx) {
     if (!Q.size) refetch();
   }
   // The server said no to an edit: it is taken off the screen, and off the undo list.
-  function onRefused(message, batches, { gaveUp = false } = {}) {
+  function onRefused(message, batches, { gaveUp = false, status = 0 } = {}) {
     toast(`Not saved (${batches.map((b) => editName(b.ops)).join("; ")}): ${message}`, { error: true, ms: 15000 });
-    // The server never heard of it being turned down (it failed on it): what came after it is put right here.
-    if (gaveUp) { never(batches, Q.pending, G.model.book); clearUndo(); }
+    // The sheet there never heard of it (the server failed on it, or it was too big to take in): what came after it is
+    // put right here.
+    if (gaveUp || status === 413) { sayGone({ gone: never(batches, Q.pending, G.model.book) }, "The rows or columns they were in couldn't be saved."); clearUndo(); }
     U.undo = U.undo.filter((e) => !batches.includes(e.batch));
     U.redo = U.redo.filter((e) => !batches.includes(e.batch));
     SY.stale = { all: true };
@@ -407,7 +408,7 @@ export async function startSheet(A, ctx) {
       SY.stale = null;
       const later = () => { SY.stale = both(SY.stale, want); };
       let d;
-      try { d = await req("GET", want.all ? base : `${base}?sheets=${want.sheets.map(enc).join(",")}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
+      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
       if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
       if (d.seq < SY.seq) { later(); continue; }   // read before an edit of ours that is in by now
@@ -423,13 +424,19 @@ export async function startSheet(A, ctx) {
   // their cells are now. model: the sheets as they were.
   function followMoves(d, model) {
     let moves = null;
-    try { if (d.run === SY.run) moves = othersSince(d.moves || [], { seq: SY.base, by: [CLIENT], also: SY.also }); } catch (e) { if (!(e instanceof Lost)) throw e; }
+    try { if (d.run === SY.run && !(d.from > SY.base)) moves = othersSince(d.moves || [], { seq: SY.base, by: [CLIENT], also: SY.also }); } catch (e) { if (!(e instanceof Lost)) throw e; }
     SY.base = d.seq || 0;
     SY.also = null;
-    // A version was put back, or two of us sorted the same rows: no telling where the cells of a step are.
-    if (!moves) { clearUndo(); return; }
+    // A version was put back, two of us sorted the same rows, or it is too long ago: no telling where the cells of a step are.
+    if (!moves) {
+      clearUndo();
+      if (G.editing && typed()) toast(`The sheet was changed a lot while you were typing. Check that ${addr(G.editing.r, G.editing.c)} is still the cell you mean.`, { error: true, ms: 15000 });
+      return;
+    }
     const names = model.book.sheets.map(({ id, name }) => ({ id, name }));
     for (const m of moves) {
+      if (m.of) continue;
+      if (m.back) { clearUndo(); continue; }
       if (m.order) { for (const steps of [U.undo, U.redo]) sortSteps(steps, m, { sheets: names }); followSorted(m); continue; }
       for (const steps of [U.undo, U.redo]) {
         shiftSteps({ book: { sheets: names } }, steps, m);
@@ -937,10 +944,10 @@ export async function startSheet(A, ctx) {
     const t = tableAt(S, r, c);
     if (t && !g) return;
     const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
-    if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, range: rangeText({ ...tg, r2: r }) }]); return; }
+    if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, grow: true, range: rangeText({ ...tg, r2: r }) }]); return; }
     // A header typed just right of a table's header row: a new column of that table, as in Excel.
     const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
-    if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, range: rangeText({ ...tg, c2: c }) }]); return; }
+    if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, grow: true, range: rangeText({ ...tg, c2: c }) }]); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
     if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
