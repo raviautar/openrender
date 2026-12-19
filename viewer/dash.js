@@ -445,7 +445,7 @@ export async function startDash(A, ctx = {}) {
           onReport();
           if (!bare && !S.embed && !A.readOnly && !S.draftFrame) req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.seq, showing: "published" }).catch(() => {});
         } else if (f === S.draftFrame && !A.readOnly) {
-          req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: S.docs.seq || f.seq, showing: `drafts/${f.draft}` }).catch(() => {});
+          req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.sig === draftSig(S.docs.drafts?.[f.draft]) ? S.docs.seq || f.seq : f.seq, showing: `drafts/${f.draft}` }).catch(() => {});
         }
         break;
       case "readable": f.readLang = m.lang || "en"; post(f, { t: "voice", ok: hasVoice(f.readLang) }); break;
@@ -489,7 +489,7 @@ export async function startDash(A, ctx = {}) {
     try {
       if (m.kind !== "db") throw new Error("not available");
       const r = await (m.body?.op === "add" ? addRow(m.body) : req("POST", `${base}/rows`, { ...m.body, client: CLIENT }, undefined, ROW_WAIT));
-      noteSeq(r.seq);
+      noteSeq(r.seq, r.prev);
       post(f, { t: "rpc", id: m.id, ok: true, result: { id: r.id, path: r.path } });
       // where no word of it comes back, the page still shows the row
       setTimeout(() => { if (rowsSeen < r.seq) { rowsSeen = r.seq; redeliver(isStore); } }, 500);
@@ -528,14 +528,16 @@ export async function startDash(A, ctx = {}) {
     const rows = paths.some((p) => p.startsWith("data/"));
     const content = paths.some((p) => !p.startsWith("data/"));
     if (rows) { rowsSeen = Math.max(rowsSeen, evt.seq || 0); redeliver(isStore); }
-    if (!content) { noteSeq(evt.seq); return; }
+    if (!content) { noteSeq(evt.seq, evt.prev); return; }
     const now = await req("GET", base);
     // the page shows its own changes already
-    if (evt.client === CLIENT) { S.docs = now; noteSeq(now.seq); renderSub(); refreshPanel("docs"); return; }
+    if (evt.client === CLIENT) { S.docs = now; noteSeq(evt.seq, evt.prev); renderSub(); refreshPanel("docs"); return; }
     take(now);
     if (S.draft && paths.some((p) => p.startsWith(`drafts/${S.draft.id}`))) showDraft();
   }
-  const noteSeq = (n) => { for (const f of [S.frame, S.next]) if (f) f.seq = Math.max(f.seq, n || 0); };
+  // What the server has up to number n is what the page shows. prev: the number before it, for a change made here. When
+  // that one isn't on the page yet (an agent's write in between), the page hasn't caught up, and its check doesn't say so.
+  const noteSeq = (n, prev = 0) => { for (const f of [S.frame, S.next]) if (f && f.seq >= prev) f.seq = Math.max(f.seq, n || 0); };
   // The dashboard as the server has it now, on the page: drawn again when what it is drawn from changed (the words being
   // typed are saved first, see swapIn), else its look and the sources that changed. What came of a write by somebody else
   // is reported once. While an earlier version shows, the page is drawn when it closes.
@@ -633,7 +635,7 @@ export async function startDash(A, ctx = {}) {
   // ---------- the pencil: hand edits saved into files/index.html
 
   let pencilQ = Promise.resolve();
-  const postDash = async (p, body) => { const r = await req("POST", `${base}/${p}`, { ...body, client: CLIENT }); noteSeq(r?.seq); return r; };
+  const postDash = async (p, body) => { const r = await req("POST", `${base}/${p}`, { ...body, client: CLIENT }); noteSeq(r?.seq, r?.prev); return r; };
   const copyWords = (t) => Promise.resolve(navigator.clipboard?.writeText(t)).then(() => toast("Copied"), () => toast(t, { ms: 20000 }));
   let pencilBusy = 0;
   function savePencil(f, edits) {
@@ -1298,13 +1300,14 @@ export async function startDash(A, ctx = {}) {
     if (S.panel?.kind === "props") renderProps();
     showDraft();
   }
+  const draftSig = (d) => JSON.stringify([d?.files, d?.datasets, d?.params]);
   function showDraft() {
     if (!S.draft) return;
     const d = S.docs.drafts?.[S.draft.id];
     if (!d) { closeDraft(); toast("The draft was saved or discarded"); return; }
     if (S.tool === "pencil") setTool("select");
     const page = d.files?.["index.html"];
-    const sig = JSON.stringify([d.files, d.datasets, d.params]);
+    const sig = draftSig(d);
     // another draft's page isn't this one's, even while this one has none yet
     if (S.draftFrame && S.draftFrame.draft !== S.draft.id) {
       dropFrame(S.draftFrame);

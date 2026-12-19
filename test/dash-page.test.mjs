@@ -433,6 +433,27 @@ test("a row the page adds is there once when its answer was lost, also when its 
   assert.equal((await rows()).length, 3);
 });
 
+test("an agent isn't told its page was checked by a page that saved something since and still shows the one before", async () => {
+  const d = await board([html(ADD)]);
+  const p = await openPage(d, { live: false });
+  const report = () => api("GET", `${d.b}/report`);
+  await until(async () => (await report()).check?.state === "passed", "the first check");
+  const { seq } = await d.write([html(ADD.replace(">x<", ">New page<"))]);
+  p.run("go()");
+  await until(() => p.st.frame.el.frame.win.did, "the row to be saved");
+  // the old page's check comes in again, after that
+  net.seen.length = 0;
+  p.st.frame.el.frame.win.send({ oa: "dash", t: "report" });
+  await until(() => net.seen.some((x) => /report/.test(x.p) && /passed/.test(x.body)), "its check");
+  await sleep(50);
+  const r = await report();
+  assert.equal(r.fresh, false);
+  assert.ok(r.waitedFor >= seq);
+  await p.poll();
+  await until(() => p.text("#p") === "New page", "the new page");
+  await until(async () => (await report()).fresh, "its check");
+});
+
 const CARDS = '<h1 id="t">Q</h1>\n' + ["A", "B", "C"].map((c) => `<div class="card" id="${c}"><p>No change</p></div>`).join("\n");
 
 test("words that are on the page more than once: the edit goes where it was made, after an earlier edit too", async () => {
