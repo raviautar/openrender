@@ -637,7 +637,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     layer.append(card);
     // An edit left unfinished on this thread opens again where it was.
     const ed = edits.get(tid);
-    const editing = ed && t.messages.some((m) => m.id === ed.mid) ? ed.mid : null;
+    // (One on its way to be saved isn't unfinished.)
+    const editing = ed && !ed.sending && t.messages.some((m) => m.id === ed.mid) ? ed.mid : null;
     C.pop = { tid, card, box, editing };
     renderPop();
     renderPins();
@@ -730,7 +731,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
           // (Only this edit's own words: a newer edit started in the thread meanwhile is left as it is.)
           const mine = () => { const k = edits.get(t.id); return k?.mid === mid && k.text.trim() === v; };
           if (!v) edits.delete(t.id);
-          else threads.edit(t.id, mid, v).then(() => { if (mine()) edits.delete(t.id); }, (er) => {
+          else edits.set(t.id, { mid, text: v, sending: true });
+          if (v) threads.edit(t.id, mid, v).then(() => { if (mine()) edits.delete(t.id); }, (er) => {
             if (!edits.get(t.id) || mine()) edits.set(t.id, { mid, text: v });
             if (C.pop?.tid === t.id && !C.pop.editing) { C.pop.editing = mid; renderPop(); }
             toast(er.message, { error: true });
