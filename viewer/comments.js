@@ -16,7 +16,7 @@
 
 import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
-import { singleKeys } from "./keys.js";
+import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
@@ -943,12 +943,13 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   document.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen() || host.dragging?.()) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
-    if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); setMode(!C.on); return; }
+    const its = pressed(host.kind || "design", e).has("comment");
+    if (its && e.altKey) { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     // (A key another tool took, like R on slides, still ends comment mode below; only C waits for it.)
     if (e.key.length === 1 && (host.typingInto?.() || (e.defaultPrevented && !C.on))) return;      // a letter typed into a selected text of an artboard
     const k = e.key.toLowerCase();
-    if (k === "c" && !e.shiftKey && singleKeys()) { e.preventDefault(); setMode(!C.on); }
+    if (its) { e.preventDefault(); setMode(!C.on); }
     else if (C.on && "vhtasprolf".includes(k) && k.length === 1) setMode(false);
   });
   document.querySelector("#toolbar")?.addEventListener("pointerdown", (e) => { if (C.on && e.target.closest("[data-tool]")) setMode(false); });

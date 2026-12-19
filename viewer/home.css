@@ -4,6 +4,13 @@ body { overflow-x: hidden; }
 .app { display: flex; min-height: 100vh; }
 .ic { display: inline-grid; place-items: center; }
 
+/* First for Tab, and there only then: past the sidebar and the tiles. */
+.skip {
+  position: fixed; left: 12px; top: 10px; z-index: 80; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: var(--accent-ink);
+  font-weight: 500; text-decoration: none; transform: translateY(-200%);
+}
+.skip:focus { transform: none; }
+
 /* ---------- sidebar */
 
 .sidebar {
@@ -122,7 +129,7 @@ body { overflow-x: hidden; }
 .tile[data-type="code"] .face { background: var(--t-code-bg); color: var(--t-code); }
 .sheet.codesheet { padding: 12px 14px; overflow: hidden; display: block; }
 .codesheet pre { margin: 0; font: 6.5px/1.55 ui-monospace, Menlo, Consolas, monospace; color: #33405e; text-align: left; white-space: pre; overflow: hidden; }
-.codesheet i { font-style: normal; } .codesheet i.c { color: #8a96b0; } .codesheet i.q { color: #14706a; }
+.codesheet i { font-style: normal; } .codesheet i.c { color: #626e8b; } .codesheet i.q { color: #14706a; }
 .tile.more { width: 64px; }
 .tile.more .face { background: var(--surface-2); color: var(--muted); }
 .tile.more .face::before { display: none; }
@@ -130,7 +137,7 @@ body { overflow-x: hidden; }
 /* ---------- results: grid of cards */
 
 .filter-note { margin-top: 28px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-.filter-note button { border: 0; background: none; color: var(--accent); padding: 0; font-size: 13px; }
+.filter-note button { border: 0; background: none; color: var(--accent-hover); padding: 0; font-size: 13px; }
 .filter-note:not([hidden]) + .grid, .filter-note:not([hidden]) + .list { margin-top: 12px; }
 
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 40px; }
@@ -302,9 +309,9 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
 @media (max-width: 760px) {
   .sidebar {
     position: fixed; z-index: 60; left: 0; top: 0; bottom: 0; height: auto; width: min(300px, 86vw);
-    transform: translateX(-102%); transition: transform 0.18s ease; box-shadow: none;
+    transform: translateX(-102%); visibility: hidden; transition: transform 0.18s ease, visibility 0s 0.18s; box-shadow: none;
   }
-  body.nav-open .sidebar { transform: none; box-shadow: 0 10px 40px rgba(16, 24, 40, 0.22); }
+  body.nav-open .sidebar { transform: none; visibility: visible; transition: transform 0.18s ease; box-shadow: 0 10px 40px rgba(16, 24, 40, 0.22); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(16, 24, 40, 0.32); }
   .scrim[hidden] { display: none; }
   .nav-open { display: inline-grid; }

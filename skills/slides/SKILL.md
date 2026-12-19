@@ -77,6 +77,7 @@ A slide is named by its id, its file or its number (`"3"`).
 - A heading that says the slide's point as a sentence ("Churn fell by half"), not a label ("Churn").
 - Few words on the slide; what you'd say goes in the notes.
 - A Title slide first, Section slides between parts, a Closing slide last.
+- People go through a slide with Tab, in reading order (rows, left to right, then down). Give a picture that says something an `alt`, and use real headings, lists and tables.
 
 ## Comments and export
 

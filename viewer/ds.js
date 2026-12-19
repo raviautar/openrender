@@ -363,6 +363,7 @@ export async function startDs(A, ctx = {}) {
   function shortcutsDialog() {
     const d = document.createElement("dialog");
     d.className = "ds-adlg ds-keys";
+    d.setAttribute("aria-label", "Markdown shortcuts");
     const rows = [["# ", "Heading 1"], ["## ", "Heading 2"], ["### ", "Heading 3"], ["- ", "Bulleted list"], ["1. ", "Numbered list"], ["[] ", "To-do"], ["> ", "Quote"], ["```", "Code block"], ["---", "Divider"], [K("⌘B"), "Bold"], [K("⌘I"), "Italic"], [K("⌘E"), "Code"], [K("⌘Z"), "Undo"], [K("⇧⌘Z"), "Redo"]];
     d.innerHTML = `<div class="ds-adh"><b>Markdown shortcuts</b><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div><table class="ds-table ds-keyt">${rows.map(([k, l]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(l)}</td></tr>`).join("")}</table>`;
     document.body.append(d);
@@ -1235,6 +1236,7 @@ export async function startDs(A, ctx = {}) {
     const url = fileUrl(path);
     const d = document.createElement("dialog");
     d.className = "dialog ds-adlg";
+    d.setAttribute("aria-label", path.split("/").pop());
     const face = IMG.test(path) ? `<img src="${esc(url)}?v=${f.mtime || 0}" alt="">` : VID.test(path) ? `<video src="${esc(url)}" controls></video>` : FONT.test(path) ? `<div class="ds-ffont" style="font-family:'${esc(S.model.type.fonts.find((x) => x.file === path)?.family || "inherit")}'">Aa Bb Cc<br><small>${esc(SAMPLE)}</small></div>` : `<pre class="ds-ftext">${esc(f.text ?? "No preview for this file.")}</pre>`;
     d.innerHTML = `<div class="ds-adh"><b>${esc(path.split("/").pop())}</b><small>${esc(path)} · ${bytes(f.size)}</small><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div><div class="ds-aface">${face}</div>
       <div class="ds-adf"><a class="btn" href="${esc(url)}" download="${esc(path.split("/").pop())}">${icon("download", 14)}Download</a>${ro() ? "" : `<button type="button" class="btn" data-ren>${icon("edit", 14)}Rename</button><button type="button" class="btn" data-del>${icon("trash", 14)}Delete</button>`}<span class="grow"></span><button type="button" class="text-btn" data-com>${icon("comment", 14)}Comment</button></div>`;

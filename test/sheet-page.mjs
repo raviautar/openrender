@@ -50,7 +50,7 @@ export async function openSheet(ops, { before = () => {}, threads: more = {} } =
   await post(`${at}/ops`, { ops });
   await before(a, post);
   const { startSheet } = await import("../viewer/sheet.js");
-  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, ...more };
+  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] }, ...more };
   const page = await startSheet({ ...a }, { threads, user: "You" });
   return {
     page, at, post, stop: () => s.stop(),
