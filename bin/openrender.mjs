@@ -8,7 +8,8 @@ import fs from "node:fs";
 const BASE = (process.env.OPENRENDER_URL || "http://127.0.0.1:4321").replace(/\/+$/, "");
 // OPENRENDER_TOKEN: an agent key from the hosted site's Connect page (ort_...), sent as a Bearer token, so the same
 // commands work on a hosted account (OPENRENDER_URL=https://openrender-site.vercel.app).
-const TOKEN = (process.env.OPENRENDER_TOKEN || "").trim();
+// OPENRENDER_ACCESS_TOKEN: the token of a server of your own that asks for one (lib/gate.mjs).
+const TOKEN = (process.env.OPENRENDER_TOKEN || process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
 const LINK = ((process.env.OPENRENDER_PUBLIC_URL || "").trim() || BASE.replace("//127.0.0.1", "//localhost")).replace(/\/+$/, "");
 
 const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, set OPENRENDER_URL to change; links use OPENRENDER_PUBLIC_URL when set;

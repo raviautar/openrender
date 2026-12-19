@@ -133,8 +133,14 @@ class CapturedResponse extends Writable {
   body() { return Buffer.concat(this.chunks); }
 }
 
+// Each app's secret: the app answers nothing without it, on its port or here (lib/gate.mjs). Only this file and the
+// proxy the app's own export browser goes through (lib/egress.mjs) have it.
+const SECRET_HEADER = "x-openrender-secret";
+const secrets = new WeakMap();
+const newSecret = () => crypto.randomBytes(32).toString("base64url");
+
 async function runApp(app, method, url, headers, body) {
-  const req = nodeRequest(method, url, headers, body);
+  const req = nodeRequest(method, url, { ...headers, [SECRET_HEADER]: secrets.get(app) }, body);
   const res = new CapturedResponse();
   app.server.emit("request", req, res);
   await res.done;
@@ -210,7 +216,8 @@ export async function purgeExpired(supabase, ownerId = null, { limit = 200, unti
 
 // browser: {path, ready()} for a Chromium the person's app starts for PNG and PDF exports and board pictures (ready()
 // resolves once it can run, e.g. unpacked), or null for none. With one, each person's app also listens on 127.0.0.1,
-// so the browser can open their boards as it does on the laptop.
+// so the browser can open their boards as it does on the laptop; it answers only that browser, which in turn reaches
+// nothing on this machine or its network but that one app (lib/egress.mjs).
 // hashedFiles: new binary files are stored under a name of their own (blobPath) instead of their path, so two instances
 // saving one file at once can't mix their bytes. Reading such a row always works here, but a version of this code from
 // before it can't, so it's switched on only once that version is no longer what a rollback would bring back.
@@ -240,7 +247,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
-      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      const secret = newSecret();
+      const app = createApp({ root: repoRoot, dataDir, secret, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
+      secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
@@ -853,7 +862,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dataDir = path.join(tmpRoot, "_anon");
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
-    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    const secret = newSecret();
+    anon = createApp({ root: repoRoot, dataDir, secret, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null });
+    secrets.set(anon, secret);
     return anon;
   }
 

@@ -39,8 +39,8 @@
       var box = document.createElement("div");
       box.className = "page";
       var f = document.createElement("iframe");
-      // Not sandboxed: headless Chrome lays out and prints same-origin frames in its own process, reliably. These
-      // are the deck's own slides, as the thumbnails load them.
+      // The server sends a slide sandboxed (lib/http.mjs), and lib/slides-export.mjs starts Chrome with sandboxed
+      // frames in this page's process, where it lays them out and prints them reliably.
       f.setAttribute("scrolling", "no");
       f.width = w;
       f.height = h;
