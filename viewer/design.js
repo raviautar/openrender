@@ -891,7 +891,7 @@ async function undoNow() {
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
   KB?.speaker.note(said("Undid", e.label));
-  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e, S.undo); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
   const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops, S.pageId)], { record: false, step: e });
   if (!out) { toast("Can't undo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
@@ -911,7 +911,7 @@ async function redoNow() {
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   KB?.speaker.note(said("Redid", e.label));
-  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e, S.redo); fire("undo"); keepHistory(); return; }
   const before = S.data;
   const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse, S.pageId)], { record: false, step: e });
   if (!out) { toast("Can't redo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
@@ -924,12 +924,13 @@ async function redoNow() {
 const said = (verb, label) => `${verb} ${label ? `“${label}”` : "a change"}`;
 
 // An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
-// next Cmd+Z takes back the one before it instead of failing on this one again.
-function dropIfRefused(p, list, e) {
+// next Cmd+Z takes back the one before it instead of failing on this one again. One that couldn't be read or written
+// right now ("kept") goes back where it was (from).
+function dropIfRefused(p, list, e, from) {
   insideWrites = Promise.resolve(p).then((ok) => {
-    if (ok !== false) return;
+    if (ok !== false && ok !== "kept") return;
     const i = list.lastIndexOf(e);
-    if (i >= 0) { list.splice(i, 1); fire("undo"); keepHistory(); }
+    if (i >= 0) { list.splice(i, 1); if (ok) from.push(e); fire("undo"); keepHistory(); }
   }, () => {});
 }
 

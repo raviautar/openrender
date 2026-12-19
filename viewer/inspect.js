@@ -727,7 +727,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   // An undo or a redo: the edits put on the file as it is now, and on the live board.
-  // false when it could not be done (the element changed or went since): the step leaves the undo list.
+  // false when it could not be done (the element changed or went since): the step leaves the undo list. "kept" when the
+  // artboard couldn't be read or written now: the step stays, to be done again.
   // An undo or redo being written: a nudge pressed meanwhile waits for it (inspect-more.js), and goes on from where
   // it put the element.
   let replaying = 0, replayed = Promise.resolve();
@@ -738,7 +739,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     return p;
   }
   async function replayNow(file, edits) {
-    const res = await write(file, edits);
+    const why = {}, res = await write(file, edits, why);
+    if (!res && why.said) return why.later ? "kept" : false;
     if (!res) { toast("Can't undo that: the element changed since", { error: true }); return false; }
     const live = await liveApply(file, res.edits);
     const structural = res.edits.some((e) => e.op);
@@ -759,16 +761,18 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
   // with the hash of what it read. Refused because it changed meanwhile: read again and make them on that.
   const queues = new Map();
-  function write(file, edits) {
-    const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(file, edits));
+  // why: filled in when it wasn't written. said: the person was told; later: it may go another time. Neither: the edit
+  // doesn't fit the board any more.
+  function write(file, edits, why = null) {
+    const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(file, edits, why));
     queues.set(file, run.catch(() => {}));
     return run;
   }
   // An edit that wasn't taken because the session ended or nobody answered waits there, and the next ones behind it
   // (save-wait.js).
   const waiting = new Set();          // the files with such an edit
-  async function writeNow(file, build) {
-    const at = { broken: 0, sent: null, last: null }, loaded = loads.get(file) || 0;
+  async function writeNow(file, build, why) {
+    const at = { broken: 0, sent: null, last: null, why }, loaded = loads.get(file) || 0;
     I.busy++;
     try {
       let waited = false;
@@ -785,6 +789,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // at.sent: the edit as it was sent, when it isn't known whether it arrived. It goes again as it is, under the same id,
   // so the server can tell that it has it; at.last is the same one after the server found the file changed.
   async function writeOnce(file, build, at) {
+    const no = (text, another) => { Object.assign(at.why || {}, { said: true, later: another }); toast(text, { error: true }); return null; };
     const later = (status, why) => { const is = isLater(status, why, at.broken); if (status >= 500) at.broken++; return is; };
     for (let i = 0; i < 6; i++) {
       let e = at.sent;
@@ -792,8 +797,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         let text;
         try { text = await fetchText(file); } catch (err) {
           if (later(err.status, err.message)) return { later: err.status ? err.message : null };
-          toast(err.message, { error: true });
-          return null;
+          return no(err.message, err.status !== 404);
         }
         if (at.last && text === at.last.next) return written(file, at.last);     // it had arrived
         try {
@@ -805,7 +809,7 @@ export function initInspect(D, { readOnly = false } = {}) {
             edits: list, checked: out.checked, select: Array.isArray(built) || !built.edits ? undefined : built.select, paths: out.paths,
           };
         } catch (err) {
-          toast(`Not saved: ${err.message}`, { error: true });
+          if (!at.why) toast(`Not saved: ${err.message}`, { error: true });      // an undo says it its own way
           return null;
         }
         if (e.next === text) return { before: e.before, same: true, edits: e.edits, checked: e.checked, select: e.select, paths: e.paths, text };
@@ -824,11 +828,9 @@ export function initInspect(D, { readOnly = false } = {}) {
       at.last = e;
       if (res?.status === 409) continue;
       if (later(res?.ok ? 0 : res?.status, j?.error)) { at.sent = e; return { later: j?.error || null }; }
-      toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
-      return null;
+      return no(`Not saved: ${j?.error || "the server said no"}`, res?.status >= 500);
     }
-    toast("Not saved: the board keeps changing; try again", { error: true });
-    return null;
+    return no("Not saved: the board keeps changing; try again", true);
   }
   function written(file, { text, next, before, edits, checked, select, paths }) {
     const m = models.get(file);

@@ -1044,7 +1044,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         if (back) go(indexOf(back.slide.id));
       } else {
         const ok = await e[verb]();
-        if (ok !== false && ok !== null) S[to].push(e);
+        if (ok === "kept") S[from].push(e); else if (ok !== false && ok !== null) S[to].push(e);
       }
       fire("undid");
     });
