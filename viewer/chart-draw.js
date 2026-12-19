@@ -1,5 +1,6 @@
 // Charts drawn as SVG text: bar (upright bars), column (bars across), line, area, stacked bars, pie and scatter. Used by
-// sheets (sheet-chart.js reads the cells) and docs (doc-art.js reads a chart block). No DOM and no imports, so it runs in
+// sheets (sheet-chart.js reads the cells) and docs (doc-art.js reads a chart block). In a bar or a stacked chart a series with
+// line: true is a line over the bars, a target say. No DOM and no imports, so it runs in
 // Node and in the browser. Axis steps are round numbers (1, 2, 2.5, 5 times a power of ten).
 
 export const PALETTE = ["#3d6df2", "#f08c3a", "#1fa67a", "#9b5de5", "#e5484d", "#14a3b8", "#c99a12", "#7c8aa5"];
@@ -36,6 +37,10 @@ const short = (n) => {
 // (Cut in the middle of an emoji: without its half.)
 const whole = (s) => s.replace(/[\ud800-\udbff]$/, "");
 export const withUnit = (n, unit = "") => unit === "%" ? short(n * 100) + "%" : unit ? (n < 0 ? "-" : "") + unit + short(Math.abs(n)) : short(n);
+
+// About how wide words are in the axis' letters (10.5 px): a CJK letter takes a whole em.
+const wordsW = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]/.test(ch) ? 10.5 : 5.9), 0);
+const SLANT = (35 * Math.PI) / 180;
 
 // The chart as SVG text, w by h.
 export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
@@ -99,11 +104,17 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
     for (const s of d.series.slice(d.xNumbers ? 1 : 0)) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     if (lo > 0 && lo < hi / 3) lo = 0;
   } else if (stacked) {
-    for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of d.series) { const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
+    for (const s of d.series) if (s.line) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of d.series) { if (s.line) continue; const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
   } else for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const sc = niceScale(lo, hi, Math.max(2, Math.round((horizontal ? w : h) / 70)));
-  const labW = horizontal ? Math.min(110, 12 + Math.max(...d.labels.map((l) => String(l).length)) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
-  const L = 10 + labW, R = w - 16, T = top + 6, B = h - legH - (horizontal ? 22 : 24);
+  const labW = horizontal ? Math.min(110, 12 + d.labels.reduce((n, l) => Math.max(n, String(l).length), 0) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
+  // The names along the bottom stand straight when each has room; up to 16 of them are set at a slant when that gives them
+  // room. (More of them, or a chart too low for it: some are left out.)
+  const names = d.labels.map((l) => (String(l).length > 14 ? whole(String(l).slice(0, 13)) + "…" : String(l)));
+  const widest = names.reduce((x, t) => Math.max(x, wordsW(t)), 0), room = (w - 26 - labW) / Math.max(1, n);
+  const slant = !horizontal && type !== "scatter" && n <= 16 && widest + 5 > room && room >= 14 && h >= 180;
+  const L = Math.max(10 + labW, slant ? wordsW(names[0]) * Math.cos(SLANT) + 8 - room / 2 : 0), R = w - 16, T = top + 6, B = h - legH - (horizontal ? 22 : slant ? 16 + Math.ceil(widest * Math.sin(SLANT)) : 24);
   if (R - L < 20 || B - T < 20) { out.push("</svg>"); return out.join(""); }
   const valPos = horizontal ? (v) => L + ((v - sc.min) / (sc.max - sc.min)) * (R - L) : (v) => B - ((v - sc.min) / (sc.max - sc.min)) * (B - T);
   // grid lines and value labels
@@ -128,16 +139,22 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
   // categories
   const band = (horizontal ? B - T : R - L) / Math.max(1, n);
   const catPos = (i) => (horizontal ? T : L) + band * (i + 0.5);
-  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((horizontal ? B - T : R - L) / (horizontal ? 16 : 46)))));
-  d.labels.forEach((l, i) => {
-    if (i % every) return;
-    const t = String(l).length > 14 ? whole(String(l).slice(0, 13)) + "…" : String(l);
+  // Where there is no room for all: one in so many, and always the first and the last.
+  const need = horizontal ? 13 : slant ? 14 : widest + 5, every = Math.max(1, Math.ceil(need / band));
+  names.forEach((t, i) => {
+    if (i !== n - 1 && (i % every || (i && (n - 1 - i) * band < need))) return;
     if (horizontal) out.push(`<text x="${L - 6}" y="${(catPos(i) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
-    else out.push(`<text x="${catPos(i).toFixed(1)}" y="${B + 15}" text-anchor="middle" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
+    else if (slant) out.push(`<text x="${(catPos(i) + 4).toFixed(1)}" y="${B + 12}" text-anchor="end" transform="rotate(-35 ${(catPos(i) + 4).toFixed(1)} ${B + 12})" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
+    else {
+      // (Its middle moves in a little where half of it would go over the edge.)
+      const half = wordsW(t) / 2, x = Math.max(half + 2, Math.min(w - half - 2, catPos(i)));
+      out.push(`<text x="${x.toFixed(1)}" y="${B + 15}" text-anchor="middle" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
+    }
   });
   const zero = valPos(Math.max(sc.min, Math.min(sc.max, 0)));
-  if (type === "line" || type === "area") {
+  const lines = (which) => {
     d.series.forEach((s, si) => {
+      if (!which(s)) return;
       const pts = s.values.map((v, i) => (v == null ? null : [catPos(i), valPos(v)]));
       const segs = [];
       let cur = [];
@@ -150,23 +167,29 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
       }
       if (n <= 40) pts.forEach((p, i) => { if (p) out.push(`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(sv(s, s.values[i]))}</title></circle>`); });
     });
-  } else {
-    const k = stacked ? 1 : d.series.length;
+  };
+  if (type === "line" || type === "area") lines(() => true);
+  else {
+    const over = (s) => !!s.line && !horizontal, bars = d.series.filter((s) => !over(s));
+    const k = stacked ? 1 : Math.max(1, bars.length);
     const inner = band * 0.72, bw = inner / k;
     const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
     d.series.forEach((s, si) => {
+      if (over(s)) return;
+      const at = bars.indexOf(s);
       s.values.forEach((v, i) => {
         if (v == null) return;
         let a, b2;
         if (stacked) { if (v >= 0) { a = pos[i]; pos[i] += v; b2 = pos[i]; } else { a = neg[i]; neg[i] += v; b2 = neg[i]; } }
         else { a = 0; b2 = v; }
         const p1 = valPos(a), p2 = valPos(b2);
-        const off = catPos(i) - inner / 2 + (stacked ? 0 : si * bw);
+        const off = catPos(i) - inner / 2 + (stacked ? 0 : at * bw);
         const tip = `<title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(sv(s, v))}</title>`;
         if (horizontal) out.push(`<rect x="${Math.min(p1, p2).toFixed(1)}" y="${off.toFixed(1)}" width="${Math.abs(p2 - p1).toFixed(1)}" height="${Math.max(1, bw - 1.5).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
         else out.push(`<rect x="${off.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, bw - 1.5).toFixed(1)}" height="${Math.abs(p2 - p1).toFixed(1)}" rx="2" fill="${color(si)}">${tip}</rect>`);
       });
     });
+    lines(over);
   }
   if (horizontal) out.push(`<line x1="${zero.toFixed(1)}" y1="${T}" x2="${zero.toFixed(1)}" y2="${B}" stroke="${muted}" stroke-opacity="0.5"/>`);
   else out.push(`<line x1="${L}" y1="${zero.toFixed(1)}" x2="${R}" y2="${zero.toFixed(1)}" stroke="${muted}" stroke-opacity="0.5"/>`);

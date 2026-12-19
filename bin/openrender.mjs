@@ -2,9 +2,13 @@
 // oa: drive OpenRender from a shell or an agent. Talks to the server's HTTP API. No dependencies.
 
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { contentHash } from "../lib/base.mjs";
 import { overlapText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
+import { asMeant } from "../viewer/deck-ops.js";
+import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 
@@ -21,14 +25,22 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   for a hosted account set OPENRENDER_URL to the site and OPENRENDER_TOKEN to an agent key from its Connect page)
 
   openrender help                          this text
-  openrender list [--json]                 every artifact: id, type, title, last change
+  openrender <command> --help              one command; for ops, board-ops, deck-ops and sheet-ops every op there is too
+  openrender list [--type t] [--json]      every artifact (or of one type): id, type, title, last change
   openrender search <words> [--type doc,slides] [--folder <f>]   find renders by the words inside them, with where each is
-  openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title]   make one; prints its id and URL
-                                           (openrender new design-system [title] makes a design system)
+  openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title] [--system id|none]   make one; prints its id and
+                                           URL (openrender new design-system [title] makes a design system; --system is
+                                           the one a design or a deck uses)
   openrender new <html|react|svg|mermaid|code> [title] [--language l]   make a web page, a React component, an SVG,
                                            a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
+  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]
+                                           a picture of it as the user sees it, to check your work: prints the picture's path,
+                                           and on an artboard or a slide which words are cut off or on top of each other
+  openrender edit <id> <path> [file|-]     change part of a file (an artboard, a slide, theme.css), from JSON: [{"find": "old",
+                                           "replace": "new"}], on what it says now; no base needed
+  openrender tools [name] | openrender tool <name> ['<json>' | file | -]   every tool the MCP server has, and running one
   openrender rename <id> <title>           a new title
   openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
   openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
@@ -47,8 +59,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), or a design from a .zip that export
-                                           source made; prints its id, its URL and what didn't come along
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
+                                           design from a .zip that export source made; prints its id, its URL and what didn't come along
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
@@ -56,11 +68,11 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            --force writes over it, --empty lets an empty one through
   openrender kept <id> [key]               files replaced or deleted by their path, kept for 30 days; with a key, put back
   openrender ops <id> [file|-]             apply canvas edits to a design, from JSON: [{"op": "note.add", ...}]
-                                           (the ops are listed at the top of viewer/canvas-ops.js; board.html takes the base
+                                           (openrender ops --help lists them; board.html takes the base
                                            that get printed)
   openrender board <id> [page]             a whiteboard's items, one per line (--json for the whole whiteboard.json)
   openrender board-ops <id> [file|-]       apply edits to a whiteboard, from JSON: [{"op": "item.add", ...}]
-                                           (the ops are listed at the top of viewer/board-ops.js)
+                                           (openrender board-ops --help lists them)
   openrender doc <id> [tab]                a doc's tab as Markdown (--json for the tabs and the hash too)
   openrender doc-write <id> [tab] [file|-] [--base b]   replace a tab with Markdown from a file or stdin; give the base
                                            doc printed (stderr), so it is refused when the user changed the tab since
@@ -75,13 +87,14 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            [[pending: Goals: ...]]), {"append": "..."}]; --suggest makes them suggestions
   openrender deck <id>                     a deck's slides, one per line: number, id, layout, words (--json for deck.json)
   openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
-                                           (the ops are listed at the top of viewer/deck-ops.js; slide.html takes the base
+                                           (openrender deck-ops --help lists them; slide.html takes the base
                                            that get printed)
   openrender versions <id>                 an artifact's versions, newest first: id, when, who (any type)
   openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks; a code render needs --base <hash>)
   openrender changes <id> [change]         what agents changed, newest first (writes less than a minute apart are one);
                                            with a change's id, each part before and after
-  openrender undo <id> [change] [--keep | --undo-theirs]   take back just that change (OPENRENDER_AGENT's latest when none is
+  openrender undo <id> [change] [--last n] [--only a,b] [--keep | --undo-theirs]   take back just that change, only its last n writes, or only those boards, notes, items or slides
+                                           (writes less than a minute apart are one; OPENRENDER_AGENT's latest when none is
                                            named) and keep everything done since. Where someone edited the same place after
                                            it, nothing is written until --keep (leave those parts) or --undo-theirs
   openrender turn-into <id> <type>         a new render of another type made from this one, which stays: slides into doc or
@@ -95,11 +108,13 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            writes over cells outside its range that hold something
   openrender sheet-functions [word]        the functions a formula can use, with what they take and do
   openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
-                                           (the ops are listed at the top of viewer/sheet-ops.js)
+                                           (openrender sheet-ops --help lists them)
   openrender dash <id>                     a dashboard: its meta, filters, look, datasets, files and the last report
                                            (--json for every document; --report waits up to 20 s for a fresh report)
   openrender dash-write <id> [file|-]      write a dashboard's documents in one batch, all or none, from JSON:
-                                           [{"op": "set", "path": "datasets/sales", "data": {...}}] (set, update, delete)
+                                           [{"op": "set", "path": "datasets/sales", "data": {...}}] (set, update, delete).
+                                           One that replaces something takes "base", from bases in dash --json; --force
+                                           writes over it
   openrender dash-upload <id> <file>       store a file a dataset can name; prints its url (/_blob/<hash>)
   openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
                                            skipped (--json for every file); with a path, that file under project/
@@ -108,11 +123,15 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            JSON, fonts, components), and again when the code changed. Edits made here stay;
                                            where both changed the same thing it writes nothing and says what, unless --mine
                                            keeps yours or --code takes the code's
+  openrender ds-use <id> <system|none>     the design system a design, a deck or a dashboard uses
   openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
                                            "bases": {"README.md": "<the base ds <id> README.md printed>"}}
-  openrender ds-upload <id> <file> <path>  store a font (fonts/...) or an asset (assets/<Group>/...) in a design system
+  openrender ds-upload <id> <file> <path> [--base b | --force]
+                                           store a font (fonts/...) or an asset (assets/<Group>/...) in a design system.
+                                           One that is there already needs its base (openrender ds <id> <path> prints it) or
+                                           --force
   openrender code <id> [--version v]       a code render's text; its kind, version and hash go to stderr
                                            (--json for everything, with any problem found and its last run)
   openrender code-write <id> [file|-] [--base h] [--kind k] [--language l]
@@ -121,7 +140,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender code-edit <id> [file|-] [--base h]   replace exact text, all or none, from JSON: [{"find": "old", "replace": "new"}]
                                            ("all": true replaces every place it is)
   openrender code-diff <id> [--from v] [--to v]   what changed between two versions (the last change when left out)
-  openrender code-check <id> [--wait s]    how it ran on the open page: no errors, or the errors with their lines
+  openrender code-check <id> [--wait s]    how it runs, watched for s seconds (3): no errors, or the errors with their lines
                                            (waits up to s seconds, 10 when left out)
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
@@ -205,9 +224,18 @@ async function fileBytes(id, p) {
   }
 }
 
+// A design system's file now, or null when there is none.
+async function dsFile(id, p) {
+  try { return await call("GET", `/api/artifacts/${enc(id)}/ds/file?path=${enc(p)}`, null, { raw: true }); } catch (e) {
+    if (e instanceof CliError && /^no file /.test(e.message)) return null;
+    throw e;
+  }
+}
+
 // An op that writes a whole board, slide or a slide's notes over says what it was made from, as put does.
 async function knowsWhat(id, list, kind) {
   if (!Array.isArray(list)) return;
+  if (kind === "deck") list = list.map(asMeant);
   const deck = kind === "deck" && list.some((o) => o?.op === "slide.html" || o?.op === "slide.update") ? (await call("GET", `/api/artifacts/${enc(id)}/deck`)).deck : null;
   const made = new Set(list.filter((o) => o?.op === "board.add").map((o) => o.file));
   for (const o of list) {
@@ -280,26 +308,105 @@ function threadLines(list) {
   }).join("\n\n");
 }
 
+// One command's lines out of HELP; for the commands that take ops, every op there is too, as the file that applies them
+// lists them, so nobody has to read the source.
+const OPS_IN = { ops: "canvas-ops.js", "board-ops": "board-ops.js", "deck-ops": "deck-ops.js", "sheet-ops": "sheet-ops.js" };
+async function helpFor(cmd) {
+  const lines = HELP.split("\n"), got = [];
+  let on = false;
+  for (const l of lines) {
+    if (/^  openrender /.test(l)) on = new RegExp(`(^  |\\| )openrender ${cmd.replace(/[^\w-]/g, "")}( |$)`).test(l);
+    else if (!/^ {10,}/.test(l)) on = false;
+    if (on) got.push(l);
+  }
+  if (!got.length) throw new CliError(`no command ${cmd}; openrender help lists them`);
+  if (OPS_IN[cmd]) {
+    const head = /^(?:\/\/.*\n)+/.exec(fs.readFileSync(new URL(`../viewer/${OPS_IN[cmd]}`, import.meta.url), "utf8"))[0];
+    got.push("", head.replace(/^\/\/ ?/gm, "").replace(/^[\s\S]*?\n\n/, "").trimEnd());
+  }
+  return got.join("\n");
+}
+
+// The MCP server's own tools, run from the shell: what has no command of its own is reached this way.
+async function toolbox() {
+  const { makeTools } = await import("../mcp/tools.mjs");
+  return makeTools({ client: { call: (m, p, b, o = {}) => call(m, p, b, o) }, link: (p) => LINK + p, agent: () => AGENT });
+}
+async function runTool(name, args) {
+  let parts;
+  try { parts = await (await toolbox()).run(name, args); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
+  const lines = [];
+  for (const c of parts) {
+    if (c.type === "text") { lines.push(c.text); continue; }
+    const at = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openrender-look-")), `picture.${c.mimeType === "image/png" ? "png" : "jpg"}`);
+    fs.writeFileSync(at, Buffer.from(c.data, "base64"));
+    lines.push(at);
+  }
+  return lines.join("\n");
+}
+
 async function main(argv) {
   const asJson = argv.includes("--json");
   const args = argv.filter((a) => a !== "--json");
   const cmd = args.shift();
   const show = (obj, plain) => out(asJson ? JSON.stringify(obj, null, 2) : plain);
+  if (cmd && cmd !== "help" && args.some((x) => x === "--help" || x === "-h")) return out(await helpFor(cmd));
+  if (cmd === "help" && args.length) return out(await helpFor(args[0]));
 
   switch (cmd) {
     case undefined: case "help": case "-h": case "--help":
       return out(HELP);
 
     case "list": case "ls": {
-      const list = await call("GET", "/api/artifacts");
+      const type = option(args, "--type");
+      const list = (await call("GET", "/api/artifacts")).filter((a) => !type || a.type === ({ dashboard: "data", deck: "slides" }[type] || type));
       if (asJson) return out(JSON.stringify(list.map(({ preview, ...a }) => a), null, 2));
       if (!list.length) return out("no artifacts yet; make one with: openrender new design");
       return out(list.map((a) => [a.id, a.type, (a.updatedAt || "").slice(0, 16).replace("T", " "),
         a.title + (a.readOnly ? " (read-only)" : "") + (a.pinned ? " (pinned)" : "")].join("\t")).join("\n"));
     }
 
+    case "tools": {
+      const all = (await toolbox()).list;
+      if (!args.length) return show(all, all.map((t) => `${t.name}\t${t.description.split(/(?<=[.:;]) /)[0].slice(0, 110)}`).join("\n"));
+      const want = args.join(",").split(",").filter(Boolean), got = want.map((n) => all.find((t) => t.name === n) || (() => { throw new CliError(`no tool ${n}; openrender tools lists them`); })());
+      return show(got, got.map((t) => `${t.name}\n${t.description}\n${JSON.stringify(t.inputSchema)}`).join("\n\n"));
+    }
+
+    case "tool": {
+      need(args, 1, "openrender tool <name> ['<json>' | file | -]");
+      let text = args[1] ?? "{}", given;
+      if (!/^\s*\{/.test(text)) text = await readText(text);
+      try { given = JSON.parse(text); } catch (e) { throw new CliError(`the arguments aren't valid JSON: ${e.message}`); }
+      return out(await runTool(args[0], given));
+    }
+
+    case "look": {
+      const o = Object.fromEntries(["board", "slide", "page", "sheet", "part", "width"].map((k) => [k, option(args, `--${k}`)]).filter(([, v]) => v != null));
+      if (option(args, "--dark", { flag: true })) o.dark = true;
+      const tweaks = option(args, "--tweaks");
+      if (tweaks != null) { try { o.tweaks = JSON.parse(tweaks); } catch { throw new CliError(`--tweaks is JSON, e.g. '{"theme": "dark"}'`); } }
+      const params = option(args, "--params");
+      if (params != null) { try { o.params = JSON.parse(params); } catch { throw new CliError(`--params is a dashboard's filters as JSON, e.g. '{"region": "EMEA"}'`); } }
+      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]");
+      return out(await runTool("look_at", { id: args[0], ...o }));
+    }
+
+    case "edit": {
+      need(args, 2, "openrender edit <id> <path> [file|-]   edits as JSON: [{\"find\": \"old\", \"replace\": \"new\"}]");
+      let edits;
+      try { edits = JSON.parse(await readText(args[2] || "-")); } catch (e) { throw e instanceof CliError ? e : new CliError(`the edits aren't valid JSON: ${e.message}`); }
+      return out(await runTool("edit_file", { id: args[0], path: args[1], edits }));
+    }
+
+    case "ds-use":
+      need(args, 2, "openrender ds-use <id> <design system id|none>");
+      return out(await runTool("use_design_system", { id: args[0], system: args[1] === "none" ? null : args[1] }));
+
     case "new": {
-      const language = option(args, "--language"), system = option(args, "--system");
+      const language = option(args, "--language"), system = option(args, "--system") ?? option(args, "--design-system");
+      const flag = args.find((x) => /^--\w/.test(x));
+      if (flag) throw new CliError(`new has no ${flag}; it takes --language, --system and --json`);
       need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
       const [type, ...rest] = args;
       const body = { type };
@@ -385,8 +492,9 @@ async function main(argv) {
     }
 
     case "search": {
-      const type = option(args, "--type"), folder = option(args, "--folder"), limit = option(args, "--limit");
-      need(args, 1, "openrender search <words> [--type doc,slides] [--folder <folder>] [--limit n]");
+      const type = option(args, "--type"), folder = option(args, "--folder"), limit = option(args, "--limit"), inId = option(args, "--in");
+      need(args, 1, "openrender search <words> [--type doc,slides] [--folder <folder>] [--limit n]   |   openrender search <any text, a colour, a class> --in <id>");
+      if (inId) return out(await runTool("search_artifacts", { query: args.join(" "), id: inId }));
       const r = await call("GET", `/api/search?${new URLSearchParams({ q: args.join(" "), limit: limit || "20", ...(type ? { type } : {}), ...(folder ? { folder } : {}) })}`);
       const { boldHit } = await import("../mcp/home-tools.mjs");
       const bold = process.stdout.isTTY ? ["\x1b[1m", "\x1b[22m"] : ["**", "**"];
@@ -394,7 +502,7 @@ async function main(argv) {
         `${a.id}\t${a.type}\t${a.title}${a.archivedAt ? " (archived)" : ""}`,
         ...a.hits.map((h) => `    ${[h.kind === "text" ? "" : h.kind, h.where].filter(Boolean).join(" · ")}${h.kind !== "text" || h.where ? ": " : ""}${boldHit(h, ...bold)}\n      ${LINK}${h.url}`),
         ...(a.more ? [`    ${a.more} more`] : []),
-      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found") + (r.unread ? `\n${r.unread} older ones weren't looked into; one more word narrows it down` : ""));
+      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found (only words are looked at: --in <id> looks in one artifact's files, styles and code too)") + (r.unread ? `\n${r.unread} older ones weren't looked into; one more word narrows it down` : ""));
     }
 
     case "folders": {
@@ -479,9 +587,9 @@ async function main(argv) {
       const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "view", "to"].map((k) => [k, option(args, `--${k}`)]));
       need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--sheet s] [--view v] [--to path]");
       const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
-      let at, r;
-      try { r = await call("GET", exportUrl(a, { ...opt, format: args[1] }).url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
-      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
+      let at, r, x;
+      try { x = exportUrl(a, { ...opt, format: args[1] }); r = await call("GET", x.url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
+      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["only the first slide; --slide n takes another, zip takes them all"] : []), ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
     }
 
     case "import": {
@@ -616,11 +724,12 @@ async function main(argv) {
     }
 
     case "undo": {
-      const keep = option(args, "--keep", { flag: true }), all = option(args, "--undo-theirs", { flag: true });
-      need(args, 1, "openrender undo <id> [change] [--keep | --undo-theirs]");
+      const keep = option(args, "--keep", { flag: true }), all = option(args, "--undo-theirs", { flag: true }), last = option(args, "--last"), only = option(args, "--only");
+      need(args, 1, "openrender undo <id> [change] [--last n] [--only a,b] [--keep | --undo-theirs]");
+      if (last != null && !(Number(last) >= 1)) throw new CliError("--last is how many of the change's last writes to undo, from 1");
       const [id, c = "latest"] = args;
       try {
-        const r = await call("POST", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}/undo`, { as: "agent", name: AGENT, client: "cli", ...(keep || all ? { overlaps: all ? "undo" : "keep" } : {}) });
+        const r = await call("POST", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}/undo`, { as: "agent", name: AGENT, client: "cli", ...(last != null ? { writes: Number(last) } : {}), ...(only ? { only: only.split(",").map((x) => x.trim()).filter(Boolean) } : {}), ...(keep || all ? { overlaps: all ? "undo" : "keep" } : {}) });
         return show(r, [`undone ${r.undone}${r.version ? `: a new version ${r.version}` : ""}${r.change ? ` (openrender undo ${id} ${r.change} puts it back)` : ""}`, ...(r.kept.length ? [`kept as edited since: ${r.kept.join("; ")}`] : []), ...r.notes].join("\n"));
       } catch (e) {
         if (!e.data?.overlaps) throw e;
@@ -710,20 +819,26 @@ async function main(argv) {
       lines.push(`files: ${Object.entries(d.files || {}).map(([k, t]) => `${k} (${t.length} chars)`).join(", ") || "none"}`);
       const rep = r || d.report || {};
       if (rep.check) {
-        lines.push(`check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}`);
-        for (const e of rep.check.page || []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
+        lines.push((r ? r.fresh : d.checked !== false) ? `check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}` : `check: not checked since the last write by an agent (before it: ${rep.check.state})`);
+        for (const e of (r ? r.fresh : d.checked !== false) ? rep.check.page || [] : []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       } else lines.push(r && !r.open ? "check: none (nobody has the page open)" : "check: none yet");
       return out(lines.join("\n"));
     }
 
     case "dash-write": {
-      need(args, 1, "openrender dash-write <id> [file|-]");
+      const force = option(args, "--force", { flag: true });
+      need(args, 1, "openrender dash-write <id> [file|-] [--force]");
       const [id, from = "-"] = args;
       const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the writes must be JSON: a list of writes, or {\"writes\": [...]}"); }
       if (!Array.isArray(list)) list = list?.writes;
       if (!Array.isArray(list) || !list.length) throw new CliError("the writes are a list: [{\"op\": \"set\", \"path\": \"dash/meta\", \"data\": {\"title\": \"Sales\"}}]");
+      if (!force) {
+        const { writes, unread } = await basedWrites(list, { read: () => call("GET", `/api/artifacts/${enc(id)}/dash`) });
+        if (unread.length) throw new CliError(`nothing was written: ${unread.join(", ")} ${unread.length === 1 ? "is" : "are"} there already, and the user may have changed ${unread.length === 1 ? "it" : "them"}. Read ${unread.length === 1 ? "it" : "them"} with: openrender dash ${id} --json, make your change on that, and add "base": "<its line under bases>" to ${unread.length === 1 ? "the write" : "each write"}. --force writes over ${unread.length === 1 ? "it as it is" : "them as they are"} now`);
+        list = writes;
+      }
       const r = await call("POST", `/api/artifacts/${enc(id)}/dash/write`, { writes: list, client: "cli", as: "agent", name: AGENT });
       return show(r, `${id}\t${r.paths.length} written: ${r.paths.join(", ")}`);
     }
@@ -744,7 +859,7 @@ async function main(argv) {
       if (file) {
         const buf = await call("GET", `/api/artifacts/${enc(id)}/ds/file?path=${enc(file.replace(/^project\//, ""))}`, null, { raw: true });
         process.stdout.write(buf);
-        sayBase(contentHash(buf), "ds-write");
+        process.stderr.write(`(base ${contentHash(buf)}: in openrender ds-write's JSON, {"files": {...}, "bases": {"${file.replace(/^project\//, "")}": "${contentHash(buf)}"}}, so your write is refused if this changed meanwhile)\n`);
         return;
       }
       if (asJson) return out(JSON.stringify(await call("GET", `/api/artifacts/${enc(id)}/ds`), null, 2));
@@ -785,6 +900,13 @@ async function main(argv) {
         const there = new Set(now.version ? now.files.filter((x) => x.text?.trim()).map((x) => x.path) : []);
         const same = (p) => now.files.find((x) => x.path === p)?.text === files[p];
         const blind = Object.keys(files).filter((p) => bases[p] == null && there.has(p.replace(/^(\.\/|project\/)/, "")) && !same(p) && !GENERATED(p.replace(/^(\.\/|project\/)/, "")));
+        // fonts and pictures, by their bytes
+        for (const p of Object.keys(files)) {
+          const rel = p.replace(/^(\.\/|project\/)/, "");
+          if (bases[p] != null || blind.includes(p) || !now.files.some((x) => x.path === rel && x.text == null && x.size)) continue;
+          const old = await dsFile(id, rel);
+          if (old?.length && !(files[p]?.base64 != null && old.equals(Buffer.from(String(files[p].base64).replace(/^data:[^,]*;base64,/, ""), "base64")))) blind.push(p);
+        }
         if (blind.length) throw new CliError(`nothing was written: ${blind.join(", ")} ${blind.length === 1 ? "is" : "are"} already there, and the user may have changed ${blind.length === 1 ? "it" : "them"}. Read each with: openrender ds ${id} <path>, make your change on that, and give the base it prints: {"files": {...}, "bases": {${JSON.stringify(blind[0])}: "<base>"}}. --force writes over ${blind.length === 1 ? "it" : "them"}`);
       }
       const r = await call("POST", `/api/artifacts/${enc(id)}/ds/files`, { files, bases, note, client: "cli", as: "agent", name: AGENT });
@@ -792,15 +914,24 @@ async function main(argv) {
       for (const x of r.skipped || []) lines.push(`  ${x.path}: ${x.reason}`);
       lines.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:` : "nothing skipped");
       for (const d of r.drops || []) lines.push(`  ${d.family}${d.name ? " " + d.name : ""}${d.theme ? ` (${d.theme})` : ""}: ${d.reason}`);
+      if (r.noFont?.length) lines.push(`no font file here for ${r.noFont.join(" and ")}; openrender ds-upload <id> <file> fonts/<name> puts one in`);
+      if (Object.keys(r.hashes || {}).length) lines.push(`bases for the next ds-write: ${JSON.stringify(r.hashes)}`);
       return show(r, lines.join("\n"));
     }
 
     case "ds-upload": {
-      need(args, 3, "openrender ds-upload <id> <file> <path>");
-      const [id, file, to] = args;
+      let base = option(args, "--base");
+      const force = option(args, "--force", { flag: true });
+      need(args, 3, "openrender ds-upload <id> <file> <path> [--base b | --force]");
+      const [id, file] = args, to = args[2].replace(/^\.\//, "").replace(/^project\//, "");
       let buf;
       try { buf = fs.readFileSync(file); } catch (e) { throw new CliError(`cannot read ${file}: ${e.code || e.message}`); }
-      const q = new URLSearchParams({ path: to.replace(/^project\//, ""), client: "cli", as: "agent", name: AGENT });
+      if (base == null && !force) {
+        const old = await dsFile(id, to);
+        if (old?.length && !old.equals(buf)) throw new CliError(`nothing was written: ${to} is there already, and the user may have put it there. Give it another path, or look at it (openrender ds ${id} ${to} > file) and add --base <the base it prints>. --force writes over it as it is now`);
+        base = contentHash(old);
+      }
+      const q = new URLSearchParams({ path: to, client: "cli", as: "agent", name: AGENT, ...(base != null ? { base } : {}) });
       const r = await call("POST", `/api/artifacts/${enc(id)}/ds/upload?${q}`, buf, { type: "application/octet-stream" });
       return show(r, `${r.path}\t${r.size} bytes${r.wrote.includes("tokens.json") ? "\tadded to type.fonts" : ""}`);
     }
@@ -864,7 +995,7 @@ async function main(argv) {
     }
 
     case "code-check": {
-      const wait = option(args, "--wait") ?? "10";
+      const wait = option(args, "--wait") ?? "3";
       need(args, 1, "openrender code-check <id> [--wait s]");
       if (!(Number(wait) >= 0)) throw new CliError("--wait is a number of seconds, 60 at most");
       const at = `/api/artifacts/${enc(args[0])}/code`;
@@ -872,7 +1003,7 @@ async function main(argv) {
       if (c.kind === "code") return show({ runs: false }, "a code file is shown as text; there is nothing to run");
       const r = c.problem ? { ran: false, ok: false, errors: [c.problem] } : await call("GET", `${at}/report?wait=${enc(Math.min(60, Number(wait)))}`);
       const errors = (r.errors || []).map((e) => `  ${renderError(e)}`);
-      return show(r, [c.problem ? "it doesn't compile:" : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? "ran without errors" : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
+      return show(r, [c.problem ? "it doesn't compile:" : r.why ? `not run just now, because ${r.why}: try again` : !r.ran ? "not run: no open page has run this text; give the user the link" : !errors.length ? `ran without errors${r.watched == null ? "" : ` (watched ${r.watched} s)`}` : r.ok ? "ran, with something blocked:" : "ran with errors:", ...errors].join("\n"));
     }
 
     case "doc": {

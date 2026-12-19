@@ -3,7 +3,7 @@
 //
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
-import { formatValue, toSerial, fromSerial, roundTo } from "./sheet-format.js";
+import { formatValue, toSerial, fromSerial, roundTo, calendarOrder } from "./sheet-format.js";
 import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
@@ -139,6 +139,7 @@ def("NA", "", "The error #N/A.", () => E.NA);
 const count = (n, X) => { X.step(n * 4); return Array.from({ length: n }, (_, i) => i); };
 def("ROWS", "range", "How many rows the range has.", (a, X) => (isRef(a[0]) ? a[0].rows : toArr(a[0], X).length));
 def("COLUMNS", "range", "How many columns the range has.", (a, X) => (isRef(a[0]) ? a[0].cols : toArr(a[0], X)[0]?.length || 0));
+// (A whole column or row counts as far as the sheet is filled.)
 def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : count(X.size(a[0]).rows, X).map((r) => [a[0].r1 + r + 1])));
 def("COLUMN", "[cell]", "The column number.", (a, X) => (!isRef(a[0]) ? X.here.c + 1 : a[0].cols === 1 ? a[0].c1 + 1 : [count(X.size(a[0]).cols, X).map((c) => a[0].c1 + c + 1)]));
 
@@ -429,7 +430,7 @@ export function pivotCompute(a, X) {
     const seen = new Map();
     for (const i of idx) { const v = f.data[i] ?? null; const k = pkey(v); if (!seen.has(k)) seen.set(k, v); }
     const blank = (v) => v == null || v === "";
-    const list = [...seen.values()].filter((v) => !blank(v)).sort(compareValues);
+    const named = [...seen.values()].filter((v) => !blank(v)), list = named.sort(calendarOrder(named, X.locale) || compareValues);
     if (String(f.order || "").toLowerCase() === "desc") list.reverse();
     return [...list, ...[...seen.values()].filter(blank)];
   };
@@ -513,4 +514,4 @@ export const FUNC_NAMES = Object.keys(F).sort();
 
 // The functions there were before arguments were counted: a sheet may hold one with an argument too many or too few, and
 // its answer stays.
-for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI PMT IPMT PPMT PV FV NPER RATE NPV IRR SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW DATE YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF NETWORKDAYS SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;
+for (const name of "SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT MEDIAN LARGE SMALL SUMPRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT MOD POWER EXP LN LOG10 PI IRR SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF IF IFS IFERROR IFNA AND OR XOR NOT TRUE FALSE CHOOSE ISBLANK ISNUMBER ISTEXT ISERROR ISNA NA ROWS COLUMNS ROW COLUMN VLOOKUP HLOOKUP XLOOKUP MATCH INDEX CONCAT CONCATENATE TEXTJOIN LEFT RIGHT MID LEN UPPER LOWER PROPER TRIM SUBSTITUTE FIND SEARCH TEXT VALUE REPT EXACT TODAY NOW DATE YEAR MONTH DAY WEEKDAY EDATE EOMONTH DATEDIF NETWORKDAYS SEQUENCE UNIQUE SORT FILTER PIVOT".split(" ")) F[name].loose = true;

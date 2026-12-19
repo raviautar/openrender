@@ -5,37 +5,34 @@ description: Write and edit OpenRender docs while the user writes in the same do
 
 # Docs in OpenRender
 
-A doc is text in tabs, written in Markdown. The user types in it while you work. Every write goes to the latest text on the server, and their page merges your change block by block, so their words stay. The openrender skill has the shared loop; read with `get_doc {id}` before every change.
+A doc is text in tabs, written in Markdown. The user types in it while you work: every write goes to the latest text on the server, and their page merges it block by block, so their words stay. The openrender skill has the shared loop.
 
 ## Which tool
 
-- `edit_doc` for the part you mean. This is the default.
-- `suggest_doc` when the user wrote the words, or asked for suggestions. It takes the same edits and lands each as a suggestion they accept or reject, made on the tab as it is now.
-- `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in. It takes the `base` that `get_doc` printed, and is refused when the tab changed since: read it again and redo your change on that.
+- `edit_doc` for the part you mean. This is the default. Read first (`get_doc`), edit, and look at what comes back.
+- `suggest_doc` when the user wrote the words, or asked for suggestions.
+- `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in.
+
+When the answer has `changedSinceYouRead`, the user (or another agent) wrote in the tab since your last read or write: it says where, and the new words. Their words win: work with them, and read the tab again before you replace a part it names. It's said once, in whichever answer comes first: `get_doc` has it at its top, above the text, so don't skip that.
 
 ## Lay out first
 
-For a doc with more than a couple of parts, put the outline up before you write, so the user sees where it's going and can steer:
+For a doc with more than a couple of parts, put the outline up first, so the user can steer:
 
-1. `write_doc` with the headings and, under each, one placeholder on a line of its own: `[[pending: Goals: what we want this quarter]]`. The intent says what comes there, in a few plain words (one line, 200 characters at most). Give each its own.
-2. Fill them one by one: `edit_doc {id, edits: [{fill: "Goals", markdown: "..."}]}`. `fill` is the intent or the start of it. The rest of the doc stays as it is, also while the user types in it or another agent fills another part. The heading above is kept, so `markdown` can start with it or not. A chart or a diagram still to come gets one too: `[[pending: Chart: signups by month]]`, filled with the block.
-3. The result lists what is left in `stillToCome`. Never leave one behind at the end: fill it, or take it out with `markdown: ""`.
+1. `write_doc` with the headings and, under each, a line of its own: `[[pending: Goals: what we want this quarter]]`. A few plain words (200 characters at most), each its own. A chart still to come gets one too: `[[pending: Chart: signups by month]]`.
+2. Fill them one by one: `edit_doc {id, edits: [{fill: "Goals", markdown: "..."}]}`. The heading above is kept, so `markdown` can start with it or not. Two that say the same are told apart with `under: "Costs"`, their heading.
+3. `stillToCome` in the result lists what is left. Never leave one behind: fill it, or take it out with `markdown: ""`.
 
-The user sees a dashed "Still to come" box and can remove it. If your fill is refused because the placeholder isn't there, they didn't want that part: leave it out. Placeholders show in the doc and its version history, never in an export or a copy.
+The user sees a dashed "Still to come" box and can remove it. If a fill is refused because it's gone, they didn't want that part: leave it out. Placeholders are in no export or copy.
 
 ## Edits
 
-`edit_doc {id, tab?, edits}` applies a list in order, all or none:
+The forms are in `edit_doc`'s schema. What to know besides:
 
-- `{find, replace}`: exact text from the Markdown `get_doc` gave you. It must be there once, unless `all: true`. `replace: ""` removes it.
-- `{after_heading, insert}`: Markdown put right under that heading.
-- `{replace_section, markdown}`: everything under that heading, up to the next heading of its level or above. Start `markdown` with the heading to change the heading too.
-- `{fill, markdown}`: the placeholder with that intent, replaced by the Markdown.
-- `{append}`: Markdown at the end of the tab.
-
-A failed edit says why and changes nothing. Read again and retry.
-
-`tab` is a tab's id (`t1`) or its title; leave it out for the first tab. `write_doc {id, tab: "new", title, markdown}` adds a tab. Delete a tab only when the user asks.
+- Moving a part is `{move_section: "Calendar", before: "Tools"}` (or `after`), never a cut and paste from an older read: it takes the words as they are now, the user's newest included. A suggestion can't be a move; ask, then move it.
+- `{replace_section}` replaces whatever is there now. For a few words in a section, `{find, replace}` is safer.
+- A failed edit says why and changes nothing. Read again and retry.
+- Delete a tab only when the user asks.
 
 ## The format
 
@@ -46,11 +43,14 @@ CommonMark with GitHub task lists and tables, plus:
 | Callout | `> [!note] text` (also tip, important, warning, caution) |
 | Toggle | `<details><summary>Title</summary>` then the inside, then `</details>`; `<details open>` starts it open |
 | Footnote | `words[^1]` and, at the end, `[^1]: the note` |
-| Table of contents | `[[toc]]` on its own line |
+| Table of contents | `[[toc]]` on its own line; `[[toc: 2]]` lists the headings down to `##` only (1 to 6), for a long doc |
+| Page break | `<!-- pagebreak -->` on its own line: a new page in print, PDF and Word, a quiet dashed line on the page |
 | Placeholder | `[[pending: Goals: what we want]]` on its own line; a `]` or `\` in it gets a `\` before it |
 | Date | `@2026-12-10` |
 | Dropdown | `[[select: Draft \| *Review \| Done]]`; the `*` marks the chosen one |
 | Picture, video | `![alt](assets/x.png)`, `![video](assets/clip.mp4)`; put the file there with `write_file` |
+| Picture with a size | `<img src="assets/x.png" alt="What it shows" width="60%">` on its own line: a share of the page's width. `align="left"` or `"right"` lets the words run beside it |
+| A heading in this tab | `[Roles](#roles)`: the heading in lower case, punctuation dropped, spaces as dashes ("What we don't repair" is `#what-we-dont-repair`; a second one of the same name ends in `-1`) |
 | Alignment, spacing, indent | ` {align=center spacing=1.5 indent=1}` at the end of a block |
 | Coloured words | `[words]{color=red bg=yellow font=Georgia size=14}` |
 | Table options | a line after the table: `{header=off borders=rows width=full}` |
@@ -59,7 +59,11 @@ CommonMark with GitHub task lists and tables, plus:
 | A person | `[@Sam Lee](#person=Sam%20Lee)`; nobody is told, it only names them |
 | Another tab, another render | `[Budget](#tab=t2)`, `[Launch deck](/a/<id>)` |
 
+PNG, JPG, GIF, WebP and SVG all show on the page and in PDF and HTML. Word takes PNG, JPG and GIF; another one is its description in words there. A line in italics right under a picture is its caption: the two stay on one page.
+
 Headings go to six levels. Indent nested list items by the width of their marker. Colours by name: gray, red, orange, yellow, green, blue, purple, pink.
+
+Comments and the user's own open changes find a chart or a diagram by its `id` line: keep it, and give a new one an id of your own.
 
 ## Charts
 
@@ -82,9 +86,10 @@ Apr,95,18
 Settings first, an empty line, then the numbers as CSV: labels in the first column, one series per column after it.
 
 - `type` is bar (upright), column (bars across, for long names), stacked, line, area, pie or scatter. A pie shows the first series. In a scatter the first column is x.
+- `line: Target` draws that column as a line over the bars (bar and stacked): a target, last year. Several: `line: Target, Last year`.
 - Put the point in the title ("Signups doubled since January"), the source in the caption. `alt` is what a screen reader and Word say; leave it out and the numbers are read.
 - Write numbers plainly: `1200`, `$1200`, `12%`. A name with a comma goes in quotes.
-- `width: 60` makes it 60% of the page's width.
+- `width: 60` makes it 60% of the page's width. About 16 names along the bottom all show (at a slant when they're long); of more, some are left out, never the first or the last.
 - At most 2,000 rows and 100 columns. More than that is kept but not drawn: put the numbers in a sheet, or the ones that matter here.
 
 ## Diagrams and timelines
@@ -100,24 +105,21 @@ graph LR
 ```
 ````
 
-Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindmap, pie. A timeline in a doc is Mermaid's `timeline`, or `gantt` when things have a length. `%% id:`, `%% caption:`, `%% alt:` and `%% width:` on top are the doc's. Keep it to what fits across a page, about 12 boxes. No links or clicks: a diagram is a picture.
+Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindmap, pie. A timeline in a doc is Mermaid's `timeline`, or `gantt` when things have a length. `%% id:`, `%% caption:`, `%% alt:` and `%% width:` on top are the doc's. Keep it to what fits a page: about 12 boxes, no more than 5 or 6 in a row across (`graph LR`) and about 8 one under another (`graph TD`). On paper a diagram is at most 60% of the page high; with `%% width: 80` it is that share of the biggest that fits. `problems` says when its words come out under 7 pt there. No links or clicks: a diagram is a picture.
 
-## Changing a chart or a diagram
-
-- Change the part you mean with `edit_doc`, as with words: `{find: "Apr,95,18", replace: "Apr,98,18"}`. Same with `suggest_doc`; the user sees the chart before and after.
-- Keep the `id` line as it is. Comments and the user's own open changes find the block by it. Give a new one an id of your own (`id: signups`), so it stays the same block when its numbers and title change.
-- `write_doc` and `edit_doc` answer with `problems` when a chart has nothing to draw or Mermaid can't read a diagram, with the line. Fix those before you say it's done.
-- For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy of the numbers.
+`problems` in an answer names charts with nothing to draw, diagrams Mermaid can't read (with the line) and links to a heading or tab that isn't there. Fix those before you say it's done. For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy.
 
 ## Page and files
 
 - `set_doc_page {id, wide: true}` when wide tables, charts or diagrams need the room; print and PDF follow.
-- `export_doc {id, tab?}` gives the doc as plain text. For files: `openrender doc-export <id> --format md|txt|html|docx|pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones.
+- Word, PDF, HTML and Markdown files: `export_artifact {id, format: "docx"}` (`pdf`, `html`, `md`); in a terminal `openrender doc-export <id> --format pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones. The Markdown file is for other readers: dates and dropdowns are words in it, and `[[toc]]`, colours and `{...}` settings are left out. To read a doc with its marks use `get_doc`; `export_doc` is the plain words.
+- In print a heading keeps with what follows, a table says its header row again on every page, and rows, pictures, charts and callouts stay whole. Put a page break only where a part must start on its own page (something to pin up).
+- A picture or a chart that doesn't fit what is left of a page moves to the next one whole and leaves that space white. Make it smaller (a picture's `width="60%"`, a chart's `width: 60`) or put it after the paragraph that follows.
+- Length: a page holds about 600 words of plain paragraphs, on a wide page and the usual one alike. With headings, tables and some pictures, as in a handbook, it's about 300: ten pages are some 3,000 words. A table row takes the room of one and a half lines, a full-width picture or chart 40% of a page. Plan with that. Over 1,500 words `write_doc` and `edit_doc` say the `length` (words and about how many pages); the PDF export says it exactly.
 
 ## Suggestions
 
-- `get_doc {id, suggestions: true}` lists the open suggestions, the user's and yours, with the section each is in.
-- Suggestions are kept in `doc/suggestions.json`, never in the Markdown, so `get_doc` shows the text without them.
+`get_doc {id, suggestions: true}` lists the open ones, the user's and yours, with the section each is in. They are kept in `doc/suggestions.json`, never in the Markdown, so the text `get_doc` shows is without them.
 
 ## Comments on words
 

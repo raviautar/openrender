@@ -2,7 +2,7 @@
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
-//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
+//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
 //                              groups: [group], views: [view], sources: [source]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
@@ -15,7 +15,8 @@
 //                             w, h, title?, legend?: true, stacked?, head?, labels?, byRows?}; range may be several
 //                             blocks and name other sheets: "Data!A1:A9,Data!C1:C9" (viewer/sheet-chart-range.js).
 //                             head and labels say whether the first row holds names and the first column labels, where
-//                             the cells alone would read wrong; byRows: each row is a series, not each column
+//                             the cells alone would read wrong; byRows: each row is a series, not each column (left
+//                             out, rows one by one are series: "A3:M3,A7:M7,A18:M18"; false: never)
 //   a group                   {id, range: "3:7" | "B:D", closed?: true}   rows or columns that fold; one inside another is a level deeper
 //   a view                    {id, name, tables: {<table id>: {filters?: {B: as a table's}, query?, sort?: [{col: "B", desc?}]}}}
 //                             a saved way to look at the sheet's tables; who opens it sees it alone
@@ -48,6 +49,8 @@
 //   rows.move {sheet, at, count?, to: the row they go in front of} | cols.move {sheet, at: "C", count?, to: "F"}
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
+//   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
+//                                                  number that shows ###, text cut off by the next cell (sheet-fit.js)
 //   rows.group | cols.group {sheet, at, count?, id?}   a group to fold, a level deeper where there is one already;
 //   rows.ungroup | cols.ungroup {sheet, at, count?}   a level less; rows.fold | cols.fold {sheet, group? | at?, count?, closed}
 //                                                  close or open that group, the innermost at that line, the ones those
@@ -94,11 +97,13 @@
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
 import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { parseInput, isDateFormat, editText } from "./sheet-format.js";
+import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-format.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
-import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
+import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
+import { fitColumns } from "./sheet-fit.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
+import { own } from "./own.js";
 import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
@@ -107,6 +112,16 @@ const fail = (m) => { throw new SheetOpError(m); };
 export const DEFAULT_W = 92;
 export const DEFAULT_H = 23;
 export { CELL_TYPES, CHART_TYPES };
+// What a rule makes a cell look like: {fill, color}, null for what it leaves as it is. One that names neither gets a fill:
+// red for too low, else green.
+export const RULE_FILL = { lt: "#fde2e1" }, RULE_FILL_ELSE = "#dcf3e4";
+const NONE = /^(none|transparent)$/i;
+export function ruleLook(rule) {
+  const color = rule.color || null;
+  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+}
+// The words format_cells has for a style, and how a cell keeps it.
+const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
@@ -242,6 +257,8 @@ export const usedOf = (sheet) => {
 export const tableAt = (sheet, r, c) => (sheet.tables || []).find((t) => { const g = parseRange(t.range); return g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2; }) || null;
 export const mergeAt = (sheet, r, c) => { for (const m of sheet.merges || []) { const g = parseRange(m); if (g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) return g; } return null; };
 const rid = (p) => p + Math.random().toString(36).slice(2, 9);
+// The longest row of a block; there can be more rows than a call takes arguments.
+export const widthOf = (rows) => rows.reduce((n, r) => Math.max(n, r.length), 0);
 // The id an op gives for something new, else one made here.
 const idOr = (id, p) => (isSheetId(id) ? id : rid(p));
 const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected);
@@ -266,9 +283,16 @@ export function applySheetOps(model, ops, opts = {}) {
     else for (const [sid, set] of changed.cells) { ahead = true; opts.engine.touch(sid, [...set]); }
     return opts.engine.value;
   });
+  // A deleted sheet that comes back while another one has its name by now gets a new one, and the rest of its undo means it.
+  const meansIt = (op, i, to) => {
+    let end = i + 1;
+    while (String(ops[end]?.op).startsWith("undo.")) end++;
+    ops = [...ops.slice(0, i + 1), ...carry([{ sheet: op.sheet, from: op.entry.name, to }], ops.slice(i + 1, end), namesIn(model)).ops, ...ops.slice(end)];
+  };
   const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R)); R = null; };
   try {
-    for (const op of ops) {
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
       if (!op || typeof op !== "object" || typeof op.op !== "string") fail("each op is an object with op, e.g. {op: \"cells.set\", at: \"A1\", values: [[1]]}");
       const fn = Object.hasOwn(OPS, op.op) ? OPS[op.op] : null;
       if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; the ops are ${Object.keys(OPS).filter((k) => !k.startsWith("undo.")).join(", ")}`);
@@ -276,7 +300,9 @@ export function applySheetOps(model, ops, opts = {}) {
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
       moving = moves;
-      results.push(fn(model, op, R, { values: values || opts.values }) ?? null);
+      const out = fn(model, op, R, { values: values || opts.values, engine: values && opts.engine }) ?? null;
+      results.push(out);
+      if (op.op === "undo.deleted" && out.name !== op.entry.name) meansIt(op, i, out.name);
     }
     close();
   } catch (e) {
@@ -402,7 +428,8 @@ function cellFromValue(old, val, { raw, locale }) {
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
   c.v = p.v;
-  if (p.fmt && (!c.fmt || c.fmt === "General" || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)))) c.fmt = p.fmt;
+  // the cell keeps its format, but $9.50 in $#,##0 has cents, and 25:30 in a cell for a clock's time is no 01:30
+  if (p.fmt && (!c.fmt || c.fmt === "General" || finer(c.fmt, p.fmt) || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
   return c;
 }
 
@@ -490,10 +517,10 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
   if (to != null) canMove(S, axis, at, count, to, back);
   R.sheet(sid);
   if (to == null && count < 0 && typeof id !== "string") id = rid("d");
-  const own = to == null && typeof id === "string" ? { id: id.slice(0, 40) } : {};
-  R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}), ...own });
-  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count, ...own });
+  const mine = to == null && typeof id === "string" ? { id: id.slice(0, 40) } : {};
+  R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}), ...mine });
   const name = model.book.sheets.find((s) => s.id === sid).name;
+  const held = count < 0 ? rangeTexts(model, sid, axis, at, at - count) : [];
   const last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1;
   if (count > 0 && to == null) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
   const cells = {};
@@ -554,6 +581,103 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
   const names = {};
   for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
   if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+  const kept = [];
+  for (const h of held) {
+    if (h.kind === "cells" && h.sheet === sid && (h.k = cellAfter(h.k, axis, at, count)) == null) continue;
+    const now = h.kind === "cells" ? model.sheets[h.sheet].cells[h.k]?.f : h.kind === "names" ? model.book.names[h.k] : h.kind === "charts" ? model.sheets[h.sheet].charts.find((x) => x.id === h.k)?.range : shiftRangeText(h.was, axis, at, count);
+    if (now != null && now !== h.was) kept.push({ ...h, now });
+  }
+  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count, ...mine, ...(kept.length ? { held: kept } : {}) });
+}
+
+// ---------- what reads into deleted rows or columns
+//
+// A delete's undo (undo.shift) holds the formulas, charts, names, tables, formats, merges and protected cells whose range
+// lost some of its rows or columns: [{sheet, kind, k, was, now}], k the cell's address, the id or the name; now is the text the
+// delete left and where it was then, was the text before. The undo gives back was to each that still says now: putting
+// rows in at a range's edge doesn't tell whether they were in it.
+
+const MERGED = new Set(["merges", "protectedRanges"]), LISTED = new Set(["tables", "charts", "cf"]);
+const cellAfter = (a, axis, at, count, to = null) => { const p = parseAddr(a), k = axis === "rows" ? "r" : "c", i = shiftIndex(p[k], at, count, to); return i == null ? null : addr(...(k === "r" ? [i, p.c] : [p.r, i])); };
+function rangeTexts(model, sid, axis, from, to) {
+  const out = [], name = sheetOf(model, sid).name.toLowerCase(), k = axis === "rows" ? "r" : "c", most = axis === "rows" ? MAX_ROWS : MAX_COLS;
+  const cut = (g) => g[k + 1] < to && g[k + 2] >= from && !(g[k + 1] >= from && g[k + 2] < to) && !(g[k + 1] === 0 && g[k + 2] === most - 1);
+  const put = (sheet, kind, k, was, parts) => { if (parts.some((p) => (p.sheet ?? sheetOf(model, sheet).name).toLowerCase() === name && cut(p.g))) out.push({ sheet, kind, k, was }); };
+  for (const { id } of model.book.sheets) {
+    const S = model.sheets[id];
+    for (const [a, c] of Object.entries(S?.cells || {})) if (c.f?.includes(":") && (id === sid || c.f.toLowerCase().includes(name.replace(/'/g, "''")))) put(id, "cells", a, c.f, refsIn(c.f).map((x) => ({ sheet: x.sheet, g: x.range })));
+    for (const ch of S?.charts || []) put(id, "charts", ch.id, ch.range, chartParts(ch.range) || []);
+  }
+  const S = model.sheets[sid];
+  for (const kind of ["tables", "cf"]) for (const x of S[kind] || []) put(sid, kind, x.id, x.range, [{ g: parseRange(x.range) }]);
+  for (const kind of MERGED) for (const x of S[kind] || []) put(sid, kind, undefined, x, [{ g: parseRange(x) }]);
+  const first = model.book.sheets[0].name;
+  for (const [n, ref] of Object.entries(model.book.names || {})) put(sid, "names", n, ref, (chartParts(ref) || []).map((p) => ({ ...p, sheet: p.sheet ?? first })));
+  return out;
+}
+// held, carried along with someone's moves: the ones before the undo, and what those are after it.
+export function carryHeld(held, before, after, shift, names) {
+  const first = names.values().next().value;
+  const through = (text, h, k, moves) => {
+    const here = names.get(h.sheet) ?? "";
+    for (const m of moves) {
+      const name = m.from ?? names.get(m.sheet), same = (x) => String(x).toLowerCase() === String(name).toLowerCase();
+      if (text == null || name == null) return { text: null, k };
+      if (m.order) {
+        const p = h.kind === "cells" && h.sheet === m.sheet ? parseAddr(k) : null;
+        if (!p || p.r < m.at || p.r >= m.at + m.order.length || p.c < m.c1 || p.c > m.c2) continue;
+        const r = m.at + m.order.indexOf(p.r - m.at);
+        text = moveFormula(text, r - p.r, 0); k = addr(r, p.c);
+        continue;
+      }
+      const shifts = m.axis != null, to = shifts ? m.to ?? null : null, range = (t) => shiftRangeText(t, m.axis, m.at, m.count, to);      // a rename's to is a name
+      if (h.kind === "cells") {
+        text = m.gone ? dropSheetIn(text, name) : shifts ? shiftFormula(text, { sheet: name, axis: m.axis, at: m.at, count: m.count, to, here }) : renameSheetIn(text, name, m.to);
+        if (shifts && h.sheet === m.sheet) k = cellAfter(k, m.axis, m.at, m.count, to);
+        if (k == null) return { text: null, k };
+      } else if (h.kind === "charts") text = (m.gone ? dropFromChart({ range: text }, name) : shifts ? shiftChart({ range: text }, (x) => same(x ?? here), m.axis, m.at, m.count, range, to) : renameInChart({ range: text }, name, m.to)).range;
+      else if (h.kind === "names") text = m.gone ? dropName(text, name) : shifts ? shiftName(text, { book: { sheets: [{ name: first }] } }, name, range) : renameInName(text, name, m.to);
+      else if (shifts && h.sheet === m.sheet) text = range(text);
+    }
+    return { text, k };
+  };
+  return held.flatMap((h) => {
+    const there = h.kind === "cells" && h.sheet === shift.sheet ? cellAfter(h.k, shift.axis, shift.at, shift.count) : h.k;
+    const now = through(h.now, h, h.k, before), was = through(h.was, h, there, after);
+    return now.text == null || was.text == null ? [] : [{ ...h, ...(h.k === undefined ? {} : { k: now.k }), now: now.text, was: was.text }];
+  });
+}
+function checkHeld(held) {
+  if (!Array.isArray(held) || !held.every((h) => h && typeof h === "object" && typeof h.was === "string" && typeof h.now === "string" && (h.k === undefined || typeof h.k === "string") && typeof h.sheet === "string"
+    && (h.kind === "cells" ? parseAddr(h.k) && /^=./.test(h.was) : h.kind === "names" ? isName(h.k) && chartParts(h.was)?.length === 1 : h.kind === "charts" ? chartParts(h.was) : (MERGED.has(h.kind) || LISTED.has(h.kind)) && parseRange(h.was)))) fail("undo.shift's held is a list of ranges as they were");
+}
+// The ones in held that still say what the delete left, with their places in the sheet's lists.
+function stillHeld(model, held) {
+  const seen = new Set();
+  return (held || []).flatMap((h) => {
+    const S = model.sheets[h.sheet];
+    if (h.kind === "names") return own(model.book.names, h.k) === h.now ? [h] : [];
+    if (h.kind === "cells") return own(S?.cells, h.k)?.f === h.now ? [h] : [];
+    const i = (S?.[h.kind] || []).findIndex((x, i) => !seen.has(`${h.sheet} ${h.kind} ${i}`) && (MERGED.has(h.kind) ? x === h.now : x.id === h.k && x.range === h.now));
+    if (i < 0) return [];
+    seen.add(`${h.sheet} ${h.kind} ${i}`);
+    return [{ ...h, i }];
+  });
+}
+// They say again what they said before the delete, once its rows or columns are back.
+function giveBack(model, held, { sheet, axis, at, count }, R) {
+  for (const h of held) {
+    const S = model.sheets[h.sheet];
+    if (h.kind === "names") { R.book(); model.book.names[h.k] = h.was; continue; }
+    if (h.kind === "cells") { const a = h.sheet === sheet ? cellAfter(h.k, axis, at, count) : h.k; setCell(model, h.sheet, a, { ...S.cells[a], f: h.was }, R); continue; }
+    R.meta(h.sheet);
+    const x = S[h.kind][h.i], out = MERGED.has(h.kind) ? h.was : { ...x, range: h.was };
+    if (h.kind === "tables" && x.filters) {      // a filter counts its column from the table's first
+      const by = parseRange(x.range).c1 - parseRange(h.was).c1;
+      out.filters = Object.fromEntries(Object.entries(x.filters).map(([k, f]) => [Number(k) + by, f]));
+    }
+    S[h.kind] = S[h.kind].map((y, i) => (i === h.i ? out : y));
+  }
 }
 // The move that takes a move back.
 export const moveBack = (at, count, to) => (to <= at ? { at: to, count, to: at + count } : { at: to - count, count, to: at });
@@ -593,6 +717,7 @@ function renameInName(ref, from, to) {
   const sn = m && (m[1] != null ? m[1].replace(/''/g, "'") : m[2]);
   return sn && sn.toLowerCase() === from.toLowerCase() ? `${sheetRef(to)}!${m[3]}` : ref;
 }
+const dropName = (ref, name) => (ref.startsWith("=") ? dropSheetIn(ref, name) : ref.toLowerCase().startsWith(`${sheetRef(name)}!`.toLowerCase()) ? null : ref);
 const absolute = (t) => t.replace(/([A-Z]+)(\d+)/g, "$$$1$$$2");
 
 // fn(chart, its sheet) -> the chart as it is now, for every chart in the book; a sheet changes only when one did.
@@ -612,12 +737,16 @@ function chartRangeOf(model, own, text) {
   const parts = chartParts(text);
   if (!parts) fail(`range ${JSON.stringify(text)} is not a range like A1:C3, A1:A9,C1:C9 or Data!A1:C3`);
   let at = own;
-  return parts.map((p) => { if (p.sheet != null) at = sheetOf(model, p.sheet); return { sheet: at === own ? null : at.name, g: p.g }; });
+  const out = parts.map((p) => { if (p.sheet != null) at = sheetOf(model, p.sheet); return { sheet: at === own ? null : at.name, g: p.g }; });
+  const wrong = partsProblem(out);
+  if (wrong) fail(`range: ${wrong}`);
+  return out;
 }
-// The chart's yes-or-no fields an op gives.
-function chartFlags(ch, op) {
+// The chart's yes-or-no fields an op gives. parts: the blocks of a new range, whose direction is settled here and kept.
+function chartFlags(ch, op, parts = null) {
+  if (parts && madeByRows(parts)) ch.byRows = true;
   for (const k of ["head", "labels"]) if (op[k] !== undefined) { if (typeof op[k] === "boolean") ch[k] = op[k]; else delete ch[k]; }
-  if (op.byRows !== undefined) { if (op.byRows) ch.byRows = true; else delete ch.byRows; }
+  if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
 }
 
 // Where a comment on a cell is once the sheet's rows or columns moved or were sorted (changed.moves): the anchor
@@ -664,7 +793,7 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false) {
 }
 
 // Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
-// (changed.shifts), or gives a sheet another name ({sheet, from, to}): their ops go to where everything is now, and what
+// (changed.shifts), gives a sheet another name ({sheet, from, to}) or deletes one ({sheet, gone: true}): their ops go to where everything is now, and what
 // was in deleted rows or columns drops out. Each step is about the sheet as undoing the ones after it leaves it, so the
 // move is seen from there: below rows I put in, it was higher up before they were.
 // since: how many of the last steps were made after the move; those stay.
@@ -716,17 +845,17 @@ function carryOp(move, op, names) {
   const range = (t) => shiftRangeText(t, axis, at, count, to), index = (i) => shiftIndex(i, at, count, to), k = axis === "rows" ? "r" : "c";
   const formula = (cell, here) => {
     if (!cell?.f) return cell;
-    const f = renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, to, here });
+    const f = move.gone ? dropSheetIn(cell.f, name) : renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, to, here });
     return f === cell.f ? cell : { ...cell, f };
   };
-  const chart = (ch, here) => (renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range, to));
+  const chart = (ch, here) => (move.gone ? dropFromChart(ch, name) : renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range, to));
   const each = (o, fn) => Object.fromEntries(Object.entries(o).map(([key, v]) => [key, v && fn(v)]));
   const rekey = (o, fn) => { const out = {}; for (const [key, v] of Object.entries(o)) { const j = fn(key); if (j != null) out[j] = v; } return out; };
   const cellAt = (a) => { const p = parseAddr(a), i = index(p[k]); return i == null ? null : addr(...(k === "r" ? [i, p.c] : [p.r, i])); };
   const merge = (m) => { const r = range(m), g = r && parseRange(r); return g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? r : null; };
 
   if (op.op === "undo.sheet") {
-    const here = names.get(op.sheet) ?? "", own = op.sheet === sheet && !renamed;
+    const here = names.get(op.sheet) ?? "", own = op.sheet === sheet && axis != null;
     const side = (part) => {
       if (!part) return part;
       const out = { ...part };
@@ -749,7 +878,7 @@ function carryOp(move, op, names) {
     return { ops: [{ ...op, was: side(op.was), now: side(op.now), ...spots }], moves: [move] };
   }
   if (op.op === "undo.book" && (op.was.names || op.now.names)) {
-    const moved = (list) => list && each(list, (ref) => (renamed ? renameInName(ref, name, move.to) : shiftName(ref, { book: { sheets: [{ name: names.values().next().value }] } }, name, range, (f) => formula({ f }, "").f)));
+    const moved = (list) => list && each(list, (ref) => (move.gone ? dropName(ref, name) : renamed ? renameInName(ref, name, move.to) : shiftName(ref, { book: { sheets: [{ name: names.values().next().value }] } }, name, range, (f) => formula({ f }, "").f)));
     return { ops: [{ ...op, was: { ...op.was, names: moved(op.was.names) }, now: { ...op.now, names: moved(op.now.names) } }], moves: [move] };
   }
   // before the change deleted it, its id was another sheet's
@@ -765,12 +894,15 @@ function carryOp(move, op, names) {
     const data = { ...op.data, cells: each(op.data.cells || {}, (c) => formula(c, here)), charts: (op.data.charts || []).map((ch) => chart(ch, here)) };
     return { ops: [{ ...op, data, sum: sheetSum(data) }], moves: [move] };
   }
-  if (op.op === "undo.sort" && op.sheet === sheet && !renamed) return carrySort(move, op);
+  if (op.op === "undo.sort" && op.sheet === sheet && axis != null) return carrySort(move, op);
   // the sheet goes, or had the name before: a move on it is nothing below, or is one from that name
   if (op.op === "undo.added" && op.sheet === sheet) return { ops: [op], moves: [] };
   if (op.op === "sheet.rename" && op.sheet === sheet && renamed) return { ops: [op], moves: [{ ...move, from: op.name }] };
-  if (op.op === "undo.shift" && op.sheet === sheet && op.axis === axis && !renamed && to == null) return carryShift(move, op);
-  if ((op.op === "undo.shift" || op.op === "undo.move") && op.sheet === sheet && op.axis === axis && !renamed) return carryRuns(move, op);
+  if (op.op === "undo.shift" || op.op === "undo.move") {
+    const here = op.sheet === sheet && op.axis === axis;
+    const r = !here ? { ops: [op], moves: [move] } : to == null && op.op === "undo.shift" ? carryShift(move, op) : carryRuns(move, op);
+    return op.held ? { ...r, ops: r.ops.map((o) => ({ ...o, held: carryHeld(op.held, [move], r.moves, op, names) })) } : r;
+  }
   return { ops: [op], moves: [move] };
 }
 
@@ -817,8 +949,7 @@ export function carrySort(move, op) {
   if (i >= n) return { ops: [op], moves: [move] };
   if (count > 0) {
     if (i <= 0) return { ops: [{ ...op, at: op.at + count }], moves: [move] };
-    const order = op.order.map((to) => (to >= i ? to + count : to));
-    order.splice(i, 0, ...Array.from({ length: count }, (_, k) => i + k));
+    const there = op.order.map((to) => (to >= i ? to + count : to)), order = [...there.slice(0, i), ...Array.from({ length: count }, (_, k) => i + k), ...there.slice(i)];
     return { ops: [{ ...op, order }], moves: [move] };
   }
   if (i - count <= 0) return { ops: [{ ...op, at: op.at + count }], moves: [move] };
@@ -990,7 +1121,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const p = addrOf(op.at);
     if (!Array.isArray(op.values) || !op.values.every(Array.isArray)) fail("values is a list of rows, e.g. [[\"Day\", \"Run km\"], [\"Mon\", 5]]");
-    if (op.values.length * Math.max(0, ...op.values.map((r) => r.length)) > 500000) fail("at most 500,000 cells at once");
+    if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
     const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
     op.values.forEach((row, i) => row.forEach((val, j) => {
@@ -1001,7 +1132,7 @@ const OPS = {
       const nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
-    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, ...op.values.map((r) => r.length)) - 1 }) };
+    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }) };
   },
 
   "cells.put"(model, op, R) {
@@ -1038,15 +1169,18 @@ const OPS = {
     const S = model.sheets[s.id];
     if (op.type !== undefined && op.type !== null && !CELL_TYPES.includes(op.type)) fail(`type is one of ${CELL_TYPES.join(", ")}, or null`);
     if (op.style != null && (typeof op.style !== "object" || Array.isArray(op.style))) fail("style is an object: {b: true, fill: \"#fde68a\", ...}");
-    for (const k of Object.keys(op.style || {})) if (!STYLE_KEYS.includes(k)) fail(`style keys are ${STYLE_KEYS.join(", ")}`);
+    // in style or beside it, in either spelling
+    const style = {};
+    for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
+    for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
       if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete nc.fmt; else nc.fmt = op.fmt; }
-      if (op.style) {
+      if (Object.keys(style).length) {
         const st = { ...(nc.s || {}) };
-        for (const [k, v] of Object.entries(op.style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
+        for (const [k, v] of Object.entries(style)) { if (v === null || v === false || v === "") delete st[k]; else st[k] = v; }
         if (Object.keys(st).length) nc.s = st; else delete nc.s;
       }
       if (op.type !== undefined) {
@@ -1134,6 +1268,7 @@ const OPS = {
         setCell(model, s.id, addr(r, c), cell, R);
       });
     }
+    return { sheet: s.id, range: rangeText(t) };
   },
 
   "cells.copy"(model, op, R) {
@@ -1145,7 +1280,7 @@ const OPS = {
     const rows = [];
     const fromRows = op.cut ? null : rowList(op.fromRows, "fromRows"), toRows = op.cut ? null : rowList(op.toRows, "toRows");
     if (fromRows) rows.push(...fromRows); else for (let r = f.r1; r <= f.r2; r++) if (!skip.has(r)) rows.push(r);
-    if (!rows.length) return { range: null };
+    if (!rows.length) return { sheet: s.id, range: null };
     const tg = typeof op.to === "string" && op.to.includes(":") ? rangeOf(op.to, "to") : (() => { const p = addrOf(op.to, "to"); return { r1: p.r, c1: p.c, r2: p.r + rows.length - 1, c2: p.c + f.c2 - f.c1 }; })();
     const H = rows.length, W = f.c2 - f.c1 + 1;
     const src = model.sheets[from.id];
@@ -1189,8 +1324,8 @@ const OPS = {
       }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
-    if (toRows) return { range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }) };
-    return { range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
+    if (toRows) return { sheet: s.id, range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }) };
+    return { sheet: s.id, range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
   },
 
   "cells.replace"(model, op, R) {
@@ -1215,6 +1350,23 @@ const OPS = {
 
   "rows.resize"(model, op, R) { sizeOp(model, op, R, "rows", "h"); },
   "cols.resize"(model, op, R) { sizeOp(model, op, R, "cols", "w"); },
+  // Widths for what an agent wrote: only columns nobody sized, only wider. fit marks them, so they can grow again.
+  "cols.fit"(model, op, R, opts) {
+    const s = model.book.sheets.find((x) => x.id === op.sheet || x.name.toLowerCase() === String(op.sheet ?? "").toLowerCase()) || (op.sheet == null ? sheetOf(model) : null);
+    if (!s || !opts.engine) return;
+    opts.values();
+    const S = model.sheets[s.id];
+    if (!Array.isArray(op.ranges)) fail("ranges is a list of ranges, e.g. [\"A1:C9\"]");
+    for (const text of op.ranges) {
+      const g = { ...rangeOf(text) };
+      for (const spill of spillsOf(opts.engine, s.id, S, g)) { g.r2 = Math.max(g.r2, spill.r2); g.c2 = Math.max(g.c2, spill.c2); }
+      const wide = fitColumns({ S, g, engine: opts.engine, sid: s.id });
+      if (!wide.size) continue;
+      R.meta(s.id);
+      S.cols ||= {};
+      for (const [c, w] of wide) S.cols[colName(c)] = { ...(S.cols[colName(c)] || {}), w, fit: true };
+    }
+  },
   "rows.hide"(model, op, R) { sizeOp(model, op, R, "rows", "hidden"); },
   "cols.hide"(model, op, R) { sizeOp(model, op, R, "cols", "hidden"); },
   "rows.group"(model, op, R) { return groupOp(model, op, R, "rows", 1); },
@@ -1313,7 +1465,7 @@ const OPS = {
       if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
     }
     eachChart(model, R, (ch) => dropFromChart(ch, s.name));
-    for (const [n, ref] of Object.entries(model.book.names)) { if (ref.startsWith("=")) model.book.names[n] = dropSheetIn(ref, s.name); else if (ref.toLowerCase().startsWith(sheetRef(s.name).toLowerCase() + "!")) delete model.book.names[n]; }
+    for (const [n, ref] of Object.entries(model.book.names)) { const r = dropName(ref, s.name); if (r) model.book.names[n] = r; else delete model.book.names[n]; }
   },
 
   freeze(model, op, R) {
@@ -1528,9 +1680,9 @@ const OPS = {
     if (op.title != null) ch.title = String(op.title).slice(0, 200);
     if (op.legend === false) ch.legend = false;
     if (op.stacked) ch.stacked = true;
-    chartFlags(ch, op);
+    chartFlags(ch, op, parts);
     S.charts.push(ch);
-    return { id };
+    return { id, sheet: s.id };
   },
   "chart.update"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1539,8 +1691,9 @@ const OPS = {
     if (!ch) fail(`no chart ${JSON.stringify(op.chart)}`);
     R.meta(s.id);
     if (op.type != null) { if (!CHART_TYPES.includes(op.type)) fail(`type is one of ${CHART_TYPES.join(", ")}`); ch.type = op.type; }
-    if (op.range != null) { ch.range = partsText(chartRangeOf(model, s, op.range)); delete ch.head; delete ch.labels; delete ch.byRows; }
-    chartFlags(ch, op);
+    const parts = op.range != null ? chartRangeOf(model, s, op.range) : null;
+    if (parts) { ch.range = partsText(parts); delete ch.head; delete ch.labels; delete ch.byRows; }
+    chartFlags(ch, op, parts);
     if (op.at != null) { const p = addrOf(op.at); ch.at = addr(p.r, p.c); }
     for (const k of ["dx", "dy"]) if (op[k] != null) ch[k] = num(op[k], 0);
     if (op.w != null) ch.w = clamp(num(op.w, 400), 160, 2400);
@@ -1588,14 +1741,30 @@ const OPS = {
     const rule = op.rule;
     if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
     if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
     R.meta(s.id);
     const clean = { kind: rule.kind };
-    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null) clean[k] = rule[k];
+    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
     fitRule(clean, fail);
+    // a number as typed: "10%", "$500", a date
+    if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
+      const n = typeof rule[k] === "string" ? parseInput(rule[k], model.book.locale).v : rule[k];
+      if (typeof n !== "number" || !Number.isFinite(n)) fail(`${rule.kind} compares with a number, not ${JSON.stringify(rule[k])}`);
+      clean[k] = n;
+    }
+    let look = "white to blue, lowest to highest";
+    if (rule.kind !== "scale") {
+      if (rule.fill === null || rule.fill === false) clean.fill = "none";
+      const { fill, color } = ruleLook(clean);
+      if (!fill && !color) fail("the rule changes nothing: give a fill or a color");
+      if (fill && !clean.fill) clean.fill = fill;
+      else if (!fill) delete clean.fill;
+      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`].filter(Boolean).join(", ");
+    } else if (rule.fill || rule.color) look += " (a scale has no colours of its own)";
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
-    return { id };
+    return { id, sheet: s.id, range: rangeText(g), look };
   },
   "cf.remove"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1705,7 +1874,10 @@ const OPS = {
         if (i >= at && i < at - count) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
       }
     }
+    if (op.held) checkHeld(op.held);
+    const held = count > 0 ? stillHeld(model, op.held) : [];
     shiftSheet(model, s.id, axis, at, count, R, { id: op.id });
+    giveBack(model, held, { sheet: s.id, axis, at, count }, R);
   },
   "undo.sort"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1743,6 +1915,7 @@ const OPS = {
     model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
+    return { id, name: model.book.sheets[at].name };
   },
 };
 // Find and replace: what a cells.replace would change, before it does -> {list: [{sid, a, n: how many times, f | text}],
@@ -1874,6 +2047,13 @@ function pivotSpecFromFields(op, names, src, before) {
   });
   if (!rows.length && !values.length && !col) fail("a pivot table needs rows or values");
   return { sheet: src.s.name, r1: g.r1, r2: g.r2, col, rows, values, filters };
+}
+
+// The cells formulas in g spill into.
+function spillsOf(engine, sid, S, g) {
+  const out = [];
+  if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 20000) forRange(g, (r, c, a) => { const x = S.cells[a]?.f && engine.isSpill(sid, r, c) ? engine.spillArea(sid, r, c) : null; if (x) out.push(x); });
+  return out;
 }
 
 function filterFrom(op) {
@@ -2087,6 +2267,7 @@ function sizeOp(model, op, R, axis, field) {
     const o = { ...(bag[k] || {}) };
     const key = field === "hidden" ? "hidden" : field;
     if (val == null || val === false) delete o[key]; else o[key] = val;
+    if (key === "w") delete o.fit;
     if (Object.keys(o).length) bag[k] = o; else delete bag[k];
   }
 }
@@ -2211,7 +2392,8 @@ export function sharedView(t) {
   return { ...(t.filters ? { filters: Object.fromEntries(Object.entries(t.filters).map(([k, f]) => [colName(g.c1 + Number(k)), f])) } : {}), ...(t.query ? { query: t.query } : {}) };
 }
 
-// show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide. view: {tables}, what is seen of
+// show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide: rows at the bottom of a table
+// that add up the ones above stay. view: {tables}, what is seen of
 // the tables it names instead of what everyone sees; by default the page's own (sheet.mine), null for everyone's.
 export function filteredRows(sheet, sid, show, view = sheet.mine) {
   const hidden = new Set();
@@ -2223,7 +2405,8 @@ export function filteredRows(sheet, sid, show, view = sheet.mine) {
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const tests = filters.map(([c, f]) => [c, filterTest(f)]);
     const q = query ? String(query).toLowerCase() : null;
-    for (let r = r0; r <= g.r2; r++) {
+    const last = lastDataRow(sheet, g, r0);
+    for (let r = r0; r <= last; r++) {
       let ok = true;
       for (const [c, test] of tests) { const s = show(sid, r, c); if (!test(s.value, s.text)) { ok = false; break; } }
       if (ok && q) { ok = false; for (let c = g.c1; c <= g.c2; c++) if (String(show(sid, r, c).text || "").toLowerCase().includes(q)) { ok = true; break; } }

@@ -124,6 +124,13 @@ test("type: families, fonts, styles and their reasons", () => {
   assert.ok(m.notes.some((n) => /type\.extra/.test(n)));
 });
 
+test("a style's capitals are compiled, and a key a style has no use for is said", () => {
+  const m = parseTokens({ type: { fonts: [], groups: [{ name: "Labels", family: "Arial, sans-serif", styles: [{ name: "eyebrow", fontSize: "11px", lineHeight: "16px", fontWeight: 600, textTransform: "uppercase", colour: "red" }, { name: "odd", fontSize: "11px", lineHeight: "16px", fontWeight: 600, textTransform: "shout" }] }] } });
+  assert.match(compileCss(m), /text-transform: uppercase/);
+  assert.ok(reasons(m, "type", "eyebrow").some((r) => /colour isn't used/.test(r)));
+  assert.ok(reasons(m, "type", "odd").some((r) => /textTransform is uppercase/.test(r)));
+});
+
 test("spacing, radius, shadows, other families; maps and unknown keys", () => {
   const m = parseTokens({
     name: "X", version: "1",

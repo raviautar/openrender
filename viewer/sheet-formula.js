@@ -3,6 +3,7 @@
 //
 //   colName(0) -> "A", colIndex("AB") -> 27, addr(r, c) -> "B4" (0-based r, c), parseAddr("B4") -> {r: 3, c: 1}
 //   parseRange("A1:C3" | "B:B" | "2:5" | "A1") -> {r1, c1, r2, c2} (0-based, inclusive)
+//   blocksOf(["A1", "B1", "A2", "B2"]) -> ["A1:B2"]: cells as the fewest ranges that go row by row
 //   tokenize(text) -> tokens with start and end; parse(text) -> an AST (see parse below)
 //   rewriteRefs(text, fn) -> the formula with each reference fn returned text for replaced, the rest kept as typed
 //   moveFormula(text, dr, dc) -> the formula copied dr rows and dc columns away (relative parts move)
@@ -59,6 +60,19 @@ export function rangeText({ r1, c1, r2, c2 }) {
   if (r1 === 0 && r2 === MAX_ROWS - 1) return `${colName(c1)}:${colName(c2)}`;
   if (c1 === 0 && c2 === MAX_COLS - 1) return `${r1 + 1}:${r2 + 1}`;
   return r1 === r2 && c1 === c2 ? addr(r1, c1) : `${addr(r1, c1)}:${addr(r2, c2)}`;
+}
+// Cells as as few ranges as there are blocks of them: ["A1", "B1", "A2", "B2", "D4"] -> ["A1:B2", "D4"].
+export function blocksOf(cells) {
+  const at = [...cells].map(parseAddr).filter(Boolean).sort((a, b) => a.r - b.r || a.c - b.c);
+  const runs = [];
+  for (const p of at) { const last = runs.at(-1); if (last && last.r1 === p.r && last.c2 >= p.c - 1) last.c2 = p.c; else runs.push({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }); }
+  // a run right under one with the same columns is the same block
+  const out = [], open = new Map();
+  for (const g of runs) {
+    const k = `${g.c1}:${g.c2}`, up = open.get(k);
+    if (up && up.r2 === g.r1 - 1) up.r2 = g.r1; else { open.set(k, g); out.push(g); }
+  }
+  return out.map(rangeText);
 }
 export const inRange = (g, r, c) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
 

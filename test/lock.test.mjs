@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -134,13 +135,14 @@ test("the MCP server waits for a slow server rather than start a second one", as
     await new Promise((r) => p.on("exit", r));
     const msg = JSON.parse(out.split("\n")[0]);
     assert.equal(msg.result.isError, false, msg.result.content[0].text + "\n" + err);
-    assert.equal(msg.result.content[0].text, "[]");
+    assert.equal(msg.result.content[0].text, "No artifacts yet: create_artifact makes one.");
     assert.doesNotMatch(err, /OpenRender on /);
     assert.equal(fs.existsSync(lockPath(dirs.dataDir)), false);
   } finally { slow.closeAllConnections?.(); slow.close(); dirs.cleanup(); }
 });
 
-test("the MCP server waits for a server that is started again, rather than take its port over another data folder", async () => {
+// busy: the agent has not seen yet that the server went when it is asked to write, as on a Mac with too much to do.
+for (const busy of [false, true]) test(`the MCP server waits for a server that is started again, rather than take its port over another data folder${busy ? ", also when its write comes before it saw the server go" : ""}`, { skip: busy && process.platform === "win32" }, async () => {
   const dirs = tempDirs(), other = tempDirs();
   let s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
   const port = s.port;
@@ -160,9 +162,12 @@ test("the MCP server waits for a server that is started again, rather than take 
   };
   try {
     assert.equal((await answer(call("list_artifacts", {}))).isError, false);
+    if (busy) p.kill("SIGSTOP");
+    const ask = () => [call("create_artifact", { type: "doc", title: "While it was away" }), call("list_artifacts", {})];
+    let two = busy && ask();
     await s.close();
     s = null;
-    const two = [call("create_artifact", { type: "doc", title: "While it was away" }), call("list_artifacts", {})];
+    if (busy) p.kill("SIGCONT"); else two = ask();
     await new Promise((r) => setTimeout(r, 1200));
     s = await start({ port, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
     for (const n of two) { const r = await answer(n); assert.equal(r.isError, false, r.content[0].text); }
@@ -170,4 +175,19 @@ test("the MCP server waits for a server that is started again, rather than take 
     assert.doesNotMatch(err, /OpenRender on /);
     assert.equal(fs.existsSync(path.join(other.dataDir, "artifacts")), false, "nothing was started over the other folder");
   } finally { p.stdin.end(); await new Promise((r) => p.on("exit", r)); await s?.close(); dirs.cleanup(); other.cleanup(); }
+});
+
+test("with an access token, another computer is asked over https", async () => {
+  const asked = [], web = http.createServer((req, res) => { asked.push(req.headers.authorization); res.setHeader("content-type", "application/json"); res.end("[]"); });
+  await new Promise((r) => web.listen(0, "0.0.0.0", r));
+  const dirs = tempDirs();
+  const p = spawn(process.execPath, [path.join(ROOT, "mcp", "server.mjs")], {
+    env: { ...process.env, OPENRENDER_URL: `http://0.0.0.0:${web.address().port}`, OPENRENDER_ACCESS_TOKEN: "a-long-enough-token-0123456789", OPENRENDER_DATA: dirs.dataDir, OPENRENDER_CANVASES: dirs.canvasesDir, OPENRENDER_PUBLIC_URL: "", OPENRENDER_BROWSER: "none" }, stdio: ["pipe", "pipe", "ignore"],
+  });
+  try {
+    const said = new Promise((r) => { let s = ""; p.stdout.on("data", (d) => { s += d; if (s.includes("\n")) r(s); }); });
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_artifacts", arguments: {} } }) + "\n");
+    assert.match(await said, /goes with an https address/);
+    assert.deepEqual(asked, []);
+  } finally { p.stdin.end(); p.kill(); web.closeAllConnections(); web.close(); dirs.cleanup(); }
 });

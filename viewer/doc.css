@@ -196,6 +196,10 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 
 .blk[data-type="divider"] { padding: 12px 0; cursor: default; }
 .blk[data-type="divider"] hr { margin: 0; border: 0; border-top: 1px solid var(--line-strong); }
+/* A page break: a new page in print, PDF and Word; here a quiet dashed line that says so. */
+.blk[data-type="divider"]:has(> .pagebreak) { display: flex; align-items: center; gap: 8px; }
+.blk[data-type="divider"] hr.pagebreak { flex: 1; border-top-style: dashed; }
+.pb-label { color: var(--faint); font-size: 12px; user-select: none; }
 
 /* A placeholder: a part the agent still has to write. */
 .blk.doc-pending { clear: both; margin: 8px 0 8px calc(var(--ind, 0) * 26px); padding: 0; cursor: default; }
@@ -355,8 +359,8 @@ ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
 .doc-textbar[hidden] { display: none; }
 /* On a narrow screen the bar wraps onto two rows rather than running off the edge. */
 .doc-textbar { max-width: calc(100vw - 16px); flex-wrap: wrap; }
-/* Toasts sit above the bottom tool bar, not on it. */
-body.is-doc .toasts { bottom: calc(78px + var(--kb, 0px)); }
+/* Toasts sit above the bottom tool bar, not on it (theme.css lifts them over a phone's keyboard). */
+body.is-doc .toasts { bottom: 78px; }
 .doc-textbar .icon-btn { width: 30px; height: 30px; border-radius: 7px; }
 .doc-textbar .icon-btn.wide { width: auto; padding: 0 3px 0 5px; gap: 0; display: inline-flex; align-items: center; }
 .doc-textbar .icon-btn.caret-btn { width: 16px; margin-left: -2px; }
@@ -452,12 +456,6 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 
 /* ---------- outline */
 
-.doc-outline-mark {
-  position: fixed; left: 10px; top: 50%; z-index: 15; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none;
-  color: var(--faint); display: grid; place-items: center;
-}
-.doc-outline-mark:hover { background: var(--hover); color: var(--ink); }
-body.doc-outline-on .doc-outline-mark { display: none; }
 .outline-card { width: 280px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
 .ol-tab { display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: 7px; padding-right: 2px; }
 .ol-tab:hover { background: var(--hover); }
@@ -567,7 +565,6 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-outline-pinned { display: none; }
   .doc-margin { grid-column: 2; grid-row: 2; }
   .mcard { position: relative; left: 0; transform: none !important; margin-bottom: 10px; max-width: none; width: auto; }
-  .doc-outline-mark { display: none; }
   /* No margin beside the words: a comment opens from its highlighted words or the comments panel, and the one being
      read or written is a sheet at the bottom of the screen, not a card after the end of the doc. */
   .doc-margin .mcard { display: none; }
@@ -579,7 +576,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-margin .mcard.on, .doc-margin .mcard.draft:not(.kept) { max-height: min(55vh, calc(100dvh - var(--kb, 0px) - var(--bars-h, 88px) - 16px)); }
   /* A kept draft sits above the bottom tool bar (it shows again once the sheet closes), and toasts above the draft. */
   .doc-margin .mcard.draft.kept { max-height: none; bottom: calc(66px + var(--kb, 0px)); }
-  body.doc-draft-kept .toasts { bottom: calc(140px + var(--kb, 0px)); }
+  body.doc-draft-kept .toasts { bottom: 140px; }
   body.doc-card-open .doc-dock { display: none; }
   body.doc-card-open .doc-page { padding-bottom: 60vh; }
   body.doc-card-open .toasts { bottom: auto; top: calc(var(--bars-h, 88px) + 12px); }
@@ -605,9 +602,22 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   .doc-version-bar > div:first-child { flex: 1 0 100%; }
 }
 @media print {
-  .topbar, .subbar, .doc-dock, .doc-margin, .doc-outline-mark, .doc-handle { display: none !important; }
+  .topbar, .subbar, .doc-dock, .doc-margin, .doc-handle { display: none !important; }
   #doc-stage { position: static; overflow: visible; }
   .tbl-wrap { overflow: visible; -webkit-mask-image: none !important; mask-image: none !important; }
+  /* Where a page may end, as in the PDF (PRINT_BREAKS in doc-md.js). The first row of a table here is its header without a
+     thead around it: shown as one, so that it is said again on the next page. */
+  .doc-wrap { display: block; }
+  .doc-page { max-width: var(--doc-w, 680px); margin: 0 auto; padding: 0 1px; }
+  .doc-title, .blk[data-type^="h"] { break-after: avoid; break-inside: avoid; }
+  .blk:is([data-type="image"], [data-type="chart"], [data-type="diagram"], [data-type="callout"], [data-type="quote"]), .doc-blocks tr { break-inside: avoid; }
+  .doc-blocks table:not(.no-head) tbody { display: contents; }
+  .doc-blocks table:not(.no-head) tr:first-child:not(:last-child) { display: table-header-group; }
+  .doc-blocks table:not(.no-head) tr:is(:first-child, :nth-child(2)) { break-after: avoid; }
+  .blk[data-type="image"] img, .art-pic svg { max-height: 85vh; object-fit: contain; }
+  .art.diagram .art-pic img { max-height: 60vh; object-fit: contain; }
+  .art.diagram.sized .art-pic img { max-height: calc(85vh * var(--w, 1)); }
+  .blk[data-type="divider"]:has(> .pagebreak) { height: 0; margin: 0; padding: 0; overflow: hidden; visibility: hidden; break-after: page; }
   #find-bar, .doc-panel, .toasts, .doc-version-bar, .doc-outline-pinned, .doc-card, .menu, .doc-textbar, .doc-drop, .tbl-add { display: none !important; }
   /* Paper is white: in dark mode the page prints in its light colours, not pale ink on white. */
   #doc-stage {

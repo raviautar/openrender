@@ -8,7 +8,7 @@ import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
 import { serverInfo } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
-import { openShortcuts, K } from "./keys.js";
+import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
 import { LANGUAGES, languageOf } from "./code-langs.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
@@ -17,6 +17,7 @@ const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
 const CLIENT = Math.random().toString(36).slice(2, 10);
 const SAVE_MS = 900;              // after the last key
+const WATCH_S = 3;                // how long a run is watched before it counts as without errors
 const SLOW_MS = 10000;            // a render that hasn't drawn by then is offered a stop
 const CI = {
   code: '<path d="m8.5 7.5-4.5 4.5 4.5 4.5M15.5 7.5l4.5 4.5-4.5 4.5"/>',
@@ -46,6 +47,8 @@ export const safeFileName = (v) => words(v, 120).replace(/[\\/:*?"<>|\n\t]+/g, "
 export async function startCode(A, ctx = {}) {
   const base = `/api/artifacts/${enc(A.id)}/code`;
   const bare = !!ctx.bare, version = ctx.version || null;
+  // OpenRender's own browser (lib/look.mjs): how many seconds it watches, and whether it may read what is saved.
+  const own = new URLSearchParams(bare ? location.search : ""), watch = bare ? Math.min(60, Number(own.get("watch")) || 0) : WATCH_S;
   const threads = ctx.threads || null;
   const body = document.body;
   body.classList.add("is-code");
@@ -308,17 +311,17 @@ export async function startCode(A, ctx = {}) {
       if (S.view === "preview" && !bare) { note.hidden = false; note.innerHTML = `<span>The render is still starting.</span><button type="button" class="btn small" data-k="stop">Stop it</button>`; }
     }, SLOW_MS);
     el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(bare ? { card: 1 } : {}), ...(dark() && kind() === "mermaid" ? { theme: "dark" } : {}), ...(again ? { r: Date.now() } : {}) })}`;
-    if (K1().runs && !bare) bridge(f).finally(() => { if (S.next === f) pv.append(el); }); else pv.append(el);
+    if (K1().runs) bridge(f).finally(() => { if (S.next === f) pv.append(el); }); else pv.append(el);
     showProblem();
   }
   // The runtime bridge (viewer/render-host.js): Claude, storage, files and connectors for the render, listening before
   // its first line runs. Without it, or when it fails, the render runs on its own.
   let hostModule = null;
   async function bridge(f) {
-    if (window.top !== window) return;
+    if (window.top !== window && !bare) return;
     try {
       const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
-      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true });
+      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true, trial: bare ? (own.get("saved") === "1" ? "saved" : "empty") : null });
     } catch {}
   }
   function show(f) {
@@ -350,12 +353,14 @@ export async function startCode(A, ctx = {}) {
       case "ready":
         if (f.ready) return;
         f.ready = true;
+        f.since = Date.now();
         clearTimeout(f.slow);
         if (!S.conflict && !S.stopped) note.hidden = true;
         mem.set(null);
         show(f);
         toAnchor();
         setTimeout(() => { if (S.frame === f) report(); }, bare ? 30 : 700);
+        if (watch) setTimeout(() => { if (S.frame === f) report(); }, watch * 1000 + 50);
         return;
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
@@ -369,7 +374,7 @@ export async function startCode(A, ctx = {}) {
         return fire("view");
       }
       case "view": if (typeof m.z === "number" && m.z > 0 && m.z < 100) $(".cv-zval", stage).textContent = `${Math.round(m.z * 100)}%`; return;
-      case "at": case "exported": {
+      case "at": case "exported": case "part": {
         const a = typeof m.id === "string" ? S.asks.get(m.id) : null;
         if (a) { S.asks.delete(m.id); clearTimeout(a.t); a.resolve(m); }
         return;
@@ -438,9 +443,20 @@ export async function startCode(A, ctx = {}) {
     report();
   }
   let reportTimer = null;
+  // For a picture: scrolls the render to part n of its page. Each part starts a little above where the last one ended,
+  // so a bar that stays on top hides nothing. null: the render doesn't say how tall it is.
+  if (bare) window.openRenderPart = async (n) => {
+    const a = await ask("part"), px = (v) => (typeof v === "number" && v > 0 ? Math.min(1e5, Math.round(v)) : 0);
+    if (!a) return null;
+    const h = px(a.h), view = Math.min(innerHeight, px(a.view));
+    if (view < 200 || h <= view + 60) return { part: 1, parts: 1, h: innerHeight };
+    const step = Math.floor(view * 0.9), parts = 1 + Math.ceil((h - view) / step), part = Math.min(parts, Math.max(1, n));
+    if (part > 1) await ask("part", { y: (part - 1) * step });
+    return { part, parts, h: innerHeight + h - view };
+  };
   function report() {
     if (bare) window.openRenderDrawn = true;        // the card's picture is taken from here on (lib/thumbs.mjs)
-    if (version || A.readOnly) return;
+    if (version || (A.readOnly && !(bare && watch))) return;
     clearTimeout(reportTimer);
     // For the card's picture the browser quits the moment it has it: there the report goes out at once and waited for.
     const send = (b) => {
@@ -450,7 +466,10 @@ export async function startCode(A, ctx = {}) {
     reportTimer = setTimeout(() => {
       if (S.ran !== S.c.hash) return;
       const errors = (S.c.problem ? [S.c.problem] : [...S.errors].sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
-      send({ hash: S.c.hash, errors });
+      const watched = S.frame?.since ? Math.floor((Date.now() - S.frame.since) / 1000) : 0;
+      send({ hash: S.c.hash, errors, watched, ...(bare ? { by: "server" } : {}) });
+      if (bare && watch && watched >= watch) window.openRenderWatched = true;
+      else if (bare && errors.some((e) => e.kind !== "blocked")) setTimeout(() => { window.openRenderWatched = true; }, 400);
     }, bare ? 0 : 250);
   }
   function showProblem() {
@@ -490,6 +509,11 @@ export async function startCode(A, ctx = {}) {
   }
   function full(v) { S.full = v; body.classList.toggle("cv-filled", v); unfull.hidden = !v; requestAnimationFrame(() => fire("view")); }
   document.addEventListener("fullscreenchange", () => full(document.fullscreenElement === stage));
+  document.addEventListener("keydown", (e) => {
+    if (!pressed("code", e).has("full") || kind() === "code" || e.repeat) return;
+    e.preventDefault();
+    fullScreen(!S.full);
+  }, true);
   addEventListener("keydown", (e) => { if (e.key === "Escape" && S.full && !document.fullscreenElement) { e.preventDefault(); full(false); } });
 
   // ---------- copy, download
@@ -616,7 +640,7 @@ export async function startCode(A, ctx = {}) {
         { label: "Find", hint: K("⌘F"), onSelect: () => find() },
       ] }, { label: "Kind", icon: "turnInto", items: Object.entries(KINDS).map(([k, v]) => ({ label: v.one, checked: k === kind(), onSelect: () => { if (k !== kind()) setKind(k); } })) }]),
       ...(S.c.external?.length ? [{ label: "Loads from the web", icon: "globe", items: [{ head: "Needs a connection to" }, ...S.c.external.map((h) => ({ label: h, onSelect: () => {} }))] }] : []),
-      ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", onSelect: () => fullScreen(true) }]), "-",
+      ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", hint: K("⇧⌘F"), onSelect: () => fullScreen(true) }]), "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },

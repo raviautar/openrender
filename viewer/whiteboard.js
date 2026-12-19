@@ -6,13 +6,13 @@
 // Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
 // are drawn again only when they change. ?perf shows frames per second.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPageList } from "./page-list.js";
-import { boxOf, route as routeOf, union, spreadSides } from "./board-geom.js";
+import { boxOf, route as routeOf, union, spreadSides, layConnectors } from "./board-geom.js";
 import { drawItem, drawConnector, fillOf } from "./wb-draw.js";
 import { initBoardEdit } from "./wb-edit.js";
 import { composing } from "./wb-refs.js";
@@ -20,6 +20,7 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
 import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
+import { votesOn, voteItems, initTotals, totalText } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");
@@ -36,6 +37,7 @@ const S = {
   els: new Map(),          // id -> {el, key}
   measured: new Map(),     // a text's drawn size: id -> {w, h}
   routes: new Map(),       // a connector's points: id -> [{x, y}]
+  alone: new Map(),        // the same before its page's others are seen: id -> {key, pts}
   editing: null,           // the item whose text is being typed in place: it is not redrawn meanwhile
   hidden: new Set(),       // items hidden while something stands in for them
 };
@@ -69,6 +71,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   S.shown = S.data;
   E = initBoardEdit(api);
   keyboard();
+  if (!EXPORTING) totals();
   bindUi();
   // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
   if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
@@ -77,6 +80,19 @@ export async function startWhiteboard(artifact, { user } = {}) {
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   fromHash(true);
+}
+
+// Votes (votes.js): what was voted on, on this page, and the totals on it.
+const votes = () => votesOn(S.shown, S.pageId, (id) => itemBox(id));
+const votedOn = (id) => { const v = votes().find((x) => x.id === id); return v ? totalText(v) : ""; };
+export const voteRows = () => (S.shown && S.pageId ? voteItems(votes(), S.shown.items, showItem) : []);
+function totals() {
+  const T = initTotals({
+    layer: $("#labels"), toScreen: (x, y) => api.toScreen(x, y), zoom: () => S.z, boxOf: (id) => itemBox(id),
+    open: (el) => openMenu(el, [{ head: "Votes on this page" }, ...voteRows()], { label: "Votes on this page" }),
+  });
+  on("render", () => T.render(votes()));
+  on("view", T.place);
 }
 
 // By keyboard (keyboard.js): Tab goes along the items in reading order, a group as one; Return goes into a group or the words.
@@ -131,7 +147,7 @@ function keyboard() {
       if (!ids.length) return null;
       const l = level(), group = ids.length > 1 && groupOf(ids[0]).length === ids.length;
       return { key: ids.join(), box: around(ids), name: ids.length > 1 ? (group ? `Group of ${ids.length}` : `${ids.length} selected`) : nameOf(ids[0]),
-        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: ids.every((id) => S.shown.items[id].locked) ? "locked" : "" };
+        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: [ids.every((id) => S.shown.items[id].locked) && "locked", ids.length === 1 && votedOn(ids[0])].filter(Boolean).join(", ") };
     },
     quiet: () => E.busy() || E.typing(),
   });
@@ -154,7 +170,7 @@ function assetUrl(src) {
 
 // #page-<id> opens a page; #item-<id> opens the page an item is on and centres it.
 function fromHash(first) {
-  const h = decodeURIComponent(location.hash || "");
+  const h = decoded(location.hash || "");
   let m = h.match(/^#page-(.+)$/);
   if (m) return go(m[1], false);
   if (/^#(comment-.+|chat)$/.test(h)) { if (first || !S.pageId) go(null, false, true); return; }
@@ -197,6 +213,7 @@ function showPage(page) {
   S.els.clear();
   S.measured.clear();
   S.routes.clear();
+  S.alone.clear();
   E?.pageChanged();
   render();
   const saved = S.views[page.id];
@@ -272,18 +289,29 @@ function render() {
   const conns = ids.filter((id) => b.items[id].kind === "connector");
   const obstacles = conns.length ? ids.filter((id) => !["connector", "section"].includes(b.items[id].kind)).map((id) => ({ id, ...itemBox(id, b) })) : [];
   const spread = spreadSides(conns.map((id) => [id, b.items[id]]));
-  ids.forEach((id, i) => {
+  const lines = [];
+  let fresh = S.alone.size !== conns.length;
+  for (const id of conns) {
     let it = b.items[id];
-    if (it.kind !== "connector") return;
     if (spread.has(id)) { const s = spread.get(id); it = { ...it, from: { ...it.from, side: s }, to: { ...it.to, side: s } }; }
     const boxFor = (k) => (b.items[k] && pageOf(b.items[k]) === S.pageId ? itemBox(k, b) : null);
     const ends = [it.from?.item, it.to?.item].map((k) => (k ? boxFor(k) : null));
     const near = ends[0] && ends[1] && it.route !== "straight" ? nearBoxes(ends[0], ends[1], obstacles) : null;
     const key = JSON.stringify([it, ends, near]);
+    let r = S.alone.get(id);
+    if (r?.key !== key) { r = { key, pts: routeOf(it, boxFor, near) }; S.alone.set(id, r); fresh = true; }
+    lines.push({ id, it, pts: r.pts });
+  }
+  // Two that would lie on each other go side by side, and each label has its own line to itself.
+  if (fresh) for (const [id, pts] of layConnectors(lines, obstacles)) S.routes.set(id, pts);
+  const drawn = new Map(lines.map((l) => [l.id, l.it]));
+  ids.forEach((id, i) => {
+    const it = drawn.get(id);
+    if (!it) return;
+    const pts = S.routes.get(id);
+    const key = JSON.stringify([it, pts, pts?.label]);
     let d = S.els.get(id);
     if (!d || d.key !== key) {
-      const pts = routeOf(it, boxFor, near);
-      S.routes.set(id, pts);
       const el = drawConnector(id, it, pts);
       if (d) d.el.replaceWith(el); else world.append(el);
       d = { el, key };
@@ -298,6 +326,7 @@ function render() {
     S.els.delete(id);
     S.measured.delete(id);
     S.routes.delete(id);
+    S.alone.delete(id);
   }
   updateEmpty(ids.length);
   E?.rendered();
@@ -371,7 +400,7 @@ function updateEmpty(n) {
   const any = Object.keys(S.shown.items).length > 0;
   el.className = "stage-empty wb-empty";
   el.innerHTML = any
-    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    ? `<div class="card"><p>Nothing on this page yet.</p>${S.readOnly ? "" : "<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>"}</div>`
     : `<div class="card">${typeMark("whiteboard", 40, 22)}<h2>This whiteboard is empty</h2>${S.readOnly ? "" : `<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>
        <p class="tip"><span>Tip</span> Ask your agent to lay it out: “map our launch plan as a flow on this whiteboard”.</p>`}</div>`;
 }

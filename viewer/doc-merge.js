@@ -738,7 +738,7 @@ function apply(A, C, P, undo) {
   const head = { post: [] };
   const ents = C.map((b, ci) => ({ b, ci, dead: false, post: [] }));
   const at = new Map(ents.map((e) => [e.b.id, e]));
-  const conflicts = [], done = new Set();
+  const conflicts = [], back = [], done = new Set();
 
   const put = (b, pi, after = null) => {
     let e = after;
@@ -768,10 +768,10 @@ function apply(A, C, P, undo) {
     done.add(id);
     const a = ia.has(id) ? A[ia.get(id)] : null, p = ip.has(id) ? P[ip.get(id)] : null, e = at.get(id), c = e && !e.dead ? e.b : null;
     if (!a) { if (!c) { if (!undo || !isBack(p)) put(p, ip.get(id)); } else if (!undo && longer(p, c)) e.b = { ...p, id: c.id }; return; }
-    if (!c) { if (!undo && p && !alone(p, a)) put(p, ip.get(id)); return; }
+    if (!c) { if (!undo && p && !alone(p, a)) { put(p, ip.get(id)); back.push({ b: p, mine: true }); } return; }
     if (!p) {
       if (unchanged(id)) { e.dead = true; return; }
-      if (!undo) return;
+      if (!undo) { back.push({ b: c, mine: false }); return; }
       // My block, with their words in it now: mine go, theirs stay.
       if (isWords(a) && isWords(c)) {
         const left = mergeWords([a], [c], [{ ...a, inl: a.inl && [], text: "" }], true)[0];
@@ -886,13 +886,14 @@ function apply(A, C, P, undo) {
 
   const blocks = [];
   (function walk(list) { for (const e of list) { if (!e.dead) { if (!e.b.id) delete e.b.id; blocks.push(e.b); } walk(e.post); } })([{ dead: true, post: head.post }, ...ents]);
-  return { blocks, conflicts };
+  return { blocks, conflicts, back };
 }
 // One text is the start of the other, up to the end of a word (a few words at least: a word alone says little).
 const starts = (a, b) => { if (a.length < b.length) [a, b] = [b, a]; return words(b).length > 2 && a.startsWith(b) && !WORD.test(a[b.length] || ""); };
 const longer = (p, c) => p.type === c.type && isWords(p) && plainOf(p).length > plainOf(c).length;
 
-// base, mine, theirs: block lists. Returns {blocks, conflicts: blocks of theirs kept beside mine}. Blocks from mine
+// base, mine, theirs: block lists. Returns {blocks, conflicts: blocks of theirs kept beside mine, back: [{b, mine}], blocks
+// one side deleted (mine: I did) and the other changed, which stay}. Blocks from mine
 // are the same objects, and a block of theirs that stands for one of mine takes its id, so an editor keeps it (and the
 // caret in it).
 export function merge3(base, mine, theirs) {
@@ -915,7 +916,8 @@ export function merge3(base, mine, theirs) {
     return { ...b, id: "\u0002t" + n++ };
   });
   const src = new Map(P.map((b, i) => [b, theirs[i]]));
-  const { blocks, conflicts } = apply(A, C, P, false);
+  const { blocks, conflicts, back } = apply(A, C, P, false);
+  const real = (b) => own.get(b) || src.get(b) || b;
   const out = blocks.map((b) => {
     if (own.has(b)) return own.get(b);
     const t = src.get(b);
@@ -924,7 +926,7 @@ export function merge3(base, mine, theirs) {
     if (b.id && had.has(b.id)) o.id = b.id; else if (!t) delete o.id;
     return o;
   });
-  return { blocks: out, conflicts };
+  return { blocks: out, conflicts, back: back.map((x) => ({ ...x, b: real(x.b) })).filter((x) => out.includes(x.b) && (!isWords(x.b) || plainOf(x.b).trim())) };
 }
 
 // Take the step from `before` to `after` back out of `now`. Blocks it leaves alone are the same objects. changed is

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyDeckOps, undoOf, normalizeDeck, emptyDeck } from "../viewer/deck-ops.js";
-import { layoutHtml } from "../viewer/slide-layouts.js";
+import { layoutHtml, rescaleSlide } from "../viewer/slide-layouts.js";
 
 // ---------- undo ops
 
@@ -27,6 +27,16 @@ function deckWith(ops) {
   return d;
 }
 const abc = () => deckWith(["a", "b", "c"].map((id) => ({ op: "slide.add", id, layout: "title" })));
+
+test("another slide size and back leaves everything where it was, to the pixel", () => {
+  const html = (n) => `<!doctype html><html><head></head><body>${n.map((x) => `<p style="position: absolute; left: ${x}px; top: ${x}px; width: ${x + 7}px">w</p>`).join("")}</body></html>`;
+  const all = html(Array.from({ length: 700 }, (_, i) => i));
+  for (const [a, b] of [["16:9", "4:3"], ["4:3", "16:9"]]) {
+    const there = rescaleSlide(all, a, b);
+    assert.notEqual(there, all);
+    assert.equal(rescaleSlide(there, b, a), all);
+  }
+});
 
 test("undo and redo give the deck back, for every op", () => {
   for (const op of [
@@ -503,6 +513,29 @@ test("an agent rewrote the slide while your words could not reach the server: yo
   done(p);
 });
 
+test("someone deletes the slide you are typing on: the words are on a new slide, and undo of an edit on a deleted slide makes none", async () => {
+  const p = await deck();
+  const gone = (slide) => fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.remove", slide }] }) });
+  const f = await p.type([0], "My long sentence");
+  await gone("a");                  // the page hasn't heard
+  p.in(() => f.blur());
+  await until(() => p.toasts().some((t) => /was deleted meanwhile\. Your words are on a new slide/.test(t)));
+  assert.equal(p.slides.length, 3);
+  assert.match(await p.file(p.slides.find((s) => !["b", "c"].includes(s.id)).file), /My long sentence/);
+  assert.ok(!p.toasts().some((t) => /try again/i.test(t)), p.toasts().join());
+  // Undo of words on a slide that is gone by now.
+  p.in(() => p.deck.commentHost().go("b"));
+  const g = await p.type([0], "On b");
+  p.in(() => g.blur());
+  await onServer(p, "slide-b.html", /On b/);
+  await gone("b");
+  p.undo();
+  await until(() => p.toasts().some((t) => /That slide was deleted/.test(t)));
+  await sleep(200);
+  assert.equal((await (await fetch(`${S.url}/api/artifacts/${p.id}/deck`)).json()).deck.slides.length, 2);
+  done(p);
+});
+
 test("a delete whose answer is lost is done once, and can be undone with its words", async () => {
   const p = await deck([{ op: "slide.add", id: "a", html: "<p>Real words</p>" }, { op: "slide.add", id: "b", layout: "title" }]);
   let n = 0;
@@ -546,6 +579,19 @@ test("a deck that can't be read stays as it is, and is read again", async () => 
   done(p);
 });
 
+test("words typed in an element name the ones around it in the layers too, and an undo names them back", async () => {
+  const p = await deck([{ op: "slide.add", id: "a", html: "<section><div><h1>Old name</h1><p>Two</p></div></section>" }]);
+  const named = async () => { const [s] = await p.in(() => p.deck.editorApi.inside.layers("slide-a.html")); return [s.words, s.kids[0].words, s.kids[0].kids[0].words]; };
+  const f = await p.type([0, 0, 0], "New name");
+  p.in(() => f.blur());
+  await until(async () => /New name/.test(await p.file("slide-a.html")), "saved");
+  await until(async () => (await named())[0] === "New name Two", "the section's words");
+  assert.deepEqual(await named(), ["New name Two", "New name Two", "New name"]);
+  p.undo();
+  await until(async () => (await named()).join() === "Old name Two,Old name Two,Old name", "named back");
+  done(p);
+});
+
 test("keys of a word being composed are the keyboard's: a section's name is not ended, no shortcut runs", async () => {
   const p = await deck();
   p.in(() => p.deck.viewItems().find((x) => x.label === "Grid").onSelect());
@@ -573,6 +619,19 @@ test("Play shows the words typed just before it", async () => {
   p.key("Escape");
   assert.equal(p.$(".player"), null);
   done(p);
+});
+
+test("a show of slides nobody wrote on is said to be blank once it is over, and no other", async () => {
+  for (const wrote of [false, true]) {
+    const p = await deck();
+    if (wrote) await p.agent([{ op: "slide.html", slide: "b", html: layoutHtml("title", { title: "Words" }) }]);
+    p.in(() => p.deck.present({ mode: "window" }));
+    await until(() => p.$(".player iframe"));
+    p.key("Escape");
+    await (wrote ? sleep(300) : until(() => p.toasts().length));
+    assert.equal(p.toasts().some((t) => /Nobody has written on these slides yet/.test(t)), !wrote);
+    done(p);
+  }
 });
 
 test("a picture goes in the empty place that was selected, or next to it when someone filled that place meanwhile", async () => {

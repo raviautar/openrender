@@ -1,11 +1,14 @@
 // OpenRender sheet charts, drawn as SVG: bar (upright bars), column (bars across), line, area, stacked bars, pie and
 // scatter. The data is a range (viewer/sheet-chart-range.js: also several blocks, also on other sheets): a header row of
-// series names when its first row is text, and a first column of labels when that column is text or dates. Axis steps are round numbers (1, 2, 2.5, 5 times a power of ten).
+// series names when its first row is text, dates or years, and a first column of labels when that column is. Rows picked
+// one by one, and rows under a row of dates, are a series each. Axis steps are round numbers (1, 2, 2.5, 5 times a power of ten).
 
 import { addr, colName } from "./sheet-formula.js";
 import { lastDataRow, filteredRows } from "./sheet-ops.js";
-import { chartParts, GONE } from "./sheet-chart-range.js";
-import { chartSvg as drawChart } from "./chart-draw.js";
+import { isDateFormat } from "./sheet-format.js";
+import { textWidth } from "./sheet-fit.js";
+import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
+import { chartSvg as drawChart, PALETTE } from "./chart-draw.js";
 
 // The drawing itself is shared with docs.
 export { PALETTE, CHART_LABELS, niceScale, withUnit } from "./chart-draw.js";
@@ -33,6 +36,9 @@ function vectorsOf(engine, sid, parts, byRows) {
   return { out: out.map(({ segs, ...v }) => ({ ...v, at: segs.flatMap((s) => Array.from({ length: s.to - s.from + 1 }, (_, i) => s.from + i)) })) };
 }
 
+// Years in order, at least two: 2024, 2025, 2026.
+const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(x) && x >= 1900 && x <= 2100 && (!i || (x - list[i - 1]) * (list[1] - list[0]) > 0));
+
 // {labels: [text], series: [{name, values: [number|null], vec, col}], vecs, head, labelCol, corner, xNumbers?: [number],
 // missing?} from the cells as shown. range: a range as text, or the chart ({range, head?, labels?, byRows?}).
 // hidden: rows of the chart's own sheet a filter hides, left out as a spreadsheet leaves them out. sheet: the sheet's
@@ -40,22 +46,31 @@ function vectorsOf(engine, sid, parts, byRows) {
 // sheets: every sheet's model by id, for the rows hidden on another sheet and its total rows.
 export function chartData(engine, sid, range, hidden = null, sheet = null, sheets = null) {
   const chart = range && typeof range === "object" ? range : { range };
-  const byRows = !!chart.byRows;
   const parts = chartParts(chart.range);
   if (!parts) return { labels: [], series: [] };
+  const byRows = chart.byRows ?? rowSeries(parts);
   const { out: vecs, missing } = vectorsOf(engine, sid, parts, byRows);
   if (!vecs.length) return { labels: [], series: [], ...(missing != null ? { missing } : {}) };
   const rc = (v, i) => (byRows ? [v.k, v.at[i]] : [v.at[i], v.k]);
   const val = (v, i) => (i < v.at.length ? engine.value(v.sid, ...rc(v, i)) : null);
   const txt = (v, i) => (i < v.at.length ? engine.show(v.sid, ...rc(v, i)).text : "");
   const isText = (v) => typeof v === "string" && v !== "";
+  const isYear = (x) => Number.isInteger(x) && x >= 1900 && x <= 2100;
+  const isDate = (v, i) => typeof val(v, i) === "number" && isDateFormat(engine.show(v.sid, ...rc(v, i)).fmt);
   const first = vecs[0], rest = vecs.length > 1 ? vecs.slice(1) : vecs;
   // A header: text over the value columns. A first column of words alone is labels, not a header ("Salaries,
   // 120000" is a row of data).
   let head = chart.head ?? rest.some((v) => isText(val(v, 0)));
   // ...or years over the value columns ("Region, 2025, 2026") under a word in the first.
-  if (chart.head == null && !head && vecs.length > 1 && first.at.length > 1 && isText(val(first, 0))) {
-    head = rest.every((v) => { const x = val(v, 0); return Number.isInteger(x) && x >= 1900 && x <= 2100; });
+  if (chart.head == null && !head && vecs.length > 1 && first.at.length > 1) {
+    if (isText(val(first, 0))) head = rest.every((v) => isYear(val(v, 0)));
+    // the corner left empty: years that go up or down, over numbers that are no years
+    else if (val(first, 0) == null || val(first, 0) === "") head = rest.length > 1 && runs(rest.map((v) => val(v, 0))) && !rest.every((v) => isYear(val(v, 1)));
+    // ...or dates over numbers: time goes along the axis, so each row under them is a series
+    if (!head && rest.every((v) => isDate(v, 0)) && !rest.every((v) => isDate(v, 1))) {
+      if (chart.byRows == null && !byRows && rest.length > 1) return chartData(engine, sid, { ...chart, byRows: true }, hidden, sheet, sheets);
+      head = true;
+    }
   }
   const i0 = head ? 1 : 0;
   // total rows at the bottom go, each sheet's own
@@ -74,9 +89,12 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   if (vecs.length > 1) {
     if (chart.labels != null) labelCol = chart.labels;
     else {
-      let text = 0, all = 0;
-      for (let i = i0; i < n; i++) { const v = val(first, i); if (v == null || v === "") continue; all++; if (isText(v) || (typeof v === "number" && /[\/-]|[a-z]{3}/i.test(txt(first, i)) && !/^-?[\d.,]+$/.test(txt(first, i)))) text++; }
-      labelCol = all > 0 && text >= all / 2;
+      let text = 0;
+      const filled = [];
+      for (let i = i0; i < n; i++) { const v = val(first, i); if (v == null || v === "") continue; filled.push(i); if (isText(v) || isDate(first, i) || (typeof v === "number" && /[\/-]|[a-z]{3}/i.test(txt(first, i)) && !/^-?[\d.,]+$/.test(txt(first, i)))) text++; }
+      labelCol = filled.length > 0 && text >= filled.length / 2;
+      // ...or years one after the other (a scatter plots them as its x)
+      if (!labelCol && chart.type !== "scatter") labelCol = runs(filled.map((i) => val(first, i))) && filled.every((i) => /^\d{4}$/.test(txt(first, i).trim()));
     }
   }
   const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show, null) : null;
@@ -87,7 +105,10 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   for (const vec of labelCol ? vecs.slice(1) : vecs) {
     const values = rowsIn.map((i) => { const v = val(vec, i); return typeof v === "number" ? v : typeof v === "boolean" ? Number(v) : null; });
     if (!values.some((v) => v != null)) continue;
-    series.push({ name: head ? txt(vec, 0) || (byRows ? String(vec.k + 1) : colName(vec.k)) : `Series ${series.length + 1}`, values, col: vec.k, vec });
+    // a range from under the names: the word right above the numbers (before them, for a row) names them all the same
+    const over = !head && chart.head == null && vec.at[0] > 0 ? vec.at[0] - 1 : null, at = byRows ? [vec.k, over] : [over, vec.k];
+    const above = over != null && isText(engine.value(vec.sid, ...at)) ? over : null;
+    series.push({ name: head ? txt(vec, 0) || (byRows ? String(vec.k + 1) : colName(vec.k)) : above != null ? engine.show(vec.sid, ...at).text : `Series ${series.length + 1}`, values, col: vec.k, vec, ...(above != null ? { above } : head ? {} : { unnamed: true }) });
   }
   // a scatter's x values: the first numeric column, when there is no label column
   const xNumbers = !labelCol && series.length > 1 ? series[0].values : null;
@@ -120,8 +141,63 @@ export function autoTitle(d) {
 // Why a chart shows nothing.
 const emptyWords = (chart, d) => (chart.range === GONE ? "The cells of this chart were deleted" : d.missing != null ? `There is no sheet “${d.missing}”` : `No numbers in ${chart.range}`);
 
-// The chart as SVG text, w by h.
-export const chartSvg = (chart, d, o) => drawChart(chart, d.series.length ? d : { ...d, empty: emptyWords(chart, d) }, o);
+// What a chart shows, in words, for whoever made it: "3 series (Revenue, Costs, Cash) over 12 labels (Jan … Dec)".
+export function chartWords(chart, d) {
+  if (!d.series.length) return emptyWords(chart, d);
+  const some = (list, n) => (list.length <= n ? list.join(", ") : `${list.slice(0, n - 1).join(", ")}, … ${list.at(-1)}`);
+  const ys = d.xNumbers && chart.type === "scatter" ? d.series.slice(1) : d.series;
+  const over = d.labelCol ? `${d.labels.length} label${d.labels.length === 1 ? "" : "s"} (${d.labels.length > 1 ? `${d.labels[0]} … ${d.labels.at(-1)}` : d.labels[0]})` : `${d.labels.length} point${d.labels.length === 1 ? "" : "s"} without labels`;
+  const unnamed = d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "";
+  if (chart.type === "pie") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}`;
+  return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}${unnamed}`;
+}
+
+// The legend's items in lines that fit w: [[{i, name, x}]]. At most as many lines as leave the plot most of h. Names stand
+// whole where they fit in those lines, else cut; when that is not enough, the last line ends in how many more there are.
+function legendLines(items, w, h) {
+  const most = Math.max(1, Math.floor((h * 0.4 - 8) / LEGEND_LINE));
+  let lines = null;
+  for (const longest of [w - 38, 260, 140]) if (!(lines = legendTry(items, w, most, Math.min(longest, w - 38))).at(-1).at(-1).more) break;
+  return lines;
+}
+const cutTo = (name, wide) => { if (textWidth(name, 11) <= wide) return name; let s = name; while (s.length > 1 && textWidth(s + "…", 11) > wide) s = s.slice(0, -1); return s.replace(/[\ud800-\udbff]$/, "").trimEnd() + "…"; };
+function legendTry(items, w, most, longest) {
+  const lines = [[]];
+  let x = 14;
+  for (const [k, [n, i]] of items.entries()) {
+    const name = cutTo(String(n).slice(0, 400), longest), wide = 14 + textWidth(name, 11);
+    if (x > 14 && x + wide > w - 10) {
+      if (lines.length === most) { lines.at(-1).push({ more: items.length - k, x }); break; }
+      lines.push([]); x = 14;
+    }
+    lines.at(-1).push({ i, name, x });
+    x += wide + 12;
+  }
+  // room for "+3 more" at the end of the last line
+  const last = lines.at(-1);
+  while (last.at(-1).more && last.length > 2 && last.at(-1).x + 46 > w) { const cut = last.splice(-2, 1)[0]; last.at(-1).more++; last.at(-1).x = cut.x; }
+  return lines;
+}
+const LEGEND_LINE = 16;
+
+// The chart as SVG text, w by h. The legend goes along the bottom, on as many lines as its names take; the plot above it
+// gives up the room.
+export function chartSvg(chart, d, o) {
+  if (!d.series.length) return drawChart(chart, { ...d, empty: emptyWords(chart, d) }, o);
+  const w = Number(o.w) > 0 ? Number(o.w) : 400, h = Number(o.h) > 0 ? Number(o.h) : 240;
+  const pie = chart.type === "pie", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]);
+  if (chart.legend === false || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
+  const lines = legendLines(names, w, h), room = 8 + lines.length * LEGEND_LINE;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const muted = esc(o.muted ?? "#5b6886"), bg = o.bg && o.bg !== "transparent" ? `<rect width="${w}" height="${h}" fill="${esc(o.bg)}"/>` : "";
+  const legend = lines.flatMap((line, k) => {
+    const y = h - 12 - (lines.length - 1 - k) * LEGEND_LINE;
+    return line.map((it) => (it.more ? `<text x="${it.x.toFixed(1)}" y="${y}" font-size="11" fill="${muted}">+${it.more} more</text>`
+      : `<rect x="${it.x.toFixed(1)}" y="${y - 8}" width="9" height="9" rx="2" fill="${PALETTE[it.i % PALETTE.length]}"/><text x="${(it.x + 14).toFixed(1)}" y="${y}" font-size="11" fill="${muted}">${esc(it.name)}</text>`));
+  }).join("");
+  const plot = drawChart({ ...chart, legend: false }, d, { ...o, w, h: h - room });
+  return plot.replace(/^<svg[^>]*>/, (tag) => tag.replace(`0 0 ${w} ${h - room}"`, `0 0 ${w} ${h}"`).replace(` height="${h - room}"`, ` height="${h}"`) + bg).replace(/<\/svg>$/, `${legend}</svg>`);
+}
 
 // The cell a chart sits next to: the first empty column right of the data, its first row.
 export function chartSpot(g) { return addr(g.r1, g.c2 + 2); }

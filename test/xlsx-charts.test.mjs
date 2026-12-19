@@ -219,7 +219,7 @@ test("series in columns apart plot only those columns, both ways", () => {
   assert.equal(chartFrom(bars(ser("", "S!$A$2:$A$4", "S!$B$2:$B$4"), ser("", "S!$A$2:$A$4", "S!$B$8:$B$10", 1)), { own: "S" }).range, "A2:B4,B8:B10");
   const two = training();
   applySheetOps(two, [{ op: "chart.add", range: "A2:B3,B4:B4", id: "a" }]);
-  assert.deepEqual(plotted(two).series, [["Series 1", 22, 28], ["Series 2", 25, null]]);
+  assert.deepEqual(plotted(two).series, [["Run km", 22, 28], ["Series 2", 25, null]]);
   at(two).range = "A1:B2,A4:B4";
   assert.deepEqual(plotted(two), { labels: ["Oct 5", "Oct 19"], series: [["Run km", 22, 25]] });
   const { files, back: b2 } = roundTrip(two);

@@ -1,7 +1,7 @@
 // A doc as plain text: what it says, readable in any editor and in a message, with nothing of Markdown's marks. And a
 // doc's links for outside OpenRender. No DOM.
 
-import { readText, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
+import { readText, plainOf, prettyDate, LIST_TYPES, headings, tocOf, slug, notesIn, noteNumbers } from "./doc-md.js";
 import { readArt, diagramKind } from "./doc-art.js";
 
 const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
@@ -36,8 +36,7 @@ function runs(list, fn) {
 
 const alpha = (n) => String.fromCharCode(97 + ((n - 1) % 26));
 export function plainText(title, blocks) {
-  const fn = new Map(), count = [];
-  for (const b of blocks) for (const r of b.inl || []) if (r.atom === "fn" && !fn.has(r.id)) fn.set(r.id, String(fn.size + 1));
+  const fn = noteNumbers(blocks), count = [];
   const out = title ? [title.trim(), "=".repeat(Math.min(72, wide(title.trim()) || 1)), ""] : [], notes = [];
   let was = null;
   const put = (text, pad, tight = false) => {
@@ -61,7 +60,7 @@ export function plainText(title, blocks) {
       case "h1": case "h2": put(`${text}\n${"-".repeat(Math.min(72, wide(text) || 1))}`, ""); break;
       case "code": put(b.text || "", pad + "    "); break;
       case "divider": put("* * *", ""); break;
-      case "toc": put(headings(blocks).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
+      case "toc": put(tocOf(headings(blocks), b).map((h) => "  ".repeat(h.level - 1) + (h.text || "Untitled")).join("\n"), ""); break;
       case "image": put(`[${b.video ? "Video" : "Image"}${b.alt && b.alt !== "video" ? `: ${b.alt}` : ""}]`, pad); break;
       case "footnote": notes.push(`[${fn.get(b.fid) ?? b.fid}] ${text}`); break;
       case "table": put(table(b.rows.map((r) => r.map((c) => runs(c, fn))), b.aligns, b.header !== false), pad); break;
@@ -84,4 +83,107 @@ export function outwardLinks(blocks, origin = "") {
     return r;
   });
   return blocks.map((b) => (b.inl ? { ...b, inl: fix(b.inl) } : b.rows ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b));
+}
+
+// Blocks for a Markdown file read outside OpenRender: a date and a choice are their words, the contents list goes, and so
+// do colours, alignment and other settings no Markdown has (bare, for serializeDoc). down: how many levels lower the
+// headings go. A block with none of these is the same object, so its text stays as it was written.
+export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
+  const words = (list) => (list || []).map(({ color, bg, font, size, ...r }) => {
+    if (r.atom !== "date" && r.atom !== "select") return r;
+    const { atom, value, options, selected, ...marks } = r;
+    return { ...marks, text: atom === "date" ? prettyDate(value) : options[selected] ?? "" };
+  }).filter((r) => r.atom || r.text);
+  const out = [], said = (b) => JSON.stringify([b.type, b.inl, b.rows]);
+  for (const b of blocks) {
+    if (b.type === "toc") continue;
+    // (A new page is the comment every reader hides; \newpage would stand there as text.)
+    if (b.page && !/^\s*<!--/.test(b.raw || "<!--")) { out.push({ ...b, raw: null, dirty: true }); continue; }
+    const x = { ...outwardLinks([b], origin)[0] };
+    if (x.inl) x.inl = words(x.inl);
+    if (x.rows) x.rows = x.rows.map((r) => r.map(words));
+    if (down && /^h[1-6]$/.test(x.type)) x.type = "h" + Math.min(6, Number(x.type[1]) + down);
+    const set = b.attrs?.align || b.attrs?.spacing || b.type === "callout" && !/^>\s*\[![A-Z]+\]\s*$/m.test(b.raw || "")
+      || b.type === "table" && (b.header === false || b.borders !== "all" || b.width) || b.indent && /\bindent=/.test(b.raw ?? "indent=");
+    out.push(set || said(x) !== said(b) ? { ...x, attrs: {}, raw: null, dirty: true, bare: true } : b);
+  }
+  return out;
+}
+
+// Several tabs' blocks for one file: a footnote's name that an earlier tab has too gets one of its own, so each number goes
+// to its own note.
+export function apartNotes(tabs) {
+  const used = new Set();
+  return tabs.map((blocks) => {
+    const ids = new Set(blocks.flatMap((b) => [...(b.type === "footnote" ? [b.fid] : []), ...notesIn(b).map((r) => r.id)])), to = new Map();
+    for (const id of ids) if (used.has(id)) { let n = 2; const name = () => `${id.slice(0, 28)}-${n}`; while (used.has(name()) || ids.has(name())) n++; to.set(id, name()); used.add(name()); }
+    for (const id of ids) used.add(to.get(id) || id);
+    if (!to.size) return blocks;
+    const fix = (list) => list.map((r) => (r.atom === "fn" && to.has(r.id) ? { ...r, id: to.get(r.id) } : r));
+    return blocks.map((b) => (!(b.type === "footnote" && to.has(b.fid)) && !notesIn(b).some((r) => to.has(r.id)) ? b
+      : { ...b, raw: null, dirty: true, ...(b.type === "footnote" ? { fid: to.get(b.fid) || b.fid } : {}), ...(b.inl ? { inl: fix(b.inl) } : {}), ...(b.rows ? { rows: b.rows.map((r) => r.map(fix)) } : {}) }));
+  });
+}
+
+// A doc's tabs as one Markdown file: its title, then each tab under its name with its own headings below that. A first
+// heading that says the title or the name again is left out. tabs: [{title, blocks}].
+export function markdownTabs(title, tabs, origin = "") {
+  const one = (s) => String(s).replace(/\s+/g, " ").trim(), head = (type, text) => ({ type, inl: [{ text: one(text) }], indent: 0, attrs: {} });
+  return [head("h1", title), ...tabs.flatMap((t) => {
+    const first = t.blocks[0], again = first?.type === "h1" && [one(title), one(t.title)].includes(one(plainOf(first)));
+    const rest = again ? t.blocks.slice(1) : t.blocks, top = Math.min(...rest.map((b) => Number(/^h([1-6])$/.exec(b.type)?.[1] || 9)));
+    return [head("h2", t.title), ...plainMarkdown(rest, { origin, down: Math.max(0, 3 - top) })];
+  })];
+}
+
+// The links in a tab that go nowhere, as problems for whoever wrote them: to a heading this tab doesn't have
+// ([x](#some-heading)), or to a tab the doc doesn't have ([x](#tab=t9)). tabs: the doc's.
+export function deadLinks(blocks, tabs = null) {
+  const slugs = headings(blocks).map((h) => h.slug), seen = new Set(), out = [];
+  const look = (runs) => (runs || []).forEach((r) => {
+    if (!r.link?.startsWith("#") || /^#(person=|comment-|fn-)/.test(r.link) || seen.has(r.link)) return;
+    seen.add(r.link);
+    const name = readText(runs.filter((x) => x.link === r.link)).trim(), say = (problem) => out.push({ block: "link", name, problem: `[${name}](${r.link}) goes nowhere: ${problem}` });
+    if (/^#tab=/.test(r.link)) {
+      const t = new URLSearchParams(r.link.slice(1)).get("tab");
+      if (tabs && !tabs.some((x) => x.id === t)) say(`the doc has no tab ${t}; its tabs are ${tabs.map((x) => `${x.id} (${x.title})`).join(", ")}.`);
+      return;
+    }
+    let to = r.link.slice(1);
+    try { to = decodeURIComponent(to); } catch {}
+    if (slugs.includes(to)) return;
+    const meant = slugs.find((s) => s === slug(to)) || slugs.find((s) => to.length > 3 && (s.startsWith(to) || to.startsWith(s)));
+    say(meant ? `write #${meant}.` : slugs.length ? `no heading in this tab has that address. The headings are ${slugs.slice(0, 12).map((s) => "#" + s).join(", ")}${slugs.length > 12 ? ` and ${slugs.length - 12} more` : ""}.` : "this tab has no headings.");
+  });
+  for (const b of blocks) if (b.rows) b.rows.forEach((r) => r.forEach(look)); else look(b.inl);
+  return out;
+}
+
+// About how many pages blocks take when printed or as a PDF, as docPage lays them out (doc-md.js: 11 pt, 981 px to a page,
+// 741 px across on a wide page and 640 else). A picture's height isn't known here: a landscape one is assumed.
+export function roughPages(blocks, across = false) {
+  const W = across ? 741 : 640, LINE = 23.5, PAGE = 981, hs = headings(blocks);
+  const lines = (s, w = W, px = 6.6) => String(s).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((wide(l) * px) / Math.max(60, w))), 0);
+  const tall = { h1: 70, h2: 55, h3: 44, h4: 40, h5: 38, h6: 38 };
+  let pages = 0, y = tall.h1;
+  blocks.forEach((b, i) => {
+    const text = b.inl ? readText(b.inl) : "", share = (b.width || 100) / 100;
+    if (b.type === "divider") { if (b.page) { pages += Math.ceil(y / PAGE); y = 0; } else y += 37; }
+    else if (tall[b.type]) y += tall[b.type];
+    else if (b.type === "toc") y += tocOf(hs, b).length * LINE + 28;
+    else if (b.type === "image") y += b.float ? 0 : W * share * 0.55 + 24;
+    else if (b.type === "code") y += (b.text || "").split("\n").length * 20 + 48;
+    else if (b.type === "chart") { const a = readArt(b); y += W * ((a.width || 100) / 100) * 0.52 + 80 + (a.caption ? 30 : 0); }
+    else if (b.type === "diagram") y += 330;
+    else if (b.rows) {
+      // Columns share the width by their longest cell, none wider than it needs.
+      const cells = b.rows.map((r) => r.map((c) => wide(readText(c)) * 6.6 + 19)), n = Math.max(1, ...cells.map((r) => r.length));
+      const need = Array.from({ length: n }, (_, k) => Math.max(...cells.map((r) => r[k] || 0))), sum = need.reduce((a, c) => a + Math.sqrt(c), 0), fits = need.reduce((a, c) => a + c, 0) <= W;
+      for (const r of cells) y += 13 + LINE * Math.max(1, ...r.map((c, k) => (fits ? 1 : Math.ceil((c - 19) / Math.max(40, Math.min(need[k], (W * Math.sqrt(need[k])) / sum) - 19)))));
+      y += 24;
+    } else if (b.type === "callout") y += lines(text, W - 52) * LINE + 40;
+    else if (LIST_TYPES.includes(b.type)) y += lines(text, W - 40 - 24 * (b.indent || 0)) * LINE + (blocks[i - 1]?.type === b.type ? 0 : 29);
+    else y += lines(text) * LINE + 6;
+  });
+  return Math.max(1, Math.ceil(pages + y / PAGE));
 }

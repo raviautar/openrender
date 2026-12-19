@@ -444,3 +444,17 @@ test("a short anchor stays found when Return splits its paragraph right before i
   assert.equal(at?.bi, 1);
   assert.equal(at?.start, 0);
 });
+
+test("an earlier version without a tab: that tab's suggestions are away with it, and there again when it comes back", async () => {
+  const { a, base } = await newDoc(), open = async () => (await j("GET", `${base}/suggestions`)).v.items.map((s) => s.text);
+  await j("PUT", `${base}/tabs/t1`, { markdown: "One.\n" });
+  ageLastVersion(S.dataDir, a.id, "doc/.history");
+  await j("POST", `${base}/tabs`, { title: "Second" });
+  await j("PUT", `${base}/tabs/t2`, { markdown: "Two there.\n" });
+  await j("POST", `${base}/tabs/t2/edits`, { edits: [{ find: "there", replace: "here" }], suggest: true, as: "agent", name: "Agent" });
+  const [now, ...older] = (await j("GET", `${base}/versions`)).v;
+  await j("POST", `${base}/versions/${older.at(-1).id}/restore`, {});
+  assert.deepEqual([(await j("GET", base)).v.tabs.length, await open()], [1, []]);
+  await j("POST", `${base}/versions/${now.id}/restore`, {});
+  assert.deepEqual([(await j("GET", base)).v.tabs.length, await open()], [2, ["here"]]);
+});

@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { startServer, collectEvents } from "./helpers.mjs";
-import { applyBoardOps, invertBoardOps, normalize, emptyBoard } from "../viewer/board-ops.js";
+import { makeWindow } from "./fake-dom.mjs";
+import { applyBoardOps, invertBoardOps, normalize, emptyBoard, tableGrid } from "../viewer/board-ops.js";
 import { route, autoSides, flow, freeSpot, roundedPath, elbow } from "../viewer/board-geom.js";
 
 let S;
@@ -61,7 +62,8 @@ test("every op, through the endpoint", async () => {
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.results[0].id, "s1");
   assert.match(r.json.results[4].id, /^i[1-9A-Za-z]{10}$/);
-  assert.equal(r.json.results[8].id, "p2");
+  const p2 = r.json.results[8].id;
+  assert.match(p2, /^pg[1-9A-Za-z]{6}$/, "not the next number: a removed page's id never comes back");
   let b = await board(id);
   assert.equal(b.items.s1.page, "p1");
   assert.equal(b.order[0], "sec", "a section goes to the bottom");
@@ -70,7 +72,7 @@ test("every op, through the endpoint", async () => {
   r = await ops(id, [
     { op: "item.update", id: "s1", set: { parent: "sec", text: "Changed", rot: null } },
     { op: "item.update", id: "b1", set: { parent: "sec" } },
-    { op: "page.update", id: "p2", set: { name: "  Two  " } },
+    { op: "page.update", id: p2, set: { name: "  Two  " } },
     { op: "order.set", order: ["c1", "nope", "s1"] },
     { op: "group", ids: ["s1", "b1"], group: "g1" },
   ]);
@@ -95,11 +97,11 @@ test("every op, through the endpoint", async () => {
   assert.ok(!b.order.includes("c1"));
 
   // page.remove: refused while the page holds items, unless force.
-  await ops(id, [{ op: "item.add", id: "on2", item: { kind: "sticky", page: "p2", x: 0, y: 0, w: 180, h: 180, text: "" } }]);
-  r = await ops(id, [{ op: "page.remove", id: "p2" }]);
+  await ops(id, [{ op: "item.add", id: "on2", item: { kind: "sticky", page: p2, x: 0, y: 0, w: 180, h: 180, text: "" } }]);
+  r = await ops(id, [{ op: "page.remove", id: p2 }]);
   assert.equal(r.status, 400);
   assert.match(r.json.error, /holds 1 item; pass force: true/);
-  r = await ops(id, [{ op: "page.remove", id: "p2", force: true }]);
+  r = await ops(id, [{ op: "page.remove", id: p2, force: true }]);
   assert.equal(r.status, 200, r.text);
   assert.ok(!(await board(id)).items.on2);
 });
@@ -237,4 +239,20 @@ test("geometry: sides, elbow routes that avoid both boxes, flow layout, free spo
   const b = applyBoardOps(emptyBoard(), [{ op: "item.add", item: { kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: "" } }]).board;
   assert.deepEqual(freeSpot(emptyBoard(), "p1", 100, 100), { x: 0, y: 0 });
   assert.deepEqual(freeSpot(b, "p1", 100, 100), { x: 300, y: 0 });
+});
+
+test("a row of a table is as high as the lines its words take as drawn", () => {
+  // (Widths in Public Sans: 233 of the 235 px there are.)
+  const rows = [["Supplier", "What for"], ["Mover", "25 desks, crates, one day"], ["Shop", "Missing desks and chairs"]];
+  const g = tableGrid({ kind: "table", w: 462, h: 0, size: 20, cols: [206, 256], rows });
+  assert.ok(g.rows.every((h) => Math.round(h) === Math.round(g.rows[0])), g.rows.join());
+});
+
+test("a text that is centred or to the right is drawn as wide as it says; one to the left as wide as its words", async () => {
+  const { document } = makeWindow();
+  globalThis.document = document;
+  const { drawItem } = await import("../viewer/wb-draw.js");
+  const draw = (align) => drawItem("t", { kind: "text", x: 0, y: 0, w: 848, text: "Short", ...(align ? { align } : {}) }, {}).style;
+  for (const a of ["right", "center"]) assert.equal(draw(a).width, "848px", a);
+  for (const a of ["left", undefined]) { assert.equal(draw(a).maxWidth, "848px"); assert.ok(!draw(a).width); }
 });

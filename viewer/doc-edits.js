@@ -3,12 +3,12 @@
 //   runs        slice, splice and mark stretches of a block's text by plain offsets (an atom counts as one)
 //   merge3      (doc-merge.js) a page whose save was refused (409) puts its changes since its base onto the latest
 //   applyEdits  an agent's targeted edits on a tab's Markdown: {find, replace}, {after_heading, insert},
-//               {replace_section, markdown}, {append}, {fill, markdown}
+//               {replace_section, markdown}, {move_section, before | after}, {append}, {fill, markdown}
 //   suggestions edits as suggestions the person accepts or rejects, anchored by the words around them
 //   locate      where quoted words are now: comments and suggestions keep the tab, the words and a little text
 //               before and after, so they survive edits around them
 
-import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, ATOM, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, artName, artAsCode } from "./doc-art.js";
 import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
@@ -46,19 +46,52 @@ export function sliceRuns(runs, a, b = Infinity) {
   return normRuns(rs.slice(i, j));
 }
 
-// Replace [a, b) with ins (runs, or text that takes the marks of the character before a, else after).
+// Text put in place of [a, b), as runs: it takes the style of the first character it replaces (a link too), and with
+// nothing replaced that of the character before a, else after.
+export function textOver(runs, a, b, text) {
+  const ch = (i) => sliceRuns(runs, i, i + 1)[0], first = a < b ? ch(a) : null;
+  // (In the middle of words kept as they were written, a formula say, the new ones are too.)
+  const md = first?.md && (a && ch(a - 1)?.md || ch(b)?.md) ? { md: true } : {};
+  return text ? [{ ...(first && !first.atom ? { ...runMarks(first), ...md } : marksAt(runs, a)), text }] : [];
+}
+
+// The runs of the link that character at is in, as [first, last], when they all go to the same place.
+function linkAt(runs, at, link) {
+  let pos = 0;
+  for (let k = 0; k < runs.length; k++) {
+    const n = runLen(runs[k]);
+    if (pos <= at && at < pos + n && runs[k].link === link) {
+      let z = k;
+      while (k > 0 && runs[k - 1].link === link) k--;
+      while (runs[z + 1]?.link === link) z++;
+      return [k, z];
+    }
+    pos += n;
+  }
+  return null;
+}
+
+// Replace [a, b) with ins: runs, or text (textOver). A link whose words are its address (https://old.com/docs) follows
+// them when text changes them, while they still are a whole address.
 export function spliceRuns(runs, a, b, ins = []) {
   const rs = (runs || []).map((r) => ({ ...r }));
   const len = plainRuns(rs).length;
   a = Math.max(0, Math.min(a, len)); b = Math.max(a, Math.min(b, len));
+  let own = null;
   if (typeof ins === "string") {
-    const m = marksAt(rs, a, a === b);
-    ins = ins ? [{ ...m, text: ins }] : [];
+    const link = ins && sliceRuns(rs, a, a + 1)[0]?.link, g = link && linkAt(rs, a, link);
+    if (g && urlHref(plainRuns(rs.slice(g[0], g[1] + 1))) === link) own = link;
+    ins = textOver(rs, a, b, ins);
   }
   const i = splitAt(rs, a);
   const j = splitAt(rs, b);
   rs.splice(i, j - i, ...ins.map((r) => ({ ...r })));
-  return normRuns(rs);
+  const out = normRuns(rs), g = own && linkAt(out, a, own);
+  if (g) {
+    const now = plainRuns(out.slice(g[0], g[1] + 1));
+    if (bareUrl(now) === now) for (const r of out.slice(g[0], g[1] + 1)) r.link = urlHref(now);
+  }
+  return out;
 }
 
 // The marks typing at off picks up: those of the character before it (a link only from inside the link).
@@ -140,17 +173,25 @@ function findHeading(blocks, name) {
   return hit.i;
 }
 
+// The block after a heading's section: the next heading of its level or above. A heading inside a toggle ends with the toggle,
+// and one in a toggle further down ends no section outside it.
 function sectionEnd(blocks, h) {
-  const lvl = Number(blocks[h].type[1]);
+  const lvl = Number(blocks[h].type[1]), depth = blocks[h].indent || 0;
   let j = h + 1;
-  while (j < blocks.length && !(/^h[1-6]$/.test(blocks[j].type) && Number(blocks[j].type[1]) <= lvl)) j++;
+  for (; j < blocks.length; j++) {
+    const b = blocks[j], d = b.indent || 0;
+    if (d < depth || (d === depth && /^h[1-6]$/.test(b.type) && Number(b.type[1]) <= lvl)) break;
+  }
   return j;
 }
+
+// Blocks set in by so many levels, for a place inside a toggle (or, below 0, out of one).
+const setIn = (list, by) => (by ? list.map((b) => ({ ...b, indent: (b.indent || 0) + by, raw: null })) : list);
 
 const short = (s) => { s = String(s); return s.length > 60 ? s.slice(0, 57) + "…" : s; };
 
 export function applyEdit(md, e) {
-  if (!e || typeof e !== "object") throw new EditError("each edit is an object: {find, replace}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown} or {append}");
+  if (!e || typeof e !== "object") throw new EditError("each edit is an object: {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before or after}, {fill, markdown} or {append}");
   if ("find" in e) {
     const find = String(e.find ?? "");
     if (!find) throw new EditError("find must not be empty");
@@ -164,14 +205,14 @@ export function applyEdit(md, e) {
   if ("after_heading" in e) {
     if (typeof e.insert !== "string") throw new EditError("insert is needed with after_heading: the Markdown to put under the heading");
     const h = findHeading(blocks, e.after_heading);
-    blocks.splice(h + 1, 0, ...parseDoc(e.insert));
+    blocks.splice(h + 1, 0, ...setIn(parseDoc(e.insert), blocks[h].indent));
     return serializeDoc(blocks);
   }
   if ("replace_section" in e) {
     if (typeof e.markdown !== "string") throw new EditError("markdown is needed with replace_section: the section's new body");
     const h = findHeading(blocks, e.replace_section);
     const end = sectionEnd(blocks, h);
-    let neu = parseDoc(e.markdown);
+    const neu = setIn(parseDoc(e.markdown), blocks[h].indent);
     // The new text may start with the heading itself: then it replaces the heading too.
     const first = neu[0];
     const keepHead = !(first && /^h[1-6]$/.test(first.type) && norm(readText(first.inl)) === norm(readText(blocks[h].inl)));
@@ -179,16 +220,26 @@ export function applyEdit(md, e) {
     else blocks.splice(h + 1, end - h - 1, ...neu);
     return serializeDoc(blocks);
   }
+  if ("move_section" in e) {
+    const where = ["before", "after"].filter((k) => e[k] != null);
+    if (where.length !== 1) throw new EditError("move_section needs before or after, one of them: the heading it goes in front of, or the heading whose section it goes behind");
+    const h = findHeading(blocks, e.move_section), to = blocks[findHeading(blocks, e[where[0]])];
+    const moved = blocks.splice(h, sectionEnd(blocks, h) - h), t = blocks.indexOf(to);
+    if (t < 0) throw new EditError(`the section ${JSON.stringify(readText(moved[0].inl).trim())} can't go ${where[0]} ${JSON.stringify(readText(to.inl).trim())}: that heading is in it`);
+    // (In or out of a toggle: its blocks are set in as the place they go to is.)
+    blocks.splice(where[0] === "before" ? t : sectionEnd(blocks, t), 0, ...setIn(moved, (to.indent || 0) - (moved[0].indent || 0)));
+    return serializeDoc(blocks);
+  }
   if ("fill" in e) {
     if (typeof e.markdown !== "string") throw new EditError("markdown is needed with fill: the part that goes where the placeholder is (\"\" takes the placeholder away)");
-    return serializeDoc(fillPending(blocks, e.fill, parseDoc(e.markdown)));
+    return serializeDoc(fillPending(blocks, e.fill, parseDoc(e.markdown), e.under));
   }
   if ("append" in e) {
     if (typeof e.append !== "string") throw new EditError("append is the Markdown to add at the end");
     blocks.push(...parseDoc(e.append));
     return serializeDoc(blocks);
   }
-  throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown} or {append}`);
+  throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before or after}, {fill, markdown} or {append}`);
 }
 
 export function applyEdits(md, edits) {
@@ -196,6 +247,10 @@ export function applyEdits(md, edits) {
   let out = String(md ?? "");
   edits.forEach((e, k) => {
     try { out = applyEdit(out, e); } catch (err) {
+      // (Its words are there another number of times than in the tab the agent read: an edit before it did that.)
+      const find = k && err instanceof EditError && typeof e?.find === "string" && e.find, was = find ? String(md ?? "").split(find).length - 1 : 0, is = find ? out.split(find).length - 1 : 0;
+      if (find && is > 1 && was < is) throw new EditError(`edit ${k + 1}: ${err.message}. ${was ? `The tab has it ${was === 1 ? "once" : `${was} times`}` : "The tab itself doesn't have it"}: an earlier edit in this call added ${is - was === 1 ? (was ? "the other" : "it") : `${is - was} of them`}. Put this edit before it`);
+      if (find && !is && was) throw new EditError(`edit ${k + 1}: find text not found any more: ${JSON.stringify(short(find))}; an earlier edit in this call changed or removed it. Put this edit before it, or find the new words`);
       if (err instanceof EditError && edits.length > 1) throw new EditError(`edit ${k + 1}: ${err.message}`);
       throw err;
     }
@@ -252,8 +307,8 @@ export function anchorSpan(blocks, bi, start, bi2, end) {
 export function locateSpan(blocks, an) {
   if (!an) return null;
   if (an.art) return locateArt(blocks, an);
-  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
-  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText });
+  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an, true); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
+  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText }, true);
   if (!h) return null;
   // The last block's words: after the first block, where they start a block, nearest where they were.
   const from = h.bi + 1, gap = Number.isInteger(an.to.hint) && Number.isInteger(an.hint) ? an.to.hint - an.hint : 1;
@@ -262,8 +317,9 @@ export function locateSpan(blocks, an) {
   return { bi: h.bi, start: h.start, bi2: t.bi + from, end: t.end };
 }
 
-// Where an anchor's words are now: {bi, start, end} or null.
-export function locate(blocks, an) {
+// Where an anchor's words are now: {bi, start, end} or null. sure (a comment): in another line than they were, the words
+// around them must match on both sides, or a good many on one.
+export function locate(blocks, an, sure = false) {
   if (!an) return null;
   const quote = an.quote || "", before = an.before || "", after = an.after || "";
   let best = null;
@@ -292,7 +348,8 @@ export function locate(blocks, an) {
         const far = near > 0 && sameBlock < 8;
         // (Words that now start their block, after Enter split it there, count as matching what came before.)
         const splitHere = start === 0 && sb === 0 && bi > 0 && before.trim() && suffixMatch(plainOf(blocks[bi - 1]), before.trimEnd()) >= need(before.trimEnd());
-        if (far && quote.trim().length < 16 && ((sb < need(before) && !splitHere) || pa < need(after))) return;
+        const around = (sb >= need(before) || splitHere) && pa >= need(after);
+        if (!around && (far && quote.trim().length < 16 || sure && near > 0 && sb + pa < 16)) return;
       } else {
         if (bi === an.hint) score += 0.5;
         if (an.blockText && p.startsWith(an.blockText.slice(0, 40))) score += 2;
@@ -328,6 +385,7 @@ export function locate(blocks, an) {
       const p = isText(b) ? plainOf(b) : "";
       if (!p.includes(rare)) return;
       for (const m of p.matchAll(re)) {
+        if (sure && m[0] === quote) continue;          // looked at above
         const score = -Math.abs(bi - (an.hint ?? bi));
         if (!best || score > best.score) best = { bi, start: m.index, end: m.index + m[0].length, score };
       }
@@ -341,19 +399,22 @@ export function locate(blocks, an) {
 
 // ---------- a comment's words through edits, while the page is open
 
+// Every line there is, by id, with its words.
+export const linesOf = (blocks) => new Map(blocks.map((b) => [b.id, plainOf(b)]));
+
 // Where a comment sits, to find it again after the next edit: its lines by id with their words, the line above each, and
 // every line there is (so a line a Return made can be told from one that was there).
-export function spotOf(blocks, { bi, start, bi2, end }) {
+export function spotOf(blocks, { bi, start, bi2, end }, lines = linesOf(blocks)) {
   const above = (k) => (k > 0 ? { id: blocks[k - 1].id, text: plainOf(blocks[k - 1]) } : null);
   return {
     bid: blocks[bi].id, bid2: blocks[bi2].id, start, end, t1: plainOf(blocks[bi]), t2: plainOf(blocks[bi2]),
-    up1: above(bi), up2: above(bi2), ids: new Set(blocks.map((b) => b.id)),
+    up1: above(bi), up2: above(bi2), lines,
   };
 }
 
 // What became of a line: {at(x, isEnd): where an offset in its old words is now, as {bi, off}; kept(x0, x1): how many of
 // those letters are still there; moved}, or null when the line is gone.
-function lineNow(blocks, id, was, up, ids) {
+function lineNow(blocks, id, was, up, lines) {
   const bi = blocks.findIndex((b) => b.id === id);
   if (bi < 0) {
     // Joined to the end of the line above it (Backspace at its start, or Undo after a Return split them).
@@ -366,7 +427,7 @@ function lineNow(blocks, id, was, up, ids) {
   if (was.startsWith(now)) {
     // A Return inside it: its first words stay, the rest are a line that wasn't there before (words selected when Return
     // was pressed went).
-    const k = blocks.findIndex((b, i) => i > bi && !ids.has(b.id)), rest = k > 0 ? plainOf(blocks[k]) : "", cut = now.length, from = was.length - rest.length;
+    const k = blocks.findIndex((b, i) => i > bi && !lines.has(b.id)), rest = k > 0 ? plainOf(blocks[k]) : "", cut = now.length, from = was.length - rest.length;
     if (rest && from >= cut && was.endsWith(rest)) {
       const inn = (x0, x1, a, b) => Math.max(0, Math.min(x1, b) - Math.max(x0, a));
       return {
@@ -392,7 +453,7 @@ export function carrySpot(spot, blocks, orig = 0) {
     const bi = blocks.findIndex((b) => b.id === spot.bid);
     if (isArt(blocks[bi])) return { bi, start: 0, bi2: bi, end: 0, moved: plainOf(blocks[bi]) !== spot.t1 };
   }
-  const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.ids), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.ids);
+  const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.lines), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.lines);
   if (!A || !B) return null;
   if (!A.moved && !B.moved) { const a = A.at(spot.start), b = B.at(spot.end); return a.bi <= b.bi ? { bi: a.bi, start: a.off, bi2: b.bi, end: b.off } : null; }
   const span = one ? spot.end - spot.start : spot.t1.length - spot.start + spot.end;
@@ -406,6 +467,17 @@ export function carrySpot(spot, blocks, orig = 0) {
   const now = bi === bi2 ? end - start : bi < bi2 ? len(bi) - start + end : 0;
   if (now <= 0 || now < Math.min(orig, Math.max(4, Math.ceil(orig / 3)))) return null;
   return { bi, start, bi2, end, moved: true };
+}
+
+// Where the words of a comment that carrySpot let go are: in its own line still, or gone somewhere else (cut and pasted).
+// The same words that stood in another line already aren't the ones it was on.
+export function findAgain(spot, blocks, an) {
+  const at = locateSpan(blocks, an);
+  if (!at || !spot) return at;
+  const id = blocks[at.bi].id, now = plainOf(blocks[at.bi]), was = spot.lines.get(id);
+  if (was == null) return at;
+  const words = now.slice(at.start, at.bi === at.bi2 ? at.end : undefined), times = (s) => s.split(words).length;
+  return !words || times(now) > times(was) || (id === spot.bid && times(now) === times(was)) ? at : null;
 }
 
 // ---------- suggestions
@@ -427,6 +499,13 @@ export function carrySpot(spot, blocks, orig = 0) {
 // find what the other one kept.
 const asCode = (b) => (isArt(b) ? artAsCode([b])[0] : b);
 const keyFor = (b) => blockKey(asCode(b)), wordsFor = (b) => plainOf(asCode(b));
+
+// How many brackets in a text have their other half outside it.
+function unpaired(s, open, shut) {
+  const x = { open: 0, shut: 0 };
+  for (const ch of s) if (ch === open) x.open++; else if (ch === shut) { if (x.open) x.open--; else x.shut++; }
+  return x;
+}
 
 // The suggestions that turn one Markdown into another: paired blocks that changed become text suggestions; blocks
 // only on one side become add or del.
@@ -458,6 +537,13 @@ export function suggestionsFor(oldMd, newMd) {
         // as run → runs, not as an added "s").
         if (pre < po.length || pre < pn.length) while (pre > 0 && isWordCh(po[pre - 1]) && (isWordCh(po[pre]) || isWordCh(pn[pre]))) pre--;
         if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && isWordCh(po[po.length - suf]) && (isWordCh(po[po.length - suf - 1]) || isWordCh(pn[pn.length - suf - 1]))) suf--;
+        // And whole brackets and quotes: the one that closes what opens in the change is in it, and the other way round
+        // ("(P6x" to "(P2x" reads as cut off).
+        for (const [open, shut] of ["()", "[]", "“”"]) {
+          const odd = () => [po, pn].map((p) => unpaired(p.slice(pre, p.length - suf), open, shut));
+          while (suf > 0 && odd().some((x) => x.open)) { const k = po.slice(po.length - suf).indexOf(shut); if (k < 0 || k > 40) break; suf -= k + 1; }
+          while (pre > 0 && odd().some((x) => x.shut)) { const k = po.lastIndexOf(open, pre - 1); if (k < 0 || pre - k > 40) break; pre = k; }
+        }
         const quote = po.slice(pre, po.length - suf), text = pn.slice(pre, pn.length - suf);
         if (quote || text) {
           if (quote.includes(ATOM) || text.includes(ATOM)) {
@@ -492,6 +578,8 @@ export function suggestionsForEdits(md, edits) {
   const out = [];
   edits.forEach((e, k) => {
     let next;
+    // (Accepted later, it would put back the section's words as they were when it was suggested.)
+    if (e && typeof e === "object" && "move_section" in e) throw new EditError("a move can't be a suggestion: the user may change the section's words before they accept it. Ask them, then move it with edit_doc");
     try { next = applyEdit(md, e); } catch (err) {
       if (!(err instanceof EditError) || edits.length < 2) throw err;
       throw new EditError(`edit ${k + 1}: ${err.message}${k ? "; each suggestion is made on the tab as it is now, so an edit can't change what another edit in the same call adds" : ""}`);
@@ -665,6 +753,34 @@ export function describeSuggestion(s) {
 export function sectionOf(blocks, bi) {
   for (let k = bi; k >= 0; k--) if (/^h[1-6]$/.test(blocks[k]?.type)) return readText(blocks[k].inl).trim();
   return null;
+}
+
+// What became different from one text to another, a line for each place, for someone who knows the first: {said: [lines],
+// more: how many places were left out}. A place is named by its section and the first words of its paragraph.
+export function changesSaid(oldMd, newMd, max = 6) {
+  const was = parseDoc(oldMd), cut = (s, n) => { s = String(s).replace(new RegExp(ATOM, "g"), "").replace(/\s+/g, " ").trim(); return Array.from(s).length > n ? Array.from(s).slice(0, n - 1).join("").trimEnd() + "…" : s; };
+  const out = [], found = suggestionsFor(oldMd, newMd);
+  const heading = (bi) => /^h[1-6]$/.test(was[bi]?.type), under = (bi) => { const h = sectionOf(was, bi); return h ? `under “${cut(h, 60)}”` : "at the top"; };
+  const words = (b) => cut(b.rows ? b.rows.map((r) => r.map(readText).join(" | ")).join(" / ") : isArt(b) ? `${b.type} ${artName(b)}` : b.inl ? readText(b.inl) : b.type === "image" ? `a picture, ${b.alt || b.src}` : plainOf(b) || (b.type === "divider" ? "a line" : b.type), 200);
+  for (let i = 0; i < found.length; i++) {
+    const s = found[i], next = found[i + 1];
+    if (s.swapped) continue;
+    if (s.kind === "text") {
+      const at = heading(s.hint) ? `the heading “${cut(s.blockText, 60)}”` : `${under(s.hint)}, “${cut(s.blockText, 50)}”`;
+      out.push(`${at}: ${s.quote.trim() && s.text.trim() ? `“${cut(s.quote, 80)}” is now “${cut(s.text, 200)}”` : s.text.trim() ? `added “${cut(s.text, 200)}”` : `took out “${cut(s.quote, 120)}”`}`);
+    } else if (s.kind === "del") {
+      const b = was[s.hint], to = next?.kind === "add" && next.after?.hint === s.hint ? parseDoc(next.markdown) : [];
+      if (s.swap) out.push(`${under(s.hint)}: ${swapText(s.swap)}`);
+      else if (b.rows && to[0]?.rows) {
+        // A table: only its rows that are new or other ones.
+        const line = (r) => r.map(readText).join(" | "), had = new Set(b.rows.map(line)), has = new Set(to[0].rows.map(line));
+        const fresh = to[0].rows.map(line).filter((l) => !had.has(l)), gone = [...had].filter((l) => !has.has(l));
+        out.push(`${under(s.hint)}, the table: ${fresh.length ? `now has ${fresh.slice(0, 3).map((l) => `“${cut(l, 120)}”`).join(", ")}${fresh.length > 3 ? ` and ${fresh.length - 3} more rows` : ""}` : gone.length ? `without ${gone.slice(0, 3).map((l) => `“${cut(l, 80)}”`).join(", ")}` : "set out another way"}`);
+        if (to.length === 1) i++; else found[i + 1] = { ...next, markdown: serializeDoc(to.slice(1)) };
+      } else out.push(`${under(s.hint)}: took out ${heading(s.hint) ? "the heading " : ""}“${words(b)}”`);
+    } else for (const b of parseDoc(s.markdown)) out.push(`${s.after ? under(s.after.hint) : "at the top"}: new “${words(b)}”`);
+  }
+  return { said: out.slice(0, max), more: Math.max(0, out.length - max) };
 }
 
 export { plainRuns };

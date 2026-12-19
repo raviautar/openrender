@@ -88,3 +88,85 @@ test("⌘/ opens the docs list while writing, and what it lists is what docs hav
   assert.equal(d.caretAt(), 2, "the caret is where it was");
   assert.equal(d.md(), "One\n");
 });
+
+test("a spell checker's word or dictated words go in over a selection across paragraphs; with no words it stays as it is", () => {
+  const given = (text) => ({ dataTransfer: { getData: () => text } });
+  for (const [type, data, o] of [["insertReplacementText", null, given("WORD")], ["insertReplacementText", "WORD", {}], ["insertDictationResult", "WORD", {}], ["insertDictationResult", null, given("WORD")], ["insertText", "WORD", {}]]) {
+    const d = openDoc("One two three\n\nFour five six\n");
+    d.select(0, 4, 1, 4);
+    d.input(type, data, o);
+    assert.equal(d.md(), "One WORD five six\n", type);
+    d.E.undo();
+    assert.equal(d.md(), "One two three\n\nFour five six\n", "one Undo brings the words back");
+  }
+  const d = openDoc("One two three\n\nFour five six\n");
+  d.select(0, 4, 1, 4);
+  assert.ok(d.input("insertReplacementText", null, given("")).defaultPrevented);
+  assert.equal(d.md(), "One two three\n\nFour five six\n");
+});
+
+test("a date from the menu is the day where the writer is, and stands free of the word before it", () => {
+  const zone = process.env.TZ;
+  try {
+    // At any moment one of these two is on another day than UTC.
+    for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      process.env.TZ = tz;
+      const n = new Date(), day = `@${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+      const put = (md, at, what = "date") => { const d = openDoc(md); d.caret(0, at); d.bars.run(what); return d.md().trim(); };
+      assert.equal(put("Due\n", 3), `Due ${day}`);
+      assert.equal(put("Due (soon)\n", 5), `Due (${day} soon)`);
+      assert.equal(put("Due soon\n", 4), `Due ${day} soon`);
+      assert.equal(put("Pick\n", 4, "select"), "Pick [[select: *Option 1 | Option 2 | Option 3]]");
+    }
+  } finally { if (zone == null) delete process.env.TZ; else process.env.TZ = zone; }
+});
+
+test("the bar of a selection longer than the screen stays on the screen, above the tool bar", () => {
+  const d = openDoc("One two three\n\nFour five six\n"), box = (top, bottom) => ({ left: 20, top, right: 370, bottom, width: 350, height: bottom - top, x: 20, y: top });
+  const P = Object.getPrototypeOf(document.createRange()), was = P.getBoundingClientRect, high = globalThis.innerHeight;
+  const at = (top, bottom) => { P.getBoundingClientRect = () => box(top, bottom); d.select(0, 0, 1, 4); d.bars.showBar(d.E.getSel()); return parseInt(d.bars.bar.style.top, 10); };
+  try {
+    globalThis.innerHeight = 700;
+    d.bars.dock.getBoundingClientRect = () => box(630, 690);
+    Object.defineProperty(d.bars.bar, "offsetHeight", { value: 40 });
+    assert.equal(at(-300, 1400), 582);
+    assert.equal(at(300, 340), 250, "over words on the screen");
+    assert.equal(at(50, 90), 100, "under them at the top");
+    d.bars.dock.getClientRects = () => [];
+    assert.equal(at(-300, 1400), 652, "with the tool bar away, at the bottom");
+  } finally { P.getBoundingClientRect = was; globalThis.innerHeight = high; }
+});
+
+test("the tips of the tool bar at the bottom open above it, where there is room", () => {
+  const tips = openDoc("One\n").bars.dock.querySelectorAll("[data-tip]");
+  assert.ok(tips.length > 4);
+  assert.deepEqual(tips.filter((b) => b.getAttribute("data-tip-pos") !== "top").map((b) => b.getAttribute("data-tip")), []);
+});
+
+test("a screen reader hears headings with their level, list items with theirs, and which row of an open list is marked", () => {
+  const d = openDoc("# One\n\n### Two\n\n- a\n  - b\n\nText\n"), el = (i) => d.E.els.get(d.E.blocks[i].id);
+  assert.deepEqual([0, 1].map((i) => { const t = el(i).querySelector(":scope > .tx"); return [t.getAttribute("role"), t.getAttribute("aria-level")]; }), [["heading", "1"], ["heading", "3"]]);
+  assert.deepEqual([2, 3].map((i) => [el(i).getAttribute("role"), el(i).getAttribute("aria-level")]), [["listitem", "1"], ["listitem", "2"]]);
+  assert.equal(el(4).getAttribute("role"), null);
+  assert.ok(d.root.getAttribute("aria-label"));
+  const now = () => { const id = d.root.getAttribute("aria-activedescendant"), row = id && document.querySelector("#" + id); return row ? [row.getAttribute("aria-selected"), row.querySelector(".label").textContent, row.closest("[role=listbox]").id === d.root.getAttribute("aria-controls")] : null; };
+  d.bars.openSlash({ bid: d.E.blocks[4].id, off: 4 });
+  const [on, first, its] = now();
+  assert.deepEqual([on, its], ["true", true]);
+  press(d, "ArrowDown");
+  assert.notEqual(now()[1], first);
+  assert.equal(document.querySelectorAll(".doc-slash [aria-selected=true]").length, 1);
+  press(d, "Escape");
+  assert.deepEqual([now(), d.root.getAttribute("aria-controls")], [null, null]);
+  d.caret(4, 4); d.at.start("at");
+  assert.ok(now()?.[2], "the list of days and people too");
+  press(d, "Escape");
+  assert.equal(now(), null);
+});
+
+test("a footnote in a table's cell is numbered in its turn, and a new one before it moves the numbers on", () => {
+  const d = openDoc("One.\n\n| x |\n| --- |\n| y[^b] |\n\nTwo[^c].\n\n[^b]: B\n\n[^c]: C\n"), shown = () => d.root.querySelectorAll(".fnref").map((x) => x.textContent);
+  assert.deepEqual(shown(), ["1", "2"]);
+  d.caret(0, 3); d.bars.run("footnote");
+  assert.deepEqual(shown(), ["1", "2", "3"]);
+});

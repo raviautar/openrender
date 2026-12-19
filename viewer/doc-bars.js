@@ -3,20 +3,20 @@
 //
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
-import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide } from "./ui.js";
-import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
+import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide, decoded } from "./ui.js";
+import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns, noteNumbers } from "./doc-md.js";
 import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
+import { iso, listAt } from "./doc-at.js";
 
-// (A link can be typed with a % that is no address.)
-const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
   table: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'),
   media: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.8-4.6 3.4 3.2 2.6-2.4 4.2 3.8"/>'),
   code: svg('<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>'),
   braces: svg('<path d="M9 5c-2 0-2.5 1-2.5 2.5v2c0 1.2-.8 2-2 2.5 1.2.5 2 1.3 2 2.5v2C6.5 18 7 19 9 19M15 5c2 0 2.5 1 2.5 2.5v2c0 1.2.8 2 2 2.5-1.2.5-2 1.3-2 2.5v2c0 1.5-.5 2.5-2.5 2.5"/>'),
+  pagebreak: svg('<path d="M4 12h3M10.5 12h3M17 12h3"/><path d="M6 8V4h12v4M6 16v4h12v-4"/>'),
   divider: svg('<path d="M4 12h16"/><path d="M7 7h10M7 17h10" opacity=".35"/>'),
   toc: svg('<path d="M5 6.5h14M8 11h11M8 15.5h11M5 20h14" /><circle cx="5" cy="11" r=".5"/><circle cx="5" cy="15.5" r=".5"/>'),
   select: svg('<rect x="4" y="7" width="16" height="10" rx="2.5"/><path d="m13.5 11 1.5 1.5 1.5-1.5"/>'),
@@ -73,6 +73,7 @@ const TOOL_ITEMS = () => [
   { id: "footnote", label: "Footnote", icon: DI.footnote, words: "note reference" },
   { id: "media", label: "Image or video", icon: DI.media, words: "picture photo movie upload" },
   { id: "number", label: "Numbered list", icon: icon("numbered", 16), words: "ordered" },
+  { id: "pagebreak", label: "Page break", icon: DI.pagebreak, words: "new page print pdf word divider" },
   { id: "quote", label: "Quote", icon: DI.quote, words: "blockquote citation" },
   { id: "toc", label: "Table of contents", icon: DI.toc, words: "toc outline headings" },
   { id: "toggle", label: "Toggle list", icon: DI.toggle, words: "collapse details fold" },
@@ -136,10 +137,11 @@ export function initDocBars(ctx) {
       case "chart": case "diagram": case "timeline": page.art?.insert(id); break;
       case "at": case "emoji": page.at?.start(id); break;
       case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
+      case "pagebreak": E.insertBlocks([P("divider", { page: true })], { caretIn: 1 }); break;
       case "toc": E.insertBlocks([P("toc")]); break;
       case "media": case "image": case "video": page.upload(id === "video" ? "video" : id === "image" ? "image" : "media"); break;
-      case "date": E.insertInline([{ atom: "date", value: new Date().toISOString().slice(0, 10) }, { text: " " }]); break;
-      case "select": E.insertInline([{ atom: "select", options: ["Option 1", "Option 2", "Option 3"], selected: 0 }, { text: " " }]); break;
+      case "date": chip({ atom: "date", value: iso(new Date()) }); break;
+      case "select": chip({ atom: "select", options: ["Option 1", "Option 2", "Option 3"], selected: 0 }); break;
       case "footnote": addFootnote(); break;
       case "align-left": E.setAttr("align", "left"); break;
       case "align-center": E.setAttr("align", "center"); break;
@@ -150,12 +152,18 @@ export function initDocBars(ctx) {
     }
   }
 
+  // A date or a choice goes in as a word of its own: a space after it, and one before it when it would stick to a word.
+  function chip(atom) {
+    const at = (E.getSel() || E.lastSel)?.a, b = at && E.byId(at.bid), runs = at?.cell ? b.rows[at.cell[0]][at.cell[1]] : b?.inl;
+    const stuck = runs && /[^\s([{"'“‘]$/.test(plainRuns(runs).slice(0, at.off));
+    E.insertInline([...(stuck ? [{ text: " " }] : []), atom, { text: " " }]);
+  }
+
   // A footnote: its number at the caret, its text at the end of the tab, the caret in it.
   function addFootnote() {
     if (E.held("add or change blocks")) return;
     let n = 1;
-    const used = new Set();
-    for (const b of E.blocks) { for (const r of b.inl || []) if (r.atom === "fn") used.add(r.id); if (b.type === "footnote") used.add(b.fid); }
+    const used = new Set([...noteNumbers(E.blocks).keys(), ...E.blocks.filter((b) => b.type === "footnote").map((b) => b.fid)]);
     while (used.has(String(n))) n++;
     const fid = String(n);
     E.insertInline([{ atom: "fn", id: fid }]);
@@ -176,7 +184,9 @@ export function initDocBars(ctx) {
     closeSlash();
     const el = document.createElement("div");
     el.className = "menu doc-slash";
+    el.id = "doc-slash-list";
     el.setAttribute("role", "listbox");
+    el.setAttribute("aria-label", "Insert");
     document.body.append(el);
     // The line's length when the menu opened: the caret stays at the end of what's typed after the "/" only while the
     // line grew by exactly that (a click or Ctrl+B inside the words closes the menu).
@@ -193,10 +203,11 @@ export function initDocBars(ctx) {
   function renderSlash() {
     const items = filtered(slash.q);
     slash.items = items.filter((x) => x !== "-");
-    if (!slash.items.length) { slash.el.innerHTML = `<div class="menu-head">No matches</div>`; return; }
+    if (!slash.items.length) { slash.el.innerHTML = `<div class="menu-head" role="status">No matches</div>`; listAt(E.root, slash.el); return; }
     slash.i = Math.min(slash.i, slash.items.length - 1);
-    slash.el.innerHTML = items.map((it) => (it === "-" ? "<hr>" : `<button type="button" role="option" data-id="${it.id}" class="${slash.items[slash.i] === it ? "key" : ""}">${it.icon}<span class="label">${esc(it.label)}</span></button>`)).join("").replace(/^<hr>|<hr>$/g, "");
+    slash.el.innerHTML = items.map((it) => (it === "-" ? "<hr>" : `<button type="button" role="option" id="ds-${it.id}" aria-selected="${slash.items[slash.i] === it}" data-id="${it.id}" class="${slash.items[slash.i] === it ? "key" : ""}">${it.icon}<span class="label">${esc(it.label)}</span></button>`)).join("").replace(/^<hr>|<hr>$/g, "");
     slash.el.querySelector(".key")?.scrollIntoView({ block: "nearest" });
+    listAt(E.root, slash.el, slash.el.querySelector(".key"));
     for (const b of slash.el.querySelectorAll("button")) {
       b.addEventListener("mousedown", (e) => e.preventDefault());
       b.addEventListener("click", () => chooseSlash(b.dataset.id));
@@ -214,7 +225,7 @@ export function initDocBars(ctx) {
     }
     run(id);
   }
-  function closeSlash() { slash?.el.remove(); slash = null; }
+  function closeSlash() { if (slash) listAt(E.root); slash?.el.remove(); slash = null; }
   function slashTyped(sel) {
     if (!slash) return;
     if (!sel || sel.a.bid !== slash.bid || sel.a.off < slash.off) return closeSlash();
@@ -341,8 +352,10 @@ export function initDocBars(ctx) {
     const x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8));
     let y = r.top - h - 10;
     if (y < 90) y = r.bottom + 10;
+    // (Words longer than the screen: the bar is over them, above the tool bar at the bottom.)
+    const floor = Math.min(shownBottom(), dock.getClientRects().length ? dock.getBoundingClientRect().top : Infinity);
     bar.style.left = x + "px";
-    bar.style.top = y + "px";
+    bar.style.top = Math.max(90, Math.min(y, floor - h - 8)) + "px";
   }
   function hideBar() { if (barHidden) return; bar.hidden = true; barHidden = true; }
 
@@ -451,8 +464,7 @@ export function initDocBars(ctx) {
     }
     if (person) {
       // A person has no page to open: who it is, and taking it out again.
-      let name = person[1];
-      try { name = decodeURIComponent(name); } catch {}
+      const name = decoded(person[1]);
       const pc = openCard(linkEl, `<div class="lk-peek">${DI.at}<span class="lp-url">${esc(name)}</span><button type="button" class="icon-btn" data-a="remove" aria-label="Only their name" data-tip="Only their name">${icon("x", 14)}</button></div>`, "lk-card");
       pc.addEventListener("mousedown", (e) => e.preventDefault());
       pc.querySelector("[data-a]").addEventListener("click", () => { closeCard(); if (page.suggesting?.()) { toast("Switch to Editing to change the link"); return; } E.setSel(pt(start), pt(end)); E.setMark("link", null); E.setSel(pt(end)); });
@@ -619,13 +631,13 @@ export function initDocBars(ctx) {
   dock.setAttribute("role", "toolbar");
   dock.setAttribute("aria-label", "Insert");
   dock.innerHTML = `
-    <button type="button" class="icon-btn" data-d="table" aria-label="Table" data-tip="Table">${DI.table}</button>
-    <button type="button" class="icon-btn wide" data-d="media" aria-label="Image or video" aria-haspopup="menu" data-tip="Image or video">${DI.media}${icon("down", 12)}</button>
-    <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists">${icon("bullets", 16)}${icon("down", 12)}</button>
-    <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert">${icon("plus", 16)}${icon("down", 12)}</button>
-    <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts">${icon("more", 16)}</button>
+    <button type="button" class="icon-btn" data-d="table" aria-label="Table" data-tip="Table" data-tip-pos="top">${DI.table}</button>
+    <button type="button" class="icon-btn wide" data-d="media" aria-label="Image or video" aria-haspopup="menu" data-tip="Image or video" data-tip-pos="top">${DI.media}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists" data-tip-pos="top">${icon("bullets", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert" data-tip-pos="top">${icon("plus", 16)}${icon("down", 12)}</button>
+    <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts" data-tip-pos="top">${icon("more", 16)}</button>
     <span class="sep"></span>
-    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc">${icon("sparkle", 15)}Ask agent</button>`;
+    <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
   document.body.append(dock);
   // On a phone the bar gets out of the way of the words while you read down, and comes back when you scroll up or reach the end.
   const phone = matchMedia("(max-width: 640px)");
@@ -656,6 +668,7 @@ export function initDocBars(ctx) {
       "-",
       { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
       { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
+      { label: "Page break", iconHtml: DI.pagebreak, onSelect: () => run("pagebreak") },
       { label: "Table of contents", iconHtml: DI.toc, onSelect: () => run("toc") },
       "-",
       ...(page.at ? [{ label: "Person, date, tab or render", iconHtml: DI.at, hint: "@", onSelect: () => page.at.start("at") }, { label: "Emoji", iconHtml: DI.emoji, hint: ":", onSelect: () => page.at.start("emoji") }] : []),
@@ -671,7 +684,7 @@ export function initDocBars(ctx) {
     const c = openCard(anchor, `<div class="wc"><strong>${words.toLocaleString()} word${words === 1 ? "" : "s"}</strong> in this tab · ${chars.toLocaleString()} character${chars === 1 ? "" : "s"}</div><hr>
       <button type="button" class="sc-row" data-fonts="1"><span class="label">Font styles</span><span class="hint">${esc(fontSummary())}</span>${icon("right", 14)}</button>
       ${page.setWide ? `<label class="ol-pin more-wide"><span>Wide page</span><input type="checkbox" role="switch" ${page.wide() ? "checked" : ""} ${ro() ? "disabled" : ""}></label>` : ""}`, "more-card");
-    c.querySelector(".more-wide input")?.addEventListener("change", (e) => page.setWide(e.target.checked));
+    c.querySelector(".more-wide input")?.addEventListener("change", (e) => { page.setWide(e.target.checked); e.target.checked = page.wide(); });
     c.querySelector("[data-fonts]").addEventListener("click", (e) => {
       openMenu(e.currentTarget, [
         { label: "Serif", checked: page.fonts().body === "serif", onSelect: () => page.setFonts({ body: "serif", headings: "serif" }) },

@@ -139,7 +139,7 @@ export const pages: Record<string, Page> = {
     { title: "Class deck", body: "Make a 6-slide deck on the water cycle with speaker notes." },
   ]),
   analysts: persona("Analysts", "Dashboards that", "show their work.", "Every number says where it came from. Sheets with real formulas. Your agent does the plumbing.", [
-    { title: "A source on", italic: "every number", body: "Dashboards read from a file, a sheet, a web address or a SQLite database, and say so on each tile.", bullets: ["Files, sheets, URLs, SQLite", "Live when the source changes", "Comments on a tile"], image: "dash" },
+    { title: "A source on", italic: "every number", body: "Dashboards read from a file, a sheet, a web address or, on your own machine, a SQLite database, and say so on each tile.", bullets: ["Files, sheets, URLs", "Live when the source changes", "Comments on a tile"], image: "dash" },
     { title: "A sheet that", italic: "keeps up", body: "Tables, filters, pivots and conditional formats, with Excel and CSV in and out.", bullets: ["508 functions", "Pivot tables", "Conditional formats"], image: "sheet" },
   ], [
     { title: "Weekly KPIs", body: "Build a dashboard of these five KPIs from the CSV, one tile each." },
@@ -277,7 +277,7 @@ export const pages: Record<string, Page> = {
       { type: "faq", items: [
         { q: "I can't sign in.", a: "Check the inbox you used and ask for a fresh link: they expire after a while. Still stuck? Open an issue on GitHub and we'll dig in. No password ever needed." },
         { q: "My agent can't see OpenRender.", a: "Hosted: check the token in your agent's config is the one on Connect your agent. Local: make sure the server runs on port 4321, or let the Claude Code plugin start it. Then restart your agent." },
-        { q: "Can I move renders between hosted and local?", a: "Yep. They use the same formats. Export from one, import into the other." },
+        { q: "Can I move renders between hosted and local?", a: "Designs and slides, yep: export a design as a .zip or slides as PowerPoint, then import the file on the other side. A sheet goes by Excel or CSV. The other kinds stay where you made them, for now." },
         { q: "I deleted something by accident.", a: `Phew moment: deleted renders wait in the trash for ${TRASH_DAYS} days. Open the Trash (in the sidebar of Your renders) and press Restore.` },
       ] },
     ],
@@ -365,10 +365,10 @@ export const pages: Record<string, Page> = {
     description: "What the hosted OpenRender service keeps, and what it never does.",
     hero: { eyebrow: "Privacy & security", title: "Your renders", italic: "stay yours.", sub: "Last updated 17 December 2026. The short version comes first, and each bit has a plain note beside it." },
     blocks: [
-      { type: "legal", short: "Only you can see your renders. Nothing is sold or tracked, and the only cookies keep you signed in.", clauses: [
+      { type: "legal", short: "Only you can see your renders. Nothing is sold or tracked, and the only cookies keep you signed in and load your own pictures.", clauses: [
         { title: "What we keep", html: "<p>We store your email address so you can sign in with a link. If you sign in with Google or GitHub, we receive your email address and name from them. We store the renders you make so we can show them back to you.</p>", means: "Your email, maybe your name, and your work. That's it." },
         { title: "How it's locked", html: "<p>Every render belongs to one account. Row level security in the database means a request for a render you don't own returns nothing, even with its link. Agent tokens act on your behalf and reach only your renders.</p>", means: "Nobody else can open your renders, not even with the link." },
-        { title: "What we don't do", html: "<p>This site runs no analytics, advertising or third-party tracking scripts. It sets cookies to keep you signed in and to let your own boards load their pictures, and no others. We don't sell or share your data.</p>", means: "No tracking, no ads, just sign-in cookies (not the tasty kind)." },
+        { title: "What we don't do", html: "<p>This site runs no analytics, advertising or third-party tracking scripts. It sets cookies to keep you signed in and to let your own boards load their pictures, and no others. We don't sell or share your data.</p>", means: "No tracking, no ads, just the cookies your account needs (not the tasty kind)." },
         { title: "Who processes it", html: "<p>Vercel hosts the site and runs its code. Supabase stores accounts and renders and sends the sign-in emails.</p>", means: "Two companies help run it, and they only touch what that needs." },
         { title: "Your choices", html: `<p>Every render exports to its own formats. Deleted renders stay in a trash for ${TRASH_DAYS} days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href="/local">Run it locally</a>: it binds to 127.0.0.1 and sends nothing anywhere.</p>`, means: "Take your work with you or delete it, any time." },
       ] },

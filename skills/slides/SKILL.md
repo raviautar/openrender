@@ -7,7 +7,7 @@ description: Build and change slide decks in OpenRender while the user edits and
 
 A deck is a row of slides. Each slide is one HTML file, 1920 × 1080 (16:9), 1440 × 1080 (4:3) or, in an imported deck, the file's own shape with 1080 on its short side (`size` in `get_deck`), that loads the deck's `theme.css`. The user types on slides, adds and reorders them, writes notes and presents while you work.
 
-Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with `add_slide`, `write_slide`, `update_slide`, `move_slide`, `remove_slide` and `set_deck`.
+Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with the tools below. After each slide, `look_at {id, slide}`: it shows the slide and names words that are cut off, lie on others, or leave it half empty.
 
 ## Layouts
 
@@ -30,7 +30,7 @@ A placeholder you leave out is a grey hint while editing, hidden when presenting
 
 ## Your own html
 
-`add_slide {id, html}` takes markup for the slide's body, or a whole HTML file. The slide's `<body class="slide">` is a column with 104 px top and bottom and 128 px left and right padding. Place things freely with `position: absolute; left; top; width; height` in slide pixels.
+`add_slide {id, html}` takes markup for the slide's body, or a whole HTML file. The slide's `<body class="slide">` is a column with 104 px top and bottom and 128 px left and right padding. A picture in the deck's `assets/` is `<img src="../assets/name.png">`. Place things freely with `position: absolute; left; top; width; height` in slide pixels.
 
 Use the text styles as classes, not font sizes: the user's Style menu shows them, and `theme.css` restyles every slide.
 
@@ -55,20 +55,21 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 
 - Tell the user what the answer lists: what differs from the file, and on which slide.
 - `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
-- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series, unit, colours}`). To change it, draw a new one from those numbers and keep the attribute up to date.
+- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series: [{name, values}], unit, colours}`; type is bar, column, stacked, line, area, pie or scatter). To change it, draw a new one from those numbers and keep the attribute up to date.
 - `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
 
 ## Using a design system
 
-`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
+`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font, found by the tokens' names (`background`, `page`, `ink`, ...) or what their usage starts with ("The page"). Look at the first slide: when it came out white, `set_deck {id, background: "var(--name)"}`. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
 
 ## Changing slides
 
-- `write_slide {id, slide, html}` replaces a slide's file. Read it first with `get_deck {id, slide, html: true}`. When the user changed the slide since you read it, the write is refused: read it again and redo your change on their version.
+- A few words or a style: `edit_file {id, path: "project/<file>", edits: [{find, replace}]}` on the slide's `file` from `get_deck`; what the user changed elsewhere on it stays.
+- `write_slide {id, slide, html}` replaces a slide. Read it first with `get_deck {id, slide, html: true}`; when the user changed it since, the write is refused: read again and redo your change on theirs.
 - `update_slide {id, slide, notes?, skip?, transition?, section?}`: speaker notes, skip when presenting and exporting, the transition (`none`, `fade`, `push`, `magic`), the section by name (made when new; `""` takes it out).
 - `move_slide {id, slide, after | to}`, `remove_slide {id, slide}`.
 - `set_deck {id, size?, background?, theme_css?}`: 16:9 or 4:3 (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
-- `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. The deck is not changed; give the user the new link. When to use it and when to write the new one yourself: the openrender skill. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
+- `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).
 
@@ -77,12 +78,14 @@ A slide is named by its id, its file or its number (`"3"`).
 - A heading that says the slide's point as a sentence ("Churn fell by half"), not a label ("Churn").
 - Few words on the slide; what you'd say goes in the notes.
 - A Title slide first, Section slides between parts, a Closing slide last.
+- Fill the slide: a heading over two small lines leaves it empty. Use a number big, two columns, a table, a picture or a drawing in your own html, and keep one look through the deck.
+- The same margins and the same heading size on every slide; change `theme.css` for the whole deck, not one slide.
 - People go through a slide with Tab, in reading order (rows, left to right, then down). Give a picture that says something an `alt`, and use real headings, lists and tables.
 
 ## Comments and export
 
 A comment on a deck has `anchor.slide`, `anchor.slideId`, `anchor.file` and `anchor.element` (`Heading "Q3"`, `Ellipse`, `Picture`, `Table cell "1.2M"`). See the comments skill.
 
-Export over HTTP: `GET /api/artifacts/<id>/export?format=pdf|png|zip|pptx&slide=&fonts=current|basic|pictures`. It needs Google Chrome or Chromium on the computer that runs OpenRender, and leaves skipped slides out.
+`export_artifact` saves a deck as pdf, pptx, png (one slide) or zip (a PNG each), without the skipped slides. It needs Google Chrome or Chromium on the computer that runs OpenRender.
 
 On disk a deck is `project/deck.json` (order, sections, notes, skip, transitions), `project/theme.css` and one `project/slide-<id>.html` per slide.

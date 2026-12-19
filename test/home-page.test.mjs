@@ -37,6 +37,7 @@ before(async () => {
   document.body.innerHTML = /<body>([\s\S]*?)<script src/.exec(html)[1];
   const proto = Object.getPrototypeOf(document.body);
   proto.showModal = function () { this.setAttribute("open", ""); };
+  proto.select = function () {};
   proto.close = function () { if (!this.hasAttribute("open")) return; this.removeAttribute("open"); this.dispatchEvent({ type: "close" }); };
   Object.defineProperty(document, "activeElement", { get: () => document.body, configurable: true });
   const url = new URL(`${S.url}/`);
@@ -163,6 +164,35 @@ test("a render goes in a folder from its menu or by dragging, and the folder has
   assert.equal((await call("GET", `/api/artifacts/${id}`)).folder, fid);
 });
 
+test("a render and a folder renamed while the server is away: the new names show, stay, and go in when it is back", async () => {
+  const there = globalThis.fetch, id = W.made.budget.id, fid = $("#folder-list a").dataset.folder;
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  click(button(menuOf(id), "Rename"));
+  const input = $(".rename-input");
+  input.value = "Budget 2027";
+  input.dispatchEvent(ev("keydown", { key: "Enter" }));
+  await until(() => titles().includes("Budget 2027"), "the new title");
+  click($("#folder-list [data-folder-more]"));
+  click(button($(".menu"), "Rename"));
+  const d = $("dialog.oa-dialog");
+  d.querySelector("input").value = "Trips";
+  click(button(d, "Rename"));
+  await until(() => $("#folder-list a").textContent.includes("Trips"), "the new folder name");
+  const notice = () => $$(".toast").find((t) => t.textContent.includes("Your changes are kept here"));
+  assert.ok(notice());
+  assert.ok(!$$(".toast").some((t) => t.textContent.includes("Failed to fetch")));
+  globalThis.fetch = there;
+  click(notice().querySelector("button"));
+  let now = [];
+  for (let i = 0; i < 100 && now.join() !== "Budget 2027,Trips"; i++) now = [(await call("GET", `/api/artifacts/${id}`)).title, (await call("GET", "/api/folders")).find((f) => f.id === fid).name];
+  assert.deepEqual(now, ["Budget 2027", "Trips"]);
+  assert.ok(!notice());
+  await call("PATCH", `/api/artifacts/${id}`, { title: "Budget" });
+  await call("PATCH", `/api/folders/${fid}`, { name: "Work" });
+  tick();
+  await until(() => titles().includes("Budget"), "as before");
+});
+
 test("archive: off the page, on its own, still found", async () => {
   const id = W.made.budget.id;
   click(button(menuOf(id), "Archive"));
@@ -254,8 +284,13 @@ test("a PowerPoint file dropped on the page is a deck, with what differs said fi
   const { open } = await import("../viewer/palette.js");
   open({});
   type($("dialog.palette input"), "import");
-  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 2, "both ways in");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 3, "every way in");
   $("dialog.palette").close();
+  gone.length = 0;
+  drop(new File(["# Dropped\n\nHello.\n"], "dropped.md"));
+  await until(() => gone.length, "a Markdown file is a doc, and its page opens");
+  const doc = await call("GET", `/api/artifacts/${/\/a\/(\w+)/.exec(gone[0])[1]}`);
+  assert.deepEqual([doc.type, doc.title], ["doc", "Dropped"]);
 });
 
 test("New, With a design system: pick one and what to make; it can be the default from then on, and is marked so next time", async () => {
@@ -303,6 +338,23 @@ test("by ear and by keyboard: one named list, a number for what a search left, a
   assert.equal($(".main").inert, true);
   click($("#scrim"));
   assert.equal($(".main").inert, false);
+});
+
+test("made together: a mark on the card, a menu row to a page with just those, and the way back", async () => {
+  const by = async (title, session) => (await realFetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json", "x-openrender-session": session }, body: JSON.stringify({ type: "doc", title }) })).json();
+  await by("Session one", "home-session-1"); await by("Session two", "home-session-1"); await by("Session alone", "home-session-2");
+  tick();
+  await until(() => titles().includes("Session alone"), "the new ones");
+  const cardOf = (t) => $$("#results [data-id]").find((c) => c.textContent.includes(t));
+  assert.ok(cardOf("Session one").querySelector('[title="Made together with 1 other: in the menu"]'));
+  assert.ok(!cardOf("Session alone").querySelector('[title="Made together with 1 other: in the menu"]'));
+  click(cardOf("Session alone").querySelector(".more"));
+  assert.ok(!button($(".menu"), "Made together"));
+  click(cardOf("Session one").querySelector(".more"));
+  click(button($(".menu"), "Made together"));
+  assert.equal($("#heading").textContent, "Made together");
+  assert.deepEqual(titles().sort(), ["Session one", "Session two"]);
+  assert.equal($("#folder-row a").getAttribute("href"), "/");
 });
 
 test("what shows, as plain rules", () => {

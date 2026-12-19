@@ -16,19 +16,23 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
    - `anchor.note` is a note on a design (`kind`: sticky, text, rect, oval, arrow, line, pen; `text` for a sticky or text). `get_canvas` to see it.
    - `anchor.item` is an item on a whiteboard (`kind`: sticky, text, shape, section, connector, stroke, sticker, image; `text` its words; `section` the section it is in); `x`, `y` the spot from its top left. `gone: true` means it was removed since. `get_whiteboard` to see it.
    - `anchor.canvas` is a spot on the canvas or whiteboard, often where they want something new.
-   - `anchor.area` (`{w, h}`), on any of the four above: they dragged a rectangle instead of clicking a spot. `x`, `y` is its top left corner, and the comment is about everything in it. `anchor.inside` says what that is: on an artboard the elements in words, as they were when the comment was made; on a whiteboard the items (`item`, `kind`, `text`, and an arrow's `from` and `to`), on a design's canvas the artboards and notes, as they are now. `anchor.more` counts those left out of a long list. Change only what is inside, unless the words ask for more.
+   - `anchor.area` (`{w, h}`), on any of the four above and on a slide: they dragged a rectangle instead of clicking a spot. `x`, `y` is its top left corner, and the comment is about everything in it. `anchor.inside` says what that is: on an artboard or a slide the elements in words, as they were when the comment was made; on a whiteboard the items (`item`, `kind`, `text`, and an arrow's `from` and `to`), on a design's canvas the artboards and notes, as they are now. `anchor.more` counts those left out of a long list. Change only what is inside, unless the words ask for more.
    - `anchor.slide` is a slide's number, with `slideId` and `file`; `x`, `y` the spot in slide pixels, and `element` what the pin sits on. Read it with `get_deck {id, slide, html: true}`, change it with `write_slide` or `update_slide`.
    - `anchor.quote` is words in a doc. `anchor.tab` and `anchor.tabTitle` say which tab, `anchor.before` and `anchor.after` are a little text on each side (to find the right place when the words repeat), `anchor.section` is the heading above, and `gone: true` means the words are no longer there. Read with `get_doc`, change with `edit_doc`, or `suggest_doc` for the user's own words.
    - `anchor.line` is a line of a code render, with `text` its words (`gone: true`: they are no longer there, and `line` is where they were). `anchor.preview` is a spot in its preview: `element` what is there, `x`, `y` in the preview's pixels. Read it with `get_code`, change it with `edit_code`.
    - Sheets, dashboards and design systems have anchors of their own; their skills list them.
    - `kind: "chat"` is a message about the artifact as a whole, with no spot. One that starts "About Home, the sticky “…”:" names what was selected.
    - `messages` is the whole thread. Read all of it: later messages change what the first one asked.
-3. Read the artifact again, then make the change with its type's tools.
+3. Read the artifact again, then make the change with its type's tools, and `look_at` the spot.
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Add `resolve: true` when it's fully handled.
 5. When you can't do it, or it needs a decision, reply with the question and leave it open.
 
+6. Asked to undo what you did for one comment: `undo_change {id, only: ["<the board, item or slide>"]}` takes back just that place.
+
 ## Rules
 
+- A comment whose premise is wrong (the number is right, the button is already there) gets what you found, with where to see it, and stays open. Don't change the work to fit it.
+- `note` in the answer of `list_comments` says when another agent is at work on the same artifact: take the threads it hasn't answered, and read the thread again before you reply.
 - Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question.
 - One reply per thread per round. Don't reply only to say you read it.
 - Chat messages are answered with `reply_to_comment` too; there is nothing to resolve.

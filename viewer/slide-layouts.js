@@ -249,12 +249,40 @@ export function layoutKeys(layout) {
   return out;
 }
 
-// The words given for a part: text[key], or text[its placeholder words], any case.
+// The words given for a part (textFor has put them under its key). A key is the part's own, or its placeholder's words.
+const sameKey = (s) => String(s).toLowerCase().replace(/[\s_-]+/g, "_");
+const namesOf = (p) => [p.key, ...(Array.isArray(p.ph) ? [] : [p.ph]), p.text].filter(Boolean).map(sameKey);
 function given(text, p) {
   if (!text || typeof text !== "object") return undefined;
-  const names = [p.key, ...(Array.isArray(p.ph) ? [] : [p.ph]), p.text].filter(Boolean).map((s) => s.toLowerCase());
-  for (const [k, v] of Object.entries(text)) if (names.includes(String(k).toLowerCase())) return v;
-  return undefined;
+  return text[p.key];
+}
+
+// Other words for a key, taken where the layout has the key and nothing else was given for it.
+const ALSO = {
+  points: ["body", "bullets", "bullet_points", "items", "list", "content", "text"], body: ["text", "content", "points", "bullets", "paragraph"],
+  title: ["heading", "headline"], subtitle: ["subheading", "tagline", "body", "lead"], eyebrow: ["kicker", "label", "number", "subtitle"],
+  table: ["rows", "cells", "data"], quote: ["text", "body"], by: ["author", "attribution", "source", "name"], image: ["src", "picture"], caption: ["title", "text"],
+  left_title: ["left_heading", "title_left"], right_title: ["right_heading", "title_right"],
+  left: ["left_body", "left_points", "left_text", "left_column", "body_left"], right: ["right_body", "right_points", "right_text", "right_column", "body_right"],
+};
+
+// text with every key one the layout has. A key it can't place is refused with the ones it takes: words that go nowhere
+// would leave the slide's placeholders standing with nobody told.
+export function textFor(layout, text) {
+  const parts = [], walk = (l) => l.forEach((p) => (p.kids ? walk(p.kids) : p.key && parts.push(p)));
+  walk(layout.parts);
+  const out = {}, stray = [];
+  for (const [k, v] of Object.entries(text)) {
+    const p = parts.find((x) => x.key === sameKey(k)) || parts.find((x) => namesOf(x).includes(sameKey(k)));   // "left" is the column, though the heading's placeholder says Left
+    if (p) out[p.key] = v; else stray.push(k);
+  }
+  const lost = stray.filter((k) => {
+    const p = parts.find((x) => out[x.key] === undefined && ALSO[x.key]?.includes(sameKey(k)));
+    if (p) out[p.key] = text[k];
+    return !p && text[k] != null && text[k] !== "";
+  });
+  if (lost.length) throw new Error(`the layout ${layout.id} has no place for ${lost.join(", ")}; its text takes ${parts.map((p) => p.key).join(", ") || "nothing: give html"}`);
+  return out;
 }
 
 function partHtml(p, text, ind) {
@@ -282,7 +310,9 @@ function partHtml(p, text, ind) {
     if (v) return `${pad}<img class="oa-image" src="${escAttr(v)}" alt="">`;
     return `${pad}<div class="oa-image" data-oa-image data-oa-placeholder="${escAttr(p.ph)}"></div>`;
   }
-  const real = v != null ? String(v) : p.text || "";
+  // A list in a text's place: bullets where it is body text (a column, say), else its lines.
+  if (Array.isArray(v) && v.length > 1 && p.cls === "t-body") return v.map((it) => `${pad}<${p.tag} class="${p.cls} oa-bullet" data-oa-placeholder="Point">${words(it)}</${p.tag}>`).join("\n");
+  const real = v != null ? (Array.isArray(v) ? v.join("\n") : String(v)) : p.text || "";
   const ph = p.ph || (p.text ? p.text : null);
   return `${pad}<${p.tag} class="${p.cls}"${ph ? ` data-oa-placeholder="${escAttr(ph)}"` : ""}>${words(real)}</${p.tag}>`;
 }
@@ -308,13 +338,14 @@ ${inner ? inner + "\n" : ""}</body>
 export function layoutHtml(id, text = null) {
   const l = layoutOf(id);
   if (!l) throw new Error(`no layout ${JSON.stringify(id)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
-  return slideDoc(l.parts.map((p) => partHtml(p, text, 1)).join("\n"), { layout: l.id });
+  const t = text && typeof text === "object" ? textFor(l, text) : null;
+  return slideDoc(l.parts.map((p) => partHtml(p, t, 1)).join("\n"), { layout: l.id });
 }
 
 // html given for a slide: a whole file is kept (support.js added when it has none); a fragment of markup is put in
-// a slide's body.
-export function slideFromHtml(html) {
-  const s = String(html ?? "");
+// a slide's body, which keeps the classes given (its layout's: those the slide had) when the markup has no <body> of its own.
+export function slideFromHtml(html, classes = "") {
+  const s = String(html ?? ""), bare = (cls) => cls.split(/\s+/).filter((c) => c && !/["<>]/.test(c) && c !== "slide").join(" ") || null;
   if (/<!doctype\s|<html[\s>]/i.test(s)) {
     if (/support\.js/.test(s)) return s;
     if (/<\/head>/i.test(s)) return s.replace(/<\/head>/i, `<script src="./support.js"></script>\n</head>`);
@@ -323,9 +354,9 @@ export function slideFromHtml(html) {
   const body = /<body([^>]*)>([\s\S]*?)(?:<\/body>|$)/i.exec(s);
   if (body) {
     const cls = /class\s*=\s*"([^"]*)"/i.exec(body[1])?.[1] || "";
-    return slideDoc(body[2], { cls: cls.split(/\s+/).filter((c) => c && c !== "slide").join(" ") || null });
+    return slideDoc(body[2], { cls: bare(cls) });
   }
-  return slideDoc(s.trim());
+  return slideDoc(s.trim(), { cls: bare(classes) });
 }
 
 // Whether a slide's text is its layout as it was made (nobody has typed in it yet).
@@ -378,6 +409,8 @@ export function rescaleSlide(text, fromSize, toSize) {
   const a = sizeOf(fromSize), b = sizeOf(toSize);
   if (a.w === b.w && a.h === b.h) return text;
   const fx = b.w / a.w, fy = b.h / a.h;
+  // Hundredths are kept, so the way back gives the whole pixels it started from.
+  const near = (v) => (Math.abs(v - Math.round(v)) < 0.02 ? Math.round(v) : Math.round(v * 100) / 100);
   const root = parse(text);
   const edits = [];
   const walk = (n, path) => {
@@ -390,7 +423,7 @@ export function rescaleSlide(text, fromSize, toSize) {
         const px = (v) => { const r = /^(-?[\d.]+)px$/.exec(String(v || "").trim()); return r ? Number(r[1]) : null; };
         for (const [prop, f] of [["left", fx], ["width", fx], ["right", fx], ["top", fy], ["height", fy], ["bottom", fy]]) {
           const v = px(m[prop]);
-          if (v != null) patch[prop] = `${Math.round(v * f)}px`;
+          if (v != null) patch[prop] = `${near(v * f)}px`;
         }
         if (Object.keys(patch).length) edits.push({ path: p, tag: k.tag, style: patch });
         if (attrOf(k, "data-oa-group") != null) walk(k, p);      // a group's things are placed in it

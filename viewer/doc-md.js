@@ -4,7 +4,8 @@
 //   > [!note] text                       a callout (note, tip, important, warning, caution)
 //   <details><summary>S</summary> … </details>   a toggle; the blocks inside are its children
 //   [^1] and [^1]: text                  a footnote and its text
-//   [[toc]]                              a table of contents
+//   [[toc]]                              a table of contents; [[toc: 2]] one that stops at ## headings
+//   <!-- pagebreak -->                   a new page starts here in print, PDF and Word (PAGE_BREAK: what else is read as one)
 //   [[pending: what comes here]]         a part still to come, on a line of its own (viewer/doc-pending.js); no export has it
 //   @2026-12-10                          a date
 //   [[select: A | B | *C]]               a dropdown; * marks the choice
@@ -15,7 +16,8 @@
 //
 // parseDoc(md) -> blocks, serializeDoc(blocks) -> md. A block:
 //   {type, indent, inl: runs, attrs: {align?, spacing?}, raw?}   type: p h1..h6 bullet number check toggle quote callout
-//   code {lang, text}  chart {text}  diagram {text}  divider  table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc
+//   code {lang, text}  chart {text}  diagram {text}  divider {page?: a new page starts here}
+//   table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc {depth?}
 //   pending {intent}  footnote {fid, inl}; check has checked, toggle has open, callout has kind.
 // Kept for the file only: info (the words after a code's language), front
 // (code that is the settings at the top of a file), own (a callout's kind alone on its line), more (an <img>'s other
@@ -39,13 +41,13 @@ export const TEXT_TYPES = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "bullet", "n
 export const LIST_TYPES = ["bullet", "number", "check"];
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"];
 import { safeHref, runsScript } from "./links.js";
-import { artType, isArt, ART_LANG, artWords, artHtml } from "./doc-art.js";
+import { artType, isArt, ART_LANG, artWords, artHtml, PAPER_CAP } from "./doc-art.js";
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
 const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size", "md"];
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
-const TABLE_ATTRS = ["header", "borders", "width"];
+const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
 const PUNCT = /[!-/:-@[-`{-~]/;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#].*)?$/i;
 const PICTURE = /\.(png|jpe?g|jfif|gif|webp|svg|avif|apng|bmp|ico|hei[cf]|tiff?)([?#].*)?$/i;
@@ -689,6 +691,10 @@ function writeRuns(runs, opts) {
 const LIST_RE = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
 const ATTR_TAIL = /\s\{([a-z]+=(?:"[^"]*"|[^\s"}]+)(?:\s+[a-z]+=(?:"[^"]*"|[^\s"}]+))*)\}[ \t]*$/;
 const DIVIDER = /^ {0,3}([-*_])( *\1){2,} *$/;
+// A line that starts a new page, as other Markdown tools write it: the comment (Markdown Preview Enhanced and TinyMCE; every
+// reader hides it), Pandoc's \newpage, and the empty <div> Typora and Obsidian print as one. It is a divider with page set.
+const PAGE_BREAK = /^\s*(?:<!--\s*(?:page-?break|new-?page)\s*-->|\\(?:newpage|pagebreak)|<div\s+style="\s*(?:page-)?break-(?:after|before):\s*(?:always|page)\s*;?\s*"\s*>\s*<\/div>)\s*$/i;
+const TOC = /^\[\[toc(?::\s*([1-6]))?\s*\]\]$/i;
 // A line that says where a [reference] goes.
 const REF_DEF = /^ {0,3}\[(?!\^)(?:\\.|[^[\]\\])+\]:\s*(?:<[^<>]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
 // Tags that start a block of HTML, which goes on to the next empty line; the others in HTML_RAW go on to their end.
@@ -858,8 +864,8 @@ function endRuns(runs, line = "\n") {
 const startsItem = (l, ordered = false) => LIST_RE.test(l) && (ordered || !/^ *\d{4,}/.test(l));
 function startsBlock(get, i, to) {
   const line = get(i);
-  return /^ {0,3}(#{1,6}\s|#{1,6}$|>|<details|<img\s[^>]*>\s*$|\[\[toc\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
-    || DIVIDER.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
+  return /^ {0,3}(#{1,6}\s|#{1,6}$|>|<details|<img\s[^>]*>\s*$|\[\[toc(?::\s*[1-6])?\s*\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
+    || DIVIDER.test(line) || PAGE_BREAK.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
 }
 
 // Where <details> in the lines from at ends: {line, from, to} of its </details>, or null. Code and escaped tags don't count.
@@ -997,7 +1003,8 @@ function parseLines(lines, from, to, base, top) {
       for (const kid of kids) { kid.fromSrc = toggle; blocks.push(kid); }
       continue;
     }
-    if (/^\[\[toc\]\]$/i.test(t)) { block({ type: "toc", attrs: {} }, i + 1); continue; }
+    if ((m = TOC.exec(t))) { block({ type: "toc", attrs: {}, ...(m[1] ? { depth: +m[1] } : {}) }, i + 1); continue; }
+    if (PAGE_BREAK.test(l)) { block({ type: "divider", page: true }, i + 1); continue; }
     if ((m = PENDING_RE.exec(l))) { block({ type: "pending", intent: intentText(m[1].replace(/\\([\\\]])/g, "$1")) }, i + 1); continue; }
     if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
     if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
@@ -1066,10 +1073,12 @@ function parseLines(lines, from, to, base, top) {
       const rows = [head];
       let z = i + 2;
       while (z < to && tableRow(get(z))) rows.push(rowCells(trimBlank(get(z++)), n));
+      // Its settings: the line right under it, or after one empty line when they are settings it knows.
       let attrs = {};
-      if (z < to && /^\s*\{[^}]*\}\s*$/.test(get(z))) {
-        const a = parseAttrs(trimBlank(get(z)).slice(1, -1), TABLE_ATTRS);
-        if (a) { attrs = a; z++; }
+      const gap = z + 1 < to && isBlank(get(z)) ? 1 : 0;
+      if (z + gap < to && /^\s*\{[^}]*\}\s*$/.test(get(z + gap))) {
+        const a = parseAttrs(trimBlank(get(z + gap)).slice(1, -1), TABLE_ATTRS);
+        if (a && (!gap || Object.entries(a).every(([k, v]) => TABLE_SETS[k].includes(v)))) { attrs = a; z += gap + 1; }
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
       const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "")));
@@ -1226,7 +1235,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
 }
 
 function writeBlock(b, { rel, number, lead }) {
-  const tail = (extra) => attrTail(b, extra);
+  // (bare: for a reader that knows only plain Markdown, so no settings: plainMarkdown in doc-text.js.)
+  const tail = (extra) => (b.bare ? "" : attrTail(b, extra));
   switch (b.type) {
     case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
       // A heading is one line in Markdown: a line break in it is kept as <br>.
@@ -1251,7 +1261,7 @@ function writeBlock(b, { rel, number, lead }) {
       const words = guardEnd(guardStart(guarded(b.inl, { gaps: true })));
       let t = unguard(words) + (words ? tail(rel > 0 ? { indent: rel } : {}) : "");
       // (A list or code in a callout starts on the line after its kind.)
-      if (b.type === "callout") t = `[!${b.kind || "note"}]${words && (b.own || words[0] === MD_A) ? "\n" : " "}${t}`;
+      if (b.type === "callout") t = `[!${b.bare ? (b.kind || "note").toUpperCase() : b.kind || "note"}]${words && (b.own || b.bare || words[0] === MD_A) ? "\n" : " "}${t}`;
       return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
     }
     case "code": case "chart": case "diagram": {
@@ -1261,8 +1271,8 @@ function writeBlock(b, { rel, number, lead }) {
       while (text.includes(f)) f += f[0];
       return `${f}${info}\n${text}\n${f}`;
     }
-    case "divider": return "---";
-    case "toc": return "[[toc]]";
+    case "divider": return b.page ? "<!-- pagebreak -->" : "---";
+    case "toc": return b.depth ? `[[toc: ${b.depth}]]` : "[[toc]]";
     case "pending": return `[[pending:${` ${intentText(b.intent).replace(/[\\\]]/g, "\\$&")}`.trimEnd()}]]`;
     case "image": {
       if (b.video) return picMd(VIDEO.test(b.src) && b.alt ? b : { ...b, alt: "video" });
@@ -1285,10 +1295,10 @@ function writeBlock(b, { rel, number, lead }) {
       const al = Array.from({ length: w }, (_, k) => ({ center: ":---:", right: "---:", left: ":---" }[b.aligns?.[k]] || "---"));
       const out = [line(b.rows[0] || []), `| ${al.join(" | ")} |`, ...b.rows.slice(1).map(line)];
       const a = attrText({ header: b.header === false ? "off" : null, borders: b.borders && b.borders !== "all" ? b.borders : null, width: b.width === "full" ? "full" : null }, TABLE_ATTRS);
-      if (a) out.push(`{${a}}`);
+      if (a && !b.bare) out.push(`{${a}}`);
       return out.join("\n");
     }
-    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
+    case "toggle": return `<details${b.open ? " open" : ""}${rel > 0 && !b.bare ? ` data-indent="${rel}"` : ""}><summary>${serializeInline(b.inl || [], { table: true })}</summary>`;
     default: return "";
   }
 }
@@ -1426,6 +1436,9 @@ export function headings(blocks) {
   return out;
 }
 
+// The headings a table of contents lists: all of them, or down to its depth.
+export const tocOf = (hs, b) => (b.depth ? hs.filter((h) => h.level <= b.depth) : hs);
+
 // ---------- HTML, for export and the clipboard
 
 export function escHtml(s) {
@@ -1490,12 +1503,21 @@ export function cssFont(f) {
   return `"${v.replace(/["\\;{}<>]/g, "")}"`;
 }
 
+// The footnotes of a block, in a table's cells too, and each one's number in reading order: {id -> "1"}.
+export const notesIn = (b) => [...(b.inl || []), ...(b.rows || []).flat(2)].filter((r) => r.atom === "fn");
+export function noteNumbers(blocks) {
+  const out = new Map();
+  for (const b of blocks) for (const r of notesIn(b)) if (!out.has(r.id)) out.set(r.id, String(out.size + 1));
+  return out;
+}
+
+const isCaption = (runs) => { const w = (runs || []).filter((r) => r.atom || r.text.trim()); return w.length > 0 && w.every((r) => r.i); };
+
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
 // diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out.
 export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
-  const fnNum = new Map();
-  for (const b of blocks) if (b.inl) for (const r of b.inl) if (r.atom === "fn" && !fnNum.has(r.id)) fnNum.set(r.id, String(fnNum.size + 1));
+  const fnNum = noteNumbers(blocks);
   return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum, art });
 }
 
@@ -1548,11 +1570,14 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "callout": out.push(`<div class="callout ${escHtml(b.kind)}"${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
       case "code": out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
-      case "divider": out.push("<hr>"); break;
-      case "toc": out.push(`<nav class="toc"><ul>${hs.map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
-      case "image":
-        out.push(b.video ? `<figure><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure${b.float ? ` style="float:${b.float};width:${b.width || 50}%;margin:4px ${b.float === "left" ? "18px 8px 0" : "0 8px 18px"}"` : ""}><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"${b.float ? ` style="width:100%;display:block"` : b.width ? ` style="width:${b.width}%;margin:0 auto;display:block"` : ""}></figure>`);
+      case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
+      case "toc": out.push(`<nav class="toc"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
+      case "image": {
+        // The line in italics under a picture is its caption: the two stay on one page.
+        const cap = blocks[i + 1]?.type === "p" && isCaption(blocks[i + 1].inl) ? ' class="cap"' : "";
+        out.push(b.video ? `<figure${cap}><video src="${escHtml(assetUrl(b.src))}" controls></video></figure>` : `<figure${cap}${b.float ? ` style="float:${b.float};width:${b.width || 50}%;margin:4px ${b.float === "left" ? "18px 8px 0" : "0 8px 18px"}"` : ""}><img src="${escHtml(assetUrl(b.src))}" alt="${escHtml(b.alt)}"${b.float ? ` style="width:100%;display:block"` : b.width ? ` style="width:${b.width}%;margin:0 auto;display:block"` : ""}></figure>`);
         break;
+      }
       case "toggle": {
         let j = i + 1;
         while (j < to && (blocks[j].indent || 0) > (b.indent || 0)) j++;
@@ -1567,8 +1592,10 @@ function htmlRange(blocks, from, to, base, ctx) {
           const tag = ri === 0 && b.header !== false ? "th" : "td";
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
           return `<${tag}${al}>${inlineHtml(c, opt)}</${tag}>`;
-        }).join("")}</tr>`).join("");
-        out.push(`<table${cls ? ` class="${cls}"` : ""}>${rows}</table>`);
+        }).join("")}</tr>`);
+        // (Its header row in a thead: a table that goes on over the page says it again there.)
+        const head = b.header !== false && rows.length > 1 ? `<thead>${rows.shift()}</thead>` : "";
+        out.push(`<table${cls ? ` class="${cls}"` : ""}>${head}<tbody>${rows.join("")}</tbody></table>`);
         break;
       }
     }
@@ -1577,6 +1604,18 @@ function htmlRange(blocks, from, to, base, ctx) {
   return out.join("\n");
 }
 
+// Where a page may end, on paper. A heading keeps with what it is over. A table keeps its header row with two rows under it
+// and says it again on the next page (on a wide page it stands a pixel in, or the paper's edge cuts its right line off). A row, a picture with its caption, a callout and a quote stay whole (one longer than
+// a page still goes on). A tall diagram is no higher than most of the page; a width it is given counts from the biggest
+// that fits (onPaper in doc-art.js). Chrome cuts off what a box would scroll to: code doesn't scroll on paper, its long lines wrap.
+const PRINT_BREAKS = `
+h1,h2,h3,h4,h5,h6,.doc-title{break-after:avoid;break-inside:avoid}p,li{orphans:2;widows:2}
+thead{display:table-header-group;break-inside:avoid}tr,figure,.callout,blockquote{break-inside:avoid}
+thead,tbody>tr:first-child{break-after:avoid}figure.cap{break-after:avoid}
+figure img,figure video,figure.art>svg{max-height:85vh;object-fit:contain}
+figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[style]>img{max-height:calc(${100 * PAPER_CAP.asked}vh*var(--w,1))}
+pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
 export const DOC_CSS = `
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:640px;margin:48px auto;padding:0 24px}main.wide{max-width:1040px}
@@ -1599,7 +1638,8 @@ ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
 nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a5bd7}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
-@media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0}}
+hr.pagebreak{border-top-style:dashed}
+@media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0 1px}${PRINT_BREAKS}}
 `;
 
 export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "" } = {}) {

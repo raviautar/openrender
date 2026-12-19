@@ -8,6 +8,7 @@
 //   e.touch(sid, ["A1", ...])           after those cells changed in the model: recalculates only what depends on them
 //   e.rebuild()                         after rows, columns, sheets or names changed
 //   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
+//   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
 //
 // Every formula cell keeps the cells and ranges it reads. A change finds what reads it (single cells through a map,
@@ -26,7 +27,7 @@
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
 import { filteredRows, foldedLines } from "./sheet-ops.js";
-import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, loc } from "./sheet-format.js";
+import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
@@ -37,13 +38,38 @@ class Stop extends Error {}
 const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS", "ISREF", "SHEET", "FORMULATEXT", "ISFORMULA"]);
 // Functions that take an array without going through it.
 const PEEK_FNS = new Set(["INDEX", "ROWS", "COLUMNS", "TYPE", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS"]);
-const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
-const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
+const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);      // a date they start from lends its format
+const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
+const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
+const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE"]);
+const WHOLE_MONEY = /^([$€£¥]#,##0|#,##0 [€£])$/;      // an amount without cents
 // the arguments a result's format comes from, where not all count
 const pickArgs = (...at) => (a) => at.map((i) => a[i]);
+// What a result's format is made of: a format; null for a plain number; undefined for what says nothing (a number typed
+// in the formula, an empty cell, words). Money wins over the rest, a percent only when all of them are: money + percent of
+// money is money, and a percent plus a plain number is a plain number, as in other spreadsheets.
+const isMoney = (f) => !!f && !dateKind(f) && (/\p{Sc}|\[\$/u.test(f) || /"[^"]*\b(USD|EUR|GBP|CHF|SEK|NOK|DKK|PLN|CZK|JPY|INR|CAD|AUD|kr|zł)\b[^"]*"/i.test(f));
+// Of two that differ only in decimals, the one that has them: $9,200 + $350.75 shows its cents.
+const withDecimals = (list, f) => list.find((x) => finer(f, x)) || f;
+function blend(list) {
+  const said = list.filter((f) => f !== undefined), plain = said.find((f) => f && !isPercentFormat(f));
+  if (!said.length) return undefined;
+  if (plain) return dateKind(plain) ? plain : withDecimals(said, said.find(isMoney) || plain);
+  return said.every(Boolean) ? withDecimals(said, said[0]) : null;
+}
+// Times: money times anything is money; what else has a format (1,200 · 3) goes without, as it may hide decimals.
+function times(list) {
+  const said = list.filter((f) => f !== undefined);
+  if (!said.length) return undefined;
+  const money = said.find(isMoney);
+  return money ? withDecimals(said, money) : said.every((f) => f && isPercentFormat(f)) ? withDecimals(said, said[0]) : null;
+}
+// Divided: money by money (or a percent by a percent) is a plain number, money by a number is money.
+const divided = (a, b) => (b && (isMoney(b) || isPercentFormat(b)) && !(isMoney(a) && isPercentFormat(b)) ? null : times([a, b]));
 const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
-const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
-  XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0) };
+const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFNA: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
+  XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0),
+  PMT: pickArgs(2, 3), IPMT: pickArgs(3, 4), PPMT: pickArgs(3, 4), PV: pickArgs(2, 3), FV: pickArgs(2, 3), NPV: (a) => a.slice(1) };
 
 // opts.steps: how many steps inside LAMBDAs all formulas together may take (LOOP times as many outside them). opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
@@ -91,6 +117,8 @@ export function createEngine(model, opts = {}) {
     const sid = sheetName ? byName.get(sheetName.toLowerCase()) : model.book?.sheets?.[0]?.id;
     return sid ? { sid, ...g } : null;
   }
+
+  let standing = { sheet: null, r: 0, c: 0 };
 
   function rebuild() {
     sheets.clear();
@@ -166,7 +194,7 @@ export function createEngine(model, opts = {}) {
             if (i === 0 && (a.t === "ref" || a.t === "range" || a.t === "name") && (PLACE_FNS.has(n.name) || n.name === "INDEX")) {
               const g = areaOf(a, rec);
               // only where it is counts, or (INDEX over a range with the formula in it) the one cell it picks, written down as it is read
-              if (g && g.sid === rec.sid && rec.r >= g.r1 && rec.r <= g.r2 && rec.c >= g.c1 && rec.c <= g.c2) { loose = true; return; }
+              if (g && g.sid === rec.sid && rec.r >= g.r1 && rec.r <= g.r2 && rec.c >= g.c1 && rec.c <= g.c2) { loose = true; if (a.t === "name") named = true; return; }
             }
             walk(a);
           });
@@ -321,9 +349,11 @@ export function createEngine(model, opts = {}) {
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
-    here: { sheet: null, r: 0, c: 0 },
+    // the cell whose formula is worked out: text in it reads in this workbook's locale
+    get here() { return standing; },
+    set here(v) { standing = v; readAs(X.locale); },
     // the number format of a column's data (below its header), for what a pivot table adds up
-    fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }),
+    fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }) || null,
     // a cell's own format
     fmtOf: (sid, r, c) => fmtOf(sid, r, c),
     formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
@@ -783,7 +813,7 @@ export function createEngine(model, opts = {}) {
     let n = o.ast;
     while (n?.t === "fn" && ["SORT", "FILTER", "UNIQUE"].includes(n.name)) n = n.args[0];
     const g = n && ["range", "ref", "name"].includes(n.t) ? areaOf(n, o) : null, at = g ? g.c1 + c - o.c : 0;
-    return g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) : autoFmt(o);
+    return (g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) : autoFmt(o)) || null;
   }
   // a pivot table's formats: its header row, then each column's
   function metaFmt(o, r, c) {
@@ -800,38 +830,64 @@ export function createEngine(model, opts = {}) {
   // A formula with no format of its own takes a date, currency or percent format from the cells its result comes from.
   function autoFmt(rec, depth = 0) {
     if (rec.raw?.fmt) return rec.raw.fmt;
-    return rec.ast ? nodeFmt(rec.ast, rec, depth, true) : null;
+    return rec.ast ? withCents(rec, nodeFmt(rec.ast, rec, depth) || null) : null;
   }
-  function nodeFmt(n, rec, depth, top = false) {
-    const of = (x) => (x ? nodeFmt(x, rec, depth) : null);
-    const first = (list) => { for (const x of list) { const f = of(x); if (f) return f; } return null; };
+  // Money without cents has them where a bare number it is worked out from does: $4 and 3.5 are $7.50.
+  function withCents(rec, f) {
+    if (!WHOLE_MONEY.test(f || "") || !Number.isFinite(rec.v) || Number.isInteger(rec.v)) return f;
+    const bare = rec.deps.some((d) => {
+      const S = sheets.get(d.sid);
+      for (let r = d.r1; S && r <= Math.min(d.r2, d.r1 + 50, S.maxR); r++) for (let c = d.c1; c <= Math.min(d.c2, d.c1 + 10, S.maxC); c++) { const p = S.cells.get(KEY(r, c)); if (p && !p.raw.fmt && typeof p.lit === "number" && !Number.isInteger(p.lit)) return true; }
+      return false;
+    });
+    return bare ? f.replace("#,##0", "#,##0.00") : f;
+  }
+  function nodeFmt(n, rec, depth) {
+    const of = (x) => (x ? nodeFmt(x, rec, depth) : undefined);
+    const undated = (f) => (dateKind(f) ? null : f);
     if (n.t === "ref" || n.t === "range" || n.t === "name") { const g = areaOf(n, rec); return g ? fmtAtDep(g, depth) : null; }
     if (n.t === "bin" && (n.op === "+" || n.op === "-")) return sumFmt(n.op, of(n.a), of(n.b));
     if (n.t === "fn") {
       const shows = FUNCS[n.name]?.shows;
-      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "currency" ? first(n.args) || "#,##0.00" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${loc(X.locale).date} h:mm AM/PM` : loc(X.locale).date;
-      if (shows) return first(shows.map((i) => n.args[i]));
-      if (DATE_FNS.has(n.name)) return loc(X.locale).date;
+      if (shows === "currency") {
+        // as the money among its arguments, never as its rate; with no format to go by, an amount is written as one
+        const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = list.find(isMoney) || blend(list);
+        return f && !isPercentFormat(f) && !dateKind(f) ? (/0\.0/.test(f) ? f : f.replace("#,##0", "#,##0.00")) : "#,##0.00";      // cents, as in Excel, also on a loan of $80,000
+      }
+      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${loc(X.locale).date} h:mm AM/PM` : loc(X.locale).date;
+      if (shows) return blend(shows.map((i) => of(n.args[i])));
+      if (DATE_FNS.has(n.name)) return dateIn(n, rec, depth) || loc(X.locale).date;
       if (n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
       if (n.name === "MOD") { const f = of(n.args[0]); return dateKind(f) === "time" ? f : null; }      // a shift past midnight: MOD(end-start,1)
       if (KEEP_FMT_FNS.has(n.name)) {
         const g = lookedUp(n, rec);
         if (g) return fmtAtDep(g, depth);
-        const f = first((FMT_ARGS[n.name] || ((a) => a))(n.args));
+        const f = blend((FMT_ARGS[n.name] || ((a) => a))(n.args).map(of));
         // times that are added up run past 24 hours
         return /^SUM/.test(n.name) && dateKind(f) === "time" ? elapsedFormat(f) : f;
       }
+      if (ROWS_OF_FNS.has(n.name)) return n.name === "INT" ? undated(of(n.args[0])) : of(n.args[0]);
+      return TIMES_FNS.has(n.name) ? times(n.args.map((x) => undated(of(x)))) : null;      // a count, a year, a text: no format of its cells
     }
-    if (top) return null;
-    // inside another: money times a number is money still, but no longer a date
-    const f = first(n.t === "bin" ? [n.a, n.b] : n.t === "neg" || n.t === "pct" ? [n.a] : n.args || []);
-    return dateKind(f) ? null : f;
+    if (n.t === "neg") return undated(of(n.a));
+    if (n.t === "bin") {
+      if (n.op === "*") return times([undated(of(n.a)), undated(of(n.b))]);
+      if (n.op === "/") return divided(undated(of(n.a)), undated(of(n.b)));
+      return n.op === "^" ? null : undefined;      // a comparison says nothing about what it is multiplied with
+    }
+    return undefined;
+  }
+  // The format of the date a date is worked out from: =EDATE(B3,1), =DATE(YEAR(B3)+1,1,1).
+  function dateIn(n, rec, depth) {
+    if (n.t === "ref" || n.t === "name") { const f = nodeFmt(n, rec, depth); return dateKind(f) === "date" ? f : null; }
+    for (const x of n.t === "bin" ? [n.a, n.b] : n.t === "fn" ? (n.name === "EDATE" || n.name === "EOMONTH" ? n.args.slice(0, 1) : n.args) : []) { const f = x && dateIn(x, rec, depth); if (f) return f; }
+    return null;
   }
   // What a sum or a difference shows: a date and a number give a date, two dates a number of days, two times (or two
-  // dates with times) the time between them. Else the first format there is.
+  // dates with times) the time between them. Else see blend.
   function sumFmt(o, a, b) {
     const ka = dateKind(a), kb = dateKind(b);
-    if (!ka && !kb) return a || b;
+    if (!ka && !kb) return blend([a, b]);
     if (o === "-") {
       if (ka && kb) return ka === kb ? elapsedFormat(a, b) : ka === "date" ? a : null;
       return ka ? a : kb === "time" ? b : null;
@@ -853,18 +909,28 @@ export function createEngine(model, opts = {}) {
     return n.name === "HLOOKUP" ? { ...g, r1: g.r1 + k - 1, r2: g.r1 + k - 1 } : { ...g, c1: g.c1 + k - 1, c2: g.c1 + k - 1 };
   }
   // A cell it reads: its own format, else the one the first formula there takes (a few steps deep at most), so
-  // =Budget!C5 on another sheet shows $ when C5 is the $ total of $ cells.
+  // =Budget!C5 on another sheet shows $ when C5 is the $ total of $ cells. null: plain numbers; undefined: no numbers. A
+  // percent only where no plain number stands among them (a 0 is one of either).
   function fmtAtDep(d, depth = 0) {
     const S = sheets.get(d.sid);
     if (!S) return null;
-    let asked = false;
+    let asked = false, out = null, percent = null, plain = false;
     const r2 = Math.min(d.r2, d.r1 + 50, S.maxR), c2 = Math.min(d.c2, d.c1 + 10, S.maxC);
     for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
       const p = S.cells.get(KEY(r, c));
-      if (p?.raw?.fmt && p.raw.fmt !== "General" && p.raw.fmt !== "@") return p.raw.fmt;
-      if (p?.f && !p.raw?.fmt && !p.arr && depth < 4 && !asked) { asked = true; const f = autoFmt(p, depth + 1); if (f && f !== "General" && f !== "@") return f; }
+      if (!p) continue;
+      const own = p.raw?.fmt;
+      let f = own && own !== "General" && own !== "@" ? own : null;
+      if (!f && !out && p.f && !own && !p.arr && depth < 4 && !asked) { asked = true; f = autoFmt(p, depth + 1); if (!f && typeof p.v === "number") plain = true; }
+      if (f && !isPercentFormat(f)) {      // an amount without cents: a later one may have them
+        if (!out) out = f; else if (finer(out, f)) return f;
+        if (!/^\D?#,##0( \D)?$/.test(out)) return out;
+        continue;
+      }
+      if (f) percent ||= f;
+      else if (p.lit && typeof p.lit === "number") plain = true;
     }
-    return null;
+    return out || (percent && !plain ? percent : percent || plain ? null : undefined);
   }
 
   function show(sid, r, c) {
@@ -905,6 +971,18 @@ export function createEngine(model, opts = {}) {
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
+    // every cell that shows an error: [{sid, r, c, error, f: its formula, from?: {r, c} when the formula is in another cell}]
+    errors() {
+      const out = [];
+      for (const S of sheets.values()) for (const rec of S.cells.values()) {
+        if (!rec.f) continue;
+        if (isErr(rec.v)) out.push({ sid: S.id, r: rec.r, c: rec.c, error: rec.v.error, f: rec.f });
+        rec.arr?.forEach((row, i) => row.forEach((v, j) => { if ((i || j) && isErr(v)) out.push({ sid: S.id, r: rec.r + i, c: rec.c + j, error: v.error, f: rec.f, from: { r: rec.r, c: rec.c } }); }));
+      }
+      return out;
+    },
+    // what every formula gives now: [{sid, r, c, v}]
+    results() { const out = []; for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.f) out.push({ sid: S.id, r: rec.r, c: rec.c, v: rec.v }); return out; },
     formulaCount() { let n = 0; for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.f) n++; return n; },
     // rows were hidden or a filter set: SUBTOTAL counts others now
     relaid() { const d = new Set(totals); if (d.size) recalc(d, []); },

@@ -77,7 +77,20 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
 
   function grow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(180, ta.scrollHeight) + "px"; }
 
+  // An answer that came while the panel was closed: a mark on the button until it is opened. Kept in this browser.
+  const SEEN = `oa-chat-seen:${threads.state.id}`;
+  function markNew() {
+    const newest = threads.chats().flatMap((t) => t.messages).filter((m) => m.author?.kind === "agent").map((m) => m.at).sort().at(-1) || "";
+    let seen = null;
+    try { seen = localStorage.getItem(SEEN); } catch { return; }
+    if (newest && (panel || seen == null)) { try { localStorage.setItem(SEEN, newest); } catch {} }
+    const isNew = !panel && seen != null && newest > seen;
+    btn?.classList.toggle("has-new", isNew);
+    if (isNew) btn?.setAttribute("aria-label", "Chat, a new answer"); else btn?.removeAttribute("aria-label");
+  }
+
   function render() {
+    markNew();
     if (!panel) return;
     const log = panel.querySelector(".chat-log");
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -95,6 +108,9 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
         <div class="bubble">${esc(m.text)}</div>
       </div>`;
     }
+    // Nobody answered the last message yet: nothing reads it until the agent is asked to.
+    const last = msgs.at(-1);
+    if (last && last.m.author?.kind !== "agent" && !last.t.resolved) html += `<p class="chat-empty waits">Waiting for your agent. It reads this when you ask it to: “Read the chat on this render.”</p>`;
     log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
     if (atBottom || !html) log.scrollTop = log.scrollHeight;
   }

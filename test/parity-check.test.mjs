@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { startServer, collectEvents, ROOT } from "./helpers.mjs";
 import { makeTools } from "../mcp/tools.mjs";
+import { contentHash } from "../lib/base.mjs";
 
 let S, clock = Date.now();
 before(async () => { S = await startServer({ watch: false, browser: null, versionClock: () => clock }); });
@@ -346,4 +347,248 @@ test("a copy, an import and a render turned into another go back to how they wer
     } else await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "board.remove", file: "Slide-1.dc.html" }] });
     assert.equal((await ok("GET", `${A.at}/versions`)).length, 2);
   }
+});
+
+// ---------- an agent's writes over something newer, and what can be taken back
+
+test("a doc's fonts, width and a tab's name set by an agent are a change of its own that undo takes back", async () => {
+  const A = await make("doc"), q = `${A.at}/doc`;
+  await ok("PUT", `${q}/tabs/t1`, { markdown: "Tea\n" });
+  await ok("PUT", `${q}/tabs/t1`, { markdown: "Tea, by the agent\n", ...AG });
+  let { changes } = await ok("GET", `${A.at}/agent`);
+  const edit = changes[0].id;
+  // Another agent, so it is a change of its own.
+  const other = { as: "agent", name: "Other" };
+  await ok("PATCH", q, { wide: true, fonts: { body: "mono" }, ...other });
+  await ok("PATCH", `${q}/tabs/t1`, { title: "Pots", ...other });
+  changes = (await ok("GET", `${A.at}/agent`)).changes;
+  assert.notEqual(changes[0].id, edit);
+  assert.match(changes[0].summary, /page width changed/);
+  assert.match(changes[0].summary, /tab renamed/);
+  const r = await ok("POST", `${A.at}/agent/changes/latest/undo`, other);
+  assert.match(r.what, /page width changed/);
+  const d = await ok("GET", q);
+  assert.equal(!!d.wide, false); assert.notEqual(d.fonts?.body, "mono"); assert.notEqual(d.tabs[0].title, "Pots");
+  assert.equal(await docText(A), "Tea, by the agent\n", "the edit before it stays");
+  // The person's own settings are nobody's change.
+  await ok("PATCH", q, { wide: true });
+  assert.equal((await ok("GET", `${A.at}/agent`)).changes.length, changes.length + 1, "only the undo came");
+});
+
+test("openrender dash-write doesn't write over a page or a dataset nobody read", async () => {
+  const A = await make("data"), w = (writes, ...more) => cli(["dash-write", A.id, "-", ...more], JSON.stringify(writes));
+  const page = (t) => [{ op: "set", path: "files/index.html", data: { text: `<p>${t}</p>` } }];
+  assert.equal((await w(page("one"))).code, 0, "the page a new one starts with is nobody's");
+  await ok("POST", `${A.at}/dash/write`, { writes: page("mine") });
+  const no = await w(page("two"));
+  assert.equal(no.code, 1);
+  assert.match(no.err, /nothing was written: files\/index\.html is there already/);
+  const d = JSON.parse((await cli(["dash", A.id, "--json"])).out);
+  assert.match(d.files["index.html"], /mine/);
+  const base = d.bases["files/index.html"];
+  await ok("POST", `${A.at}/dash/write`, { writes: page("mine, later") });
+  assert.equal((await w([{ ...page("two")[0], base }])).code, 1, "a base that is out of date");
+  assert.equal((await w(page("three"), "--force")).code, 0);
+});
+
+test("a logo or a font in a design system isn't replaced by an agent that never saw it", async () => {
+  const { ToolError } = await import("../mcp/tools.mjs");
+  const client = { call: async (m, p, b, { raw = false, type } = {}) => {
+    const res = await fetch(S.url + p, { method: m, headers: b == null ? {} : { "content-type": type || "application/json" }, body: b == null ? undefined : type ? b : JSON.stringify(b) });
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!res.ok) { const data = JSON.parse(buf); throw Object.assign(new ToolError(data.error), { status: res.status, data }); }
+    return raw ? buf : JSON.parse(buf);
+  } };
+  const tools = makeTools({ client, link: (p) => S.url + p, agent: () => "Agent" });
+  const A = await make("design-system"), png = (n) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n]), at = "assets/Logos/mark.png";
+  const put = (n, more = {}) => tools.call("upload_design_system_asset", { id: A.id, path: at, base64: png(n).toString("base64"), ...more });
+  const here = () => fs.readFileSync(path.join(S.dataDir, "artifacts", A.id, "project", at)).at(-1);
+  const says = (r) => (typeof r === "string" ? r : JSON.stringify(r));
+  const refused = async (p, re) => { let r; try { r = await p; } catch (e) { r = { isError: true, e: e.message }; } assert.equal(r.isError, true, says(r)); assert.match(says(r), re); return says(r); };
+  await put(1);
+  await put(2);      // its own, so it may
+  assert.equal(here(), 2);
+  assert.ok((await fetch(`${S.url}${A.at}/ds/upload?path=${at}`, { method: "POST", body: png(3) })).ok);
+  await refused(put(4), /changed since you read it/);
+  assert.equal(here(), 3);
+  const fresh = makeTools({ client, link: (p) => S.url + p, agent: () => "Agent" });
+  const said = await refused(fresh.call("upload_design_system_asset", { id: A.id, path: at, base64: png(5).toString("base64") }), /is there already/);
+  await refused(fresh.call("write_design_system", { id: A.id, files: { [at]: { base64: png(5).toString("base64") } } }), /is there already/);
+  assert.equal(here(), 3);
+  await fresh.call("upload_design_system_asset", { id: A.id, path: at, base64: png(5).toString("base64"), base: /base ([0-9a-f]{12})/.exec(said)[1] });
+  assert.equal(here(), 5);
+  // The command line the same.
+  const f = path.join(S.base, "mark.png");
+  fs.writeFileSync(f, png(6));
+  const no = await cli(["ds-upload", A.id, f, at]);
+  assert.equal(no.code, 1); assert.match(no.err, /nothing was written/);
+  assert.equal((await cli(["ds-write", A.id, "-"], JSON.stringify({ [at]: { base64: png(6).toString("base64") } }))).code, 1);
+  assert.equal(here(), 5);
+  assert.equal((await cli(["ds-upload", A.id, f, at, "--force"])).code, 0);
+  assert.equal(here(), 6);
+});
+
+test("an artboard or a slide the person changed since the agent read it isn't removed", async () => {
+  const D = await make("design");
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300 }, html: "<p>One</p>" }] });
+  const base = contentHash(file(D, "project/A.dc.html"));
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "board.html", file: "A.dc.html", html: "<p>Mine</p>" }] });
+  const no = await j("POST", `${D.at}/canvas/ops`, { ops: [{ op: "board.remove", file: "A.dc.html", base }], ...AG });
+  assert.equal(no.status, 409, JSON.stringify(no.v));
+  assert.match(file(D, "project/A.dc.html"), /Mine/);
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "board.remove", file: "A.dc.html", base: contentHash(file(D, "project/A.dc.html")) }], ...AG });
+  assert.equal(file(D, "project/A.dc.html"), null);
+  const P = await make("slides");
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.add", html: "<div><h1>One</h1></div>" }] });
+  const s = (await ok("GET", `${P.at}/deck`)).deck.slides.at(-1), was = contentHash(file(P, `project/${s.file}`));
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.html", slide: s.id, html: "<div><h1>Mine</h1></div>" }] });
+  assert.equal((await j("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.remove", slide: s.id, base: was }], ...AG })).status, 409);
+  assert.match(file(P, `project/${s.file}`), /Mine/);
+});
+
+test("a base counts however the op names its slide, and words in a set are the slide's notes", async () => {
+  const P = await make("slides");
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.add", html: "<div><h1>One</h1></div><aside>Old words</aside>", notes: "Old words" }] });
+  const s = (await ok("GET", `${P.at}/deck`)).deck.slides.at(-1), was = contentHash(file(P, `project/${s.file}`)), notes = contentHash(s.notes);
+  await ok("POST", `${P.at}/deck/ops`, { ops: [{ op: "slide.html", slide: s.id, html: "<div><h1>Mine</h1></div>" }, { op: "slide.update", slide: s.id, notes: "My words" }] });
+  const refused = async (op) => assert.equal((await j("POST", `${P.at}/deck/ops`, { ops: [op], ...AG })).status, 409, JSON.stringify(op));
+  await refused({ op: "slide.remove", id: s.id, base: was });
+  await refused({ op: "slide.html", id: s.id, html: "<p>Theirs</p>", base: was });
+  await refused({ op: "slide.update", id: s.id, set: { notes: "Theirs", notesBase: notes } });
+  assert.match(file(P, `project/${s.file}`), /Mine/);
+  assert.equal((await deck(P)).at(-1).notes, "My words");
+});
+
+test("a design system's file deleted by its path is in a version, and a file that has no place there is refused", async () => {
+  const A = await make("design-system"), at = `${A.at}/files/project/assets/Logos/m.svg`, svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 2"/></svg>';
+  const put = (p, body) => fetch(S.url + p, { method: "PUT", body });
+  assert.equal((await put(at, svg)).status, 200);
+  const r = await fetch(S.url + at, { method: "DELETE" });      // the same person, the same minute
+  assert.equal(r.status, 200);
+  assert.equal(file(A, "project/assets/Logos/m.svg"), null);
+  const list = await ok("GET", `${A.at}/versions`), with_ = [];
+  for (const v of list) { await ok("POST", `${A.at}/versions/${v.id}/restore`, {}); if (file(A, "project/assets/Logos/m.svg")) with_.push(v.id); }
+  assert.ok(with_.length, "a version still has the logo");
+  const no = await put(`${A.at}/files/project/SKILL.md`, "# Mine");
+  assert.equal(no.status, 400);
+  assert.match((await no.json()).error, /the type.s own file/);
+  assert.equal(file(A, "project/SKILL.md"), null);
+  // a file that can be kept with a remark is kept, and its answer is the base of the next write
+  const js = await put(`${A.at}/files/project/components/bundle.js`, "var a = '</script>';");
+  assert.equal(js.status, 200, "kept, with a remark");
+  const idx = `${A.at}/files/project/design-system.json`, was = await (await fetch(S.url + idx)).json();
+  const one = await (await put(idx, JSON.stringify({ ...was, title: "Two" }))).json();
+  assert.equal((await put(`${idx}?base=${one.hash}`, JSON.stringify({ ...was, title: "Three" }))).status, 200);
+});
+
+test("undo of an agent's change of kind asks about the kind, not the same text twice", async () => {
+  const A = await make("code", { kind: "html" }), text = "<p>Tea</p>\n";
+  const hash = async () => (await ok("GET", `${A.at}/code`)).hash;
+  await ok("PUT", `${A.at}/code`, { text, base: await hash() });
+  clock += 120000;
+  await ok("PUT", `${A.at}/code`, { text, kind: "code", language: "python", base: await hash(), ...AG });
+  clock += 120000;
+  await ok("PUT", `${A.at}/code`, { text: "<p>Mine</p>\n", base: await hash() });
+  const r = await undo(A);
+  assert.equal(r.status, 409, JSON.stringify(r.v));
+  const o = r.v.overlaps[0];
+  assert.match(o.label, /change from Web page to Code file \(Python\)/);
+  assert.equal(o.before, "Web page"); assert.equal(o.agent, "Code file (Python)"); assert.match(o.now, /Mine/);
+});
+
+test("a comment's pin stays where its artboard or sticky was when an undo or an old version takes that away", async () => {
+  const D = await make("design");
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "note.add", note: { x: 0, y: 0, text: "Keep" } }] });
+  clock += 120000;
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 100, y: 100, w: 390, h: 300 }, html: "<p>One</p>" }], ...AG });
+  const t = await ok("POST", `${D.at}/comments`, { anchor: { board: "A.dc.html", x: 10, y: 20, cx: 110, cy: 120 }, page: "p1", text: "Here" });
+  clock += 120000;
+  await ok("POST", `${D.at}/canvas/ops`, { ops: [{ op: "board.update", file: "A.dc.html", set: { x: 900, y: 500 } }] });
+  const pin = async () => (await ok("GET", `${D.at}/comments`)).threads.find((x) => x.id === t.id).anchor;
+  const list = await ok("GET", `${D.at}/versions`);
+  await ok("POST", `${D.at}/versions/${list.at(-1).id}/restore`, {});
+  let an = await pin();
+  assert.deepEqual([an.cx, an.cy], [910, 520]);
+  // An undo the same, on a whiteboard.
+  const W = await make("whiteboard");
+  await ok("POST", `${W.at}/board/ops`, { ops: [{ op: "item.add", id: "s1", item: { kind: "sticky", x: 0, y: 0, w: 200, h: 200, text: "Tea" } }], ...AG });
+  const c = await ok("POST", `${W.at}/comments`, { anchor: { item: "s1", x: 5, y: 5, cx: 5, cy: 5 }, text: "Here" });
+  clock += 120000;
+  await ok("POST", `${W.at}/board/ops`, { ops: [{ op: "item.update", id: "s1", set: { x: 300, y: 400 } }] });
+  const r = await undo(W, "latest", { overlaps: "undo" });
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  assert.equal((await ok("GET", `${W.at}/board`)).board.items.s1, undefined);
+  an = (await ok("GET", `${W.at}/comments`)).threads.find((x) => x.id === c.id).anchor;
+  assert.deepEqual([an.cx, an.cy], [305, 405]);
+});
+
+test("an old version of a doc shows its picture as it was, and restoring it brings that picture back", async () => {
+  const A = await make("doc"), png = (n) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n]);
+  const put = (n) => fetch(`${S.url}${A.at}/files/assets/cat.png`, { method: "PUT", body: png(n) }).then((r) => assert.ok(r.ok));
+  const now = () => fs.readFileSync(path.join(S.app.store.rootOf(A.id), "assets/cat.png")).at(-1);
+  await put(1);
+  await ok("PUT", `${A.at}/doc/tabs/t1`, { markdown: "![A cat](assets/cat.png)\n" });
+  await new Promise((r) => setTimeout(r, 5));
+  await put(2);
+  const first = (await ok("GET", `${A.at}/doc/versions`))[0];
+  assert.equal((await ok("GET", `${A.at}/doc/versions/${first.id}`)).pictures, undefined, "the current one shows what is there");
+  await ok("POST", `${A.at}/doc/versions/${first.id}/restore`, {});
+  assert.equal(now(), 2, "the current one put back changes no picture");
+  const v = await ok("GET", `${A.at}/doc/versions/${first.id}`);
+  assert.ok(v.pictures["assets/cat.png"]);
+  const r = await fetch(`${S.url}${A.at}/doc/versions/${first.id}/picture?path=assets/cat.png`);
+  assert.equal(r.headers.get("content-type"), "image/png");
+  assert.equal(Buffer.from(await r.arrayBuffer()).at(-1), 1);
+  assert.equal((await fetch(`${S.url}${A.at}/doc/versions/${first.id}/picture?path=doc.json`)).status, 404);
+  await ok("POST", `${A.at}/doc/versions/${first.id}/restore`, {});
+  assert.equal(now(), 1);
+});
+
+test("a design system's file written by its path: tokens.css follows, and it is a version", async () => {
+  const A = await make("design-system"), q = `${A.at}/files/project/tokens.json`;
+  const before = (await ok("GET", `${A.at}/ds/versions`)).length;
+  const t = JSON.parse(file(A, "project/tokens.json"));
+  t.color.tokens.push({ name: "accent", value: "#3d6df2" });
+  const r = await fetch(S.url + q, { method: "PUT", body: JSON.stringify(t) });
+  assert.ok(r.ok);
+  assert.equal((await r.json()).hash, contentHash(file(A, "project/tokens.json")));
+  assert.match(file(A, "project/tokens.css"), /#3d6df2/i);
+  assert.ok((await ok("GET", `${A.at}/ds/versions`)).length > before);
+  const stale = await fetch(`${S.url}${q}?base=000000000000`, { method: "PUT", body: "{}" });
+  assert.equal(stale.status, 409);
+  assert.ok((await fetch(`${S.url}${A.at}/files/project/notes.md`, { method: "PUT", body: "# Notes\n" })).ok);
+  assert.ok((await fetch(`${S.url}${A.at}/files/project/notes.md`, { method: "DELETE" })).ok);
+  assert.equal(file(A, "project/notes.md"), null);
+});
+
+test("a copy of a synced design system says nothing of the code folder, and the next sync goes to the original", async (t) => {
+  const { syncFolder } = await import("../mcp/ds-sync.mjs");
+  const dir = fs.mkdtempSync(path.join(path.dirname(S.dataDir), "code-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "tokens.css"), ":root { --accent: #3d6df2; }\n");
+  const s = await syncFolder({ call: (m, p, b) => ok(m, p, b), folder: dir, who: AG });
+  const c = await ok("POST", `/api/artifacts/${s.id}/duplicate`, {});
+  assert.equal(JSON.parse(file(c, "project/design-system.json")).source, undefined);
+  assert.ok(JSON.parse(file(s, "project/design-system.json")).source);
+  // The original deleted: the sync makes a new one and leaves the copy alone.
+  await ok("DELETE", `/api/artifacts/${s.id}`);
+  const again = await syncFolder({ call: (m, p, b) => ok(m, p, b), folder: dir, who: AG });
+  assert.notEqual(again.id, c.id);
+});
+
+test("a design imported with its design system: that system isn't synced from the code folder of the first", async (t) => {
+  const { syncFolder } = await import("../mcp/ds-sync.mjs");
+  const dir = fs.mkdtempSync(path.join(path.dirname(S.dataDir), "code-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "tokens.css"), ":root { --accent: #3d6df2; }\n");
+  const s = await syncFolder({ call: (m, p, b) => ok(m, p, b), folder: dir, who: AG });
+  const D = await make("design", { designSystem: s.id });
+  const zip = Buffer.from(await (await fetch(`${S.url}${D.at}/export?format=source`)).arrayBuffer());
+  await ok("DELETE", `/api/artifacts/${s.id}`);
+  const r = await fetch(`${S.url}/api/artifacts/import`, { method: "POST", body: zip }), v = await r.json();
+  assert.ok(r.ok, JSON.stringify(v));
+  assert.ok(v.designSystem && v.designSystem !== s.id);
+  const index = JSON.parse(file({ id: v.designSystem }, "project/design-system.json"));
+  assert.equal(index.source, undefined);
+  assert.match(file({ id: v.designSystem }, "project/tokens.json"), /3d6df2/i);
 });

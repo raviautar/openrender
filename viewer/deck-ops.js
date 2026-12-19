@@ -15,7 +15,7 @@
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
 //   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
 //                  from it; refused once the slide is anything but its layout
-//   slide.remove   {slide}                      its file goes too
+//   slide.remove   {slide, base?}               its file goes too; base: as slide.html's
 //   slide.move     {slide, after? | before? | index?}
 //   section.add    {id?, name, slides?: [slide ids]}   a named section; the slides given (in a row) go in it
 //   section.update {id, name}
@@ -26,7 +26,7 @@
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
+import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
 import { OpError, randomId } from "./canvas-ops.js";
@@ -200,9 +200,19 @@ function setDeck(d, op, { text, write }) {
   }
 }
 
+// An op the way the rest of the code reads it: its fields out of a set, as the other types' ops have them, and a slide it
+// names as id under slide. Whoever looks at an op before it is applied (a base in it, its notes) goes through this too.
+export function asMeant(op) {
+  if (!isObj(op) || typeof op.op !== "string") return op;
+  if (isObj(op.set) && /^(slide|section|deck)\.update$/.test(op.op)) { const { set, ...rest } = op; op = { ...set, ...rest }; }
+  if (op.slide == null && op.id != null && /^slide\.(update|html|layout|remove|move)$/.test(op.op)) op = { ...op, slide: op.id };
+  return op;
+}
+
 function applyOne(d, op, ctx, undo) {
   const { write, gone, text, used, makeId } = ctx;
   if (!isObj(op) || typeof op.op !== "string") throw new Error("an op is {op: \"slide.add\", ...}");
+  op = asMeant(op);
   switch (op.op) {
     case "slide.add": {
       let id = op.id != null ? String(op.id) : null;
@@ -217,6 +227,7 @@ function applyOne(d, op, ctx, undo) {
       if (op.layout != null && !layout) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
       if (op.html != null) {
         if (typeof op.html !== "string") throw new Error("html is the slide's file, or markup for its body");
+        if (isObj(op.text) && Object.keys(op.text).length) throw new Error("text fills a layout's placeholders and html is the slide itself: give one of them");
         html = slideFromHtml(op.html);
       } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null);
       const at = placeOf(d, op);
@@ -237,8 +248,11 @@ function applyOne(d, op, ctx, undo) {
     case "slide.html": {
       const s = slideOf(d, op.slide ?? op.file);
       if (typeof op.html !== "string") throw new Error("html is the slide's whole file");
-      const was = text(s.file), html = slideFromHtml(op.html);
+      const was = text(s.file), html = slideFromHtml(op.html, bodyClass(was));
       write.set(s.file, html);
+      // A whole slide written with another layout's body is that layout now.
+      const layout = LAYOUT_IDS.find((l) => new RegExp(`<body[^>]*\\blayout-${l}(?![\\w-])`, "i").test(html));
+      if (layout) s.layout = layout;
       return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html) }] } : {}) };
     }
     case "slide.layout": {
@@ -307,6 +321,7 @@ function applyOne(d, op, ctx, undo) {
       return undo ? { undo: undoSections(was, d) } : null;
     }
     case "deck.update": {
+      if (op.size === undefined && op.background === undefined) throw new Error("deck.update takes size or background");
       const was = { size: d.size, background: d.background }, back = {}, now = {};
       setDeck(d, op, ctx);
       for (const k of ["size", "background"]) if (was[k] !== d[k]) { back[k] = was[k]; now[k] = d[k]; }

@@ -84,6 +84,16 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
 
 .wb-stroke { overflow: visible; }
 .wb-sticker svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(21, 32, 56, 0.18)); }
+
+/* The total on what was voted on (votes.js): on its lower edge, the same size at every zoom. */
+.wb-votes {
+  position: absolute; left: 0; top: 0; pointer-events: auto; padding: 0 7px; border: 0; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  font: 600 11.5px/20px var(--note-font); color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(21, 32, 56, 0.16);
+}
+.wb-votes[hidden] { display: none; }
+.wb-votes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#stage.wb.commenting .wb-votes, #stage.wb:not([data-tool="select"]) .wb-votes { pointer-events: none; }     /* a comment, a sticker or a pen goes through it */
+@media (pointer: coarse) { .wb-votes::after { content: ""; position: absolute; inset: -12px -8px; } }
 .wb-image { border-radius: 3px; overflow: hidden; background: var(--surface-2); }
 .wb-image img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 
@@ -143,6 +153,7 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
   height: 36px; padding: 0 10px; border: 1px solid var(--wb-section-edge); text-align: left; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; font-weight: 400; box-sizing: border-box;
 }
+.wb-tbl.wraps th, .wb-tbl.wraps td { height: auto; padding: 8px 10px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 .wb-tbl th { font-weight: 600; background: color-mix(in srgb, var(--wb-section) 70%, var(--wb-section-edge)); }
 .wb-tbl .cell-on { box-shadow: inset 0 0 0 2px var(--accent); }
 .wb-tbl [contenteditable]:not([contenteditable="false"]) { text-overflow: clip; background: var(--wb-bg); box-shadow: inset 0 0 0 2px var(--accent); }
@@ -238,7 +249,7 @@ body.wb-tray-open .wb-toolbar [data-tip]::after { display: none !important; }
   background: var(--surface-2); color: var(--muted);
 }
 .wb-st-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font-size: 13.5px; }
-.wb-st-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.wb-st-grid { min-height: 166px; align-content: start; display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .wb-st { display: grid; place-items: center; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; }
 .wb-st svg { width: 32px; height: 32px; }
 .wb-st:hover, .wb-st:focus-visible { background: var(--hover); }

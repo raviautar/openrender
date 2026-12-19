@@ -3,12 +3,12 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom, subSpot } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
-import { tableAt, mergeAt, regionAround } from "./sheet-ops.js";
+import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -130,12 +130,9 @@ export function createMenus(X) {
       s.append(x);
     }
     document.body.append(s);
-    const r = b.getBoundingClientRect();
-    const w = s.offsetWidth, h = s.offsetHeight;
-    let left = r.right + 4;
-    if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
-    s.style.left = left + "px";
-    s.style.top = Math.max(8, Math.min(r.top - 5, shownBottom() - h - 8)) + "px";
+    const at = subSpot(b.getBoundingClientRect(), { w: s.offsetWidth, h: s.offsetHeight }, { W: innerWidth, H: shownBottom() });
+    s.style.left = at.x + "px";
+    s.style.top = at.y + "px";
   }
 
   // ---------- what is selected
@@ -488,7 +485,7 @@ export function createMenus(X) {
     const set = new Map();
     const me = X.ctx.threads.state.user?.name || "You";
     set.set(me, { name: me, kind: "person" });
-    for (const t of X.ctx.threads.comments()) for (const m of t.messages) if (m.author?.name) set.set(m.author.name, m.author);
+    for (const t of X.ctx.threads.comments()) for (const m of t.messages) { const a = shown(m.author); if (a?.name) set.set(a.name, a); }
     if (![...set.values()].some((a) => a.kind === "agent")) set.set("Agent", { name: "Agent", kind: "agent" });
     return [...set.values()];
   }
@@ -828,7 +825,7 @@ export function createMenus(X) {
     const c = g.c1 + k;
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const counts = new Map();
-    for (let r = r0; r <= g.r2; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
+    for (let r = r0, last = lastDataRow(G.sheet(), g, r0); r <= last; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
     const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const f = X.mine.seen(t).filters?.[colName(c)] || {};
     const shown = new Set(f.values || values);
@@ -933,7 +930,7 @@ export function createMenus(X) {
     const d = document.createElement("dialog"), still = X.still();
     d.className = "oa-dialog sx-cf";
     d.setAttribute("aria-label", label.replace("…", ""));
-    let fill = PALETTE[4][2];
+    let fill = ruleLook({ kind }).fill;
     d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.</p>
       <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : "Number"}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>
@@ -1061,6 +1058,7 @@ export function createMenus(X) {
       { label: "View", icon: "zoomIn", items: [
         { label: "Show formulas", checked: showFormulas, onSelect: () => { showFormulas = !showFormulas; G.showFormulas = showFormulas; grid.schedule(); } },
         { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
+        ...(H.fullItem ? [H.fullItem] : []),
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },

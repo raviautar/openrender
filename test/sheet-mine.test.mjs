@@ -29,7 +29,7 @@ test("a view's filter and order are of who opens it: the shared filter stays ano
   const m = table([["n", "s", "k"], ["a", "x", 3], ["b", "y", 1], ["c", "x", 2], ["sum", "x", "=SUM(C2:C4)"]]), S = m.sheets.s1, val = (r, c) => S.cells["ABC"[c] + (r + 1)]?.v ?? null, show = (sid, r, c) => ({ value: val(r, c), text: String(val(r, c) ?? "") });
   applySheetOps(m, [{ op: "filter.set", table: "t1", col: "B", values: ["y"] }, { op: "view.add", id: "v1", name: "Xs", table: "t1", filters: [{ col: "B", values: ["x"] }], sort: [{ col: "C" }] }]);
   const view = S.views[0];
-  assert.deepEqual([[...filteredRows(S, "s1", show)], [...filteredRows(S, "s1", show, view)]], [[1, 3, 4], [2]]);
+  assert.deepEqual([[...filteredRows(S, "s1", show)], [...filteredRows(S, "s1", show, view)]], [[1, 3], [2]]);
   assert.deepEqual(viewOrder(S, val, view), [{ table: "t1", at: 1, rows: [2, 3, 1] }]);
   assert.deepEqual(viewOrder(S, val), []);
   assert.throws(() => applySheetOps(m, [{ op: "view.add", name: "xs" }]), /already/);

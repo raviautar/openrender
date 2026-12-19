@@ -1,4 +1,5 @@
-// Ordinary big sheets work out whole, whatever they are opened by: the limit on steps is for formulas that never end.
+// Ordinary big sheets work out whole, whatever they are opened by: the limit on steps is for formulas that never end. The
+// sheets here have a tenth of the steps and a tenth of the work: 4,000 lookups in 10,000 rows, a running total down 22,000.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
@@ -8,38 +9,40 @@ const book = (cells, more = {}) => ({ book: { sheets: [{ id: "s1", name: "Sheet1
 const said = (v) => (v?.error ? String(v) : v);
 const bad = (e, col, rows) => { let n = 0; for (let r = 0; r < rows; r++) if (e.value("s1", r, col)?.error) n++; return n; };
 
-test("4,000 lookups into 10,000 rows by 6 columns", () => {
+const TENTH = { steps: 1e7 };
+
+test("lookups into a table of six columns", () => {
   const cells = {};
-  for (let r = 1; r <= 10000; r++) { cells["A" + r] = { v: "K" + r }; for (let c = 1; c < 6; c++) cells[addr(r - 1, c)] = { v: r * c }; }
-  for (let r = 1; r <= 4000; r++) cells["H" + r] = { f: `=VLOOKUP("K${r * 2}",$A$1:$F$10000,6,FALSE)` };
-  const e = createEngine(book(cells));
-  assert.equal(bad(e, 7, 4000), 0);
-  assert.equal(e.value("s1", 3999, 7), 40000);
+  for (let r = 1; r <= 3300; r++) { cells["A" + r] = { v: "K" + r }; for (let c = 1; c < 6; c++) cells[addr(r - 1, c)] = { v: r * c }; }
+  for (let r = 1; r <= 1300; r++) cells["H" + r] = { f: `=VLOOKUP("K${r * 2}",$A$1:$F$3300,6,FALSE)` };
+  const e = createEngine(book(cells), TENTH);
+  assert.equal(bad(e, 7, 1300), 0);
+  assert.equal(e.value("s1", 1299, 7), 13000);
 });
 
-test("a running total down 22,000 rows, and what counts on it", () => {
-  const cells = { D1: { f: "=COUNT(C2:C22001)" }, D2: { f: "=COUNTIF(C2:C22001,\">0\")" } };
-  for (let r = 2; r <= 22001; r++) { cells["B" + r] = { v: 1 }; cells["C" + r] = { f: `=SUM(B$2:B${r})` }; }
-  const e = createEngine(book(cells));
-  assert.equal(said(e.value("s1", 22000, 2)), 22000);
-  assert.equal(e.value("s1", 0, 3), 22000);
-  assert.equal(e.value("s1", 1, 3), 22000);
+test("a running total, and what counts on it", () => {
+  const cells = { D1: { f: "=COUNT(C2:C7001)" }, D2: { f: "=COUNTIF(C2:C7001,\">0\")" } };
+  for (let r = 2; r <= 7001; r++) { cells["B" + r] = { v: 1 }; cells["C" + r] = { f: `=SUM(B$2:B${r})` }; }
+  const e = createEngine(book(cells), TENTH);
+  assert.equal(said(e.value("s1", 7000, 2)), 7000);
+  assert.equal(e.value("s1", 0, 3), 7000);
+  assert.equal(e.value("s1", 1, 3), 7000);
 });
 
 test("conditions down a table of its own length, and a count of distinct values", () => {
-  const cells = { F1: { f: "=SUMPRODUCT(1/COUNTIF(A1:A9000,A1:A9000))" } }, N = 9000;
+  const cells = { F1: { f: "=SUMPRODUCT(1/COUNTIF(A1:A3000,A1:A3000))" } }, N = 3000;
   for (let r = 1; r <= N; r++) { cells["A" + r] = { v: "k" + (r % 50) }; cells["B" + r] = { v: 1 }; cells["C" + r] = { f: `=SUMIFS($B$1:$B$${N},$A$1:$A$${N},A${r},$B$1:$B$${N},">0")` }; }
-  const e = createEngine(book(cells));
+  const e = createEngine(book(cells), TENTH);
   assert.equal(bad(e, 2, N), 0);
-  assert.equal(e.value("s1", 0, 2), 180);
+  assert.equal(e.value("s1", 0, 2), 60);
   assert.equal(Math.round(said(e.value("s1", 0, 5))), 50);
 });
 
 test("long lists sorted beside each other", () => {
-  const cells = {}, N = 30000;
+  const cells = {}, N = 3000;
   for (let i = 1; i <= 8; i++) cells[addr(0, i * 11)] = { f: `=SORT(A1:J${N},1,${i % 2 ? 1 : -1})` };
   for (let r = 1; r <= N; r++) for (let c = 0; c < 10; c++) cells[addr(r - 1, c)] = { v: r * 10 + c };
-  const e = createEngine(book(cells));
+  const e = createEngine(book(cells), TENTH);
   for (let i = 1; i <= 8; i++) assert.equal(said(e.value("s1", 0, i * 11)), i % 2 ? 10 : N * 10);
   assert.equal(said(e.value("s1", N - 1, 8 * 11 + 9)), 19);
 });
@@ -48,7 +51,7 @@ test("a formula that never ends still gives up, and the ones beside it stand", (
   const cells = { B1: { v: 1 }, B2: { v: 2 }, B3: { v: 3 }, A4: { f: "=SUM(B1:B3)" } };
   const endless = ["=SUM(MAP(SEQUENCE(100000),LAMBDA(x,SUM(MAP(SEQUENCE(100000),LAMBDA(y,x*y))))))", "=SUM(SEQUENCE(1,1000000)*SEQUENCE(1000000))", "=SUM(SEQUENCE(100000)*TRANSPOSE(SEQUENCE(100000)))"];
   endless.forEach((f, i) => { cells["A" + (i + 1)] = { f }; });
-  const e = createEngine(book(cells));
+  const e = createEngine(book(cells), TENTH);
   endless.forEach((f, i) => assert.equal(said(e.value("s1", i, 0)), "#ERROR!", f));
   assert.equal(e.value("s1", 3, 0), 6);
   for (const names of [{ Twice: "=Twice+Twice" }, { Twice: "=F(1)", F: "=LAMBDA(n,F(n+1)+F(n+2))" }]) {

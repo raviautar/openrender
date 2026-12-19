@@ -23,7 +23,10 @@ import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
-import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText } from "./seen.mjs";
+import { readArgs, nearest } from "./args.mjs";
+import { say } from "./say.mjs";
+import { localFile } from "./local-file.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
@@ -39,196 +42,199 @@ const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).j
 
 export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
 export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
+const TYPES = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system", "code"];
 const BOARD_GAP = 80;                         // between boards in a row
 const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 // ---------- schemas
 
-const id = { type: "string", description: "The artifact's id, as list_artifacts or create_artifact gives it." };
+const id = { type: "string" };
 const num = (description) => ({ type: "number", description });
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 
+const px = { type: "number" };
 const boardFields = {
-  html: str("The board file. Either a whole board file (<!doctype html> ... with <script src=\"./support.js\">, <x-dc> and the text/x-dc block), or just the screen's markup, which is wrapped in that skeleton for you. Styles go in <helmet><style>...</style></helmet>."),
-  x: num("Left edge on the canvas, in pixels at 100%. Leave x and y out to place the board 80 px right of the last board on its page."),
-  y: num("Top edge on the canvas, in pixels at 100%."),
-  w: num("Width in pixels: 390 for a phone, 1280 to 1440 for a web page."),
-  h: num("Height in pixels: 844 for a phone, about 800 to 900 for a web page's first screen."),
-  title: str("The name shown above the board. Defaults to the board's name."),
-  page: str("The page id the board sits on (see get_canvas). Defaults to the first page."),
-  interactive: { type: "boolean", description: "True when the board links to other boards (<a href=\"Other.dc.html\">), so Play can walk it as a prototype." },
-  radius: num("Corner radius in pixels (0 by default)."),
+  html: str("The screen's markup (wrapped for you, its styles in <helmet><style>...</style></helmet>), or a whole board file (<!doctype html>, <script src=\"./support.js\">, <x-dc>)."),
+  x: px, y: px,
+  w: num("390 for a phone, 1280 to 1440 for a web page."), h: num("844 for a phone, 800 to 900 for a web page's first screen."),
+  title: str("The name above the board."),
+  page: str("A page id; the first when left out."),
+  interactive: { type: "boolean", description: "It links to other boards, so Play can walk it." },
+  radius: num("Corner radius."),
 };
 
 const noteFields = {
-  page: str("The page id. Defaults to the first page."),
-  x: num("Left edge (or the start point of an arrow or line), in canvas pixels."),
-  y: num("Top edge (or the start point of an arrow or line)."),
-  text: str("sticky and title: the text. In a sticky, lines starting with \"• \" become a bulleted list."),
-  w: num("sticky: width (240 by default). rect, oval, image: width."),
-  h: num("rect, oval, image: height."),
-  src: str("image: a picture file of this artifact, \"assets/<name>.png\" (write_file puts it there)."),
-  alt: str("image: what it shows, for a person who can't see it."),
-  size: num("sticky: text size (16 by default). title: text size (75 by default)."),
-  maxW: num("title: the widest it may get before it wraps."),
-  fill: str(`sticky: one of ${STICKY_FILLS.join(", ")} (yellow by default). rect, oval: one of those names or a CSS colour (light gray by default).`),
-  x2: num("arrow, line: the end point's x (an arrow's head is here)."),
-  y2: num("arrow, line: the end point's y."),
-  from: str("arrow, line: what the start (x, y) sticks to, \"n:<note id>\" or \"b:<board file>\". That end then follows it when it moves or is resized."),
-  to: str("arrow, line: what the end (x2, y2) sticks to, \"n:<note id>\" or \"b:<board file>\"."),
-  d: str("pen: an SVG path, relative to (x, y), e.g. \"M0 0 L120 40 L200 10\"."),
-  color: str("rect, oval: the border colour. pen: the stroke colour. A CSS colour."),
-  width: num("arrow, line, pen, rect, oval: stroke width in pixels."),
+  page: str("A page id; the first when left out."),
+  x: num("Left edge, or where an arrow or line starts."), y: px,
+  text: str("sticky, title; rect, oval: a label in the middle. In a sticky, lines starting with \"• \" are bullets."),
+  w: num("sticky (240), rect, oval, image."), h: num("rect, oval, image."),
+  src: str("image: assets/<name>, put there with write_file."), alt: str("image: what it shows."),
+  size: num("Text size: sticky 16, title 75, label 20."), maxW: num("title: where it wraps."),
+  fill: str(`sticky: ${STICKY_FILLS.join(", ")}. rect, oval: those or a CSS colour.`),
+  x2: num("arrow, line: the end; an arrow's head is here."), y2: px,
+  from: str("arrow, line: what the start sticks to and follows: \"n:<note id>\" or \"b:<board file>\"."), to: str("The same for the end."),
+  d: str("pen: an SVG path from (x, y)."),
+  color: str("pen: the stroke's colour. rect, oval: the border's."), width: num("Stroke width."),
 };
 
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, its folder (list_folders names them), archived when it is, and the link to open it. To find one by what it says, use search_artifacts.",
-    inputSchema: obj({}),
+    description: "The artifacts, the latest changed first: id, type (and a code render's kind), title, last change, folder, whether archived or read-only, link. madeIn is the same for what one agent session made. To find one by what it says: search_artifacts.",
+    inputSchema: obj({
+      type: str("design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code."),
+      folder: str("A folder's id or name."),
+      limit: px,
+    }),
   },
   {
     name: "create_artifact",
-    description: "Make a new artifact and get its id and the link to open it. Give the user the link right away: they watch it in the browser while you build. Types today: design (pages of boards: screens, web pages), whiteboard (stickies, shapes, sections, connectors, drawings; see get_whiteboard and add_items) doc (a document in tabs of Markdown; see get_doc and write_doc), slides (a deck: one HTML file per slide; see get_deck and add_slide) sheet (a spreadsheet: cells with values and formulas the user sees worked out; see get_sheet and set_cells) dashboard (alias data: a page of numbers, charts and tables drawn from datasets, every number showing where it came from; see get_dashboard and edit_dashboard) design-system (a brand's README, tokens across themes, type, spacing, radii, shadows, components with live previews, and assets, that other artifacts use; see get_design_system and write_design_system) and code (a web page, a React component, an SVG, a Mermaid diagram or a file in any language, run live; the kinds html, react, svg and mermaid work as the type too). For code, create_code makes it and writes it in one call.",
+    description: "Make an artifact and get its id and link. Give the user the link right away: they watch it fill. Types: design (artboards on a canvas: screens, web pages), whiteboard, doc (Markdown in tabs), slides (one HTML file each), sheet (cells and formulas), dashboard (numbers, charts and tables over datasets), design-system (a brand's tokens, components and assets, which others can use), code (a web page, React component, SVG, Mermaid diagram or code file; create_code makes and writes it in one call).",
     inputSchema: obj({
-      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid"], description: "design, whiteboard, doc, slides (a deck), sheet (a spreadsheet), dashboard (data is the same), design-system, or code (html, react, svg and mermaid are code of that kind)." },
-      title: str("The title. Optional."),
-      kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "With type code: its kind. A code file when left out." },
-      language: str("With type code: a code file's language, as a name or an extension (python, .py)."),
-      design_system: { type: ["string", "null"], description: "With type design or slides: the id of the design system it uses. Left out, the user's default if they set one; null for none." },
+      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid"], description: "data is dashboard; html, react, svg and mermaid are code of that kind." },
+      title: { type: "string" },
+      kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "code: its kind." },
+      language: str("code: a code file's language (python, .py)."),
+      design_system: { type: ["string", "null"], description: "design, slides: the design system to use. The user's default when left out; null for none." },
     }, ["type"]),
   },
   {
     name: "get_artifact",
-    description: "One artifact's details: type, title, times, pinned, read-only, its files, and how many pages and boards, notes or items it has.",
+    description: "One artifact's type, title, times, files, and how many pages, boards, notes or items it has.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "rename_artifact",
-    description: "Give an artifact a new title. Open pages show it at once.",
-    inputSchema: obj({ id, title: str("The new title.") }, ["id", "title"]),
+    description: "Give an artifact a new title.",
+    inputSchema: obj({ id, title: { type: "string" } }, ["id", "title"]),
   },
   {
     name: "duplicate_artifact",
-    description: "Copy an artifact. The copy is always editable, so this is how to edit a read-only pulled canvas.",
-    inputSchema: obj({ id }, ["id"]),
+    description: "Copy an artifact. The copy can always be edited, also of a read-only one.",
+    inputSchema: obj({ id, title: { type: "string" } }, ["id"]),
   },
   {
     name: "delete_artifact",
-    description: "Move an artifact to the trash folder in the data folder. Only when the user asks for it.",
+    description: "Move an artifact to the trash. Only when the user asks, or for one you made yourself and don't need.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "open_url",
-    description: "The link to an artifact (optionally to one page or one board). With a board and play: true, the link plays that board as the user would (a prototype: its links to other boards open them). With open: true on macOS it also opens it in the default browser.",
+    description: "The link to an artifact, or to one page or board of it.",
     inputSchema: obj({
-      id, page: str("A page id, to link straight to that page."), board: str("A board name, to link straight to that board."),
-      play: { type: "boolean", description: "With board: a link that plays the board full size (#play-<board>), not one that shows it on the canvas." },
-      open: { type: "boolean", description: "macOS: also open the link in the browser." },
+      id, page: { type: "string" }, board: { type: "string" },
+      play: { type: "boolean", description: "With board: the link plays it as a prototype, full size." },
+      open: { type: "boolean", description: "Also open it in the user's browser (macOS)." },
     }, ["id"]),
   },
   {
     name: "list_files",
-    description: "An artifact's files with their sizes. A design is project/canvas.json plus one project/<name>.dc.html per board, and images in assets/.",
+    description: "An artifact's files with their sizes.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "read_file",
-    description: "Read one file of an artifact, e.g. project/canvas.json or project/Home.dc.html, with its base (write_file and update_board take it). Read before you write: the user may have changed it in the meantime.",
-    inputSchema: obj({ id, path: str("The file's path inside the artifact.") }, ["id", "path"]),
+    description: "Read one file of an artifact, with its base. A design: project/canvas.json and project/<name>.dc.html for each board; pictures in assets/. Read before you write: the user may have changed it.",
+    inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "write_file",
-    description: "Write one file of an artifact, whole (made if it is new). To replace a file, read it first (read_file): your write is refused when it changed since, so the user's edits are never lost. Open pages update at once. For boards and notes use add_board, update_board and add_note, not canvas.json by hand; comments have their own tools (reply_to_comment), never a file.",
+    description: "Write a whole file of an artifact, new or over the old one (read it first: the write is refused when it changed since). To change part of one: edit_file. Boards, notes and comments have their own tools.",
     inputSchema: obj({
-      id, path: str("The file's path inside the artifact, e.g. project/Home.dc.html or assets/logo.png."),
-      content: str("The file's content: text, or base64 when encoding is base64."),
-      encoding: { type: "string", enum: ["utf8", "base64"], description: "utf8 (default) or base64 for images and other binary files." },
+      id, path: str("E.g. assets/logo.png."),
+      content: { type: "string" },
+      encoding: { type: "string", enum: ["utf8", "base64"], description: "base64 for pictures and other binary files." },
+      from: str("Instead of content: a picture, font, sound or video on this computer, by its path."),
       base: baseArg("the file", "read_file"),
-    }, ["id", "path", "content"]),
+    }, ["id", "path"]),
+  },
+  {
+    name: "edit_file",
+    description: "Change parts of a text file by find and replace, on the file as it is now, so the user's edits elsewhere in it stay. All or none. For a board (project/Home.dc.html), a slide (project/<file> from get_deck), a deck's project/theme.css, a dashboard's project/files/index.html, a design system's project/README.md.",
+    inputSchema: obj({
+      id, path: { type: "string" },
+      edits: { type: "array", items: obj({ find: str("Exact text from the file, there once unless all."), replace: { type: "string" }, all: { type: "boolean", description: "Every place it is." } }, ["find", "replace"]) },
+    }, ["id", "path", "edits"]),
   },
   {
     name: "get_canvas",
-    description: "A design's canvas.json: its pages, boards (file name -> place, size, title, page) and notes (stickies, titles, arrows, shapes), with versions: how many versions the design keeps (list_versions lists them; it is not part of canvas.json). Read it before changing a design.",
-    inputSchema: obj({ id, page: str("Only the boards and notes on this page id. Optional.") }, ["id"]),
+    description: "A design's canvas: pages, boards (file name -> place, size, title, page), notes, and how many versions it keeps. Read it before changing a design.",
+    inputSchema: obj({ id, page: str("Only what is on this page.") }, ["id"]),
   },
   {
     name: "add_board",
-    description: "Add a board (one screen or web page) to a design: writes its file and its place on the canvas. Leave x and y out to put it 80 px right of the last board on the page. Returns the board's link.",
-    inputSchema: obj({ id, name: str("The board's file name, e.g. Home or Home.dc.html (letters, digits, dot, dash, underscore). Links between boards use it: <a href=\"Home.dc.html\">."), ...boardFields }, ["id", "name", "html", "w", "h"]),
+    description: "Add a board (one screen or web page) to a design. Without x and y it goes 80 px right of the page's last one.",
+    inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields }, ["id", "name", "html", "w", "h"]),
   },
   {
     name: "update_board",
-    description: "Change a board: its markup (html), place, size, title, page, interactive flag or corner radius. Only the fields you give change. html replaces the whole file: read it first (read_file, project/<name>.dc.html), since it is refused when the user changed the board since you read it.",
-    inputSchema: obj({ id, name: str("The board's file name, e.g. Home.dc.html."), ...boardFields, base: baseArg("the board's file", "read_file") }, ["id", "name"]),
+    description: "Change a board: only the fields you give. html replaces the whole file (read it first with read_file; edit_file changes part of one).",
+    inputSchema: obj({ id, name: { type: "string" }, ...boardFields, base: baseArg("the board's file", "read_file") }, ["id", "name"]),
   },
   {
     name: "remove_board",
-    description: "Remove a board from a design: its place on the canvas and its file.",
-    inputSchema: obj({ id, name: str("The board's file name.") }, ["id", "name"]),
+    description: "Remove a board from a design, its file too.",
+    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal because the board changed, when the user still wants it gone: the base read_file prints.") }, ["id", "name"]),
   },
   {
     name: "add_note",
-    description: "Add a note to a design's canvas: a sticky (a coloured note with text), a title (big text above a row of boards), an arrow or line between two points, a rect or oval shape, a pen stroke, or an image (a picture stored in the artifact first: write_file to assets/<name>, then src is that path). Returns the note's id.",
-    inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS, description: "What to add." }, ...noteFields }, ["id", "kind", "x", "y"]),
+    description: "Add a note to a design's canvas: a sticky, a title (big text above a row of boards), an arrow, a line, a shape, a pen stroke or a picture.",
+    inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS }, ...noteFields }, ["id", "kind", "x", "y"]),
   },
   {
     name: "update_note",
-    description: "Change a note: move it, change its text, size, colour or end points. Only the fields you give change; the kind stays.",
-    inputSchema: obj({ id, note: str("The note's id, from add_note or get_canvas."), ...noteFields }, ["id", "note"]),
+    description: "Change a note: only the fields you give, as add_note has them.",
+    inputSchema: obj({ id, note: { type: "string" }, ...Object.fromEntries(Object.entries(noteFields).map(([k, { type }]) => [k, { type }])) }, ["id", "note"]),
   },
   {
     name: "remove_note",
     description: "Remove a note from a design's canvas.",
-    inputSchema: obj({ id, note: str("The note's id.") }, ["id", "note"]),
+    inputSchema: obj({ id, note: { type: "string" } }, ["id", "note"]),
   },
   {
     name: "add_page",
-    description: "Add a page to a design or a whiteboard, at the end of its page list. On a whiteboard, parent makes it a subpage of that page (after its other subpages). Returns the page's id and link.",
-    inputSchema: obj({ id, name: str("The page's name, e.g. Sign-up flow."), parent: str("Whiteboards: the page id this one goes under, as a subpage. Optional.") }, ["id", "name"]),
+    description: "Add a page to a design or a whiteboard, after the others.",
+    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboards: the page it goes under.") }, ["id", "name"]),
   },
   {
     name: "move_page",
-    description: "Move a page of a design or a whiteboard: at is its new place among its siblings (from 0; a whiteboard's subpages move with it). On a whiteboard, parent puts it under another page (null: back to the top level); a page can't go under its own subpage.",
+    description: "Move a page of a design or a whiteboard, with its subpages.",
     inputSchema: obj({
-      id, page: str("The page id."), at: num("The new place among its siblings, from 0. Optional."),
-      parent: { type: ["string", "null"], description: "Whiteboards: the page to put it under, or null for the top level. Optional." },
+      id, page: { type: "string" }, at: num("Its place among its siblings, from 0."),
+      parent: { type: ["string", "null"], description: "Whiteboards: the page to put it under; null for the top level." },
     }, ["id", "page"]),
   },
   {
     name: "rename_page",
-    description: "Give a page of a design or a whiteboard a new name.",
-    inputSchema: obj({ id, page: str("The page id (see get_canvas)."), name: str("The new name.") }, ["id", "page", "name"]),
+    description: "Rename a page of a design or a whiteboard.",
+    inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" } }, ["id", "page", "name"]),
   },
   {
     name: "remove_page",
-    description: "Remove a page from a design or a whiteboard. Refused while the page holds boards, notes or items, unless force is true: then they go too, board files included. Each keeps at least one page. Only when the user asks.",
-    inputSchema: obj({ id, page: str("The page id."), force: { type: "boolean", description: "Also remove what is on the page." } }, ["id", "page"]),
+    description: "Remove a page from a design or a whiteboard. Only when the user asks, or for one you made yourself.",
+    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." } }, ["id", "page"]),
   },
   {
     name: "get_tweaks",
-    description: "A design's tweaks: the controls you defined so the user can try variations on every board (a brand colour, a corner radius, density, dark mode), each with your value, and the values the user turned them to.",
+    description: "A design's tweaks (set_tweaks), with your values and what the user turned them to.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "set_tweaks",
-    description: "Define a design's tweaks; the list you give replaces the old one. Each tweak sets the CSS variable --<var> (var defaults to id) on every board, so a board opts in with var(--accent, #2f6bff). type: color, number (min, max, step, unit), select (options), toggle (sets 1/0 and data-<var>=\"true\"/\"false\" on <html>) or text. The user's values stay unless you change a tweak's type or value. At most 40.",
+    description: "Give the user controls over a design (a brand colour, a radius, density, dark mode): this list replaces the old one. Each sets the CSS variable --<id> on every board, used as var(--accent, #2f6bff); a toggle sets 1 or 0, and data-<id>=\"true\" or \"false\" on <html>. The user's values stay.",
     inputSchema: obj({
       id,
       tweaks: {
         type: "array",
-        description: "The tweaks, in the order the Tweaks tab shows them.",
         items: obj({
-          id: str("A name: letters, digits, dash, underscore; starts with a letter."),
-          label: str("What the Tweaks tab calls it, e.g. Accent."),
+          id: { type: "string" }, label: str("As the user sees it."),
           type: { type: "string", enum: ["color", "number", "select", "toggle", "text"] },
-          value: { description: "Your value: a colour (#2f6bff), a number, one of the options, true/false, or text." },
-          var: str("The CSS variable, without --. Defaults to id. Optional."),
-          min: num("Number: the least. Optional."), max: num("Number: the most. Optional."), step: num("Number: the step. Optional."),
-          unit: str("Number: the unit put after it, e.g. px. Optional."),
-          options: { type: "array", description: "Select: the choices, as strings or {label, value}.", items: {} },
-          description: str("A line shown on hover. Optional."),
+          value: { description: "Where it starts." },
+          var: str("Another name for the variable."),
+          min: px, max: px, step: px, unit: { type: "string" },
+          options: { type: "array", description: "select: texts or {label, value}.", items: {} },
+          description: { type: "string" },
         }, ["id", "type", "value"]),
       },
     }, ["id", "tweaks"]),
@@ -247,18 +253,18 @@ export const TOOLS = [
   ...FILE_TOOLS,
   {
     name: "list_comments",
-    description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, in a doc the quoted words, their tab and section, in a code render the line and its text or the part of the preview), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
-    inputSchema: obj({ id: { ...id, description: "Only this artifact. Optional." }, status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default), resolved or all." } }),
+    description: "Comments the user pinned on artifacts, and chat messages: each with where it sits, its messages, its status (open; answered: your reply was last; resolved) and a link. Read them when the user asks: for each, read where it sits, make the change, then reply_to_comment.",
+    inputSchema: obj({ id: str("Only this artifact; every one when left out."), status: { type: "string", enum: ["open", "resolved", "all"], description: "open when left out: not resolved, and chat not answered yet." } }),
   },
   {
     name: "reply_to_comment",
-    description: "Answer a comment thread or a chat message. Say in one or two plain lines what you changed. resolve: true also resolves the thread, once its change is made.",
-    inputSchema: obj({ id, thread: str("The thread id, from list_comments."), text: str("The reply."), resolve: { type: "boolean", description: "Also resolve the thread." } }, ["id", "thread", "text"]),
+    description: "Answer a comment or a chat message: one or two plain lines on what you changed.",
+    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Also resolve it, once its change is made." } }, ["id", "thread", "text"]),
   },
   {
     name: "resolve_comment",
-    description: "Resolve a comment thread once its change is made.",
-    inputSchema: obj({ id, thread: str("The thread id.") }, ["id", "thread"]),
+    description: "Resolve a comment once its change is made.",
+    inputSchema: obj({ id, thread: { type: "string" } }, ["id", "thread"]),
   },
 ];
 
@@ -277,7 +283,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   client = checkedClient(client);
   const seen = makeSeen();
   const artifactLink = (aid, hash = "") => link(`/a/${enc(aid)}`) + hash;
-  const pretty = (v) => JSON.stringify(v, null, 2);
+  const pretty = say;
 
   async function getArtifact(aid) {
     need(aid, "id");
@@ -292,12 +298,89 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const q = new URLSearchParams({ as: "agent", name: agent() || "Agent", base });
     return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
   }
+  // The edits made on text, in order. Text that is there but for its spaces and line breaks is found too.
+  // Where a text that isn't there nearly is: the place that starts or ends as it does, as it reads now.
+  function nearText(text, find) {
+    const most = (has) => { let lo = 0, hi = find.length; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (has(mid)) lo = mid; else hi = mid - 1; } return lo; };
+    const head = most((n) => text.includes(find.slice(0, n))), tail = most((n) => text.includes(find.slice(find.length - n)));
+    if (Math.max(head, tail) < 8) return "";
+    const long = Math.min(240, find.length + 40);
+    const at = head >= tail ? text.indexOf(find.slice(0, head)) : Math.max(0, text.indexOf(find.slice(find.length - tail)) + tail - long);
+    return text.slice(at, at + long).trim();
+  }
+  function spotsOf(text, find) {
+    const out = [];
+    for (let i = text.indexOf(find); i >= 0; i = text.indexOf(find, i + find.length)) out.push([i, i + find.length]);
+    return out;
+  }
+  // The same but for spaces and line breaks, whose number doesn't count: the one place or wording that is there. Spaces
+  // at the ends of find count too, or it could be found inside a word; when the file has none there, both go.
+  function looseSpots(text, find, replace) {
+    const at = [];
+    let flat = "";
+    for (let i = 0; i < text.length; i++) {
+      const gap = /\s/.test(text[i]);
+      if (gap && flat.endsWith(" ")) continue;
+      flat += gap ? " " : text[i]; at.push(i);
+    }
+    const end = (k) => (k < at.length ? at[k] : text.length);
+    const look = (w) => spotsOf(flat, w).map(([a, b]) => [at[a], end(b)]);
+    let want = find.replace(/\s+/g, " "), spots = look(want);
+    if (!spots.length && want !== want.trim()) {
+      want = want.trim(); replace = replace.trim();
+      const word = (c) => c != null && /[\p{L}\p{N}_-]/u.test(c);
+      spots = look(want).filter(([a, b]) => !(word(want[0]) && word(text[a - 1])) && !(word(want.at(-1)) && word(text[b])));
+    }
+    // A run of spaces after the last word stays with what follows.
+    if (!/\s$/.test(want)) spots = spots.map(([a, b]) => { while (b > a && /\s/.test(text[b - 1])) b--; return [a, b]; });
+    const texts = new Set(spots.map(([a, b]) => text.slice(a, b)));
+    return { spots: texts.size > 1 ? [] : spots, replace };
+  }
+  function replaceIn(text, edits, path, since = "") {
+    let places = 0;
+    edits.forEach((e, i) => {
+      const at = edits.length > 1 ? `edit ${i + 1}: ` : "";
+      if (typeof e?.find !== "string" || !e.find.trim()) throw new ToolError(`${at}find is needed: the exact text to replace`);
+      if (typeof e.replace !== "string") throw new ToolError(`${at}replace is needed: the new text ("" removes it)`);
+      let spots = spotsOf(text, e.find), replace = e.replace;
+      if (!spots.length) { const l = looseSpots(text, e.find, replace); spots = l.spots; replace = l.replace; }
+      const n = spots.length, said = JSON.stringify(e.find.length > 120 ? e.find.slice(0, 119) + "…" : e.find);
+      const near = n ? "" : nearText(text, e.find.trim());
+      if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. ${since}${near ? `The nearest there is ${JSON.stringify(near)}.` : "Read it with read_file"} ${near ? "Copy" : "and copy"} the text exactly.`);
+      if (n > 1 && !e.all) throw new ToolError(`Nothing was changed. ${at}${said} is in ${path} ${n} times: give more of the text around it, or all: true for every place.`);
+      places += n;
+      // A file whose lines end in CRLF keeps them.
+      if (/\r\n/.test(text) && !/[^\r]\n/.test(text)) replace = replace.replace(/\r?\n/g, "\r\n");
+      let out = "", from = 0;
+      for (const [a, b] of spots) { out += text.slice(from, a) + replace; from = b; }
+      text = out + text.slice(from);
+    });
+    return { text, places };
+  }
   // A file's bytes, or null when there is none.
   async function readBytes(aid, p) {
     try { return await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}`, null, { raw: true }); } catch (e) {
       if (/^no file /.test(e.message)) return null;
       throw e;
     }
+  }
+  // A page written as a loose file is in the design's folder and nowhere the user sees it.
+  async function unshown(aid, path) {
+    if (!/\.html?$/i.test(path)) return {};
+    const a = await getArtifact(aid);
+    if (a.type === "slides") {
+      const { deck } = await client.call("GET", `/api/artifacts/${enc(aid)}/deck`);
+      return deck.slides.some((x) => `project/${x.file}` === path) ? {} : { note: "Nobody sees this file: it isn't a slide. add_slide {html} makes one." };
+    }
+    if (a.type !== "design") return {};
+    const { c, dir } = await loadCanvas(aid, { write: false });
+    return Object.keys(c.boards).some((f) => dir + f === path) ? {} : { note: "The user doesn't see this file: it isn't a board on the canvas. add_board {name, w, h, html} puts a screen or a page there." };
+  }
+  // A path that isn't there, with the one that was probably meant.
+  async function noFile(aid, p) {
+    const all = (await client.call("GET", `/api/artifacts/${enc(aid)}/files`).catch(() => [])).map((f) => f.path ?? f), name = String(p).split("/").pop();
+    const same = all.filter((f) => f.split("/").pop() === name), near = same.length === 1 ? same[0] : same.length ? null : nearest(p, all);
+    return `no file ${p} in ${aid}${same.length > 1 ? `; there are ${same.slice(0, 5).join(", ")}` : near ? `; did you mean ${near}?` : "; list_files shows its files"}`;
   }
 
   // A design's canvas, for changing: refuses read-only canvases and other types with a plain message.
@@ -392,7 +475,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const k of ["from", "to"]) if (args[k] != null) n[k] = String(args[k]);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "rect" || kind === "oval") {
-      set("w", args.w); set("h", args.h); set("fill", args.fill);
+      set("w", args.w); set("h", args.h); set("fill", args.fill); set("text", args.text); set("size", args.size);
       if (args.color != null) css().stroke = String(args.color);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "image") {
@@ -415,12 +498,25 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);
   const handlers = {
-    async list_artifacts() {
-      const list = await client.call("GET", "/api/artifacts");
+    async list_artifacts({ type, folder, limit } = {}) {
+      let list = await client.call("GET", "/api/artifacts");
+      const all = list.length;
+      if (type) {
+        const want = { dashboard: "data", deck: "slides", slide: "slides", spreadsheet: "sheet", document: "doc" }[String(type).toLowerCase()] || String(type).toLowerCase().replace(/[\s_]+/g, "-");
+        if (!TYPES.includes(want)) throw new ToolError(`no type ${JSON.stringify(type)}; the types are ${TYPES.join(", ")}`);
+        list = list.filter((a) => a.type === want);
+      }
+      if (folder) {
+        const f = (await client.call("GET", "/api/folders")).find((x) => x.id === folder || x.name.toLowerCase() === String(folder).toLowerCase());
+        if (!f) throw new ToolError(`no folder ${JSON.stringify(folder)}; list_folders lists them`);
+        list = list.filter((a) => a.folder === f.id);
+      }
+      if (limit > 0 && list.length > limit) list = [...list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, limit);
+      if (!list.length) return all ? `None of the ${all} artifacts here are that.` : "No artifacts yet: create_artifact makes one.";
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
-        ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
+        ...(a.session ? { madeIn: a.session } : {}), ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },
@@ -488,9 +584,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty({ id: a.id, title: a.title, url: artifactLink(a.id) });
     },
 
-    async duplicate_artifact({ id: aid }) {
+    async duplicate_artifact({ id: aid, title }) {
       need(aid, "id");
-      const a = await client.call("POST", `/api/artifacts/${enc(aid)}/duplicate`);
+      let a = await client.call("POST", `/api/artifacts/${enc(aid)}/duplicate`);
+      if (title) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { title });
       return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id) });
     },
 
@@ -523,18 +620,29 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async read_file({ id: aid, path }) {
       need(aid, "id"); need(path, "path");
-      const buf = await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(path)}`, null, { raw: true });
+      let buf = await readBytes(aid, path);
+      // a design system's files are named without project/ everywhere else
+      if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`); if (buf != null) path = `project/${path}`; }
+      if (buf == null) throw new ToolError(await noFile(aid, path));
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
       // Text that isn't UTF-8 would come back changed: as bytes, like a picture.
-      if (buf.includes(0) || !isUtf8(buf)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      if (buf.includes(0) || !isUtf8(buf)) {
+        // A picture is shown, not spelled out: its bytes as text would fill a chat and say nothing.
+        // (By its first bytes: one that isn't what its name says would make the chat refuse the whole answer.)
+        const kind = buf.length < 64 ? null : buf.readUInt32BE(0) === 0x89504e47 ? "png" : buf.readUInt16BE(0) === 0xffd8 ? "jpeg" : /^GIF8/.test(buf.toString("latin1", 0, 4)) ? "gif" : /^RIFF....WEBP/s.test(buf.toString("latin1", 0, 12)) ? "webp" : null;
+        if (kind && buf.length <= 4 << 20) return { content: [{ type: "image", data: buf.toString("base64"), mimeType: `image/${kind}` }, { type: "text", text: `(a picture, ${buf.length} bytes)` }, { type: "text", text: note }] };
+        if (buf.length > 64 << 10) return { text: `(binary, ${buf.length} bytes: too much to read here; export_artifact saves the whole artifact as files)`, note };
+        return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      }
       return { text: buf.toString("utf8"), note };
     },
 
-    async write_file({ id: aid, path, content, encoding = "utf8", base }) {
+    async write_file({ id: aid, path, content, encoding = "utf8", from: local, base }) {
       need(aid, "id"); need(path, "path");
-      if (typeof content !== "string") throw new ToolError("content must be text");
+      if (local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
+      if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const body = local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       if (from == null) {
@@ -548,7 +656,31 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         throw e;
       }
       const { hash, ...rest } = r;
-      return pretty({ ...rest, base: seen.wrote(aid, path, contentHash(body)), url: artifactLink(aid) });
+      return pretty({ ...rest, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
+    },
+
+    async edit_file({ id: aid, path, edits }) {
+      need(aid, "id"); need(path, "path");
+      if (!Array.isArray(edits) || !edits.length) throw new ToolError('edits is a list with at least one edit, e.g. [{"find": "old words", "replace": "new words"}]');
+      const a = await getArtifact(aid);
+      if (a.type === "doc" && /\.md$/.test(path)) throw new ToolError("a doc's text is changed with edit_doc");
+      if (a.type === "code") throw new ToolError("a code render is changed with edit_code");
+      if (a.type === "design-system" && !path.startsWith("project/")) path = `project/${path}`;
+      for (let tries = 0; ; tries++) {
+        const cur = await readBytes(aid, path);
+        if (cur == null) throw new ToolError(await noFile(aid, path));
+        if (cur.includes(0) || !isUtf8(cur)) throw new ToolError(`${path} isn't text; write_file replaces it`);
+        const read = seen.get(aid, path), changed = read != null && read !== contentHash(cur);
+        const was = cur.toString("utf8"), { text: now, places } = replaceIn(was, edits, path, changed ? "Somebody changed the file after you read it (list_changes says which agent, if it was one). " : ""), body = Buffer.from(now, "utf8");
+        if (now === was) return pretty({ path, changed: 0, note: "it says that already" });
+        try { await writeBytes(aid, path, body, contentHash(cur)); } catch (e) {
+          if (isStale(e) && tries < 4) continue;       // the user wrote in between: the edits go on what it says now
+          throw e;
+        }
+        seen.advance(aid, path, contentHash(cur), contentHash(body));
+        const board = a.type === "design" && /([^/]+\.dc\.html)$/.exec(path)?.[1];
+        return pretty({ path, changed: places, base: contentHash(body), url: artifactLink(aid, board ? `#artboard-${enc(board)}` : "") });
+      }
     },
 
     async get_canvas({ id: aid, page }) {
@@ -571,7 +703,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a, dir } = await loadCanvas(args.id);
       // "HOME" is "Home" on a Mac's disk, and a file nobody placed on the canvas may be there too.
       const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
-      if (same) throw new ToolError(`board ${same} is already there; use update_board to change it`);
+      if (same) throw new ToolError(`board ${same} is already there. If you made it, update_board or edit_file changes it; if not (you weren't told of it, or another agent just added it), it is somebody's: look at it first, or give yours another name`);
       if ((await readBytes(args.id, dir + file))?.length) throw new ToolError(`${dir + file} is already there, though not on the canvas; read it with read_file, or pick another name`);
       const page = pageFor(c, args.page);
       const spot = freeSpot(c, page);
@@ -580,7 +712,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const html = boardHtml(args.html, b.w, b.h);
       await ops(a.id, [{ op: "board.add", file, entry: b, html }]);
       seen.wrote(a.id, dir + file, contentHash(html));
-      return pretty({ board: file, ...b, url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
+      return pretty({ board: file, ...b, base: contentHash(Buffer.from(html, "utf8")), url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
     },
 
     async update_board(args) {
@@ -616,9 +748,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async remove_board(args) {
       const file = boardFile(args.name);
-      const { c, a } = await loadCanvas(args.id);
+      const { c, dir, a } = await loadCanvas(args.id);
       if (!c.boards[file]) throw new ToolError(`no board ${file}`);
-      await ops(a.id, [{ op: "board.remove", file }]);
+      const base = args.base ?? seen.get(a.id, dir + file);
+      try { await ops(a.id, [{ op: "board.remove", file, ...(base != null ? { base } : {}) }]); } catch (e) {
+        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. Read it with read_file, ask whether it can still go, then call remove_board with the base that read prints.`);
+        throw e;
+      }
       return `Removed ${file}.`;
     },
 
@@ -712,7 +848,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, platform, ToolError }).handlers);
-  Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
@@ -746,7 +882,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty({
         tweaks: t.tweaks.map((x) => `${x.id} (${x.type}) -> var(--${x.var})`),
         ...(kept.length ? { user_values_kept: t.values } : {}),
-        note: "Boards pick a tweak up with var(--name, fallback); toggles and selects also set data-name on <html>.",
+        note: `Boards pick a tweak up with var(--name, fallback); toggles and selects also set data-name on <html>.${t.tweaks.some((x) => x.var === "theme" && x.type === "select") ? " theme switches the themes of the design system the design uses, with nothing in the boards." : ""} look_at with tweaks shows a board at another value.`,
       });
     },
 
@@ -754,7 +890,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const q = new URLSearchParams({ status, as: "agent" });
       if (aid) q.set("id", aid);
       const list = await client.call("GET", `/api/comments?${q}`);
-      return pretty(list.map(withLink));
+      // Two agents on the same comments do everything twice, or over each other.
+      const me = as().name, busy = [];
+      for (const a of [...new Set(list.map((t) => t.artifact?.id ?? t.artifact).filter(Boolean))].slice(0, 6)) {
+        const c = (await client.call("GET", `/api/artifacts/${enc(a)}/agent`).catch(() => null))?.changes?.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && Date.now() - Date.parse(x.at) < 3 * 60000);
+        if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${Math.max(1, Math.round((Date.now() - Date.parse(c.at)) / 1000))} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
+      }
+      return busy.length ? { text: pretty(list.map(withLink)), note: busy.join("\n") } : pretty(list.map(withLink));
     },
 
     async reply_to_comment({ id: aid, thread, text, resolve }) {
@@ -773,18 +915,33 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   // What a tool answers, as MCP content: its text, and for a read also the base of what it read, in a part of its own
   // so the text stays exactly what is in the file.
+  const byName = new Map(TOOLS.map((t) => [t.name, t]));
   async function run(name, args = {}) {
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    const r = await seen.call(() => h(args));
+    const given = readArgs(byName.get(name), args, ToolError);
+    const r = await seen.call(() => h(given));
+    if (r?.content) return r.content;
     return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
   }
   // The first part alone, as text.
-  const call = async (name, args) => (await run(name, args))[0].text;
+  const call = async (name, args) => (await run(name, args)).find((c) => c.type === "text").text;
 
-  return { list: TOOLS, call, run, has };
+  return { list: platform === "hosted" ? HOSTED : LIST, call, run, has };
 }
+
+// The tools as a client gets them, in as few words: an argument a tool doesn't have is taken as meant or refused by
+// readArgs, so the schemas don't each say that there are no others.
+const lean = (s) => {
+  if (Array.isArray(s)) return s.map(lean);
+  if (!s || typeof s !== "object") return s;
+  return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
+};
+const LIST = TOOLS.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) }));
+// Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
+// And there are no files of the person's computer to take.
+const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; return t; });
 
 // ---------- board files
 

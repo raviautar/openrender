@@ -1442,6 +1442,18 @@
   }
   let pins = [];
 
+  // Whether somebody is filling something in: words typed in a field a moment ago, or a form begun and not sent. The page
+  // asks before it loads the sources again by itself.
+  const FIELD = "input:not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]), textarea";
+  let typedAt = 0;
+  document.addEventListener("input", () => { typedAt = Date.now(); }, true);
+  function beingFilled() {
+    const a = document.activeElement;
+    if (Date.now() - typedAt < 60000 && a && a.matches && a.matches(`${FIELD}, [contenteditable]`)) return true;
+    return Array.from(document.querySelectorAll("form")).some((form) => Array.from(form.querySelectorAll(FIELD)).some((x) =>
+      (x.type === "checkbox" || x.type === "radio" ? x.checked !== x.defaultChecked : String(x.value || "") !== String(x.defaultValue || ""))));
+  }
+
   // ---------------------------------------------------------------- messages from the app page
 
   window.addEventListener("message", (e) => {
@@ -1466,6 +1478,7 @@
       case "embed": embed(m.part); break;
       case "rpc": { const r = rpcs.get(m.id); if (r) { rpcs.delete(m.id); m.ok ? r.resolve(m.result || {}) : r.reject(new Error(m.error || "not saved")); } break; }
       case "save": saveNow(); post({ t: "saved" }); break;
+      case "busy": post({ t: "busy", on: beingFilled() }); break;
       case "report": lastReport = ""; settleSoon(); break;
       case "find": {
         const q = String(m.q || "").toLowerCase(), list = [];

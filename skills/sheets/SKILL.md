@@ -9,7 +9,7 @@ A sheet is a workbook of tabs, each a grid of cells with formulas the server wor
 
 ## The loop
 
-Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types.
+Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.
 
 ## Writing cells
 
@@ -18,7 +18,7 @@ Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells
 - A string that starts with `=` is a formula: `"=SUM(B2:B9)"`, `"=B2*C2"`, `"=VLOOKUP(A2,Prices!A:B,2,FALSE)"`.
 - Other text is read as the user would type it: `"12%"` is 0.12 shown as a percent, `"$1,200"` a currency, `"1,200"` a number with a thousands separator, `"2026-12-10"` a date, `"TRUE"` a boolean. `raw: true` keeps text as text.
 - Numbers and `true` or `false` stay what they are; `null` clears a cell.
-- The answer shows what the cells now show. An error like `#NAME?` or `#REF!` means the formula needs fixing.
+- The answer shows the cells as they are now, and any cell elsewhere your write gave an error. Fix those before you go on.
 
 Prefer formulas over numbers you worked out yourself: a total is `=SUM(B2:B9)`, not 1,240, so it stays right when the user changes a value.
 
@@ -42,7 +42,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 
 `format_cells {id, range, ...}` on a range like `A1:D1`, `B:B` or `2:2`:
 
-- `fmt`: `0.00`, `#,##0`, `0%`, `0.0%`, `$#,##0.00`, `yyyy-mm-dd`, `mmm d, yyyy`, `h:mm AM/PM`, `@` (plain text) or `General`.
+- `fmt`: `0.00`, `#,##0`, `0%`, `0.0%`, `$#,##0.00`, `€#,##0`, `yyyy-mm-dd`, `mmm d, yyyy`, `h:mm AM/PM`, `@` (plain text) or `General`.
 - `bold`, `italic`, `underline`, `strike`, `color`, `fill`, `align` (left, center, right), `valign`, `wrap` (wrap, overflow, clip), `size` (points; 10 is the default).
 - `borders` (all, outer, inner, top, bottom, left, right, none) with `borderColor` and `borderStyle`.
 - `type`: `checkbox`, `dropdown` (with `options`, as text or `{label, color}`), `date` or `person`; `null` takes the type off.
@@ -64,13 +64,13 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `cells.copy` | `from`, `to`, `fromSheet?`, `cut?`: formulas move with the block; after a cut, references to the cut cells follow them |
 | `cells.replace` | `find`, `replace`, `all?: true` (every tab), `range?`, `matchCase?`, `whole?` (only cells that are all of it), `in?`: values, formulas or both. Answers how many it changed; a formula that would break stays and is listed in `kept`. |
 | `sheet.add`, `sheet.rename`, `sheet.move`, `sheet.duplicate`, `sheet.hide`, `sheet.protect`, `sheet.delete` | `name`, `sheet`, `to`, `hidden`, `on` |
-| `freeze` | `rows?`, `cols?` |
+| `freeze` | `rows?`, `cols?`. A long title in a frozen column is cut at its edge: freeze only rows, or wrap it. |
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`. Last rows that add up the rows above (a total) stay at the bottom. |
 | `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`; `query` shows rows holding a text |
 | `view.add`, `view.update`, `view.remove`, `view.apply` | `name`, `table?`, `filters?: [{col, values or test, value?}]`, `sort?: [{col, desc?}]`, `query?`; `view` (id or name) for the others |
-| `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`; `chart` for the others |
+| `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`; `chart` for the others |
 | `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
 | `pivot.update` | `sheet`, `at?` (A1), and any of `from`, `rows`, `cols`, `values`, `filters`; what is left out stays |
 | `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"`, or a formula |
@@ -78,9 +78,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `protect.range` | `range`, `on` |
 | `book.update` | `locale?` (en-US, en-GB, nl-NL, de-DE or fr-FR), `timeZone?` (like Europe/Amsterdam; TODAY and NOW follow it) |
 
-The full list with every field is at the top of `viewer/sheet-ops.js`.
-
-A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`).
+A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` holds the names and labels too, may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`). Series in rows work as well: the header row and the rows you want (`A3:M3,A7:M7,A12:M12`). The answer says what the chart plots; check that it's what you meant.
 
 ## For everyone, or a view
 
@@ -101,15 +99,11 @@ The user can filter and sort just for themselves too. You don't see that, and it
 
 ## Pivot tables
 
-A pivot table sums up data by the values in one or two of its columns. It is one formula in its top-left cell that spills, so it follows its data:
+`pivot.add` sums up data by one or two of its columns, on a sheet of its own; it finds fields by header text or column letter. Change it with `pivot.update`. It is one `=PIVOT(...)` formula that spills from its top-left cell and follows its data; `get_sheet` on its sheet lists it under "Pivot tables". With a column field only the first value shows. In Excel it goes out as its values.
 
-```
-=PIVOT(colField, "rows", Sheet1!$A$1:$A$9, "sum", Sheet1!$C$1:$C$9, ...)
-```
+## Make it read well
 
-The first argument is the column field's range, or empty. Then pairs of a kind and a range, header row included: `"rows"` (a row field; several nest in order), `"sum"`, `"count"`, `"counta"`, `"countunique"`, `"average"`, `"min"`, `"max"`, `"percent"` (of the total) for values, and `"filter"`. After a field come its settings as pairs: `"order","desc"` and `"heading","text"` on a row field, `"sort","asc"|"desc"` and `"heading"` on a value, `"keep",{"Run","Swim"}` or `"match",">=2"` on a filter. The result has a header row ("Sum of km"), a bold Total row, then one row per value with blanks where nothing falls. With a column field, only the first value shows.
-
-Build one with `pivot.add` rather than typing the formula: it finds fields by header text (or column letter), checks them, and puts the pivot on its own sheet. Change it with `pivot.update`. `get_sheet` on that sheet lists each pivot under "Pivot tables" with where it sits, what it spills over, its data, fields and formula. In Excel a pivot goes out as its values; a file with a PIVOT formula opens as a working pivot.
+A header row that stands out (bold, a light fill), frozen when there's much below it; totals bold with a line above; one number format per column, with its unit; inputs apart from what is worked out from them. A chart goes beside or under its data, never over it. Then `look_at {id, sheet}`: text cut off at a column's edge, a chart on top of cells, a legend nobody can read. Fix what you see.
 
 ## Into a dashboard
 
@@ -118,6 +112,5 @@ Build one with `pivot.add` rather than typing the formula: it finds fields by he
 ## Good to know
 
 - A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill. A comment goes along when its row or column moves or is sorted. `gone: true` means its row or column was deleted.
-- The user exports to Excel (every tab and every row, with formulas, charts and groups) and CSV (one tab: every row, or the rows of a view), and imports both. `export_artifact {format: "csv", sheet, view}` does the same; the view's name is in the file's.
-- HTTP with no MCP tool: `GET /api/artifacts/<id>/sheet/values?sheet=&range=&formulas=1&formats=1&view=`, `GET /api/artifacts/<id>/sheet/export?format=xlsx|csv&sheet=&view=`, and `POST /api/artifacts/<id>/sheet/import?format=csv|xlsx&sheet=&name=` with the file as the body.
+- `export_artifact` saves it as Excel (every tab, formulas, charts, tables, drop-downs and conditional colours; the answer lists what Excel can't hold) or CSV (one tab: `sheet`; only the rows of a saved view: `view`, whose name is in the file's).
 - On disk a sheet is `project/sheet.json` (tabs, locale, time zone, named ranges) and one `project/sheets/<id>.json` per tab, one cell per line.

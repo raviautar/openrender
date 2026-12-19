@@ -43,6 +43,11 @@ function mcp(env) {
       assert.equal(r.isError, false, `${name}: ${r.text}`);
       try { return JSON.parse(r.text); } catch { return r.text; }
     },
+    async err(name, args) {
+      const r = await this.tool(name, args);
+      assert.equal(r.isError, true, `${name}: ${r.text}`);
+      return r.text;
+    },
     end() { p.stdin.end(); return exited; },
   };
 }
@@ -100,7 +105,7 @@ test("format_cells and edit_sheet: formats, a table, a sort, a chart, a frozen r
   assert.match(got, /Tables: .*Runs.*A1:B4/);
   assert.match(got, /Charts: .* line of A1:B4 “Distance”/);
   assert.match(got, /Frozen: 1 row/);
-  assert.match(got, /A1 .*"b":true/);
+  assert.match(got, /A1:B1 .*"b":true/);
 });
 
 test("a bad op list changes nothing and says why", async () => {
@@ -250,17 +255,26 @@ test("an agent fills a range from a file, refreshes it, is told what it would wr
   fs.rmSync(dir, { recursive: true });
 });
 
-test("an agent that writes after someone moved the rows it read is told so, and only then", async () => {
+test("an agent's write after someone moved the rows it read is refused before anything is written, and only then", async () => {
   const a = await C.ok("create_artifact", { type: "sheet", title: "Moved" });
+  const rows = async () => (await api("GET", `/api/artifacts/${a.id}/sheet/values`)).data.rows;
   await C.ok("set_cells", { id: a.id, at: "A1", values: [["Tea"], ["Milk"]] });
-  await C.ok("get_sheet", { id: a.id });
+  const base = /^base: (\S+)$/m.exec(await C.ok("get_sheet", { id: a.id }))[1];
   await C.ok("edit_sheet", { id: a.id, ops: [{ op: "rows.insert", at: 1 }] });
-  assert.doesNotMatch(await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] }), /may not be the ones/, "its own");
+  await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] });      // its own
   await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "C1", values: [["x"]] }], client: "page" });
-  assert.doesNotMatch(await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] }), /may not be the ones/, "a cell written moves nothing");
+  await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] });      // a cell written moves nothing
   await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "rows.insert", at: 2, count: 2 }], client: "page" });
-  assert.match(await C.ok("set_cells", { id: a.id, at: "B3", values: [[4]] }), /may not be the ones you meant/);
-  assert.match((await C.ok("edit_sheet", { id: a.id, ops: [{ op: "cells.clear", range: "B3" }] })).note, /Read it with get_sheet/);
+  const was = await rows();
+  assert.match(await C.err("set_cells", { id: a.id, at: "B3", values: [[4]] }), /^Nothing was written: rows or columns .* since you read it.* get_sheet/);
+  assert.match(await C.err("edit_sheet", { id: a.id, ops: [{ op: "cells.clear", range: "B2:B9" }] }), /Nothing was written/);
+  assert.match(await C.err("format_cells", { id: a.id, range: "B3", bold: true }), /Nothing was written/);
+  assert.deepEqual(await rows(), was);
+  await C.ok("edit_sheet", { id: a.id, ops: [{ op: "sheet.add", name: "More" }] });      // names no cell
   await C.ok("get_sheet", { id: a.id });
-  assert.doesNotMatch(await C.ok("set_cells", { id: a.id, at: "B5", values: [[4]] }), /may not be the ones/);
+  const w = await C.ok("set_cells", { id: a.id, at: "B5", values: [[4]] });
+  // Given a base, that one counts: each of an agent's requests stands alone on the hosted site.
+  assert.match(await C.err("set_cells", { id: a.id, at: "B5", values: [[5]], base }), /Nothing was written/);
+  await C.ok("set_cells", { id: a.id, at: "B5", values: [[5]], base: /^base: (\S+)$/m.exec(w)[1] });
+  assert.match(await C.err("set_cells", { id: a.id, at: "B5", values: [[5]], base: "x" }), /base is what get_sheet printed/);
 });
