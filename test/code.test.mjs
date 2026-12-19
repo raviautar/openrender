@@ -116,6 +116,10 @@ test("a component compiles with its libraries, or says what is wrong and where",
     assert.equal(await put("type P = { a: string };\nexport default function X({ a }: P) { return <i>{a as string}</i>; }"), undefined, "types in a .jsx file");
     const bad = await put("export default function X() {\n  return <p>{</p>;\n}");
     assert.equal(bad.line, 2); assert.equal(bad.kind, "compile");
+    const open = await put("export default function X() {\n  return <div>\n    <p>hi\n  </div>;\n}");
+    assert.match(open.message, /<p> on line 3 is closed by <\/div>/); assert.equal(open.line, 4);
+    assert.match((await put("export default () => <b>x</i>;")).message, /<b> on line 1 is closed by <\/i>/);
+    assert.equal(await put("export default () => <><b title={<i/>}>{1 < 2 ? \"<u>\" : <br />}</b></>;"), undefined, "tags that match, and words that look like tags");
     const lib = await put(`import z from "zod";\nexport default () => null;`);
     assert.match(lib.message, /"zod" isn't included.*recharts/); assert.equal(lib.line, 1);
     assert.match((await put(`import x from "./other";\nexport default () => x;`)).message, /one file/);

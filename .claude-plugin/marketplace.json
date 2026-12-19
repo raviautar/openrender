@@ -10,7 +10,7 @@
     {
       "name": "openrender",
       "source": "./",
-      "description": "A free, open-source alternative to Claude Artifacts. Your designs, whiteboards, docs, slides, sheets, dashboards and design systems live on your machine; your agent builds them while you watch in the browser.",
+      "description": "A free, open-source alternative to Claude Artifacts. Your designs, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, diagrams and code live on your machine; your agent builds them while you watch in the browser.",
       "version": "0.16.0",
       "author": {
         "name": "OpenRender"

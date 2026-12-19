@@ -308,18 +308,17 @@ export async function startCode(A, ctx = {}) {
       if (S.view === "preview" && !bare) { note.hidden = false; note.innerHTML = `<span>The render is still starting.</span><button type="button" class="btn small" data-k="stop">Stop it</button>`; }
     }, SLOW_MS);
     el.src = `/a/${enc(A.id)}/run/?${new URLSearchParams({ h: S.c.hash, ...(version ? { v: version } : {}), ...(bare ? { card: 1 } : {}), ...(dark() && kind() === "mermaid" ? { theme: "dark" } : {}), ...(again ? { r: Date.now() } : {}) })}`;
-    pv.append(el);
-    if (K1().runs) bridge(f);
+    if (K1().runs && !bare) bridge(f).finally(() => { if (S.next === f) pv.append(el); }); else pv.append(el);
     showProblem();
   }
-  // The runtime bridge (viewer/render-host.js): Claude, storage, files and connectors for the render. Without it, or
-  // when it fails, the render runs on its own.
+  // The runtime bridge (viewer/render-host.js): Claude, storage, files and connectors for the render, listening before
+  // its first line runs. Without it, or when it fails, the render runs on its own.
+  let hostModule = null;
   async function bridge(f) {
-    if (bare) return;
+    if (window.top !== window) return;
     try {
-      const { attachRuntime } = await import("/viewer/render-host.js");
-      if (S.next !== f && S.frame !== f) return;
-      f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, kind: kind(), readOnly: ro(), version, toast, confirmDialog });
+      const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
+      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title });
     } catch {}
   }
   function show(f) {
@@ -345,6 +344,7 @@ export async function startCode(A, ctx = {}) {
         if (!S.conflict && !S.stopped) note.hidden = true;
         mem.set(null);
         show(f);
+        toAnchor();
         setTimeout(() => { if (S.frame === f) report(); }, bare ? 30 : 700);
         return;
       case "error": {
@@ -377,13 +377,21 @@ export async function startCode(A, ctx = {}) {
       f.el.contentWindow?.postMessage({ or: 1, ch: "frame", type, id, ...more }, "*");
     });
   }
+  // A link to one spot of the page: /a/<id>#prices goes to the element with that id.
+  const OURS = /^(chat$|comment-|(view|page)\b|preview$|code$|changes$)/;
+  function toAnchor() {
+    let h = location.hash.slice(1);
+    try { h = decodeURIComponent(h); } catch {}
+    if (h && !OURS.test(h) && K1().runs) tell("anchor", { name: h.slice(0, 200) });
+  }
+  if (!bare) addEventListener("hashchange", toAnchor);
   const tell = (type, more) => S.frame?.el.contentWindow?.postMessage({ or: 1, ch: "frame", type, ...more }, "*");
 
   // One question at a time, and a render that was told no three times stops asking.
   async function permit(q) {
     if (bare || S.asking || S.refused >= 3 || S.view !== "preview") return false;
     S.asking = true;
-    try { const yes = await confirmDialog(q); if (!yes) S.refused++; return yes; } finally { S.asking = false; }
+    try { const yes = await confirmDialog({ ...q, careful: true }); if (!yes) S.refused++; return yes; } finally { S.asking = false; }
   }
   async function openLink(v) {
     let u;
@@ -634,7 +642,7 @@ export async function startCode(A, ctx = {}) {
   }
 
   return {
-    onChange, refresh, moreMenu, exportItems, commentHost: () => host, find,
+    onChange, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
     closePanels() {}, refocus() {},
     view: () => S.view,
     history: { get canUndo() { return !!S.ed?.canUndo(); }, get canRedo() { return !!S.ed?.canRedo(); }, undo: () => S.ed?.undo(), redo: () => S.ed?.redo() },

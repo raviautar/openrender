@@ -597,6 +597,7 @@ function onEvent(evt) {
   }
   if (evt.type === "comments") { threads?.onEvent(evt); return; }
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
+  if (evt.type === "runtime") { design?.onRuntime?.(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
     if (!deleting) showGone("This render was deleted", HOSTED ? "It's in the Trash now, where you can restore it." : "It is in the Trash now, where you can restore it.", HOSTED);
