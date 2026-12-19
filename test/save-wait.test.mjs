@@ -54,7 +54,7 @@ async function open() {
   const id = made = (await post("/api/artifacts", { type: "design" })).id;
   const page = (await (await real(`${srv.url}/api/artifacts/${id}/canvas`)).json()).canvas.pages[0].id;
   await post(`/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.add", file: FILE, entry: { page, x: 0, y: 0, w: 400, h: 400, title: "Home" }, html: PAGE }] });
-  const steps = [], reloads = [], frames = [];
+  const steps = [], undos = [], reloads = [], frames = [];
   const win = {
     postMessage(m) {
       const n = m.type === "info" ? B.nodeAt(B.parse(PAGE), m.path) : null;
@@ -69,12 +69,12 @@ async function open() {
     id, CLIENT: "page-" + id, canvas: { boards: { [FILE]: { x: 0, y: 0, w: 400, h: 400, page } } }, pageId: page, z: 1, stage, hooks: {},
     on: (t, fn) => { if (t === "frame") frames.push(fn); }, pinFrame() {}, frameReady: () => true, frameWindow: () => win, boardUrl: (f) => `/a/${id}/files/project/${f}`,
     item: () => ({ el, frame: { focus() {} } }), toScreen: (x, y) => ({ x, y }), toWorld: (x, y) => ({ x, y }), pageOf: (b) => b.page,
-    record: (s, label) => steps.push(label), reloadFrame: (f) => reloads.push(f),
+    record: (s, label) => { steps.push(label); undos.push(s); }, reloadFrame: (f) => reloads.push(f),
   };
   const insp = initInspect(D);
   await insp.select(FILE, [1]);
   return {
-    insp, steps, reloads,
+    insp, steps, undos, reloads,
     type: (path, text) => fire("message", { data: { source: "oa-board", type: "edited", board: FILE, path, text, changed: true }, source: win }),
     loaded: () => { for (const fn of frames) fn(FILE); },
     saved: async () => (await real(`${srv.url}/a/${id}/files/project/${FILE}`)).text(),
@@ -176,6 +176,26 @@ test("a change to the board's elements is not taken a second time while one wait
   fire("online");
   assert.ok(await first);
   assert.match(await p.saved(), /<body><p>old words<\/p><\/body>/);
+});
+
+test("undo in an artboard that can't be read or written now says why and stays to be done again; one that changed, or is gone, doesn't", async () => {
+  const p = await open();
+  p.type([1], "new words");
+  await until(() => p.steps.length === 1, "saved");
+  const [s] = p.undos, said = () => { const t = toasts(); for (const x of document.querySelectorAll(".toast")) x.remove(); return t; };
+  net = async (url, o, go) => (/files/.test(url) ? json(418, {}) : go());
+  assert.equal(await s.undo(), "kept");
+  assert.deepEqual(said(), [`could not read ${FILE} (418)`]);
+  net = async (url, o, go) => (/files/.test(url) ? json(404, { error: "not found" }) : go());
+  assert.equal(await s.undo(), false);
+  assert.equal(said().length, 1);
+  net = null;
+  await p.agent(PAGE.replace("<p>old words</p>", ""));
+  assert.equal(await s.undo(), false);
+  assert.deepEqual(said(), ["Can't undo that: the element changed since"]);
+  await p.agent(PAGE.replace("old", "new"));
+  assert.equal(await s.undo(), true);
+  assert.match(await p.saved(), /<p>old words<\/p>/);
 });
 
 test("which answers mean later and which mean no", () => {
