@@ -614,7 +614,7 @@ function carryOp(move, op, names) {
 }
 
 // Someone's rows (or columns) against the ones an undo.shift puts back or takes out.
-function carryShift(move, op) {
+export function carryShift(move, op) {
   const { at: q, count: c } = move, { at: p, count: n } = op;
   const to = (at, count) => ({ ...op, at, count }), then = (at, count) => ({ ...move, at, count });
   if (n > 0) {
