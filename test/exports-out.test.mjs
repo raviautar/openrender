@@ -13,6 +13,7 @@ import { docx } from "../lib/docx.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { pdfOfPngs } from "../lib/pdf-images.mjs";
 import { pixels } from "../lib/png.mjs";
+import { docsToSend } from "../viewer/dash-page.js";
 import { docHtml, parseDoc, isRtl } from "../viewer/doc-md.js";
 import { outwardLinks } from "../viewer/doc-text.js";
 import { unzip } from "../lib/zip.mjs";
@@ -67,7 +68,7 @@ test("a link to another render says no address of this computer", async () => {
   }
 });
 
-const RPR = ["rStyle", "rFonts", "b", "i", "strike", "color", "sz", "szCs", "u", "shd", "vertAlign", "rtl", "lang"];
+const RPR = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "strike", "color", "sz", "szCs", "u", "shd", "vertAlign", "rtl", "lang"];
 const PPR = ["pStyle", "keepNext", "numPr", "pBdr", "shd", "bidi", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"];
 test("Word: every setting stands in the order the format asks for", () => {
   const md = "# H\n\n[**_~~<u>all</u>~~_**]{color=red bg=yellow size=20 font=Georgia} [**`c`**](https://x.test)\n\n> q\n\n> [!warning] w {align=center spacing=2}\n\n- [x] done\n- b {align=right}\n\n| **a** |\n| --- |\n| [b]{color=red} |\n\n[^1]: n\n";
@@ -77,6 +78,14 @@ test("Word: every setting stands in the order the format asks for", () => {
     const inOrder = (tag, order) => { for (const [, body] of xml.matchAll(new RegExp(`<w:${tag}>(.*?)</w:${tag}>`, "gs"))) { const flat = body.replace(/<w:(numPr|pBdr)>.*?<\/w:\1>/gs, "<w:$1/>"), at = [...flat.matchAll(/<w:(\w+)/g)].map((m) => { assert.ok(order.includes(m[1]), `${m[1]} in ${tag}`); return order.indexOf(m[1]); }); assert.deepEqual(at, at.slice().sort((a, b) => a - b), `${name}: ${flat}`); } };
     inOrder("rPr", RPR); inOrder("pPr", PPR);
   }
+});
+
+test("Word: Arabic is as big and as bold as it is here, and an amount in a wide table isn't broken in two", () => {
+  const z = docx("T", parseDoc("# العنوان\n\n**مهم**\n"));
+  assert.match(part(z, "word/styles.xml"), /w:styleId="Heading1"(?:(?!<\/w:style>).)*<w:sz w:val="36"\/><w:szCs w:val="36"\/>/s);
+  assert.match(part(z, "word/document.xml"), /<w:b\/><w:bCs\/>/);
+  const row = (x) => `| ${Array(14).fill(x).join(" | ")} |`, wide = part(docx("T", parseDoc(`${row("H")}\n${row("---")}\n${row("€1234.50")}\n`)), "word/document.xml");
+  assert.match(wide, /<w:sz w:val="13"\/><w:szCs w:val="13"\/><\/w:rPr><w:t[^>]*>€1234\.50/);
 });
 
 test("Word: two tables that follow each other stay two, and a list starts again at one after one that began further in", () => {
@@ -204,6 +213,28 @@ test("a dashboard's PDF has its last words, no row cut in two, no grey blocks, a
   const wide = pages.flatMap((p) => boxes(p, "0 1 0"));
   assert.ok(wide.length && wide.every(([x, , w]) => x + w <= 741), "what is wider than the paper is drawn smaller");
   assert.equal(pages.flatMap((p) => boxes(p, "1 0 0")).filter(([, , w]) => w < 100).length, 1, "and the last thing on it is there");
+});
+
+test("a table's filter goes into Excel with the values picked, and comes back as the filter", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "sheet", title: "S" }), ops = (o) => api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: o });
+  await ops([{ op: "cells.set", at: "A1", values: [["Who", "n"], ["Ann & Co", 1], ["Bo", 2], ["Cy", 3]] }, { op: "table.add", range: "A1:B4", name: "T" }, { op: "filter.set", table: "T", col: "A", values: ["Ann & Co"] }]);
+  const r = S.app.sheets.exportFile(a.id, "xlsx");
+  assert.match(part(r.body, "xl/tables/table1.xml"), /<autoFilter ref="A1:B4"><filterColumn colId="0"><filters><filter val="Ann &amp; Co"\/><\/filters><\/filterColumn><\/autoFilter>/);
+  const b = await api("POST", "/api/artifacts", { type: "sheet", title: "Back" });
+  S.app.sheets.importFile(b.id, r.body, { format: "xlsx", name: "x" });
+  const back = Object.values(S.app.sheets.read(b.id).sheets).find((x) => x.tables?.length);
+  assert.deepEqual([back.tables[0].filters, Object.values(back.rows).filter((x) => x.hidden).length], [{ 0: { values: ["Ann & Co"] } }, 0]);
+});
+
+test("a CSV has every digit of a number its cell shows short", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "sheet", title: "S" });
+  await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[12345678901234, 0.123456789012, 1234.5]] }, { op: "cells.format", range: "C1", fmt: "#,##0" }] });
+  assert.equal(S.app.sheets.exportFile(a.id, "csv").body.toString().trim(), '12345678901234,0.123456789012,"1,235"');
+});
+
+test("a dashboard saved as a page takes only the sources the page uses", () => {
+  const files = { "index.html": '<p data-source="sales">our budget</p><script>dash.data("team")</script>' }, datasets = { sales: {}, team: {}, pay: {}, late: {} };
+  assert.deepEqual(Object.keys(docsToSend({ files, datasets }, new Set(["late"])).datasets), ["sales", "team", "late"]);
 });
 
 // ---------- decks and designs
