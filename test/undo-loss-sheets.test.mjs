@@ -1,10 +1,11 @@
 // Taking back an agent's change to a sheet never loses a person's work and never changes another cell. The server's
 // part is done here by hand: an agent's batches make one undo list, and what a person puts in or takes out moves it.
-import { test } from "node:test";
+import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { parseAddr, addr } from "../viewer/sheet-formula.js";
-import { planUndo, shiftThrough, undoBetween } from "../lib/undo-sheet.mjs";
+import { startServer } from "./helpers.mjs";
+import { planUndo, movedBy, undoBetween } from "../lib/undo-sheet.mjs";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
@@ -19,7 +20,7 @@ function go(m, undo, batches) {
   for (const [who, ...ops] of batches) {
     const out = applySheetOps(m, clone(ops));
     if (who === "agent") undo = [...clone(out.undo), ...undo];
-    else for (const s of out.changed.shifts) undo = shiftThrough(m, undo, s);
+    else for (const s of out.changed.shifts) undo = movedBy(m, undo, s);
   }
   return undo;
 }
@@ -250,4 +251,93 @@ test("whatever a person did before, between and after stays, beside the same cel
     assert.deepEqual(sorted(takeBack({ m: r.m, undo: r.back }).m), sorted(s.m), `${say}, back`);
   }
   assert.ok(asked > 10 && followed > 10, `${asked} with a question, ${followed} formulas followed`);
+});
+
+// ---------- through the server
+
+let S;
+before(async () => { S = await startServer({ watch: false, browser: null }); });
+after(async () => { await S.app.close(); S.cleanup(); });
+async function call(method, p, body) {
+  const r = await fetch(S.url + p, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  return { status: r.status, v: await r.json() };
+}
+// The same, by the server: {status, v: what the undo said, m: the book after it}.
+async function served(first, ...batches) {
+  const at = `/api/artifacts/${(await call("POST", "/api/artifacts", { type: "sheet", title: "T" })).v.id}`;
+  for (const [who, ...ops] of [["me", ...first], ...batches]) {
+    const r = await call("POST", `${at}/sheet/ops`, { ops, ...(who === "me" ? {} : { as: "agent", name: who }) });
+    assert.equal(r.status, 200, JSON.stringify(r.v));
+  }
+  const { status, v } = await call("POST", `${at}/agent/changes/latest/undo`, { as: "agent", name: "agent" });
+  const { book, sheets } = (await call("GET", `${at}/sheet`)).v;
+  return { status, v, m: { book, sheets }, cells: sheets.s1?.cells };
+}
+const LIST = [set("A1", [["h", "n"], ["a", 1], ["b", 2], ["c", 3], ["d", 4]])];
+const SORT = { op: "sort", sheet: "s1", range: "A1:C5", header: true, by: [{ col: "B", desc: true }] };
+
+test("rows the agent puts in after a cell it wrote, in the same change: both go back", async () => {
+  const r = await served(LIST, ["agent", set("B4", "agent")], ["agent", { op: "rows.insert", sheet: "s1", at: 2 }], ["me", { op: "rows.insert", sheet: "s1", at: 1 }]);
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  assert.deepEqual([r.cells.B5.v, r.cells.A6.v, r.cells.A7], [3, "d", undefined]);
+});
+
+test("a table the agent sorted: what the person writes in a row goes back with that row", async () => {
+  const r = await served(LIST, ["agent", SORT], ["me", set("B2", 44), set("C2", "about d")]);
+  assert.deepEqual([r.status, r.cells.A2.v, r.cells.B2.v, r.cells.A5.v, r.cells.B5.v, r.cells.C5.v], [200, "a", 1, "d", 44, "about d"]);
+});
+
+test("a person sorted cells the agent changed: not undone, and said", async () => {
+  const r = await served(LIST, ["agent", set("B3", 4)], ["me", SORT]);
+  assert.equal(r.status, 409);
+  assert.match(r.v.error, /sorted/);
+});
+
+test("the agent sorts and the person deletes or puts in rows among the sorted ones: the rows left go back in order", () => {
+  let at = 7;
+  const rnd = (n) => { at = (at * 1103515245 + 12345) % 2147483648; return Math.floor((at / 2147483648) * n); };
+  for (let t = 0; t < 400; t++) {
+    const n = 3 + rnd(6), m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    const rows = Array.from({ length: n }, (_, i) => [`r${i}`, rnd(50)]);
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["name", "n"], ...rows] }]);
+    const before = rnd(n);          // a cell written before the sort, so its place is seen from there
+    let undo = [];
+    const agent = (ops) => { undo = [...applySheetOps(m, ops).undo, ...undo]; };
+    agent([{ op: "cells.set", at: `C${before + 2}`, values: [["x"]] }]);
+    agent([{ op: "sort", range: `A1:C${n + 1}`, by: [{ col: "B", desc: !!rnd(2) }], header: true }]);
+    const gone = new Set();
+    for (let k = 0; k < 1 + rnd(2); k++) {
+      const row = 2 + rnd(n), count = 1 + rnd(2), del = rnd(2);
+      const now = (r) => m.sheets.s1.cells[`A${r}`]?.v;
+      if (del) for (let r = row; r < row + count; r++) if (now(r)) gone.add(now(r));
+      const out = applySheetOps(m, [{ op: del ? "rows.delete" : "rows.insert", at: row, count }]);
+      for (const s of out.changed.shifts) undo = movedBy(m, undo, s);
+    }
+    for (const op of planUndo(m, undo, () => assert.fail("nothing to ask"), [])) applySheetOps(m, [op]);
+    const cells = m.sheets.s1.cells, left = [];
+    for (let r = 2; r < 60; r++) if (cells[`A${r}`]) { left.push([cells[`A${r}`].v, cells[`B${r}`].v]); assert.equal(cells[`C${r}`], undefined, `case ${t}: the agent's cell stayed`); }
+    assert.deepEqual(left, rows.filter(([name]) => !gone.has(name)), `case ${t}`);
+  }
+});
+
+test("a sheet the person renamed since: no question, and formulas that come back say its new name", async () => {
+  const r = await served([...PLAN, set("B1", "=Sheet1!B3", "s2")], ["agent", set("B1", "=Sheet1!B2", "s2")], ["me", { op: "sheet.rename", sheet: "s1", name: "Log" }]);
+  assert.deepEqual([r.status, r.m.sheets.s2.cells.B1.f], [200, "=Log!B3"]);
+});
+
+test("a deleted sheet's formulas follow rows put in while it was away; frozen rows follow too", async () => {
+  const r = await served([...PLAN, set("B1", "=Sheet1!B3", "s2")], ["agent", { op: "sheet.delete", sheet: "s2" }, { op: "freeze", sheet: "s1", rows: 1 }], ["me", { op: "rows.insert", sheet: "s1", at: 1 }]);
+  assert.deepEqual([r.status, r.m.sheets.s2.cells.B1.f, r.m.sheets.s1.frozen.rows], [200, "=Sheet1!B4", 0]);
+});
+
+test("a sheet the agent added and the person renamed is asked about; a pivot whose data got a row is not", async () => {
+  const named = await served(LIST, ["agent", { op: "sheet.add", id: "ag", name: "Sum" }], ["me", { op: "sheet.rename", sheet: "ag", name: "Mine" }]);
+  assert.equal(named.status, 409);
+  const pivot = await served(LIST, ["agent", { op: "pivot.add", from: "Sheet1!A1:B5", rows: ["h"], values: [{ field: "n", by: "sum" }] }], ["me", { op: "rows.insert", sheet: "s1", at: 3 }]);
+  assert.deepEqual([pivot.status, names(pivot.m)], [200, ["Sheet1"]]);
+});
+
+test("a sheet added after another was deleted never passes for it", async () => {
+  const r = await served(PLAN, ["agent", set("A1", "agent", "s2")], ["me", { op: "sheet.delete", sheet: "s2" }], ["Other", { op: "sheet.add", name: "New" }, set("A1", "agent", "New")]);
+  assert.equal(r.m.sheets[r.m.book.sheets.find((s) => s.name === "New").id].cells.A1.v, "agent");
 });

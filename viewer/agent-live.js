@@ -358,7 +358,7 @@ export function outliner(type, design) {
 
 // ---------- the page
 
-const WHAT = { added: "Added", removed: "Removed", changed: "Changed" };
+const WHAT = { added: "Added", removed: "Removed", changed: "Changed", sorted: "Sorted" };
 
 export function initAgentLive(A, { design = null, undo = !A.readOnly } = {}) {
   const base = `/api/artifacts/${enc(A.id)}/agent`;
