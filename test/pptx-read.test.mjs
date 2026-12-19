@@ -148,6 +148,17 @@ before(async () => { S = await startServer({ watch: false }); });
 after(async () => { await S.stop(); });
 const post = (buf, q = "file=Review.pptx") => fetch(`${S.url}/api/artifacts/import?${q}`, { method: "POST", headers: { "content-type": "application/zip" }, body: buf });
 
+test("the same import sent again gives the same deck with its report, in the folder it was made for; without an id it is another one", async () => {
+  const f = await (await fetch(`${S.url}/api/folders`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Talks" }) })).json();
+  const q = `file=Review.pptx&mid=import-0001&folder=${f.id}`, a = await (await post(every, q)).json(), b = await (await post(every, q)).json();
+  assert.equal(b.id, a.id);
+  assert.deepEqual([b.url, b.skipped, b.slides], [a.url, a.skipped, a.slides]);
+  assert.equal((await (await fetch(`${S.url}/api/artifacts/${a.id}`)).json()).folder, f.id);
+  assert.notEqual((await (await post(every)).json()).id, a.id);
+  await fetch(`${S.url}/api/artifacts/${a.id}`, { method: "DELETE" });
+  assert.notEqual((await (await post(every, q)).json()).id, a.id, "deleted since: made again");
+});
+
 test("over HTTP: an ordinary deck that takes ops, undoes and exports; refused whole, with nothing left behind", async () => {
   const res = await post(every), r = await res.json();
   assert.equal(res.status, 201);

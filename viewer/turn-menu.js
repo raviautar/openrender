@@ -5,6 +5,7 @@
 //     info: /api/info; before: saves what was just typed, -> false when it can't be saved now; params: a dashboard's filters as they are set
 
 import { api, toast } from "./ui.js";
+import { idOf, forget } from "./asked-once.js";
 import { targetsOf, askWords, kindWord } from "./turn-into.js";
 
 const LABEL = { doc: "Doc", slides: "Slides", design: "Design", data: "Dashboard" };
@@ -23,15 +24,7 @@ export function turnItems(A, { chat = () => null, info = {}, before = async () =
   ] }];
 }
 
-// One asked for whose answer never came keeps its id in this tab, so asked again it is there once (lib/http.mjs turnOnce).
-function idOf(key) {
-  let mid = null;
-  try { mid = sessionStorage.getItem(key); } catch {}
-  mid ||= "t" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join("");
-  try { sessionStorage.setItem(key, mid); } catch {}
-  return mid;
-}
-const forget = (key) => { try { sessionStorage.removeItem(key); } catch {} };
+// One asked for whose answer never came keeps its id, so asked again it is there once (lib/http.mjs turnOnce).
 const making = new Set();
 
 // The new render, beside this one, opened; this one stays as it is.
