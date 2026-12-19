@@ -30,7 +30,7 @@ async function req(method, url, body, extra = {}) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, ...extra });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status, data });
+  if (!res.ok) throw Object.assign(new Error(data?.error || "That didn't work. Try again."), { status: res.status, data });
   return data;
 }
 function saveBlob(blob, name) {
@@ -84,7 +84,7 @@ export async function startCode(A, ctx = {}) {
   if (!bare) {
     left.insertAdjacentHTML("beforeend", `<div class="cv-seg" role="group" aria-label="View"></div><button type="button" class="text-btn cv-lang" aria-haspopup="menu" hidden></button><span class="cv-state" role="status"></span>`);
     if (!version) right.insertAdjacentHTML("afterbegin", `<span class="cv-edit" hidden>${btn("cv-undo", icon("undo", 16), "Undo", `Undo  ${K("⌘Z")}`)}${btn("cv-redo", icon("redo", 16), "Redo", `Redo  ${K("⇧⌘Z")}`)}</span>
-      ${btn("cv-copy", icon("copy", 16), "Copy the code")}${btn("cv-download", icon("download", 16), "Download")}${btn("cv-reload", icon("refresh", 16), "Reload", "Run it again")}${btn("cv-full", icon("fullscreen", 16), "Full screen")}`);
+      ${btn("cv-copy", icon("copy", 16), "Copy the code")}${btn("cv-download", icon("download", 16), "Download")}${btn("cv-reload", icon("refresh", 16), "Reload")}${btn("cv-full", icon("fullscreen", 16), "Full screen")}`);
     $(".cv-seg", left).addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
     $(".cv-lang", left).addEventListener("click", (e) => openMenu(e.currentTarget, languageItems()));
     $("#cv-undo")?.addEventListener("click", () => { S.ed?.undo(); S.ed?.focus(); });
@@ -182,7 +182,7 @@ export async function startCode(A, ctx = {}) {
         S.dirty = true;
         let why = e;
         if (e.status === 409) try { await bringIn(); why = null; } catch (e2) { why = e2; }
-        if (why) { state("Not saved"); toast(`Not saved: ${why.message}`, { error: true }); clearTimeout(S.timer); S.timer = setTimeout(flush, 5000); }
+        if (why) { state("Not saved"); toast(why.status ? `Not saved: ${why.message}` : "OpenRender can't be reached. Your changes are kept here and saved when it's back.", { error: true }); clearTimeout(S.timer); S.timer = setTimeout(flush, 5000); }
       }
     })();
     state();
@@ -223,7 +223,7 @@ export async function startCode(A, ctx = {}) {
     S.dirty = false;
     fire("render");
   }
-  const who = (a) => (a?.kind === "agent" ? a.name || "The agent" : "Another tab");
+  const who = (a) => (a?.kind === "agent" ? a.name || "Your agent" : "Another tab");
   function conflict(theirs) {
     S.conflict = theirs;
     note.hidden = false;
@@ -302,7 +302,7 @@ export async function startCode(A, ctx = {}) {
         if ((S.frame !== f && S.next !== f) || f.hello > heard || (f.loads === 1 && f.hello)) return;
         drop(f); if (S.frame === f) S.frame = null; if (S.next === f) S.next = null;
         mem.set(null);
-        addError({ kind: "left", message: f.loads === 1 ? "The render didn't load. Run it again." : "The render tried to leave its page. That's blocked, so it stopped." });
+        addError({ kind: "left", message: f.loads === 1 ? "The render didn't load. Reload it." : "The render tried to leave its page. That's blocked, so it stopped." });
       }, bare ? 150 : 1200);
     });
     f.slow = setTimeout(() => {
@@ -479,7 +479,7 @@ export async function startCode(A, ctx = {}) {
     problem.hidden = bare || !e || S.hidden.has(key) || S.view === "changes" || (S.view === "code" && !hard);
     if (problem.hidden) return;
     const same = [e, ...all.filter((x) => x !== e && (x.kind !== "blocked") === !!hard)];
-    const title = e.kind === "compile" ? (kind() === "react" ? "The code doesn't compile" : "The code has a mistake in it") : e.kind === "blocked" ? "Something was blocked" : e.kind === "load" ? "Part of it didn't load" : "This render stopped with an error";
+    const title = e.kind === "compile" ? (kind() === "react" ? "The code can't run" : "The code has a mistake in it") : e.kind === "blocked" ? "Something was blocked" : e.kind === "load" ? "Part of it didn't load" : "This render stopped with an error";
     problem.classList.toggle("soft", e.kind === "blocked");
     problem.innerHTML = errorBox({ title, errors: same, say: !!threads && !ro(), actions: S.view === "preview" || e.line ? [["code", e.line ? `Go to line ${e.line}` : "Show the code"]] : [] });
     problem.onclick = async (ev) => {
@@ -520,7 +520,7 @@ export async function startCode(A, ctx = {}) {
 
   async function copyCode() {
     const t = S.ed && !version ? S.ed.getText() : S.c.text;
-    try { await navigator.clipboard.writeText(t); toast("Code copied"); } catch { await setView("code"); toast("Select the code and copy it", { error: true }); }
+    try { await navigator.clipboard.writeText(t); toast("Code copied"); } catch { await setView("code"); toast("Couldn't copy it. Select the code and copy it yourself.", { error: true }); }
   }
   const fileName = (ext) => `${safeFileName(A.title).slice(0, 80)}.${ext}`;
   async function picture(as) {
@@ -528,7 +528,7 @@ export async function startCode(A, ctx = {}) {
     const r = await ask("export", { as }, 15000);
     if (as === "svg" && r?.ok === true && typeof r.svg === "string") return saveBlob(new Blob([r.svg], { type: "image/svg+xml" }), fileName("svg"));
     if (as === "png" && r?.ok === true && r.png instanceof Blob && r.png.size < 100 * 1024 * 1024) return saveBlob(new Blob([r.png], { type: "image/png" }), fileName("png"));
-    toast(words(r?.error, 200) || "The picture isn't drawn yet. Fix its error first, then save it.", { error: true, ms: 5000 });
+    toast(words(r?.error, 200) || "The picture isn't drawn yet. Fix its error first, then download it.", { error: true, ms: 5000 });
   }
   function exportItems() {
     const ext = extOf(S.c.kind, S.c.language);
