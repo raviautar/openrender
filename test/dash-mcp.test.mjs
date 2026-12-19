@@ -142,6 +142,41 @@ test("a report from before the last write never reads as passed, and files: fals
   assert.doesNotMatch(await C.ok("get_dashboard", { id }), /not read:/);
 });
 
+test("a page changed by edit_file or written by its path: the check before it never reads as this page's, and an open page is told", async () => {
+  const D = (await C.ok("create_artifact", { type: "data", title: "By path" })).id, at = `/api/artifacts/${D}`;
+  await C.ok("edit_dashboard", { id: D, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>Sales by region</h1>" } }, { op: "set", path: "dash/params", data: { region: "all" } }] });
+  const passed = async () => {
+    const { seq } = await api("GET", `${at}/dash/report?wait=0`);
+    await api("POST", `${at}/dash/report`, { seq, check: { state: "passed", page: [] }, runs: null });
+    assert.match(await C.ok("get_dashboard_report", { id: D, wait_s: 0 }), /^.*check: passed/s);
+    return seq;
+  };
+  const old = /check: not checked since your last write/;
+  const seen = await passed(), events = [], stop = new AbortController();
+  const stream = await fetch(`${S.url}/api/events`, { signal: stop.signal });
+  (async () => { try { for await (const b of stream.body) events.push(Buffer.from(b).toString()); } catch {} })();
+  await C.ok("read_file", { id: D, path: "project/files/index.html" });
+  await C.ok("edit_file", { id: D, path: "project/files/index.html", old_string: "Sales by region", new_string: "Sales" });
+  assert.match(await C.ok("get_dashboard_report", { id: D, wait_s: 0 }), old);
+  assert.match(await C.ok("get_dashboard", { id: D }), old);
+  const end = Date.now() + 5000;
+  const told = () => events.join("").split("\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))).find((e) => e.type === "changed" && e.id === D && e.paths?.includes("files/index.html"));
+  while (!told() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+  stop.abort();
+  assert.ok(told(), "the page hears which document changed");
+  assert.ok(told().prev >= seen && told().seq > told().prev);
+  // and it is known after a restart too, when only the files say it
+  const index = JSON.parse(fs.readFileSync(path.join(S.dataDir, "artifacts", D, ".dash-history", "index.json"), "utf8")).at(-1);
+  assert.equal(index.seq, told().seq);
+  assert.equal(index.agentSeq, told().seq);
+  await passed();
+  await fetch(`${S.url}${at}/files/project/files/app.js?as=agent&name=A`, { method: "PUT", body: "x()" });
+  assert.match(await C.ok("get_dashboard_report", { id: D, wait_s: 0 }), old, "a new file");
+  await passed();
+  await fetch(`${S.url}${at}/files/project/files/app.js?as=agent&name=A`, { method: "DELETE" });
+  assert.match(await C.ok("get_dashboard_report", { id: D, wait_s: 0 }), old, "a file deleted");
+});
+
 test("a comment on a figure reaches the agent with its source, field and value", async () => {
   const t = await api("POST", `/api/artifacts/${id}/comments`, {
     text: "Is this right?",
