@@ -16,12 +16,14 @@ globalThis.scrollTo ??= () => {};
 const hear = (t) => { for (const fn of heard.get(t) || []) fn({ type: t, preventDefault() {} }); };
 
 let S, stream, page = null, pageId = null;
-// What the page's requests meet: net(call) may throw (offline), or set call.lost (it arrives, the answer doesn't).
+// What the page's requests meet: net(call) may throw (offline), or set call.lost (it arrives, the answer doesn't) or
+// call.stuck (on its way for ever).
 let net = null, deaf = false;
 globalThis.fetch = async (url, o = {}) => {
   if (!String(url).startsWith("/")) return send(url, o);
   const call = { method: o.method || "GET", url };
   net?.(call);
+  if (call.stuck) return new Promise(() => {});
   const res = await send(S.url + url, o);
   if (call.lost) { await res.text(); throw new TypeError("Failed to fetch"); }
   return res;
@@ -65,9 +67,10 @@ async function make(...tabs) {
     all: async () => Object.fromEntries(await Promise.all((await api("GET", base)).tabs.map(async (t) => [t.title, (await api("GET", `${base}/tabs/${t.id}`)).markdown]))),
   };
 }
-async function open(D, { tab = "t1", suggest = false } = {}) {
+// again: in the same browser, so what it kept is still there.
+async function open(D, { tab = "t1", suggest = false, again = false } = {}) {
   page = null; net = null; deaf = false;
-  openDoc("x\n");
+  openDoc("x\n", { reload: again });
   document._listeners.clear(); heard.clear();
   document.body.innerHTML = `<div class="topbar"><div class="title-wrap"></div><div class="spacer"></div><button id="more-btn"></button></div>
     <div class="subbar"><div class="left"></div><div class="right"><span id="comments-split"><button id="comments-btn"></button><button id="comments-more"></button></span></div></div><div id="toolbar"></div>`;
@@ -208,4 +211,81 @@ test("Suggesting: the agent writes in the line of a suggestion being typed, and 
   const list = async () => { const r = await api("GET", `${D.base}/suggestions`); return (r.items || r).map((s) => s.text); };
   await until(async () => (await list())[0]?.length >= 8);
   assert.deepEqual(await list(), [" blueish"]);
+});
+
+// ---------- words not saved yet, when the page goes
+
+const notSaved = () => until(() => document.querySelector(".doc-saved").textContent === "Not saved");
+const drafts = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith("oa-doc-draft-"));
+const times = (text, w) => text.split(w).length - 1;
+
+test("two windows on one tab, neither able to save: each keeps its own words, and the next one to open has them all, once", async () => {
+  const D = await make("One.\n\nTwo.\n"), a = await open(D);
+  net = offline;
+  a.write(0, " From A.");
+  await notSaved();
+  const b = await open(D, { again: true });
+  net = offline;
+  b.write(1, " From B.");
+  await notSaved();
+  a.write(0, " More A.");
+  await until(() => drafts().some((k) => /More A/.test(localStorage.getItem(k))));
+  assert.ok(drafts().some((k) => /From B/.test(localStorage.getItem(k))), "A's next try doesn't write over what B kept");
+  const c = await open(D, { again: true });
+  await until(async () => /More A/.test(await D.text()) && /From B/.test(await D.text()));
+  await c.saved();
+  for (const w of ["From A.", "More A.", "From B.", "One.", "Two."]) assert.equal(times(await D.text(), w), 1, `${w} in ${await D.text()}`);
+  await until(() => !drafts().length);
+});
+
+test("the page goes while a save is on its way: what was typed since is there when it opens again, and what did arrive isn't doubled", async () => {
+  const D = await make("One.\n\nTwo.\n"), d = await open(D);
+  let puts = 0;
+  net = (c) => { if (c.method === "PUT" && ++puts) c.stuck = true; };
+  d.write(0, " Sent.");
+  await until(() => puts === 1);
+  d.write(1, " Typed after.");
+  hear("pagehide");
+  // The one on its way gets there after all.
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: "One. Sent.\n\nTwo.\n" });
+  const e = await open(D, { again: true });
+  assert.deepEqual(e.lines(), ["One. Sent.", "Two. Typed after."]);
+  await until(async () => (await D.text()) === "One. Sent.\n\nTwo. Typed after.\n");
+  await until(() => !drafts().length);
+  // Gone in the background, as a phone does it: no more than "hidden".
+  net = (c) => { if (c.method === "PUT") c.stuck = true; };
+  e.write(0, " Phone.");
+  document.visibilityState = "hidden";
+  for (const fn of document._listeners.get("visibilitychange") || []) fn({ type: "visibilitychange" });
+  const f = await open(D, { again: true });
+  assert.deepEqual(f.lines(), ["One. Sent. Phone.", "Two. Typed after."]);
+});
+
+test("a draft of a tab that was deleted before the page opened again goes on in a new tab of that name", async () => {
+  const D = await make("One.\n", "Two.\n"), d = await open(D, { tab: "t2" });
+  net = offline;
+  d.write(0, " Mine.");
+  await notSaved();
+  hear("pagehide");
+  await api("DELETE", `${D.base}/tabs/t2`);
+  const e = await open(D, { again: true });
+  await until(async () => Object.keys(await D.all()).length === 2);
+  assert.deepEqual(await D.all(), { "Tab 1": "One.\n", "Tab 2": "Two. Mine.\n" });
+  assert.match(document.querySelectorAll(".toast").map((t) => t.textContent).join(" "), /“Tab 2” was deleted before words you wrote in it were saved/);
+  assert.equal(e.page.currentTab(), "t1");
+  // Once: not again at the next visit.
+  await open(D, { again: true });
+  await tick(50);
+  assert.equal(Object.keys(await D.all()).length, 2);
+});
+
+test("a draft kept by the version before this one (one for all windows) is read too", async () => {
+  const D = await make("One.\n\nTwo.\n"), { hashText } = await import("../viewer/doc-md.js");
+  await open(D);
+  localStorage.setItem(`oa-doc-draft-${D.id}-t1`, JSON.stringify({ md: "One. Mine.\n\nTwo.\n", baseMd: "One.\n\nTwo.\n", baseHash: hashText("One.\n\nTwo.\n"), sent: [] }));
+  await api("PUT", `${D.base}/tabs/t1`, { markdown: "One.\n\nTwo, theirs.\n" });
+  const d = await open(D, { again: true });
+  assert.deepEqual(d.lines(), ["One. Mine.", "Two, theirs."]);
+  await until(async () => (await D.text()) === "One. Mine.\n\nTwo, theirs.\n");
+  await until(() => !drafts().length);
 });
